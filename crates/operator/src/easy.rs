@@ -1706,7 +1706,7 @@ fn seal_with_the_rest(
     let surety = pledge_of(cards, situation, &network);
     let scans = scans_of(cards, situation);
     let tampering = Tampering::of(cards, situation, tuning, text);
-    let rest = tampering.ahead_of(last_ops(&guns, &network, &surety, &scans));
+    let (rest, mut doubt) = tampering.around(last_ops(&guns, &network, &surety, &scans));
     // The House is offered at a second seal, once the rest has sealed, so a
     // House the Ledger turns down never costs the round the rest: the guns'
     // stand-down above all (M5's `study3`, the review's finding). With no
@@ -1755,11 +1755,13 @@ fn seal_with_the_rest(
             (Some(again), no_stand_down) => {
                 let again = Ok(again);
                 resealed = true;
-                let ops = tampering.ahead_of(last_ops(&again, &network, &surety, &scans));
+                let (ops, doubt_again) =
+                    tampering.around(last_ops(&again, &network, &surety, &scans));
                 last_word = match offered_with(wire, door, text, ops) {
                     Ok(with) => {
                         sealed_with = Some(with);
                         guns = again;
+                        doubt = doubt_again;
                         crate::LastWord::Resealed { no_stand_down }
                     }
                     Err(Turned::Withdrawn) => crate::LastWord::Withdrawn,
@@ -1783,7 +1785,7 @@ fn seal_with_the_rest(
         },
     };
     told_rest(round, (network, surety, scans), turned.as_ref());
-    tampering.told(round, turned.as_ref());
+    tampering.told(round, doubt, turned.as_ref());
     round.house = house_sealed(
         wire,
         door,
@@ -1834,28 +1836,34 @@ fn told_rest(
     };
 }
 
-/// The round's scans of Stakes in doubt and its strip (M6's `tamp3`;
-/// [`crate::tamper`]): two of its last steps, or why there is none of each.
-struct Tampering {
-    /// The scans.
-    doubt: Result<crate::tamper::Clears, crate::DoubtRound>,
-    /// The strip.
+/// What the round's scans of Stakes in doubt and its strip are read from (M6's
+/// `tamp3`; [`crate::tamper`]): the plan that qualified, and the strip over it.
+struct Tampering<'a> {
+    /// The seat's Lull.
+    situation: &'a Situation,
+    /// The rules' rows.
+    tuning: &'a Tuning,
+    /// The plan that qualified.
+    text: String,
+    /// Whether a card asks for the Stakes in doubt.
+    clears: bool,
+    /// The strip, or why there is none.
     strip: Result<crate::tamper::Strip, crate::StripRound>,
 }
 
-impl Tampering {
+impl<'a> Tampering<'a> {
     /// What the round's cards ask for, over the plan `text` that qualified.
     fn of(
         cards: &crate::doctrine::Round,
-        situation: &Situation,
-        tuning: &Tuning,
+        situation: &'a Situation,
+        tuning: &'a Tuning,
         text: &str,
-    ) -> Tampering {
+    ) -> Tampering<'a> {
         Tampering {
-            doubt: match cards.doubt_card {
-                Some(_) => crate::tamper::clears(situation, tuning, text),
-                None => Err(crate::DoubtRound::NotWanted),
-            },
+            situation,
+            tuning,
+            text: text.to_owned(),
+            clears: cards.doubt_card.is_some(),
             strip: match cards.strip_card {
                 Some(_) => crate::tamper::strip(situation, tuning, text),
                 None => Err(crate::StripRound::NotWanted),
@@ -1863,21 +1871,41 @@ impl Tampering {
         }
     }
 
-    /// Both, then the round's other last steps, `ops`: the places these two
-    /// name are the qualified route's own.
-    fn ahead_of(&self, ops: Vec<Json>) -> Vec<Json> {
-        let mut all = crate::tamper::ops(&self.doubt, &self.strip);
+    /// The strip, the round's other last steps, `ops`, and the scans of the
+    /// Stakes in doubt that the route of all of them passes, or why there is
+    /// none.
+    fn around(
+        &self,
+        ops: Vec<Json>,
+    ) -> (Vec<Json>, Result<crate::tamper::Clears, crate::DoubtRound>) {
+        let mut all: Vec<Json> = self
+            .strip
+            .iter()
+            .flat_map(crate::tamper::Strip::ops)
+            .collect();
         all.extend(ops);
-        all
+        let doubt = if self.clears {
+            crate::tamper::clears(self.situation, self.tuning, &self.text, &all)
+        } else {
+            Err(crate::DoubtRound::NotWanted)
+        };
+        all.extend(doubt.iter().flat_map(crate::tamper::Clears::ops));
+        (all, doubt)
     }
 
     /// What became of each, once the last steps were offered.
-    fn told(self, round: &mut Played, turned: Option<&Turned>) {
-        round.doubt = match (self.doubt, turned) {
+    fn told(
+        self,
+        round: &mut Played,
+        doubt: Result<crate::tamper::Clears, crate::DoubtRound>,
+        turned: Option<&Turned>,
+    ) {
+        round.doubt = match (doubt, turned) {
             (Err(why), _) => why,
             (Ok(clears), Some(turned)) => turned.doubt(clears.stakes()),
             (Ok(clears), None) => crate::DoubtRound::Written {
                 stakes: clears.stakes(),
+                left: clears.left,
             },
         };
         round.strip = match (self.strip, turned) {
@@ -2513,7 +2541,7 @@ fn written(
 
 /// [`written`]'s parts of the scans of Stakes in doubt and of the strip.
 fn tampering_written(out: &mut Vec<Written>, cards: &crate::doctrine::Round, round: &Played) {
-    if let (crate::DoubtRound::Written { stakes }, Some(card), Some(line)) = (
+    if let (crate::DoubtRound::Written { stakes, .. }, Some(card), Some(line)) = (
         &round.doubt,
         &cards.doubt_card,
         crate::tamper::doubt_why(&round.doubt),
@@ -2526,7 +2554,11 @@ fn tampering_written(out: &mut Vec<Written>, cards: &crate::doctrine::Round, rou
             });
         }
     }
-    if let (Some(card), Some(line)) = (&cards.strip_card, crate::tamper::strip_why(&round.strip)) {
+    if let (crate::StripRound::Written { .. }, Some(card), Some(line)) = (
+        &round.strip,
+        &cards.strip_card,
+        crate::tamper::strip_why(&round.strip),
+    ) {
         out.push(Written {
             label: String::from(crate::tamper::STRIP_SENTRY),
             card: card.clone(),

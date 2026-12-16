@@ -624,7 +624,7 @@ pub struct KnownGun {
     #[prost(message, optional, tag="3")]
     pub at: ::core::option::Option<super::super::v1::Voxel>,
     /// Game milliseconds since the seat last saw it; 0 while it is in live
-    /// vision. A remembered one is never 0.
+    /// vision.
     #[prost(int32, tag="4")]
     pub sighting_age_ms: i32,
 }

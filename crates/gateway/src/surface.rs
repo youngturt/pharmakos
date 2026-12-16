@@ -7540,7 +7540,15 @@ mod tests {
                 (Some(&owner), Some(&word("sentry")), Some(&sentry_json)),
             ]
         );
-        assert!(guns.iter().all(|gun| gun.get("sighting_age_ms").is_some()));
+        for gun in &guns {
+            let typed: pharmakos_proto::gp::api::v1::KnownGun =
+                pharmakos_proto::json::decode_json(gun).expect("the schema's KnownGun");
+            assert_eq!(typed.owner, "seat.1");
+            assert!(
+                typed.at.is_some() && typed.sighting_age_ms >= 0,
+                "{typed:?}"
+            );
+        }
         assert_eq!(told(&mut surface, &theirs), None, "seat 1 remembers none");
 
         assert!(surface.begin_push().expect("the Push begins"));

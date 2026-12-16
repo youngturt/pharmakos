@@ -741,6 +741,13 @@ fn a_sapper_strips_a_sentry_and_easy_scans_the_stake_it_left_in_doubt() {
     let json = arena::render_json(&result).expect("the result as JSON");
     assert!(json.contains("\"first_strip_round\": 5"), "{json}");
     assert!(json.contains("\"first_strip_round\": null"), "{json}");
+    let text = arena::render_text(&result);
+    for line in [
+        "seat 0 0 machine(s) 0 Stake(s) 0 broken, seat 1 1 machine(s) 0 Stake(s) 0 broken",
+        "seat 0 1 machine(s) 0 Stake(s) 0 broken, seat 1 0 machine(s) 0 Stake(s) 0 broken",
+    ] {
+        assert!(text.contains(line), "{text}");
+    }
 }
 
 /// A match-up's `first_round` key reaches the match: the setting's id is

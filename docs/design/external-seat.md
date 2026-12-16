@@ -165,10 +165,10 @@ gamectl match tally --dir <dir>
 **This is not the seat's command.** It is for whoever keeps the match's folder. It seals every
 seat's sealed playbooks again, round by round, through `submit_plan`, plays the rounds the folder
 holds a chain for, and holds the chain the replay wrote to the folder's own, byte for byte. Only
-then does it count: one JSON object, `pharmakos.match-tally.v5`, with the match's values, the
+then does it count: one JSON object, `pharmakos.match-tally.v6`, with the match's values, the
 rounds replayed, how the match ended when it has, `seats_played` (`outside` for the seat played
 from outside, `built_in` for each seat the built-in operator played at Easy), `events_dropped`,
-`eliminated`, `shots`, `holdfast`, `network`, `study`, and `counts`, one line for each round, seat and event kind that occurred
+`eliminated`, `shots`, `holdfast`, `network`, `study`, `tampering`, and `counts`, one line for each round, seat and event kind that occurred
 (`{"round": 1, "seat": 0, "event": "plan_sealed", "count": 1}`).
 
 `shots` is what S4's plan (section 7) asks the play harness to measure before slice 1 closes
@@ -267,6 +267,18 @@ arena`'s result carries it, `shots` and `holdfast` for every match. Each line ho
   seat's own they held. It is logged only for a machine homed to a Stake with a finished
   House, so a seat with no House reports none; `shots` counts every gun's losses to its own
   fire.
+
+`tampering` is what M6 asks the play harness to measure (`study.md`, sections 3.4, 3.5 and 3.8;
+decisions-log item 344), counted the same way, with the same `complete`, one line a seat
+(`seats`); `gamectl arena`'s result carries it for every match. Each line holds:
+
+- `machines_stripped` and `stakes_stripped`: the single machines and the whole Stakes the seat's
+  commander finished stripping; `strips_broken`, its work that broke before it was done; and
+  `first_strip_round`, the first round it finished a strip in (`null` when it finished none).
+- `hands_seen` and `log_anomalies`: the marks that put a Stake of the seat's in doubt, for a hand
+  seen at work or a House's log that did not match. A strip nobody saw is in neither.
+- `scans`, and of those `scans_mended`, which found a machine stripped, and `doubts_cleared`,
+  which ended a doubt.
 
 What a count is:
 

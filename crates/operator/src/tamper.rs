@@ -16,27 +16,41 @@
 //! place to the next. The line is what Easy can name; the walk the sim finds
 //! may bend, and the visit walks whatever is left of it.
 //!
-//! The route read is the round's own plan as it qualified, before the last
-//! steps join it, from where the commander stands. A step whose place the
-//! file does not name (a selector, a stepping stone, which stands somewhere
+//! The route read is the whole of what the round offers the seal: its own plan
+//! as it qualified, the strip, and the other last steps (the guns', the
+//! network's, the pledge's, the countersigns), from where the commander
+//! stands. The House is not in it: it goes to a second seal. A step whose place
+//! the file does not name (a selector, a stepping stone, which stands somewhere
 //! on the way) starts no leg and ends none, so a Stake beside it may be left
 //! in doubt and none is ever visited for a guess. The scan goes in front of
-//! the step the leg leads to.
+//! the step the leg leads to. A Stake a step of the round already scans (a
+//! countersign's) is cleared by that scan and gets no second one.
 //!
 //! # The strip
 //!
 //! A `strip_sentry` card sends the commander, before the route's first step
-//! that leaves home, to one enemy Sentry the seat knows of, in sight or
-//! remembered (the briefing's `known_guns`, the list the Ledger warns by), to
-//! write one `tamper` row. The seat is never told which Stake a Sentry answers
-//! to, so the visit is to the nearest Stake of that enemy's the seat lists.
-//! Where that is not the Sentry's, or the Sentry has gone since it was seen,
-//! the step fails `no_such_machine` and the route goes on.
+//! that takes it out of reach of where it stands, to one enemy Sentry the seat
+//! knows of, in sight or remembered (the briefing's `known_guns`, the list the
+//! Ledger warns by), to write one `tamper` row. The seat is never told which
+//! Stake a Sentry answers to, so the visit is to the nearest Stake of that
+//! enemy's the seat lists. Where that is not the Sentry's, or the Sentry has
+//! gone since it was seen, the step fails `no_such_machine` and the route goes
+//! on.
 //!
 //! It goes first because an enemy's home is most of a Push's walk away: at
 //! the route's end, behind a round's other errands, the commander never
 //! arrived in any of twenty matches. What stands behind it in the route is
-//! done only with the time that is left, which is the play's price.
+//! done only with the time that is left, which is the play's price. A
+//! placement's timeout is priced from the step before it
+//! ([`crate::compose`], "Each step's timeout"), and the operator cannot price
+//! the walk back from an enemy's Stake, so the one the strip is put in front
+//! of gets the whole segment instead: it fails for want of time, and never for
+//! a walk nobody priced.
+//!
+//! A Sentry whose Stake is further than the commander could walk in the whole
+//! Push, with the work there done, is not gone for: the least walk is a floor
+//! (the straight way, at the cheapest step), so one past it is out of reach
+//! whatever the ground.
 //!
 //! An outpost's Sentry is taken before a core's: a Stake is known for a core
 //! where the list tells the gun a core carries, at that Stake's own place.
@@ -50,7 +64,9 @@ use pharmakos_proto::json::Json;
 use crate::candidates::distance2;
 use crate::situation::{KnownMachine, Situation};
 use crate::tuning::Tuning;
-use crate::wire::{Misread, Refused, location_voxel, object, string, strip_comments, voxel_json};
+use crate::wire::{
+    Misread, Refused, location_voxel, number, object, string, strip_comments, voxel_json,
+};
 
 /// The label of the step that clears `stake`'s doubt: one a Stake, and never
 /// a countersign's ([`crate::house::scan_label`]), which may stand in the
@@ -70,6 +86,8 @@ pub enum DoubtRound {
     NotWanted,
     /// No Stake of the seat's is in doubt.
     NoneInDoubt,
+    /// A countersign of the round's scans every one of them already.
+    Countersigned,
     /// The route passes none of them.
     NotPassed {
         /// The Stakes left in doubt, by `b_NN`.
@@ -91,6 +109,8 @@ pub enum DoubtRound {
     Written {
         /// The Stakes, by `b_NN`, in route order.
         stakes: Vec<String>,
+        /// The Stakes in doubt the route does not pass, by `b_NN`.
+        left: Vec<String>,
     },
 }
 
@@ -103,6 +123,8 @@ pub enum StripRound {
     /// The seat knows of no enemy Sentry whose owner has a Stake the seat
     /// lists.
     NoneSeen,
+    /// No Sentry it knows of could be reached and stripped in this Push.
+    TooFar,
     /// The round's own plan does not read as a playbook with a route.
     Unread,
     /// The plan with the round's last steps qualified and the seal refused
@@ -127,12 +149,31 @@ pub enum StripRound {
 pub(crate) struct Clears {
     /// Each Stake with the place in the route its step goes in front of.
     stops: Vec<(usize, String)>,
+    /// The Stakes in doubt the route does not pass, by `b_NN`.
+    pub(crate) left: Vec<String>,
 }
 
 impl Clears {
     /// The Stakes, by `b_NN`, in route order.
     pub(crate) fn stakes(&self) -> Vec<String> {
         self.stops.iter().map(|(_, stake)| stake.clone()).collect()
+    }
+
+    /// The operations that write the scans. The last place goes first, so none
+    /// moves the place of another; they go behind every other operation of the
+    /// offer, whose route their places were read from ([`clears`]).
+    pub(crate) fn ops(&self) -> Vec<Json> {
+        self.stops
+            .iter()
+            .rev()
+            .map(|(place, stake)| {
+                let scan = vec![crate::network::press("SCAN")];
+                add_step(
+                    *place,
+                    crate::network::visit(&clear_label(stake), stake, scan),
+                )
+            })
+            .collect()
     }
 }
 
@@ -142,46 +183,38 @@ pub(crate) struct Strip {
     /// The enemy Stake, by `e_NN`.
     pub(crate) stake: String,
     /// The step.
-    pub(crate) step: Json,
-    /// The place in the route it goes in front of: the first step that leaves
-    /// home, or the route's end where none does.
+    step: Json,
+    /// The place in the route it goes in front of ([`leaving`]).
     place: usize,
+    /// The timeout the step it goes in front of gets, when that one carries
+    /// its own: the segment's whole length (module docs).
+    after_ms: Option<i64>,
 }
 
-/// The operations that write the round's scans of Stakes in doubt and its
-/// strip, the strip in front of a scan at the same place. The last place goes
-/// first, so none moves the place of another; they go before any other
-/// operation on the route, whose places they were read from. One the round
-/// has none of (its `Err`, which says why, is the caller's to keep) adds none.
-pub(crate) fn ops(
-    clears: &Result<Clears, DoubtRound>,
-    strip: &Result<Strip, StripRound>,
-) -> Vec<Json> {
-    let mut steps: Vec<(usize, Json)> = strip
-        .iter()
-        .map(|strip| (strip.place, strip.step.clone()))
-        .chain(
-            clears
-                .iter()
-                .flat_map(|clears| clears.stops.iter())
-                .map(|(place, stake)| {
-                    let scan = vec![crate::network::press("SCAN")];
-                    (
-                        *place,
-                        crate::network::visit(&clear_label(stake), stake, scan),
-                    )
-                }),
-        )
-        .collect();
-    // Stable, so two at one place keep the order above.
-    steps.sort_by_key(|(place, _)| *place);
-    steps
-        .into_iter()
-        .rev()
-        .map(|(place, step)| {
-            crate::playbook::op("add", &format!("/declarative/route/{place}"), Some(step))
-        })
-        .collect()
+impl Strip {
+    /// The operations that write it, its place and the timeout behind it read
+    /// from the round's own plan, so they go in front of every other operation
+    /// of the offer.
+    pub(crate) fn ops(&self) -> Vec<Json> {
+        let mut ops = Vec::new();
+        if let Some(timeout) = self.after_ms {
+            ops.push(crate::playbook::op(
+                "add",
+                &format!("{ROUTE}{}/timeout_ms", self.place),
+                Some(number(timeout)),
+            ));
+        }
+        ops.push(add_step(self.place, self.step.clone()));
+        ops
+    }
+}
+
+/// Where a route's steps are, in a playbook.
+const ROUTE: &str = "/declarative/route/";
+
+/// The operation that puts `step` in front of the route's step at `place`.
+fn add_step(place: usize, step: Json) -> Json {
+    crate::playbook::op("add", &format!("{ROUTE}{place}"), Some(step))
 }
 
 /// The round's own plan does not read as a playbook with a route.
@@ -204,19 +237,69 @@ fn route_of(text: &str) -> Result<Vec<Json>, Unread> {
     }
 }
 
-/// The scans of the Stakes in doubt that the route of `text` passes (module
-/// docs), or why there are none.
+/// `route` once `ops` are applied to it: each adds one whole step, at a place
+/// or at the end, or a member of a step, which moves none.
 ///
 /// # Errors
 ///
-/// [`DoubtRound::NoneInDoubt`], [`DoubtRound::NotPassed`] and
-/// [`DoubtRound::Unread`].
+/// [`Unread`] for an operation that is neither.
+fn with_ops(mut route: Vec<Json>, ops: &[Json]) -> Result<Vec<Json>, Unread> {
+    for op in ops {
+        let (Some(Json::String(verb)), Some(Json::String(path)), Some(value)) =
+            (op.get("op"), op.get("path"), op.get("value"))
+        else {
+            return Err(Unread);
+        };
+        let place = path.strip_prefix(ROUTE).ok_or(Unread)?;
+        if verb != "add" {
+            return Err(Unread);
+        }
+        if place == "-" {
+            route.push(value.clone());
+        } else if let Some((step, _)) = place.split_once('/') {
+            let step: usize = step.parse().map_err(|_| Unread)?;
+            if step >= route.len() {
+                return Err(Unread);
+            }
+        } else {
+            let place: usize = place.parse().map_err(|_| Unread)?;
+            if place > route.len() {
+                return Err(Unread);
+            }
+            route.insert(place, value.clone());
+        }
+    }
+    Ok(route)
+}
+
+/// Whether `step` already scans the Stake `id`.
+fn scans(step: &Json, id: &str) -> bool {
+    let Some(visit) = step.get("interface") else {
+        return false;
+    };
+    let here = visit
+        .get("beacon")
+        .and_then(|beacon| beacon.get("beacon_id"))
+        .is_some_and(|named| *named == string(id));
+    let scan = crate::network::press("SCAN");
+    here && matches!(visit.get("rows"), Some(Json::Array(rows)) if rows.contains(&scan))
+}
+
+/// The scans of the Stakes in doubt that the route of `text` passes once `ops`,
+/// the offer's other operations, are applied to it (module docs), or why there
+/// are none.
+///
+/// # Errors
+///
+/// [`DoubtRound::NoneInDoubt`], [`DoubtRound::Countersigned`],
+/// [`DoubtRound::NotPassed`] and [`DoubtRound::Unread`].
 pub(crate) fn clears(
     situation: &Situation,
     tuning: &Tuning,
     text: &str,
+    ops: &[Json],
 ) -> Result<Clears, DoubtRound> {
-    let doubted: Vec<(&str, [i32; 3])> = situation
+    let mut doubted: Vec<(&str, [i32; 3])> = situation
         .own_beacons()
         .filter(|beacon| beacon.works.in_doubt)
         .map(|beacon| (beacon.id.as_str(), beacon.at))
@@ -224,7 +307,13 @@ pub(crate) fn clears(
     if doubted.is_empty() {
         return Err(DoubtRound::NoneInDoubt);
     }
-    let route = route_of(text).map_err(|Unread| DoubtRound::Unread)?;
+    let route = route_of(text)
+        .and_then(|route| with_ops(route, ops))
+        .map_err(|Unread| DoubtRound::Unread)?;
+    doubted.retain(|(id, _)| !route.iter().any(|step| scans(step, id)));
+    if doubted.is_empty() {
+        return Err(DoubtRound::Countersigned);
+    }
     let mut stops: Vec<(usize, String)> = Vec::new();
     let mut stands = situation.commander().map(column);
     for (index, step) in route.iter().enumerate() {
@@ -253,12 +342,15 @@ pub(crate) fn clears(
         stops.extend(passed.into_iter().map(|(_, id)| (index, id.to_owned())));
         stands = Some(to);
     }
+    let left: Vec<String> = doubted
+        .iter()
+        .filter(|(id, _)| !stops.iter().any(|(_, held)| held == id))
+        .map(|(id, _)| (*id).to_owned())
+        .collect();
     if stops.is_empty() {
-        return Err(DoubtRound::NotPassed {
-            stakes: doubted.iter().map(|(id, _)| (*id).to_owned()).collect(),
-        });
+        return Err(DoubtRound::NotPassed { stakes: left });
     }
-    Ok(Clears { stops })
+    Ok(Clears { stops, left })
 }
 
 /// The round's strip (module docs), or why there is none.
@@ -266,14 +358,19 @@ pub(crate) fn clears(
 /// # Errors
 ///
 /// [`StripRound::NotWanted`] when the seat has no core;
-/// [`StripRound::NoneSeen`] and [`StripRound::Unread`].
+/// [`StripRound::NoneSeen`], [`StripRound::TooFar`] and [`StripRound::Unread`].
 pub(crate) fn strip(
     situation: &Situation,
     tuning: &Tuning,
     text: &str,
 ) -> Result<Strip, StripRound> {
     let core = situation.core().ok_or(StripRound::NotWanted)?;
-    let target = situation
+    let from = match situation.commander() {
+        Some(at) => at,
+        // A commander the seat is not shown works from its core.
+        None => core.at,
+    };
+    let known: Vec<_> = situation
         .known_guns
         .iter()
         .filter(|gun| gun.machine == KnownMachine::Sentry)
@@ -292,8 +389,17 @@ pub(crate) fn strip(
             let far = distance2(core.at, sentry.at)?;
             Some(((at_a_core, far, sentry.at), stake))
         })
-        .min_by_key(|(key, _)| *key);
-    let ((_, _, at), stake) = target.ok_or(StripRound::NoneSeen)?;
+        .collect();
+    if known.is_empty() {
+        return Err(StripRound::NoneSeen);
+    }
+    let ((_, _, at), stake) = known
+        .into_iter()
+        .filter(|(_, stake)| {
+            least_ms(tuning, from, stake.at).is_some_and(|least| least <= situation.segment_ms)
+        })
+        .min_by_key(|(key, _)| *key)
+        .ok_or(StripRound::TooFar)?;
     let row = object(vec![(
         "tamper",
         object(vec![
@@ -301,22 +407,44 @@ pub(crate) fn strip(
             ("machine", voxel_json(at)),
         ]),
     )]);
+    let route = route_of(text).map_err(|Unread| StripRound::Unread)?;
+    let place = leaving(situation, tuning, &route).map_err(|Unread| StripRound::Unread)?;
     Ok(Strip {
         stake: stake.id.clone(),
         step: crate::network::visit(STRIP_SENTRY, &stake.id, vec![row]),
-        place: leaving(situation, tuning, text).map_err(|Unread| StripRound::Unread)?,
+        place,
+        after_ms: route
+            .get(place)
+            .and_then(|step| step.get("timeout_ms"))
+            .map(|_| situation.segment_ms),
     })
 }
 
-/// The place in the route of `text` of the first step that takes the
-/// commander out of reach of where it stands, or somewhere the file does not
-/// say; the route's end where none does.
+/// The least time a commander at `from` takes to strip a machine of the Stake
+/// at `stake`, game milliseconds: the straight way to within its reach, at the
+/// cheapest step, and the work there. A floor, never an estimate; `None` for a
+/// figure that does not fit.
+fn least_ms(tuning: &Tuning, from: [i32; 3], stake: [i32; 3]) -> Option<i64> {
+    let across = |p: i32, q: i32| i64::from(p).checked_sub(i64::from(q)).map(i64::abs);
+    let voxels = across(from[0], stake[0])?
+        .max(across(from[1], stake[1])?)
+        .checked_sub(i64::from(tuning.interface_range_voxels))?
+        .max(0);
+    tuning
+        .least_walk_ms(voxels)?
+        .checked_add(tuning.times.visit_handshake)?
+        .checked_add(tuning.times.strip_machine)
+}
+
+/// The place in `route` of the first step that takes the commander out of
+/// reach of where it stands, or somewhere the file does not say; the route's
+/// end where none does. Where it stands, and not its home: a commander out at
+/// an outpost goes for the Sentry from there, before it walks home.
 ///
 /// # Errors
 ///
 /// [`Unread`].
-fn leaving(situation: &Situation, tuning: &Tuning, text: &str) -> Result<usize, Unread> {
-    let route = route_of(text)?;
+fn leaving(situation: &Situation, tuning: &Tuning, route: &[Json]) -> Result<usize, Unread> {
     let stands = situation.commander().map(column);
     for (index, step) in route.iter().enumerate() {
         let stays = match goes(situation, step).map_err(|_| Unread)? {
@@ -367,18 +495,16 @@ fn goes(situation: &Situation, step: &Json) -> Result<Goes, Misread> {
                 .and_then(|beacon| beacon_column(situation, beacon)),
         ));
     }
-    if let Some(place) = step.get("place_beacon").or_else(|| step.get("hold")) {
-        return match place.get("at") {
-            // A hold with no place waits where the commander stands.
-            None if step.get("hold").is_some() => Ok(Goes::Nowhere),
-            None => Ok(Goes::Unsaid),
-            Some(at) => location(situation, at),
-        };
+    let walk = step
+        .get("place_beacon")
+        .map(|place| place.get("at"))
+        .or_else(|| step.get("move").map(|walk| walk.get("to")));
+    match walk {
+        // Any other step waits or acts where the commander stands.
+        None => Ok(Goes::Nowhere),
+        Some(None) => Ok(Goes::Unsaid),
+        Some(Some(at)) => location(situation, at),
     }
-    if step.get("move").is_some() {
-        return Ok(Goes::Unsaid);
-    }
-    Ok(Goes::Nowhere)
 }
 
 /// Where a `gp.v1.Location` is, as far as the file says: a voxel, a Stake by
@@ -459,35 +585,74 @@ fn passes(from: [i32; 2], to: [i32; 2], stake: [i32; 2], reach: u16) -> Option<i
     near.then_some(along)
 }
 
-/// The round's sentence for the doubt it clears, for Easy's memo: empty
-/// unless the scans were sealed.
+/// The round's sentence for the Stakes in doubt, for Easy's memo: those it
+/// scans, those its route does not pass, and a turn at the seal. `None` where
+/// there is nothing to say, and for a call the gateway refused, which the
+/// host's log says.
 #[must_use]
 pub(crate) fn doubt_why(round: &DoubtRound) -> Option<String> {
+    let left = |stakes: &[String]| {
+        format!(
+            "It leaves {} in doubt: its route does not pass there.",
+            stakes.join(", ")
+        )
+    };
     match round {
-        DoubtRound::Written { stakes } => Some(format!(
-            "It scans {} on its way, to clear the doubt there.",
+        DoubtRound::Written { stakes, left: past } => {
+            let scans = format!(
+                "It scans {} on its way, to clear the doubt there.",
+                stakes.join(", ")
+            );
+            Some(if past.is_empty() {
+                scans
+            } else {
+                format!("{scans} {}", left(past))
+            })
+        }
+        DoubtRound::NotPassed { stakes } => Some(left(stakes)),
+        DoubtRound::Withdrawn { stakes } => Some(format!(
+            "The Ledger turned down the round's last steps, so it scans none of {}.",
             stakes.join(", ")
         )),
-        _ => None,
+        DoubtRound::NotSealed => Some(String::from(
+            "The seal turned down the round's last steps, so it scans no Stake in doubt.",
+        )),
+        DoubtRound::NotWanted
+        | DoubtRound::NoneInDoubt
+        | DoubtRound::Countersigned
+        | DoubtRound::Unread
+        | DoubtRound::Refused(_) => None,
     }
 }
 
-/// The round's sentence for its strip, for Easy's memo: empty unless it was
-/// sealed.
+/// The round's sentence for its strip, for Easy's memo: where it goes, or why
+/// a strip its card asked for is not made. `None` where none was asked for,
+/// and for a call the gateway refused, which the host's log says.
 #[must_use]
 pub(crate) fn strip_why(round: &StripRound) -> Option<String> {
     match round {
         StripRound::Written { stake } => Some(format!(
             "Its commander goes to {stake} to strip the Sentry there."
         )),
-        _ => None,
+        StripRound::NoneSeen => Some(String::from("It knows of no enemy Sentry to strip.")),
+        StripRound::TooFar => Some(String::from(
+            "Every enemy Sentry it knows of is too far to reach and strip in this Push.",
+        )),
+        StripRound::Withdrawn { stake } => Some(format!(
+            "The Ledger turned down the round's last steps, so it does not go to strip the \
+             Sentry at {stake}."
+        )),
+        StripRound::NotSealed => Some(String::from(
+            "The seal turned down the round's last steps, so it strips no Sentry.",
+        )),
+        StripRound::NotWanted | StripRound::Unread | StripRound::Refused(_) => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        DoubtRound, StripRound, clear_label, clears, doubt_why, ops, passes, strip, strip_why,
+        Clears, DoubtRound, StripRound, clear_label, clears, doubt_why, passes, strip, strip_why,
     };
     use crate::situation::{Beacon, Feature, Kind, KnownGun, KnownMachine, Situation, Works};
     use crate::tuning::{Richness, Tuning};
@@ -541,14 +706,24 @@ mod tests {
         format!("{{\"declarative\": {{\"route\": [{steps}]}}}} // the round's own\n")
     }
 
-    const NO_DOUBT: Result<super::Clears, DoubtRound> = Err(DoubtRound::NotWanted);
-    const NO_STRIP: Result<super::Strip, StripRound> = Err(StripRound::NotWanted);
     const HOME: &str = r#"{"interface": {"beacon": {"beacon_id": "b_00"}, "rows": []}}"#;
-    const WAIT: &str = r#"{"hold": {"for_ms": 1000}}"#;
+    const WAIT: &str = r#"{"hold": {"ms": 1000}}"#;
     const FAR: &str = r#"{"place_beacon": {"at": {"voxel": {"x": 100, "y": 0, "z": 20}}}}"#;
+    const FAR_TIMED: &str =
+        r#"{"place_beacon": {"at": {"voxel": {"x": 100, "y": 0, "z": 20}}}, "timeout_ms": 112000}"#;
     const ON_THE_VENT: &str =
         r#"{"place_beacon": {"at": {"covering": {"feature_id": "vent_100_100"}}}}"#;
     const TOWARD: &str = r#"{"place_beacon": {"at": {"toward": {"feature_id": "vent_100_100"}}}}"#;
+
+    /// `situation` with the commander at `at`.
+    fn from(at: [i32; 3], situation: Situation) -> Situation {
+        Situation::of_places(
+            Some(at),
+            situation.beacons,
+            situation.features,
+            situation.known_guns,
+        )
+    }
 
     /// The core at the origin, three Stakes in doubt out along two legs and
     /// one far from both.
@@ -580,12 +755,21 @@ mod tests {
     #[test]
     fn the_stakes_in_doubt_a_route_passes_are_scanned_on_the_way() {
         let text = route(&[HOME, WAIT, FAR, ON_THE_VENT].join(", "));
-        let found = clears(&doubted(), &tuning(), &text);
+        let found = clears(&doubted(), &tuning(), &text, &[]);
         assert_eq!(
-            found.as_ref().map(super::Clears::stakes),
-            Ok(["b_02", "b_01", "b_03"].map(String::from).to_vec())
+            found
+                .as_ref()
+                .map(|found| (found.stakes(), found.left.clone())),
+            Ok((
+                ["b_02", "b_01", "b_03"].map(String::from).to_vec(),
+                vec![String::from("b_04")]
+            ))
         );
-        let written: Vec<String> = ops(&found, &NO_STRIP).iter().map(compact).collect();
+        let written: Vec<String> = found
+            .iter()
+            .flat_map(Clears::ops)
+            .map(|op| compact(&op))
+            .collect();
         let places: Vec<&str> = written
             .iter()
             .filter_map(|op| {
@@ -607,14 +791,14 @@ mod tests {
     fn a_place_the_file_does_not_name_makes_no_leg() {
         let broken = route(&[TOWARD, FAR].join(", "));
         assert_eq!(
-            clears(&doubted(), &tuning(), &broken),
+            clears(&doubted(), &tuning(), &broken, &[]),
             Err(DoubtRound::NotPassed {
                 stakes: ["b_01", "b_02", "b_03", "b_04"].map(String::from).to_vec(),
             })
         );
         let visit = r#"{"interface": {"beacon": {"beacon_id": "b_04"}, "rows": []}}"#;
         let visited = route(&[TOWARD, visit].join(", "));
-        let found = clears(&doubted(), &tuning(), &visited).expect("it visits one");
+        let found = clears(&doubted(), &tuning(), &visited, &[]).expect("it visits one");
         assert_eq!(found.stakes(), ["b_04"]);
     }
 
@@ -625,17 +809,17 @@ mod tests {
             beacon.works.in_doubt = false;
         }
         assert_eq!(
-            clears(&calm, &tuning(), &route(FAR)),
+            clears(&calm, &tuning(), &route(FAR), &[]),
             Err(DoubtRound::NoneInDoubt)
         );
         for text in [
             "not a playbook",
             "{}",
             r#"{"declarative": {"route": 7}}"#,
-            r#"{"declarative": {"route": [{"hold": {"at": {"voxel": {"x": "far"}}}}]}}"#,
+            r#"{"declarative": {"route": [{"move": {"to": {"voxel": {"x": "far"}}}}]}}"#,
         ] {
             assert_eq!(
-                clears(&doubted(), &tuning(), text),
+                clears(&doubted(), &tuning(), text, &[]),
                 Err(DoubtRound::Unread),
                 "{text}"
             );
@@ -674,9 +858,7 @@ mod tests {
             found.stake, "e_02",
             "seat 2's nearer Stake is not its owner's"
         );
-        let [op] = ops(&NO_DOUBT, &Ok(found))
-            .try_into()
-            .expect("one operation");
+        let [op] = found.ops().try_into().expect("one operation");
         let op = compact(&op);
         assert!(op.contains("/declarative/route/2\""), "{op}");
         assert!(op.contains("\"STRIP_MACHINE\""), "{op}");
@@ -686,9 +868,7 @@ mod tests {
         home_only.known_guns.remove(2);
         let found = strip(&home_only, &tuning(), &route(HOME)).expect("the core's Sentry");
         assert_eq!(found.stake, "e_01");
-        let [op] = ops(&NO_DOUBT, &Ok(found))
-            .try_into()
-            .expect("one operation");
+        let [op] = found.ops().try_into().expect("one operation");
         assert!(
             compact(&op).contains("/declarative/route/1\""),
             "at the end of a route that never leaves home: {op:?}"
@@ -721,24 +901,153 @@ mod tests {
         );
     }
 
-    /// A strip and a scan at one place: the strip stands first.
+    /// A commander out at an outpost goes for the Sentry from there: the core's
+    /// own visit, which opens every route Easy composes, is an errand too.
     #[test]
-    fn a_strip_stands_in_front_of_a_scan_at_the_same_place() {
+    fn a_strip_goes_before_the_walk_home_where_the_commander_is_out() {
+        let out = from([150, 0, 20], raidable());
+        let found = strip(&out, &tuning(), &route(&[WAIT, HOME, FAR].join(", ")));
+        let [op] = found.expect("a Sentry").ops().try_into().expect("one");
+        assert!(compact(&op).contains("/declarative/route/1\""), "{op:?}");
+    }
+
+    /// The placement a strip goes in front of was priced from home, so its
+    /// timeout becomes the segment's whole length, before the strip moves its
+    /// place; a step with no timeout of its own gets none.
+    #[test]
+    fn the_placement_behind_a_strip_gets_the_whole_segment() {
+        let text = route(&[HOME, FAR_TIMED, FAR_TIMED].join(", "));
+        let found = strip(&raidable(), &tuning(), &text).expect("a Sentry");
+        let [timeout, step] = found.ops().try_into().expect("two operations");
+        let timeout = compact(&timeout);
+        assert!(
+            timeout.contains("/declarative/route/1/timeout_ms\""),
+            "{timeout}"
+        );
+        assert!(timeout.contains("480000"), "{timeout}");
+        assert!(compact(&step).contains("/declarative/route/1\""));
+        let untimed = strip(&raidable(), &tuning(), &route(FAR)).expect("a Sentry");
+        assert_eq!(untimed.ops().len(), 1);
+    }
+
+    /// A Sentry the commander could not walk to and strip in the whole Push is
+    /// not gone for: the nearer one at a core is, though an outpost's comes
+    /// first; and with none in reach the strip is not written. The outpost
+    /// Stake is 196 voxels past the reach, the core's 56, at a voxel a second,
+    /// and the work is 9.5 s.
+    #[test]
+    fn a_sentry_past_the_pushs_walk_is_not_gone_for() {
+        let text = route(FAR);
+        let mut short = raidable();
+        for (segment_ms, taken) in [
+            (205_500, Ok("e_02")),
+            (205_499, Ok("e_01")),
+            (65_500, Ok("e_01")),
+            (65_499, Err(StripRound::TooFar)),
+        ] {
+            short.segment_ms = segment_ms;
+            let found = strip(&short, &tuning(), &text);
+            assert_eq!(
+                found.as_ref().map(|found| found.stake.as_str()),
+                taken.as_ref().copied(),
+                "{segment_ms}"
+            );
+        }
+    }
+
+    /// The walk to the strip is a leg of the route, and so is the walk back:
+    /// a Stake the way there passes is scanned on the way there.
+    #[test]
+    fn the_way_to_a_strip_passes_stakes_too() {
         let mut both = raidable();
         both.beacons.push(own("b_01", [50, 0], true));
-        let text = route(FAR);
-        let scans = clears(&both, &tuning(), &text);
-        let taken = strip(&both, &tuning(), &text);
-        let written: Vec<String> = ops(&scans, &taken).iter().map(compact).collect();
-        assert_eq!(written.len(), 2, "one of each: {written:?}");
-        assert!(written.iter().all(|op| op.contains("route/0\"")));
-        // Each is inserted in front of what stands there, so the last one
-        // written is the first the commander does.
-        assert!(
-            written
-                .last()
-                .is_some_and(|op| op.contains("STRIP_MACHINE"))
+        both.beacons.push(own("b_02", [200, 100], true));
+        let text = route(r#"{"place_beacon": {"at": {"voxel": {"x": 200, "y": 120, "z": 20}}}}"#);
+        let taken = strip(&both, &tuning(), &text).expect("a Sentry");
+        let ahead = taken.ops();
+        let found = clears(&both, &tuning(), &text, &ahead).expect("two passed");
+        assert_eq!(found.stakes(), ["b_01", "b_02"]);
+        let places: Vec<bool> = found
+            .ops()
+            .iter()
+            .map(compact)
+            .zip(["route/1\"", "route/0\""])
+            .map(|(op, place)| op.contains(place))
+            .collect();
+        assert_eq!(places, [true, true], "behind the strip, and before it");
+    }
+
+    /// The round's other last steps are walks too: the core's visit at the
+    /// route's end takes the commander home past a Stake, and a step put at
+    /// the front moves every place behind it.
+    #[test]
+    fn the_last_steps_are_legs_of_the_route() {
+        let add = |place: &str, step: &str| {
+            crate::playbook::op(
+                "add",
+                &format!("/declarative/route/{place}"),
+                Some(pharmakos_proto::json::read(step).expect("a step")),
+            )
+        };
+        let out = route(r#"{"place_beacon": {"at": {"voxel": {"x": 0, "y": 100, "z": 20}}}}"#);
+        assert!(matches!(
+            clears(&doubted(), &tuning(), &out, &[]),
+            Err(DoubtRound::NotPassed { .. })
+        ));
+        let visit = r#"{"interface": {"beacon": {"beacon_id": "b_04"}, "rows": []}}"#;
+        let behind = clears(&doubted(), &tuning(), &out, &[add("-", visit)]).expect("one");
+        assert_eq!(behind.stops, [(1, String::from("b_04"))]);
+        let ahead = [add("0", HOME), add("1/timeout_ms", "7"), add("-", visit)];
+        let shifted = clears(&doubted(), &tuning(), &out, &ahead).expect("one");
+        assert_eq!(shifted.stops, [(2, String::from("b_04"))]);
+        // An operation that is no step added is not read past.
+        for odd in [
+            crate::playbook::op("remove", "/declarative/route/0", None),
+            add("9", HOME),
+            add("9/timeout_ms", "7"),
+            add("first", HOME),
+            crate::playbook::op("add", "/title", Some(crate::wire::string("x"))),
+        ] {
+            assert_eq!(
+                clears(&doubted(), &tuning(), &out, std::slice::from_ref(&odd)),
+                Err(DoubtRound::Unread),
+                "{odd:?}"
+            );
+        }
+    }
+
+    /// A Stake the round already scans is not scanned twice, nor said to be
+    /// left in doubt.
+    #[test]
+    fn a_countersigned_stake_gets_no_second_scan() {
+        let scan = |stake: &str| {
+            format!(
+                r#"{{"interface": {{"beacon": {{"beacon_id": "{stake}"}}, "rows": [{{"press": {{"kind": "SCAN"}}}}]}}}}"#
+            )
+        };
+        let one = route(&[String::from(FAR), scan("b_01")].join(", "));
+        let found = clears(&doubted(), &tuning(), &one, &[]).expect("b_02 is passed");
+        assert_eq!(found.stakes(), ["b_02"]);
+        assert_eq!(found.left, ["b_03", "b_04"]);
+        let all = ["b_01", "b_02", "b_03", "b_04"].map(scan).join(", ");
+        assert_eq!(
+            clears(&doubted(), &tuning(), &route(&all), &[]),
+            Err(DoubtRound::Countersigned)
         );
+    }
+
+    /// A walk to a Stake by its name is a leg: the library's `to_core`.
+    #[test]
+    fn a_move_to_a_named_stake_is_a_leg() {
+        let to_core = r#"{"move": {"to": {"beacon_anchor": {"beacon_id": "b_00"}}}}"#;
+        let safest = r#"{"move": {"to": {"safest": {}}}}"#;
+        let out = from([80, 0, 20], doubted());
+        let found = clears(&out, &tuning(), &route(to_core), &[]).expect("two on the way home");
+        assert_eq!(found.stakes(), ["b_01", "b_02"]);
+        assert!(matches!(
+            clears(&out, &tuning(), &route(safest), &[]),
+            Err(DoubtRound::NotPassed { .. })
+        ));
     }
 
     /// A leg passes a Stake within reach of its line, its two ends included,
@@ -765,23 +1074,73 @@ mod tests {
         assert!(passes([low, low], [high, high], [low, high], u16::MAX).is_none());
     }
 
+    /// The memo says what it scans, what it leaves in doubt, and why a strip
+    /// its card asked for is not made; a refused call is the host's log's.
     #[test]
-    fn only_what_was_sealed_is_said() {
-        assert_eq!(
-            doubt_why(&DoubtRound::Written {
-                stakes: vec![String::from("b_00"), String::from("b_02")],
-            })
-            .as_deref(),
-            Some("It scans b_00, b_02 on its way, to clear the doubt there.")
-        );
-        assert_eq!(doubt_why(&DoubtRound::NoneInDoubt), None);
-        assert_eq!(
-            strip_why(&StripRound::Written {
-                stake: String::from("e_01"),
-            })
-            .as_deref(),
-            Some("Its commander goes to e_01 to strip the Sentry there.")
-        );
-        assert_eq!(strip_why(&StripRound::NoneSeen), None);
+    fn the_memo_says_what_is_scanned_left_and_stripped() {
+        let ids = |ids: &[&str]| ids.iter().map(|id| String::from(*id)).collect::<Vec<_>>();
+        let doubts = [
+            (
+                DoubtRound::Written {
+                    stakes: ids(&["b_00", "b_02"]),
+                    left: Vec::new(),
+                },
+                Some("It scans b_00, b_02 on its way, to clear the doubt there."),
+            ),
+            (
+                DoubtRound::Written {
+                    stakes: ids(&["b_01"]),
+                    left: ids(&["b_03"]),
+                },
+                Some(
+                    "It scans b_01 on its way, to clear the doubt there. It leaves b_03 in doubt: \
+                     its route does not pass there.",
+                ),
+            ),
+            (
+                DoubtRound::NotPassed {
+                    stakes: ids(&["b_03", "b_04"]),
+                },
+                Some("It leaves b_03, b_04 in doubt: its route does not pass there."),
+            ),
+            (
+                DoubtRound::Withdrawn {
+                    stakes: ids(&["b_01"]),
+                },
+                Some("The Ledger turned down the round's last steps, so it scans none of b_01."),
+            ),
+            (DoubtRound::NoneInDoubt, None),
+            (DoubtRound::Countersigned, None),
+        ];
+        for (round, said) in doubts {
+            assert_eq!(doubt_why(&round).as_deref(), said, "{round:?}");
+        }
+        let stake = || String::from("e_01");
+        let strips = [
+            (
+                StripRound::Written { stake: stake() },
+                Some("Its commander goes to e_01 to strip the Sentry there."),
+            ),
+            (
+                StripRound::NoneSeen,
+                Some("It knows of no enemy Sentry to strip."),
+            ),
+            (
+                StripRound::TooFar,
+                Some("Every enemy Sentry it knows of is too far to reach and strip in this Push."),
+            ),
+            (
+                StripRound::Withdrawn { stake: stake() },
+                Some(
+                    "The Ledger turned down the round's last steps, so it does not go to strip \
+                     the Sentry at e_01.",
+                ),
+            ),
+            (StripRound::NotWanted, None),
+            (StripRound::Unread, None),
+        ];
+        for (round, said) in strips {
+            assert_eq!(strip_why(&round).as_deref(), said, "{round:?}");
+        }
     }
 }

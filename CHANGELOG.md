@@ -39,7 +39,7 @@ section collects what lands, and the next tag's own pull request renames it to t
   that an enemy stripped runs its basic rote, so the arc warnings now read it that way until a
   row of your route mends it, and on what it may run from then on.
 - **Easy scans a Stake an enemy touched, when its route passes it** (decisions-log item 344). It
-  makes no detour, and says which Stakes in doubt it passed by. Easy itself never strips.
+  makes no detour, and its notes name the Stakes it leaves in doubt. Easy itself never strips.
 - **A new opponent: Sapper** (decisions-log item 344). It builds and scouts for four rounds, then in
   round 5 sends its commander to strip a Sentry of yours it has seen. It guards nothing, so while its
   commander is away its home is unwatched.
@@ -65,6 +65,16 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **Saves:** a match saved by `0.4.0-m5` does not load in this build, and its private replay does
   not play back, since the rules table changed (revisions 19 and 20). Finish or abandon an older match
   before upgrading.
+
+### For programs and testing
+
+- **What the gateway tells a program of tampering** (decisions-log item 344): the beacon list says
+  which of the seat's own Stakes are in doubt (`in_doubt`), and the briefing, in a Lull, the enemy
+  guns the seat knows of, each with its owner, kind, place and the sighting's age (`known_guns`).
+- **Tampering counted** (experimental; decisions-log item 344): `gamectl match tally`
+  (`pharmakos.match-tally.v6`) and each match of `gamectl arena --format json`
+  (`pharmakos.arena-result.v4`) count each seat's strips, the marks against it, its scans and the
+  doubts they cleared (`tampering`).
 
 ## 0.4.0-m5
 

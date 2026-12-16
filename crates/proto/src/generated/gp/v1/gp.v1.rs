@@ -957,8 +957,9 @@ pub mod press_row {
         /// Only the beacon's own seat scans it. It takes the rules table's
         /// `scan.base_ms`, and `scan.per_stripped_ms` more for each machine it has
         /// to mend, fixed at its first tick; the Ledger prices the base, since what
-        /// the scan will find is settled when the commander stands there. Every stripped machine there runs
-        /// its Stake's install again, a doubt ends, and the seat is told what was
+        /// the scan will find is settled when the commander stands there. Every
+        /// stripped machine there runs its Stake's install again, a doubt ends, and
+        /// the seat is told what was
         /// found (M6's `tamp1`). A scan that found something or ended a doubt
         /// restarts the Stake's run. One that did neither leaves the run alone,
         /// and at a Stake that is online (standing, lit, Vouched or
@@ -4187,10 +4188,11 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Chooser".i
             Benches = 3,
             /// Every Stake of the seat's own in doubt that the round's route
             /// passes: one a step of it visits, or one within the commander's reach
-            /// (`commander.interface_range_voxels`) of the straight line between
-            /// two steps whose places the file names. A Stake the route does not
-            /// pass is left in doubt, since the walk there is the round's to weigh.
-            /// `scan` only (M6's `tamp3`).
+            /// (`commander.interface_range_voxels`) of the straight line from where
+            /// the commander stands to the first step, or from one step to the next,
+            /// between places the file names. A Stake the route does not pass is left
+            /// in doubt, since the walk there is the round's to weigh. `scan` only
+            /// (M6's `tamp3`).
             Doubted = 4,
         }
         impl Kind {
@@ -4624,16 +4626,16 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Underwrite
         #[prost(message, tag="15")]
         Scan(Scan),
         /// Strip one enemy Sentry (M6's `tamp3`; `study.md`, section 3.5): the
-        /// commander walks to it before the route's first step that leaves home,
-        /// an enemy's home being most of a Push's walk away, and writes one
-        /// `tamper` row,
-        /// which returns it to its basic rote. Of the enemy Sentries the seat knows
-        /// (`GetBriefingResponse.known_guns`) it is an outpost's before a core's,
-        /// then the one nearest the seat's own core. A seat is never told which
-        /// Stake a Sentry answers to, so the visit is to the nearest Stake of that
-        /// enemy's the seat lists; a seat that knows of none writes nothing. Nothing is kept between rounds, so a card that means
-        /// one strip a match reads one round (`round`). At most one card of a
-        /// doctrine strips.
+        /// commander walks to it before the route's first step that takes it out of
+        /// reach of where it stands, an enemy's home being most of a Push's walk
+        /// away, and writes one `tamper` row, which returns it to its basic rote.
+        /// Of the enemy Sentries the seat knows (`GetBriefingResponse.known_guns`)
+        /// and could reach and strip within the Push, it is an outpost's before a
+        /// core's, then the one nearest the seat's own core. A seat is never told
+        /// which Stake a Sentry answers to, so the visit is to the nearest Stake of
+        /// that enemy's the seat lists; a seat that knows of none writes nothing.
+        /// Nothing is kept between rounds, so a card that means one strip a match
+        /// reads one round (`round`). At most one card of a doctrine strips.
         #[prost(message, tag="16")]
         StripSentry(StripSentry),
     }

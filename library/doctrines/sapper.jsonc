@@ -8,10 +8,10 @@
 // its enemy has gone stale, so its scouts find a Sentry to go for, then the
 // seams and vents it does not cover, the vents it can tap, and a stepping
 // stone, ranked by worth over time. Card 2 is the strip, in round 5 alone, so
-// it strips once a match at most: of the enemy Sentries it has seen, an
-// outpost's before a core's, then the one nearest its own core, before any
-// other errand away from home, since the walk takes most of a Push. Where it
-// has seen none by round 5 it strips nothing. Card 3
+// it strips once a match at most: of the enemy Sentries it has seen and could
+// strip within the Push, an outpost's before a core's, then the one nearest
+// its own core, before any other errand it must walk to, since the walk takes
+// most of a Push. Where it has seen none by round 5 it strips nothing. Card 3
 // queues the Resonance Spire once the licence is held.
 //
 // It raises no guard post and no Sentry, arms no gun and never vouches. Its

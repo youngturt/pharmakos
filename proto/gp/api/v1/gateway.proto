@@ -870,7 +870,7 @@ message KnownGun {
   gp.v1.Voxel at = 3;
 
   // Game milliseconds since the seat last saw it; 0 while it is in live
-  // vision. A remembered one is never 0.
+  // vision.
   int32 sighting_age_ms = 4;
 }
 

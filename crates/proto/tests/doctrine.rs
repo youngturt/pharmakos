@@ -572,6 +572,20 @@ fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
             DoctrineError::NotInAPool(at(3, Some(3))),
         ),
         (
+            "a scan of the Stakes in doubt in a pool",
+            |d| {
+                pool(card(d, 2))
+                    .cards
+                    .push(scan_card(steward_play::site::Kind::Doubted));
+            },
+            DoctrineError::NotInAPool(at(3, Some(3))),
+        ),
+        (
+            "a strip in a pool",
+            |d| pool(card(d, 2)).cards.push(strip_card()),
+            DoctrineError::NotInAPool(at(3, Some(3))),
+        ),
+        (
             "a second Spire",
             |d| {
                 let spire = d.cards[0].clone();

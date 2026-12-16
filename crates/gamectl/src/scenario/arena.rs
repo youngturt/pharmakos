@@ -1051,6 +1051,7 @@ mod tests {
         assert!(text.contains("plan fingerprint 1122334455667788"), "{text}");
         assert!(text.contains("the seats holding contestants 1/0"), "{text}");
         assert!(text.contains("win_rate_percent 50"), "{text}");
+        assert!(text.contains("strips: "), "{text}");
         assert!(!text.contains("operator"), "{text}");
 
         let with_easy = ArenaResult {

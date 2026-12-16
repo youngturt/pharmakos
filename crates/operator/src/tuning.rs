@@ -538,6 +538,16 @@ fn refuse_zeros(rows: &[(&str, i64)]) -> Result<(), RulesError> {
 }
 
 impl Tuning {
+    /// The least time a commander takes to walk `voxels` along one axis, game
+    /// milliseconds: every step at the cheapest cost. A floor, never an
+    /// estimate; `None` for a figure that does not fit.
+    pub(crate) fn least_walk_ms(&self, voxels: i64) -> Option<i64> {
+        voxels
+            .checked_mul(self.step_cost_min)?
+            .checked_mul(1_000)?
+            .checked_div(self.commander_cost_per_second)
+    }
+
     /// Read the rows from the rules text.
     ///
     /// # Errors

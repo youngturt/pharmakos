@@ -1657,10 +1657,7 @@ fn walk_floor_ms(situation: &Situation, tuning: &Tuning, anchor: [i32; 2]) -> Op
         .max(across(y, cy)?)
         .checked_sub(tuning.sphere_radius_voxels)?
         .max(0);
-    voxels
-        .checked_mul(tuning.step_cost_min)?
-        .checked_mul(1_000)?
-        .checked_div(tuning.commander_cost_per_second)
+    tuning.least_walk_ms(voxels)
 }
 
 /// A goal's points and its own time, for a stone's worth: the Mine or

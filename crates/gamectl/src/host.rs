@@ -593,6 +593,7 @@ fn study_said(played: &Played) -> Vec<String> {
             pharmakos_operator::DoubtRound::Unread => Some(strings::operator_doubt_unread()),
             pharmakos_operator::DoubtRound::NotWanted
             | pharmakos_operator::DoubtRound::NoneInDoubt
+            | pharmakos_operator::DoubtRound::Countersigned
             | pharmakos_operator::DoubtRound::NotPassed { .. }
             | pharmakos_operator::DoubtRound::NotSealed
             | pharmakos_operator::DoubtRound::Withdrawn { .. }
@@ -606,6 +607,7 @@ fn study_said(played: &Played) -> Vec<String> {
             pharmakos_operator::StripRound::Unread => Some(strings::operator_strip_unread()),
             pharmakos_operator::StripRound::NotWanted
             | pharmakos_operator::StripRound::NoneSeen
+            | pharmakos_operator::StripRound::TooFar
             | pharmakos_operator::StripRound::NotSealed
             | pharmakos_operator::StripRound::Withdrawn { .. }
             | pharmakos_operator::StripRound::Written { .. } => None,
