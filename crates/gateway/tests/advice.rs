@@ -814,7 +814,7 @@ fn a_built_in_seats_sealed_plan_is_the_same_with_and_without_an_advisor_running(
 /// seat does, and asks it for the Sentry's target). S4's `draft0`: nor the seat's own Steward's
 /// draft, which the advisor files and never reads back. M4's `stew0`: nor the
 /// seat's own Steward, which the advisor never reads, changes or saves.
-const REFUSED: [(&str, &str); 15] = [
+const REFUSED: [(&str, &str); 16] = [
     ("save_notes", r#"{"notes":"written by the operator"}"#),
     ("save_draft", r#"{"label":"x","playbook_jsonc":"{}"}"#),
     ("list_drafts", "{}"),
@@ -832,6 +832,10 @@ const REFUSED: [(&str, &str); 15] = [
     ),
     ("compose_recycle_structure", r#"{"at":{"x":1,"y":1,"z":1}}"#),
     ("compose_turn_sentry", r#"{"at":{"x":1,"y":1,"z":1}}"#),
+    (
+        "compose_tamper",
+        r#"{"at":{"x":1,"y":1,"z":1},"act":"strip_stake"}"#,
+    ),
     ("get_steward_draft", "{}"),
     ("get_steward", "{}"),
     (

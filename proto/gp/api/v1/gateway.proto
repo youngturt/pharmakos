@@ -340,6 +340,14 @@ enum Method {
   // own Sentries only.
   METHOD_COMPOSE_TURN_SENTRY = 66 [(required_scope) = SCOPE_PLAN];
 
+  // "compose_tamper" — the visit that strips an enemy's gun or its whole
+  // Stake, from one map click on it (M6's `tamp4a`; docs/design/study.md,
+  // section 3.5): the enemy Stake the visit names and the `tamper` row. It
+  // answers from what the calling seat itself has seen, in sight now or
+  // remembered, and from nothing else. PHASE_CLOSED outside a Lull; it reads
+  // the frozen planning world and steps nothing (AGENTS.md section 3 rule 2).
+  METHOD_COMPOSE_TAMPER = 72 [(required_scope) = SCOPE_PLAN];
+
   // "get_steward_draft" — the round the calling seat's own Steward drafted
   // for it this Lull: a whole playbook, and for each part of it the JSON
   // Pointer of the part, the doctrine card that wrote it and one sentence of
@@ -948,6 +956,34 @@ message StudyLine {
   string prose = 14;
 }
 
+// A commander's work by hand at another seat's gun or key-core, as the view
+// tells it to the commander's own seat (M6's `tamp4a`; `study.md`, section
+// 3.5; `ViewEntity.hand_work`).
+message HandWork {
+  // The enemy Stake, by this viewer's name for it.
+  string beacon_id = 1;
+
+  // Where the work is: the gun's voxel, or the key-core's.
+  gp.v1.Voxel at = 2;
+
+  // Which act.
+  gp.v1.TamperRow.Act act = 3;
+
+  // False while the commander spends the visit handshake, before the work
+  // starts; true from the work's first tick.
+  bool working = 4;
+
+  // Game milliseconds left of the handshake, or of the work while `working`,
+  // as the world stood at this view's tick. The work's end is fixed as it
+  // starts (`study.md`, section 3.5), so it only counts down.
+  int32 left_ms = 5;
+
+  // What the commander is doing, in the gateway's words: "Stripping a
+  // Sentry", "Stripping a Stake", and while the handshake runs "About to
+  // strip a Sentry".
+  string title = 6;
+}
+
 // A Stake's study as the view tells it to its own seat (M5's `study4`;
 // `study.md` section 3.3; `ViewEntity.study`): the four witnesses of its time
 // online, each its own fact, the challenges its machines passed, and the proof
@@ -1070,7 +1106,10 @@ message GetRecapResponse {
   // From M5's `study4` it groups the seat's own study of the segment (`study.md`
   // section 4): the proof the Ledger entered on each line and the steps it
   // granted, the clean books, the challenges passed and the countersigns at
-  // each Stake, and each bench that went.
+  // each Stake, and each bench that went. From M6's `tamp4a` it tells the
+  // seat's own side of tampering (`study.md` section 4): its commander's work
+  // at an enemy's, done or broken and why; each mark against its own Stakes
+  // and each scan, with what it found; and its Stakes still in doubt.
   string prose = 1;
 
   // The Ledger's settlement for the calling seat at this recap (spec section
@@ -3000,6 +3039,41 @@ message ComposeTurnSentryResponse {
   gp.v1.InstallRoteRow row = 2;
 }
 
+// An enemy gun or Stake the calling seat has seen, from one map click on it,
+// and what its commander is to do there (M6's `tamp4a`).
+message ComposeTamperRequest {
+  // A voxel of the clicked gun's or Stake's column. Only its column is read.
+  gp.v1.Voxel at = 1;
+
+  // STRIP_MACHINE, on a gun's column: strip that gun. STRIP_STAKE, on a
+  // gun's or a Stake's column: strip the whole Stake. Required.
+  gp.v1.TamperRow.Act act = 2;
+}
+
+// The visit that strips it, as a route step writes it: `beacon_id` is the
+// calling seat's handle for the enemy Stake, `e_NN`, and `row` the `tamper`
+// row, which stands alone in its step.
+//
+// WHICH STAKE A GUN ANSWERS TO is its own seat's to know and is never told.
+// From a gun's column `beacon_id` is the Stake nearest to it, by the straight
+// line, of those the calling seat knows the gun's owner to hold. The step
+// fails `no_such_machine` once the commander is there where that guess is
+// wrong, where a gun the seat remembers has gone since, and where the gun is
+// still going up, which is its own seat's to know. NOT_FOUND, one answer for all, in the gateway's words "no enemy gun
+// or Stake you have seen stands on this column", where the seat has seen
+// neither there, so it never says that something unseen stands there; and
+// NOT_FOUND too where it knows of no Stake of the gun's owner.
+// INVALID_ARGUMENT for STRIP_MACHINE on a Stake's own column: a core's gun
+// is stripped with its Stake.
+message ComposeTamperResponse {
+  string beacon_id = 1;
+  gp.v1.TamperRow row = 2;
+
+  // What is stripped, in the gateway's words, for a client's button and its
+  // step's label: "Strip the Sentry at (120, 88)", "Strip the Stake e_01".
+  string title = 3;
+}
+
 // What the operator would file on a timeout, so a seat can see the cost of one
 // (spec section 14). Always qualifies.
 //
@@ -3686,6 +3760,39 @@ message ViewEntity {
   // seat, and to a spectator with no fog, as a Stake's `study` is. Unset on
   // everything else.
   gp.v1.BuildTarget.Line line = 33;
+
+  // On a beacon: true while the Stake is in doubt (M6's `tamp4a`;
+  // `study.md`, section 3.4): something marked it, and its own commander has
+  // not scanned it since. Told only to the beacon's own seat, and to a
+  // spectator with no fog, as `BeaconSummary.in_doubt` is told to its own
+  // seat: an enemy is never told. Unset on everything else; the gateway never
+  // writes it false.
+  optional bool in_doubt = 34;
+
+  // On a gun, and on a core for its own gun: true while a commander's work
+  // has left it stripped (M6's `tamp4a`; `study.md`, section 3.5), so it runs
+  // its kind's basic rote and not the one its Stake installed, until its own
+  // commander installs a rote for its kind there or scans the Stake. Told
+  // only to its own seat, and to a spectator with no fog: the toucher learns
+  // of its own work from the feed and the recap. Unset on everything else;
+  // the gateway never writes it false.
+  optional bool stripped = 35;
+
+  // On a unit `marked_by` names a Stake for: true while every Stake it names
+  // is in doubt (M6's `tamp4a`; `study.md`, section 3.7), so the marked
+  // contact is unconfirmed and no card fires on the mark; a gun still fires on
+  // what its own sensor finds. Told where `marked_by` is told. Unset on
+  // everything else; the gateway never writes it false.
+  optional bool unconfirmed = 36;
+
+  // On a commander at work on another seat's gun or key-core (M6's `tamp4a`;
+  // `study.md`, section 3.5): where it stands to it, and how long is left.
+  // Told only to the commander's own seat, and to a spectator with no fog. A
+  // seat whose sensors see a hand at a Stake of its own not already in doubt
+  // is told by `marked_against` on its feed, with the place and whose
+  // commander it was, and never how much of the work is left. Unset on
+  // everything else.
+  HandWork hand_work = 37;
 
   // A grade of holdfast (holdfast.md, section 6). Values are added at the
   // end as the ladder is built: Commissioned with S4's slice 3.

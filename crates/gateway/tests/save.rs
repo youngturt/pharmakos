@@ -1410,11 +1410,16 @@ fn without_gun_names(text: &str) -> String {
         && let Some((_, Json::Object(facts))) = recap.iter_mut().find(|(key, _)| key == "facts")
     {
         let had = facts.len();
-        facts.retain(|(key, _)| key != "blast_own" && key != "ward_drops" && key != "study");
+        facts.retain(|(key, _)| {
+            !matches!(
+                key.as_str(),
+                "blast_own" | "ward_drops" | "study" | "tampering"
+            )
+        });
         assert_eq!(
-            facts.len().saturating_add(3),
+            facts.len().saturating_add(4),
             had,
-            "the record's own blasts, dropped wards and study were there to leave out"
+            "the record's own blasts, dropped wards, study and tampering were there to leave out"
         );
         if let Some((_, Json::Array(rows))) = facts.iter_mut().find(|(key, _)| key == "sentry_fire")
         {
@@ -1609,7 +1614,8 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
         format!(
             "{live} This match was resumed from a save an earlier build wrote, which kept no \
              record of the wards that lost their cover, no count of Sentry fire, no count of the \
-             blasts that hit your own and no record of your study for this round."
+             blasts that hit your own, no record of your study and no record of tampering for \
+             this round."
         ),
         "the live recap, and the one sentence for the records that were not kept"
     );

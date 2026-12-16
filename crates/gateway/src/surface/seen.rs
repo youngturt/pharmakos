@@ -3,7 +3,8 @@
 
 //! What a seat has seen of its enemies' guns and Stakes' grades, for its
 //! verifier scope (M6's `tamp2`; `docs/design/study.md`, section 4) and, the
-//! guns, for its briefing (`tamp3`).
+//! guns, for its briefing (`tamp3`); and the guns and the Stakes themselves,
+//! for `compose_tamper` (`tamp4a`).
 //!
 //! The Ledger warns a commander that works in an enemy gun's fire, and prices
 //! the strip of a whole Stake by its grade. Both are facts of another seat's,
@@ -44,7 +45,9 @@ use pharmakos_proto::said;
 use pharmakos_sim::holdfast::Grade;
 use pharmakos_sim::knowledge::AssetKind;
 use pharmakos_sim::rote::Machine;
-use pharmakos_sim::tables::{BeaconId, NOT_RUINED, QuarterTurns, SeatId, StructureKind};
+use pharmakos_sim::tables::{
+    BeaconId, BeaconName, NOT_RUINED, QuarterTurns, SeatId, StructureKind, parse_beacon_name,
+};
 use pharmakos_sim::world::World;
 use pharmakos_verifier::KnownGun;
 
@@ -54,6 +57,39 @@ use crate::host::LiveVision;
 use crate::surface::Surface;
 use crate::surface::knowledge::{Remembered, beacon_of, core_beacon_of, sightings_of};
 use crate::view;
+
+/// An enemy Stake a seat has seen: whose, where, and the seat's `e_NN` handle
+/// for it with that handle's number.
+pub(crate) struct KnownStake {
+    pub(crate) owner: SeatId,
+    pub(crate) at: Voxel,
+    pub(crate) handle: String,
+    number: u32,
+}
+
+/// The Stake of `stakes` nearest to `gun` by the straight line, of those its
+/// owner is known to hold, the lowest handle first where two are as near:
+/// which Stake a gun answers to is its own seat's to know (`study.md`,
+/// section 3.5), so this is a guess. The operator measures and breaks a tie the
+/// same way (`crates/operator/src/tamper.rs`), over the Stakes `list_beacons`
+/// tells it, which still name one the seat now sees is gone.
+pub(crate) fn nearest_stake<'a>(
+    stakes: &'a [KnownStake],
+    gun: &KnownGun,
+) -> Option<&'a KnownStake> {
+    // Two `i32`s are less than 2^32 apart, so a square is below 2^64 and three
+    // of them never reach a `u128`'s end: nothing here saturates.
+    let apart = |a: i32, b: i32| u128::from(a.abs_diff(b)).saturating_pow(2);
+    stakes
+        .iter()
+        .filter(|stake| stake.owner == gun.owner)
+        .min_by_key(|stake| {
+            let square = apart(stake.at.x, gun.at.x)
+                .saturating_add(apart(stake.at.y, gun.at.y))
+                .saturating_add(apart(stake.at.z, gun.at.z));
+            (square, stake.number)
+        })
+}
 
 /// One known gun as the briefing tells it.
 fn told_gun(gun: KnownGun) -> Result<Json, Error> {
@@ -113,33 +149,7 @@ impl Surface {
         };
         let mut guns = guns_in_sight(world, seat, &sees)?;
         guns.extend(core_guns_in_sight(world, seat, &sees)?);
-        // The last thing seen on each column, a gun or not: its age, then a
-        // gun before anything else seen as freshly.
-        let mut last: BTreeMap<(i32, i32), (Remembered, Option<Machine>)> = BTreeMap::new();
-        for remembered in sightings_of(world, seat)? {
-            let machine = match remembered.kind {
-                AssetKind::Structure => remembered.blueprint.and_then(Machine::of_kind),
-                AssetKind::Beacon => (core_beacon_of(world, remembered.owner)
-                    == Some(beacon_of(&remembered)?))
-                .then_some(Machine::Core),
-                // Nothing that moves or lies about stands on a column.
-                AssetKind::Commander | AssetKind::Unit | AssetKind::Wreck | AssetKind::Unknown => {
-                    continue;
-                }
-            };
-            let key = |(seen, machine): &(Remembered, Option<Machine>)| {
-                (seen.age_ms, machine.is_none(), seen.asset)
-            };
-            let column = (remembered.at.x, remembered.at.y);
-            let found = (remembered, machine);
-            match last.get(&column) {
-                Some(held) if key(held) <= key(&found) => {}
-                Some(_) | None => {
-                    last.insert(column, found);
-                }
-            }
-        }
-        for (seen, machine) in last.into_values() {
+        for (seen, machine) in last_seen(world, sightings_of(world, seat)?)?.into_values() {
             let Some(machine) = machine else {
                 continue;
             };
@@ -179,6 +189,80 @@ impl Surface {
         guns.into_iter().map(told_gun).collect()
     }
 
+    /// Every enemy Stake `seat` has seen (the module doc): those in its live
+    /// vision, then those it remembers, less one whose place is in sight now,
+    /// where the live look has said what stands, one whose column it has since
+    /// seen something else on, so a fallen Stake never stands in for the one
+    /// raised where it was, and one of a seat that has left the match.
+    /// `vision` is the hosted world's own.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::enemy_grades`], and as
+    /// [`crate::surface::knowledge::sightings_of`].
+    pub(crate) fn known_stakes(
+        &self,
+        seat: SeatId,
+        vision: &LiveVision,
+    ) -> Result<Vec<KnownStake>, Error> {
+        let world = self.host()?.world();
+        let beacons = world.beacons();
+        let filter = FogFilter::new(self.fog_policy(), vision);
+        let mut found: Vec<(u32, SeatId, Voxel)> = Vec::new();
+        for row in 0..beacons.ids().len() {
+            if let Some(id) = self.enemy_beacon_in_sight(seat, vision, row)? {
+                let owner = SeatId::new(at_row(beacons.seats(), row, "beacon seat")?);
+                let at = view::voxel_of(at_row(beacons.positions(), row, "beacon position")?);
+                found.push((id, owner, at));
+            }
+        }
+        for (seen, _) in last_seen(world, sightings_of(world, seat)?)?.into_values() {
+            if seen.kind != AssetKind::Beacon {
+                continue;
+            }
+            let (id, at, owner) = (beacon_of(&seen)?, seen.at, seen.owner);
+            let in_sight = filter.visible(
+                Viewer::Seat(seat),
+                &Audience::World {
+                    owner: Some(owner),
+                    at,
+                },
+            );
+            if owner != seat
+                && !in_sight
+                && is_in_match(world, owner)
+                && found.iter().all(|(held, ..)| *held != id)
+            {
+                found.push((id, owner, at));
+            }
+        }
+        found
+            .into_iter()
+            .map(|(id, owner, at)| {
+                let unnamed = || {
+                    Error::internal(said!(
+                        "seat {} knows beacon {} and holds no handle for it",
+                        seat.raw(),
+                        id
+                    ))
+                };
+                let handle = self
+                    .views
+                    .foreign_beacon_handle(Viewer::Seat(seat), id)
+                    .ok_or_else(unnamed)?;
+                let Some(BeaconName::Foreign(number)) = parse_beacon_name(&handle) else {
+                    return Err(unnamed());
+                };
+                Ok(KnownStake {
+                    owner,
+                    at,
+                    handle,
+                    number,
+                })
+            })
+            .collect()
+    }
+
     /// The grade in force at each enemy Stake in `seat`'s live vision, by the
     /// Stake's handle, which every viewer that sees it is told. `vision` is
     /// the hosted world's own.
@@ -216,6 +300,44 @@ impl Surface {
         }
         Ok(grades)
     }
+}
+
+/// A thing seen on a column, and the gun it is, where it is one.
+type Seen = (Remembered, Option<Machine>);
+
+/// The last thing seen on each column, of `sightings`: the freshest, a gun or a
+/// Stake or neither, and the gun it is; a gun before anything else seen as
+/// freshly. What moves or lies about stands on no column and is left out.
+///
+/// # Errors
+///
+/// As [`beacon_of`].
+fn last_seen(
+    world: &World,
+    sightings: Vec<Remembered>,
+) -> Result<BTreeMap<(i32, i32), Seen>, Error> {
+    let mut last: BTreeMap<(i32, i32), Seen> = BTreeMap::new();
+    for remembered in sightings {
+        let machine = match remembered.kind {
+            AssetKind::Structure => remembered.blueprint.and_then(Machine::of_kind),
+            AssetKind::Beacon => (core_beacon_of(world, remembered.owner)
+                == Some(beacon_of(&remembered)?))
+            .then_some(Machine::Core),
+            AssetKind::Commander | AssetKind::Unit | AssetKind::Wreck | AssetKind::Unknown => {
+                continue;
+            }
+        };
+        let key = |(seen, machine): &Seen| (seen.age_ms, machine.is_none(), seen.asset);
+        let column = (remembered.at.x, remembered.at.y);
+        let found = (remembered, machine);
+        match last.get(&column) {
+            Some(held) if key(held) <= key(&found) => {}
+            Some(_) | None => {
+                last.insert(column, found);
+            }
+        }
+    }
+    Ok(last)
 }
 
 /// Whether `owner` is still in the match: one the seat table does not hold
@@ -336,4 +458,48 @@ fn core_guns_in_sight(
         }
     }
     Ok(guns)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KnownStake, nearest_stake};
+    use pharmakos_proto::gp::v1::Voxel;
+    use pharmakos_sim::rote::Machine;
+    use pharmakos_sim::tables::SeatId;
+
+    /// The nearest Stake of the gun's own seat by the straight line, height
+    /// counted, whatever nearer Stake another seat holds; the lowest handle
+    /// where two are as near; and none where its seat has none known.
+    #[test]
+    fn a_guns_stake_is_the_nearest_its_own_seat_is_known_to_hold() {
+        let [theirs, third, neither] = [1, 2, 3].map(SeatId::new);
+        let stake = |number: u32, owner, [x, y, z]: [i32; 3]| KnownStake {
+            owner,
+            at: Voxel { x, y, z },
+            handle: format!("e_{number:02}"),
+            number,
+        };
+        let stakes = [
+            stake(5, theirs, [10, 0, 0]),
+            stake(4, theirs, [-10, 0, 0]),
+            stake(3, theirs, [0, 0, 11]),
+            stake(2, third, [1, 0, 0]),
+            stake(1, theirs, [i32::MAX, i32::MIN, 0]),
+        ];
+        let of = |owner, stakes| {
+            let gun = pharmakos_verifier::KnownGun {
+                owner,
+                machine: Machine::Core,
+                at: Voxel { x: 0, y: 0, z: 0 },
+                facing: None,
+                age_ms: 0,
+            };
+            nearest_stake(stakes, &gun).map(|stake| stake.handle.clone())
+        };
+        assert_eq!(of(theirs, &stakes[..]).as_deref(), Some("e_04"), "a tie");
+        assert_eq!(of(theirs, &stakes[2..]).as_deref(), Some("e_03"), "height");
+        assert_eq!(of(theirs, &stakes[3..]).as_deref(), Some("e_01"), "far off");
+        assert_eq!(of(third, &stakes[..]).as_deref(), Some("e_02"));
+        assert_eq!(of(neither, &stakes[..]), None);
+    }
 }

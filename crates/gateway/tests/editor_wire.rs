@@ -260,12 +260,21 @@ fn the_new_planning_methods_are_closed_in_a_push() {
             "compose_turn_sentry",
             String::from(r#"{"at":{"x":1,"y":1,"z":1},"rotation_quarter_turns":1}"#),
         ),
+        (
+            "compose_tamper",
+            String::from(r#"{"at":{"x":1,"y":1,"z":1},"act":"strip_stake"}"#),
+        ),
         ("get_steward_draft", String::from("{}")),
     ] {
         let response = call(&mut surface, &token, method, &params);
         assert_eq!(code(&response), "PHASE_CLOSED", "{method}: {response:?}");
         let response = call(&mut surface, &admin, method, &params);
         assert_eq!(code(&response), "FORBIDDEN_SCOPE", "{method}: {response:?}");
+        // A token has so many calls a tick, and there are more methods here.
+        assert!(
+            surface.step().expect("a tick").is_some(),
+            "the Push goes on"
+        );
     }
 }
 
@@ -1310,6 +1319,12 @@ fn clicked(at: [i32; 3]) -> String {
 /// core. The surface, and each one's column and standing voxel, in that
 /// order.
 fn three_structures() -> (pharmakos_gateway::surface::Surface, [[i32; 3]; 3]) {
+    three_structures_and(false)
+}
+
+/// [`three_structures`], and with `beside` seat 0's commander two columns from
+/// seat 1's Sentry, so that seat 0 has it and its core in sight.
+fn three_structures_and(beside: bool) -> (pharmakos_gateway::surface::Surface, [[i32; 3]; 3]) {
     use pharmakos_sim::math::fixed::Fx;
     use pharmakos_sim::seams::MandateKind;
     use pharmakos_sim::tables::{SeatId, StructureKind};
@@ -1338,6 +1353,14 @@ fn three_structures() -> (pharmakos_gateway::surface::Surface, [[i32; 3]; 3]) {
             world
                 .raise_structure(SeatId::new(seat), home, kind, point(voxel))
                 .expect("room for a structure");
+        }
+        if beside {
+            let [x, y, _] = at[2];
+            let commander = world
+                .commander_of(SeatId::new(0))
+                .expect("seat 0's commander");
+            let place = world.standing_point([x - 2, y, 0]);
+            assert!(world.place_unit_directly(commander, place));
         }
     });
     (surface, at)
@@ -1544,6 +1567,63 @@ fn compose_turn_sentry_answers_only_the_seats_own_sentries() {
         &turned(sentry, 4),
     );
     assert_eq!(code(&response), "INVALID_ARGUMENT");
+}
+
+/// M6's `tamp4a`: a click on an enemy's Sentry in sight composes the visit to
+/// its Stake, by the seat's handle for it, that strips the machine or the whole
+/// Stake. A golden. Written into a route step as it came, its act in the
+/// schema's own spelling, either visit draws none of the Ledger's refusals.
+#[test]
+fn compose_tamper_answers_the_visit_that_strips_it() {
+    let (mut surface, [_, _, [x, y, z]]) = three_structures_and(true);
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    for act in ["strip_machine", "strip_stake"] {
+        let response = call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "compose_tamper",
+            &format!(r#"{{"at":{{"x":{x},"y":{y},"z":{z}}},"act":"{act}"}}"#),
+        );
+        if act == "strip_machine" {
+            support::write_golden("compose_tamper", &pharmakos_gateway::rpc::render(&response));
+        }
+        let answer = support::canonical_answer(
+            "gp.api.v1.ComposeTamperResponse",
+            &result(&response, "compose_tamper"),
+        );
+        let beacon = text_of(&answer, "beacon_id");
+        assert_eq!(beacon, "e_01");
+        let row = pharmakos_proto::json::write(answer.get("row").expect("a row"));
+        let playbook = ONE_RULE.replace(
+            r#"[{"label": "wait", "hold": {"ms": 90000}}]"#,
+            &format!(
+                r#"[{{"label": "strip", "interface": {{"beacon": {{"beacon_id": "{beacon}"}}, "rows": [{{"tamper": {row}}}]}}}}]"#
+            ),
+        );
+        let report = result(
+            &call_in_lull(
+                &mut surface,
+                &token,
+                &mut left,
+                "verify_plan",
+                &format!(
+                    "{{\"playbook_jsonc\":{},\"depth\":\"full\"}}",
+                    quote(&playbook)
+                ),
+            ),
+            "verify_plan",
+        );
+        let codes: Vec<String> = array_of(report.get("report").expect("a report"), "diagnostics")
+            .iter()
+            .map(|diagnostic| text_of(diagnostic, "code"))
+            .collect();
+        assert!(
+            !codes.iter().any(|code| code.starts_with('E')),
+            "{act}: {codes:?}"
+        );
+    }
 }
 
 /// The route step a `compose_recycle_structure` answer writes, as a client

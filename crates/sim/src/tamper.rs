@@ -206,6 +206,97 @@ impl Stripped {
     }
 }
 
+/// What broke a commander's work before it was done ([`Broken::by`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BrokenBy {
+    /// The commander was hit, or fell.
+    Hit,
+    /// It left reach of the target.
+    OutOfReach,
+    /// The machine or the Stake it worked at is gone.
+    TargetGone,
+    /// Its orders stopped there: the Push ended, or
+    /// its seat left the match.
+    Stopped,
+}
+
+impl BrokenBy {
+    /// Every cause, in id order.
+    pub const ALL: [BrokenBy; 4] = [
+        BrokenBy::Hit,
+        BrokenBy::OutOfReach,
+        BrokenBy::TargetGone,
+        BrokenBy::Stopped,
+    ];
+
+    /// The id a line's value holds. Additive only: never reuse, never
+    /// renumber; 0 is no cause said.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            BrokenBy::Hit => 1,
+            BrokenBy::OutOfReach => 2,
+            BrokenBy::TargetGone => 3,
+            BrokenBy::Stopped => 4,
+        }
+    }
+}
+
+/// What a `tamper_broken` line's value holds
+/// ([`crate::events::EventKind::TamperBroken`]): how many ticks of the work
+/// were left in bits 0-31, and what broke it ([`BrokenBy::id`]) in bits
+/// 32-39, 0 in a line written before the cause was said (M6's `tamp4a`). Bits
+/// 40-63 are zero.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Broken {
+    /// Ticks of the work left when it broke.
+    pub left: u32,
+    /// What broke it, or `None` for a line that does not say.
+    pub by: Option<BrokenBy>,
+}
+
+impl Broken {
+    /// The line's value.
+    #[must_use]
+    pub fn encode(self) -> i64 {
+        i64::from(self.left) | (i64::from(self.by.map_or(0, BrokenBy::id)) << 32)
+    }
+
+    /// The value a line carries, read back; `None` when it names a cause this
+    /// build does not, or holds bits the layout does not use.
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<Broken> {
+        let [l0, l1, l2, l3, cause, rest @ ..] = value.to_le_bytes();
+        if rest.iter().any(|byte| *byte != 0) {
+            return None;
+        }
+        let by = match cause {
+            0 => None,
+            id => Some(BrokenBy::ALL.into_iter().find(|by| by.id() == id)?),
+        };
+        Some(Broken {
+            left: u32::from_le_bytes([l0, l1, l2, l3]),
+            by,
+        })
+    }
+}
+
+/// A commander at another seat's machine or key-core now, with its handshake
+/// or its work under way ([`crate::world::World::hand_at_work`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct HandAtWork {
+    /// The enemy Stake it works at.
+    pub beacon: BeaconId,
+    /// The machine's place, or the key-core's.
+    pub at: [crate::math::fixed::Fx; 3],
+    /// What it strips once it is done.
+    pub strips: Stripped,
+    /// Whether the work has started: `false` while the handshake runs.
+    pub working: bool,
+    /// Ticks left of the work, or of the handshake before it.
+    pub left: u32,
+}
+
 /// Why a Stake was marked, as a `marked_against` line's value holds it
 /// ([`crate::events::EventKind::MarkedAgainst`]): the cause's id in bits 0-7
 /// (1 a hand seen, 2 a log anomaly); the machine's [`StructureKind::id`] in
@@ -337,7 +428,7 @@ impl ScanFound {
 
 #[cfg(test)]
 mod tests {
-    use super::{Act, Mark, ScanFound, Stripped, TamperRows};
+    use super::{Act, Broken, BrokenBy, Mark, ScanFound, Stripped, TamperRows};
     use crate::holdfast::Grade;
     use crate::tables::{SeatId, StructureKind};
     use pharmakos_proto::gp::v1::rules_table::tamper::StripCore;
@@ -405,6 +496,26 @@ mod tests {
         let generator = Stripped::Machine(StructureKind::Generator).encode();
         for value in [0, 1, 3, generator, -1, i64::MIN, i64::MAX] {
             assert_eq!(Stripped::of_value(value), None, "{value}");
+        }
+    }
+
+    /// A value written before the cause was said holds the ticks alone, and
+    /// reads back as a break with no cause.
+    #[test]
+    fn a_broken_lines_value_reads_back_and_nothing_else_does() {
+        for left in [0, 40, u32::MAX] {
+            assert_eq!(
+                Broken::of_value(i64::from(left)),
+                Some(Broken { left, by: None })
+            );
+            for by in BrokenBy::ALL {
+                let said = Broken { left, by: Some(by) };
+                assert_eq!(Broken::of_value(said.encode()), Some(said));
+                assert_eq!(Broken::of_value(said.encode() | (1 << 40)), None);
+            }
+        }
+        for value in [5_i64 << 32, -1, i64::MIN, i64::MAX] {
+            assert_eq!(Broken::of_value(value), None, "{value}");
         }
     }
 

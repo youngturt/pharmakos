@@ -2246,11 +2246,26 @@ fn enter_fallback(world: &mut World, seat: SeatId, state: &mut PlanState, plan: 
 /// and not done", because [`run_tamper`] leaves the stage the moment the work
 /// is.
 fn drop_step(world: &mut World, seat: SeatId, state: &mut PlanState) {
+    let by = (state.stage == VisitState::Tampering).then(|| broken_by(world, seat, state));
+    drop_step_as(world, seat, state, by);
+}
+
+/// [`drop_step`], with what broke the work under way where the caller knows
+/// it rather than reads it off the world.
+fn drop_step_as(
+    world: &mut World,
+    seat: SeatId,
+    state: &mut PlanState,
+    by: Option<crate::tamper::BrokenBy>,
+) {
     match state.stage {
         VisitState::Deploying => world.refund_deploy(seat),
         VisitState::Tampering => {
             let tick = world.tick();
-            let left = state.visit_due.saturating_sub(tick.raw());
+            let broken = crate::tamper::Broken {
+                left: state.visit_due.saturating_sub(tick.raw()),
+                by,
+            };
             emit(
                 world,
                 tick,
@@ -2258,7 +2273,7 @@ fn drop_step(world: &mut World, seat: SeatId, state: &mut PlanState) {
                 seat,
                 state.pinned_beacon(),
                 pinned_point(state.pinned_at),
-                i64::from(left),
+                broken.encode(),
             );
         }
         VisitState::NotStarted
@@ -2268,6 +2283,33 @@ fn drop_step(world: &mut World, seat: SeatId, state: &mut PlanState) {
         | VisitState::TamperHandshake => {}
     }
     state.clear_step();
+}
+
+/// What broke the work `state` had under way, read off the world as the step
+/// is dropped: a hit first, since a commander that was hit and then walked
+/// away was driven off, then its reach, then its target. For a decision tick,
+/// or the tick of the commander's death, alone: the hits it reads are those
+/// since the last decision. Its reads are no part
+/// of the decision's count: work breaks once.
+fn broken_by(world: &World, seat: SeatId, state: &PlanState) -> crate::tamper::BrokenBy {
+    use crate::tamper::BrokenBy;
+    let Some(commander) = commander_at(world, seat) else {
+        return BrokenBy::Hit;
+    };
+    if state.last_damage == world.tick().raw() || attacked_since_last(world, seat) {
+        return BrokenBy::Hit;
+    }
+    match pinned_point(state.pinned_at) {
+        Some(at) if !within(commander, at, world.interface_range()) => BrokenBy::OutOfReach,
+        Some(at)
+            if world
+                .worked_at(BeaconId::new(state.visit_beacon), at)
+                .is_some() =>
+        {
+            BrokenBy::Stopped
+        }
+        Some(_) | None => BrokenBy::TargetGone,
+    }
 }
 
 /// A seat's commander died: fail the step it was on and clear it.
@@ -2331,7 +2373,10 @@ pub(crate) fn abandon_steps(
 
 /// [`abandon_steps`] for one seat: as the segment closes, and on the tick a
 /// seat with no Stake left is eliminated, whose playbook decides nothing
-/// again, so its refund and its broken work are told when they happen.
+/// again, so its refund and its broken work are told when they happen. That
+/// work broke because its orders stopped, and is told so whatever the world
+/// shows: this runs on any tick, and [`broken_by`] reads a hit over the ticks
+/// since the last decision, which here may hold one the handshake withstood.
 pub(crate) fn abandon_step(
     world: &mut World,
     interpreter: &mut crate::interpreter::state::Interpreter,
@@ -2349,7 +2394,7 @@ pub(crate) fn abandon_step(
             VisitState::Deploying | VisitState::TamperHandshake | VisitState::Tampering
         )
     {
-        drop_step(world, seat, state);
+        drop_step_as(world, seat, state, Some(crate::tamper::BrokenBy::Stopped));
     }
 }
 

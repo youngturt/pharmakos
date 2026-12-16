@@ -84,6 +84,12 @@
 //!   its own guarantor, and whether the guarantor fell, in the record's order
 //!   (time, seat, guarantor, ward), each ward once a tick, and no more rows
 //!   than the segment's lines;
+//! * the seats' tampering (format version 15; older saves hold none, read as
+//!   `None`) is a list of rows in the order they were told, each of a seat of
+//!   this match, within the segment's ticks, with a value the sim's own reader
+//!   reads, and no more of them than the segment's lines; and the Stakes in
+//!   doubt as it ended, each once, ascending by seat and Stake, no more than
+//!   the world's beacon rows;
 //! * the feed's anchor is the tick its Push began, which the world fixes:
 //!   its round's whole length before the world's tick (`check_anchor`);
 //! * a count of dropped events is any `u64`: the live gateway counts a
@@ -92,7 +98,7 @@
 
 use super::{
     BlastOwn, DarkAtEnd, RecapFacts, SAFE_PLAYBOOK_FILED_KIND, SentryFire, StudyNote, Surface,
-    WardDrop,
+    TamperNote, TamperTold, Tampering, WardDrop,
 };
 use crate::error::Error;
 use crate::feed::{Event, Kind, Witnesses};
@@ -659,10 +665,65 @@ fn check_facts(
     if let Some(rows) = &facts.ward_drops {
         check_ward_drops(rows, world_seats, most, ticks)?;
     }
-    match &facts.study {
-        Some(rows) => check_study(rows, world_seats, most),
+    if let Some(rows) = &facts.study {
+        check_study(rows, world_seats, most)?;
+    }
+    match &facts.tampering {
+        Some(tampering) => check_tampering(tampering, world_seats, most, ticks, beacon_rows),
         None => Ok(()),
     }
+}
+
+/// The seats' tampering in the recap's record (M6's `tamp4a`; the module
+/// doc's bounds), as the gateway writes it.
+fn check_tampering(
+    tampering: &Tampering,
+    world_seats: &[SeatId],
+    most: u64,
+    ticks: u32,
+    beacon_rows: usize,
+) -> Result<(), Error> {
+    let told = tampering.notes.iter().all(|note| {
+        // A hand seen is another seat's of this match.
+        let hand = match note.told {
+            TamperTold::Marked(pharmakos_sim::tamper::Mark::HandSeen { by, .. }) => {
+                by != note.seat && world_seats.contains(&by)
+            }
+            TamperTold::Marked(pharmakos_sim::tamper::Mark::LogAnomaly { .. })
+            | TamperTold::Done(_)
+            | TamperTold::Broken(_)
+            | TamperTold::Scanned(_) => true,
+        };
+        hand && world_seats.contains(&note.seat) && note.after <= ticks
+    }) && tampering.notes.is_sorted_by_key(|note| note.after);
+    let key = |(seat, stake): &(SeatId, u32)| (seat.raw(), *stake);
+    let doubted = tampering
+        .doubt
+        .iter()
+        .all(|(seat, _)| world_seats.contains(seat))
+        && tampering
+            .doubt
+            .windows(2)
+            .all(|pair| matches!(pair, [a, b] if key(a) < key(b)))
+        && tampering.doubt.len() <= beacon_rows;
+    if !told || !doubted {
+        return Err(damaged(
+            "its recap's tampering is not rows of a seat of this match each, a hand seen another \
+             seat's of it, in the order they were told within the segment, and the Stakes in \
+             doubt, each once and in order",
+        ));
+    }
+    let count = u64::try_from(tampering.notes.len())
+        .map_err(|_| Error::internal("more tampering rows than a count holds"))?;
+    if count > most {
+        return Err(damaged(said!(
+            "its recap holds {} tampering rows, past the {} a segment of {} ticks can report",
+            count,
+            most,
+            ticks
+        )));
+    }
+    Ok(())
 }
 
 /// The study rows in the recap's record (M5's `study4`; the module doc's
@@ -1147,6 +1208,7 @@ fn render_facts(facts: &RecapFacts, format_version: u32) -> Json {
     }
     push_ward_drops(&mut members, facts, format_version);
     push_study(&mut members, facts, format_version);
+    push_tampering(&mut members, facts, format_version);
     object(members)
 }
 
@@ -1219,6 +1281,58 @@ fn render_study(rows: &[StudyNote]) -> Json {
             })
             .collect(),
     )
+}
+
+/// Format version 15's member (M6's `tamp4a`), as version 13's.
+fn push_tampering(members: &mut Vec<(&str, Json)>, facts: &RecapFacts, format_version: u32) {
+    if lists_tampering(format_version) || facts.tampering.is_some() {
+        members.push((
+            "tampering",
+            nullable(facts.tampering.as_ref(), render_tampering),
+        ));
+    }
+}
+
+/// The record's tampering (format version 15): its rows, each with its `kind`
+/// and the event's own `value`, and the Stakes in doubt.
+fn render_tampering(tampering: &Tampering) -> Json {
+    let notes = tampering
+        .notes
+        .iter()
+        .map(|note| {
+            let (kind, value) = match note.told {
+                TamperTold::Done(stripped) => ("done", stripped.encode()),
+                TamperTold::Broken(broken) => ("broken", broken.encode()),
+                TamperTold::Marked(mark) => ("marked", mark.encode()),
+                TamperTold::Scanned(found) => ("scanned", found.encode()),
+            };
+            let [x, y, z] = note.at;
+            object(vec![
+                ("kind", text(kind)),
+                ("seat", seat_json(note.seat)),
+                ("after", unsigned(note.after)),
+                ("stake", nullable(note.stake, unsigned)),
+                ("x", signed(x)),
+                ("y", signed(y)),
+                ("z", signed(z)),
+                ("value", signed(value)),
+            ])
+        })
+        .collect();
+    let doubt = tampering
+        .doubt
+        .iter()
+        .map(|(seat, stake)| {
+            object(vec![
+                ("seat", seat_json(*seat)),
+                ("stake", unsigned(*stake)),
+            ])
+        })
+        .collect();
+    object(vec![
+        ("notes", Json::Array(notes)),
+        ("doubt", Json::Array(doubt)),
+    ])
 }
 
 /// Format version 12's member (M4's surety), as version 10's in
@@ -1432,6 +1546,12 @@ const fn keeps_headroom(format_version: u32) -> bool {
     format_version > crate::save::HEADROOM_ABSENT
 }
 
+/// Whether a record of `format_version` lists the seats' tampering: from
+/// version 15 (M6's `tamp4a`).
+const fn lists_tampering(format_version: u32) -> bool {
+    format_version > crate::save::TAMPERING_ABSENT
+}
+
 /// Whether a record of `format_version` lists the seats' study: from
 /// version 13 (M5's `study4`).
 const fn lists_study(format_version: u32) -> bool {
@@ -1508,6 +1628,9 @@ fn facts_keys(format_version: u32) -> Vec<&'static str> {
     if lists_study(format_version) {
         keys.push("study");
     }
+    if lists_tampering(format_version) {
+        keys.push("tampering");
+    }
     keys
 }
 
@@ -1571,6 +1694,7 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
     let (sentry_fire, blast_own) = parse_gun_fire(value, format_version)?;
     let ward_drops = parse_ward_drops_member(value, format_version)?;
     let study = parse_study_member(value, format_version)?;
+    let tampering = parse_tampering_member(value, format_version)?;
     Ok(RecapFacts {
         round: u32_of(member(value, "round")?, "round")?,
         ticks: u32_of(member(value, "ticks")?, "ticks")?,
@@ -1584,7 +1708,72 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
         blast_own,
         ward_drops,
         study,
+        tampering,
     })
+}
+
+/// The record's tampering: format version 15's, or `None` for a record that
+/// holds none (`null`) or an older one, which wrote none.
+fn parse_tampering_member(value: &Json, format_version: u32) -> Result<Option<Tampering>, Error> {
+    if !lists_tampering(format_version) {
+        return Ok(None);
+    }
+    match member(value, "tampering")? {
+        Json::Null => Ok(None),
+        tampering => parse_tampering(tampering).map(Some),
+    }
+}
+
+/// Read the record's tampering, each row's shape, and its value by the sim's
+/// own reader of that kind of event: the save's own size cap bounds the
+/// lists, and their bounds are [`check_tampering`]'s.
+fn parse_tampering(value: &Json) -> Result<Tampering, Error> {
+    use pharmakos_sim::tamper::{Broken, Mark, ScanFound, Stripped};
+    only_keys(value, &["notes", "doubt"])?;
+    let listed = array_at(value, "notes")?;
+    let mut notes = Vec::with_capacity(listed.len());
+    for row in listed {
+        only_keys(
+            row,
+            &["kind", "seat", "after", "stake", "x", "y", "z", "value"],
+        )?;
+        let written = i64_of(member(row, "value")?, "value")?;
+        let told = match string_at(row, "kind")? {
+            "done" => Stripped::of_value(written).map(TamperTold::Done),
+            "broken" => Broken::of_value(written).map(TamperTold::Broken),
+            "marked" => Mark::of_value(written).map(TamperTold::Marked),
+            "scanned" => ScanFound::of_value(written).map(TamperTold::Scanned),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            damaged(
+                "its recap's tampering holds a row of a kind or a value this build does not read",
+            )
+        })?;
+        notes.push(TamperNote {
+            seat: seat_of(member(row, "seat")?)?,
+            after: u32_of(member(row, "after")?, "after")?,
+            stake: match member(row, "stake")? {
+                Json::Null => None,
+                stake => Some(u32_of(stake, "stake")?),
+            },
+            at: [
+                i32_of(member(row, "x")?, "x")?,
+                i32_of(member(row, "y")?, "y")?,
+                i32_of(member(row, "z")?, "z")?,
+            ],
+            told,
+        });
+    }
+    let mut doubt = Vec::new();
+    for row in array_at(value, "doubt")? {
+        only_keys(row, &["seat", "stake"])?;
+        doubt.push((
+            seat_of(member(row, "seat")?)?,
+            u32_of(member(row, "stake")?, "stake")?,
+        ));
+    }
+    Ok(Tampering { notes, doubt })
 }
 
 /// The record's study member: format version 13's list, or `None` for a
@@ -2198,6 +2387,7 @@ mod tests {
             blast_own: None,
             ward_drops: None,
             study: None,
+            tampering: None,
         };
         (rows, facts)
     }
@@ -2614,6 +2804,214 @@ mod tests {
             check_study(&rows, &seats, 4).is_err(),
             "more rows than the segment can report"
         );
+    }
+
+    /// Every kind of tampering row, of two seats, and two Stakes in doubt.
+    fn tampering() -> super::Tampering {
+        use super::{TamperNote, TamperTold, Tampering};
+        use pharmakos_sim::tables::StructureKind;
+        use pharmakos_sim::tamper::{Broken, BrokenBy, Mark, ScanFound, Stripped};
+        let [ours, theirs] = [0, 1].map(SeatId::new);
+        let note = |seat, after, stake, told| TamperNote {
+            seat,
+            after,
+            stake,
+            at: [12, 8, -1],
+            told,
+        };
+        Tampering {
+            notes: vec![
+                note(ours, 5, Some(1), TamperTold::Done(Stripped::Stake)),
+                note(
+                    ours,
+                    6,
+                    Some(1),
+                    TamperTold::Broken(Broken {
+                        left: 40,
+                        by: Some(BrokenBy::OutOfReach),
+                    }),
+                ),
+                note(
+                    theirs,
+                    6,
+                    None,
+                    TamperTold::Marked(Mark::HandSeen {
+                        by: ours,
+                        machine: Some(StructureKind::Sentry),
+                    }),
+                ),
+                note(
+                    theirs,
+                    9,
+                    Some(0),
+                    TamperTold::Scanned(ScanFound {
+                        sentries: 1,
+                        doubt: true,
+                        ..ScanFound::default()
+                    }),
+                ),
+            ],
+            doubt: vec![(ours, 3), (theirs, 0)],
+        }
+    }
+
+    /// M6's `tamp4a`: under format version 15 the record's tampering goes
+    /// through the codec as it is, in the text this test pins; a version-14
+    /// record holds none (`None`), and neither version reads the other's
+    /// shape; a row of an unknown kind, with a value the sim's reader of that
+    /// kind refuses, or with a stray member is damaged, never skipped.
+    #[test]
+    fn the_seats_tampering_is_kept_from_version_15() {
+        use super::{parse_facts, render_facts};
+        use pharmakos_proto::json::Json;
+        let (_, base) = facts_with_sentry_fire();
+        let base = super::RecapFacts {
+            blast_own: Some(Vec::new()),
+            ..base
+        };
+        let facts = super::RecapFacts {
+            tampering: Some(tampering()),
+            ..base.clone()
+        };
+        let now = crate::save::SAVE_FORMAT_VERSION;
+        let before = crate::save::TAMPERING_ABSENT;
+        let rendered = render_facts(&facts, now);
+        assert_eq!(parse_facts(&rendered, now).expect("it reads back"), facts);
+        let compact = pharmakos_proto::json::write(rendered.get("tampering").expect("a member"))
+            .split_whitespace()
+            .collect::<String>();
+        assert_eq!(
+            compact,
+            concat!(
+                r#"{"notes":["#,
+                r#"{"kind":"done","seat":0,"after":5,"stake":1,"x":12,"y":8,"z":-1,"value":2},"#,
+                r#"{"kind":"broken","seat":0,"after":6,"stake":1,"x":12,"y":8,"z":-1,"value":8589934632},"#,
+                r#"{"kind":"marked","seat":1,"after":6,"stake":null,"x":12,"y":8,"z":-1,"value":67329},"#,
+                r#"{"kind":"scanned","seat":1,"after":9,"stake":0,"x":12,"y":8,"z":-1,"value":562949953421313}"#,
+                r#"],"doubt":[{"seat":0,"stake":3},{"seat":1,"stake":0}]}"#,
+            )
+        );
+        // A record that holds none writes `null` and reads it back so.
+        let none = render_facts(&base, now);
+        assert_eq!(none.get("tampering"), Some(&Json::Null));
+        assert_eq!(parse_facts(&none, now).expect("null reads"), base);
+        // Version 14's shape: no member, read back with the list absent.
+        let fourteenth = render_facts(&base, before);
+        assert!(fourteenth.get("tampering").is_none());
+        assert_eq!(
+            parse_facts(&fourteenth, before).expect("version 14 reads"),
+            base
+        );
+        for (text, version, why) in [
+            (&fourteenth, now, "version 15 requires the member"),
+            (&rendered, before, "version 14 never wrote it"),
+        ] {
+            assert_eq!(
+                parse_facts(text, version).expect_err(why).code(),
+                Code::InvalidArgument,
+                "{why}"
+            );
+        }
+        for (from, to, why) in [
+            (
+                "\"kind\": \"done\"",
+                "\"kind\": \"spare\"",
+                "an unknown kind",
+            ),
+            ("\"value\": 2", "\"value\": 0", "a value its reader refuses"),
+            (
+                "\"value\": 2",
+                "\"value\": 2, \"spare\": 1",
+                "a stray member",
+            ),
+        ] {
+            let text = pharmakos_proto::json::write(&rendered);
+            assert!(text.contains(from), "{why}: the text holds {from}");
+            let damaged =
+                pharmakos_proto::json::read(&text.replacen(from, to, 1)).expect("still JSON");
+            assert_eq!(
+                parse_facts(&damaged, now).expect_err(why).code(),
+                Code::InvalidArgument,
+                "{why}"
+            );
+        }
+    }
+
+    /// M6's `tamp4a`: the record's tampering is refused as damaged when a row
+    /// is of a seat not in the match, past the segment or out of the order
+    /// told; when the Stakes in doubt are out of order, twice, of a seat not in
+    /// the match or more than the world's beacons; or when there are more rows
+    /// than the segment can report.
+    #[test]
+    fn a_damaged_tampering_record_is_refused() {
+        use super::{TamperTold, Tampering, check_tampering};
+        use pharmakos_sim::tamper::Mark;
+        type Damage = fn(&mut Tampering);
+        fn hand_of(record: &mut Tampering, by: SeatId) {
+            for note in &mut record.notes {
+                if let TamperTold::Marked(_) = note.told {
+                    note.told = TamperTold::Marked(Mark::HandSeen { by, machine: None });
+                }
+            }
+        }
+        let seats = [0, 1].map(SeatId::new);
+        let good = tampering();
+        let check = |record: &Tampering| check_tampering(record, &seats, 4, 9, 2);
+        check(&good).expect("the record as written");
+        let edited = |edit: Damage| {
+            let mut record = tampering();
+            edit(&mut record);
+            record
+        };
+        let cases: [(Damage, &str); 10] = [
+            (
+                |r| hand_of(r, SeatId::new(2)),
+                "a hand seen of no seat of the match",
+            ),
+            (
+                |r| hand_of(r, SeatId::new(1)),
+                "a hand seen of the Stake's own seat",
+            ),
+            (
+                |r| {
+                    r.notes
+                        .iter_mut()
+                        .for_each(|note| note.seat = SeatId::new(2));
+                },
+                "a row of no seat of the match",
+            ),
+            (
+                |r| {
+                    r.notes.iter_mut().for_each(|note| note.after += 1);
+                },
+                "a row past the segment",
+            ),
+            (|r| r.notes.reverse(), "rows out of the order told"),
+            (
+                |r| r.notes.extend_from_within(3..),
+                "more rows than the segment can report",
+            ),
+            (|r| r.doubt.reverse(), "Stakes in doubt out of order"),
+            (
+                |r| r.doubt = vec![(SeatId::new(0), 3); 2],
+                "a Stake in doubt twice",
+            ),
+            (
+                |r| r.doubt.push((SeatId::new(1), 1)),
+                "more Stakes in doubt than beacons",
+            ),
+            (
+                |r| r.doubt = vec![(SeatId::new(2), 0)],
+                "a Stake in doubt of no seat of the match",
+            ),
+        ];
+        for (edit, why) in cases {
+            assert_eq!(
+                check(&edited(edit)).expect_err(why).code(),
+                Code::InvalidArgument,
+                "{why}"
+            );
+        }
     }
 
     /// M3: under format version 10 each row names its machine, and the

@@ -632,8 +632,9 @@ pub enum EventKind {
     /// it was done (M6's `tamp0`): it was hit, left reach, withdrew, or the
     /// target fell, or the Push ended. Nothing is applied. `seat` is the
     /// commander's, `subject` the Stake's beacon, `at` the target's place and
-    /// `value` how many ticks of the work were left. Private to the
-    /// commander's seat.
+    /// `value` a [`crate::tamper::Broken`]: how many ticks of the work were
+    /// left and, from `tamp4a`, what broke it. Private to the commander's
+    /// seat.
     TamperBroken,
     /// A mark was made against a Stake, which puts it in doubt (M6's `tamp1`;
     /// `study.md`, section 3.4): an enemy commander seen by the seat's sensors

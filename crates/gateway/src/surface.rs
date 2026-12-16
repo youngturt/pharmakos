@@ -50,7 +50,7 @@
 //! |---|---|
 //! | here | `get_status`, `wait_for`, `save_notes`, `set_ready`, `get_segment_feed` |
 //! | [`knowledge`] | `get_briefing`, `get_recap`, `list_beacons`, `get_beacon`, `get_map_summary`, `get_economy_forecast`, `estimate_route` |
-//! | [`planning`] | `get_schema`, `list_templates`, `instantiate_template`, `verify_plan`, `render_plan`, `patch_plan`, `save_draft`, `list_drafts`, `get_draft`, `get_safe_plan`, `resolve_refs`, `set_value_text`, `new_rule`, `compose_wall_box`, `compose_build_target`, `compose_recycle_structure`, `compose_turn_sentry`, `submit_plan` |
+//! | [`planning`] | `get_schema`, `list_templates`, `instantiate_template`, `verify_plan`, `render_plan`, `patch_plan`, `save_draft`, `list_drafts`, `get_draft`, `get_safe_plan`, `resolve_refs`, `set_value_text`, `new_rule`, `compose_wall_box`, `compose_build_target`, `compose_recycle_structure`, `compose_turn_sentry`, `compose_tamper`, `submit_plan` |
 //! | [`watch`] | `get_view` |
 //! | [`control`] | `end_lull`, `advance_push`, `end_recap`, `report_host_clock` |
 //!
@@ -549,6 +549,9 @@ pub struct Surface {
     /// The segment's study rows (M5's `study4`), gathered as
     /// [`Surface::segment_sentry_fire`] is.
     segment_study: Vec<StudyNote>,
+    /// The segment's tampering, each seat's own side (M6's `tamp4a`),
+    /// gathered as [`Surface::segment_sentry_fire`] is.
+    segment_tampering: Vec<TamperNote>,
     /// Each guarantor's own name, its ordinal, by its raw asset id: a
     /// guarantor's row is freed once its death settles, before the tick's
     /// surety pass tells its wards dropped ([`pharmakos_sim::world`]'s
@@ -674,6 +677,76 @@ pub(crate) struct RecapFacts {
     /// ([`crate::save::STUDY_ABSENT`]), which kept none: not kept, which is
     /// not the same as no study, and the recap says so.
     pub(crate) study: Option<Vec<StudyNote>>,
+    /// Each seat's side of tampering in the segment (M6's `tamp4a`;
+    /// `study.md` section 4). `None` when the record was read from a save of
+    /// format version 14 or earlier ([`crate::save::TAMPERING_ABSENT`]),
+    /// which kept none, and the recap says so.
+    pub(crate) tampering: Option<Tampering>,
+}
+
+/// The tampering of one segment, each row one seat's own to know
+/// ([`RecapFacts::tampering`]).
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Tampering {
+    /// What each seat was told, in the order the sim told it.
+    pub(crate) notes: Vec<TamperNote>,
+    /// Each Stake in doubt as the segment ended, by its seat and its own
+    /// name's ordinal, ascending: one marked in an earlier Push among them.
+    pub(crate) doubt: Vec<(SeatId, u32)>,
+}
+
+/// One of a seat's tampering events in a segment: the sim's `tamper_done`,
+/// `tamper_broken`, `marked_against` or `stake_scanned`, its Stake named as
+/// the gateway read it when the event arrived.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct TamperNote {
+    /// The seat the event is told to.
+    pub(crate) seat: SeatId,
+    /// When, in ticks since the segment began.
+    pub(crate) after: u32,
+    /// The Stake, by `seat`'s name for it: its own name's ordinal where the
+    /// Stake is the seat's ([`TamperTold::is_own_stake`]), and the number of
+    /// its `e_NN` handle otherwise. `None` for a Stake the seat had no name
+    /// for then, as one of its own that fell in that tick.
+    pub(crate) stake: Option<u32>,
+    /// The machine's or the key-core's voxel; for a scan, the Stake's.
+    pub(crate) at: [i32; 3],
+    /// What was told.
+    pub(crate) told: TamperTold,
+}
+
+/// What a [`TamperNote`] says.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum TamperTold {
+    /// The seat's commander finished its work at an enemy's.
+    Done(pharmakos_sim::tamper::Stripped),
+    /// The seat's commander's work at an enemy's broke.
+    Broken(pharmakos_sim::tamper::Broken),
+    /// A mark was made against the seat's own Stake.
+    Marked(pharmakos_sim::tamper::Mark),
+    /// The seat's commander scanned its own Stake.
+    Scanned(pharmakos_sim::tamper::ScanFound),
+}
+
+impl TamperTold {
+    /// What `event` told, or `None` for an event that is none of the four or
+    /// whose value this build cannot read.
+    fn of(event: &pharmakos_sim::events::Event) -> Option<TamperTold> {
+        use pharmakos_sim::events::EventKind;
+        use pharmakos_sim::tamper::{Broken, Mark, ScanFound, Stripped};
+        match event.kind {
+            EventKind::TamperDone => Stripped::of_value(event.value).map(Self::Done),
+            EventKind::TamperBroken => Broken::of_value(event.value).map(Self::Broken),
+            EventKind::MarkedAgainst => Mark::of_value(event.value).map(Self::Marked),
+            EventKind::StakeScanned => ScanFound::of_value(event.value).map(Self::Scanned),
+            _ => None,
+        }
+    }
+
+    /// Whether the Stake told of is the told seat's own.
+    pub(crate) const fn is_own_stake(self) -> bool {
+        matches!(self, Self::Marked(_) | Self::Scanned(_))
+    }
 }
 
 /// `rows` in the record's order ([`WardDrop::order`]): the sim tells a
@@ -1045,6 +1118,7 @@ impl Surface {
             segment_blast_own: std::collections::BTreeMap::new(),
             segment_ward_drops: Vec::new(),
             segment_study: Vec::new(),
+            segment_tampering: Vec::new(),
             guarantor_names: std::collections::BTreeMap::new(),
             recap_tick: None,
             kept_events: None,
@@ -1634,6 +1708,7 @@ impl Surface {
         self.segment_blast_own.clear();
         self.segment_ward_drops.clear();
         self.segment_study.clear();
+        self.segment_tampering.clear();
         self.guarantor_names.clear();
         if let Some(host) = self.host.as_ref() {
             name_guarantors(host.world(), &mut self.guarantor_names);
@@ -2970,6 +3045,7 @@ impl Surface {
                 })?;
                 let host = self.host()?;
                 let world = host.world();
+                let doubt = stakes_in_doubt(world)?;
                 let facts = RecapFacts {
                     round: host.runner().round(),
                     ticks,
@@ -3010,6 +3086,10 @@ impl Surface {
                         &mut self.segment_ward_drops,
                     ))),
                     study: Some(std::mem::take(&mut self.segment_study)),
+                    tampering: Some(Tampering {
+                        doubt,
+                        notes: std::mem::take(&mut self.segment_tampering),
+                    }),
                 };
                 self.recap = Some(facts);
                 self.recap_tick = Some(event.tick);
@@ -3041,17 +3121,32 @@ impl Surface {
             | EventKind::ChallengePassed
             | EventKind::StakeCountersigned
             | EventKind::BenchLost => self.note_study(event)?,
-            EventKind::Settled => {
-                let seat = event.seat.ok_or_else(|| {
-                    Error::internal("the Ledger settled a credit and named no seat for it")
-                })?;
-                let facts = self.recap.as_mut().ok_or_else(|| {
-                    Error::internal("the Ledger settled before any segment had ended")
-                })?;
-                facts.settled.push((seat, event.value));
-            }
+            EventKind::TamperDone
+            | EventKind::TamperBroken
+            | EventKind::MarkedAgainst
+            | EventKind::StakeScanned => self.note_tampering(event)?,
+            EventKind::Settled => self.note_settled(event)?,
             _ => {}
         }
+        Ok(())
+    }
+
+    /// Note one `settled` in the closed segment's record: the seat and what the
+    /// Ledger credited it.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for an event the sim never writes: one
+    /// of no seat, or before any segment has ended.
+    fn note_settled(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
+        let seat = event.seat.ok_or_else(|| {
+            Error::internal("the Ledger settled a credit and named no seat for it")
+        })?;
+        let facts = self
+            .recap
+            .as_mut()
+            .ok_or_else(|| Error::internal("the Ledger settled before any segment had ended"))?;
+        facts.settled.push((seat, event.value));
         Ok(())
     }
 
@@ -3249,6 +3344,69 @@ impl Surface {
             _ => self.segment_study.push(note),
         }
         Ok(())
+    }
+
+    /// Note one of the sim's four tampering events for the recap's record
+    /// (M6's `tamp4a`): the seat it is told to, when, where, and the Stake by
+    /// that seat's own name for it. A row told in the segment's closing tick
+    /// after its end, as work broken by the Push ending is, joins the closed
+    /// segment's record, as a dropped ward does.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for an event the sim never writes: no
+    /// seat, no place, no subject, or a value this build cannot read.
+    fn note_tampering(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
+        let named = || pharmakos_proto::json::grammar::quoted(event.kind.name());
+        let seat = event
+            .seat
+            .ok_or_else(|| Error::internal(said!("the sim told `{}` to no seat", named())))?;
+        let told = TamperTold::of(event).ok_or_else(|| {
+            Error::internal(said!(
+                "the sim told `{}` with the value {}, which this build does not read",
+                named(),
+                event.value
+            ))
+        })?;
+        let at = event.at.ok_or_else(|| {
+            Error::internal(said!("the sim told `{}` and named no place", named()))
+        })?;
+        let subject = event.subject.ok_or_else(|| {
+            Error::internal(said!("the sim told `{}` and named nothing", named()))
+        })?;
+        let world = self.host()?.world();
+        let stake = if told.is_own_stake() {
+            standing_ordinal(world, subject.raw())
+        } else {
+            self.enemy_stake_number(seat, home_stake(world, subject))
+        };
+        let at = crate::view::voxel_of_position(at);
+        let note = TamperNote {
+            seat,
+            after: event.tick.since(self.feed_anchor),
+            stake,
+            at: [at.x, at.y, at.z],
+            told,
+        };
+        match self.recap.as_mut() {
+            Some(facts) if self.recap_tick == Some(event.tick) => facts
+                .tampering
+                .get_or_insert_with(Tampering::default)
+                .notes
+                .push(note),
+            _ => self.segment_tampering.push(note),
+        }
+        Ok(())
+    }
+
+    /// The number of `seat`'s `e_NN` handle for the enemy beacon `id`: `None`
+    /// where it holds none.
+    fn enemy_stake_number(&self, seat: SeatId, id: Option<u32>) -> Option<u32> {
+        let name = self.views.foreign_beacon_handle(Viewer::Seat(seat), id?)?;
+        match pharmakos_sim::tables::parse_beacon_name(&name)? {
+            pharmakos_sim::tables::BeaconName::Foreign(number) => Some(number),
+            pharmakos_sim::tables::BeaconName::Own(_) => None,
+        }
     }
 
     /// Note one `ward_dropped` for the recap's record (M4's surety;
@@ -4713,6 +4871,7 @@ impl Surface {
             Method::ComposeBuildTarget => self.compose_build_target(subject, request, vision),
             Method::ComposeRecycleStructure => self.compose_recycle_structure(subject, request),
             Method::ComposeTurnSentry => self.compose_turn_sentry(subject, request),
+            Method::ComposeTamper => self.compose_tamper(subject, request),
             Method::SubmitPlan => self.submit_plan(subject, request),
 
             // The view.
@@ -5025,6 +5184,54 @@ fn standing_ordinal(world: &pharmakos_sim::world::World, raw: u32) -> Option<u32
         }
     }
     None
+}
+
+/// The beacon a tampering event is about, by its id: `subject` itself where it
+/// is a beacon, and the home of the machine it names otherwise. `None` for a
+/// machine whose row or home is gone.
+fn home_stake(
+    world: &pharmakos_sim::world::World,
+    subject: pharmakos_sim::knowledge::AssetId,
+) -> Option<u32> {
+    use pharmakos_sim::knowledge::AssetId;
+    if subject.tag() == AssetId::TAG_BEACON {
+        return Some(subject.index());
+    }
+    let structures = world.structures();
+    let row = structures.ids().iter().position(|id| {
+        AssetId::of_structure(pharmakos_sim::tables::StructureId::new(*id))
+            .is_ok_and(|asset| asset == subject)
+    })?;
+    structures
+        .homes()
+        .get(row)
+        .filter(|home| home.is_some())
+        .map(|home| home.raw())
+}
+
+/// Each standing Stake in doubt, by its seat and its own name's ordinal,
+/// ascending ([`Tampering::doubt`]).
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a beacon column shorter than its
+/// table.
+fn stakes_in_doubt(world: &pharmakos_sim::world::World) -> Result<Vec<(SeatId, u32)>, Error> {
+    let beacons = world.beacons();
+    let mut found: Vec<(u8, u32)> = Vec::new();
+    for row in 0..beacons.ids().len() {
+        if column_of(beacons.in_doubt(), row, "doubt")? && beacons.stands(row) {
+            found.push((
+                column_of(beacons.seats(), row, "seat")?,
+                column_of(beacons.ordinals(), row, "ordinal")?,
+            ));
+        }
+    }
+    found.sort_unstable();
+    Ok(found
+        .into_iter()
+        .map(|(seat, ordinal)| (SeatId::new(seat), ordinal))
+        .collect())
 }
 
 /// The standing beacon of `seat` at `at`, as its raw beacon id and its
@@ -6110,6 +6317,7 @@ mod tests {
             blast_own: Some(Vec::new()),
             ward_drops: Some(Vec::new()),
             study: Some(Vec::new()),
+            tampering: Some(super::Tampering::default()),
         }
     }
 
@@ -8642,6 +8850,59 @@ mod tests {
         };
         assert_eq!(spectated(&mut surface, true), 1, "no fog: every mark");
         assert_eq!(spectated(&mut surface, false), 0, "fog: none");
+        assert_eq!(unit.get("unconfirmed"), None, "a trusted Stake's mark");
+    }
+
+    /// M6's `tamp4a`: a contact every Stake that marked it is in doubt is
+    /// told unconfirmed, to the seat whose marks they are and a spectator with
+    /// no fog; one a trusted Stake marked as well is not.
+    #[test]
+    fn a_contact_only_stakes_in_doubt_marked_is_unconfirmed() {
+        for trusted in [false, true] {
+            let mut surface = resumed_with(FogPolicy::casual(), |snapshot, world| {
+                let mut world = world.clone();
+                let ours = SeatId::new(0);
+                let theirs = world
+                    .commander_of(SeatId::new(1))
+                    .expect("seat 1's commander");
+                let row = (0..world.beacons().ids().len())
+                    .find(|row| world.beacons().seats().get(*row) == Some(&0))
+                    .expect("seat 0's core");
+                let core = pharmakos_sim::tables::BeaconId::new(
+                    world.beacons().ids().get(row).copied().expect("a core id"),
+                );
+                let at = crate::view::voxel_of(
+                    *world.beacons().positions().get(row).expect("its place"),
+                );
+                let beside = world.standing_point([at.x + 14, at.y, 0]);
+                let second = world
+                    .place_beacon_directly(
+                        ours,
+                        beside,
+                        pharmakos_sim::seams::MandateKind::None,
+                        pharmakos_sim::tables::PRIORITY_NORMAL,
+                    )
+                    .expect("a second Stake");
+                assert!(world.doubt_directly(core), "a live Stake falls in doubt");
+                assert!(world.post_mark_directly(ours, theirs.raw(), core));
+                if trusted {
+                    assert!(world.post_mark_directly(ours, theirs.raw(), second));
+                }
+                *snapshot = pharmakos_sim::snapshot::Snapshot::capture(&world)
+                    .expect("a world between ticks");
+            });
+            let expected = (!trusted).then_some(Json::Bool(true));
+            let units: Vec<Json> = seen_of(&mut surface, 0, "unit")
+                .into_iter()
+                .chain(spectated_of(&mut surface, true, "unit"))
+                .filter(|unit| unit.get("marked_by").is_some())
+                .collect();
+            assert_eq!(units.len(), 2, "{units:?}");
+            for unit in &units {
+                assert_eq!(unit.get("unconfirmed"), expected.as_ref(), "{unit:?}");
+            }
+            assert!(with_member(&mut surface, 1, "unconfirmed").is_empty());
+        }
     }
 
     /// The core of `seat` in `world`: its place, raw.
@@ -9641,6 +9902,10 @@ mod tests {
                 "compose_turn_sentry",
                 surface.compose_turn_sentry(seat, &request("compose_turn_sentry", "{}")),
             ),
+            (
+                "compose_tamper",
+                surface.compose_tamper(seat, &request("compose_tamper", "{}")),
+            ),
         ];
         for (method, answer) in refusals {
             let error = answer.expect_err(method);
@@ -10416,6 +10681,511 @@ mod tests {
             ]
         );
         assert_eq!(surface.views.challenges_passed(core), 2);
+    }
+
+    /// The opening Lull of a casual match of one `segment_ms` Push a round
+    /// in which seat 0's commander stands two voxels from a Sentry of seat 1's
+    /// six east of its core, the Sentry and the core standing down by the
+    /// rotes installed for them: the match, the Sentry's voxel and the core's.
+    fn beside_an_enemy_sentry(segment_ms: i32) -> (Surface, [i32; 3], [i32; 3]) {
+        use pharmakos_sim::rote::{Act, Card, Machine, Reading};
+        use pharmakos_sim::runner::Runner;
+        use pharmakos_sim::snapshot::Snapshot;
+        use pharmakos_sim::tables::{BeaconId, StructureKind};
+        let mut config = short_config();
+        config.match_settings.segment_lengths_ms = vec![segment_ms];
+        let mut runner = Runner::new(pharmakos_sim::world::World::new(&config).expect("a world"))
+            .expect("a runner");
+        let world = runner.world_mut();
+        let (_, core, at) = seat_one_core(world);
+        let core = BeaconId::new(core);
+        let here = crate::view::voxel_of(at);
+        let [gun, beside] = [6, 8].map(|east| world.standing_point([here.x + east, here.y, 0]));
+        world
+            .raise_structure(SeatId::new(1), core, StructureKind::Sentry, gun)
+            .expect("a Sentry");
+        for machine in [Machine::Structure(StructureKind::Sentry), Machine::Core] {
+            let quiet = Card {
+                when: Reading::MotionInArc,
+                act: Act::HoldFire,
+            };
+            world
+                .install_rote(core, machine, &[quiet])
+                .expect("the rote installs");
+        }
+        let commander = world.commander_of(SeatId::new(0)).expect("a commander");
+        assert!(world.place_unit_directly(commander, beside));
+        let saved = Snapshot::capture(runner.world())
+            .expect("between ticks")
+            .to_bytes()
+            .expect("it encodes");
+        let mut host = crate::host::Host::open(&config, None).expect("a match");
+        host.resume(&saved).expect("it resumes");
+        let mut surface = Surface::new(
+            "m-0001",
+            config.match_seed,
+            config.rules.clone(),
+            FogPolicy::casual(),
+            &[SeatId::new(0), SeatId::new(1)],
+        )
+        .expect("a match id");
+        surface.attach(host).expect("attached");
+        surface
+            .set_phase_remaining_ms(Ms::new(300_000))
+            .expect("a custom match takes a countdown");
+        surface.open_lull().expect("the opening Lull");
+        let gun = crate::view::voxel_of(gun);
+        (surface, [gun.x, gun.y, gun.z], [here.x, here.y, here.z])
+    }
+
+    /// What `compose_tamper` answers `token` for `act` at `at`.
+    fn composed(surface: &mut Surface, token: &Token, at: [i32; 3], act: &str) -> Json {
+        let [x, y, z] = at;
+        surface.call(
+            Some(token),
+            &request(
+                "compose_tamper",
+                &format!(r#"{{"at":{{"x":{x},"y":{y},"z":{z}}},"act":"{act}"}}"#),
+            ),
+            &Blind,
+        )
+    }
+
+    /// Seal, for `token`, the one visit a `compose_tamper` answer writes, its
+    /// act put back in the playbook file's own spelling.
+    fn seal_the_visit(surface: &mut Surface, token: &Token, answer: &Json) {
+        let written = |key: &str| {
+            let value = answer.get(key).expect("the answer's member");
+            pharmakos_proto::json::write(value).trim_end().to_owned()
+        };
+        let row = written("row")
+            .replace("strip_machine", "STRIP_MACHINE")
+            .replace("strip_stake", "STRIP_STAKE");
+        let playbook = format!(
+            concat!(
+                r#"{{"schema_version":{{"major":1}},"meta":{{"title":"Strip","author_kind":"HUMAN"}},"#,
+                r#""kind":"PLAYBOOK","declarative":{{"route":[{{"label":"strip","interface":"#,
+                r#"{{"beacon":{{"beacon_id":{}}},"rows":[{{"tamper":{}}}]}}}}]}},"#,
+                r#""fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
+            ),
+            written("beacon_id"),
+            row
+        );
+        let text = pharmakos_proto::json::write(&Json::String(playbook))
+            .trim_end()
+            .to_owned();
+        let sealed = surface.call(
+            Some(token),
+            &request("submit_plan", &format!(r#"{{"playbook_jsonc":{text}}}"#)),
+            &Blind,
+        );
+        assert_eq!(
+            result(&sealed).get("accepted"),
+            Some(&Json::Bool(true)),
+            "{sealed:?}"
+        );
+    }
+
+    /// The recap's prose as `token` is told it.
+    fn recap_prose(surface: &mut Surface, token: &Token) -> String {
+        let told = result(&surface.call(Some(token), &request("get_recap", "{}"), &Blind));
+        match told.get("prose") {
+            Some(Json::String(prose)) => prose.clone(),
+            other => panic!("a recap has prose: {other:?}"),
+        }
+    }
+
+    /// The entities of every kind that carry the member `key`, as `seat` is
+    /// shown them.
+    fn with_member(surface: &mut Surface, seat: u8, key: &str) -> Vec<Json> {
+        ["unit", "beacon", "structure"]
+            .into_iter()
+            .flat_map(|kind| seen_of(surface, seat, kind))
+            .filter(|entity| entity.get(key).is_some())
+            .collect()
+    }
+
+    /// M6's `tamp4a`, end to end: the visit `compose_tamper` writes from a
+    /// click on an enemy's Sentry is sealed and played; the view tells the
+    /// toucher's own seat what its commander is doing and how long is left,
+    /// and the Stake's own seat that its gun is stripped and its Stake in
+    /// doubt, and neither seat the other's; and each recap tells its own side.
+    #[test]
+    fn a_strip_is_composed_played_shown_and_told_to_each_side() {
+        let (mut surface, gun, core) = beside_an_enemy_sentry(20_000);
+        let [ours, theirs] = [0, 1].map(|seat| seat_token(&mut surface, seat));
+        let answer = result(&composed(&mut surface, &ours, gun, "strip_machine"));
+        seal_the_visit(&mut surface, &ours, &answer);
+        assert!(surface.begin_push().expect("the Push begins"));
+        let mut shown: Vec<(bool, Json)> = Vec::new();
+        while surface.step().expect("a tick").is_some() {
+            let hand = surface
+                .host()
+                .expect("hosted")
+                .world()
+                .hand_at_work(SeatId::new(0));
+            let Some(hand) = hand else {
+                continue;
+            };
+            if shown.iter().any(|(working, _)| *working == hand.working) {
+                continue;
+            }
+            assert!(
+                with_member(&mut surface, 1, "hand_work").is_empty(),
+                "the Stake's seat is never told the clock"
+            );
+            let units = with_member(&mut surface, 0, "hand_work");
+            let [unit] = units.as_slice() else {
+                panic!("one commander works: {units:?}");
+            };
+            shown.push((
+                hand.working,
+                unit.get("hand_work").expect("its work").clone(),
+            ));
+        }
+        let [x, y, z] = gun;
+        let work = |title: &str, working: bool, left_ms: i32| {
+            pharmakos_proto::json::read(&format!(
+                r#"{{"beacon_id":"e_01","at":{{"x":{x},"y":{y},"z":{z}}},"act":"strip_machine","working":{working},"left_ms":{left_ms},"title":"{title}"}}"#
+            ))
+            .expect("JSON")
+        };
+        assert_eq!(
+            shown,
+            [
+                (false, work("About to strip a Sentry", false, 1_500)),
+                (true, work("Stripping a Sentry", true, 8_000)),
+            ]
+        );
+        for key in ["in_doubt", "stripped"] {
+            assert!(
+                with_member(&mut surface, 0, key).is_empty(),
+                "`{key}` is the Stake's own seat's alone"
+            );
+            let told = with_member(&mut surface, 1, key);
+            let [entity] = told.as_slice() else {
+                panic!("one `{key}`: {told:?}");
+            };
+            assert_eq!(entity.get(key), Some(&Json::Bool(true)));
+            let [x, y, z] = if key == "in_doubt" { core } else { gun };
+            let at = pharmakos_proto::json::read(&format!(r#"{{"x":{x},"y":{y},"z":{z}}}"#))
+                .expect("JSON");
+            assert_eq!(entity.get("at"), Some(&at), "{key}");
+        }
+        assert!(with_member(&mut surface, 1, "hand_work").is_empty());
+        let (us, them) = (
+            recap_prose(&mut surface, &ours),
+            recap_prose(&mut surface, &theirs),
+        );
+        assert!(
+            us.contains(&format!(
+                "your commander stripped the Sentry at ({x}, {y}, {z}), of their Stake e_01."
+            )),
+            "{us}"
+        );
+        assert!(
+            !us.contains("mark against") && !us.contains("in doubt"),
+            "{us}"
+        );
+        assert!(
+            them.contains("A mark against b_00 at ")
+                && them.contains(&format!(
+                    "the commander of seat 0 was seen at work at your Sentry at ({x}, {y}, {z})."
+                ))
+                && them.contains("Still in doubt: b_00."),
+            "{them}"
+        );
+        assert!(!them.contains("your commander stripped"), "{them}");
+    }
+
+    /// Work the Push's end breaks is told after the segment has ended, in its
+    /// closing tick, and joins that segment's record (M6's `tamp4a`); the mark
+    /// it left is the Stake's own seat's, in doubt still. The next Lull's save,
+    /// through its file, passes every check a resume makes, and the resumed
+    /// match tells each side the same.
+    #[test]
+    fn work_the_pushs_end_breaks_is_in_the_recap_of_that_push() {
+        use super::TamperTold;
+        use pharmakos_sim::tamper::{Broken, BrokenBy};
+        let (mut surface, _, core) = beside_an_enemy_sentry(12_000);
+        let [ours, theirs] = [0, 1].map(|seat| seat_token(&mut surface, seat));
+        let answer = result(&composed(&mut surface, &ours, core, "strip_stake"));
+        seal_the_visit(&mut surface, &ours, &answer);
+        assert!(surface.begin_push().expect("the Push begins"));
+        while surface.step().expect("a tick").is_some() {}
+        let facts = surface.recap.as_ref().expect("a record");
+        let tampering = facts.tampering.as_ref().expect("its tampering");
+        assert_eq!(tampering.doubt, [(SeatId::new(1), 0)]);
+        let broken = tampering
+            .notes
+            .iter()
+            .find_map(|note| match note.told {
+                TamperTold::Broken(Broken { left, by }) => {
+                    Some((note.after, note.stake, left > 0, by))
+                }
+                _ => None,
+            })
+            .expect("the work broke");
+        assert_eq!(
+            broken,
+            (facts.ticks, Some(1), true, Some(BrokenBy::Stopped))
+        );
+        let us = recap_prose(&mut surface, &ours);
+        assert!(
+            us.contains("Your commander's work at their Stake e_01 was broken at 12 s, with ")
+                && us.contains(" of it left: its orders there ended."),
+            "{us}"
+        );
+        let them = recap_prose(&mut surface, &theirs);
+        assert!(
+            them.contains("was seen at work at its key-core.")
+                && them.contains("Still in doubt: b_00."),
+            "{them}"
+        );
+
+        assert!(surface.end_recap().expect("the recap ends"));
+        surface.open_lull().expect("round 2's Lull");
+        let told = [&ours, &theirs].map(|token| recap_prose(&mut surface, token));
+        assert!(told[0].contains("was broken at 12 s") && told[1].contains("in doubt: b_00"));
+        let mut resumed = resumed_through_its_file(&surface, 12_000);
+        let again = [0, 1].map(|seat| {
+            let token = seat_token(&mut resumed, seat);
+            recap_prose(&mut resumed, &token)
+        });
+        assert_eq!(again, told);
+    }
+
+    /// `surface`, in a Lull of a match of one `segment_ms` Push a round, saved
+    /// as its file carries it and resumed by a fresh host.
+    fn resumed_through_its_file(surface: &Surface, segment_ms: i32) -> Surface {
+        let mut config = short_config();
+        config.match_settings.segment_lengths_ms = vec![segment_ms];
+        let text = crate::save::Save {
+            stamp: crate::save::Stamp::current(config.rules.rules_hash()),
+            config: crate::serve::Config {
+                match_id: String::from("m-0001"),
+                seed: config.match_seed,
+                seats: config.seats,
+                human_seat: None,
+                segment_lengths_ms: vec![segment_ms],
+                round_limit: config.match_settings.round_limit,
+                preset: crate::probation::Preset::Custom,
+                first_round: None,
+                doctrines: Vec::new(),
+            },
+            doctrines: Vec::new(),
+            state: surface.lull_save().expect("a Lull saves"),
+        }
+        .render();
+        let saved = crate::save::Save::parse(&text).expect("its own file");
+        let continuation = crate::save::Continuation {
+            generation: 1,
+            last_tick: 0,
+        };
+        let seats = [SeatId::new(0), SeatId::new(1)];
+        Surface::new(
+            "m-0001",
+            config.match_seed,
+            config.rules.clone(),
+            FogPolicy::casual(),
+            &seats,
+        )
+        .expect("a match id")
+        .resume(
+            crate::host::Host::open(&config, None).expect("a match"),
+            &saved.state,
+            continuation,
+        )
+        .expect("the save resumes")
+    }
+
+    /// `compose_tamper` answers from what the seat has seen (M6's `tamp4a`):
+    /// a gun or its Stake by their columns at any height; a whole Stake from
+    /// a gun's column too; one machine never on a Stake's own column; one
+    /// answer for an empty column, the seat's own machines and an enemy's gun
+    /// it has not seen; and a remembered gun as one in sight.
+    #[test]
+    fn compose_tamper_answers_only_what_the_seat_has_seen() {
+        let (mut surface, gun, core) = beside_an_enemy_sentry(20_000);
+        let [ours, theirs] = [0, 1].map(|seat| seat_token(&mut surface, seat));
+        let [x, y, z] = gun;
+        let visit = |act: &str, machine: &str, title: &str| {
+            pharmakos_proto::json::read(&format!(
+                r#"{{"beacon_id":"e_01","row":{{"act":"{act}"{machine}}},"title":"{title}"}}"#
+            ))
+            .expect("JSON")
+        };
+        let bare = |answer: &Json| match result(answer) {
+            Json::Object(entries) => Json::Object(
+                entries
+                    .into_iter()
+                    .filter(|(key, _)| key != "_status")
+                    .collect(),
+            ),
+            other => panic!("an answer: {answer:?}, {other:?}"),
+        };
+        assert_eq!(
+            bare(&composed(
+                &mut surface,
+                &ours,
+                [x, y, z + 9],
+                "strip_machine"
+            )),
+            visit(
+                "strip_machine",
+                &format!(r#","machine":{{"x":{x},"y":{y},"z":{z}}}"#),
+                &format!("Strip the Sentry at ({x}, {y})")
+            )
+        );
+        for at in [gun, core] {
+            assert_eq!(
+                bare(&composed(&mut surface, &ours, at, "strip_stake")),
+                visit("strip_stake", "", "Strip the Stake e_01")
+            );
+        }
+        for (at, act) in [(core, "strip_machine"), (gun, "spare"), (gun, "")] {
+            let answer = composed(&mut surface, &ours, at, act);
+            assert_eq!(code(&answer), "INVALID_ARGUMENT", "{answer:?}");
+        }
+        let empty = composed(&mut surface, &ours, [x + 1, y, z], "strip_machine");
+        assert_eq!(code(&empty), "NOT_FOUND");
+        let own = composed(&mut surface, &theirs, gun, "strip_machine");
+        assert_eq!(own.get("error"), empty.get("error"), "its own gun");
+
+        // Under the fog: one it has not seen answers as an empty column, and
+        // one it remembers as one in sight.
+        let (mut fogged, sentry, _) = seat_one_armed(FogPolicy::fogged(), false);
+        let token = seat_token(&mut fogged, 0);
+        for act in ["strip_machine", "strip_stake"] {
+            let unseen = composed(&mut fogged, &token, sentry, act);
+            assert_eq!(unseen.get("error"), empty.get("error"), "{act}");
+        }
+        let (mut remembers, [_, sentry]) = remembering_guns();
+        let token = seat_token(&mut remembers, 0);
+        let answer = bare(&composed(
+            &mut remembers,
+            &token,
+            [sentry.x, sentry.y, sentry.z],
+            "strip_machine",
+        ));
+        let [x, y, z] = [sentry.x, sentry.y, sentry.z];
+        assert_eq!(
+            answer,
+            visit(
+                "strip_machine",
+                &format!(r#","machine":{{"x":{x},"y":{y},"z":{z}}}"#),
+                &format!("Strip the Sentry at ({x}, {y})")
+            )
+        );
+    }
+
+    /// Round 2's Lull of a fogged match, one second in, whose seat 0 remembers
+    /// of seat 1's exactly `seen`, all far from anything of its own: each a
+    /// Stake or a Sentry, its id, its column east of seat 1's core and the
+    /// tick it was seen at. The match, and the core's voxel.
+    fn remembering_only(seen: &[(bool, u32, i16, u32)]) -> (Surface, [i32; 3]) {
+        use pharmakos_sim::knowledge::{AssetId, AssetKind};
+        use pharmakos_sim::math::fixed::Fx;
+        use pharmakos_sim::snapshot::Snapshot;
+        use pharmakos_sim::tables::{BeaconId, NO_BLUEPRINT, StructureId, StructureKind};
+        let (bytes, core_at, _) = remembered();
+        let mut snapshot = Snapshot::from_bytes(bytes).expect("the once-built snapshot decodes");
+        let mut rows: Vec<(u32, AssetKind, u8, [Fx; 3], u32)> = seen
+            .iter()
+            .map(|(is_stake, id, east, seen_at)| {
+                let mut at = *core_at;
+                at[0] = at[0].saturating_add(Fx::from_voxels(*east));
+                let (asset, kind, blueprint) = if *is_stake {
+                    let asset = AssetId::of_beacon(BeaconId::new(*id));
+                    (asset, AssetKind::Beacon, NO_BLUEPRINT)
+                } else {
+                    let asset = AssetId::of_structure(StructureId::new(*id));
+                    (asset, AssetKind::Structure, StructureKind::Sentry.id())
+                };
+                (
+                    asset.expect("an asset").raw(),
+                    kind,
+                    blueprint,
+                    at,
+                    *seen_at,
+                )
+            })
+            .collect();
+        rows.sort_unstable_by_key(|row| row.0);
+        snapshot.sighting_seat = vec![0; rows.len()];
+        snapshot.sighting_owner = vec![1; rows.len()];
+        snapshot.sighting_asset = rows.iter().map(|row| row.0).collect();
+        snapshot.sighting_kind = rows.iter().map(|row| row.1.id()).collect();
+        snapshot.sighting_blueprint = rows.iter().map(|row| row.2).collect();
+        snapshot.sighting_at = rows.iter().flat_map(|row| row.3.map(Fx::raw)).collect();
+        snapshot.sighting_seen_at = rows.iter().map(|row| row.4).collect();
+        let seats = [SeatId::new(0), SeatId::new(1)];
+        let fogged = FogPolicy::fogged();
+        let mut surface = Surface::new("m-0001", 0x0000_0000_ca5c_aded, rules(), fogged, &seats)
+            .expect("a match id");
+        surface
+            .attach(crate::host::Host::open(&short_config(), None).expect("a match"))
+            .expect("attached");
+        surface
+            .host_mut()
+            .expect("hosted")
+            .resume(&snapshot.to_bytes().expect("it encodes"))
+            .expect("the edited snapshot resumes");
+        surface
+            .set_phase_remaining_ms(Ms::new(300_000))
+            .expect("a custom match takes a countdown");
+        surface.open_lull().expect("round 2's Lull");
+        let at = crate::view::voxel_of(*core_at);
+        (surface, [at.x, at.y, at.z])
+    }
+
+    /// `compose_tamper` from memory names what the seat last saw on a column
+    /// (a review's finding): a Stake raised where an older one fell, a gun
+    /// raised where a Stake fell, and never the fallen one; a gun's nearest
+    /// Stake is chosen among those alone; and where no Stake of the gun's
+    /// seat is known, it says so.
+    #[test]
+    fn compose_tamper_names_what_was_last_seen_on_a_column() {
+        let of = |surface: &mut Surface, [x, y, z]: [i32; 3], east: i32, act: &str| {
+            let token = seat_token(surface, 0);
+            let at = [x + east, y, z];
+            let answer = composed(surface, &token, at, act);
+            match result(&answer).get("beacon_id") {
+                Some(Json::String(name)) => name.clone(),
+                _ => code(&answer),
+            }
+        };
+        let handle = |surface: &Surface, id: u32| {
+            surface
+                .views
+                .foreign_beacon_handle(crate::fog::Viewer::Seat(SeatId::new(0)), id)
+                .expect("a remembered Stake has a handle")
+        };
+        // The older Stake has the lower id, so it is first in the table.
+        let (mut surface, core) =
+            remembering_only(&[(true, 900, 0, 3), (true, 901, 0, 9), (false, 900, 4, 9)]);
+        let standing = handle(&surface, 901);
+        assert_ne!(standing, handle(&surface, 900));
+        for (east, act) in [(0, "strip_stake"), (4, "strip_stake"), (4, "strip_machine")] {
+            assert_eq!(of(&mut surface, core, east, act), standing, "{east} {act}");
+        }
+        // A gun where a Stake fell, and that seat's other Stake further off.
+        let (mut surface, core) =
+            remembering_only(&[(true, 900, 0, 3), (false, 900, 0, 9), (true, 901, 8, 3)]);
+        let standing = handle(&surface, 901);
+        for act in ["strip_machine", "strip_stake"] {
+            assert_eq!(of(&mut surface, core, 0, act), standing, "{act}");
+        }
+        // A gun, and no Stake of its seat's.
+        let (mut surface, core) = remembering_only(&[(false, 900, 0, 9)]);
+        let token = seat_token(&mut surface, 0);
+        let refused = composed(&mut surface, &token, core, "strip_machine");
+        assert_eq!(code(&refused), "NOT_FOUND");
+        let said = format!("{refused:?}");
+        assert!(
+            said.contains(crate::strings::NO_STAKE_OF_THE_GUNS),
+            "{said}"
+        );
     }
 
     /// A study event naming a line this build does not name is the sim's

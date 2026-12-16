@@ -720,6 +720,39 @@ impl ::prost::Name for StudyLine {
 const NAME: &'static str = "StudyLine";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StudyLine".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StudyLine".into() }}
+/// A commander's work by hand at another seat's gun or key-core, as the view
+/// tells it to the commander's own seat (M6's `tamp4a`; `study.md`, section
+/// 3.5; `ViewEntity.hand_work`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HandWork {
+    /// The enemy Stake, by this viewer's name for it.
+    #[prost(string, tag="1")]
+    pub beacon_id: ::prost::alloc::string::String,
+    /// Where the work is: the gun's voxel, or the key-core's.
+    #[prost(message, optional, tag="2")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// Which act.
+    #[prost(enumeration="super::super::v1::tamper_row::Act", tag="3")]
+    pub act: i32,
+    /// False while the commander spends the visit handshake, before the work
+    /// starts; true from the work's first tick.
+    #[prost(bool, tag="4")]
+    pub working: bool,
+    /// Game milliseconds left of the handshake, or of the work while `working`,
+    /// as the world stood at this view's tick. The work's end is fixed as it
+    /// starts (`study.md`, section 3.5), so it only counts down.
+    #[prost(int32, tag="5")]
+    pub left_ms: i32,
+    /// What the commander is doing, in the gateway's words: "Stripping a
+    /// Sentry", "Stripping a Stake", and while the handshake runs "About to
+    /// strip a Sentry".
+    #[prost(string, tag="6")]
+    pub title: ::prost::alloc::string::String,
+}
+impl ::prost::Name for HandWork {
+const NAME: &'static str = "HandWork";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.HandWork".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.HandWork".into() }}
 /// A Stake's study as the view tells it to its own seat (M5's `study4`;
 /// `study.md` section 3.3; `ViewEntity.study`): the four witnesses of its time
 /// online, each its own fact, the challenges its machines passed, and the proof
@@ -901,7 +934,10 @@ pub struct GetRecapResponse {
     /// From M5's `study4` it groups the seat's own study of the segment (`study.md`
     /// section 4): the proof the Ledger entered on each line and the steps it
     /// granted, the clean books, the challenges passed and the countersigns at
-    /// each Stake, and each bench that went.
+    /// each Stake, and each bench that went. From M6's `tamp4a` it tells the
+    /// seat's own side of tampering (`study.md` section 4): its commander's work
+    /// at an enemy's, done or broken and why; each mark against its own Stakes
+    /// and each scan, with what it found; and its Stakes still in doubt.
     #[prost(string, tag="1")]
     pub prose: ::prost::alloc::string::String,
     /// The Ledger's settlement for the calling seat at this recap (spec section
@@ -3455,6 +3491,52 @@ impl ::prost::Name for ComposeTurnSentryResponse {
 const NAME: &'static str = "ComposeTurnSentryResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeTurnSentryResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeTurnSentryResponse".into() }}
+/// An enemy gun or Stake the calling seat has seen, from one map click on it,
+/// and what its commander is to do there (M6's `tamp4a`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComposeTamperRequest {
+    /// A voxel of the clicked gun's or Stake's column. Only its column is read.
+    #[prost(message, optional, tag="1")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// STRIP_MACHINE, on a gun's column: strip that gun. STRIP_STAKE, on a
+    /// gun's or a Stake's column: strip the whole Stake. Required.
+    #[prost(enumeration="super::super::v1::tamper_row::Act", tag="2")]
+    pub act: i32,
+}
+impl ::prost::Name for ComposeTamperRequest {
+const NAME: &'static str = "ComposeTamperRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeTamperRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeTamperRequest".into() }}
+/// The visit that strips it, as a route step writes it: `beacon_id` is the
+/// calling seat's handle for the enemy Stake, `e_NN`, and `row` the `tamper`
+/// row, which stands alone in its step.
+///
+/// WHICH STAKE A GUN ANSWERS TO is its own seat's to know and is never told.
+/// From a gun's column `beacon_id` is the Stake nearest to it, by the straight
+/// line, of those the calling seat knows the gun's owner to hold. The step
+/// fails `no_such_machine` once the commander is there where that guess is
+/// wrong, where a gun the seat remembers has gone since, and where the gun is
+/// still going up, which is its own seat's to know. NOT_FOUND, one answer for all, in the gateway's words "no enemy gun
+/// or Stake you have seen stands on this column", where the seat has seen
+/// neither there, so it never says that something unseen stands there; and
+/// NOT_FOUND too where it knows of no Stake of the gun's owner.
+/// INVALID_ARGUMENT for STRIP_MACHINE on a Stake's own column: a core's gun
+/// is stripped with its Stake.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComposeTamperResponse {
+    #[prost(string, tag="1")]
+    pub beacon_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag="2")]
+    pub row: ::core::option::Option<super::super::v1::TamperRow>,
+    /// What is stripped, in the gateway's words, for a client's button and its
+    /// step's label: "Strip the Sentry at (120, 88)", "Strip the Stake e_01".
+    #[prost(string, tag="3")]
+    pub title: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ComposeTamperResponse {
+const NAME: &'static str = "ComposeTamperResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeTamperResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeTamperResponse".into() }}
 /// What the operator would file on a timeout, so a seat can see the cost of one
 /// (spec section 14). Always qualifies.
 ///
@@ -4255,6 +4337,39 @@ pub struct ViewEntity {
     /// everything else.
     #[prost(enumeration="super::super::v1::build_target::Line", tag="33")]
     pub line: i32,
+    /// On a beacon: true while the Stake is in doubt (M6's `tamp4a`;
+    /// `study.md`, section 3.4): something marked it, and its own commander has
+    /// not scanned it since. Told only to the beacon's own seat, and to a
+    /// spectator with no fog, as `BeaconSummary.in_doubt` is told to its own
+    /// seat: an enemy is never told. Unset on everything else; the gateway never
+    /// writes it false.
+    #[prost(bool, optional, tag="34")]
+    pub in_doubt: ::core::option::Option<bool>,
+    /// On a gun, and on a core for its own gun: true while a commander's work
+    /// has left it stripped (M6's `tamp4a`; `study.md`, section 3.5), so it runs
+    /// its kind's basic rote and not the one its Stake installed, until its own
+    /// commander installs a rote for its kind there or scans the Stake. Told
+    /// only to its own seat, and to a spectator with no fog: the toucher learns
+    /// of its own work from the feed and the recap. Unset on everything else;
+    /// the gateway never writes it false.
+    #[prost(bool, optional, tag="35")]
+    pub stripped: ::core::option::Option<bool>,
+    /// On a unit `marked_by` names a Stake for: true while every Stake it names
+    /// is in doubt (M6's `tamp4a`; `study.md`, section 3.7), so the marked
+    /// contact is unconfirmed and no card fires on the mark; a gun still fires on
+    /// what its own sensor finds. Told where `marked_by` is told. Unset on
+    /// everything else; the gateway never writes it false.
+    #[prost(bool, optional, tag="36")]
+    pub unconfirmed: ::core::option::Option<bool>,
+    /// On a commander at work on another seat's gun or key-core (M6's `tamp4a`;
+    /// `study.md`, section 3.5): where it stands to it, and how long is left.
+    /// Told only to the commander's own seat, and to a spectator with no fog. A
+    /// seat whose sensors see a hand at a Stake of its own not already in doubt
+    /// is told by `marked_against` on its feed, with the place and whose
+    /// commander it was, and never how much of the work is left. Unset on
+    /// everything else.
+    #[prost(message, optional, tag="37")]
+    pub hand_work: ::core::option::Option<HandWork>,
 }
 /// Nested message and enum types in `ViewEntity`.
 pub mod view_entity {
@@ -4783,6 +4898,13 @@ pub enum Method {
     /// world and steps nothing (AGENTS.md section 3 rule 2). The calling seat's
     /// own Sentries only.
     ComposeTurnSentry = 66,
+    /// "compose_tamper" — the visit that strips an enemy's gun or its whole
+    /// Stake, from one map click on it (M6's `tamp4a`; docs/design/study.md,
+    /// section 3.5): the enemy Stake the visit names and the `tamper` row. It
+    /// answers from what the calling seat itself has seen, in sight now or
+    /// remembered, and from nothing else. PHASE_CLOSED outside a Lull; it reads
+    /// the frozen planning world and steps nothing (AGENTS.md section 3 rule 2).
+    ComposeTamper = 72,
     /// "get_steward_draft" — the round the calling seat's own Steward drafted
     /// for it this Lull: a whole playbook, and for each part of it the JSON
     /// Pointer of the part, the doctrine card that wrote it and one sentence of
@@ -4900,6 +5022,7 @@ impl Method {
             Self::ComposeBuildTarget => "METHOD_COMPOSE_BUILD_TARGET",
             Self::ComposeRecycleStructure => "METHOD_COMPOSE_RECYCLE_STRUCTURE",
             Self::ComposeTurnSentry => "METHOD_COMPOSE_TURN_SENTRY",
+            Self::ComposeTamper => "METHOD_COMPOSE_TAMPER",
             Self::GetStewardDraft => "METHOD_GET_STEWARD_DRAFT",
             Self::GetSteward => "METHOD_GET_STEWARD",
             Self::PatchDoctrine => "METHOD_PATCH_DOCTRINE",
@@ -4951,6 +5074,7 @@ impl Method {
             "METHOD_COMPOSE_BUILD_TARGET" => Some(Self::ComposeBuildTarget),
             "METHOD_COMPOSE_RECYCLE_STRUCTURE" => Some(Self::ComposeRecycleStructure),
             "METHOD_COMPOSE_TURN_SENTRY" => Some(Self::ComposeTurnSentry),
+            "METHOD_COMPOSE_TAMPER" => Some(Self::ComposeTamper),
             "METHOD_GET_STEWARD_DRAFT" => Some(Self::GetStewardDraft),
             "METHOD_GET_STEWARD" => Some(Self::GetSteward),
             "METHOD_PATCH_DOCTRINE" => Some(Self::PatchDoctrine),

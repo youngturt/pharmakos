@@ -1,0 +1,22 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "beacon_id": "e_01",
+    "row": {
+      "act": "strip_machine",
+      "machine": {
+        "x": 362,
+        "y": 361,
+        "z": 29
+      }
+    },
+    "title": "Strip the Sentry at (362, 361)",
+    "_status": {
+      "phase": "lull",
+      "phase_remaining_ms": 599950,
+      "segment_length_ms": 120000,
+      "round": 1
+    }
+  }
+}
