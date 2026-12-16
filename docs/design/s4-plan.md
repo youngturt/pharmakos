@@ -747,7 +747,7 @@ section 9), which are answered before `sense0`.
 
 | Lane | What and where | Reviews |
 |---|---|---|
-| `sight0` | one sight function in place of several, and the benches that set the rooms and fallbacks; no chain moves | two |
+| `sight0` (built, item 348) | one sight function in place of several, the walk line of sight will ask, and the figures that set the rooms and the ground's shape; no chain moves | two |
 | `sense0` | proto and rules: eye and top heights, reports with two times and an unconfirmed flag, carried news, marks as places, kin on the network | two |
 | `sense1a` to `sense1d` | the sim, in order: line of sight and own eyes; groups, reports, carrying and the scouts' routing; a seat's ground, walking by it and rule A; the Sensor Spire | two each |
 | `sense2`, `sense2a` | the gateway (the fog filter, the briefing and recap from reports, the estimates) and the Ledger's warnings | two each |

@@ -4,13 +4,10 @@
 //! `World::seen_by` at the gate's load (item 148 (4)): what every weapon's
 //! choice of target pays to ask "does my seat see that".
 //!
-//! `seen_by` is private to the sim's combat module, and this lane holds no
-//! sim place, so the probe **restates its body** from the sim's public pieces
-//! -- [`World::sensor_at`]'s walk and [`Sensor::sees`] under the
-//! [`RadiusOnly`] model, the walk `crates/sim/src/world/combat.rs` writes out
-//! -- and times it between ticks on the hosted world, read only. Its cost is
-//! targets times sensors per armed asset per tick, so the probe reports two
-//! sweeps:
+//! The probe times the sim's own [`World::seen_by`] between ticks on the hosted
+//! world, read only, and counts the sensors each call visits in a pass of its
+//! own, untimed. Its cost is targets times sensors per armed asset per tick,
+//! so the probe reports two sweeps:
 //!
 //! * **in range**: every armed asset (each live unit or structure whose kind
 //!   carries a weapon, and each seat's core, whose gun fires) asks `seen_by`
@@ -29,7 +26,6 @@
 use std::time::Instant;
 
 use pharmakos_sim::math::fixed::{Fx, Sq};
-use pharmakos_sim::sight::{RadiusOnly, Sensor};
 use pharmakos_sim::tables::{SeatId, StructureKind, UnitKind};
 use pharmakos_sim::world::World;
 
@@ -62,28 +58,30 @@ pub struct SightProbe {
 /// How many times each sweep is timed, the fastest kept.
 const RUNS: usize = 3;
 
-/// `seen_by`, restated: whether some sensor of `seat` reaches `point`, and how
-/// many sensors the walk visited to say so.
-fn seen_by(world: &World, seat: u8, point: [Fx; 3]) -> (bool, u64) {
+/// How many sensors [`World::seen_by`] visits to answer for `seat` and
+/// `point`: every one up to the first that sees it, or all of them.
+fn visited(world: &World, seat: SeatId, point: [Fx; 3]) -> u64 {
     let mut at: usize = 0;
     let mut visits: u64 = 0;
     while let Some((sensor, next)) = world.sensor_at(at) {
         at = next;
         visits += 1;
-        if sensor.seat.raw() == seat && Sensor::sees(&sensor, &RadiusOnly, point) {
-            return (true, visits);
+        if sensor.seat == seat && world.sensor_sees(&sensor, point) {
+            break;
         }
     }
-    (false, visits)
+    visits
 }
 
 /// An asset that can be asked about or can ask: its seat and position, and its
 /// weapon's range in voxels when it has one.
 #[derive(Clone, Copy, Debug)]
-struct Asset {
-    seat: u8,
-    at: [Fx; 3],
-    range: Option<i16>,
+pub(crate) struct Asset {
+    pub(crate) seat: u8,
+    /// Its table (a unit 0, a structure 1, a beacon 2) and its id there.
+    pub(crate) name: (u8, u32),
+    pub(crate) at: [Fx; 3],
+    pub(crate) range: Option<i16>,
     /// A structure or a beacon: what the sim's `for_each_enemy_site` walks.
     site: bool,
     /// The gun's rule asks about enemy units only: every gun that runs a rote,
@@ -95,19 +93,20 @@ struct Asset {
 impl Asset {
     /// Whether `gun`'s rule could ask about `self`: an enemy, of a table the
     /// rule walks.
-    fn askable_by(&self, gun: &Asset) -> bool {
+    pub(crate) fn askable_by(&self, gun: &Asset) -> bool {
         self.seat != gun.seat && !(gun.units_only && self.site)
     }
 }
 
 /// Every live unit, structure and beacon, with each armed one's range.
-fn assets(world: &World) -> Vec<Asset> {
+pub(crate) fn assets(world: &World) -> Vec<Asset> {
     let rules = world.rules();
     let units = world.units();
     let mut found: Vec<Asset> = Vec::new();
-    for (((seat, kind), at), hp) in units
-        .seats()
+    for ((((id, seat), kind), at), hp) in units
+        .ids()
         .iter()
+        .zip(units.seats())
         .zip(units.kinds())
         .zip(units.positions())
         .zip(units.hit_points())
@@ -120,6 +119,7 @@ fn assets(world: &World) -> Vec<Asset> {
             .map(|weapon| weapon.range_voxels);
         found.push(Asset {
             seat: *seat,
+            name: (0, *id),
             at: *at,
             range,
             site: false,
@@ -129,9 +129,10 @@ fn assets(world: &World) -> Vec<Asset> {
     // A structure fires and is fired at while it is live and a seat's, as the
     // sim's `gun_of` and `for_each_enemy_site` read it.
     let structures = world.structures();
-    for ((((seat, kind), at), hp), free) in structures
-        .seats()
+    for (((((id, seat), kind), at), hp), free) in structures
+        .ids()
         .iter()
+        .zip(structures.seats())
         .zip(structures.kinds())
         .zip(structures.positions())
         .zip(structures.hit_points())
@@ -146,6 +147,7 @@ fn assets(world: &World) -> Vec<Asset> {
             .map(|weapon| weapon.range_voxels);
         found.push(Asset {
             seat: *seat,
+            name: (1, *id),
             at: *at,
             range,
             site: true,
@@ -166,7 +168,7 @@ fn assets(world: &World) -> Vec<Asset> {
         .map(|(((id, seat), at), hp)| (*id, *seat, *at, hp.is_alive()))
         .collect();
     rows.sort_unstable_by_key(|(id, ..)| *id);
-    for (_, seat, at, alive) in rows {
+    for (id, seat, at, alive) in rows {
         let is_core = !cored.contains(&seat);
         if is_core {
             cored.push(seat);
@@ -176,6 +178,7 @@ fn assets(world: &World) -> Vec<Asset> {
         }
         found.push(Asset {
             seat,
+            name: (2, id),
             at,
             range: is_core.then_some(core_range),
             site: true,
@@ -187,36 +190,36 @@ fn assets(world: &World) -> Vec<Asset> {
 
 /// One timed pass: every armed asset asks about every enemy asset `within`
 /// admits.
-fn pass(world: &World, assets: &[Asset], within: &impl Fn(&Asset, &Asset) -> bool) -> Sweep {
-    let mut calls: u64 = 0;
-    let mut visits: u64 = 0;
+fn pass(world: &World, assets: &[Asset], within: &impl Fn(&Asset, &Asset) -> bool) -> u128 {
     let started = Instant::now();
     for gun in assets.iter().filter(|asset| asset.range.is_some()) {
         for target in assets.iter().filter(|asset| asset.askable_by(gun)) {
             if !within(gun, target) {
                 continue;
             }
-            let (seen, walked) = seen_by(world, gun.seat, target.at);
-            std::hint::black_box(seen);
-            calls += 1;
-            visits += walked;
+            std::hint::black_box(world.seen_by(SeatId::new(gun.seat), target.at));
         }
     }
-    let ns = started.elapsed().as_nanos();
-    Sweep { calls, visits, ns }
+    started.elapsed().as_nanos()
 }
 
-/// One sweep, [`RUNS`] passes, the fastest kept (the counts are the same on
-/// every pass: the world does not move between them).
+/// One sweep: its calls and the sensors they visit, counted once, and
+/// [`RUNS`] timed passes, the fastest kept.
 fn sweep(world: &World, assets: &[Asset], within: impl Fn(&Asset, &Asset) -> bool) -> Sweep {
-    let mut best = pass(world, assets, &within);
-    for _ in 1..RUNS {
-        let run = pass(world, assets, &within);
-        if run.ns < best.ns {
-            best = run;
+    let (mut calls, mut visits) = (0, 0);
+    for gun in assets.iter().filter(|asset| asset.range.is_some()) {
+        for target in assets.iter().filter(|asset| asset.askable_by(gun)) {
+            if within(gun, target) {
+                calls += 1;
+                visits += visited(world, SeatId::new(gun.seat), target.at);
+            }
         }
     }
-    best
+    let mut ns = pass(world, assets, &within);
+    for _ in 1..RUNS {
+        ns = ns.min(pass(world, assets, &within));
+    }
+    Sweep { calls, visits, ns }
 }
 
 /// Probe `seen_by` on `world` as it stands between two ticks.

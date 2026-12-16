@@ -589,7 +589,7 @@ impl World {
                 .facing
                 .is_none_or(|facing| crate::rote::in_quarter(facing, challenger.at, *at))
             && Sq::between(challenger.at, *at) <= Sq::of_radius(challenger.reach)
-            && self.seen_by(challenger.seat, *at)
+            && self.seen_by(SeatId::new(challenger.seat), *at)
     }
 
     /// Whether the unit at `row` is the challenger's own seat's Keybearer

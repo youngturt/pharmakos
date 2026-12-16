@@ -180,7 +180,7 @@ use crate::pathing::surface::Node;
 use crate::pathing::{Speed, ticks_for_cost};
 use crate::reserved::Reserved;
 use crate::seams::MandateKind;
-use crate::sight::{RadiusOnly, Sensor};
+use crate::sight::Sensor;
 use crate::tables::{
     BeaconId, ColumnBox, NO_BLUEPRINT, SeatId, StructureId, TargetKind, UnitId, UnitKind,
 };
@@ -318,7 +318,7 @@ fn gone_from(world: &World, sensor: &Sensor, tick: u32, from: usize) -> Option<u
         .enumerate()
         .skip(from)
         .find(|(_, ((who, place), seen))| {
-            **who == sensor.seat.raw() && due_at(**seen, tick) && sensor.sees(&RadiusOnly, **place)
+            **who == sensor.seat.raw() && due_at(**seen, tick) && world.sensor_sees(sensor, **place)
         })
         .map(|(slot, _)| slot)
 }
@@ -359,7 +359,7 @@ fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Ro
         if owner == seat.raw()
             || !SeatId::new(owner).is_some()
             || !hp.is_alive()
-            || !sensor.sees(&RadiusOnly, place)
+            || !world.sensor_sees(sensor, place)
         {
             continue;
         }
@@ -396,7 +396,7 @@ fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Ro
             && SeatId::new(owner).is_some()
             && hp.is_alive()
             && Sq::between(place, sensor.centre) <= limit
-            && sensor.sees(&RadiusOnly, place)
+            && world.sensor_sees(sensor, place)
             && let Ok(id) = AssetId::of_beacon(BeaconId::new(id))
         {
             let seen = Seen {
@@ -427,7 +427,7 @@ fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Ro
             && SeatId::new(owner).is_some()
             && hp.is_alive()
             && Sq::between(place, sensor.centre) <= limit
-            && sensor.sees(&RadiusOnly, place)
+            && world.sensor_sees(sensor, place)
             && let Ok(id) = AssetId::of_structure(StructureId::new(id))
         {
             let seen = Seen {

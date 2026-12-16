@@ -42,19 +42,21 @@ do not. The form is decided.*
 - **The test.** A sensor has an eye height and a target a top height, whole voxels above the column
   it stands on, one rules row a kind. The line between them is walked column by column in integers,
   and the target is hidden where a column's top stands above the line. The two end columns never
-  block. The line is always walked from the same end of the pair, so what sees is seen on equal
+  block. The line is worked out exactly, so it is the same from both ends: what sees is seen, on equal
   heights. A column is read as solid up to its top, so an overhang hides what is behind it.
 - **A gun's eye clears a low wall.** Every gun's eye stands above the lowest wall the game builds (two
   voxels), so a seat can still fire over its own parapet; a higher wall blinds the gun behind it.
   The Ledger warns where a wall or a gun ordered this round would blind one of the seat's own.
 - **A radius still bounds sight**, asked first, so a target out of range costs nothing more. The Sensor
   Spire's pulse asks the radius alone (ruled).
-- **One function.** The walk over a seat's sensors is written out several times today (`sight.rs`,
-  `combat.rs`, `tamper.rs`, `survey.rs`, the gateway's `host.rs`, the bench). They become one before
-  the model changes, in a lane that moves no chain.
-- **What it costs is measured first** (section 8). A still sensor's view changes only with the ground,
-  so its visible columns can be kept and worked out again when a chunk in its radius is marked; that
-  is the first thing to try if pairs cost too much.
+- **One function** asks it for a seat (`World::seen_by`, since `sight0`) and one for a sensor. Three other
+  places know today that sight is a radius, and change with them: the owned copy the fog filter reads, the
+  frozen snapshot's threat sum, and the key by which the gateway sends changed ground again.
+- **What it costs** (measured, item 348). Lines to things are walked as they are asked: on the busiest
+  decision tick of the gate's heaviest load, 12,000 for sightings took 0.54 ms and 4,600 for guns 0.14.
+  Lines to the ground are not: every column in every sensor's radius is 7 to 15 ms. So a sensor is
+  asked only about ground that stands otherwise than its seat believes, and the seats take turns at it;
+  and whether a seat has ever seen a cell (16 columns square) is one line, to its middle.
 
 ## 3. Who knows what
 
@@ -82,8 +84,8 @@ do not. The form is decided.*
 falls first reports nothing. The rest is decided.*
 
 - **Away from its seat's Stakes, a unit keeps its own list** of the contacts it has seen: what, whose,
-  where and when. It keeps too which cells of ground (16 columns square) it has looked over, and
-  when. On its report the group is told those cells as they then stand, a little more than it saw.
+  where and when. It keeps too the cells of ground it has looked over and when, and the columns it has
+  seen to stand otherwise than its seat believes, as it saw them.
 - **It reports on coming to a standing Stake of its seat**, at once and whole, to that Stake's group,
   and takes in what the group knows as it leaves: its target first, then the freshest looks, as many
   as its room holds. What it was handed keeps its word, confirmed or not.
@@ -119,10 +121,12 @@ seen, the tick this holder was told, and whether it is unconfirmed.
   at S2's demo, item 152 (1), point 6). *Asked (question 6).* Either way, forgetting keeps the tick the
   place was seen clear, so an older look that arrives later does not bring the contact back.
 - **Room.** Each holder has a room of its own, and only its own oldest rows make way in it: the core's
-  group today's full room, each other group and each unit a smaller one, stated. Every room is
-  hashed, saved, and counted when it makes way. One pool a seat would throw out a scout's
-  unreported rows first. A seat's most today is 263 rows with one holder; section 8's first lane
-  measures it with many.
+  group today's full room; any other group 160 rows for each Stake in it, up to the same; a unit 32.
+  Every room is hashed, saved, and counted when it makes way. One pool a seat would throw out a
+  scout's unreported rows first. `PLACEHOLDER` rows for `sense0`. Measured over one segment, with no
+  Stake cabled to another (item 348), the most one Stake held was 130 and one unit 20; that leaves out
+  what a unit is handed as it leaves and what is kept across rounds, and only six units were away at
+  once, so `sense1b` measures them again on its own table.
 
 ## 4. What acts on what
 
@@ -173,7 +177,7 @@ Consequences worth saying:
 - **A breach stays the Attack writ's order to its own Stake's mortars** (item 302 (3)), and they shell
   the wall where their group knows it to stand. A wall the group has never seen is not shelled. A
   force carries a charge from the start where its Stake knows the way is closed; one that meets a
-  wall nobody knew of goes home and says so. Today the Stake buys a charge for a raider already in
+  wall nobody knew of looks for a way round, and where there is none goes home and says so. Today the Stake buys a charge for a raider already in
   the field, which is an order by no wire. So some breaches now wait for a second raid, or for radio.
 - **The seat's own Keybearer is spared as now**, by its true place, seen or not (items 300 and 301).
 - **Other friends.** Clear line and clear blast spare the friends the gun sees, and the seat's own
@@ -187,22 +191,47 @@ Consequences worth saying:
 unit walks on what its seat knows and plans again when it meets what it did not expect. The form is
 decided.*
 
-- **A seat's ground is the generated map and what it has been told since**, kept as the difference:
-  for each column that changed unseen, what the seat last knew; and one bit a column for whether the
-  seat has ever seen it (18 KB a seat). A whole second copy of the walking graph would be 33 MB.
-- **One ground a seat, and one exception.** A group cut off from the core walks on the seat's ground
-  and on what its own machines have seen, held as a list of clusters read as they truly are, as a
-  unit's is. It does not lose what the seat learns later. Holding a
-  ground for every group would cost a graph each, so the exception is taken and said here.
-- **The walk reads the true graph, patched where the seat is wrong**: the clusters that hold such a
-  column and their neighbours, whose edges and crossings change with them. A patched walk does not
-  use the true graph's shortcut for "no way at all". Before a unit takes itself for shut in, it learns
-  the cluster it stands in and those around it as they truly are, and asks once more; after that it
-  asks when its seat's ground changes.
-- **A unit that meets what it did not expect plans again.** It learns, as they truly are, every cluster
-  holding a column its refused step read, for the rest of its trip, and reports them when it comes
-  in. Each refusal teaches it at least one more of the map's 144 clusters, so it cannot be turned
-  back for ever. A cluster is 32 voxels square, so it learns a little more than it saw.
+- **A seat's ground** is, for every column, its height, what its top is made of, and for a wall its
+  footing and its owner; for every vent and seam, whether it was open; and for every cell whether the
+  seat has ever seen it. It is the generated map's until the seat is told another. It is under a
+  megabyte a seat, saved as its difference from the generated map, and hashed by cluster as the voxels
+  are by chunk: a write marks its cluster.
+- **Each seat walks a graph of its own ground**, 33 MB a seat, built once with the map and copied; a
+  restore builds each again, 0.14 s apiece. No graph of the true ground is kept any more, only its
+  heights, which every step is still held to. So a crater nobody saw costs nothing until somebody tells
+  of it.
+- **News waits its turn.** What a seat is told of the ground goes into a queue, hashed and saved, the
+  oldest first and the seats in turn, and at most two clusters a tick are taken from it for all the
+  seats. A cluster's heights and its part of the graph change together, so no save ever holds a graph
+  that is half mended, and until its turn a cluster is drawn and walked as it was. At the gate's load,
+  if every sensor told its seat at once, the seats would be told of 1.4 clusters a tick between them and
+  of 20 at the most on one decision tick; homecomings and joins come in larger lumps, which is what the
+  queue is for. Mending takes 0.9 ms for a crater inside a cluster (p99 1.0), and 2.7 for one over a
+  border, which is wrong in two (p99 4.4): the same work a crater costs today. Finding the columns that
+  differ is not timed yet; `sense1c` times it. Lending one graph to each walk and mending it twice was measured and dropped: 7 ms a walk with
+  four clusters wrong, where the bar is 5.
+- **A unit that meets what it did not expect learns what it sees.** When its step is refused it takes in
+  the columns that step read, in its sight or not, since it has bumped into them, and every column in its
+  own sight that stands otherwise than its seat believes. It looks for a way round over its seat's ground
+  with those laid over it, in the cluster it stands in and the eight around it, to the farthest place on
+  its route there. Finding none, or with no room to learn more, it takes the border to the next cluster
+  of its route for closed and asks for a route without it. It knows nothing it has not seen, met or been
+  told (ruled).
+- **Shut in.** With no way left, or with the place it wants walled off in its own cluster, it stands where
+  it is, as today. It tries again at once when it sees a column it did not know, and otherwise after a
+  stated wait: then its borders open and it forgets what it has learnt and cannot now see, so it goes to
+  look again. A mended graph far off does not wake it. A raid or a scout shut in goes home. So no refused
+  walk is asked again without something new: each refusal teaches a column or closes one of the map's 264
+  borders, and after that it waits. What it has learnt, its closed borders and its wait are hashed and
+  saved, in a stated room; at a Stake it tells them and forgets them.
+- **At most one such search a tick**, in the order repaths are served. One that has to sweep all nine
+  clusters takes 1.7 ms. How often steps are refused cannot be measured on today's game, where every unit
+  knows the truth; `sense1c` measures it before it sets the number.
+- **One ground a seat, so one exception.** A group cut off from the core walks by its seat's ground, later
+  news included: the one thing that reaches it by no wire. A graph of its own for every group would cost
+  33 MB each, so the exception is taken and said here. What its own units tell it of the ground it keeps
+  as a list, hashed and saved in a stated room: it hands the list to each unit that leaves, so a second
+  raid does not walk to the wall the first one met, and tells it to the seat when it is joined again.
 - **The fog price** (3/2) is put on columns the seat has never seen, in choosing a route and in the
   estimate. It steers; nobody walks slower. Today only the estimate can carry it, and nothing asks
   it to.
@@ -211,9 +240,6 @@ decided.*
 - **Vents, seams, reach and travel times** answer from the seat's ground, not the live world, and so
   does a step that finds no path: a vent an enemy buried unseen still shows as open until somebody
   looks. A refusal says that the seat *knows of* no way, never that there is none.
-- **The room** for the differences is stated. Past it, the oldest column is dimmed as never seen. A
-  column never seen, or whose entry made way, is read as the generated map has it, on the walk and in
-  the estimate too, so neither quietly shows the truth.
 - **The fallback** if the tick or the repath budget breaks: units walk the true ground, as today, and
   only what is shown and estimated uses the seat's.
 
@@ -260,11 +286,11 @@ decided.*
 
 | Lane | What | Moves chains | Reviews |
 |---|---|---|---|
-| `sight0` | the one sight function, and benches: lines of sight at the worst load, patched walks with many units, reports with many holders. The rooms and fallbacks are set from its figures | no | two |
+| `sight0` (built, item 348) | the one sight function, the walk that line of sight will ask, and the figures sections 2, 3.3 and 5 are set from | no | two |
 | `sense0` | the contract: eye and top heights, a report's two times and its unconfirmed flag, carried news, marks as places and on structures, kin on the network | the rules hash | two |
-| `sense1a` | the sim: line of sight, and every machine on its own eyes or its party's | yes | two |
+| `sense1a` | the sim: line of sight, in every place section 2 names, and every machine on its own eyes or its party's | yes | two |
 | `sense1b` | the sim: groups, reports, what a unit carries, marks as places, the scouts' routing (item 227, point 32) | yes | two |
-| `sense1c` | the sim: a seat's ground, walking by it, and rule A | yes | two |
+| `sense1c` | the sim: a seat's ground and its graph, walking by it, and rule A | yes | two |
 | `sense1d` | the sim: the Sensor Spire, its pulse and its licence | yes | two |
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture | no | two |
 | `sense2a` | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |

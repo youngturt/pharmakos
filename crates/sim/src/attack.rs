@@ -1437,7 +1437,7 @@ fn nearest_known_beacon(
         {
             return;
         }
-        if !alive(world, seen.asset) && world.seen_by(seat.raw(), seen.at) {
+        if !alive(world, seen.asset) && world.seen_by(seat, seen.at) {
             return;
         }
         let key = (Sq::between(seen.at, from), seen.asset);
@@ -1456,7 +1456,7 @@ fn track_commander(world: &World, seat: SeatId, asset: u32) -> Option<([Fx; 3], 
     // nothing the seat knows (the owner's answer of 2026-10-26: the seat's
     // knowledge, never ground truth), so the hunt goes on to the sighting.
     if let Some(here) = asset_at(world, asset)
-        && world.seen_by(seat.raw(), here)
+        && world.seen_by(seat, here)
     {
         return alive(world, asset).then_some((here, true));
     }
@@ -1489,7 +1489,7 @@ fn weak_point(world: &World, seat: SeatId, beacon: BeaconId) -> Option<u32> {
             || !hp.is_alive()
             || *building
             || Sq::between(*at, centre) > limit
-            || !world.seen_by(seat.raw(), *at)
+            || !world.seen_by(seat, *at)
         {
             continue;
         }
@@ -1643,7 +1643,7 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
             Some((at, live)) => {
                 row.aim_at = at;
                 // Arrived where the seat last saw it, and it is not there.
-                !live && world.seen_by(post.seat.raw(), at)
+                !live && world.seen_by(post.seat, at)
             }
             None => true,
         },
@@ -1660,7 +1660,7 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
             } else {
                 // Decided on arrival: the seat sees the place, and nothing
                 // is there.
-                world.seen_by(post.seat.raw(), row.aim_at)
+                world.seen_by(post.seat, row.aim_at)
             }
         }
         Aim::Voxel(_) => {
@@ -1714,7 +1714,7 @@ fn enemy_in_reach(world: &World, seat: SeatId, at: [Fx; 3]) -> bool {
         hp.is_alive()
             && crate::defend::enemy(seat, owner)
             && Sq::between(here, at) <= limit
-            && world.seen_by(seat.raw(), here)
+            && world.seen_by(seat, here)
     };
     let units = world.units();
     let structures = world.structures();
@@ -2065,7 +2065,8 @@ pub(crate) fn breach_aim(
         return None;
     }
     let aim = voxel_centre(breach.wall);
-    (Sq::between(from, aim) <= Sq::of_radius(range) && world.seen_by(seat, aim)).then_some(aim)
+    (Sq::between(from, aim) <= Sq::of_radius(range) && world.seen_by(SeatId::new(seat), aim))
+        .then_some(aim)
 }
 
 /// Whether the beacon `home` holds a breach whose wall still stands: the
@@ -2108,7 +2109,7 @@ pub(crate) fn raid_target(
         let Some(at) = asset_at(world, asset) else {
             continue;
         };
-        if crate::programs::within(from, at, range) && world.seen_by(seat, at) {
+        if crate::programs::within(from, at, range) && world.seen_by(SeatId::new(seat), at) {
             return Some((AssetId::new(asset), at));
         }
     }

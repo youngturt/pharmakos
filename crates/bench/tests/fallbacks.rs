@@ -70,6 +70,12 @@ const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
         ".unwrap_or_else(|error| panic!(",
         "a test fails by panicking: this is the failure, named, not a default",
     ),
+    (
+        "src/sensing.rs",
+        "world.generated_surface().top(x, y).unwrap_or(-1)",
+        "a column with no solid voxel has no top, which the surface this is compared with writes \
+         as -1 (`Surface::top`)",
+    ),
 ];
 
 /// The needles a fallback is written with, as the mesher's scan has them.
@@ -290,12 +296,14 @@ fn the_fallback_scan_reads_the_whole_crate() {
             "src/p3.rs",
             "src/provenance.rs",
             "src/quick.rs",
+            "src/sensing.rs",
             "src/shapes.rs",
             "src/stats.rs",
             "tests/g3_real.rs",
             "tests/harness.rs",
             "tests/p3_alarm.rs",
             "tests/perf_alarm.rs",
+            "tests/sensing.rs",
         ],
         "the scan reads every source file of the crate; a new one joins this list"
     );

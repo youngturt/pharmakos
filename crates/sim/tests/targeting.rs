@@ -1079,7 +1079,7 @@ fn seen_rows(world: &World, seat: SeatId, point: [Fx; 3]) -> u64 {
         if at <= beacons {
             spheres += sphere;
         }
-        if sensor.seat == seat && sensor.sees(&pharmakos_sim::sight::RadiusOnly, point) {
+        if sensor.seat == seat && world.sensor_sees(&sensor, point) {
             return u64::try_from(at).unwrap() + spheres;
         }
     }

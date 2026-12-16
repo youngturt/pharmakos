@@ -12,7 +12,6 @@ use crate::interpreter::{StepFailure, VisitState};
 use crate::knowledge::{AssetId, Position};
 use crate::math::fixed::Fx;
 use crate::rote::{Machine, Runs};
-use crate::sight::RadiusOnly;
 use crate::tables::{BeaconId, SeatId, StructureKind};
 use crate::tamper::{Act, Found, HandAtWork, Mark, ScanFound, Stripped};
 
@@ -430,7 +429,7 @@ impl World {
             return None;
         }
         let stands_at = *self.units.positions().get(commander)?;
-        if !self.sees_place(owner, stands_at, meter) {
+        if !self.seen_by_metered(owner, stands_at, meter) {
             return None;
         }
         let column = crate::targeting::column_of(at);
@@ -483,20 +482,6 @@ impl World {
         if let Some(slot) = self.beacons.stripped_mut().get_mut(row) {
             *slot = false;
         }
-    }
-
-    /// Whether a sensor of `seat`'s sees `place` now, as its sightings are
-    /// taken ([`crate::survey::record_sightings`]). One unit to `meter` a
-    /// sensor's position read.
-    fn sees_place(&self, seat: SeatId, place: [Fx; 3], meter: &dyn crate::seams::Meter) -> bool {
-        let mut at: usize = 0;
-        while let Some((sensor, next)) = self.sensor_at_metered(at, meter) {
-            at = next;
-            if sensor.seat == seat && sensor.sees(&RadiusOnly, place) {
-                return true;
-            }
-        }
-        false
     }
 
     /// The first machine of the Stake's, in row order and a core's own gun

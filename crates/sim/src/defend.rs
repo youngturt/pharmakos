@@ -207,7 +207,7 @@ fn report<M: crate::seams::Meter + ?Sized, F: FnMut(Known)>(
     meter: &M,
     each: &mut F,
 ) {
-    if world.seen_by_metered(seat.raw(), at, meter) {
+    if world.seen_by_metered(seat, at, meter) {
         each(Known {
             at,
             threat: Threat::of(Some(weapon)),
@@ -403,7 +403,7 @@ fn for_each_seen_enemy_unit<F: FnMut(AssetId, [Fx; 3], Threat)>(
         .zip(units.positions())
         .zip(Row::all());
     for ((((owner, kind), hp), at), row) in rows {
-        if !hp.is_alive() || !enemy(seat, *owner) || !world.seen_by(seat.raw(), *at) {
+        if !hp.is_alive() || !enemy(seat, *owner) || !world.seen_by(seat, *at) {
             continue;
         }
         let Some(asset) = units.id_of(row).and_then(|id| AssetId::of_unit(id).ok()) else {
@@ -429,7 +429,7 @@ fn seen_unit_at(world: &World, seat: SeatId, quarry: u32) -> Option<[Fx; 3]> {
     let owner = world.units().seats().get(index).copied()?;
     let alive = world.units().hit_points().get(index)?.is_alive();
     let at = world.units().positions().get(index).copied()?;
-    (alive && enemy(seat, owner) && world.seen_by(seat.raw(), at)).then_some(at)
+    (alive && enemy(seat, owner) && world.seen_by(seat, at)).then_some(at)
 }
 
 /// The centres guards intercept threats near, in tier order (see the module
