@@ -4,7 +4,9 @@
 //! Study on the view feed and in the recap (M5's `study4`; `study.md`
 //! section 4): a Stake's run, witnesses, book, challenges and proof, and a
 //! Proving House's line, told to their own seat alone, the Push's facts in a
-//! Push only; and the recap's study lines, the Ledger's entry among them.
+//! Push only; and the recap's study lines, the Ledger's entry among them. And
+//! what the view says of tampering (M6's `tamp4a`; section 3), in the golden
+//! the client's decoder is pinned to.
 
 #![allow(
     clippy::expect_used,
@@ -21,11 +23,13 @@ use pharmakos_gateway::host::Host;
 use pharmakos_gateway::surface::Surface;
 use pharmakos_proto::json::Json;
 use pharmakos_sim::holdfast::FirstRound;
+use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Ms;
+use pharmakos_sim::rote::{Act, Card, Machine, Reading};
 use pharmakos_sim::runner::MatchSettings;
 use pharmakos_sim::snapshot::Snapshot;
 use pharmakos_sim::study::Line;
-use pharmakos_sim::tables::{BeaconId, SeatId};
+use pharmakos_sim::tables::{BeaconId, SeatId, StructureKind};
 use pharmakos_sim::world::{World, WorldConfig};
 use support::{
     FIRST_LULL_MS, MATCH, SEED, SEGMENT_MS, array_of, call, result, rules, seat_token, text_of,
@@ -68,11 +72,16 @@ fn housed() -> Surface {
 
 /// A casual match resumed at its first Lull from `world`.
 fn hosted(world: &World) -> Surface {
+    hosted_under(&config(), world)
+}
+
+/// [`hosted`], under `config`.
+fn hosted_under(config: &WorldConfig, world: &World) -> Surface {
     let bytes = Snapshot::capture(world)
         .expect("a world between ticks")
         .to_bytes()
         .expect("it encodes");
-    let mut host = Host::open(&config(), None).expect("a match");
+    let mut host = Host::open(config, None).expect("a match");
     host.resume(&bytes).expect("the world resumes");
     let mut surface = Surface::new(
         MATCH,
@@ -315,17 +324,157 @@ fn the_view_study_golden() {
     assert_eq!(support::step(&mut surface, 5), 5);
     out.push_str(&served(&mut surface, 0));
     assert_eq!(out.lines().count(), 2, "one completing page in each phase");
+    held_to_golden("view_study", &out);
+}
+
+/// M6's `tamp4b`: what the view says of tampering, as the gateway serves it,
+/// so the client's decoder is pinned to the wire's own spelling through the
+/// byte copy `godot/fixtures/view_tamper.jsonl`. Three pages, one a line: seat
+/// 0's commander stripping an enemy Sentry by hand, with the work's clock; what
+/// seat 1 sees once it is done, its own Stake in doubt and its Sentry stripped; and, in another match's Lull, a contact only a Stake in
+/// doubt has marked.
+#[test]
+fn the_view_tamper_golden() {
+    let (mut surface, gun) = beside_an_enemy_sentry();
+    seal_the_strip(&mut surface, gun);
+    assert!(surface.begin_push().expect("the Push begins"));
+    let at_work = |surface: &mut Surface| {
+        entities(surface, 0).iter().any(|entity| {
+            entity.get("hand_work").and_then(|work| work.get("working")) == Some(&Json::Bool(true))
+        })
+    };
+    assert!(
+        (0..200).any(|_| {
+            assert_eq!(support::step(&mut surface, 5), 5);
+            at_work(&mut surface)
+        }),
+        "the work starts"
+    );
+    let mut out = served(&mut surface, 0);
+    let stripped = |surface: &mut Surface| {
+        entities(surface, 1)
+            .iter()
+            .any(|entity| entity.get("stripped") == Some(&Json::Bool(true)))
+    };
+    assert!(
+        (0..200).any(|_| {
+            assert_eq!(support::step(&mut surface, 5), 5);
+            stripped(&mut surface)
+        }),
+        "the work ends"
+    );
+    out.push_str(&served(&mut surface, 1));
+
+    let mut world = World::new(&config()).expect("a world");
+    let core = core_of(&world, 0);
+    let contact = world.commander_of(SeatId::new(1)).expect("a commander");
+    assert!(world.doubt_directly(core), "a live Stake falls in doubt");
+    assert!(world.post_mark_directly(SeatId::new(0), contact.raw(), core));
+    out.push_str(&served(&mut hosted(&world), 0));
+    assert_eq!(out.lines().count(), 3, "one completing page each");
+    for told in [
+        r#""hand_work""#,
+        r#""in_doubt": true"#,
+        r#""stripped": true"#,
+        r#""unconfirmed": true"#,
+    ] {
+        assert!(out.contains(told), "{told} in {out}");
+    }
+    held_to_golden("view_tamper", &out);
+}
+
+/// The core of `seat` in `world`.
+fn core_of(world: &World, seat: u8) -> BeaconId {
+    let row = world
+        .beacons()
+        .row_of_ordinal(SeatId::new(seat), 0)
+        .expect("the seat's core");
+    BeaconId::new(u32::try_from(row).expect("a row"))
+}
+
+/// A casual match at its first Lull, long enough a Push for a strip, in which
+/// seat 0's commander stands beside a Sentry of seat 1's whose guns and core
+/// hold their fire; and the voxel the Sentry stands in.
+fn beside_an_enemy_sentry() -> (Surface, [i32; 3]) {
+    let mut settings = config();
+    settings.match_settings.segment_lengths_ms = vec![180_000];
+    let mut world = World::new(&settings).expect("a world");
+    let core = core_of(&world, 1);
+    let at = world.beacons().positions()[world.beacons().row_of(core).unwrap().index()];
+    let [gun, beside] = [6, 8]
+        .map(|east| world.standing_point([at[0].floor_voxels() + east, at[1].floor_voxels(), 0]));
+    world
+        .raise_structure(SeatId::new(1), core, StructureKind::Sentry, gun)
+        .expect("a Sentry");
+    for machine in [Machine::Structure(StructureKind::Sentry), Machine::Core] {
+        let quiet = Card {
+            when: Reading::MotionInArc,
+            act: Act::HoldFire,
+        };
+        world
+            .install_rote(core, machine, &[quiet])
+            .expect("the rote installs");
+    }
+    let commander = world.commander_of(SeatId::new(0)).expect("a commander");
+    assert!(world.place_unit_directly(commander, beside));
+    (hosted_under(&settings, &world), gun.map(Fx::floor_voxels))
+}
+
+/// Seals, for seat 0, the visit `compose_tamper` answers for the Sentry at
+/// `gun`, as the client writes it: its act in the playbook's own spelling.
+fn seal_the_strip(surface: &mut Surface, gun: [i32; 3]) {
+    let token = seat_token(surface, 0);
+    let [x, y, z] = gun;
+    let asked = format!(r#"{{"at":{{"x":{x},"y":{y},"z":{z}}},"act":"strip_machine"}}"#);
+    let answer = support::canonical_answer(
+        "gp.api.v1.ComposeTamperResponse",
+        &result(
+            &call(surface, &token, "compose_tamper", &asked),
+            "compose_tamper",
+        ),
+    );
+    let row = pharmakos_proto::json::write(answer.get("row").expect("a row"));
+    let playbook = format!(
+        concat!(
+            r#"{{"schema_version":{{"major":1}},"meta":{{"title":"Strip","author_kind":"HUMAN"}},"#,
+            r#""kind":"PLAYBOOK","declarative":{{"route":[{{"label":"strip","interface":"#,
+            r#"{{"beacon":{{"beacon_id":"{}"}},"rows":[{{"tamper":{}}}]}}}}]}},"#,
+            r#""fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
+        ),
+        text_of(&answer, "beacon_id"),
+        row.trim_end()
+    );
+    let text = pharmakos_proto::json::write(&Json::String(playbook));
+    let sealed = result(
+        &call(
+            surface,
+            &token,
+            "submit_plan",
+            &format!(r#"{{"playbook_jsonc":{}}}"#, text.trim_end()),
+        ),
+        "submit_plan",
+    );
+    assert_eq!(
+        sealed.get("accepted"),
+        Some(&Json::Bool(true)),
+        "{sealed:?}"
+    );
+}
+
+/// Writes `out` as the fresh keyframe golden `case` and holds it to the
+/// committed one, byte for byte.
+fn held_to_golden(case: &str, out: &str) {
     let fresh = support::target_dir()
         .join("golden")
         .join("gateway")
-        .join("view_study");
+        .join(case);
     std::fs::create_dir_all(&fresh).expect("the fresh output's folder");
-    std::fs::write(fresh.join("actual.keyframe.jsonl"), &out).expect("the fresh output");
+    std::fs::write(fresh.join("actual.keyframe.jsonl"), out).expect("the fresh output");
     let committed = support::workspace_root()
         .join("tests")
         .join("golden")
         .join("gateway")
-        .join("view_study")
+        .join(case)
         .join("expected.keyframe.jsonl");
     let Ok(expected) = std::fs::read_to_string(&committed) else {
         panic!(

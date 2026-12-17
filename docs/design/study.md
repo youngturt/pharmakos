@@ -648,6 +648,11 @@ seat's arcs (item 280). It refuses: a card that names an alg the seat does not h
 seed for an alg the seat does not hold; any row other than `tamper` on a visit to a Stake not the seat's
 (3.5); and a `scan` at a Stake not the seat's.
 
+*Drawn by M6's `tamp4b` (decisions-log item 346):* the map marks a Stake in doubt, a stripped gun
+and an unconfirmed contact, and shows a commander's work with its time left; the beacon panel says
+the first two. A click on an enemy's gun, in sight or remembered, or on its Stake in sight, writes
+the strip's visit, and Visit & change writes a scan.
+
 *As built by M5's `study2` (decisions-log item 327; each point decided, the main session's, the
 owner can veto).* What the Ledger, the editor and the briefing say of study before the Push:
 

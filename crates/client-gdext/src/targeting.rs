@@ -22,7 +22,7 @@
 //!   where it rides until v1.1 gives it a field (item 133 (3) (i)).
 
 use pharmakos_proto::gp::api::v1::map_feature::Kind;
-use pharmakos_proto::gp::api::v1::{GetMapSummaryResponse, ResolveRefsResponse};
+use pharmakos_proto::gp::api::v1::{GetMapSummaryResponse, KnownGun, ResolveRefsResponse};
 use pharmakos_proto::json::{self, Json};
 
 use crate::enums;
@@ -717,6 +717,9 @@ pub enum PressKind {
     Strike,
     /// `UNDERWRITE`, 4: a pledge by hand that makes the Stake a guarantor (M4's surety).
     Underwrite,
+    /// `SCAN`, 5: a scan by hand, which mends what was stripped and ends a doubt (M6's
+    /// `tamp1`).
+    Scan,
 }
 
 impl PressKind {
@@ -728,6 +731,7 @@ impl PressKind {
             Self::Commission => "COMMISSION",
             Self::Strike => "STRIKE",
             Self::Underwrite => "UNDERWRITE",
+            Self::Scan => "SCAN",
         }
     }
 
@@ -738,6 +742,7 @@ impl PressKind {
             Self::Commission => "2",
             Self::Strike => "3",
             Self::Underwrite => "4",
+            Self::Scan => "5",
         }
     }
 }
@@ -817,6 +822,50 @@ pub fn this_round_of(prose: &str) -> Option<String> {
         .rfind(THIS_ROUND_LEAD)
         .and_then(|at| prose.get(at..))
         .map(str::to_owned)
+}
+
+/// An enemy gun the seat remembers and does not see now, as the Lull's briefing tells it
+/// (`GetBriefingResponse.known_guns`; M6's `tamp4b`): drawn as a memory, and a click on it can
+/// ask for the visit that strips it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct RememberedGun {
+    /// Whose it was when it was seen.
+    pub owner: String,
+    /// What it is, as the gateway names a machine: `sentry`, `core`.
+    pub machine: String,
+    /// Where it stood, in the sim's axes.
+    pub at: [i32; 3],
+    /// How long ago it was last seen, game milliseconds; never 0.
+    pub age_ms: u32,
+}
+
+/// The guns the briefing tells that the seat does not see now, in the order sent: one in live
+/// vision (an age of 0) is on the view already.
+///
+/// # Errors
+///
+/// [`BridgeError::Rpc`] for a gun with no owner, no machine or no place, or seen a negative time
+/// ago: it could be drawn nowhere the gateway said.
+pub fn remembered_guns(guns: &[KnownGun]) -> Result<Vec<RememberedGun>, BridgeError> {
+    let refused = |why: &str| BridgeError::Rpc(format!("get_briefing told a known gun {why}"));
+    let mut out = Vec::new();
+    for gun in guns {
+        let age_ms =
+            u32::try_from(gun.sighting_age_ms).map_err(|_| refused("seen a negative time ago"))?;
+        let at = gun.at.as_ref().ok_or_else(|| refused("with no place"))?;
+        if gun.owner.is_empty() || gun.machine.is_empty() {
+            return Err(refused("with no owner or no machine"));
+        }
+        if age_ms > 0 {
+            out.push(RememberedGun {
+                owner: gun.owner.clone(),
+                machine: gun.machine.clone(),
+                at: [at.x, at.y, at.z],
+                age_ms,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// The route step a pointer is in, numbered from 1.
@@ -909,6 +958,44 @@ mod tests {
             planned_presses(pressed, PressKind::Underwrite),
             ["b_06", "b_07"]
         );
+    }
+
+    /// The remembered guns (M6's `tamp4b`): each as told but one in live vision, which the view
+    /// draws; and a gun the briefing never tells is refused.
+    #[test]
+    fn the_remembered_guns_are_the_ones_out_of_sight() {
+        let gun = |age: i32| KnownGun {
+            owner: "seat.1".to_owned(),
+            machine: "sentry".to_owned(),
+            at: Some(pharmakos_proto::gp::v1::Voxel { x: 4, y: 5, z: 6 }),
+            sighting_age_ms: age,
+        };
+        assert_eq!(
+            remembered_guns(&[gun(0), gun(45_000)]),
+            Ok(vec![RememberedGun {
+                owner: "seat.1".to_owned(),
+                machine: "sentry".to_owned(),
+                at: [4, 5, 6],
+                age_ms: 45_000,
+            }])
+        );
+        let damages: [fn(&mut KnownGun); 4] = [
+            |one| one.owner.clear(),
+            |one| one.machine.clear(),
+            |one| one.at = None,
+            |one| one.sighting_age_ms = -1,
+        ];
+        for damage in damages {
+            let mut one = gun(0);
+            damage(&mut one);
+            assert!(
+                matches!(
+                    remembered_guns(std::slice::from_ref(&one)),
+                    Err(BridgeError::Rpc(_))
+                ),
+                "{one:?}"
+            );
+        }
     }
 
     /// **The planned vouches are read as written** (S4's slice 2): a vouch press by name or by

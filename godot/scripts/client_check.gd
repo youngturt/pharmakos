@@ -1178,6 +1178,7 @@ func _check_the_rig_backed_panel(stage: SubViewport, editor: CanvasLayer, failur
 	_check_a_stakes_study(editor, failures)
 	await _check_the_roll_and_the_network(editor, bridge, failures)
 	await _check_a_surety(editor, bridge, failures)
+	await _check_tampering(editor, bridge, failures)
 	_check_a_cable_is_a_ribbon_over_the_ground(editor.vista, failures)
 	await _check_the_ready_line_through_the_rig(bridge, failures)
 	await _check_load_through_its_button(stage, editor, bridge, failures)
@@ -2175,6 +2176,208 @@ func _check_a_surety(editor: CanvasLayer, bridge: Node, failures: Array[String])
 	vista._draw_links()
 
 
+## **Tampering, drawn and asked for** (M6's `tamp4b`). The gateway's own pages through the bridge:
+## a commander's work with its clock, a Stake in doubt, a stripped Sentry, an unconfirmed contact.
+## Then each drawn: the marks over each thing, the stripped gun's name, the panel's words, the work's
+## line and an unconfirmed contact's still mark lines, all taken away when the view stops saying so.
+## Then the clicks: an enemy gun offers both strips and a Stake one, a generator none, each asking
+## `compose_tamper` for its column; a remembered gun is drawn in the Lull and offers them too; and a
+## scan is offered once and writes one press.
+func _check_tampering(editor: CanvasLayer, bridge: Node, failures: Array[String]) -> void:
+	var vista: Node3D = editor.vista
+	vista.configure()
+	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
+		vista.bridge.view_apply(line)
+	var told := []
+	for line in FileAccess.get_file_as_string("res://fixtures/view_tamper.jsonl").split("\n", false):
+		var said := {}
+		for entity in vista.bridge.view_apply(line).get("entities", []):
+			var words := {}
+			for key in ["in_doubt", "stripped", "unconfirmed", "hand_work"]:
+				if entity.has(key):
+					words[key] = entity[key]
+			if not words.is_empty():
+				said[String(entity["id"])] = words
+		told.append(said)
+	var work := {"stake": "e_01", "at": Vector3i(363, 359, 29), "working": true, "left": "0:07", "title": "Stripping a Sentry"}
+	var wanted := [{"u_1": {"hand_work": work}}, {"b_00": {"in_doubt": true}, "s_1": {"stripped": true}}, {"b_00": {"in_doubt": true}, "u_5": {"unconfirmed": true}}]
+	if told != wanted:
+		failures.append("tampering: the bridge hands over %s, not %s" % [told, wanted])
+	var tower := {"shape": "tower", "x": 1, "y": 1, "z": 1}
+	var about := work.duplicate()
+	about["at"] = Vector3i(60, 40, 30)
+	var view := func(tampered: bool) -> Dictionary:
+		var core := {"id": "b_00", "kind": "beacon", "subtype": "", "owner": vista.my_seat, "at": Vector3i(40, 40, 30), "title": "Beacon", "grade": "vouched"}
+		var gun := {"id": "s_1", "kind": "structure", "subtype": "sentry", "owner": vista.my_seat, "at": Vector3i(44, 40, 30), "title": "Sentry", "look": tower, "yaw": 0.0, "arc": 16}
+		var contact := {"id": "u_5", "kind": "unit", "subtype": "drone", "owner": "seat.9", "at": Vector3i(48, 40, 30), "title": "Drone", "marked_by": ["b_00"]}
+		var commander := {"id": "u_1", "kind": "unit", "subtype": "commander", "owner": vista.my_seat, "at": Vector3i(52, 40, 30), "title": "Commander"}
+		if tampered:
+			core.merge({"in_doubt": true, "stripped": true})
+			gun["stripped"] = true
+			contact["unconfirmed"] = true
+			commander["hand_work"] = about
+		return {"entities": [core, gun, contact, commander]}
+	var marks := func(id: String) -> Dictionary:
+		var out := {}
+		var drawn: Node = vista.marker_node(id).get_node_or_null("Tampering")
+		if drawn != null:
+			for mark in drawn.get_children():
+				out[String(mark.name)] = (mark as Label3D).text
+		return out
+	var named := func() -> String: return (vista.marker_node("s_1").get_node("Name") as Label3D).text
+	var heading := Strings.text("beacon_holdfast", {"heading": Strings.text("beacon_heading", {"id": "b_00"}), "grade": Strings.text("holdfast_grade_vouched")})
+	# The lines' points in `colour`, drawn with the marks' pulse at `pulse`. A colour read back is
+	# rounded to a byte.
+	var lines := func(colour: Color, pulse: float) -> Array:
+		vista._pulse = pulse
+		vista._draw_links()
+		var mesh: ImmediateMesh = vista._links.mesh
+		if mesh.get_surface_count() == 0:
+			return []
+		var arrays := mesh.surface_get_arrays(0)
+		var out := []
+		for index in arrays[Mesh.ARRAY_VERTEX].size():
+			var got: Color = arrays[Mesh.ARRAY_COLOR][index]
+			if absf(got.r - colour.r) + absf(got.g - colour.g) + absf(got.b - colour.b) + absf(got.a - colour.a) < 0.02:
+				out.append(arrays[Mesh.ARRAY_VERTEX][index])
+		return out
+	vista.take_view(view.call(false))
+	vista.settle_markers()
+	var counted: Array = lines.call(vista.MARK_LINE_COLOUR, 0.0)
+	if counted.is_empty() or counted == lines.call(vista.MARK_LINE_COLOUR, vista.DASH) or not lines.call(vista.WORK_COLOUR, 0.0).is_empty():
+		failures.append("tampering: a counted mark's line does not run, or a work line is drawn with no work")
+	vista.take_view(view.call(true))
+	vista.settle_markers()
+	for drawn in [["b_00", {"Doubt": "?", "Stripped": "!"}], ["s_1", {"Stripped": "!"}], ["u_5", {"Unconfirmed": "?"}], ["u_1", {"Work": "Stripping a Sentry: 0:07"}]]:
+		if marks.call(drawn[0]) != drawn[1]:
+			failures.append("tampering: %s draws %s, not %s" % [drawn[0], marks.call(drawn[0]), drawn[1]])
+	if named.call() != "Sentry (stripped)":
+		failures.append("tampering: a stripped Sentry is named `%s`" % named.call())
+	var panel := EditorPanel.beacon_panel(vista.beacon_of("b_00"), "")
+	var words := Strings.text("beacon_stripped", {"said": Strings.text("beacon_in_doubt", {"said": heading})})
+	if panel != words:
+		failures.append("tampering: the Stake's panel says `%s`, not `%s`" % [panel, words])
+	# An unconfirmed mark's line is fainter and still; the work's is whole while it is done, and in
+	# dashes until it starts.
+	var still: Array = lines.call(vista.UNCONFIRMED_LINE_COLOUR, 0.0)
+	if still.is_empty() or still != lines.call(vista.UNCONFIRMED_LINE_COLOUR, vista.DASH) or not lines.call(vista.MARK_LINE_COLOUR, 0.0).is_empty():
+		failures.append("tampering: an unconfirmed contact's mark line is not fainter and still: %s" % [still])
+	var whole: Array = lines.call(vista.WORK_COLOUR, 0.0)
+	about["working"] = false
+	vista.take_view(view.call(true))
+	vista.settle_markers()
+	var dashes: Array = lines.call(vista.WORK_COLOUR, 0.0)
+	about["working"] = true
+	if whole.size() != 2 or dashes.size() <= 2:
+		failures.append("tampering: the line to the work holds %d points at work and %d before, not one line and then dashes" % [whole.size(), dashes.size()])
+	vista.take_view(view.call(false))
+	vista.settle_markers()
+	var left := ["b_00", "s_1", "u_5", "u_1"].filter(func(id: String) -> bool: return not marks.call(id).is_empty() or not vista.tampering_of(id).is_empty())
+	if not left.is_empty() or named.call() != "Sentry" or EditorPanel.beacon_panel(vista.beacon_of("b_00"), "") != heading:
+		failures.append("tampering: words the view dropped are still drawn on %s, and the Sentry is named `%s`" % [left, named.call()])
+	await _check_a_strip(editor, bridge, failures)
+	await _check_a_scan(editor, bridge, failures)
+	vista.take_view({"entities": []})
+	vista.settle_markers()
+	vista._draw_links()
+	print("[client-check] tampering: a Stake in doubt, a stripped gun, an unconfirmed contact and a commander's work are drawn as sent; a strip is the gateway's visit; a scan is one press")
+
+
+## The strip's clicks (M6's `tamp4b`): see [method _check_tampering].
+func _check_a_strip(editor: CanvasLayer, bridge: Node, failures: Array[String]) -> void:
+	var vista: Node3D = editor.vista
+	var camera: Camera3D = vista.rig.camera
+	var ahead := camera.global_position - camera.global_basis.z * 60.0
+	var middle := Vector3i(int(ahead.x), int(ahead.z), int(ahead.y))
+	var tower := {"shape": "tower", "x": 1, "y": 1, "z": 1}
+	var remembered_at := middle + Vector3i(0, 0, 14)
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return state.get("rules_editable", false) and not state.get("busy", true))
+	var items := func() -> Array:
+		return range(editor._menu.item_count).map(func(index: int) -> int: return editor._menu.get_item_id(index))
+	var gun := {"id": "s_e", "kind": "structure", "subtype": "mortar", "owner": "seat.9", "at": middle, "title": "Mortar", "look": tower, "reach": 40}
+	var stake := {"id": "e_09", "kind": "beacon", "subtype": "", "owner": "seat.9", "at": middle, "title": "Beacon", "grade": "vouched"}
+	var generator := {"id": "s_g", "kind": "structure", "subtype": "generator", "owner": "seat.9", "at": middle, "title": "Generator", "look": tower}
+	var both := [EditorPanel.ITEM_STRIP_MACHINE, EditorPanel.ITEM_STRIP_STAKE]
+	var sentry := {"id": "s_s", "kind": "structure", "subtype": "sentry", "owner": "seat.9", "at": middle, "title": "Sentry", "look": tower, "yaw": 0.0, "arc": 16}
+	for case in [[gun, both, "strip_machine"], [sentry, both, "strip_machine"], [stake, [EditorPanel.ITEM_STRIP_STAKE], "strip_stake"]]:
+		vista.take_view({"entities": [case[0]]})
+		vista.settle_markers()
+		var body: Node3D = vista.marker_node(String(case[0]["id"])).get_node("Body")
+		_strips.clear()
+		_patches.clear()
+		if not editor.map_click(camera.unproject_position(body.global_position), false) or items.call() != case[1]:
+			failures.append("a strip: a click on %s offers %s, not %s" % [case[0]["id"], items.call(), case[1]])
+			editor.close_menu()
+			continue
+		editor._on_menu(int(case[1][0]))
+		await _rig_until(bridge, func(state: Dictionary) -> bool: return not _patches.is_empty() and not state.get("busy", true))
+		var asked := "" if _strips.is_empty() else _strips[0].replace(" ", "").replace("\n", "")
+		if _strips.size() != 1 or not ("\"x\":%d,\"y\":%d" % [middle.x, middle.y]) in asked or not ("\"act\":\"%s\"" % case[2]) in asked:
+			failures.append("a strip: the click on %s asked %s, not one `%s` for its column" % [case[0]["id"], _strips, case[2]])
+		var step := "" if _patches.is_empty() else _patches[0].replace(" ", "")
+		if not ("\"tamper\"" in step and "\"e_01\"" in step and "\"strip_1\"" in step):
+			failures.append("a strip: the step is not the gateway's visit: %s" % [_patches])
+	vista.take_view({"entities": [generator]})
+	vista.settle_markers()
+	var on_generator := camera.unproject_position((vista.marker_node("s_g").get_node("Body") as Node3D).global_position)
+	if not editor._enemy_gun_under(camera, on_generator).is_empty():
+		failures.append("a strip: an enemy generator is picked as a gun")
+	vista.take_view({"entities": []})
+	vista.settle_markers()
+	# The guns the stand-in's briefing tells: the one out of sight alone is drawn, in the Lull.
+	var drawn: Array = editor._remembered_marks.get_children().map(func(one: Node) -> String: return (one.get_node("Words") as Label3D).text)
+	if drawn != ["Sentry, last seen 0:45 ago"] or bridge.editor_state().get("remembered_guns", []) != [{"owner": "seat.9", "machine": "sentry", "at": Vector3i(4, 5, 6), "age": "0:45"}]:
+		failures.append("a strip: the remembered guns are drawn %s from %s" % [drawn, bridge.editor_state().get("remembered_guns")])
+	for case in [["sentry", both], ["core", [EditorPanel.ITEM_STRIP_STAKE]]]:
+		editor._draw_remembered([{"owner": "seat.9", "machine": case[0], "at": remembered_at, "age": "0:45"}])
+		if not editor.map_click(camera.unproject_position(editor._world(remembered_at)), false) or items.call() != case[1] or editor._menu_target != {"voxel": remembered_at}:
+			failures.append("a strip: a click on a remembered %s offers %s at %s, not %s" % [case[0], items.call(), editor._menu_target, case[1]])
+		editor.close_menu()
+	# A vent beside a gun keeps its click, and the gun its own.
+	var beside := {"at": remembered_at + Vector3i(2, 0, 0)}
+	var on_gun: Vector2 = camera.unproject_position(editor._world(remembered_at))
+	var on_vent: Vector2 = camera.unproject_position(editor._world(beside["at"]))
+	var picked: Dictionary = editor._enemy_gun_under(camera, on_gun)
+	if picked.is_empty() or not editor._gun_is_nearer(camera, on_gun, picked, beside) or editor._gun_is_nearer(camera, on_vent, picked, beside) or not editor._gun_is_nearer(camera, on_vent, picked, {}):
+		failures.append("a strip: a gun beside a vent does not leave the vent its click")
+	editor._draw_remembered(bridge.editor_state().get("remembered_guns", []))
+
+
+## The scan's row (M6's `tamp4b`): see [method _check_tampering].
+func _check_a_scan(editor: CanvasLayer, bridge: Node, failures: Array[String]) -> void:
+	var vista: Node3D = editor.vista
+	vista.take_view({"entities": [{"id": "b_00", "kind": "beacon", "subtype": "", "owner": vista.my_seat, "at": Vector3i(40, 40, 30), "title": "Beacon", "grade": "vouched", "in_doubt": true}]})
+	vista.settle_markers()
+	bridge.editor_load(RIG_TEXT.to_utf8_buffer())
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not state.get("busy", true) and state.get("rules_editable", false))
+	var offered := func() -> bool:
+		editor._on_beacon_clicked(vista.beacon_of("b_00"), false, Vector2(10, 10))
+		await _rig_until(bridge, func(state: Dictionary) -> bool: return String(state.get("beacon_detail", {}).get("id", "")) == "b_00" and not state.get("busy", true))
+		editor._visit_drawn = ""
+		editor._fill_visit_menu(bridge.editor_state())
+		return editor._visit_menu.get_item_index(EditorPanel.ITEM_SCAN) >= 0
+	if not await offered.call():
+		failures.append("a scan: none is offered on a Stake in doubt")
+	vista.take_view({"entities": [{"id": "b_00", "kind": "beacon", "subtype": "", "owner": vista.my_seat, "at": Vector3i(40, 40, 30), "title": "Beacon", "grade": "vouched"}]})
+	vista.settle_markers()
+	if not await offered.call():
+		failures.append("a scan: none is offered on a Stake in no doubt, whose scan is a countersign")
+	_patches.clear()
+	editor._on_menu(EditorPanel.ITEM_SCAN)
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not _patches.is_empty() and not state.get("busy", true))
+	var step := "" if _patches.size() != 1 else _patches[0].replace(" ", "").replace("\n", "")
+	if not "\"interface\":{\"beacon\":{\"beacon_id\":\"b_00\"},\"rows\":[{\"press\":{\"kind\":\"SCAN\"}}]}" in step:
+		failures.append("a scan: the row sent %s, not one visit to b_00 whose one row is the press" % [_patches])
+	bridge.editor_load(SCANNED_TEXT.to_utf8_buffer())
+	if not await _rig_until(bridge, func(state: Dictionary) -> bool: return (state.get("planned_scans", []) as Array).has("b_00") and not state.get("busy", true)):
+		failures.append("a scan: the text's scan at b_00 was never read back")
+	if await offered.call():
+		failures.append("a scan: a second is offered on b_00")
+	editor.close_menu()
+	bridge.editor_load(RIG_TEXT.to_utf8_buffer())
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not state.get("busy", true))
+
+
 ## A beacon's lists (S3's `edlists`), through the rig: the core's empty protected areas draw the
 ## gateway's word for an empty list and offer no clear; `b_02`'s two areas draw each line as sent
 ## and the clear in the gateway's words, and the clear's click sends one visit whose row writes the
@@ -2322,6 +2525,8 @@ var _diagnostics := ""
 ## A text whose one step underwrites at b_00, as the gateway would answer the Underwrite click's
 ## patch.
 const UNDERWRITTEN_TEXT := "{\"declarative\": {\"route\": [{\"interface\": {\"beacon\": {\"beacon_id\": \"b_00\"}, \"rows\": [{\"press\": {\"kind\": \"UNDERWRITE\"}}]}}]}}\n"
+## A text whose one step scans b_00 by hand, as the gateway would answer the scan click's patch.
+const SCANNED_TEXT := "{\"declarative\": {\"route\": [{\"interface\": {\"beacon\": {\"beacon_id\": \"b_00\"}, \"rows\": [{\"press\": {\"kind\": \"SCAN\"}}]}}]}}\n"
 const COMMISSIONED_TEXT := "{\"declarative\": {\"route\": [{\"interface\": {\"beacon\": {\"beacon_id\": \"b_00\"}, \"rows\": [{\"press\": {\"kind\": \"COMMISSION\"}}]}}]}}\n"
 ## A text whose one step vouches at b_00, as the gateway would answer the Vouch click's patch.
 const VOUCHED_TEXT := "{\"declarative\": {\"route\": [{\"interface\": {\"beacon\": {\"beacon_id\": \"b_00\"}, \"rows\": [{\"press\": {\"kind\": \"VOUCH\"}}]}}]}}\n"
@@ -2338,6 +2543,8 @@ var _points: Array[String] = []
 var _recycles: Array[String] = []
 ## Every `compose_turn_sentry` request's text (decisions-log item 256).
 var _turns: Array[String] = []
+## Every `compose_tamper` request's text (M6's `tamp4b`).
+var _strips: Array[String] = []
 var _new_rules := 0
 
 
@@ -2415,7 +2622,8 @@ func _answer(text: String, error: String) -> String:
 		"get_status":
 			body = "\"preset\":\"custom\",\"sealed_this_round\":%s," % ("true" if _sealed else "false")
 		"get_briefing":
-			body = "\"notes\":\"\","
+			# An enemy gun in live sight, which the view draws, and one seen 45 s ago (M6).
+			body = "\"notes\":\"\",\"known_guns\":[{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":1,\"y\":2,\"z\":3},\"sighting_age_ms\":0},{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":4,\"y\":5,\"z\":6},\"sighting_age_ms\":45000}],"
 		"list_drafts":
 			body = "\"drafts\":[],"
 		"list_templates":
@@ -2457,6 +2665,11 @@ func _answer(text: String, error: String) -> String:
 			# install row's turn naming the voxel it stands in and the facing asked.
 			_turns.append(text)
 			body = "\"beacon_id\":\"b_02\",\"row\":{\"turn\":{\"tower\":{\"x\":11,\"y\":12,\"z\":4},\"rotation_quarter_turns\":1}},"
+		"compose_tamper":
+			# The visit that strips what stands on the clicked column: the enemy Stake by the
+			# seat's handle, and the row.
+			_strips.append(text)
+			body = "\"beacon_id\":\"e_01\",\"row\":{\"act\":\"strip_machine\",\"machine\":{\"x\":11,\"y\":12,\"z\":4}},\"title\":\"Strip the Sentry at (11, 12)\","
 		"compose_wall_box":
 			_walls.append(text)
 			body = "\"target\":{\"blueprint_id\":\"wall\",\"anchor\":{\"voxel\":{\"x\":10,\"y\":10,\"z\":4}},\"wall_box\":{\"min\":{\"x\":10,\"y\":10,\"z\":4},\"max\":{\"x\":12,\"y\":11,\"z\":6}}},"

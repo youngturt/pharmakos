@@ -46,6 +46,10 @@ pub enum Sight {
     Shell,
     /// Anything whose hit points the view sent lower than the last complete view did.
     Hurt,
+    /// A commander at work by hand on another seat's gun or key-core, where its work is, as the
+    /// view tells it (M6's `tamp4b`): seen again in every complete view while it lasts, so the
+    /// shot stays on it.
+    Work,
 }
 
 /// Why the director refused.
@@ -78,6 +82,8 @@ pub struct Rules {
     pub shell: u8,
     /// The priority of a hit-point drop.
     pub hurt: u8,
+    /// The priority of a commander's work by hand at another seat's machine.
+    pub work: u8,
     /// The least wall time a shot is held before another may take its place.
     pub hold_us: u64,
     /// How long a sight stays worth a look, and how long a scene stays fresh with no sight
@@ -107,6 +113,9 @@ pub const RULES: Rules = Rules {
         ("killing_shot", 9),
         ("charge_detonated", 9),
         ("unit_destroyed", 8),
+        ("tamper_done", 8),
+        ("tamper_broken", 8),
+        ("marked_against", 7),
         ("region_collapsed", 7),
         ("fired_on_card", 6),
         ("returned_fire", 6),
@@ -117,6 +126,7 @@ pub const RULES: Rules = Rules {
         ("retreat_announced", 5),
         ("enemy_beacon_found", 5),
         ("mark_posted", 4),
+        ("stake_scanned", 4),
         ("structure_completed", 4),
         ("beacon_placed", 4),
         ("challenge_read", 3),
@@ -128,6 +138,7 @@ pub const RULES: Rules = Rules {
     enemy: 7,
     shell: 5,
     hurt: 6,
+    work: 8,
     hold_us: 2_500_000,
     fresh_us: 4_000_000,
     quiet_us: 6_000_000,
@@ -171,8 +182,10 @@ struct Waiting {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Scene {
     at: [i32; 3],
-    /// The highest priority of the sights in it.
+    /// The priority of the weightiest sight told in it while fresh.
     priority: u8,
+    /// The wall clock's reading when a sight of that priority or more last came in it.
+    weighed_us: u64,
     drift: bool,
     /// The wall clock's reading when the shot was taken.
     taken_us: u64,
@@ -286,7 +299,8 @@ impl Director {
     /// A complete view came at `now_us`: a unit of another seat not in sight within the
     /// freshness span, another seat's shell not in the last complete view, and a hit-point
     /// drop since the last complete view that held the entity, are sights. The first complete
-    /// view after the seat is told is only remembered, and nothing is read before a seat is.
+    /// view after the seat is told is only remembered, and nothing is read before a seat is. A
+    /// commander's work by hand is a sight in every complete view that tells it, the first too.
     pub fn view(&mut self, now_us: u64, entities: &[Entity]) {
         if self.seat.is_empty() {
             return;
@@ -296,6 +310,9 @@ impl Director {
             let hp = entity.hp.map(|health| health.hp);
             let before = self.seen.get(&entity.id).copied();
             let theirs = !entity.owner.is_empty() && entity.owner != self.seat;
+            if let Some(work) = &entity.tampering.hand_work {
+                found.push((work.at, Sight::Work));
+            }
             if self.primed {
                 let fresh = before.is_some_and(|seen| {
                     !waited_at_least(now_us, seen.seen_us, self.rules.fresh_us)
@@ -428,6 +445,7 @@ impl Director {
         self.scene = Some(Scene {
             at,
             priority,
+            weighed_us: now_us,
             drift,
             taken_us: now_us,
             refreshed_us: now_us,
@@ -436,15 +454,30 @@ impl Director {
     }
 
     /// A sight at `at` of `priority` came at `now_us`: it freshens the scene on screen when it
-    /// is in it, and otherwise waits.
+    /// is in it, and otherwise waits. The scene weighs as much as its weightiest sight while
+    /// that one is fresh, and then as much as the next told: what goes on being told (a
+    /// commander at work) keeps the shot at its own weight and not at a past blow's.
     fn sight(&mut self, at: [i32; 3], priority: u8, now_us: u64) {
         self.last_sight_us = Some(now_us);
+        let fresh_us = self.rules.fresh_us;
         if let Some(scene) = self.scene.as_mut()
             && !scene.drift
             && near(scene.at, at, self.rules.scene_within)
         {
             scene.refreshed_us = now_us;
-            scene.priority = scene.priority.max(priority);
+            if priority >= scene.priority || waited_at_least(now_us, scene.weighed_us, fresh_us) {
+                scene.priority = priority;
+                scene.weighed_us = now_us;
+            }
+            return;
+        }
+        // The same sight told again while it waits is the same sight, come later.
+        if let Some(waiting) = self
+            .waiting
+            .iter_mut()
+            .find(|waiting| waiting.at == at && waiting.priority == priority)
+        {
+            waiting.arrived_us = now_us;
             return;
         }
         if self.waiting.len() >= self.rules.max_waiting
@@ -496,6 +529,7 @@ impl Director {
             Sight::Enemy => self.rules.enemy,
             Sight::Shell => self.rules.shell,
             Sight::Hurt => self.rules.hurt,
+            Sight::Work => self.rules.work,
         }
     }
 }
@@ -560,6 +594,7 @@ mod tests {
             guarantors: Vec::new(),
             study: None,
             line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
         }
     }
@@ -576,6 +611,84 @@ mod tests {
         director.switch(true).expect("on");
         assert!(director.shot(0, Some(HOME)).is_some_and(|shot| shot.drift));
         director
+    }
+
+    /// Seat 0's commander beside `place`, at work there by hand while `working`.
+    fn worker(place: [i32; 3], working: bool) -> Entity {
+        let mut commander = entity("u_0", EntityKind::Unit, SEAT, [304, 300, 10], None);
+        commander.tampering.hand_work = working.then(|| crate::view::HandWork {
+            stake: "e_01".to_owned(),
+            at: place,
+            working: true,
+            left_ms: 8_000,
+            title: "Stripping a Sentry".to_owned(),
+        });
+        commander
+    }
+
+    /// A commander's work by hand takes the shot where the work is and keeps it, view after
+    /// view, against another sight; once it is over the scene falls stale.
+    #[test]
+    fn a_commanders_work_by_hand_keeps_the_shot_while_it_lasts() {
+        let place = [300, 300, 10];
+        let elsewhere = [600, 600, 10];
+        let mut director = on();
+        let mut now = HOLD;
+        director.view(now, &[worker(place, true)]);
+        assert_eq!(
+            director.shot(now, Some(HOME)).map(|shot| shot.at),
+            Some(place)
+        );
+        for _ in 0..4 {
+            now = now.saturating_add(HOLD);
+            director.view(now, &[worker(place, true)]);
+            director.rows(now, &[row("unit_destroyed", Some(elsewhere))]);
+            assert_eq!(director.shot(now, Some(HOME)), None, "held at {now}");
+        }
+        now = now.saturating_add(FRESH).saturating_add(HOLD);
+        director.view(now, &[worker(place, false)]);
+        director.rows(now, &[row("unit_destroyed", Some(elsewhere))]);
+        assert_eq!(
+            director.shot(now, Some(HOME)).map(|shot| shot.at),
+            Some(elsewhere),
+            "the work is over"
+        );
+    }
+
+    /// A blow beside the work weighs on the shot only while it is fresh: after that a sight
+    /// weightier than the work takes the camera from it, though the work is still told.
+    #[test]
+    fn a_past_blow_does_not_hold_the_shot_on_the_work() {
+        let place = [300, 300, 10];
+        let elsewhere = [600, 600, 10];
+        let mut director = on();
+        let mut now = HOLD;
+        director.view(now, &[worker(place, true)]);
+        assert!(director.shot(now, Some(HOME)).is_some());
+        director.rows(now, &[row("beacon_destroyed", Some(place))]);
+        now = now.saturating_add(HOLD);
+        director.view(now, &[worker(place, true)]);
+        director.rows(now, &[row("structure_destroyed", Some(elsewhere))]);
+        assert_eq!(director.shot(now, Some(HOME)), None, "the blow is fresh");
+        now = now.saturating_add(FRESH);
+        director.view(now, &[worker(place, true)]);
+        director.rows(now, &[row("structure_destroyed", Some(elsewhere))]);
+        assert_eq!(
+            director.shot(now, Some(HOME)).map(|shot| shot.at),
+            Some(elsewhere)
+        );
+    }
+
+    /// Work told view after view while another scene holds waits as one sight.
+    #[test]
+    fn work_by_hand_waits_as_one_sight() {
+        let mut director = on();
+        director.rows(HOLD, &[row("beacon_destroyed", Some([600, 600, 10]))]);
+        assert!(director.shot(HOLD, Some(HOME)).is_some());
+        for more in 1..60 {
+            director.view(HOLD.saturating_add(more), &[worker([300, 300, 10], true)]);
+        }
+        assert_eq!(director.waiting.len(), 1);
     }
 
     #[test]

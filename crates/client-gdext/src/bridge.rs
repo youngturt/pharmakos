@@ -89,7 +89,7 @@ use crate::sound::Ear;
 use crate::surface::{ColourQuantisation, Surface, SurfaceProbe};
 use crate::upload::{DEFAULT_UPLOAD_PATH, ResidentSurface, UploadCounters, UploadPath, Uploader};
 use crate::variant::{int_variant, json_to_variant, text_or_empty};
-use crate::view::{self, Applied, Entity, Study, ViewModel};
+use crate::view::{self, Applied, Entity, Study, Tampering, ViewModel};
 
 /// The bridge node. One per client; the scenes hold it and GDScript calls it.
 #[derive(GodotClass)]
@@ -1952,7 +1952,8 @@ impl PharmakosBridge {
     /// `which`), `queue` (queue the vocabulary's blueprint `which`), `clear_list` (empty the
     /// detail's list `which`, S3's `edlists`) or `install_rote` (install the vocabulary's rote
     /// `which`, decisions-log item 255); and with no entry, `vouch`, `commission`, `strike` and
-    /// `underwrite` (a press by hand, S4's slices 2 and 3 and M4's surety).
+    /// `underwrite` (a press by hand, S4's slices 2 and 3 and M4's surety) and `scan` (a scan by
+    /// hand, M6's `tamp4b`).
     #[func]
     fn editor_visit_row(&mut self, beacon: GString, row: GString, which: i64) -> bool {
         let Some(rig) = self.rig.as_mut() else {
@@ -1979,6 +1980,9 @@ impl PharmakosBridge {
                     .is_ok(),
                 (Ok(_), "underwrite") => editor
                     .press(&beacon, crate::targeting::PressKind::Underwrite)
+                    .is_ok(),
+                (Ok(_), "scan") => editor
+                    .press(&beacon, crate::targeting::PressKind::Scan)
                     .is_ok(),
                 (Ok(_), _) => refused(editor, RuleEditRefusal::NotThisEditor),
             }
@@ -2935,6 +2939,35 @@ fn study_dictionary(study: &Study) -> VarDictionary {
     drawn
 }
 
+/// What the view said of tampering, as sent (M6's `tamp4a`): `in_doubt`, `stripped` and
+/// `unconfirmed` only where true, and a commander's `hand_work` (`stake`, `at`, `working`, the
+/// time `left` as the pacer's `clock_text` draws it, and `title`), so an absent key is "draw no
+/// such mark".
+fn tampering_into(dictionary: &mut VarDictionary, tampering: &Tampering) {
+    for (key, told) in [
+        ("in_doubt", tampering.in_doubt),
+        ("stripped", tampering.stripped),
+        ("unconfirmed", tampering.unconfirmed),
+    ] {
+        if told {
+            dictionary.set(&key.to_variant(), &true.to_variant());
+        }
+    }
+    if let Some(work) = &tampering.hand_work {
+        let mut drawn = VarDictionary::new();
+        drawn.set(&"stake".to_variant(), &work.stake.to_variant());
+        let [x, y, z] = work.at;
+        drawn.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+        drawn.set(&"working".to_variant(), &work.working.to_variant());
+        drawn.set(
+            &"left".to_variant(),
+            &clock_text(u64::from(work.left_ms)).to_variant(),
+        );
+        drawn.set(&"title".to_variant(), &work.title.to_variant());
+        dictionary.set(&"hand_work".to_variant(), &drawn.to_variant());
+    }
+}
+
 /// One entity as a dictionary GDScript can read.
 fn entity_dictionary(entity: &Entity) -> VarDictionary {
     let mut dictionary = VarDictionary::new();
@@ -3047,6 +3080,7 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
         }
         dictionary.set(&"marked_by".to_variant(), &marked_by.to_variant());
     }
+    tampering_into(&mut dictionary, &entity.tampering);
     dictionary
 }
 

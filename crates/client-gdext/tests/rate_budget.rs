@@ -74,6 +74,7 @@ fn own_commander() -> Entity {
         guarantors: Vec::new(),
         study: None,
         line: None,
+        tampering: pharmakos_client_gdext::view::Tampering::default(),
         fired: false,
     }
 }

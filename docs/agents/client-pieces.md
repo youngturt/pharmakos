@@ -299,4 +299,30 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    through a shut door; and the check `client_check.gd`'s `_check_a_stakes_study`, with the
    gateway's own study pages (`godot/fixtures/view_study.jsonl`) through the bridge, whether a
    value is locked, what a Stake's study holds and what the recap says of it being the
-   gateway's.
+   gateway's; and, from M6's `tamp4b` (decisions-log item 346), tampering, each piece drawing
+   what the gateway sent or asking it: `view.rs`'s `Tampering`, `HandWork` and `tampering_of`,
+   carried as sent, with their refusals (each of the three flags on an entity the gateway never
+   says it of, or written false; an unconfirmed contact no Stake marked; work by hand on
+   anything but a commander, at no Stake or no place, of an act this build has no name for,
+   with no title or with negative time left), and the bridge's `in_doubt`, `stripped`,
+   `unconfirmed` and `hand_work` keys (`tampering_into`, the time left as `clock_text` draws
+   it); `vista.gd`'s `_set_tampering`, `_tampering`, `_mark`, `tampering_of` and the constants
+   beside `TAMPER_LIFT`, the stripped gun's name, the line to the work and the fainter still
+   mark lines in `_draw_links`, and `beacons()`' `at`, `in_doubt` and `stripped` keys; the
+   panel's words in `editor.gd`'s `beacon_heading`; `targeting.rs`'s `RememberedGun` and
+   `remembered_guns`, the briefing's guns not in live sight, with their refusals (no owner, no
+   machine, no place, a negative age), held for the Lull by `editor.rs`
+   (`Editor::remembered_guns`), handed on by `editor_view.rs`'s `put_marks` and drawn by
+   `editor.gd`'s `_draw_remembered` and `remembered_text`; the strip's click: `editor.gd`'s
+   `_enemy_gun_under` (a gun is known by the arc or danger area the view sent with it),
+   `_gun_is_nearer` (between a gun and a vent, the nearer to the click), `_on_enemy_gun_clicked`
+   and `_open_strip_menu`, and `editor.rs`'s `Strip`,
+   `Action::Strip`, `Job::ComposeStrip`, `Wire::ComposeStrip` and `settle_strip`, which ask
+   `compose_tamper`, write its row as it came and say its words for the step when it lands; the scan's row, one press from the click
+   (`PressKind::Scan`, `planned_scans`, the bridge's `scan` and `editor.gd`'s `ITEM_SCAN`);
+   `director.rs`'s `Sight::Work`, a sight told again while it waits kept as one, and a scene's
+   weight kept only while the sight that gave it is fresh; and the
+   check `client_check.gd`'s `_check_tampering` with `_check_a_strip` and `_check_a_scan`, with
+   the gateway's own pages (`godot/fixtures/view_tamper.jsonl`) through the bridge, whose Stake
+   a gun answers to, whether a strip or a scan may be made, what is in doubt or stripped and
+   which contact counts being the gateway's and the sim's.
