@@ -7068,6 +7068,17 @@ mod tests {
     /// Returns the surface, seat 1's core's voxel and seat 1's commander's.
     fn remembering() -> (Surface, [i32; 3], [i32; 3]) {
         let (bytes, core_at, commander_at) = remembered();
+        let surface = round_two_from(bytes);
+        let voxel = |at: [pharmakos_sim::math::fixed::Fx; 3]| {
+            let voxel = crate::view::voxel_of(at);
+            [voxel.x, voxel.y, voxel.z]
+        };
+        (surface, voxel(*core_at), voxel(*commander_at))
+    }
+
+    /// Round 2's Lull of a fresh host resumed from `bytes`, a round-2 frozen
+    /// snapshot of [`short_config`]'s match ([`remembering`]).
+    fn round_two_from(bytes: &[u8]) -> Surface {
         let seats = [SeatId::new(0), SeatId::new(1)];
         let mut surface = Surface::new(
             "m-0001",
@@ -7084,16 +7095,318 @@ mod tests {
             .host_mut()
             .expect("hosted")
             .resume(bytes)
-            .expect("the once-built remembering snapshot (`remembered()`) resumes");
+            .expect("a remembering snapshot resumes");
         surface
             .set_phase_remaining_ms(Ms::new(300_000))
             .expect("a custom match takes a countdown");
         surface.open_lull().expect("round 2's Lull");
-        let voxel = |at: [pharmakos_sim::math::fixed::Fx; 3]| {
+        surface
+    }
+
+    /// [`remembering`]'s Lull, where seat 0 also remembers two Stakes of seat
+    /// 1's that no longer stand (beacons 900 and 901, which no row holds),
+    /// seen at tick 0 forty and sixty voxels east of seat 1's core; where
+    /// `overseen`, a structure of seat 1's seen on the first one's column at
+    /// tick 10, after it; and where `left`, seat 1 out of the match. Returns
+    /// the surface and the two gone Stakes' voxels.
+    fn remembering_gone_stakes(overseen: bool, left: bool) -> (Surface, [[i32; 3]; 2]) {
+        use pharmakos_sim::knowledge::{AssetId, AssetKind};
+        use pharmakos_sim::math::fixed::Fx;
+        use pharmakos_sim::snapshot::Snapshot;
+        use pharmakos_sim::tables::{BeaconId, NO_BLUEPRINT, StructureId, StructureKind};
+        let (bytes, core_at, _) = remembered();
+        let mut snapshot = Snapshot::from_bytes(bytes).expect("it decodes");
+        let [x, y, z] = *core_at;
+        let east = |voxels: i32| [Fx::from_raw(x.raw() + (voxels << 16)), y, z];
+        let places = [east(40), east(60)];
+        let mut planted = vec![
+            (
+                AssetId::of_beacon(BeaconId::new(900)).expect("an asset"),
+                AssetKind::Beacon,
+                NO_BLUEPRINT,
+                places[0],
+                0,
+            ),
+            (
+                AssetId::of_beacon(BeaconId::new(901)).expect("an asset"),
+                AssetKind::Beacon,
+                NO_BLUEPRINT,
+                places[1],
+                0,
+            ),
+        ];
+        if overseen {
+            planted.push((
+                AssetId::of_structure(StructureId::new(900)).expect("an asset"),
+                AssetKind::Structure,
+                StructureKind::SurveyPost.id(),
+                places[0],
+                10,
+            ));
+        }
+        // After the core in `(seat, asset)` order: a beacon's tag sorts
+        // below a structure's, and 900 above the core's id.
+        for (asset, kind, blueprint, at, seen_at) in planted {
+            snapshot.sighting_seat.push(0);
+            snapshot.sighting_asset.push(asset.raw());
+            snapshot.sighting_owner.push(1);
+            snapshot.sighting_kind.push(kind.id());
+            snapshot.sighting_blueprint.push(blueprint);
+            snapshot.sighting_at.extend(at.map(Fx::raw));
+            snapshot.sighting_seen_at.push(seen_at);
+        }
+        if left {
+            let seat = snapshot
+                .seat_id
+                .iter()
+                .position(|seat| *seat == 1)
+                .expect("seat 1's row");
+            *snapshot
+                .seat_eliminated_at
+                .get_mut(seat)
+                .expect("its column") = 10;
+        }
+        let surface = round_two_from(&snapshot.to_bytes().expect("it encodes"));
+        let voxel = |at: [Fx; 3]| {
             let voxel = crate::view::voxel_of(at);
             [voxel.x, voxel.y, voxel.z]
         };
-        (surface, voxel(*core_at), voxel(*commander_at))
+        (surface, places.map(voxel))
+    }
+
+    /// A vision that sees one column only.
+    struct SeesColumn(i32, i32);
+
+    impl crate::fog::Vision for SeesColumn {
+        fn sees(&self, _seat: SeatId, at: &pharmakos_proto::gp::v1::Voxel) -> bool {
+            (at.x, at.y) == (self.0, self.1)
+        }
+    }
+
+    /// The `list_beacons` rows of seat 1's that stand at `at`.
+    fn listed_at(listed: &Json, at: [i32; 3]) -> Vec<Json> {
+        let Some(Json::Array(rows)) = listed.get("beacons") else {
+            panic!("beacons: {listed:?}");
+        };
+        rows.iter()
+            .filter(|row| {
+                let place = row.get("at").expect("a place");
+                ["x", "y", "z"]
+                    .iter()
+                    .zip(at)
+                    .all(|(axis, value)| place.get(axis) == Some(&Json::Number(value.to_string())))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Item 345 (5)'s gap, closed (item 349): a Stake the seat remembers is
+    /// listed while its place is out of sight, and not once the seat sees the
+    /// place and nothing standing there, so the operator, which walks to a
+    /// Stake `list_beacons` names, is never sent to one its seat sees is gone.
+    /// `get_beacon` answers its handle as it answers one never shown. The
+    /// core, out of sight, is still remembered.
+    #[test]
+    fn a_remembered_stake_whose_place_is_in_sight_and_empty_is_not_listed() {
+        let (mut surface, [gone, _]) = remembering_gone_stakes(false, false);
+        let token = seat_token(&mut surface, 0);
+        let listed = result(&surface.call(Some(&token), &request("list_beacons", "{}"), &Blind));
+        let rows = listed_at(&listed, gone);
+        assert_eq!(rows.len(), 1, "out of sight, it is remembered: {listed:?}");
+        let handle = match rows.first().and_then(|row| row.get("beacon_id")) {
+            Some(Json::String(handle)) => handle.clone(),
+            other => panic!("a handle: {other:?}"),
+        };
+        let asked = format!("{{\"beacon_id\":\"{handle}\"}}");
+        let found = surface.call(Some(&token), &request("get_beacon", &asked), &Blind);
+        assert!(found.get("result").is_some(), "{found:?}");
+
+        let sees = SeesColumn(gone[0], gone[1]);
+        let listed = result(&surface.call(Some(&token), &request("list_beacons", "{}"), &sees));
+        assert!(
+            listed_at(&listed, gone).is_empty(),
+            "in sight, gone: {listed:?}"
+        );
+        let Some(Json::Array(rows)) = listed.get("beacons") else {
+            panic!("beacons: {listed:?}");
+        };
+        assert!(
+            rows.iter()
+                .any(|row| row.get("owner") == Some(&Json::String(String::from("seat.1")))),
+            "the core, out of sight, is still remembered: {listed:?}"
+        );
+        let gone_answer = surface.call(Some(&token), &request("get_beacon", &asked), &sees);
+        let never = surface.call(
+            Some(&token),
+            &request("get_beacon", r#"{"beacon_id":"e_77"}"#),
+            &sees,
+        );
+        // The whole error, with the asked name spelt the same: one answer.
+        let error = |response: &Json, asked: &str| {
+            let error = response.get("error").expect("refused");
+            pharmakos_proto::json::write(error).replace(asked, "<asked>")
+        };
+        assert_eq!(
+            error(&gone_answer, &handle),
+            error(&never, "e_77"),
+            "one answer for both"
+        );
+    }
+
+    /// A Stake remembered on a column the seat has since seen something else
+    /// on is not listed, in sight or not: the fresher sighting says what
+    /// stands there, as it does for a remembered gun.
+    #[test]
+    fn a_remembered_stake_on_a_column_since_seen_holding_something_else_is_not_listed() {
+        let (mut surface, [overseen, other]) = remembering_gone_stakes(true, false);
+        let token = seat_token(&mut surface, 0);
+        let listed = result(&surface.call(Some(&token), &request("list_beacons", "{}"), &Blind));
+        assert!(listed_at(&listed, overseen).is_empty(), "{listed:?}");
+        assert_eq!(listed_at(&listed, other).len(), 1, "the other: {listed:?}");
+    }
+
+    /// A remembered Stake that rejoins the listing between two pages, its
+    /// place gone out of sight again, is on the next page when its name is
+    /// above the last row the first page showed: the cursor holds the key
+    /// just past that row, not the next row's.
+    #[test]
+    fn a_stake_that_rejoins_the_listing_between_pages_is_on_the_next_page() {
+        let (mut surface, [first, second]) = remembering_gone_stakes(false, false);
+        let token = seat_token(&mut surface, 0);
+        let name_at = |listed: &Json, at: [i32; 3]| {
+            listed_at(listed, at)
+                .first()
+                .and_then(|row| row.get("beacon_id").cloned())
+                .expect("listed")
+        };
+        let whole = result(&surface.call(Some(&token), &request("list_beacons", "{}"), &Blind));
+        let (rejoins, after) = (name_at(&whole, first), name_at(&whole, second));
+        // The first gone Stake's place is in sight: two rows come first.
+        let sees = SeesColumn(first[0], first[1]);
+        let page = result(&surface.call(
+            Some(&token),
+            &request("list_beacons", r#"{"limit":2}"#),
+            &sees,
+        ));
+        assert!(listed_at(&page, first).is_empty(), "{page:?}");
+        let cursor = match page.get("next_cursor") {
+            Some(Json::String(cursor)) => cursor.clone(),
+            other => panic!("a cursor: {other:?}"),
+        };
+        // Its place leaves sight again: it is back, ahead of the other.
+        let rest = result(&surface.call(
+            Some(&token),
+            &request("list_beacons", &format!(r#"{{"cursor":"{cursor}"}}"#)),
+            &Blind,
+        ));
+        let Some(Json::Array(rows)) = rest.get("beacons") else {
+            panic!("beacons: {rest:?}");
+        };
+        let names: Vec<Json> = rows
+            .iter()
+            .map(|row| row.get("beacon_id").cloned().expect("a name"))
+            .collect();
+        assert_eq!(names, [rejoins, after], "{rest:?}");
+    }
+
+    /// Any listing key a client sends starts the page at the first row at or
+    /// above it, so a key that names a Stake the seat is not told of now (a
+    /// gone one in sight) answers exactly as the key of the next row it is
+    /// told of: paging names no hidden row.
+    #[test]
+    fn a_cursor_at_a_hidden_stakes_key_answers_as_the_next_rows() {
+        use crate::feed::{Cursor, Listing};
+        let (mut surface, [first, second]) = remembering_gone_stakes(false, false);
+        let token = seat_token(&mut surface, 0);
+        let whole = result(&surface.call(Some(&token), &request("list_beacons", "{}"), &Blind));
+        let key_at = |at: [i32; 3]| match listed_at(&whole, at)
+            .first()
+            .and_then(|row| row.get("beacon_id"))
+        {
+            Some(Json::String(name)) => match pharmakos_sim::tables::parse_beacon_name(name) {
+                Some(pharmakos_sim::tables::BeaconName::Foreign(number)) => (1 << 31) | number,
+                other => panic!("another seat's name: {other:?}"),
+            },
+            other => panic!("listed: {other:?}"),
+        };
+        let (hidden, next) = (key_at(first), key_at(second));
+        let snapshot = surface.feed().snapshot();
+        let sees = SeesColumn(first[0], first[1]);
+        let mut page_at = |key: u32| {
+            let cursor = Cursor::at(snapshot, Listing::Beacons, key).render();
+            let response = surface.call(
+                Some(&token),
+                &request("list_beacons", &format!(r#"{{"cursor":"{cursor}"}}"#)),
+                &sees,
+            );
+            pharmakos_proto::json::write(&result(&response))
+        };
+        assert_eq!(page_at(hidden), page_at(next));
+    }
+
+    /// A Stake of a seat that has left the match is not remembered: its
+    /// structures fell with it, and every seat is told it left.
+    #[test]
+    fn no_stake_of_a_seat_that_left_is_remembered() {
+        let (mut surface, _) = remembering_gone_stakes(false, true);
+        let token = seat_token(&mut surface, 0);
+        let listed = result(&surface.call(Some(&token), &request("list_beacons", "{}"), &Blind));
+        let Some(Json::Array(rows)) = listed.get("beacons") else {
+            panic!("beacons: {listed:?}");
+        };
+        assert!(
+            !rows.iter().any(|row| row.get("sighting_age_ms").is_some()),
+            "nothing of seat 1's from memory: {listed:?}"
+        );
+    }
+
+    /// A page of `list_beacons` holds the next row's name, so a remembered
+    /// Stake that leaves the listing between two pages (its place came into
+    /// sight) moves no other row: the page after it starts where the first
+    /// page stopped. An index into the listing would have skipped a row.
+    #[test]
+    fn a_stake_that_leaves_the_listing_between_pages_moves_no_other_row() {
+        let (mut surface, [first, second]) = remembering_gone_stakes(false, false);
+        let token = seat_token(&mut surface, 0);
+        let names = |page: &Json| -> Vec<Json> {
+            let Some(Json::Array(rows)) = page.get("beacons") else {
+                panic!("beacons: {page:?}");
+            };
+            rows.iter()
+                .map(|row| row.get("beacon_id").cloned().expect("a name"))
+                .collect()
+        };
+        let whole = result(&surface.call(Some(&token), &request("list_beacons", "{}"), &Blind));
+        let all = names(&whole);
+        assert_eq!(
+            all.len(),
+            4,
+            "b_00, the core and two gone Stakes: {whole:?}"
+        );
+        let last = listed_at(&whole, second)
+            .first()
+            .and_then(|row| row.get("beacon_id").cloned())
+            .expect("the second gone Stake is listed");
+        assert_eq!(all.last(), Some(&last), "it sorts last: {whole:?}");
+        let page = result(&surface.call(
+            Some(&token),
+            &request("list_beacons", r#"{"limit":3}"#),
+            &Blind,
+        ));
+        assert_eq!(names(&page), all.get(..3).expect("three"));
+        let cursor = match page.get("next_cursor") {
+            Some(Json::String(cursor)) => cursor.clone(),
+            other => panic!("a cursor: {other:?}"),
+        };
+        // The first gone Stake's place comes into sight: it leaves the list.
+        let sees = SeesColumn(first[0], first[1]);
+        let rest = result(&surface.call(
+            Some(&token),
+            &request("list_beacons", &format!(r#"{{"cursor":"{cursor}"}}"#)),
+            &sees,
+        ));
+        assert_eq!(names(&rest), [last], "{rest:?}");
+        assert_eq!(rest.get("next_cursor"), Some(&Json::String(String::new())));
     }
 
     /// [`remembering`]'s snapshot, seat 1's core's place and its commander's:
