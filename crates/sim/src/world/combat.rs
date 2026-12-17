@@ -1127,7 +1127,7 @@ impl World {
             if !hp.is_alive()
                 || (spares_keybearer && seat == gun.seat && kind == UnitKind::Commander.id())
                 || Sq::between(gun.at, at) > reach
-                || !self.seen_by(gun.seat, at)
+                || !self.seen_by(SeatId::new(gun.seat), at)
                 || !self.shot_allowed(gun, aim, at, seat)
                 || self.word_of(posted.unit, gun.seat, network, tick) != Some(word)
             {
@@ -1369,7 +1369,7 @@ impl World {
             }
             if !machine.covers(gun.at, at)
                 || Sq::between(gun.at, at) > reach
-                || !self.seen_by(gun.seat, at)
+                || !self.seen_by(SeatId::new(gun.seat), at)
                 || (read == Challenged::Unanswered && !self.moved_this_beat(row))
                 || holding.is_some_and(|(centre, radius)| Sq::between(centre, at) > radius)
                 || !self.shot_allowed(gun, aim, at, seat)
@@ -1431,7 +1431,7 @@ impl World {
             }
             if !machine.covers(gun.at, at)
                 || Sq::between(gun.at, at) > reach
-                || !self.seen_by(gun.seat, at)
+                || !self.seen_by(SeatId::new(gun.seat), at)
                 || !self.shot_allowed(gun, aim, at, seat)
             {
                 continue;
@@ -1522,7 +1522,7 @@ impl World {
             }
             if !machine.covers(gun.at, at)
                 || !self.moved_this_beat(*row)
-                || !self.seen_by(gun.seat, at)
+                || !self.seen_by(SeatId::new(gun.seat), at)
                 || !self.shot_allowed(gun, aim, at, seat)
             {
                 continue;
@@ -2290,7 +2290,7 @@ impl World {
                 continue;
             };
             if !Self::may_target(gun.seat, mark.asset, only)
-                || !self.seen_by(gun.seat, mark.at)
+                || !self.seen_by(SeatId::new(gun.seat), mark.at)
                 || Sq::between(mark.at, centre) > Sq::of_radius(engage)
             {
                 continue;
@@ -2333,46 +2333,6 @@ impl World {
         only.is_none_or(|set| set.binary_search(&(seat, asset.raw())).is_ok())
     }
 
-    /// Whether `point` lies in `seat`'s live vision this tick: some sensor of
-    /// the seat ([`World::sensor_at`]) reaches it, under the radius-only
-    /// model ([`crate::sight::RadiusOnly`], item 144 (4)), which is the only
-    /// line-of-sight model today; a later model replaces the argument here.
-    /// A dormant beacon's dark units and structures are no sensors, and a
-    /// core's sphere still is (decisions-log item 146).
-    ///
-    /// It walks every sensor for each candidate target, so its cost is
-    /// targets times sensors per tick; G3'-real's tick-time gate measures it.
-    ///
-    /// **Every weapon chooses only what its seat sees** (the owner's answer
-    /// of 2026-10-20): vision gates the choice of target, range is still the
-    /// weapon's own squared-distance test, and an attacker the seat cannot
-    /// see is not answered. The mortar's friendly-fire test stays on ground
-    /// truth, since it is about the firer's own assets, and a shell already
-    /// in flight lands whatever is seen. Walked sensor by sensor, so nothing
-    /// allocates inside the tick.
-    pub(crate) fn seen_by(&self, seat: u8, point: [Fx; 3]) -> bool {
-        self.seen_by_metered(seat, point, &())
-    }
-
-    /// [`World::seen_by`], reporting the sensor positions its walk reads to
-    /// `meter` ([`crate::seams::Meter`]), up to the sensor that sees the point
-    /// or the end. What it answers is [`World::seen_by`]'s.
-    pub(crate) fn seen_by_metered<M: crate::seams::Meter + ?Sized>(
-        &self,
-        seat: u8,
-        point: [Fx; 3],
-        meter: &M,
-    ) -> bool {
-        let mut at: usize = 0;
-        while let Some((sensor, next)) = self.sensor_at_metered(at, meter) {
-            at = next;
-            if sensor.seat.raw() == seat && sensor.sees(&crate::sight::RadiusOnly, point) {
-                return true;
-            }
-        }
-        false
-    }
-
     /// The nearest enemy unit in range, alive, the commander included.
     fn nearest_unit(
         &self,
@@ -2387,7 +2347,9 @@ impl World {
             let Some(mark) = self.enemy_unit_mark(gun, *row) else {
                 continue;
             };
-            if Self::may_target(gun.seat, mark.asset, only) && self.seen_by(gun.seat, mark.at) {
+            if Self::may_target(gun.seat, mark.asset, only)
+                && self.seen_by(SeatId::new(gun.seat), mark.at)
+            {
                 best = Some(nearer(best, mark));
             }
         }
@@ -2418,7 +2380,9 @@ impl World {
         let mut best: Option<Mark> = None;
         self.for_each_enemy_site(gun.seat, |mark_target, asset, at| {
             let d2 = Sq::between(gun.at, at);
-            if d2 <= limit && Self::may_target(gun.seat, asset, only) && self.seen_by(gun.seat, at)
+            if d2 <= limit
+                && Self::may_target(gun.seat, asset, only)
+                && self.seen_by(SeatId::new(gun.seat), at)
             {
                 best = Some(nearer(
                     best,

@@ -676,7 +676,7 @@ fn seen_rows(world: &World, seat: SeatId, point: [pharmakos_sim::math::fixed::Fx
         if at <= beacons {
             spheres += sphere;
         }
-        if sensor.seat == seat && sensor.sees(&pharmakos_sim::sight::RadiusOnly, point) {
+        if sensor.seat == seat && world.sensor_sees(&sensor, point) {
             return u64::try_from(at).expect("a count") + spheres;
         }
     }
@@ -873,16 +873,7 @@ fn a_safest_seam_choice_counts_the_threats_it_scans() {
 fn known_threats(world: &World, seat: SeatId) -> u64 {
     let rules = world.rules();
     let enemy = |owner: u8| SeatId::new(owner).is_some() && owner != seat.raw();
-    let sees = |point| {
-        let mut at = 0_usize;
-        while let Some((sensor, next)) = world.sensor_at(at) {
-            at = next;
-            if sensor.seat == seat && sensor.sees(&pharmakos_sim::sight::RadiusOnly, point) {
-                return true;
-            }
-        }
-        false
-    };
+    let sees = |point| world.seen_by(seat, point);
     let mut known = 0;
     let units = world.units();
     for (((owner, kind), hp), at) in units

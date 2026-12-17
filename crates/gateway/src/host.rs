@@ -1003,14 +1003,7 @@ impl Vision for WorldSight<'_> {
             pharmakos_sim::math::fixed::Fx::from_voxels(y),
             pharmakos_sim::math::fixed::Fx::from_voxels(z),
         ];
-        let mut cursor = 0_usize;
-        while let Some((sensor, next)) = self.world.sensor_at(cursor) {
-            if sensor.seat == seat && sensor.sees(&pharmakos_sim::sight::RadiusOnly, point) {
-                return true;
-            }
-            cursor = next;
-        }
-        false
+        self.world.seen_by(seat, point)
     }
 }
 

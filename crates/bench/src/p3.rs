@@ -75,7 +75,7 @@ use pharmakos_sim::pathing::clusters::Clusters;
 use pharmakos_sim::pathing::estimate::{Fog, Speed, estimate};
 use pharmakos_sim::pathing::repair::{Repairer, repair};
 use pharmakos_sim::pathing::router::{Router, WalkState};
-use pharmakos_sim::pathing::search::Scratch;
+use pharmakos_sim::pathing::search::{Bound, Scratch, dijkstra_bounded};
 use pharmakos_sim::pathing::surface::{Node, StepCosts, Surface as Ground};
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::voxels::{CHUNK_EDGE_I32, VoxelStore};
@@ -378,6 +378,20 @@ impl Graph {
             self.surface.refresh_chunk(&self.voxels, *chunk);
             mark_chunk_clusters(&self.voxels, &self.clusters, &mut self.repairer, *chunk)?;
         }
+        self.repair()
+    }
+
+    /// The graph patched to read `chunks` as `truth` has them.
+    fn patch(&mut self, truth: &VoxelStore, chunks: &[u32]) -> Result<(), Error> {
+        for chunk in chunks {
+            self.surface.refresh_chunk(truth, *chunk);
+            mark_chunk_clusters(truth, &self.clusters, &mut self.repairer, *chunk)?;
+        }
+        self.repair()
+    }
+
+    /// The marked clusters repaired.
+    fn repair(&mut self) -> Result<(), Error> {
         repair(
             &self.surface,
             &mut self.clusters,
@@ -439,6 +453,234 @@ pub fn stream_repair_check(
         graph.refresh_and_repair(&settled)?;
     }
     graph.repaired_and_rebuilt(rules)
+}
+
+/// What walking on a patched graph costs, with the ground wrong in some number
+/// of clusters (`docs/design/sensing.md`, section 5).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PatchFigure {
+    /// Craters the ground is wrong by, each in a cluster of its own.
+    pub clusters: usize,
+    /// Whether each lies over its cluster's border.
+    pub on_border: bool,
+    /// Patching the graph: what telling a seat's own graph of them costs.
+    pub told: Summary,
+    /// Patching the graph and putting it back: what lending one graph to one
+    /// walk costs.
+    pub swap: Summary,
+    /// One repath on the patched graph.
+    pub repath: Summary,
+}
+
+/// A count or a place in a list that is never below zero.
+fn index(value: i32) -> Result<usize, Error> {
+    usize::try_from(value).map_err(|_| Error::Overflow("an index"))
+}
+
+/// Salts the patches' own draws.
+const PATCH_DRAWS: u64 = 0x5033_0004;
+
+/// Time the patch, the repath and the putting back, `samples` times for each
+/// number of clusters in `patches`, on `seed`'s map under the committed rules
+/// at `root`. The ground is wrong by one crater of the mortar's in each cluster
+/// drawn, in its middle, where it changes nothing a neighbour shares, or with
+/// `on_border` over its western border, where it marks the cluster beyond it too.
+/// The walk's ends are drawn after the patch, from columns the patched graph
+/// connects.
+///
+/// # Errors
+///
+/// As [`Graph::generate`]; [`Error::Layout`] when a patch asks for more clusters
+/// than the map has; and [`Error::Drift`] when the graph put back is not the one
+/// a fresh build makes.
+pub fn patch_figures(
+    root: &Path,
+    seed: u64,
+    patches: &[usize],
+    on_border: bool,
+    samples: usize,
+) -> Result<Vec<PatchFigure>, Error> {
+    let rules = crate::quick::committed_rules(root)?;
+    let mut graph = Graph::generate(seed, P3_SEATS, &rules)?;
+    let pristine = graph.voxels.clone();
+    let radius = crater_radius(&rules)?;
+    let edge = graph.clusters.size();
+    let middle = edge
+        .checked_div(2)
+        .ok_or_else(|| Error::Rules("a cluster with no middle".to_owned()))?;
+    let first = if on_border { edge } else { middle };
+    // Where a crater may lie: one place in every cluster.
+    let [sx, sy, _] = graph.surface.size();
+    let mut places: Vec<[i32; 3]> = Vec::new();
+    for y in (middle..sy).step_by(index(edge)?) {
+        for x in (first..sx).step_by(index(edge)?) {
+            let z = pristine
+                .top_solid_z(x, y)
+                .ok_or_else(|| Error::Layout(format!("no ground at ({x}, {y})")))?;
+            places.push([x, y, z]);
+        }
+    }
+    let mut router = Router::new(1, &rules);
+    let mut draws = Draws::new(seed, PATCH_DRAWS);
+    let mut figures = Vec::with_capacity(patches.len());
+    for clusters in patches {
+        if *clusters > places.len() {
+            return Err(Error::Layout(format!(
+                "{clusters} clusters of a map of {}",
+                places.len()
+            )));
+        }
+        let (mut told, mut swaps, mut repaths) = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..samples {
+            // The truth: the ground as generated, and the drawn craters alone.
+            let mut truth = pristine.clone();
+            let mut left = places.clone();
+            for _ in 0..*clusters {
+                let limit = i32::try_from(left.len()).map_err(|_| Error::Overflow("clusters"))?;
+                let place = left.swap_remove(index(draws.below(limit)?)?);
+                truth.crater(place, radius, &mut Vec::new());
+            }
+            truth.settle(&mut graph.digests.clone());
+            let chunks = truth.settled().to_vec();
+            let started = Instant::now();
+            graph.patch(&truth, &chunks)?;
+            let on = started.elapsed().as_nanos();
+            let ((a, b), _) = graph.connected_pair(&mut draws)?;
+            let (ns, _) = repath(&mut graph, &mut router, a, b)?;
+            let started = Instant::now();
+            graph.patch(&pristine, &chunks)?;
+            let off = started.elapsed().as_nanos();
+            told.push(on);
+            swaps.push(on.checked_add(off).ok_or(Error::Overflow("a swap"))?);
+            repaths.push(ns);
+        }
+        figures.push(PatchFigure {
+            clusters: *clusters,
+            on_border,
+            told: Summary::of(told)?,
+            swap: Summary::of(swaps)?,
+            repath: Summary::of(repaths)?,
+        });
+    }
+    let (back, fresh) = graph.repaired_and_rebuilt(&rules)?;
+    if back != fresh || back != Graph::generate(seed, P3_SEATS, &rules)?.facts() {
+        return Err(Error::Drift(format!(
+            "the graph put back is {back:?}, and a fresh one {fresh:?}"
+        )));
+    }
+    Ok(figures)
+}
+
+/// One patch figure in words.
+#[must_use]
+pub fn patch_line(figure: &PatchFigure) -> String {
+    format!(
+        "wrong by {} craters {}: on p50 {} p99 {}, on and off p50 {} p99 {}, the repath on it \
+         p50 {} p99 {}",
+        figure.clusters,
+        if figure.on_border {
+            "over borders"
+        } else {
+            "inside clusters"
+        },
+        micros(figure.told.p50_ns),
+        micros(figure.told.p99_ns),
+        micros(figure.swap.p50_ns),
+        micros(figure.swap.p99_ns),
+        micros(figure.repath.p50_ns),
+        micros(figure.repath.p99_ns),
+    )
+}
+
+/// What keeping a graph a seat and finding a way round close by would cost.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct DetourFigure {
+    /// Every column of a block of clusters reached from one in its middle
+    /// cluster: the most a search held to that block can do.
+    pub block: Summary,
+    /// The columns of the widest block swept.
+    pub columns: usize,
+    /// One whole graph built from a surface.
+    pub build: Summary,
+}
+
+/// Salts the detours' own draws.
+const DETOUR_DRAWS: u64 = 0x5033_0005;
+
+/// How many whole graphs are built to time one.
+const BUILDS: usize = 5;
+
+/// Time `samples` sweeps of the block of clusters `reach` either side of a
+/// walkable column's own, on `seed`'s map under the committed rules at `root`,
+/// and the building of a whole graph.
+///
+/// # Errors
+///
+/// As [`Graph::generate`].
+pub fn detour_figures(
+    root: &Path,
+    seed: u64,
+    reach: i32,
+    samples: usize,
+) -> Result<DetourFigure, Error> {
+    let rules = crate::quick::committed_rules(root)?;
+    let mut graph = Graph::generate(seed, P3_SEATS, &rules)?;
+    let edge = graph.clusters.size();
+    let mut draws = Draws::new(seed, DETOUR_DRAWS);
+    let (points, _) = graph.points(&mut draws, samples)?;
+    let mut sweeps = Vec::with_capacity(samples);
+    let mut columns: usize = 0;
+    for from in points {
+        let (x, y) = graph.surface.coord_of(from);
+        let (cx, cy) = (x.div_euclid(edge), y.div_euclid(edge));
+        let block: Vec<u16> = (0..graph.surface.node_count())
+            .map(|node| {
+                let (x, y) = graph.surface.coord_of(node);
+                let off = (x.div_euclid(edge) - cx)
+                    .abs()
+                    .max((y.div_euclid(edge) - cy).abs());
+                u16::from(off <= reach)
+            })
+            .collect();
+        columns = columns.max(block.iter().filter(|inside| **inside == 1).count());
+        let started = Instant::now();
+        let swept = dijkstra_bounded(
+            &graph.surface,
+            Bound::Cluster(&block, 1),
+            &mut graph.scratch,
+            from,
+            false,
+        );
+        sweeps.push(started.elapsed().as_nanos());
+        swept.map_err(|misfit| Error::Sim {
+            during: "sweeping a block in P3's own scratch",
+            reason: misfit.to_string(),
+        })?;
+    }
+    let mut builds = Vec::with_capacity(BUILDS);
+    for _ in 0..BUILDS {
+        let started = Instant::now();
+        std::hint::black_box(graph.repaired_and_rebuilt(&rules)?);
+        builds.push(started.elapsed().as_nanos());
+    }
+    Ok(DetourFigure {
+        block: Summary::of(sweeps)?,
+        columns,
+        build: Summary::of(builds)?,
+    })
+}
+
+/// The detour figure in words.
+#[must_use]
+pub fn detour_line(figure: &DetourFigure) -> String {
+    format!(
+        "a way round: a block of at most {} columns swept whole, p50 {} p99 {}; one whole graph \
+         built, with its facts counted, p50 {}",
+        figure.columns,
+        micros(figure.block.p50_ns),
+        micros(figure.block.p99_ns),
+        micros(figure.build.p50_ns),
+    )
 }
 
 /// Mark every cluster a settled chunk's footprint overlaps: `crates/sim/src/

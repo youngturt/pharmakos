@@ -20,7 +20,7 @@
 //! | [`layout`] | The gate's layout: 37 beacons and 100 units a seat, placed through `Host::seed_layout` |
 //! | [`stream`] | The crater stream at item 65's 20 a second, filed through the host's seam |
 //! | [`segment`] | The 8-minute segment, every tick timed phase by phase through the phase stepper |
-//! | [`sight`] | `World::seen_by` restated and timed at the gate's load (item 148 (4)) |
+//! | [`sight`] | `World::seen_by` timed at the gate's load (item 148 (4)) |
 //! | [`support`] | The support search's worst-case tick (item 138 (3)), and the footing query at its worst (item 148 (4)) |
 //! | [`fourth`] | A fourth, unplaced seat's decision-tick cost (decision 2's separate line) |
 //! | [`sweep`] | The power sweep: item 65's arithmetic with every input measured, for `tune2`'s power rows |
@@ -505,8 +505,8 @@ pub fn sight_notice(report: &SegmentReport, os: &str) -> String {
         })
         .collect();
     format!(
-        "::notice title=G3' seen_by and density::on {os}, seen_by restated from the sim's \
-         sensor walk and timed between ticks: {}",
+        "::notice title=G3' seen_by and density::on {os}, the sim's own seen_by \
+         timed between ticks: {}",
         minutes.join("; ")
     )
 }

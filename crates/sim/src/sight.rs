@@ -23,6 +23,26 @@
 //! every point in the radius; a later model replaces the model, not its
 //! callers.
 //!
+//! # One question, asked in one place
+//!
+//! "Does this seat see this place now" is [`World::seen_by`], and "does this
+//! sensor" is [`World::sensor_sees`]: every weapon, mandate, sighting, feed
+//! line and mark asks one of the two, and no reader walks the sensors to
+//! answer it for itself. A model that reads the ground has three more places
+//! to reach, each of which knows today that sight is a radius:
+//!
+//! * [`Sight::sees`], the owned copy a host holds, which holds no ground;
+//! * the frozen snapshot's threat sum (`crate::interpreter::cond`'s
+//!   `row_threat`), which counts every armed enemy in a sphere as seen;
+//! * the gateway's recompute key (`surface/watch.rs`'s `sight_key`), which
+//!   changes only when a sensor does, and not when a crater opens a view.
+//!
+//! # The line of sight to come
+//!
+//! [`line`] is the walk over the columns between two points that M7's model
+//! will ask (`docs/design/sensing.md`, section 2). Nothing in the tick calls it
+//! yet: the bench times it at the gate's load first.
+//!
 //! # The sphere rule the live view still draws with
 //!
 //! The gateway draws the live view from the spheres alone until S2's `wgw`
@@ -62,6 +82,8 @@
 //! live view to the spheres, ruled at the demo (item 126 (2) (b), register
 //! D-25), and S2's `wgw` moves the gateway onto [`World::sight`] (S1-34's
 //! gateway half).
+
+pub mod line;
 
 use crate::ids::Row;
 use crate::math::fixed::Fx;
@@ -353,6 +375,57 @@ impl World {
             .ok()
             .and_then(|row| self.beacons().dormant().get(row.index()).copied())
             == Some(true)
+    }
+
+    /// Whether `sensor` sees `point`, under the model the sim runs.
+    ///
+    /// Asked of the world because the model to come reads its ground.
+    #[must_use]
+    #[allow(
+        clippy::unused_self,
+        reason = "line of sight, the model to come, reads the world's ground; today's reads the radius alone"
+    )]
+    pub fn sensor_sees(&self, sensor: &Sensor, point: [Fx; 3]) -> bool {
+        sensor.sees(&RadiusOnly, point)
+    }
+
+    /// Whether `point` lies in `seat`'s live vision this tick: some sensor of
+    /// the seat ([`World::sensor_at`]) sees it ([`World::sensor_sees`]). A
+    /// dormant beacon's dark units and structures are no sensors, and a core's
+    /// sphere still is (decisions-log item 146).
+    ///
+    /// It walks every sensor for each candidate target, so its cost is
+    /// targets times sensors per tick; G3'-real's tick-time gate measures it.
+    ///
+    /// **Every weapon chooses only what its seat sees** (the owner's answer
+    /// of 2026-10-20): vision gates the choice of target, range is still the
+    /// weapon's own squared-distance test, and an attacker the seat cannot
+    /// see is not answered. The mortar's friendly-fire test stays on ground
+    /// truth, since it is about the firer's own assets, and a shell already
+    /// in flight lands whatever is seen. Walked sensor by sensor, so nothing
+    /// allocates inside the tick.
+    #[must_use]
+    pub fn seen_by(&self, seat: SeatId, point: [Fx; 3]) -> bool {
+        self.seen_by_metered(seat, point, &())
+    }
+
+    /// [`World::seen_by`], reporting the sensor positions its walk reads to
+    /// `meter` ([`crate::seams::Meter`]), up to the sensor that sees the point
+    /// or the end. What it answers is [`World::seen_by`]'s.
+    pub(crate) fn seen_by_metered<M: crate::seams::Meter + ?Sized>(
+        &self,
+        seat: SeatId,
+        point: [Fx; 3],
+        meter: &M,
+    ) -> bool {
+        let mut at: usize = 0;
+        while let Some((sensor, next)) = self.sensor_at_metered(at, meter) {
+            at = next;
+            if sensor.seat == seat && self.sensor_sees(&sensor, point) {
+                return true;
+            }
+        }
+        false
     }
 
     /// The unit in `row` as a **Survey scout**'s sensor, with the Survey
