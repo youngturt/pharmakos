@@ -27,8 +27,8 @@ Research is partly built. M5's `study0` to `study4b` (decisions-log items 324 to
 Proving House and the record, the algs as card words, the kin tag, what the Ledger, the editor
 and the briefing say of them, a Stake's study on the view feed and in the recap, the client's
 House panel, book badge and lock kinds, and Easy's House card, the ladder's study cards and the
-library's study rotes; where a section says "as built", it records how. Not built: all of M6: stripping, marks against a
-Stake, doubt and the scan's depth. **Sleepers and seeding are S5's**, as the owner answered
+library's study rotes. M6's `tamp0` to `tamp4b` (items 339 and 341 to 346) built stripping, marks
+against a Stake, doubt and the scan's depth. Where a section says "as built", it records how. **Sleepers and seeding are S5's**, as the owner answered
 (decisions-log item 336): M6 builds no row, event, refusal, reading or line that names one, and
 what the sections below say of them, labelled or not, is S5's design, kept here until that stage
 is detailed. So is the double edge of an alg (an alg held opens the enemy's machines that run it):

@@ -426,8 +426,8 @@ M5  study0 ─► study1 ─► study1k ─┬► study2 (Ledger) ────�
 M6  tamp0 ─► tamp1 ─► tamp1m ─┬► tamp2 (Ledger) ─► tamp3 (Easy, sapper) ──┐
                               └► tamp4a (gateway) ─► tamp4b (client) ─────┴─► tag v0.4.0-m6
     relight ─► flick (the grid; on their own)
-M7  [design note] ───► sense0 ─► sense1 ─┬► sense2 (gateway) ┬► sense3 (Easy)
-                                         └► sense4 (client)  ┘               ─► tag v0.4.0-m7
+M7  [design note] ─► sight0 ─► sense0 ─► sense1a..d ─┬► sense2, 2a ┬► sense3 (Easy)
+                                                     └► sense4 ────┘  ─► tag v0.4.0-m7
 M8  [radio batch] ─► radio0 ─► radio1 ─┬► radio2 (Ledger) ┬► radio3 (Easy)
                                        ├► p7 (bench)      └► radio4 (client)
                                                          ─► tag v0.4.0, S4's stage demo
@@ -740,20 +740,20 @@ the new sensing in the pull request that moves every chain, and says so.
   answers the client. The sim does not wait, since either view is drawn from the same two facts,
   what a unit saw and what the seat was told.
 
-The main session writes the design note the answers ask for (where a seat's picture is kept when
-its core has fallen, what a unit carries, what Easy does without a map that fills itself) before
-`sense0`, and puts to the owner what in it is theirs. The lanes below and their size were planned
-before the answers and are provisional until that note: no lane yet owns what a unit carries and
-reports, reporting by cable, walking by a seat's knowledge, or the recap and briefing told from
-reports.
+**The design note** the answers ask for is `sensing.md` (decisions-log item 347). It settles where a
+seat's picture is kept, what a unit carries, what each machine and mandate reads, the seat's ground
+and what Easy does without a map that fills itself, and puts six questions to the owner (its
+section 9), which are answered before `sense0`.
 
 | Lane | What and where | Reviews |
 |---|---|---|
-| `sense0` | proto and rules (the view feed's fog, the sensor rows) | two |
-| `sense1` | the sim (`sight.rs`'s new model; `crates/sim/src/survey.rs`, mostly vision and sightings; per-machine contacts) | two |
-| `sense2` | the gateway (the fog filter, the fog-aware leg search, rule A in `resolve_refs` and `estimate_route`) | two (the fog filter) |
-| `sense3` | the operator (situation readings over the new knowledge; the scouts' routing; the Spire's trigger as a play) | two |
-| `sense4` | the client (the fog mask; what a machine saw) | two |
+| `sight0` | one sight function in place of several, and the benches that set the rooms and fallbacks; no chain moves | two |
+| `sense0` | proto and rules: eye and top heights, reports with two times and an unconfirmed flag, carried news, marks as places, kin on the network | two |
+| `sense1a` to `sense1d` | the sim, in order: line of sight and own eyes; groups, reports, carrying and the scouts' routing; a seat's ground, walking by it and rule A; the Sensor Spire | two each |
+| `sense2`, `sense2a` | the gateway (the fog filter, the briefing and recap from reports, the estimates) and the Ledger's warnings | two each |
+| `sense3` | the operator (scouts sent and brought home, reads of the new picture, the Spire as a play) | two |
+| `sense4` | the client (dimmed ground, last-seen marks, unconfirmed contacts); waits for the Push view | two |
+| `sense5` | gunfire heard, if the owner says so; may slip to M8 | two |
 
 **Chains and goldens.** Every chain (sight feeds the hashed sightings, `crates/sim/src/tables.rs`'s
 sighting table), the path-hash file the cross-OS guard compares, every estimate golden, the
@@ -801,7 +801,7 @@ point 37; item 290 (11)) and says whether the delegation runs into S5 (item 228,
 | M4 | 4 to 6 groups | 7,400–10,000 | where a guarantor stands |
 | M5 | 7 (`study1k` added, `study4` split) | sized by `study0` | where a seat has a House or a tag is fitted |
 | M6 | 9 (`tamp1` and `tamp4` split; `relight`, `flick`) | sized by `tamp0` | where a commander tampers or a Stake falls in doubt; `relight`'s own |
-| M7 | 5, provisional (item 337) | more than the 6,500–10,600 first planned; sized by the design note | every chain (sight) |
+| M7 | 10, and `sense5` if asked for (`sensing.md`, section 8) | more than the 6,500–10,600 first planned; sized by `sight0`'s figures | every chain (sight, then reports, then walking) |
 | M8 | 6 | 8,000–12,000 | where radio is used |
 
 ### 8.12 Where the carried inputs land
