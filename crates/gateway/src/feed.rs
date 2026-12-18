@@ -421,7 +421,11 @@ impl Cursor {
     /// The feed is not the only listing a seat pages through -- `list_beacons`
     /// is another -- and both want the same properties: opaque, tied to the
     /// snapshot so a stale one is refused rather than silently restarted, and
-    /// counting **what this viewer has been shown** rather than what exists.
+    /// placed by **what this viewer has been shown** rather than what exists:
+    /// the feed's index counts the viewer's visible events, and the beacon
+    /// listing's is a listing key, every row at or above which is still to
+    /// come, built from the numbers in the viewer's own names for its rows
+    /// (decisions-log item 349).
     /// One rendering and one parser for both, rather than a second cursor
     /// format that would have to be got right twice -- but **not** one cursor:
     /// the listing is in the check, so a feed cursor handed to `list_beacons`
@@ -442,7 +446,9 @@ impl Cursor {
         self.snapshot
     }
 
-    /// How many of **this viewer's visible** events it is past.
+    /// How many of **this viewer's visible** events it is past, or, for the
+    /// beacon listing, the listing key every row at or above which is still
+    /// to come.
     #[must_use]
     pub const fn index(self) -> u32 {
         self.index

@@ -31,7 +31,10 @@
 //! its place is out of the seat's sight, since the sighting table keeps the
 //! last sight of a thing alive, records no ruin, and forgets one only when a
 //! Survey scout of the seat's re-checks its place or the seat needs the room
-//! for a newer sighting (decisions-log item 343 (8)).
+//! for a newer sighting (decisions-log item 343 (8)). A remembered Stake
+//! follows the same rule ([`Surface::remembered_stakes`]), and so, too, a
+//! Stake the seat saw had gone is told again once its place is out of sight:
+//! the table records no absence (decisions-log item 349 (3)).
 //!
 //! **Never** the rote a gun runs, whether it is stripped, whether it is still
 //! going up, or its Stake's doubt: those are its own seat's (AGENTS.md
@@ -52,7 +55,7 @@ use pharmakos_sim::world::World;
 use pharmakos_verifier::KnownGun;
 
 use crate::error::Error;
-use crate::fog::{Audience, FogFilter, Viewer};
+use crate::fog::{Audience, FogFilter, Viewer, Vision};
 use crate::host::LiveVision;
 use crate::surface::Surface;
 use crate::surface::knowledge::{Remembered, beacon_of, core_beacon_of, sightings_of};
@@ -72,7 +75,8 @@ pub(crate) struct KnownStake {
 /// which Stake a gun answers to is its own seat's to know (`study.md`,
 /// section 3.5), so this is a guess. The operator measures and breaks a tie the
 /// same way (`crates/operator/src/tamper.rs`), over the Stakes `list_beacons`
-/// tells it, which still name one the seat now sees is gone.
+/// tells it, which are the same Stakes: both read memory through
+/// [`Surface::remembered_stakes`].
 pub(crate) fn nearest_stake<'a>(
     stakes: &'a [KnownStake],
     gun: &KnownGun,
@@ -207,7 +211,6 @@ impl Surface {
     ) -> Result<Vec<KnownStake>, Error> {
         let world = self.host()?.world();
         let beacons = world.beacons();
-        let filter = FogFilter::new(self.fog_policy(), vision);
         let mut found: Vec<(u32, SeatId, Voxel)> = Vec::new();
         for row in 0..beacons.ids().len() {
             if let Some(id) = self.enemy_beacon_in_sight(seat, vision, row)? {
@@ -216,23 +219,8 @@ impl Surface {
                 found.push((id, owner, at));
             }
         }
-        for (seen, _) in last_seen(world, sightings_of(world, seat)?)?.into_values() {
-            if seen.kind != AssetKind::Beacon {
-                continue;
-            }
-            let (id, at, owner) = (beacon_of(&seen)?, seen.at, seen.owner);
-            let in_sight = filter.visible(
-                Viewer::Seat(seat),
-                &Audience::World {
-                    owner: Some(owner),
-                    at,
-                },
-            );
-            if owner != seat
-                && !in_sight
-                && is_in_match(world, owner)
-                && found.iter().all(|(held, ..)| *held != id)
-            {
+        for (id, at, owner, _) in self.remembered_stakes(seat, vision)? {
+            if found.iter().all(|(held, ..)| *held != id) {
                 found.push((id, owner, at));
             }
         }
@@ -261,6 +249,47 @@ impl Surface {
                 })
             })
             .collect()
+    }
+
+    /// The enemy Stakes `seat` remembers and is still told of, each as its
+    /// beacon id, the place it was last seen, its owner and the sighting's age
+    /// in game milliseconds, by column. A remembered Stake follows the module
+    /// doc's rule for a remembered gun: not one whose place is in sight now,
+    /// where the live look has said what stands (a Stake still standing there
+    /// is told live, and one gone is told nowhere), not one whose column the
+    /// seat has since seen something else on, so a fallen Stake never stands
+    /// in for the one raised where it was, and not one of a seat that has left
+    /// the match. `list_beacons`, `get_beacon` and `compose_tamper` all read
+    /// this one list, so the operator, which reads the first, never names a
+    /// Stake its seat sees is gone (decisions-log item 349).
+    ///
+    /// # Errors
+    ///
+    /// As [`crate::surface::knowledge::sightings_of`] and [`beacon_of`].
+    pub(crate) fn remembered_stakes<V: Vision>(
+        &self,
+        seat: SeatId,
+        vision: &V,
+    ) -> Result<Vec<(u32, Voxel, SeatId, u32)>, Error> {
+        let world = self.host()?.world();
+        let filter = FogFilter::new(self.fog_policy(), vision);
+        let mut stakes = Vec::new();
+        for (seen, _) in last_seen(world, sightings_of(world, seat)?)?.into_values() {
+            if seen.kind != AssetKind::Beacon || seen.owner == seat {
+                continue;
+            }
+            let in_sight = filter.visible(
+                Viewer::Seat(seat),
+                &Audience::World {
+                    owner: Some(seen.owner),
+                    at: seen.at,
+                },
+            );
+            if !in_sight && is_in_match(world, seen.owner) {
+                stakes.push((beacon_of(&seen)?, seen.at, seen.owner, seen.age_ms));
+            }
+        }
+        Ok(stakes)
     }
 
     /// The grade in force at each enemy Stake in `seat`'s live vision, by the

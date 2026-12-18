@@ -480,24 +480,32 @@ impl Surface {
         let limit = limit_param(request, budget)?;
         let visible = self.known_beacons(viewer, vision)?;
 
-        // The cursor is an index into THIS viewer's own visible listing, for
-        // the same reason `crate::feed`'s is: an index over the unfiltered
-        // table would be a number a fogged seat could subtract from its page
-        // length to learn how many beacons it was not told about.
+        // The cursor holds a listing key ([`listing_key`]): every row whose
+        // key is at or above it is still to come. It is built from the names
+        // this viewer holds and never from an index over the unfiltered
+        // table, which would be a number a fogged seat could subtract from
+        // its page length to learn how many beacons it was not told about.
+        // A key and not an index into this viewer's own listing, because a
+        // remembered Stake leaves it while its place is in sight and comes
+        // back when it leaves (decisions-log item 349): an index would skip or
+        // repeat a row between two pages of one Push. A page ends its cursor
+        // just past the last row it showed, so a row that rejoins above that
+        // one is on the next page.
+        let keys = visible
+            .iter()
+            .map(listing_key)
+            .collect::<Result<Vec<u32>, Error>>()?;
         let snapshot = self.feed().snapshot();
-        let from = match request.string_param("cursor")? {
+        let start = match request.string_param("cursor")? {
             Some(text) if !text.is_empty() => {
-                let index =
-                    crate::feed::Cursor::parse(text, snapshot, crate::feed::Listing::Beacons)?
-                        .index();
-                usize::try_from(index).map_err(|_| {
-                    Error::invalid(said!(
-                        "this cursor points at beacon {}, past any listing",
-                        index
-                    ))
-                })?
+                crate::feed::Cursor::parse(text, snapshot, crate::feed::Listing::Beacons)?.index()
             }
             _ => 0,
+        };
+        // Past the last row, the page is empty: every row was shown.
+        let from = match keys.iter().position(|held| *held >= start) {
+            Some(index) => index,
+            None => keys.len(),
         };
         // `limit` is taken as asked, zero included: the doc above says a client
         // may always ask for less than its budget, and zero is less. A page of
@@ -509,14 +517,23 @@ impl Surface {
             .take(limit)
             .map(|known| self.beacon_summary(known))
             .collect::<Result<Vec<Json>, Error>>()?;
-        let index = from.min(visible.len()).saturating_add(page.len());
-        let next = if index >= visible.len() {
+        let shown = from.saturating_add(page.len());
+        let next = if shown >= keys.len() {
             String::new()
         } else {
-            let at = u32::try_from(index).map_err(|_| {
-                Error::internal(said!("a beacon listing of {} does not fit a cursor", index))
-            })?;
-            crate::feed::Cursor::at(snapshot, crate::feed::Listing::Beacons, at).render()
+            // A page of none leaves the cursor where it was.
+            let after = if page.is_empty() {
+                start
+            } else {
+                let last = shown
+                    .checked_sub(1)
+                    .and_then(|last| keys.get(last))
+                    .ok_or_else(|| Error::internal("a page of rows has no last row"))?;
+                last.checked_add(1).ok_or_else(|| {
+                    Error::internal(said!("listing key {} has no key after it", last))
+                })?
+            };
+            crate::feed::Cursor::at(snapshot, crate::feed::Listing::Beacons, after).render()
         };
         Ok(Json::Object(vec![
             (String::from("beacons"), Json::Array(page)),
@@ -1335,7 +1352,11 @@ impl Surface {
     /// ([`Surface::verifier_sightings`]) and never off the beacon's row, so a
     /// beacon that has fallen out of the seat's sight answers as one still
     /// standing does. A handle this seat was never shown, and one it holds no
-    /// sighting of, are one answer.
+    /// sighting of, are one answer. Every sighting, a Stake the seat sees is
+    /// gone included, as the Ledger reads it: `list_beacons` and `get_beacon`
+    /// tell fewer ([`Surface::remembered_stakes`]), but the walk to a handle a
+    /// playbook names is priced as the Ledger checks it (decisions-log item
+    /// 349 (2)), so this is not to be aligned with them.
     fn remembered_stake(&self, seat: SeatId, handle: u32, at: &str) -> Result<Voxel, Error> {
         let name = pharmakos_sim::tables::foreign_beacon_name(handle);
         self.verifier_sightings(seat)?
@@ -1873,13 +1894,18 @@ impl Surface {
     /// from the sim's knowledge store (its hashed sighting table, which the one
     /// sensor interface fills on every decision tick; S2's plan, E10) at the
     /// place each was last seen, with that sighting's age: only what the seat
-    /// itself saw, nothing inferred. A spectator and the lobby remember
+    /// itself saw, nothing inferred, less the ones the seat now knows are
+    /// gone or may be (its place in sight, its column since seen holding
+    /// something else, its seat out of the match:
+    /// [`Surface::remembered_stakes`]). A spectator and the lobby remember
     /// nothing, because memory is a seat's.
     ///
     /// Another seat's beacons are named in table order the first time they
     /// are shown together, so the handles a listing mints count up in the
     /// order a seat's own listing reads; a beacon seen later takes the next
-    /// handle and sorts last, which keeps an earlier page's cursor honest.
+    /// handle and sorts last. A page's cursor holds a key just past the last
+    /// row it showed ([`listing_key`]), so a row that joins or leaves between
+    /// two pages moves no other.
     ///
     /// # Errors
     ///
@@ -1900,7 +1926,7 @@ impl Surface {
                 }
             }
             if let Viewer::Seat(seat) = viewer {
-                for (id, at, owner, age_ms) in remembered_beacons(world, seat)? {
+                for (id, at, owner, age_ms) in self.remembered_stakes(seat, vision)? {
                     if found.iter().any(|(_, _, held, ..)| *held == id) {
                         continue;
                     }
@@ -2018,7 +2044,8 @@ impl Surface {
         let Viewer::Seat(seat) = viewer else {
             return Ok(None);
         };
-        let Some((id, at, owner, age_ms)) = remembered_beacons(world, seat)?
+        let Some((id, at, owner, age_ms)) = self
+            .remembered_stakes(seat, vision)?
             .into_iter()
             .find(|(held, ..)| *held == id)
         else {
@@ -2192,6 +2219,38 @@ struct KnownBeacon {
     owner: SeatId,
     /// How the viewer knows it.
     seen: Seen,
+}
+
+/// The key `list_beacons` pages by: the number in this viewer's name for the
+/// beacon, an own one's below every other seat's, which is the listing's own
+/// order ([`Surface::known_beacons`]). A cursor holds a key every row at or
+/// above which is still to come, so a row that leaves or rejoins the listing
+/// between two pages moves no other, and one that rejoins ahead of the last row
+/// shown is on the next page.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a name that is no beacon name, or a
+/// number of `2^31` or more, which no listing mints.
+fn listing_key(known: &KnownBeacon) -> Result<u32, Error> {
+    const OTHER_SEATS: u32 = 1 << 31;
+    let (number, side) = match pharmakos_sim::tables::parse_beacon_name(&known.name) {
+        Some(pharmakos_sim::tables::BeaconName::Own(number)) => (number, 0),
+        Some(pharmakos_sim::tables::BeaconName::Foreign(number)) => (number, OTHER_SEATS),
+        None => {
+            return Err(Error::internal(said!(
+                "the listing holds `{}`, which is no beacon name",
+                pharmakos_proto::json::grammar::quoted(&known.name)
+            )));
+        }
+    };
+    if number >= OTHER_SEATS {
+        return Err(Error::internal(said!(
+            "beacon name `{}` is past a listing key",
+            pharmakos_proto::json::grammar::quoted(&known.name)
+        )));
+    }
+    Ok(side | number)
 }
 
 /// A beacon id's row, the key a listing mints handles in: table order.
