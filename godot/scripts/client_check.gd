@@ -2280,7 +2280,7 @@ func _check_tampering(editor: CanvasLayer, bridge: Node, failures: Array[String]
 	vista.take_view({"entities": []})
 	vista.settle_markers()
 	vista._draw_links()
-	print("[client-check] tampering: a Stake in doubt, a stripped gun, an unconfirmed contact and a commander's work are drawn as sent; a strip is the gateway's visit; a scan is one press")
+	print("[client-check] tampering: a Stake in doubt, a stripped gun, an unconfirmed contact and a commander's work are drawn as sent; a remembered gun or Stake is drawn and clicked; a strip is the gateway's visit; a scan is one press")
 
 
 ## The strip's clicks (M6's `tamp4b`): see [method _check_tampering].
@@ -2333,7 +2333,28 @@ func _check_a_strip(editor: CanvasLayer, bridge: Node, failures: Array[String]) 
 		if not editor.map_click(camera.unproject_position(editor._world(remembered_at)), false) or items.call() != case[1] or editor._menu_target != {"voxel": remembered_at}:
 			failures.append("a strip: a click on a remembered %s offers %s at %s, not %s" % [case[0], items.call(), editor._menu_target, case[1]])
 		editor.close_menu()
-	# A vent beside a gun keeps its click, and the gun its own.
+	# The Stakes the stand-in's briefing tells (known2): the one out of sight alone is drawn, in
+	# the Lull; a click on it offers its whole Stake, and the strip is asked at its column.
+	var posts: Array = editor._remembered_stake_marks.get_children().map(func(one: Node) -> String: return (one.get_node("Words") as Label3D).text)
+	if posts != ["Stake e_03, last seen 1:30 ago"] or bridge.editor_state().get("remembered_stakes", []) != [{"owner": "seat.9", "name": "e_03", "at": Vector3i(10, 11, 12), "age": "1:30"}]:
+		failures.append("a strip: the remembered Stakes are drawn %s from %s" % [posts, bridge.editor_state().get("remembered_stakes")])
+	editor._draw_remembered([])
+	editor._draw_remembered_stakes([{"owner": "seat.9", "name": "e_03", "at": remembered_at, "age": "1:30"}])
+	_strips.clear()
+	_patches.clear()
+	if not editor.map_click(camera.unproject_position(editor._world(remembered_at)), false) or items.call() != [EditorPanel.ITEM_STRIP_STAKE] or editor._menu_target != {"voxel": remembered_at} or editor._beacon_label.text != "Stake e_03, last seen 1:30 ago":
+		failures.append("a strip: a click on a remembered Stake offers %s at %s under `%s`" % [items.call(), editor._menu_target, editor._beacon_label.text])
+		editor.close_menu()
+	else:
+		editor._on_menu(EditorPanel.ITEM_STRIP_STAKE)
+		await _rig_until(bridge, func(state: Dictionary) -> bool: return not _patches.is_empty() and not state.get("busy", true))
+		var asked := "" if _strips.is_empty() else _strips[0].replace(" ", "").replace("\n", "")
+		if _strips.size() != 1 or not ("\"x\":%d,\"y\":%d" % [remembered_at.x, remembered_at.y]) in asked or not "\"act\":\"strip_stake\"" in asked:
+			failures.append("a strip: the click on a remembered Stake asked %s, not one `strip_stake` for its column" % [_strips])
+	# A vent beside a gun keeps its click, and the gun its own: a remembered gun is drawn where the
+	# Stake was, since the strip's await may have redrawn both lists from the bridge.
+	editor._draw_remembered_stakes([])
+	editor._draw_remembered([{"owner": "seat.9", "machine": "sentry", "at": remembered_at, "age": "0:45"}])
 	var beside := {"at": remembered_at + Vector3i(2, 0, 0)}
 	var on_gun: Vector2 = camera.unproject_position(editor._world(remembered_at))
 	var on_vent: Vector2 = camera.unproject_position(editor._world(beside["at"]))
@@ -2341,6 +2362,7 @@ func _check_a_strip(editor: CanvasLayer, bridge: Node, failures: Array[String]) 
 	if picked.is_empty() or not editor._gun_is_nearer(camera, on_gun, picked, beside) or editor._gun_is_nearer(camera, on_vent, picked, beside) or not editor._gun_is_nearer(camera, on_vent, picked, {}):
 		failures.append("a strip: a gun beside a vent does not leave the vent its click")
 	editor._draw_remembered(bridge.editor_state().get("remembered_guns", []))
+	editor._draw_remembered_stakes(bridge.editor_state().get("remembered_stakes", []))
 
 
 ## The scan's row (M6's `tamp4b`): see [method _check_tampering].
@@ -2622,8 +2644,9 @@ func _answer(text: String, error: String) -> String:
 		"get_status":
 			body = "\"preset\":\"custom\",\"sealed_this_round\":%s," % ("true" if _sealed else "false")
 		"get_briefing":
-			# An enemy gun in live sight, which the view draws, and one seen 45 s ago (M6).
-			body = "\"notes\":\"\",\"known_guns\":[{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":1,\"y\":2,\"z\":3},\"sighting_age_ms\":0},{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":4,\"y\":5,\"z\":6},\"sighting_age_ms\":45000}],"
+			# An enemy gun in live sight, which the view draws, and one seen 45 s ago (M6); and so
+			# an enemy Stake (known2).
+			body = "\"notes\":\"\",\"known_guns\":[{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":1,\"y\":2,\"z\":3},\"sighting_age_ms\":0,\"in_sight\":true},{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":4,\"y\":5,\"z\":6},\"sighting_age_ms\":45000}],\"known_stakes\":[{\"owner\":\"seat.9\",\"name\":\"e_02\",\"at\":{\"x\":7,\"y\":8,\"z\":9},\"sighting_age_ms\":0,\"in_sight\":true},{\"owner\":\"seat.9\",\"name\":\"e_03\",\"at\":{\"x\":10,\"y\":11,\"z\":12},\"sighting_age_ms\":90000}],"
 		"list_drafts":
 			body = "\"drafts\":[],"
 		"list_templates":

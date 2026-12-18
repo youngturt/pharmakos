@@ -1849,6 +1849,8 @@ pub struct Editor {
     this_round: Option<String>,
     /// The enemy guns this round's briefing told that the seat does not see now.
     remembered: Vec<targeting::RememberedGun>,
+    /// The enemy Stakes but the cores this round's briefing told that the seat does not see now.
+    remembered_stakes: Vec<targeting::RememberedStake>,
     /// The verifier's own patch that sets `allow_dormant_beacons`, from E0601's suggestion
     /// in the report the rows came from; `None` when that report had no E0601.
     dormant_patch: Option<String>,
@@ -2504,6 +2506,17 @@ impl Editor {
     pub fn remembered_guns(&self) -> &[targeting::RememberedGun] {
         match self.door {
             Door::Open | Door::Ready => &self.remembered,
+            Door::Push | Door::Recap | Door::Ended => &[],
+        }
+    }
+
+    /// The enemy Stakes, not cores, the seat remembers and does not see now, as this Lull's
+    /// briefing told them ([`targeting::remembered_stakes`]; `known2`): none outside a Lull, as
+    /// [`Editor::remembered_guns`].
+    #[must_use]
+    pub fn remembered_stakes(&self) -> &[targeting::RememberedStake] {
+        match self.door {
+            Door::Open | Door::Ready => &self.remembered_stakes,
             Door::Push | Door::Recap | Door::Ended => &[],
         }
     }
@@ -3910,6 +3923,7 @@ impl Editor {
             // gateway carries nothing after a round it filed (item 143 (3)).
             self.this_round = None;
             self.remembered.clear();
+            self.remembered_stakes.clear();
             self.features.clear();
             self.filed = None;
             if self.status.key == "safe_filed" {
@@ -5281,6 +5295,27 @@ impl Editor {
         ))
     }
 
+    /// The Lull's briefing: the notes, the round's sentence and the remembered guns and Stakes
+    /// (M6's `tamp4b`, `known2`).
+    ///
+    /// # Errors
+    ///
+    /// As [`targeting::remembered_guns`] and [`targeting::remembered_stakes`]. They are read
+    /// last, so a gun or a Stake told in no shape the gateway sends loses no notes, and neither
+    /// list is kept from an answer that refuses either.
+    fn settle_briefing(&mut self, response: GetBriefingResponse) -> Result<(), BridgeError> {
+        self.notes = response.notes;
+        self.known.notes = true;
+        self.this_round = targeting::this_round_of(&response.prose);
+        self.lost_resolved("notes");
+        self.remembered.clear();
+        self.remembered_stakes.clear();
+        let guns = targeting::remembered_guns(&response.known_guns)?;
+        self.remembered_stakes = targeting::remembered_stakes(&response.known_stakes)?;
+        self.remembered = guns;
+        Ok(())
+    }
+
     fn settle(&mut self, sent: Sent, result: &Json) -> Result<(), BridgeError> {
         match sent {
             Sent::Load { candidate, file } => self.settle_load(candidate, file, result)?,
@@ -5336,13 +5371,7 @@ impl Editor {
             Sent::Briefing => {
                 let response: GetBriefingResponse =
                     json::decode_json(&body(result, "gp.api.v1.GetBriefingResponse"))?;
-                self.notes = response.notes;
-                self.known.notes = true;
-                self.this_round = targeting::this_round_of(&response.prose);
-                self.lost_resolved("notes");
-                // Read last, so a gun told in no shape the gateway sends loses no notes.
-                self.remembered.clear();
-                self.remembered = targeting::remembered_guns(&response.known_guns)?;
+                self.settle_briefing(response)?;
             }
             Sent::Notes { .. } => {
                 let response: SaveNotesResponse =
@@ -13264,29 +13293,38 @@ mod tests {
         assert!(!refused.has_pending_jobs());
     }
 
-    /// The guns a Lull's briefing tells (M6's `tamp4b`): held while the Lull lasts, none in a
-    /// Push, none of last round's in the next; and a gun in no shape the gateway sends is an
-    /// error that loses neither the notes nor the round's sentence of the same answer.
+    /// The guns and the Stakes a Lull's briefing tells (M6's `tamp4b`, `known2`): held while
+    /// the Lull lasts, none in a Push, none of last round's in the next; and a gun or a Stake in
+    /// no shape the gateway sends is an error that loses neither the notes nor the round's
+    /// sentence of the same answer, and keeps neither list.
     #[test]
     fn the_remembered_guns_are_this_lulls() {
-        let told = |editor: &mut Editor, notes: &str, age: &str| {
+        let told = |editor: &mut Editor, notes: &str, gun_age: &str, stake_age: &str| {
             editor.in_flight = Some(Sent::Briefing);
             editor.answered(Ok(&read(&format!(
-                r#"{{"notes":"{notes}","prose":"Round 1 of 3, the Lull. This round: {notes}.","known_guns":[{{"owner":"seat.1","machine":"sentry","at":{{"x":4,"y":5,"z":6}},"sighting_age_ms":{age}}}]}}"#
+                r#"{{"notes":"{notes}","prose":"Round 1 of 3, the Lull. This round: {notes}.","known_guns":[{{"owner":"seat.1","machine":"sentry","at":{{"x":4,"y":5,"z":6}},"sighting_age_ms":{gun_age}}}],"known_stakes":[{{"owner":"seat.1","name":"e_03","at":{{"x":7,"y":8,"z":9}},"sighting_age_ms":{stake_age}}}]}}"#
             ))))
         };
         let mut editor = visit_editor();
-        told(&mut editor, "first", "45000").expect("settled");
+        told(&mut editor, "first", "45000", "45000").expect("settled");
         assert_eq!(editor.remembered_guns().len(), 1);
+        assert_eq!(editor.remembered_stakes().len(), 1);
         editor.door = Door::Push;
         assert!(editor.remembered_guns().is_empty());
+        assert!(editor.remembered_stakes().is_empty());
         editor.door = Door::Open;
         let round = editor.round;
         editor.lull_opened(round.saturating_add(1));
         assert!(editor.remembered_guns().is_empty());
-        assert!(told(&mut editor, "second", "-1").is_err());
-        assert_eq!(editor.notes(), "second");
-        assert_eq!(editor.this_round(), Some("This round: second."));
+        assert!(editor.remembered_stakes().is_empty());
+        for (gun, stake) in [("-1", "45000"), ("45000", "-1")] {
+            told(&mut editor, "first", "45000", "45000").expect("settled");
+            assert!(told(&mut editor, "second", gun, stake).is_err());
+            assert_eq!(editor.notes(), "second");
+            assert_eq!(editor.this_round(), Some("This round: second."));
+            assert!(editor.remembered_guns().is_empty(), "{gun} {stake}");
+            assert!(editor.remembered_stakes().is_empty(), "{gun} {stake}");
+        }
     }
 
     /// **Item 6: each Visit & change row is one route step with one row**, each exact.
