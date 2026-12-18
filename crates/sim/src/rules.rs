@@ -269,6 +269,8 @@ pub struct RulesTable {
     study: crate::study::StudyRows,
     /// What tampering takes (M6; [`crate::tamper::TamperRows`]).
     tamper: crate::tamper::TamperRows,
+    /// The `sensing` block (M7's `sense0`; [`crate::sight::rows::SensingRows`]).
+    sensing: crate::sight::rows::SensingRows,
     /// The Attack mandate's rows, typed at load ([`crate::attack::AttackRows`];
     /// S2's `atk`).
     attack: crate::attack::AttackRows,
@@ -337,6 +339,9 @@ pub struct UnitRow {
     /// (S2's `fire`; the raider's in S2). The commander has none: its block
     /// carries no weapon.
     pub weapon: Option<crate::arms::WeaponRow>,
+    /// Its eye and top heights (M7's `sense0`), which a line of sight runs
+    /// between; read from `sense1a`.
+    pub heights: crate::sight::rows::Heights,
 }
 
 /// One structure kind's row as the tick reads it: `structures.<kind>`.
@@ -356,6 +361,9 @@ pub struct StructureRow {
     /// `beacon.core_weapon` ([`RulesTable::core_weapon`]), so
     /// `structures.beacon.weapon` is not read.
     pub weapon: Option<crate::arms::WeaponRow>,
+    /// Its eye and top heights (M7's `sense0`). A placed beacon's are its
+    /// sphere's and its core gun's, which look from the key-core.
+    pub heights: crate::sight::rows::Heights,
 }
 
 /// The kin tag's price, `units.kin_tag_cost_dollars`, refused at zero: a
@@ -448,6 +456,7 @@ impl StructureRow {
         name: &'static str,
         row: Option<gp::v1::rules_table::StructureKind>,
         gunnery: Gunnery,
+        map_height: i16,
     ) -> Result<StructureRow, RulesError> {
         let row = row.ok_or(RulesError::MissingBlock(name))?;
         let weapon = crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?;
@@ -483,6 +492,12 @@ impl StructureRow {
             hp: hit_points(name, row.hp)?,
             vision_radius_voxels: voxel_length(name, row.vision_radius_voxels)?,
             weapon,
+            heights: crate::sight::rows::Heights::read(
+                name,
+                row.eye_height_voxels,
+                row.top_height_voxels,
+                map_height,
+            )?,
         })
     }
 }
@@ -494,6 +509,7 @@ impl UnitRow {
         name: &'static str,
         row: Option<gp::v1::rules_table::UnitKind>,
         part: Money,
+        map_height: i16,
     ) -> Result<UnitRow, RulesError> {
         let row = row.ok_or(RulesError::MissingBlock(name))?;
         let cost = Money::new(i64::from(row.cost_dollars));
@@ -510,6 +526,12 @@ impl UnitRow {
             cost_per_second: signed(name, row.cost_per_second)?,
             vision_radius_voxels: voxel_length(name, row.vision_radius_voxels)?,
             weapon: crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?,
+            heights: crate::sight::rows::Heights::read(
+                name,
+                row.eye_height_voxels,
+                row.top_height_voxels,
+                map_height,
+            )?,
         })
     }
 }
@@ -539,22 +561,12 @@ impl KindRows {
             .as_ref()
             .ok_or(RulesError::MissingBlock("economy"))?;
         let part = kin_tag_cost(units.kin_tag_cost_dollars)?;
-        let unit = |name, row| UnitRow::read(name, row, part);
-        let structure = |name, row| StructureRow::read(name, row, Gunnery::Unarmed);
-        let sentry = read_sentry(structures)?;
-        Ok(KindRows {
-            commander: UnitRow {
-                cost: Money::ZERO,
-                tagged_cost: Money::ZERO,
-                hp: hit_points("commander.hp", commander.hp)?,
-                draw: Kw::ZERO,
-                cost_per_second: signed("commander.cost_per_second", commander.cost_per_second)?,
-                vision_radius_voxels: voxel_length(
-                    "commander.vision_radius_voxels",
-                    commander.vision_radius_voxels,
-                )?,
-                weapon: None,
-            },
+        let map_height = height_room_of(message)?;
+        let unit = |name, row| UnitRow::read(name, row, part, map_height);
+        let structure = |name, row| StructureRow::read(name, row, Gunnery::Unarmed, map_height);
+        let sentry = read_sentry(structures, map_height)?;
+        let kinds = KindRows {
+            commander: commander_row(commander, map_height)?,
             build_drone: unit("units.build_drone", units.build_drone)?,
             mining_drone: unit("units.mining_drone", units.mining_drone)?,
             repair_drone: unit("units.repair_drone", units.repair_drone)?,
@@ -567,6 +579,7 @@ impl KindRows {
                 Gunnery::OffTheBore {
                     weapon: "structures.autocannon.weapon",
                 },
+                map_height,
             )?,
             mortar: StructureRow::read(
                 "structures.mortar",
@@ -575,6 +588,7 @@ impl KindRows {
                     weapon: "structures.mortar.weapon",
                     idle: "structures.mortar.idle_draw_kw",
                 },
+                map_height,
             )?,
             survey_post: structure("structures.survey_post", structures.survey_post)?,
             resonance_spire: structure("structures.resonance_spire", structures.resonance_spire)?,
@@ -600,13 +614,96 @@ impl KindRows {
                 .as_ref()
                 .ok_or(RulesError::MissingBlock("match"))?
                 .decision_tick_ms,
-        })
+        };
+        kinds.guns_see_over_the_lowest_wall(message)?;
+        Ok(kinds)
     }
+
+    /// Every gun's eye, and a Stake's, which its sphere and its core's gun
+    /// look from, stands above the lowest wall the game builds
+    /// (`materials.wall_min_height_voxels`), so a seat fires over its own
+    /// parapet (`sensing.md`, section 2; M7's `sense0`). A line is hidden
+    /// only where a column stands above it, so an eye level with the wall's
+    /// top is blinded by it toward anything lower: the eye must be higher.
+    ///
+    /// # Errors
+    ///
+    /// [`RulesError::MissingBlock`] with no `materials` block, and
+    /// [`RulesError::GunBelowWall`] naming the first gun that does not clear
+    /// it.
+    fn guns_see_over_the_lowest_wall(
+        &self,
+        message: &gp::v1::RulesTable,
+    ) -> Result<(), RulesError> {
+        let wall = message
+            .materials
+            .as_ref()
+            .ok_or(RulesError::MissingBlock("materials"))?
+            .wall_min_height_voxels;
+        for (gun, row) in [
+            ("structures.beacon", self.beacon),
+            ("structures.autocannon", self.autocannon),
+            ("structures.mortar", self.mortar),
+            ("structures.sentry", self.sentry),
+        ] {
+            let eye = row.heights.eye.voxels();
+            if u32::try_from(eye).is_ok_and(|eye| eye <= wall) {
+                return Err(RulesError::GunBelowWall { gun, eye, wall });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The tallest height a row may state (M7's `sense0`): the map's height,
+/// and no more than an end of a line of sight can hold over the map's tallest
+/// ground, whose surface is `map.size_z` ([`crate::sight::line::End`]'s
+/// height, an `i16`, is the surface plus the height), so `sense1a` builds
+/// every end without a failure path in the tick. `map.size_z` itself is read
+/// by the map's own check first, so a map axis out of range is refused naming
+/// it.
+fn height_room_of(message: &gp::v1::RulesTable) -> Result<i16, RulesError> {
+    let size_z = message
+        .map
+        .as_ref()
+        .ok_or(RulesError::MissingBlock("map"))?
+        .size_z;
+    let surface = last_voxel("map.size_z", size_z)?.saturating_add(1);
+    Ok(surface.min(i16::MAX.saturating_sub(surface)))
+}
+
+/// The commander's row, read as a unit kind's: it costs and draws nothing
+/// and carries no gun.
+fn commander_row(
+    commander: &gp::v1::rules_table::Commander,
+    map_height: i16,
+) -> Result<UnitRow, RulesError> {
+    Ok(UnitRow {
+        cost: Money::ZERO,
+        tagged_cost: Money::ZERO,
+        hp: hit_points("commander.hp", commander.hp)?,
+        draw: Kw::ZERO,
+        cost_per_second: signed("commander.cost_per_second", commander.cost_per_second)?,
+        vision_radius_voxels: voxel_length(
+            "commander.vision_radius_voxels",
+            commander.vision_radius_voxels,
+        )?,
+        weapon: None,
+        heights: crate::sight::rows::Heights::read(
+            "commander",
+            commander.eye_height_voxels,
+            commander.top_height_voxels,
+            map_height,
+        )?,
+    })
 }
 
 /// The Sentry's row: a gun on the grid that fires direct, since its arc is
 /// drawn as a gun's reach and its card fire lands in the tick it is dealt.
-fn read_sentry(structures: &gp::v1::rules_table::Structures) -> Result<StructureRow, RulesError> {
+fn read_sentry(
+    structures: &gp::v1::rules_table::Structures,
+    map_height: i16,
+) -> Result<StructureRow, RulesError> {
     let sentry = StructureRow::read(
         "structures.sentry",
         structures.sentry,
@@ -614,6 +711,7 @@ fn read_sentry(structures: &gp::v1::rules_table::Structures) -> Result<Structure
             weapon: "structures.sentry.weapon",
             idle: "structures.sentry.idle_draw_kw",
         },
+        map_height,
     )?;
     if sentry
         .weapon
@@ -989,6 +1087,12 @@ impl RulesTable {
         &self.study
     }
 
+    /// The `sensing` block (M7's `sense0`; `sensing.*`), typed at load.
+    #[must_use]
+    pub const fn sensing(&self) -> &crate::sight::rows::SensingRows {
+        &self.sensing
+    }
+
     /// What tampering takes (M6; `tamper.*`).
     #[must_use]
     pub const fn tamper(&self) -> &crate::tamper::TamperRows {
@@ -1197,6 +1301,7 @@ impl RulesTable {
         let cable = crate::cable::CableRows::read(message)?;
         let study = crate::study::StudyRows::read(message)?;
         let tamper = crate::tamper::TamperRows::read(message)?;
+        let sensing = crate::sight::rows::SensingRows::read(message)?;
         let attack = crate::attack::AttackRows::read(message)?;
         let grown_sphere_radius_voxels = grown_sphere_radius_of(message, sphere_radius_voxels)?;
         let picket_radius_voxels = picket_radius_of(message, grown_sphere_radius_voxels)?;
@@ -1290,6 +1395,7 @@ impl RulesTable {
             cable,
             study,
             tamper,
+            sensing,
             attack,
             picket_radius_voxels,
             resonance_vents,
@@ -1877,6 +1983,17 @@ pub enum RulesError {
         /// `verifier.size_budget_units`.
         budget: u32,
     },
+    /// A gun's eye, or a Stake's, stands at or below the lowest wall the game
+    /// builds, so the seat's own parapet would blind it (M7's `sense0`;
+    /// `sensing.md`, section 2).
+    GunBelowWall {
+        /// The gun's row: `structures.sentry`.
+        gun: &'static str,
+        /// Its `eye_height_voxels`.
+        eye: i16,
+        /// `materials.wall_min_height_voxels`.
+        wall: u32,
+    },
 }
 
 impl fmt::Display for RulesError {
@@ -1919,6 +2036,12 @@ impl fmt::Display for RulesError {
                     i32::MAX
                 )
             }
+            RulesError::GunBelowWall { gun, eye, wall } => write!(
+                f,
+                "`{gun}.eye_height_voxels` is {eye}, at or below \
+                 `materials.wall_min_height_voxels` {wall}: a seat's own lowest wall would \
+                 blind the gun behind it"
+            ),
         }
     }
 }

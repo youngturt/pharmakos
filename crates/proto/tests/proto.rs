@@ -1233,8 +1233,8 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 20,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, and revision 20 what a stripped machine adds to a scan"
+        table.revision, 21,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, and revision 21 M7's heights and sensing rows"
     );
     // Revision 20 (M6's `tamp1`; decisions-log item 341): what each stripped
     // machine a scan has to mend adds to it.
@@ -1462,6 +1462,59 @@ fn the_structure_recycles_row_is_the_owners_and_ruled_in_the_readme() {
     assert!(
         line.contains("Ruled, not a placeholder") && !line.contains("**PLACEHOLDER**"),
         "the 2.5 s is the owner's answer, not a guess"
+    );
+}
+
+#[test]
+fn the_rules_table_carries_m7s_rows() {
+    // Revision 21 (M7's `sense0`; decisions-log item 352): each kind's eye
+    // and top heights, and the sensing block.
+    let table = committed_rules_table();
+    let units = table.units.as_ref().expect("the units block");
+    let scout = units.scout.as_ref().expect("the scout's row");
+    assert_eq!((scout.eye_height_voxels, scout.top_height_voxels), (1, 1));
+    let structures = table.structures.as_ref().expect("the structures block");
+    let sentry = structures.sentry.as_ref().expect("the Sentry's row");
+    assert_eq!((sentry.eye_height_voxels, sentry.top_height_voxels), (3, 3));
+    let commander = table.commander.as_ref().expect("the commander block");
+    assert_eq!(
+        (commander.eye_height_voxels, commander.top_height_voxels),
+        (1, 1)
+    );
+    let sensing = table.sensing.as_ref().expect("the sensing block");
+    assert_eq!(
+        (
+            sensing.group_room_per_stake,
+            sensing.unit_room,
+            sensing.unit_strike_off_ms,
+            sensing.ground_clusters_per_tick,
+            sensing.surprise_searches_per_tick,
+            sensing.shut_in_wait_ms,
+            sensing.news_room,
+            sensing.unit_ground_room,
+            sensing.group_ground_room,
+        ),
+        (160, 32, 60_000, 2, 1, 10_000, 8, 64, 256)
+    );
+}
+
+#[test]
+fn the_unit_strike_off_row_is_the_owners_and_ruled_in_the_readme() {
+    let sensing = committed_rules_table().sensing.expect("the sensing block");
+    assert_eq!(
+        sensing.unit_strike_off_ms, 60_000,
+        "decisions-log item 351: the owner's minute"
+    );
+    let readme = fs::read_to_string(workspace_root().join("rules").join("README.md"))
+        .expect("reading rules/README.md");
+    let opening = "| `sensing.unit_strike_off_ms` 60000 |";
+    let line = readme
+        .lines()
+        .find(|line| line.starts_with(opening))
+        .unwrap_or_else(|| panic!("rules/README.md has no table row opening {opening}"));
+    assert!(
+        line.contains("Ruled, not a placeholder") && !line.contains("**PLACEHOLDER**"),
+        "the minute is the owner's answer, not a guess"
     );
 }
 

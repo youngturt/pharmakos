@@ -283,7 +283,7 @@ fn easy_prices_a_step_at_the_settings_cap_as_the_verifier_does() {
 #[test]
 fn easy_prices_its_composed_raid_as_the_verifier_does() {
     let base = rules_json();
-    let row = "\"vision_radius_voxels\": 10\n  },\n  \"beacon\"";
+    let row = "\"vision_radius_voxels\": 10,\n    \"eye_height_voxels\": 1,\n    \"top_height_voxels\": 1\n  },\n  \"beacon\"";
     let wide = base.replace(row, &row.replace("10", "500"));
     assert_ne!(wide, base, "the rules text carries the commander's sight");
     let mut seals: Vec<String> = Vec::new();

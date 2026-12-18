@@ -84,6 +84,7 @@
 //! gateway half).
 
 pub mod line;
+pub mod rows;
 
 use crate::ids::Row;
 use crate::math::fixed::Fx;

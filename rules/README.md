@@ -291,6 +291,27 @@ counted as armed in a priority swap and in the revive margin (below; item
 340). The row moves `rules_hash`; no chain moves until a commander scans a
 Stake an enemy stripped.
 
+Revision 21 (M7, sensing; S4's plan, M7's `sense0`; `docs/design/sensing.md`,
+sections 2, 3, 5 and 7; decisions-log items 351 and 352) adds rows and moves no
+other value. Every unit kind, every structure kind and the commander gain
+`eye_height_voxels` and `top_height_voxels`, the heights a line of sight runs
+between, equal on every kind so that what sees is seen: 1 on every unit, the
+commander and every unarmed structure, and 3 on a Stake (`structures.beacon`,
+whose eye its sphere and its core's gun look from) and every gun structure
+(the autocannon, the mortar and the Sentry). Each loads
+only as at least 1 and at most `map.size_z`, and a gun's or a Stake's eye at
+or below `materials.wall_min_height_voxels` is refused, so a seat fires over
+its own lowest wall; over flat ground such a wall `k` columns from a gun still
+hides a unit standing `k + 1` to `2k` columns away. The new `sensing` block holds the rooms and times M7's
+`sense1` lanes read: `group_room_per_stake` 160, `unit_room` 32,
+`unit_strike_off_ms` 60 000 (the owner's answer, item 351),
+`ground_clusters_per_tick` 2, `surprise_searches_per_tick` 1,
+`shut_in_wait_ms` 10 000, `news_room` 8, `unit_ground_room` 64 and
+`group_ground_room` 256. Each room and count loads only as at least 1 and each time only
+as a positive whole number of ticks. Every row but `unit_strike_off_ms` is a
+PLACEHOLDER, the owner's at S4's stage demo. The rows move `rules_hash`; no
+chain moves until the `sense1` lanes read them.
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -445,6 +466,11 @@ so it is the first place the omission is visible.
 | `scan.per_stripped_ms` 2000 | `study.md` §3.8 and §3.9, item 341 (revision 20) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each stripped machine a commander's scan has to mend adds to `scan.base_ms`, counted as the scan starts; loaded only as a positive whole number of ticks |
 | `tamper.strip_machine_ms` 8000 | `study.md` §3.5 and §3.9, item 339 (revision 19) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a commander works to strip one enemy machine to its basic rote |
 | `tamper.strip_core_ms` 20000 / 30000 / 40000 | `study.md` §3.5 and §3.9, item 339 (revision 19) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a commander works to strip a whole Stake, by the grade in force when the work starts: Unkeyed, Vouched, Commissioned |
+| `*.eye_height_voxels` / `*.top_height_voxels`: 1 on units, the commander and unarmed structures; 3 on `structures.beacon` and every gun structure | `sensing.md` §2, item 352 (revision 21) | **PLACEHOLDER** — eye and top heights, owner, at S4's stage demo. The heights a line of sight runs between; a gun's or a Stake's eye must stand above `materials.wall_min_height_voxels` |
+| `sensing.group_room_per_stake` 160, `sensing.unit_room` 32 | `sensing.md` §3, item 352 (revision 21) | **PLACEHOLDER** — owner, at S4's stage demo, measured again by `sense1b`. The rows a cabled group may hold for each Stake, and a unit away from its Stakes |
+| `sensing.unit_strike_off_ms` 60000 | item 351, the owner's answer to `sensing.md` §9's question 6 (revision 21) | Ruled, not a placeholder: a unit's old place seen empty for a minute is struck off; a Stake or a building at once |
+| `sensing.ground_clusters_per_tick` 2, `sensing.surprise_searches_per_tick` 1, `sensing.shut_in_wait_ms` 10000 | `sensing.md` §5, item 352 (revision 21) | **PLACEHOLDER** — tuning, owner, at S4's stage demo; the searches set by `sense1c`'s measurement. How fast a seat's ground is mended and how a unit that meets the unexpected looks again |
+| `sensing.news_room` 8, `sensing.unit_ground_room` 64, `sensing.group_ground_room` 256 | `sensing.md` §§5 and 7, item 352 (revision 21) | **PLACEHOLDER** — owner, at S4's stage demo, measured by `sense1b` and `sense1c`. The rooms for carried news and learnt ground |
 | `units.kin_tag_cost_dollars` 5 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each unit a beacon makes while its kin-tag setting is on pays for its tag, on top of its kind's price; loaded only as a positive whole number, since a free part would be a tag on every unit |
 | `interface_times.recycle_structure_ms` 2500 | decisions-log item 249, the owner's answer of 2026-11-29 | Ruled, not a placeholder: the owner's 2.5 s. The time of `recycle_structure`, which recycles one of the visited beacon's structures by its column, as long as removing a Build target |
 | `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at S4's stage demo. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |
