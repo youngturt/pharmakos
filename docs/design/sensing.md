@@ -9,25 +9,29 @@ This is the design of S4's seventh milestone, M7 (`s4-plan.md` section 8.9). It 
 owner's answers of 2026-12-14 (`decisions-log.md` item 337) left undefined, before M7's first lane.
 Nothing here is built. The labels are `study.md`'s: **ruled** (the owner's answer, in item 337
 unless another is named), **decided** (the main session's, which the owner can veto), and **asked**
-(the owner's to answer; section 9). Durations, heights and rooms are `PLACEHOLDER` rows for the lane
-that builds them, and none is tuned while balance is paused (item 227, point 35). The AI reviews of
-this note are not independent review.
+(the owner's to answer; section 9's six were all answered as recommended on 2026-12-17, item
+351). Durations, heights and rooms are `PLACEHOLDER` rows for the lane that builds them, and none
+is tuned while balance is paused (item 227, point 35). The AI reviews of this note are not
+independent review.
 
 ## 1. The rule in three sentences
 
 1. **A machine acts on what it sees itself.**
 2. **A Stake knows what its own ground, guns and buildings see, what the Stakes joined to it by
    whole cable know, and what a unit that comes to it tells it.**
-3. **A seat knows what its core's Stakes know.**
+3. **A seat knows what its core's Stakes know.** Three exceptions are ruled (item 351): when the
+   core falls, the Stakes that speak for the seat (section 3.1); and in a Lull, what its commander
+   has seen and all of its own (section 3.2).
 
 So news moves in two ways only: along whole cable, or on foot. Radio (M8) will be the third, and
 what it carries is unconfirmed. Today every sensor a seat owns fills one picture at once, through
 hills and walls (`crates/sim/src/sight.rs`'s `RadiusOnly`, `World::seen_by`).
 
 Ruled: that a gun needs its own sight, that the Stakes cabled to the core report, and that a unit
-reports when it gets back. Decided, as the owner's answers read (item 337 (8)): that every other
-machine and unit acts on its own sight, and that a group of Stakes cut off from the core keeps a
-picture of its own.
+reports when it gets back, but for the commander, whose look the seat knows in a Lull (question
+3; item 351). Decided, as the owner's answers read (item 337 (8)): that every other machine and
+unit acts on its own sight, and that a group of Stakes cut off from the core keeps a picture of
+its own.
 
 **What radio is for after this.** Everything that is neither cabled nor home: a raid's calls from the
 field, a forward Stake no cable reaches, orders heard by what moves. M7 leaves all of it to M8.
@@ -73,7 +77,9 @@ do not. The form is decided.*
   there. In one tick, units report to the groups as they stood at the last tick's end, then cuts copy
   and joins merge, as the tick's phases run today. A group's name in the table is its lowest Stake,
   and the rows move with it when that changes.
-- **When the core falls** its group has no head. *Asked (section 9, question 1).*
+- **When the core falls** its group has no head, and the seat's oldest standing Stake and those
+  cabled to it speak for the seat, and the seat knows what they knew. *Ruled (section 9, question
+  1; item 351).*
 - **A Stake that stands alone is a group of one.** A forward Stake often is, since cable is laid only
   inside a Build holding. Its guns and defenders work as ever; its seat hears of it when a unit
   walks in, or when a run of cabled Stakes reaches it.
@@ -100,7 +106,10 @@ falls first reports nothing. The rest is decided.*
 - **An order brings what it names.** When the commander sets a target at a Stake, the Stake learns that
   contact, its place and its age, so a forward Attack Stake knows what it is to attack.
 - **The settlement empties nothing.** A unit still out at the Lull has not reported. The briefing says
-  how many have not and since when, never what they saw.
+  how many have not and since when, never what they saw. In a Lull, two things are known at once,
+  ruled (questions 3 and 4; item 351): what the commander has seen, still in the field or not, and
+  the seat's own Stakes, machines and units, where they stand and in what state. Only enemies and
+  ground are as reported.
 
 ### 3.3 The picture's form
 
@@ -118,8 +127,10 @@ seen, the tick this holder was told, and whether it is unconfirmed.
   contact is kept beside a newer unconfirmed one, so a doubtful word never takes away a trusted one
   (as item 342 (4) decided for marks).
 - **Seen gone.** Today only a Survey scout forgets a contact, a minute or more after it was seen (kept
-  at S2's demo, item 152 (1), point 6). *Asked (question 6).* Either way, forgetting keeps the tick the
-  place was seen clear, so an older look that arrives later does not bring the contact back.
+  at S2's demo, item 152 (1), point 6). *Ruled (question 6; item 351):* any machine that sees an old
+  contact's place empty strikes it off, a Stake or a building at once and a unit after a minute.
+  Forgetting keeps the tick the place was seen clear, so an older look that arrives later does not
+  bring the contact back.
 - **Room.** Each holder has a room of its own, and only its own oldest rows make way in it: the core's
   group today's full room; any other group 160 rows for each Stake in it, up to the same; a unit 32.
   Every room is hashed, saved, and counted when it makes way. One pool a seat would throw out a
@@ -144,10 +155,10 @@ seen, the tick this holder was told, and whether it is unconfirmed.
 | Defend: a warning, sending guards, a picket | its Stake's group's picture; once out, the party's eyes |
 | Survey: which contacts and which ground to look at again | its Stake's group's picture as it leaves; once out, what it carries, the cells it has covered included |
 | Build and Mine crews: whom they flee | in their Stake's ground, its group's picture; away from it, their own eyes; seam safety, the group's picture |
-| A playbook's conditions, guards, `most_threatened`, `SAFEST`, `AVOID_KNOWN_THREATS` | *asked* (question 2) |
+| A playbook's conditions, guards, `most_threatened`, `SAFEST`, `AVOID_KNOWN_THREATS` | in a Push: what the commander sees, and what it was last told at a Stake (ruled, question 2; item 351) |
 | The commander walking to a Stake it is to work on | the Stake's place as last told; never its true place where the seat has none |
 | A hand seen at a Stake | section 6 |
-| The player's map, briefing, Steward, the Ledger's warnings, Easy | the seat's picture |
+| The player's map, briefing, Steward, the Ledger's warnings, Easy | the seat's picture, which in a Lull holds what the commander has seen and the seat's own (ruled, questions 3 and 4; item 351) |
 
 Consequences worth saying:
 
@@ -296,7 +307,7 @@ decided.*
 | `sense2a` | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |
 | `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play | nightly | two |
 | `sense4` | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts. Waits for the Push view | no | two |
-| `sense5` | gunfire heard, if question 5 says so; may slip to M8 | yes | two |
+| `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; may slip to M8 | yes | two |
 
 `sense1a` to `sense1c` land in that order, each playable: until `sense1b` a machine has its own eyes
 and the seat's picture still fills at once. Each explains its own chains. A sealed replay blessed
@@ -312,7 +323,10 @@ what reads the live world), `study.md` sections 3.4 and 3.7, `holdfast.md` secti
 spec's passages on reach and on what conditions read, and the comments that state "no line of sight"
 as a rule (`rules.proto`, `rules.rs`, `survey.rs`).
 
-## 9. Asked of the owner
+## 9. Asked of the owner, and answered
+
+Answered on 2026-12-17 (decisions-log item 351): each as recommended below. The Push view is not
+among them and stays held.
 
 1. **When your core falls, which Stakes speak for your seat?** Recommended: your oldest standing Stake
    and those cabled to it. You then know what they knew, which may be little. The other way: none
