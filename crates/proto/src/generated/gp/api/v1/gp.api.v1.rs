@@ -603,6 +603,17 @@ pub struct GetBriefingResponse {
     /// doubt: those are its own seat's. Left out while the seat knows of none.
     #[prost(message, repeated, tag="18")]
     pub known_guns: ::prost::alloc::vec::Vec<KnownGun>,
+    /// In a Lull only: every enemy Stake the seat knows of but a core, the
+    /// freshest first (`known2`; decisions-log item 350). A core is told by its
+    /// gun in `known_guns` (machine "core"), at the core's place, and is
+    /// stripped with its Stake. From the seat's OWN live vision and its OWN
+    /// memory, under the rule `list_beacons` reads (decisions-log item 349): not
+    /// a Stake remembered where the seat sees its place now, or has since seen
+    /// something else on its column, nor one of a seat that has left the match;
+    /// so a remembered Stake may have fallen out of sight. It never says a
+    /// Stake's grade, doubt or rotes. Left out while the seat knows of none.
+    #[prost(message, repeated, tag="19")]
+    pub known_stakes: ::prost::alloc::vec::Vec<KnownStake>,
 }
 impl ::prost::Name for GetBriefingResponse {
 const NAME: &'static str = "GetBriefingResponse";
@@ -624,14 +635,46 @@ pub struct KnownGun {
     #[prost(message, optional, tag="3")]
     pub at: ::core::option::Option<super::super::v1::Voxel>,
     /// Game milliseconds since the seat last saw it; 0 while it is in live
-    /// vision.
+    /// vision, and for one last seen on the tick the Lull began, which may be
+    /// out of sight now: `in_sight` says which.
     #[prost(int32, tag="4")]
     pub sighting_age_ms: i32,
+    /// Whether the seat sees it now, so the view feed tells it too (decisions-log
+    /// item 350). False for one told from memory, whatever its age.
+    #[prost(bool, tag="5")]
+    pub in_sight: bool,
 }
 impl ::prost::Name for KnownGun {
 const NAME: &'static str = "KnownGun";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.KnownGun".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.KnownGun".into() }}
+/// An enemy Stake as the calling seat last saw it
+/// (`GetBriefingResponse.known_stakes`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct KnownStake {
+    /// Whose it was when it was seen: "seat.1".
+    #[prost(string, tag="1")]
+    pub owner: ::prost::alloc::string::String,
+    /// The seat's own handle for it, as a playbook names it: "e_03".
+    #[prost(string, tag="2")]
+    pub name: ::prost::alloc::string::String,
+    /// Where it stands, or stood when it was last seen.
+    #[prost(message, optional, tag="3")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// Game milliseconds since the seat last saw it; 0 while it is in live
+    /// vision, and for one last seen on the tick the Lull began, which may be
+    /// out of sight now: `in_sight` says which.
+    #[prost(int32, tag="4")]
+    pub sighting_age_ms: i32,
+    /// Whether the seat sees it now, so the view feed tells it too (decisions-log
+    /// item 350). False for one told from memory, whatever its age.
+    #[prost(bool, tag="5")]
+    pub in_sight: bool,
+}
+impl ::prost::Name for KnownStake {
+const NAME: &'static str = "KnownStake";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.KnownStake".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.KnownStake".into() }}
 /// The last Push's own fire (`GetBriefingResponse.own_fire`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct OwnFire {

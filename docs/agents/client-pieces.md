@@ -325,4 +325,15 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    check `client_check.gd`'s `_check_tampering` with `_check_a_strip` and `_check_a_scan`, with
    the gateway's own pages (`godot/fixtures/view_tamper.jsonl`) through the bridge, whose Stake
    a gun answers to, whether a strip or a scan may be made, what is in doubt or stripped and
-   which contact counts being the gateway's and the sim's.
+   which contact counts being the gateway's and the sim's; and, from `known2` (decisions-log
+   item 350), the Stakes a seat remembers, each piece drawing what the gateway sent or asking it:
+   `targeting.rs`'s `RememberedStake` and `remembered_stakes`, the briefing's Stakes the gateway
+   says are not in sight (`in_sight`, which `remembered_guns` reads too in place of an age of 0),
+   with their refusals (no owner, no name, no place, a negative age), held for the Lull by
+   `editor.rs` (`Editor::remembered_stakes`, neither list kept from a briefing that refuses
+   either), handed on by `editor_view.rs`'s `put_marks` and drawn by `editor.gd`'s
+   `_draw_remembered_stakes`, `remembered_stake_text` and `_draw_memories` (the one faint body
+   both kinds of memory share); a click on one taken by `_enemy_gun_under`, whose `whole` offers
+   the Stake alone, as for a core's gun, and asks `compose_tamper` at its column; and the check
+   `client_check.gd`'s `_check_a_strip`, whose stand-in briefing tells a Stake in sight and one
+   out of it.

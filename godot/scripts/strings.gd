@@ -691,6 +691,8 @@ const TEXT := {
 	"enemy_gun_heading": "An enemy gun at ({x}, {y})",
 	# An enemy gun the seat remembers and does not see now, as this Lull's briefing tells it.
 	"remembered_gun": "{machine}, last seen {age} ago",
+	# An enemy Stake, not a core, the seat remembers and does not see now (known2).
+	"remembered_stake": "Stake {name}, last seen {age} ago",
 	"machine_sentry": "Sentry",
 	"machine_autocannon": "Autocannon",
 	"machine_mortar": "Mortar",

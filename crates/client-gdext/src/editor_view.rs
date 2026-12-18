@@ -317,6 +317,22 @@ fn put_marks(state: &mut VarDictionary, editor: &Editor) {
         guns.push(&one.to_variant());
     }
     state.set(&"remembered_guns".to_variant(), &guns.to_variant());
+    // The enemy Stakes but the cores the seat remembers and does not see now (`known2`), each as
+    // told, its age as the pacer's `clock_text` draws it.
+    let mut stakes = VarArray::new();
+    for stake in editor.remembered_stakes() {
+        let mut one = VarDictionary::new();
+        one.set(&"owner".to_variant(), &stake.owner.to_variant());
+        one.set(&"name".to_variant(), &stake.name.to_variant());
+        let [x, y, z] = stake.at;
+        one.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+        one.set(
+            &"age".to_variant(),
+            &clock_text(u64::from(stake.age_ms)).to_variant(),
+        );
+        stakes.push(&one.to_variant());
+    }
+    state.set(&"remembered_stakes".to_variant(), &stakes.to_variant());
 }
 
 /// The E0601 checkbox as the panel draws it: `shown`, `checked`, `enabled` (only the door
