@@ -724,7 +724,9 @@ the new sensing in the pull request that moves every chain, and says so.
   reports whose trust is below Vouched is unconfirmed, so no gun fires on it. A cut leaves that
   part of the map stale. A unit in the field acts on its own eyes and
   reports what it saw when it reaches a connected Stake, with the sighting's age; one that falls
-  first reports nothing.
+  first reports nothing. Item 351 rules three exceptions: when the core falls, its oldest standing
+  Stake and those cabled to it speak for the seat; and in a Lull, the seat knows what its commander
+  has seen and all of its own.
 - **A gun senses for itself, with line of sight.** Only the mortar may fire at what it cannot see,
   on a marked contact in its range.
 - **Ground and walls block sight**, read over the top of each column; units and other structures do
@@ -743,7 +745,7 @@ the new sensing in the pull request that moves every chain, and says so.
 **The design note** the answers ask for is `sensing.md` (decisions-log item 347). It settles where a
 seat's picture is kept, what a unit carries, what each machine and mandate reads, the seat's ground
 and what Easy does without a map that fills itself, and puts six questions to the owner (its
-section 9), which are answered before `sense0`.
+section 9), which are answered before `sense0`: all six as recommended (decisions-log item 351).
 
 | Lane | What and where | Reviews |
 |---|---|---|
@@ -753,7 +755,7 @@ section 9), which are answered before `sense0`.
 | `sense2`, `sense2a` | the gateway (the fog filter, the briefing and recap from reports, the estimates) and the Ledger's warnings | two each |
 | `sense3` | the operator (scouts sent and brought home, reads of the new picture, the Spire as a play) | two |
 | `sense4` | the client (dimmed ground, last-seen marks, unconfirmed contacts); waits for the Push view | two |
-| `sense5` | gunfire heard, if the owner says so; may slip to M8 | two |
+| `sense5` | gunfire heard (ruled, decisions-log item 351), with its own contract piece; may slip to M8 | two |
 
 **Chains and goldens.** Every chain (sight feeds the hashed sightings, `crates/sim/src/tables.rs`'s
 sighting table), the path-hash file the cross-OS guard compares, every estimate golden, the
@@ -801,7 +803,7 @@ point 37; item 290 (11)) and says whether the delegation runs into S5 (item 228,
 | M4 | 4 to 6 groups | 7,400–10,000 | where a guarantor stands |
 | M5 | 7 (`study1k` added, `study4` split) | sized by `study0` | where a seat has a House or a tag is fitted |
 | M6 | 9 (`tamp1` and `tamp4` split; `relight`, `flick`) | sized by `tamp0` | where a commander tampers or a Stake falls in doubt; `relight`'s own |
-| M7 | 10, and `sense5` if asked for (`sensing.md`, section 8) | more than the 6,500–10,600 first planned; sized by `sight0`'s figures | every chain (sight, then reports, then walking) |
+| M7 | 11, `sense5` included, which may slip to M8 (`sensing.md`, section 8; item 351) | more than the 6,500–10,600 first planned; sized by `sight0`'s figures | every chain (sight, then reports, then walking) |
 | M8 | 6 | 8,000–12,000 | where radio is used |
 
 ### 8.12 Where the carried inputs land
