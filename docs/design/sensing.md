@@ -50,6 +50,10 @@ do not. The form is decided.*
   heights. A column is read as solid up to its top, so an overhang hides what is behind it.
 - **A gun's eye clears a low wall.** Every gun's eye stands above the lowest wall the game builds (two
   voxels), so a seat can still fire over its own parapet; a higher wall blinds the gun behind it.
+  "Every gun" is every gun structure and a Stake's core; a raider sees as a unit (decided, item
+  352). A low wall still casts a shadow: over flat ground, with an eye of 3 and a top of 1, a wall
+  `k` columns from a gun hides what stands `k + 1` to `2k` columns away, so a parapet beside the
+  gun hides only what stands against it.
   The Ledger warns where a wall or a gun ordered this round would blind one of the seat's own.
 - **A radius still bounds sight**, asked first, so a target out of range costs nothing more. The Sensor
   Spire's pulse asks the radius alone (ruled).
