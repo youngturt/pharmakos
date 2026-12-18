@@ -3,8 +3,9 @@
 
 //! What a seat has seen of its enemies' guns and Stakes' grades, for its
 //! verifier scope (M6's `tamp2`; `docs/design/study.md`, section 4) and, the
-//! guns, for its briefing (`tamp3`); and the guns and the Stakes themselves,
-//! for `compose_tamper` (`tamp4a`).
+//! guns, for its briefing (`tamp3`), as the Stakes but a core are too
+//! (`known2`, decisions-log item 350); and the guns and the Stakes
+//! themselves, for `compose_tamper` (`tamp4a`).
 //!
 //! The Ledger warns a commander that works in an enemy gun's fire, and prices
 //! the strip of a whole Stake by its grade. Both are facts of another seat's,
@@ -61,13 +62,18 @@ use crate::surface::Surface;
 use crate::surface::knowledge::{Remembered, beacon_of, core_beacon_of, sightings_of};
 use crate::view;
 
-/// An enemy Stake a seat has seen: whose, where, and the seat's `e_NN` handle
-/// for it with that handle's number.
+/// An enemy Stake a seat has seen: whose, where, the seat's `e_NN` handle
+/// for it with that handle's number, whether it is its owner's core, how long
+/// ago the seat last saw it, 0 while it is in live vision, and whether the
+/// seat sees it now (`in_sight`), which an age of 0 alone does not say.
 pub(crate) struct KnownStake {
     pub(crate) owner: SeatId,
     pub(crate) at: Voxel,
     pub(crate) handle: String,
     number: u32,
+    core: bool,
+    age_ms: u32,
+    in_sight: bool,
 }
 
 /// The Stake of `stakes` nearest to `gun` by the straight line, of those its
@@ -95,8 +101,9 @@ pub(crate) fn nearest_stake<'a>(
         })
 }
 
-/// One known gun as the briefing tells it.
-fn told_gun(gun: KnownGun) -> Result<Json, Error> {
+/// One known gun as the briefing tells it, `in_sight` where the seat sees it
+/// now.
+fn told_gun(gun: KnownGun, in_sight: bool) -> Result<Json, Error> {
     let age = i32::try_from(gun.age_ms).map_err(|_| {
         Error::internal(said!(
             "a sighting {} ms old does not fit the wire's int32 age",
@@ -104,7 +111,7 @@ fn told_gun(gun: KnownGun) -> Result<Json, Error> {
         ))
     })?;
     let number = |value: i32| Json::Number(value.to_string());
-    Ok(Json::Object(vec![
+    let mut entries = vec![
         (
             String::from("owner"),
             Json::String(crate::token::Subject::Seat(gun.owner).render()),
@@ -122,7 +129,44 @@ fn told_gun(gun: KnownGun) -> Result<Json, Error> {
             ]),
         ),
         (String::from("sighting_age_ms"), number(age)),
-    ]))
+    ];
+    // Written only where true, as the beacon list's `in_doubt` is.
+    if in_sight {
+        entries.push((String::from("in_sight"), Json::Bool(true)));
+    }
+    Ok(Json::Object(entries))
+}
+
+/// One known Stake as the briefing tells it.
+fn told_stake(stake: KnownStake) -> Result<Json, Error> {
+    let age = i32::try_from(stake.age_ms).map_err(|_| {
+        Error::internal(said!(
+            "a sighting {} ms old does not fit the wire's int32 age",
+            stake.age_ms
+        ))
+    })?;
+    let number = |value: i32| Json::Number(value.to_string());
+    let mut entries = vec![
+        (
+            String::from("owner"),
+            Json::String(crate::token::Subject::Seat(stake.owner).render()),
+        ),
+        (String::from("name"), Json::String(stake.handle)),
+        (
+            String::from("at"),
+            Json::Object(vec![
+                (String::from("x"), number(stake.at.x)),
+                (String::from("y"), number(stake.at.y)),
+                (String::from("z"), number(stake.at.z)),
+            ]),
+        ),
+        (String::from("sighting_age_ms"), number(age)),
+    ];
+    // Written only where true, as the beacon list's `in_doubt` is.
+    if stake.in_sight {
+        entries.push((String::from("in_sight"), Json::Bool(true)));
+    }
+    Ok(Json::Object(entries))
 }
 
 impl Surface {
@@ -140,6 +184,25 @@ impl Surface {
         seat: SeatId,
         vision: &LiveVision,
     ) -> Result<Vec<KnownGun>, Error> {
+        Ok(self
+            .known_guns_marked(seat, vision)?
+            .into_iter()
+            .map(|(gun, _)| gun)
+            .collect())
+    }
+
+    /// [`Surface::known_guns`], each with whether the seat sees it now: an
+    /// age of 0 does not say so, since a gun last seen on the tick a Lull
+    /// began has that age out of sight too.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::known_guns`].
+    fn known_guns_marked(
+        &self,
+        seat: SeatId,
+        vision: &LiveVision,
+    ) -> Result<Vec<(KnownGun, bool)>, Error> {
         let world = self.host()?.world();
         let filter = FogFilter::new(self.fog_policy(), vision);
         let sees = |owner: SeatId, at: Voxel| {
@@ -151,8 +214,11 @@ impl Surface {
                 },
             )
         };
-        let mut guns = guns_in_sight(world, seat, &sees)?;
-        guns.extend(core_guns_in_sight(world, seat, &sees)?);
+        let mut guns: Vec<(KnownGun, bool)> = guns_in_sight(world, seat, &sees)?
+            .into_iter()
+            .chain(core_guns_in_sight(world, seat, &sees)?)
+            .map(|gun| (gun, true))
+            .collect();
         for (seen, machine) in last_seen(world, sightings_of(world, seat)?)?.into_values() {
             let Some(machine) = machine else {
                 continue;
@@ -160,13 +226,16 @@ impl Surface {
             if seen.owner == seat || !is_in_match(world, seen.owner) || sees(seen.owner, seen.at) {
                 continue;
             }
-            guns.push(KnownGun {
-                owner: seen.owner,
-                machine,
-                at: seen.at,
-                facing: None,
-                age_ms: seen.age_ms,
-            });
+            guns.push((
+                KnownGun {
+                    owner: seen.owner,
+                    machine,
+                    at: seen.at,
+                    facing: None,
+                    age_ms: seen.age_ms,
+                },
+                false,
+            ));
         }
         Ok(guns)
     }
@@ -181,8 +250,8 @@ impl Surface {
     /// an age past the wire's `int32`.
     pub(crate) fn told_guns(&self, seat: SeatId) -> Result<Vec<Json>, Error> {
         let vision = LiveVision::of(self.host()?.world());
-        let mut guns = self.known_guns(seat, &vision)?;
-        guns.sort_unstable_by_key(|gun| {
+        let mut guns = self.known_guns_marked(seat, &vision)?;
+        guns.sort_unstable_by_key(|(gun, _)| {
             (
                 gun.age_ms,
                 gun.owner.raw(),
@@ -190,7 +259,9 @@ impl Surface {
                 gun.machine,
             )
         });
-        guns.into_iter().map(told_gun).collect()
+        guns.into_iter()
+            .map(|(gun, in_sight)| told_gun(gun, in_sight))
+            .collect()
     }
 
     /// Every enemy Stake `seat` has seen (the module doc): those in its live
@@ -211,22 +282,24 @@ impl Surface {
     ) -> Result<Vec<KnownStake>, Error> {
         let world = self.host()?.world();
         let beacons = world.beacons();
-        let mut found: Vec<(u32, SeatId, Voxel)> = Vec::new();
+        // Each: the beacon, its owner, its place, the sighting's age and
+        // whether the seat sees it now.
+        let mut found: Vec<(u32, SeatId, Voxel, u32, bool)> = Vec::new();
         for row in 0..beacons.ids().len() {
             if let Some(id) = self.enemy_beacon_in_sight(seat, vision, row)? {
                 let owner = SeatId::new(at_row(beacons.seats(), row, "beacon seat")?);
                 let at = view::voxel_of(at_row(beacons.positions(), row, "beacon position")?);
-                found.push((id, owner, at));
+                found.push((id, owner, at, 0, true));
             }
         }
-        for (id, at, owner, _) in self.remembered_stakes(seat, vision)? {
+        for (id, at, owner, age_ms) in self.remembered_stakes(seat, vision)? {
             if found.iter().all(|(held, ..)| *held != id) {
-                found.push((id, owner, at));
+                found.push((id, owner, at, age_ms, false));
             }
         }
         found
             .into_iter()
-            .map(|(id, owner, at)| {
+            .map(|(id, owner, at, age_ms, in_sight)| {
                 let unnamed = || {
                     Error::internal(said!(
                         "seat {} knows beacon {} and holds no handle for it",
@@ -246,9 +319,36 @@ impl Surface {
                     at,
                     handle,
                     number,
+                    core: core_beacon_of(world, owner) == Some(id),
+                    age_ms,
+                    in_sight,
                 })
             })
             .collect()
+    }
+
+    /// [`Surface::known_stakes`] as the briefing tells them (`known_stakes`,
+    /// `known2`; decisions-log item 350): every one but a core, whose gun
+    /// [`Surface::told_guns`] tells at its place, the freshest first, then by
+    /// owner, place and handle.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::known_stakes`], and [`crate::error::Code::Internal`] for
+    /// an age past the wire's `int32`.
+    pub(crate) fn told_stakes(&self, seat: SeatId) -> Result<Vec<Json>, Error> {
+        let vision = LiveVision::of(self.host()?.world());
+        let mut stakes = self.known_stakes(seat, &vision)?;
+        stakes.retain(|stake| !stake.core);
+        stakes.sort_unstable_by_key(|stake| {
+            (
+                stake.age_ms,
+                stake.owner.raw(),
+                (stake.at.x, stake.at.y, stake.at.z),
+                stake.number,
+            )
+        });
+        stakes.into_iter().map(told_stake).collect()
     }
 
     /// The enemy Stakes `seat` remembers and is still told of, each as its
@@ -507,6 +607,9 @@ mod tests {
             at: Voxel { x, y, z },
             handle: format!("e_{number:02}"),
             number,
+            core: false,
+            age_ms: 0,
+            in_sight: false,
         };
         let stakes = [
             stake(5, theirs, [10, 0, 0]),

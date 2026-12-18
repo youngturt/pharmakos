@@ -861,6 +861,17 @@ message GetBriefingResponse {
   // rote a gun runs, whether it is stripped or whether its Stake is in
   // doubt: those are its own seat's. Left out while the seat knows of none.
   repeated KnownGun known_guns = 18;
+
+  // In a Lull only: every enemy Stake the seat knows of but a core, the
+  // freshest first (`known2`; decisions-log item 350). A core is told by its
+  // gun in `known_guns` (machine "core"), at the core's place, and is
+  // stripped with its Stake. From the seat's OWN live vision and its OWN
+  // memory, under the rule `list_beacons` reads (decisions-log item 349): not
+  // a Stake remembered where the seat sees its place now, or has since seen
+  // something else on its column, nor one of a seat that has left the match;
+  // so a remembered Stake may have fallen out of sight. It never says a
+  // Stake's grade, doubt or rotes. Left out while the seat knows of none.
+  repeated KnownStake known_stakes = 19;
 }
 
 // An enemy gun as the calling seat last saw it
@@ -878,8 +889,35 @@ message KnownGun {
   gp.v1.Voxel at = 3;
 
   // Game milliseconds since the seat last saw it; 0 while it is in live
-  // vision.
+  // vision, and for one last seen on the tick the Lull began, which may be
+  // out of sight now: `in_sight` says which.
   int32 sighting_age_ms = 4;
+
+  // Whether the seat sees it now, so the view feed tells it too (decisions-log
+  // item 350). False for one told from memory, whatever its age.
+  bool in_sight = 5;
+}
+
+// An enemy Stake as the calling seat last saw it
+// (`GetBriefingResponse.known_stakes`).
+message KnownStake {
+  // Whose it was when it was seen: "seat.1".
+  string owner = 1;
+
+  // The seat's own handle for it, as a playbook names it: "e_03".
+  string name = 2;
+
+  // Where it stands, or stood when it was last seen.
+  gp.v1.Voxel at = 3;
+
+  // Game milliseconds since the seat last saw it; 0 while it is in live
+  // vision, and for one last seen on the tick the Lull began, which may be
+  // out of sight now: `in_sight` says which.
+  int32 sighting_age_ms = 4;
+
+  // Whether the seat sees it now, so the view feed tells it too (decisions-log
+  // item 350). False for one told from memory, whatever its age.
+  bool in_sight = 5;
 }
 
 // The last Push's own fire (`GetBriefingResponse.own_fire`).

@@ -241,11 +241,16 @@ impl Surface {
             entries.push((String::from("own_fire"), own_fire));
         }
         // M6's `tamp3`: the enemy guns the Ledger checks this seat's orders
-        // by, in a Lull, when there are orders to write.
+        // by, in a Lull, when there are orders to write; and `known2`'s
+        // Stakes but the cores, where a strip may be planned (item 350).
         if host.runner().phase() == pharmakos_sim::runner::MatchPhase::Lull {
             let guns = self.told_guns(seat)?;
             if !guns.is_empty() {
                 entries.push((String::from("known_guns"), Json::Array(guns)));
+            }
+            let stakes = self.told_stakes(seat)?;
+            if !stakes.is_empty() {
+                entries.push((String::from("known_stakes"), Json::Array(stakes)));
             }
         }
         Ok(Json::Object(entries))

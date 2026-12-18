@@ -7110,12 +7110,33 @@ mod tests {
     /// tick 10, after it; and where `left`, seat 1 out of the match. Returns
     /// the surface and the two gone Stakes' voxels.
     fn remembering_gone_stakes(overseen: bool, left: bool) -> (Surface, [[i32; 3]; 2]) {
+        remembering_gone_stakes_seen(overseen, left, [SeenWhen::At(0), SeenWhen::At(0)])
+    }
+
+    /// When a planted Stake was seen: at a tick, or on the frozen snapshot's
+    /// own tick, the one the Lull began on.
+    #[derive(Clone, Copy)]
+    enum SeenWhen {
+        At(u32),
+        Now,
+    }
+
+    /// [`remembering_gone_stakes`], each gone Stake seen when `seen` says.
+    fn remembering_gone_stakes_seen(
+        overseen: bool,
+        left: bool,
+        seen: [SeenWhen; 2],
+    ) -> (Surface, [[i32; 3]; 2]) {
         use pharmakos_sim::knowledge::{AssetId, AssetKind};
         use pharmakos_sim::math::fixed::Fx;
         use pharmakos_sim::snapshot::Snapshot;
         use pharmakos_sim::tables::{BeaconId, NO_BLUEPRINT, StructureId, StructureKind};
         let (bytes, core_at, _) = remembered();
         let mut snapshot = Snapshot::from_bytes(bytes).expect("it decodes");
+        let seen_at = seen.map(|seen| match seen {
+            SeenWhen::At(tick) => tick,
+            SeenWhen::Now => snapshot.tick,
+        });
         let [x, y, z] = *core_at;
         let east = |voxels: i32| [Fx::from_raw(x.raw() + (voxels << 16)), y, z];
         let places = [east(40), east(60)];
@@ -7125,14 +7146,14 @@ mod tests {
                 AssetKind::Beacon,
                 NO_BLUEPRINT,
                 places[0],
-                0,
+                seen_at[0],
             ),
             (
                 AssetId::of_beacon(BeaconId::new(901)).expect("an asset"),
                 AssetKind::Beacon,
                 NO_BLUEPRINT,
                 places[1],
-                0,
+                seen_at[1],
             ),
         ];
         if overseen {
@@ -7907,6 +7928,38 @@ mod tests {
         assert_eq!(unseen.enemy_grade("e_01"), None);
     }
 
+    /// `known2` (item 350 (1a)): the briefing marks each gun the seat sees now
+    /// `in_sight`, so the client draws it once, from the view, and not again
+    /// as a memory; and seat 1's core, in sight, is told as its gun and not
+    /// among the Stakes.
+    #[test]
+    fn the_briefing_marks_the_guns_in_sight_and_leaves_out_a_core_in_sight() {
+        let (mut surface, ..) = seat_one_armed(FogPolicy::casual(), false);
+        let token = seat_token(&mut surface, 0);
+        let briefing = result(&surface.call(Some(&token), &request("get_briefing", "{}"), &Blind));
+        let Some(Json::Array(guns)) = briefing.get("known_guns") else {
+            panic!("seat 0 is told: {briefing:?}");
+        };
+        assert_eq!(
+            guns.len(),
+            3,
+            "the core, the Sentry and the Mortar: {guns:?}"
+        );
+        for gun in guns {
+            let typed: pharmakos_proto::gp::api::v1::KnownGun =
+                pharmakos_proto::json::decode_json(gun).expect("the schema's KnownGun");
+            assert!(
+                typed.in_sight && typed.sighting_age_ms == 0,
+                "in sight: {typed:?}"
+            );
+        }
+        assert_eq!(
+            briefing.get("known_stakes"),
+            None,
+            "the core in sight is its gun: {briefing:?}"
+        );
+    }
+
     /// A fogged match in which seat 0 remembers, of seat 1's, its core, a
     /// Sentry four voxels east of it, a Generator there and a Mortar beside
     /// seat 0's own core, where none stands: the match, and where the core and
@@ -8074,6 +8127,94 @@ mod tests {
 
         assert!(surface.begin_push().expect("the Push begins"));
         assert_eq!(told(&mut surface, &ours), None, "no orders to write");
+    }
+
+    /// `known2` (item 350): the briefing tells a seat, in a Lull, the enemy
+    /// Stakes it remembers out of sight, each by its handle with the age of
+    /// the sighting, the freshest first; never a core, which its gun in
+    /// `known_guns` stands for; not in a Push; and under `list_beacons`' rule
+    /// (item 349): not one whose column the seat has since seen something else
+    /// on, nor one of a seat that has left.
+    #[test]
+    fn the_briefing_tells_the_stakes_a_seat_remembers_but_the_core_in_a_lull() {
+        let told = |surface: &mut Surface, token: &Token| {
+            result(&surface.call(Some(token), &request("get_briefing", "{}"), &Blind))
+        };
+        let place = |at: [i32; 3]| {
+            pharmakos_proto::json::read(&format!(
+                r#"{{"x": {}, "y": {}, "z": {}}}"#,
+                at[0], at[1], at[2]
+            ))
+            .expect("a place")
+        };
+        // The farther one is seen on the tick the Lull began, so the age
+        // order and the place order disagree, and it is told at an age of 0
+        // though out of sight.
+        let (mut surface, [nearer, farther]) =
+            remembering_gone_stakes_seen(false, false, [SeenWhen::At(0), SeenWhen::Now]);
+        let token = seat_token(&mut surface, 0);
+        let briefing = told(&mut surface, &token);
+        let Some(Json::Array(stakes)) = briefing.get("known_stakes") else {
+            panic!("seat 0 is told: {briefing:?}");
+        };
+        let listed = result(&surface.call(Some(&token), &request("list_beacons", "{}"), &Blind));
+        let mut ages = Vec::new();
+        for (stake, at) in stakes.iter().zip([farther, nearer]) {
+            let typed: pharmakos_proto::gp::api::v1::KnownStake =
+                pharmakos_proto::json::decode_json(stake).expect("the schema's KnownStake");
+            assert_eq!(typed.owner, "seat.1", "{typed:?}");
+            assert_eq!(stake.get("at"), Some(&place(at)), "{stakes:?}");
+            let rows = listed_at(&listed, at);
+            assert_eq!(
+                rows.first().and_then(|row| row.get("beacon_id")),
+                Some(&Json::String(typed.name.clone())),
+                "the handle list_beacons names it by: {listed:?}"
+            );
+            assert!(!typed.in_sight, "remembered: {typed:?}");
+            assert_eq!(stake.get("in_sight"), None, "written only where true");
+            ages.push(typed.sighting_age_ms);
+        }
+        assert_eq!(
+            stakes.len(),
+            2,
+            "the two gone Stakes and no core: {stakes:?}"
+        );
+        assert!(
+            ages.first() == Some(&0) && ages.last() > Some(&0),
+            "the freshest first: {ages:?}"
+        );
+        let Some(Json::Array(guns)) = briefing.get("known_guns") else {
+            panic!("the core's gun stands for the core: {briefing:?}");
+        };
+        assert!(
+            guns.iter()
+                .any(|gun| gun.get("machine") == Some(&Json::String(String::from("core")))),
+            "{guns:?}"
+        );
+        assert!(surface.begin_push().expect("the Push begins"));
+        assert_eq!(
+            told(&mut surface, &token).get("known_stakes"),
+            None,
+            "no orders to write"
+        );
+
+        let (mut surface, [overseen, other]) = remembering_gone_stakes(true, false);
+        let token = seat_token(&mut surface, 0);
+        let briefing = told(&mut surface, &token);
+        let Some(Json::Array(stakes)) = briefing.get("known_stakes") else {
+            panic!("seat 0 is told: {briefing:?}");
+        };
+        let places: Vec<Option<&Json>> = stakes.iter().map(|stake| stake.get("at")).collect();
+        assert_eq!(
+            places,
+            [Some(&place(other))],
+            "not {overseen:?}: {stakes:?}"
+        );
+
+        let (mut surface, _) = remembering_gone_stakes(false, true);
+        let token = seat_token(&mut surface, 0);
+        let briefing = told(&mut surface, &token);
+        assert_eq!(briefing.get("known_stakes"), None, "seat 1 has left");
     }
 
     /// M6's `tamp2`, under the fog: a Sentry of seat 1's that stands in seat

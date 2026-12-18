@@ -67,6 +67,11 @@ section collects what lands, and the next tag's own pull request renames it to t
   The map marks your Stakes in doubt, your stripped guns and the contacts only a Stake in doubt has
   marked, which no card fires on from the mark alone. It shows your commander's work with the time
   left, and the film stays on it unless something weightier happens.
+- **The enemy Stakes you remember are on the map** (decisions-log items 349 and 350). In a Lull the
+  enemy Stakes your side has seen but cannot see now, but a core (drawn as its gun), are drawn
+  faint, each with its name and how long ago it was seen, and a click on one sends your commander
+  to strip it. A gun or a Stake last seen as the Push ended is now drawn too. A Stake your side can
+  see is gone is no longer listed or drawn, and the built-in player no longer walks to it.
 - **Saves:** a match saved by `0.4.0-m5` does not load in this build, and its private replay does
   not play back, since the rules table changed (revisions 19 and 20). Finish or abandon an older match
   before upgrading.
@@ -76,6 +81,11 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **What the gateway tells a program of tampering** (decisions-log item 344): the beacon list says
   which of the seat's own Stakes are in doubt (`in_doubt`), and the briefing, in a Lull, the enemy
   guns the seat knows of, each with its owner, kind, place and the sighting's age (`known_guns`).
+- **The briefing tells the enemy Stakes a seat knows of** (decisions-log item 350): in a Lull, every
+  one but a core, each with its owner, the seat's name for it, its place and the sighting's age
+  (`known_stakes`); a core is told by its gun in `known_guns`. Each known gun and Stake says whether
+  the seat sees it now (`in_sight`), since an age of 0 does not. The beacon list, `get_beacon` and
+  the briefing leave out a remembered Stake whose place the seat sees is empty (item 349).
 - **Tampering counted** (experimental; decisions-log item 344): `gamectl match tally`
   (`pharmakos.match-tally.v6`) and each match of `gamectl arena --format json`
   (`pharmakos.arena-result.v4`) count each seat's strips, the marks against it, its scans and the

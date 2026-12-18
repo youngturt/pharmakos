@@ -22,7 +22,9 @@
 //!   where it rides until v1.1 gives it a field (item 133 (3) (i)).
 
 use pharmakos_proto::gp::api::v1::map_feature::Kind;
-use pharmakos_proto::gp::api::v1::{GetMapSummaryResponse, KnownGun, ResolveRefsResponse};
+use pharmakos_proto::gp::api::v1::{
+    GetMapSummaryResponse, KnownGun, KnownStake, ResolveRefsResponse,
+};
 use pharmakos_proto::json::{self, Json};
 
 use crate::enums;
@@ -835,12 +837,13 @@ pub struct RememberedGun {
     pub machine: String,
     /// Where it stood, in the sim's axes.
     pub at: [i32; 3],
-    /// How long ago it was last seen, game milliseconds; never 0.
+    /// How long ago it was last seen, game milliseconds: 0 for one last seen on the tick the
+    /// Lull began.
     pub age_ms: u32,
 }
 
-/// The guns the briefing tells that the seat does not see now, in the order sent: one in live
-/// vision (an age of 0) is on the view already.
+/// The guns the briefing tells that the seat does not see now, in the order sent: one the
+/// gateway says is in sight (`in_sight`) is on the view already.
 ///
 /// # Errors
 ///
@@ -856,10 +859,55 @@ pub fn remembered_guns(guns: &[KnownGun]) -> Result<Vec<RememberedGun>, BridgeEr
         if gun.owner.is_empty() || gun.machine.is_empty() {
             return Err(refused("with no owner or no machine"));
         }
-        if age_ms > 0 {
+        if !gun.in_sight {
             out.push(RememberedGun {
                 owner: gun.owner.clone(),
                 machine: gun.machine.clone(),
+                at: [at.x, at.y, at.z],
+                age_ms,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// An enemy Stake, not a core, the seat remembers and does not see now, as the Lull's briefing
+/// tells it (`GetBriefingResponse.known_stakes`; `known2`, decisions-log item 350): drawn as a
+/// memory, and a click on it can ask for the visit that strips it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct RememberedStake {
+    /// Whose it was when it was seen.
+    pub owner: String,
+    /// The seat's own handle for it, as the gateway sent it: `e_03`.
+    pub name: String,
+    /// Where it stood, in the sim's axes.
+    pub at: [i32; 3],
+    /// How long ago it was last seen, game milliseconds: 0 for one last seen on the tick the
+    /// Lull began.
+    pub age_ms: u32,
+}
+
+/// The Stakes the briefing tells that the seat does not see now, in the order sent: one the
+/// gateway says is in sight (`in_sight`) is on the view already.
+///
+/// # Errors
+///
+/// [`BridgeError::Rpc`] for a Stake with no owner, no name or no place, or seen a negative time
+/// ago: it could be drawn nowhere the gateway said.
+pub fn remembered_stakes(stakes: &[KnownStake]) -> Result<Vec<RememberedStake>, BridgeError> {
+    let refused = |why: &str| BridgeError::Rpc(format!("get_briefing told a known Stake {why}"));
+    let mut out = Vec::new();
+    for stake in stakes {
+        let age_ms = u32::try_from(stake.sighting_age_ms)
+            .map_err(|_| refused("seen a negative time ago"))?;
+        let at = stake.at.as_ref().ok_or_else(|| refused("with no place"))?;
+        if stake.owner.is_empty() || stake.name.is_empty() {
+            return Err(refused("with no owner or no name"));
+        }
+        if !stake.in_sight {
+            out.push(RememberedStake {
+                owner: stake.owner.clone(),
+                name: stake.name.clone(),
                 at: [at.x, at.y, at.z],
                 age_ms,
             });
@@ -964,20 +1012,24 @@ mod tests {
     /// draws; and a gun the briefing never tells is refused.
     #[test]
     fn the_remembered_guns_are_the_ones_out_of_sight() {
-        let gun = |age: i32| KnownGun {
+        let gun = |age: i32, in_sight: bool| KnownGun {
             owner: "seat.1".to_owned(),
             machine: "sentry".to_owned(),
             at: Some(pharmakos_proto::gp::v1::Voxel { x: 4, y: 5, z: 6 }),
             sighting_age_ms: age,
+            in_sight,
+        };
+        // One in sight is the view's; one remembered is drawn, even at an age of 0, which a
+        // sighting made on the tick the Lull began has out of sight too.
+        let told = |age_ms| RememberedGun {
+            owner: "seat.1".to_owned(),
+            machine: "sentry".to_owned(),
+            at: [4, 5, 6],
+            age_ms,
         };
         assert_eq!(
-            remembered_guns(&[gun(0), gun(45_000)]),
-            Ok(vec![RememberedGun {
-                owner: "seat.1".to_owned(),
-                machine: "sentry".to_owned(),
-                at: [4, 5, 6],
-                age_ms: 45_000,
-            }])
+            remembered_guns(&[gun(0, true), gun(0, false), gun(45_000, false)]),
+            Ok(vec![told(0), told(45_000)])
         );
         let damages: [fn(&mut KnownGun); 4] = [
             |one| one.owner.clear(),
@@ -986,11 +1038,53 @@ mod tests {
             |one| one.sighting_age_ms = -1,
         ];
         for damage in damages {
-            let mut one = gun(0);
+            let mut one = gun(0, true);
             damage(&mut one);
             assert!(
                 matches!(
                     remembered_guns(std::slice::from_ref(&one)),
+                    Err(BridgeError::Rpc(_))
+                ),
+                "{one:?}"
+            );
+        }
+    }
+
+    /// The remembered Stakes (`known2`): each as told but one in live vision, which the view
+    /// draws; and a Stake the briefing never tells is refused.
+    #[test]
+    fn the_remembered_stakes_are_the_ones_out_of_sight() {
+        let stake = |age: i32, in_sight: bool| KnownStake {
+            owner: "seat.1".to_owned(),
+            name: "e_03".to_owned(),
+            at: Some(pharmakos_proto::gp::v1::Voxel { x: 4, y: 5, z: 6 }),
+            sighting_age_ms: age,
+            in_sight,
+        };
+        // One in sight is the view's; one remembered is drawn, even at an age of 0, which a
+        // sighting made on the tick the Lull began has out of sight too.
+        let told = |age_ms| RememberedStake {
+            owner: "seat.1".to_owned(),
+            name: "e_03".to_owned(),
+            at: [4, 5, 6],
+            age_ms,
+        };
+        assert_eq!(
+            remembered_stakes(&[stake(0, true), stake(0, false), stake(45_000, false)]),
+            Ok(vec![told(0), told(45_000)])
+        );
+        let damages: [fn(&mut KnownStake); 4] = [
+            |one| one.owner.clear(),
+            |one| one.name.clear(),
+            |one| one.at = None,
+            |one| one.sighting_age_ms = -1,
+        ];
+        for damage in damages {
+            let mut one = stake(0, true);
+            damage(&mut one);
+            assert!(
+                matches!(
+                    remembered_stakes(std::slice::from_ref(&one)),
                     Err(BridgeError::Rpc(_))
                 ),
                 "{one:?}"

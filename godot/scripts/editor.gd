@@ -200,6 +200,10 @@ const BUILD_MARK_LIFT := 2.5
 ## PLACEHOLDER: the remembered gun's look — OWNER, at M6's demo.
 const REMEMBERED_COLOUR := Color(0.90, 0.45, 0.40, 0.45)
 const REMEMBERED_SIZE := Vector3(1.6, 2.4, 1.6)
+## An enemy Stake, not a core, the seat remembers and does not see now: a faint post, taller and
+## thinner than a remembered gun's body, and its words.
+## PLACEHOLDER: the remembered Stake's look — OWNER, at M7's demo.
+const REMEMBERED_STAKE_SIZE := Vector3(0.8, 4.0, 0.8)
 
 ## Menu item ids.
 const ITEM_GO := 1
@@ -313,6 +317,10 @@ var _attack_marks: Node3D
 ## says they stood (M6's tamp4b), and that list as the bridge sent it.
 var _remembered_marks: Node3D
 var _remembered_guns: Array = []
+## The enemy Stakes but the cores the seat remembers and does not see now, drawn faint where this
+## Lull's briefing says they stood (known2), and that list as the bridge sent it.
+var _remembered_stake_marks: Node3D
+var _remembered_stakes: Array = []
 var _attack_beacons := {}
 var _build_label: Label
 ## The map's marks for the Build targets the text writes: a mark per target whose anchor can be
@@ -931,17 +939,20 @@ func _on_structure_clicked(structure: Dictionary, at: Vector2) -> void:
 
 ## The enemy gun nearest the click on screen, within PICK_PIXELS: a structure of another seat's
 ## the view draws an arc or a danger area on, which is the view's word that it is a gun, or one
-## the seat remembers; empty when there is none. Each: `at`, the voxel named, `position`,
-## `heading`, the panel's words for it, and `core`, whether it is a core's own gun, which is
-## stripped with its Stake.
+## the seat remembers; or a Stake the seat remembers (known2), which takes the click as a gun
+## does; empty when there is none. Each: `at`, the voxel named, `position`, `heading`, the
+## panel's words for it, and `whole`, whether only its whole Stake is offered: a core's own gun,
+## which is stripped with its Stake, or a remembered Stake.
 func _enemy_gun_under(camera: Camera3D, at: Vector2) -> Dictionary:
 	var guns := []
 	for structure in vista.structures():
 		if String(structure["owner"]) not in ["", vista.my_seat] and (structure["arc"] > 0 or structure["reach"] > 0):
 			var where: Vector3i = structure["at"]
-			guns.append({"at": where, "position": structure["position"], "heading": Strings.text("enemy_gun_heading", {"x": where.x, "y": where.y}), "core": false})
+			guns.append({"at": where, "position": structure["position"], "heading": Strings.text("enemy_gun_heading", {"x": where.x, "y": where.y}), "whole": false})
 	for gun in _remembered_guns:
-		guns.append({"at": gun["at"], "position": _world(gun["at"]), "heading": remembered_text(gun), "core": String(gun["machine"]) == "core"})
+		guns.append({"at": gun["at"], "position": _world(gun["at"]), "heading": remembered_text(gun), "whole": String(gun["machine"]) == "core"})
+	for stake in _remembered_stakes:
+		guns.append({"at": stake["at"], "position": _world(stake["at"]), "heading": remembered_stake_text(stake), "whole": true})
 	var best := {}
 	var best_distance := PICK_PIXELS
 	for gun in guns:
@@ -964,9 +975,10 @@ func _gun_is_nearer(camera: Camera3D, at: Vector2, gun: Dictionary, vent: Dictio
 	return away.call(gun["position"]) <= away.call(_world(vent["at"]))
 
 
-## A click on an enemy's gun offers to strip it, or its whole Stake, by hand (M6's tamp4b).
+## A click on an enemy's gun offers to strip it, or its whole Stake, by hand (M6's tamp4b); on a
+## remembered Stake, the whole Stake (known2).
 func _on_enemy_gun_clicked(gun: Dictionary, at: Vector2) -> void:
-	_open_strip_menu(String(gun["heading"]), gun["at"], not gun["core"], at)
+	_open_strip_menu(String(gun["heading"]), gun["at"], not gun["whole"], at)
 
 
 ## The strip menu for an enemy's gun or Stake at `where`: the gun alone where `alone`, and the
@@ -993,34 +1005,56 @@ static func remembered_text(gun: Dictionary) -> String:
 	return Strings.text("remembered_gun", {"machine": Strings.text(machine) if Strings.TEXT.has(machine) else String(gun["machine"]), "age": gun["age"]})
 
 
+## The words for an enemy Stake the seat remembers: its handle, as the gateway sent it, and how
+## long ago it was last seen (known2).
+static func remembered_stake_text(stake: Dictionary) -> String:
+	return Strings.text("remembered_stake", {"name": String(stake["name"]), "age": stake["age"]})
+
+
 ## Draws each enemy gun the seat remembers and does not see now, as the bridge sent them: a faint
 ## body where it last stood with its words over it. The bridge sends none outside a Lull.
 func _draw_remembered(guns: Array) -> void:
 	if guns == _remembered_guns:
 		return
 	_remembered_guns = guns
-	for child in _remembered_marks.get_children():
-		_remembered_marks.remove_child(child)
+	_draw_memories(_remembered_marks, guns.map(func(gun: Dictionary) -> Array: return [gun["at"], remembered_text(gun)]), REMEMBERED_SIZE)
+
+
+## Draws each enemy Stake, not a core, the seat remembers and does not see now, as the bridge sent
+## them: a faint post where it last stood with its words over it (known2). The bridge sends none
+## outside a Lull.
+func _draw_remembered_stakes(stakes: Array) -> void:
+	if stakes == _remembered_stakes:
+		return
+	_remembered_stakes = stakes
+	_draw_memories(_remembered_stake_marks, stakes.map(func(stake: Dictionary) -> Array: return [stake["at"], remembered_stake_text(stake)]), REMEMBERED_STAKE_SIZE)
+
+
+## Replaces the marks under `marks` with one faint body of `size` a memory, each `[at, words]`,
+## at `at` with `words` over it.
+func _draw_memories(marks: Node3D, memories: Array, size: Vector3) -> void:
+	for child in marks.get_children():
+		marks.remove_child(child)
 		child.queue_free()
-	for gun in guns:
+	for memory in memories:
 		var body := MeshInstance3D.new()
 		var box := BoxMesh.new()
-		box.size = REMEMBERED_SIZE
+		box.size = size
 		var paint := StandardMaterial3D.new()
 		paint.albedo_color = REMEMBERED_COLOUR
 		paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		box.material = paint
 		body.mesh = box
-		body.position = _world(gun["at"])
+		body.position = _world(memory[0])
 		var words := Label3D.new()
 		words.name = "Words"
-		words.text = remembered_text(gun)
+		words.text = String(memory[1])
 		words.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		words.pixel_size = 0.03
 		words.modulate = REMEMBERED_COLOUR
-		words.position = Vector3(0.0, REMEMBERED_SIZE.y, 0.0)
+		words.position = Vector3(0.0, size.y, 0.0)
 		body.add_child(words)
-		_remembered_marks.add_child(body)
+		marks.add_child(body)
 
 
 ## The heat vent nearest the click on screen, within PICK_PIXELS, as the bridge lists the
@@ -1305,6 +1339,7 @@ func _draw_state(state: Dictionary) -> void:
 	_draw_own_steward(state.get("own_steward", {}))
 	_draw_chips(state.get("chips", []), state.get("chips_current", false), state.get("has_text", false), unchecked_text(state, "chips"))
 	_draw_remembered(state.get("remembered_guns", []))
+	_draw_remembered_stakes(state.get("remembered_stakes", []))
 	_draw_attack(state.get("attack_targets", []))
 	_draw_build(state.get("build_targets", []), state.get("planned_turns", []))
 	_draw_dormant(state.get("dormant", {}))
@@ -2987,6 +3022,8 @@ func _build_map_nodes() -> void:
 	vista.add_child(_attack_marks)
 	_remembered_marks = Node3D.new()
 	vista.add_child(_remembered_marks)
+	_remembered_stake_marks = Node3D.new()
+	vista.add_child(_remembered_stake_marks)
 	_build_marks = Node3D.new()
 	vista.add_child(_build_marks)
 	_build_boxes = MeshInstance3D.new()
