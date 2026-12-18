@@ -6527,7 +6527,7 @@ const NAME: &'static str = "Tamper";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RulesTable.Tamper".into() }}
     /// What a seat's machines know and how news moves (M7; docs/design/
-    /// sensing.md, sections 3 and 5; decisions-log items 351 and 352). Added by
+    /// sensing.md, sections 3, 5 and 7; decisions-log items 351 and 352). Added by
     /// `sense0` with the shape the milestone's lanes read; each row is read
     /// from the lane its comment names. Every count is at least 1 and every
     /// time a positive whole number of ticks, refused at load otherwise.

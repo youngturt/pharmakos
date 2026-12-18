@@ -322,4 +322,37 @@ mod tests {
         assert!(Height::read("h", 65, 64).is_err());
         assert!(Height::read("h", u32::MAX, 64).is_err());
     }
+
+    /// On a map so tall that a line's end over its tallest ground would pass
+    /// an `i16` at the map's own height, a height is bounded by that room
+    /// instead: the most that loads is the room, and one more is refused.
+    #[test]
+    fn a_height_is_bounded_by_what_a_lines_end_can_hold() {
+        let room = u32::try_from(i16::MAX - 20_000).unwrap_or_else(|_| panic!("a room"));
+        let load = |eye: u32| {
+            let mut message = committed();
+            message.map.get_or_insert_with(Default::default).size_z = 20_000;
+            message
+                .units
+                .get_or_insert_with(Default::default)
+                .raider
+                .get_or_insert_with(Default::default)
+                .eye_height_voxels = eye;
+            crate::rules::RulesTable::from_message(&message).map(|_| ())
+        };
+        match load(room + 1) {
+            Err(RulesError::OutOfRange { field, .. }) => {
+                assert_eq!(field, "units.raider.eye_height_voxels");
+            }
+            other => panic!("{other:?}"),
+        }
+        // The room itself gets past the height check, whatever a map that
+        // tall then meets in the rest of the load.
+        if let Err(RulesError::OutOfRange { field, .. }) = load(room) {
+            assert_ne!(
+                field, "units.raider.eye_height_voxels",
+                "the room itself loads"
+            );
+        }
+    }
 }
