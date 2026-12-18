@@ -4789,6 +4789,9 @@ pub struct RulesTable {
     /// M6's block (tampering; docs/design/study.md, sections 3.5 and 3.9).
     #[prost(message, optional, tag="31")]
     pub tamper: ::core::option::Option<rules_table::Tamper>,
+    /// M7's block (sensing; docs/design/sensing.md; decisions-log item 352).
+    #[prost(message, optional, tag="32")]
+    pub sensing: ::core::option::Option<rules_table::Sensing>,
 }
 /// Nested message and enum types in `RulesTable`.
 pub mod rules_table {
@@ -4927,6 +4930,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Match".into
         pub repath_cap_per_tick: u32,
         /// Fog multiplier on an abstract edge, as a fraction: an unseen edge costs
         /// `cost * numerator / denominator`, rounded up (item 61: cost * 3 / 2).
+        /// From M7's `sense1c` it is the fog price on columns the seat has never
+        /// seen, in choosing a route and in the estimate (`sensing.md`, section 5).
         /// A fraction rather than a percentage because the arithmetic is integer
         /// and the rounding has to be stated.
         #[prost(uint32, tag="6")]
@@ -5410,6 +5415,14 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Power".into
         /// decision 17: 10
         #[prost(uint32, tag="8")]
         pub vision_radius_voxels: u32,
+        /// The commander's eye and top heights, as `UnitKind`'s rows read, here
+        /// because the commander is not a unit kind (M7's `sense0`).
+        ///
+        /// PLACEHOLDER: eye and top heights, 1 — owner, at S4's stage demo.
+        #[prost(uint32, tag="9")]
+        pub eye_height_voxels: u32,
+        #[prost(uint32, tag="10")]
+        pub top_height_voxels: u32,
     }
 impl ::prost::Name for Commander {
 const NAME: &'static str = "Commander";
@@ -5619,6 +5632,18 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Map".into()
         /// an unarmed kind: a drone or a scout fires at nothing.
         #[prost(message, optional, tag="6")]
         pub weapon: ::core::option::Option<Weapon>,
+        /// How high the kind's eye stands, and how high it stands to be seen, in
+        /// whole voxels above the top surface of the column it stands on
+        /// (`docs/design/sensing.md`, section 2; M7's `sense0`, decisions-log item
+        /// 352): a line of sight runs between one's eye and the other's top, and
+        /// ground or a wall above it hides the far end (`sight::line`). The two
+        /// are equal on every kind, so what sees is seen on equal heights. Each at
+        /// least 1 and no more than the map's height, refused at load otherwise.
+        /// Read from M7's `sense1a`. The marker is on `Units`.
+        #[prost(uint32, tag="7")]
+        pub eye_height_voxels: u32,
+        #[prost(uint32, tag="8")]
+        pub top_height_voxels: u32,
     }
 impl ::prost::Name for UnitKind {
 const NAME: &'static str = "UnitKind";
@@ -5642,6 +5667,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.UnitKind".i
     /// Every kind's `vision_radius_voxels`: scout 28 (24 until revision 8, which
     /// lets it sight a core from outside the core gun's range), raider 12 and
     /// the three drones 8 (S1-34; S2's plan, decision 22).
+    ///
+    /// PLACEHOLDER: eye and top heights, 1 on every unit kind — owner, at S4's stage demo.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Units {
         /// PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
@@ -5731,6 +5758,21 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Units".into
         /// PLACEHOLDER: tuning, 1 on the mortar and the Sentry — owner, at S4's stage demo.
         #[prost(uint32, optional, tag="6")]
         pub idle_draw_kw: ::core::option::Option<u32>,
+        /// How high the kind's eye stands, and how high it stands to be seen, as
+        /// `UnitKind`'s rows read (M7's `sense0`). A Stake's sphere and its core's
+        /// gun look from the key-core, at `structures.beacon`'s eye. A gun's eye
+        /// stands above the lowest wall the game builds
+        /// (`materials.wall_min_height_voxels`), so a seat can fire over its own
+        /// parapet and a higher wall blinds the gun behind it (`sensing.md`,
+        /// section 2): the sim refuses at load a gun's or a Stake's eye at or
+        /// below it. Over flat ground a low wall still casts a shadow: with an eye
+        /// of 3 and a top of 1, a wall `k` columns from the gun hides a thing
+        /// standing `k + 1` to `2k` columns away, so a parapet beside the gun
+        /// hides only what stands against it. The marker is on `Structures`.
+        #[prost(uint32, tag="7")]
+        pub eye_height_voxels: u32,
+        #[prost(uint32, tag="8")]
+        pub top_height_voxels: u32,
     }
 impl ::prost::Name for StructureKind {
 const NAME: &'static str = "StructureKind";
@@ -5798,6 +5840,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
     /// and survey post 8; decision 17 proposes none for a beacon, which sees by
     /// its sphere, or for the resonance spire, and both keep 8. The Sentry's 16
     /// is S4's and sits under its own marker, on its row.
+    ///
+    /// PLACEHOLDER: eye and top heights, 3 on a Stake and every gun structure and 1 on every other structure — owner, at S4's stage demo.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Structures {
         /// A placed beacon. Its draw is `power.beacon_base_draw_kw` restated here
@@ -6482,6 +6526,95 @@ impl ::prost::Name for Tamper {
 const NAME: &'static str = "Tamper";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RulesTable.Tamper".into() }}
+    /// What a seat's machines know and how news moves (M7; docs/design/
+    /// sensing.md, sections 3 and 5; decisions-log items 351 and 352). Added by
+    /// `sense0` with the shape the milestone's lanes read; each row is read
+    /// from the lane its comment names. Every count is at least 1 and every
+    /// time a positive whole number of ticks, refused at load otherwise.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Sensing {
+        /// The rows a group of Stakes joined by whole cable may hold, for each
+        /// Stake in it, in every group but the core's. The core's group holds the
+        /// full room, which is no row: every asset the world's tables can hold
+        /// alive at once (`sensing.md`, section 3.3). Read from `sense1b`, which
+        /// measures it again (item 348 (4)).
+        ///
+        /// PLACEHOLDER: a group's room a Stake, 160 — owner, at S4's stage demo, measured again by `sense1b`.
+        ///
+        /// 160
+        #[prost(uint32, tag="1")]
+        pub group_room_per_stake: u32,
+        /// The rows a unit away from its seat's Stakes may hold of what it has
+        /// seen (sections 3.2 and 3.3). Read from `sense1b`.
+        ///
+        /// PLACEHOLDER: a unit's room, 32 — owner, at S4's stage demo, measured again by `sense1b`.
+        ///
+        /// 32
+        #[prost(uint32, tag="2")]
+        pub unit_room: u32,
+        /// How long a unit's place must be seen empty before the machine that
+        /// sees it strikes the unit off; a Stake or a building is struck off at
+        /// once (the owner's answer to question 6, decisions-log item 351, which
+        /// changes item 152 (1), point 6). Read from `sense1b`.
+        ///
+        /// 60000
+        #[prost(uint32, tag="3")]
+        pub unit_strike_off_ms: u32,
+        /// Clusters of ground mended a tick, between all the seats, the oldest
+        /// news first and the seats in turn (section 5). Read from `sense1c`.
+        ///
+        /// PLACEHOLDER: tuning, 2 — owner, at S4's stage demo.
+        ///
+        /// 2
+        #[prost(uint32, tag="4")]
+        pub ground_clusters_per_tick: u32,
+        /// Searches for a way round what a unit did not expect, a tick, across all
+        /// units, in the order repaths are served (section 5). Read from
+        /// `sense1c`, which measures how often steps are refused before it sets
+        /// the number.
+        ///
+        /// PLACEHOLDER: tuning, 1 — owner, at S4's stage demo, set by `sense1c`'s measurement.
+        ///
+        /// 1
+        #[prost(uint32, tag="5")]
+        pub surprise_searches_per_tick: u32,
+        /// How long a unit shut in waits before its borders open and it forgets
+        /// what it learnt and cannot now see (section 5). Read from `sense1c`.
+        ///
+        /// PLACEHOLDER: the shut-in wait, 10 s — owner, at S4's stage demo.
+        ///
+        /// 10000
+        #[prost(uint32, tag="6")]
+        pub shut_in_wait_ms: u32,
+        /// The lines of news (a hand seen, a cut, a thing lost) a unit or a group
+        /// may carry untold (section 7). Read from `sense1b`.
+        ///
+        /// PLACEHOLDER: the news room, 8 — owner, at S4's stage demo, measured by `sense1b`.
+        ///
+        /// 8
+        #[prost(uint32, tag="7")]
+        pub news_room: u32,
+        /// The columns a unit may learn of the ground it meets or sees otherwise
+        /// than its seat believes (section 5). Read from `sense1c`.
+        ///
+        /// PLACEHOLDER: a unit's ground room, 64 — owner, at S4's stage demo, measured by `sense1c`.
+        ///
+        /// 64
+        #[prost(uint32, tag="8")]
+        pub unit_ground_room: u32,
+        /// The columns a group cut off from the core keeps of what its own units
+        /// told it of the ground (section 5). Read from `sense1c`.
+        ///
+        /// PLACEHOLDER: a group's ground room, 256 — owner, at S4's stage demo, measured by `sense1c`.
+        ///
+        /// 256
+        #[prost(uint32, tag="9")]
+        pub group_ground_room: u32,
+    }
+impl ::prost::Name for Sensing {
+const NAME: &'static str = "Sensing";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Sensing".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RulesTable.Sensing".into() }}
 }
 impl ::prost::Name for RulesTable {
 const NAME: &'static str = "RulesTable";

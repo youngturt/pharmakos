@@ -61,7 +61,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-176 messages. A field's name is the one the canonical form writes, which is
+177 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -580,6 +580,7 @@ gp.v1.RulesTable
   study                        29  gp.v1.RulesTable.Study
   scan                         30  gp.v1.RulesTable.Scan
   tamper                       31  gp.v1.RulesTable.Tamper
+  sensing                      32  gp.v1.RulesTable.Sensing
 
 gp.v1.RulesTable.Beacon
   sphere_radius_voxels         1   uint32
@@ -610,6 +611,8 @@ gp.v1.RulesTable.Commander
   placement_range_voxels       6   uint32
   interface_range_voxels       7   uint32
   vision_radius_voxels         8   uint32
+  eye_height_voxels            9   uint32
+  top_height_voxels            10  uint32
   reserved 3
   reserved 4
   reserved respawn_base_ms, respawn_growth_ms
@@ -731,6 +734,17 @@ gp.v1.RulesTable.Scan
   base_ms                      1   uint32
   per_stripped_ms              2   uint32
 
+gp.v1.RulesTable.Sensing
+  group_room_per_stake         1   uint32
+  unit_room                    2   uint32
+  unit_strike_off_ms           3   uint32
+  ground_clusters_per_tick     4   uint32
+  surprise_searches_per_tick   5   uint32
+  shut_in_wait_ms              6   uint32
+  news_room                    7   uint32
+  unit_ground_room             8   uint32
+  group_ground_room            9   uint32
+
 gp.v1.RulesTable.StructureKind
   oneof: _idle_draw_kw
   cost_dollars                 1   uint32
@@ -739,6 +753,8 @@ gp.v1.RulesTable.StructureKind
   vision_radius_voxels         4   uint32
   weapon                       5   gp.v1.RulesTable.Weapon
   idle_draw_kw                 6   uint32
+  eye_height_voxels            7   uint32
+  top_height_voxels            8   uint32
 
 gp.v1.RulesTable.Structures
   beacon                       1   gp.v1.RulesTable.StructureKind
@@ -788,6 +804,8 @@ gp.v1.RulesTable.UnitKind
   cost_per_second              4   uint32
   vision_radius_voxels         5   uint32
   weapon                       6   gp.v1.RulesTable.Weapon
+  eye_height_voxels            7   uint32
+  top_height_voxels            8   uint32
 
 gp.v1.RulesTable.Units
   build_drone                  1   gp.v1.RulesTable.UnitKind
