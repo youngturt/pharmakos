@@ -349,8 +349,9 @@ Proving House with its line.
 *As built by `tamp1` (decisions-log item 341):* the hand is looked for on every tick of the act, and
 a Stake already in doubt is marked no more, so a mark is one line a doubt. The House keeps its log
 only while its Stake is lit, and finds a strip made in the dark when it is lit again. Until sight
-is blocked by ground and walls (M7, item 337 (4)) nearly every strip is seen: a gun sees the hand
-at it.
+was blocked by ground and walls (M7's `sense1a`, items 337 (4) and 353) nearly every strip was
+seen, since a gun sees the hand at it; now a hand behind a wall or a ridge from every sensor of
+the seat's is not.
 
 Nothing else is a mark against a Stake: shelling, damage, strangers in the holding, a shelled wall,
 a planted charge, a cut cable, a dark key-core, a fallen guarantor and enemies nearby are attack or
@@ -473,7 +474,8 @@ state. In M8, every contact that arrives by radio is unconfirmed by the same rul
 
 *As built by M6's `tamp1m` (decisions-log item 342; decided, the main session's, the owner can
 veto):* the reading is `unconfirmed_in_range` (`gp.v1.Reading`, 8): true while a contact that only
-Stakes in doubt marked lies in the machine's range, in any direction, and its seat sees it; it
+Stakes in doubt marked lies in the machine's range, in any direction, and its seat sees it (from
+M7's `sense1a`, decisions-log item 354: the machine itself sees it, or for a mortar its seat); it
 needs Commissioned, as `marked_in_range` does. Such a card may only hold fire (`E0531`). A machine
 also marks only what its own sensor finds: a card that marks what the network marked, counted or
 not, is refused under the same code, since it would pass another Stake's word on as its own and keep

@@ -1461,7 +1461,9 @@ fn a_mortar_never_fires_a_shell_whose_blast_holds_itself() {
     assert_eq!(count(&feed, EventKind::FiredOnCard), 0);
     // The control: the same mortar fires on a raider beyond its own blast,
     // so it was the rule that held it and not its sight or its card.
-    let far_at = ground(runner.world(), here, 12, 0);
+    // Inside its own sight of 12 (M7's `sense1a`: a mortar fires on its own
+    // eyes but for a mark).
+    let far_at = ground(runner.world(), here, 9, 0);
     let far = unit(
         runner.world_mut(),
         seat(1),
@@ -1631,12 +1633,13 @@ fn a_raider_raids_on_free_fire_and_not_on_return_fire() {
 }
 
 #[test]
-fn a_target_in_range_but_unseen_is_not_fired_at_until_a_scout_sees_it() {
-    // The owner's answer of 2026-10-20: every weapon chooses only what its
-    // seat sees. The autocannon's own vision is put short of its range (the
-    // committed table gives it its range, decision 17), and its home's sphere
-    // is far away, so a raider inside its range goes unseen until a scout of
-    // the seat walks up to it.
+fn a_target_in_range_but_out_of_the_guns_own_sight_is_never_fired_at() {
+    // M7's `sense1a` (`sensing.md`, section 4, ruled): a direct-fire gun
+    // chooses only what its own eyes see. The autocannon's own vision is put
+    // short of its range (the committed table gives it its range, decision
+    // 17), and its home's sphere is far away, so a raider inside its range
+    // goes unseen; a scout of the seat that walks up to it lets the seat see
+    // it, and the gun still holds, until the raider stands inside its sight.
     let table = edited(|message| {
         message
             .structures
@@ -1693,15 +1696,25 @@ fn a_target_in_range_but_unseen_is_not_fired_at_until_a_scout_sees_it() {
         .field_unit(seat(0), scout_home, UnitKind::Scout, scout_spot)
         .expect("a scout");
     for tick in 0..60 {
+        hold(runner.world_mut(), raider, raider_at, tick);
+        play(&mut runner, 1, &mut feed);
+    }
+    assert_eq!(
+        unit_hp(runner.world(), raider),
+        full,
+        "seen by the scout, not by the gun: still no shot"
+    );
+    let near = ground(runner.world(), here, vision - 2, 0);
+    for tick in 0..60 {
         if unit_hp(runner.world(), raider) < full {
             break;
         }
-        hold(runner.world_mut(), raider, raider_at, tick);
+        hold(runner.world_mut(), raider, near, tick);
         play(&mut runner, 1, &mut feed);
     }
     assert!(
         unit_hp(runner.world(), raider) < full,
-        "seen by the scout: fired at"
+        "inside the gun's own sight: fired at"
     );
 }
 

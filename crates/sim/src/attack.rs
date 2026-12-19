@@ -49,7 +49,7 @@
 //!   decided **on arrival** (item 13): `NEAREST_KNOWN` retargets the nearest
 //!   enemy beacon the seat holds a fresh sighting of, nearest where the lost
 //!   target was, ties to the lowest id; `NONE` ends the attack. Raiding a
-//!   voxel, a raider stops to fire at any enemy the seat sees in its reach,
+//!   voxel, a raider stops to fire at any enemy the force sees in its reach,
 //!   and the attack ends once the force stands at the voxel with none left.
 //! * **Retreat** (`retreat`): fewer than `force_below_pct` of the launch force
 //!   alive, or `after_launch_ms` since the launch, ends the attack, as does a
@@ -1450,15 +1450,21 @@ fn nearest_known_beacon(
     best.map(|((_, asset), at)| (asset, at))
 }
 
-/// A hunted commander as the seat knows it: where it stands when a sensor
-/// sees it now (`true`), else where the seat last saw it while that sighting
-/// is fresh (`false`); `None` once it is dead or the sighting has gone stale.
-fn track_commander(world: &World, seat: SeatId, asset: u32) -> Option<([Fx; 3], bool)> {
+/// A hunted commander as the force homed to `home` knows it: where it stands
+/// when the force's own eyes see it now (`true`; M7's `sense1a`, the party's
+/// eyes), else where the seat last saw it while that sighting is fresh
+/// (`false`); `None` once it is dead or the sighting has gone stale.
+fn track_commander(
+    world: &World,
+    seat: SeatId,
+    home: BeaconId,
+    asset: u32,
+) -> Option<([Fx; 3], bool)> {
     // Seen alive, it is followed; seen dead, it is gone. Unseen, its death is
     // nothing the seat knows (the owner's answer of 2026-10-26: the seat's
     // knowledge, never ground truth), so the hunt goes on to the sighting.
     if let Some(here) = world.asset_target(asset)
-        && world.seen_by(seat, here)
+        && world.party_sees(home, here)
     {
         let here = here.at;
         return alive(world, asset).then_some((here, true));
@@ -1468,9 +1474,10 @@ fn track_commander(world: &World, seat: SeatId, asset: u32) -> Option<([Fx; 3], 
 }
 
 /// The weak point of the enemy beacon `beacon` (decision 14): its seat's
-/// lowest-HP finished structure inside its sphere that `seat` sees, ties
-/// nearest the beacon then lowest id, else the beacon.
-fn weak_point(world: &World, seat: SeatId, beacon: BeaconId) -> Option<u32> {
+/// lowest-HP finished structure inside its sphere that the force homed to
+/// `home` sees (M7's `sense1a`, the party's eyes), ties nearest the beacon
+/// then lowest id, else the beacon.
+fn weak_point(world: &World, home: BeaconId, beacon: BeaconId) -> Option<u32> {
     let centre = crate::defend::live_beacon_at(world, beacon)?;
     let owner = world
         .beacons()
@@ -1494,7 +1501,7 @@ fn weak_point(world: &World, seat: SeatId, beacon: BeaconId) -> Option<u32> {
             || Sq::between(*at, centre) > limit
             || !world
                 .structure_target(row.index())
-                .is_some_and(|target| world.seen_by(seat, target))
+                .is_some_and(|target| world.party_sees(home, target))
         {
             continue;
         }
@@ -1644,43 +1651,44 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
     // A hunt that retargeted to a beacon is a beacon attack from then on.
     let hunting = AssetId::new(row.target).tag() == AssetId::TAG_UNIT;
     let lost = match row.settings.aim {
-        Aim::Commander(_) if hunting => match track_commander(world, post.seat, row.target) {
-            Some((at, live)) => {
-                row.aim_at = at;
-                // The seat sees the place it last saw it, and it is not
-                // there: lost, wherever the force stands. Until `sense1a`'s
-                // part two these are the seat's eyes, and a quarry that steps
-                // behind a wall is lost at once; on the party's own eyes the
-                // force must walk there first (`sensing.md`, section 4).
-                !live
-                    && world.seen_by(
-                        post.seat,
-                        Target::unit(world.rules(), UnitKind::Commander, at),
-                    )
+        Aim::Commander(_) if hunting => {
+            match track_commander(world, post.seat, row.beacon, row.target) {
+                Some((at, live)) => {
+                    row.aim_at = at;
+                    // The force sees the place the seat last saw it, and it is
+                    // not there: lost. These are the force's own eyes (M7's
+                    // `sense1a`; `sensing.md`, section 4), so a quarry that steps
+                    // behind a wall is lost only once the force has come to look.
+                    !live
+                        && world.party_sees(
+                            row.beacon,
+                            Target::unit(world.rules(), UnitKind::Commander, at),
+                        )
+                }
+                None => true,
             }
-            None => true,
-        },
+        }
         Aim::Beacon(_) | Aim::Commander(_) | Aim::NearestKnownBeacon => {
             if alive(world, row.target) {
                 if let Some(mark) = weak_point(
                     world,
-                    post.seat,
+                    row.beacon,
                     BeaconId::new(AssetId::new(row.target).index()),
                 ) {
                     row.mark = mark;
                 }
                 false
             } else {
-                // Decided on arrival: the seat sees the place, and nothing
+                // Decided on arrival: the force sees the place, and nothing
                 // is there.
-                world.seen_by(post.seat, Target::beacon(world.rules(), row.aim_at))
+                world.party_sees(row.beacon, Target::beacon(world.rules(), row.aim_at))
             }
         }
         Aim::Voxel(_) => {
             let arrived = lead.is_some_and(|here| {
                 crate::programs::within(here, row.aim_at, world.arrive_radius())
             });
-            if arrived && !enemy_in_reach(world, post.seat, row.aim_at) {
+            if arrived && !enemy_in_reach(world, post.seat, row.beacon, row.aim_at) {
                 end(world, row, post, Ended::Arrived);
                 return;
             }
@@ -1704,7 +1712,7 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
         drop_breach(world, row, post);
         if let Some(mark) = weak_point(
             world,
-            post.seat,
+            row.beacon,
             BeaconId::new(AssetId::new(target).index()),
         ) {
             row.mark = mark;
@@ -1714,9 +1722,10 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
     seal_or_breach(world, row, post, lead, destination);
 }
 
-/// Whether `seat` sees an enemy unit, structure or beacon within a raider's
-/// weapon range of `at`.
-fn enemy_in_reach(world: &World, seat: SeatId, at: [Fx; 3]) -> bool {
+/// Whether the force homed to `home` sees an enemy of `seat`'s, a unit, a
+/// structure or a beacon, within a raider's weapon range of `at` (M7's
+/// `sense1a`, the party's eyes).
+fn enemy_in_reach(world: &World, seat: SeatId, home: BeaconId, at: [Fx; 3]) -> bool {
     let reach = world
         .rules()
         .unit(UnitKind::Raider)
@@ -1727,7 +1736,7 @@ fn enemy_in_reach(world: &World, seat: SeatId, at: [Fx; 3]) -> bool {
         hp.is_alive()
             && crate::defend::enemy(seat, owner)
             && Sq::between(here, at) <= limit
-            && target.is_some_and(|target| world.seen_by(seat, target))
+            && target.is_some_and(|target| world.party_sees(home, target))
     };
     let units = world.units();
     let structures = world.structures();
@@ -1966,7 +1975,7 @@ pub(crate) fn run_raider(world: &mut World, unit: u32) -> bool {
             }
             let destination = destination_of(world, &row);
             // A raider stops where it can fire: at its target or weak point in
-            // range, or, raiding a voxel, at any enemy the seat sees in reach.
+            // range, or, raiding a voxel, at any enemy the force sees in reach.
             let at_target = (row.mark != NO_TARGET || row.target != NO_TARGET)
                 && world
                     .rules()
@@ -1976,7 +1985,7 @@ pub(crate) fn run_raider(world: &mut World, unit: u32) -> bool {
                     .is_some_and(|range| crate::programs::within(here, destination, range));
             let fighting = at_target
                 || (matches!(row.settings.aim, Aim::Voxel(_))
-                    && enemy_in_reach(world, post.seat, here));
+                    && enemy_in_reach(world, post.seat, row.beacon, here));
             if fighting || crate::programs::within(here, destination, radius) {
                 world.park_unit(unit);
             } else {
@@ -2100,25 +2109,20 @@ pub(crate) fn holds_a_standing_breach(world: &World, home: BeaconId) -> bool {
 }
 
 /// The target a raider of the Attack beacon `home` fires at first, when it is
-/// in `range` of `from` and the seat sees it: a hunted commander, else the
-/// weak point (decision 14). The combat phase's first choice for an Attack
-/// raider.
+/// in `range` of where its `eyes` stand and they see it (M7's `sense1a`: its
+/// own eyes, `sensing.md`, section 4): a hunted commander, else the weak point
+/// (decision 14). The combat phase's first choice for an Attack raider.
 #[must_use]
 pub(crate) fn raid_target(
     world: &World,
     home: BeaconId,
-    from: [Fx; 3],
+    eyes: &crate::sight::Sensor,
     range: Fx,
 ) -> Option<(AssetId, [Fx; 3])> {
     let row = world.attack().row_of(home)?;
     if row.phase != Phase::Launched {
         return None;
     }
-    let seat = world
-        .beacons()
-        .seats()
-        .get(world.beacons().row_of(home).ok()?.index())
-        .copied()?;
     for asset in [row.target, row.mark] {
         if !alive(world, asset) {
             continue;
@@ -2127,7 +2131,7 @@ pub(crate) fn raid_target(
             continue;
         };
         let at = target.at;
-        if crate::programs::within(from, at, range) && world.seen_by(SeatId::new(seat), target) {
+        if crate::programs::within(eyes.centre, at, range) && world.sensor_sees(eyes, target) {
             return Some((AssetId::new(asset), at));
         }
     }

@@ -877,8 +877,8 @@ const MORTAR_FIRES: [Card; 1] = [Card {
 }];
 
 /// Seat 0's mortar running a card that fires on the unanswered, homed to a
-/// vouched field Stake with a judgement House, and seat 1's raider walking
-/// through its reach; with `escort`, a scout of seat 0's is put at the
+/// vouched field Stake with a judgement House, and seat 1's raider moving
+/// in its reach; with `escort`, a scout of seat 0's is put at the
 /// raider's side each tick, inside any blast on it. The Push's lines.
 fn mortar_on_a_raider(escort: bool) -> (Vec<Event>, World) {
     mortar_on_a_raider_with(escort, &mut |_| {})
@@ -911,12 +911,15 @@ fn mortar_on_a_raider_with(
         .expect("a House");
     let far = ground(&world, here, 0, 40);
     let theirs = kin_beacon(&mut world, ENEMY, far);
-    let start = ground(&world, here, -4, 12);
+    // Inside the mortar's own sight of 12 (M7's `sense1a`: it fires on its
+    // own eyes but for a mark).
+    let start = ground(&world, here, -4, 8);
     let raider = world
         .field_unit(ENEMY, theirs, UnitKind::Raider, start)
         .expect("a raider");
-    let to = ground(&world, here, 4, 16);
-    world.send_unit_directly(raider.raw(), to);
+    // Kept moving there, a step and back every few ticks, since its own
+    // walk home leaves that sight before a challenge has run.
+    let steps = [start, ground(&world, here, -3, 8)];
     let scout = escort.then(|| {
         world
             .field_unit(SEAT, home, UnitKind::Scout, start)
@@ -924,8 +927,13 @@ fn mortar_on_a_raider_with(
     });
     let mut runner = pushing(world);
     let mut feed = Vec::new();
-    for _ in 0..200 {
+    for tick in 0..200_u32 {
         each_tick(&mut runner);
+        if tick % 4 == 0 {
+            let _ = runner
+                .world_mut()
+                .place_unit_directly(raider, steps[usize::from(tick % 8 == 0)]);
+        }
         if let Some(scout) = scout {
             let world = runner.world_mut();
             if let Ok(row) = world.units().row_of(raider) {

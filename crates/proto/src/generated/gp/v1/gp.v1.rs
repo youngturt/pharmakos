@@ -1114,7 +1114,8 @@ pub mod reading {
         /// direction: `motion_in_arc` for a gun with no arc (M3; decisions-log
         /// item 299). Read by a gun whose sensor covers its whole reach, the
         /// autocannon, the mortar and the core's gun, and refused on a machine
-        /// with an arc, the Sentry, whose sensor sees only its quarter; as
+        /// with an arc, the Sentry, whose motion sensor covers only its quarter
+        /// (its eyes see all round: M7's `sense1a`); as
         /// `motion_in_arc` is refused on a gun with no arc. Needs no grade.
         #[prost(message, tag="5")]
         MotionInReach(super::MotionInReach),
@@ -1143,7 +1144,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.Reading".into() }fn ty
 /// A contact the machine challenged that has run its challenge's time
 /// without answering, and that stands inside the holding of the machine's
 /// Stake (its sphere), inside the machine's sensor and its weapon's range,
-/// moving or not, while its seat sees it. A challenged stranger that stops
+/// moving or not, while the machine itself sees it (M7: its own eyes, by
+/// radius and line of sight; sensing.md, section 4). A challenged stranger
+/// that stops
 /// is still read: this is the arming alg, "a stood-down gun arms itself
 /// while a stranger is inside its Stake's holding" (study.md, section 3.1).
 /// A gun whose every card that fires reads this stands down (draws its
@@ -1234,8 +1237,10 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.UnansweredInReach".int
 /// one of the machine's own seat's units marks nothing.
 ///
 /// True while a marked contact lies inside the machine's weapon range, in
-/// any direction, its arc or not, and its seat sees it: this is how a
-/// Sentry fires outside its own arc (holdfast.md, section 18). `fire` then
+/// any direction, its arc or not, and the machine itself sees it, or, for a
+/// mortar, its seat does: a mortar may fire on a mark it cannot see itself
+/// (M7; sensing.md, section 4.1). This is how a Sentry fires outside its own
+/// arc (holdfast.md, section 18). `fire` then
 /// takes the nearest such contact. A mark counts here only while a Stake that
 /// is not in doubt posted one of the contact, as `UnconfirmedInRange` says.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1254,7 +1259,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MarkedInRange".into() 
 /// marks and still fires on what its own sensors find.
 ///
 /// True while such a contact lies inside the machine's weapon range, in any
-/// direction, and its seat sees it. The one action a card may take on it is
+/// direction, and the machine itself sees it, or, for a mortar, its seat does
+/// (M7; sensing.md, section 4.1). The one action a card may take on it is
 /// `hold_fire`. `fire` is refused, since no gun fires on a doubtful Stake's
 /// word alone, and `mark` is refused, since a machine marks only what its own
 /// sensor finds (E0531).
@@ -3334,9 +3340,13 @@ pub mod defend_settings {
         Never = 1,
         /// A guard follows a threat as far as the sphere edge.
         SphereEdge = 2,
-        /// A guard follows a threat until it leaves the seat's reach: its spheres,
-        /// the live vision of its own units and structures, and Sensor Spire
-        /// reveals (spec section 6; v1 has no relays).
+        /// A guard follows a threat while the guards keep sight of it: inside
+        /// the beacon's sphere by the beacon's own picture (its seat's, until a
+        /// group of Stakes holds a picture of its own), and past it only by what
+        /// one of its guards or pickets sees (M7: the party's eyes, by radius and
+        /// line of sight; sensing.md, section 4). A threat is chosen by the same
+        /// sight, so one they lose is let go and chosen again only where they see
+        /// it.
         WhileInReach = 3,
     }
     impl Pursue {
@@ -3410,8 +3420,10 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MyCommander".into() }f
 /// attacks the weak point — the target beacon's lowest-HP structure inside its
 /// sphere, else the beacon — then retreats or regroups (decision 14). The
 /// target is pinned at the seal and launch never re-tests it, except an enemy
-/// commander target, which retargets live while any of the seat's units sees
-/// it (spec section 6; decisions-log item 13).
+/// commander target, which the force follows by its own eyes while they see
+/// it and by the seat's fresh sightings while they do not (spec section 6;
+/// decisions-log items 13 and 354; what a force carries out with it is M7's
+/// `sense1b`).
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AttackSettings {
     /// What to attack. Required.
@@ -3561,8 +3573,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.AttackTarget".into() }
 /// table's `verifier.reach_memory_ms` (the seat's own knowledge, never ground
 /// truth), nearest to the staging point (the lane's reading, open to the
 /// owner's veto), ties to the lowest seat id, and holds that commander until
-/// the seat sees it dead, its sighting goes stale, or the force reaches the
-/// last sighting and finds it gone; then `retarget` decides (decisions-log
+/// its force sees it dead, its sighting goes stale, or the force reaches the
+/// last sighting and finds it gone (M7: the force's own eyes; sensing.md,
+/// section 4); then `retarget` decides (decisions-log
 /// item 13: decided on arrival).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct EnemyCommander {

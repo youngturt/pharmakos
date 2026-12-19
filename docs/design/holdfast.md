@@ -166,8 +166,9 @@ passes; "challenge, then fire" is right where friends work.
 
 **Commissioned.** The Stake is on the seat's network. A machine there may post a contact it has
 challenged without an answer as a mark, and may act on other Stakes' marks: a Sentry may fire on
-a marked contact inside its gun's range and outside its own arc. A machine marks only what its own
-sensor finds, and a contact only Stakes in doubt marked does not count (section 21). *Earned* by a commission
+a marked contact inside its gun's range and outside its own arc, one it sees itself (from M7's
+`sense1a`, decisions-log item 354; a mortar fires on a mark it cannot see). A machine marks only
+what its own sensor finds, and a contact only Stakes in doubt marked does not count (section 21). *Earned* by a commission
 press on a Stake vouched by hand, which puts the Stake on the seat's roll (section 8). *In force* while
 Vouched is in force there and whole cable joins the Stake to at least one other Stake where
 Commissioned is in force. A Commissioned Stake joined to nobody works as Vouched until it is
@@ -434,7 +435,8 @@ owner as its own batch:
   at once and hits anything; a challenging Sentry is safe for friends and slower. Neither is
   simply better.
 - **Its marking rote**, `sentry.mark`, needs Commissioned: it posts unanswered contacts as marks,
-  and may fire on a marked contact inside its gun's range but outside its own arc. Two or more
+  and may fire on a marked contact inside its gun's range but outside its own arc, while the
+  Sentry itself sees it (from M7's `sense1a`, decisions-log item 354). Two or more
   cards may then act on the same beat (mark it and shoot it), so the rule "the first true card
   wins each of fire and signal" arrives with Mark, not before. As built (decisions-log item 267):
   its cards are "mark a stranger", "a stranger moves: fire", "a marked stranger: fire" and "a
@@ -659,8 +661,12 @@ the AI play harness and the defeat rule (`s4-plan.md`):
   Vouched costs seconds and exposes nothing, so a player vouches every Stake the route passes. The
   decisions are in facing, in the cards (fire at once, or challenge and wait) and in where cable is
   worth laying.
-- **Mark shares nothing new until each machine senses for itself.** Today a seat's units already
-  share one map. In the three towers Mark's one use is firing outside a Sentry's own arc.
+- **Mark shares nothing new until each machine senses for itself.** In the three towers a seat's
+  units shared one map, and Mark's one use was firing outside a Sentry's own arc. From M7's
+  `sense1a` each machine fires only on what it sees itself (decisions-log item 354), so a mark
+  lets a gun take a stranger it never challenged, where it sees it, and lets a mortar shell what
+  only its seat sees; from `sense1b` a mark names the place a contact was last seen
+  (`sensing.md`, section 4.1).
 - **Buried cable has almost no counterplay.** That is the owner's default safe option (item 229,
   point 65 accepted it). The risk side of the network arrives with radio.
 

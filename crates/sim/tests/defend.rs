@@ -868,3 +868,139 @@ fn the_explored_table_survives_save_and_restore() {
     assert_eq!(restored.explored().rows(), &[(0, 40), (1, 9)]);
     assert_eq!(restored.defend(), world.defend());
 }
+
+/// Under `WHILE_IN_REACH` the guards follow their quarry by their own eyes
+/// (M7's `sense1a`; `sensing.md`, section 4, "once out, the party's eyes"):
+/// a quarry seen only by another of the seat's sensors, past the engagement
+/// radius, is let go.
+#[test]
+fn a_quarry_no_guard_sees_is_let_go_while_in_reach() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let post = defend(
+        &mut fixture,
+        seat(0),
+        here,
+        DefendSettings {
+            engagement_pct: 50,
+            pursue: Pursue::WhileInReach,
+            pickets: 0,
+            escort: false,
+        },
+    );
+    let guard = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let away = ground(&fixture, here, sphere() * 2, 0);
+    let enemy_home = beacon(&mut fixture, seat(1), away, MandateKind::Build, HOLD_FIRE);
+    let start = ground(&fixture, here, 4, 0);
+    let drone = unit(
+        &mut fixture,
+        seat(1),
+        enemy_home,
+        UnitKind::MiningDrone,
+        start,
+    );
+    let mut runner = pushing(fixture);
+    play(&mut runner, 20);
+    let chosen = AssetId::of_unit(drone).expect("an asset").raw();
+    assert_eq!(
+        quarry(runner.world(), post),
+        chosen,
+        "the drone is the quarry"
+    );
+    // Far past the sphere, where only another sensor of the seat sees it.
+    let far = ground(runner.world(), here, sphere() + 20, 0);
+    let watch_at = ground(runner.world(), far, 0, 4);
+    let scout_at = ground(runner.world(), far, 2, 0);
+    let watch = beacon(
+        runner.world_mut(),
+        seat(0),
+        watch_at,
+        MandateKind::Build,
+        HOLD_FIRE,
+    );
+    unit(
+        runner.world_mut(),
+        seat(0),
+        watch,
+        UnitKind::Scout,
+        scout_at,
+    );
+    assert!(runner.world_mut().place_unit_directly(drone, far));
+    let world = runner.world();
+    let row = world.units().row_of(drone).expect("the drone").index();
+    let seen = world.unit_target(row).expect("a target");
+    assert!(world.seen_by(seat(0), seen), "the seat sees it");
+    let eyes = world
+        .sensor_of(AssetId::of_unit(guard).expect("an asset"))
+        .expect("the guard's eyes");
+    assert!(!world.sensor_sees(&eyes, seen), "the guard does not");
+    play(&mut runner, 2);
+    assert_eq!(
+        quarry(runner.world(), post),
+        NO_QUARRY,
+        "no guard sees it, so the guards let it go"
+    );
+}
+
+/// A quarry past the sphere is chosen only where a guard or picket sees it
+/// (M7's `sense1a`; decisions-log item 354 (4)): seat 0's commander, escorted
+/// inside the sphere near its edge, sees a drone just past it, in the
+/// commander's tier but out of the guard's sight, and the guards choose
+/// nothing; with the guard put where it sees the drone, they choose it.
+#[test]
+fn a_quarry_past_the_sphere_is_chosen_only_where_a_guard_sees_it() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let post = defend(
+        &mut fixture,
+        seat(0),
+        here,
+        holding(Pursue::WhileInReach, true),
+    );
+    let guard = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let commander = fixture.commander_of(seat(0)).expect("a commander");
+    let escorted = ground(&fixture, here, sphere() - 2, 0);
+    assert!(fixture.place_unit_directly(commander, escorted));
+    let away = ground(&fixture, here, -3 * sphere(), 0);
+    let enemy_home = beacon(&mut fixture, seat(1), away, MandateKind::Build, HOLD_FIRE);
+    let drone_at = ground(&fixture, here, sphere() + 3, 0);
+    let drone = unit(
+        &mut fixture,
+        seat(1),
+        enemy_home,
+        UnitKind::MiningDrone,
+        drone_at,
+    );
+    let row = fixture.units().row_of(drone).expect("the drone").index();
+    let seen = fixture.unit_target(row).expect("a target");
+    assert!(fixture.seen_by(seat(0), seen), "the commander sees it");
+    let eyes = fixture
+        .sensor_of(AssetId::of_unit(guard).expect("an asset"))
+        .expect("the guard's eyes");
+    assert!(!fixture.sensor_sees(&eyes, seen), "the guard does not");
+    let mut runner = pushing(fixture);
+    let hold = |runner: &mut Runner, guard_at: [Fx; 3]| {
+        let world = runner.world_mut();
+        assert!(world.place_unit_directly(guard, guard_at));
+        assert!(world.place_unit_directly(commander, escorted));
+        assert!(world.place_unit_directly(drone, drone_at));
+        play(runner, 1);
+    };
+    for _ in 0..30 {
+        hold(&mut runner, here);
+        assert_eq!(
+            quarry(runner.world(), post),
+            NO_QUARRY,
+            "no guard sees it, so the guards choose nothing"
+        );
+    }
+    let near = ground(runner.world(), drone_at, -6, 0);
+    for _ in 0..30 {
+        hold(&mut runner, near);
+    }
+    assert_eq!(
+        quarry(runner.world(), post),
+        AssetId::of_unit(drone).expect("an asset").raw(),
+        "a guard sees it, so the guards choose it"
+    );
+}

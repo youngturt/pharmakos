@@ -76,8 +76,13 @@
 //!   in range and in sight ([`crate::attack::breach_aim`]) before it reads
 //!   its rote, under the two blast rules.
 //!
-//! Every weapon chooses only a target its seat sees this tick
-//! (`World::seen_by`; the owner's answer of 2026-10-20).
+//! Every weapon chooses only a target its own eyes see this tick (M7's
+//! `sense1a`; `sensing.md`, section 4): its own sensor, by radius and line of
+//! sight ([`World::sensor_of`]), never its seat's whole picture. Two orders
+//! are the exception until a mark names a place and a Stake's group holds a
+//! picture of its own (`sense1b`): a mortar's mark and a breach are gated on
+//! what its seat sees (`World::seen_by`), so a mortar may shell a marked
+//! contact it cannot see itself (ruled; `sensing.md`, section 4.1).
 //!
 //! Ties everywhere are the squared distance, then the lowest id (E12). Wall
 //! voxels are no asset and no target: only a breach shells them (decision
@@ -368,6 +373,9 @@ struct Gun {
     /// from M3): the beacon whose rote it runs, which machine it is and the
     /// way its arc faces. `None` for a unit, which has a rule of its own.
     machine: Option<Mount>,
+    /// Its own eyes: the sensor it chooses through ([`World::sensor_of`]), or
+    /// `None` when it has none, and then it sees nothing.
+    eyes: Option<crate::sight::Sensor>,
 }
 
 /// A gun as a machine that runs a rote ([`crate::rote`]).
@@ -850,7 +858,24 @@ impl World {
             guarding,
             raiding,
             machine,
+            eyes: self.sensor_of(asset),
         })
+    }
+
+    /// Whether `gun`'s own eyes see `target` (M7's `sense1a`).
+    fn gun_sees(&self, gun: &Gun, target: Target) -> bool {
+        gun.eyes.is_some_and(|eyes| self.sensor_sees(&eyes, target))
+    }
+
+    /// Whether `gun` may take a marked contact at `target`: a mortar while its
+    /// seat sees it (it may fire on a mark it cannot see itself, ruled), any
+    /// other gun while its own eyes do (`sensing.md`, section 4.1).
+    fn sees_marked(&self, gun: &Gun, machine: Mount, target: Target) -> bool {
+        if machine.machine == crate::rote::Machine::Structure(StructureKind::Mortar) {
+            self.seen_by(SeatId::new(gun.seat), target)
+        } else {
+            self.gun_sees(gun, target)
+        }
     }
 
     /// A machine reads its rote from the top and the first card whose reading
@@ -1086,7 +1111,8 @@ impl World {
 
     /// The nearest contact a mark that reached the machine's Stake names and
     /// whose `word` is the one asked for ([`World::word_of`]), inside its
-    /// weapon's range in any direction and seen by its seat, with its kind and
+    /// weapon's range in any direction and seen by the machine itself (by its
+    /// seat, for a mortar: `World::sees_marked`), with its kind and
     /// seat (S4's slice 3; `gp.v1.MarkedInRange`, and M6's
     /// `gp.v1.UnconfirmedInRange`). A mark
     /// reaches the Stake while the network joined both it and the Stake that
@@ -1130,7 +1156,7 @@ impl World {
                 || Sq::between(gun.at, at) > reach
                 || !self
                     .unit_target(index)
-                    .is_some_and(|target| self.seen_by(SeatId::new(gun.seat), target))
+                    .is_some_and(|target| self.sees_marked(gun, machine, target))
                 || !self.shot_allowed(gun, aim, at, seat)
                 || self.word_of(posted.unit, gun.seat, network, tick) != Some(word)
             {
@@ -1321,8 +1347,8 @@ impl World {
     /// since they were put, one whose contact answered (`answered`: a unit of
     /// the machine's own seat) or one whose contact did not and has moved on
     /// this beat (another seat's), still inside the sensor's cover and reach
-    /// and seen by the machine's seat; ties as every gun's ([`Mark::key`]).
-    /// The machine's own seat's Keybearer answers, and is no contact while
+    /// and seen by the machine itself (M7's `sense1a`); ties as every gun's
+    /// ([`Mark::key`]). The machine's own seat's Keybearer answers, and is no contact while
     /// `structures.sentry_fires_on_own_keybearer` is false, as for the motion
     /// sensor; nor, for a card that fires a gun whose shell has a blast
     /// (`fires`), is one the blast rules pass over. With the mark, the unit's
@@ -1374,7 +1400,7 @@ impl World {
                 || Sq::between(gun.at, at) > reach
                 || !self
                     .unit_target(index)
-                    .is_some_and(|target| self.seen_by(SeatId::new(gun.seat), target))
+                    .is_some_and(|target| self.gun_sees(gun, target))
                 || (read == Challenged::Unanswered && !self.moved_this_beat(row))
                 || holding.is_some_and(|(centre, radius)| Sq::between(centre, at) > radius)
                 || !self.shot_allowed(gun, aim, at, seat)
@@ -1404,7 +1430,7 @@ impl World {
     /// The nearest of the machine's own seat's units that carry the kin tag
     /// (M5's `study1k`; `study.md` section 3.1: a machine at a Vouched Stake
     /// reads a tagged unit as a friend with no challenge wait), alive, inside
-    /// the gun's range and its sensor's cover and seen by its seat, moving or
+    /// the gun's range and its sensor's cover and seen by the machine itself, moving or
     /// not, as an answered contact is; ties as every gun's ([`Mark::key`]).
     /// The caller reads it only where Vouched is in force. A Keybearer
     /// carries no tag, and none of the units read here holds a challenge
@@ -1438,7 +1464,7 @@ impl World {
                 || Sq::between(gun.at, at) > reach
                 || !self
                     .unit_target(index)
-                    .is_some_and(|target| self.seen_by(SeatId::new(gun.seat), target))
+                    .is_some_and(|target| self.gun_sees(gun, target))
                 || !self.shot_allowed(gun, aim, at, seat)
             {
                 continue;
@@ -1494,7 +1520,7 @@ impl World {
     /// a live unit of any seat, the machine's own included, that is inside the
     /// gun's range and its sensor's cover (the quarter a Sentry faces, every
     /// direction for a gun with no arc), has moved on this beat and is seen by
-    /// the machine's seat; ties as every gun's ([`Mark::key`]). The machine's
+    /// the machine itself; ties as every gun's ([`Mark::key`]). The machine's
     /// own seat's Keybearer is no contact while
     /// `structures.sentry_fires_on_own_keybearer` is false: every deployment
     /// carries its birthright and cannot turn on its Keybearer. Nor, for a
@@ -1531,7 +1557,7 @@ impl World {
                 || !self.moved_this_beat(*row)
                 || !self
                     .unit_target(index)
-                    .is_some_and(|target| self.seen_by(SeatId::new(gun.seat), target))
+                    .is_some_and(|target| self.gun_sees(gun, target))
                 || !self.shot_allowed(gun, aim, at, seat)
             {
                 continue;
@@ -2234,7 +2260,8 @@ impl World {
         range: Fx,
         only: Option<&[(u8, u32)]>,
     ) -> Option<Mark> {
-        let (asset, at) = crate::attack::raid_target(self, home, gun.at, range)?;
+        let eyes = gun.eyes?;
+        let (asset, at) = crate::attack::raid_target(self, home, &eyes, range)?;
         if !Self::may_target(gun.seat, asset, only) {
             return None;
         }
@@ -2277,7 +2304,8 @@ impl World {
         only: Option<&[(u8, u32)]>,
         rows: &mut Vec<Row>,
     ) -> Option<Mark> {
-        if let Some((unit, at)) = crate::defend::quarry_in_range(self, home, gun.at, range)
+        if let Some(eyes) = gun.eyes
+            && let Some((unit, at)) = crate::defend::quarry_in_range(self, home, &eyes, range)
             && let Ok(asset) = AssetId::of_unit(unit)
             && Self::may_target(gun.seat, asset, only)
         {
@@ -2301,7 +2329,7 @@ impl World {
             if !Self::may_target(gun.seat, mark.asset, only)
                 || !self
                     .unit_target(row.index())
-                    .is_some_and(|target| self.seen_by(SeatId::new(gun.seat), target))
+                    .is_some_and(|target| self.gun_sees(gun, target))
                 || Sq::between(mark.at, centre) > Sq::of_radius(engage)
             {
                 continue;
@@ -2361,7 +2389,7 @@ impl World {
             if Self::may_target(gun.seat, mark.asset, only)
                 && self
                     .unit_target(row.index())
-                    .is_some_and(|target| self.seen_by(SeatId::new(gun.seat), target))
+                    .is_some_and(|target| self.gun_sees(gun, target))
             {
                 best = Some(nearer(best, mark));
             }
@@ -2394,10 +2422,7 @@ impl World {
         self.for_each_enemy_site(gun.seat, |mark_target, asset, seen| {
             let at = seen.at;
             let d2 = Sq::between(gun.at, at);
-            if d2 <= limit
-                && Self::may_target(gun.seat, asset, only)
-                && self.seen_by(SeatId::new(gun.seat), seen)
-            {
+            if d2 <= limit && Self::may_target(gun.seat, asset, only) && self.gun_sees(gun, seen) {
                 best = Some(nearer(
                     best,
                     Mark {
