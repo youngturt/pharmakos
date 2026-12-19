@@ -22,10 +22,9 @@
 //! * every finished **structure** a seat owns, its kind's
 //!   `vision_radius_voxels` row.
 //!
-//! Each sees everything within its radius, with no line of sight (item 144
-//! (4)); the line-of-sight model is the interface's seam
-//! ([`crate::sight::LineOfSight`]). Sensor Spire reveals are S4's, and they
-//! join as one more sensor.
+//! Each sees what stands within its radius and in its line of sight over the
+//! ground (M7's `sense1a`; [`crate::sight`]). Sensor Spire reveals are S4's,
+//! and they join as one more sensor.
 //!
 //! A unit is found through the broadphase grid, padded by the most a unit
 //! moves in a tick and tested at its current position ([`World::units_within`];
@@ -181,6 +180,7 @@ use crate::pathing::{Speed, ticks_for_cost};
 use crate::reserved::Reserved;
 use crate::seams::MandateKind;
 use crate::sight::Sensor;
+use crate::sight::Target;
 use crate::tables::{
     BeaconId, ColumnBox, NO_BLUEPRINT, SeatId, StructureId, TargetKind, UnitId, UnitKind,
 };
@@ -317,8 +317,12 @@ fn gone_from(world: &World, sensor: &Sensor, tick: u32, from: usize) -> Option<u
         .zip(table.seen_at())
         .enumerate()
         .skip(from)
-        .find(|(_, ((who, place), seen))| {
-            **who == sensor.seat.raw() && due_at(**seen, tick) && world.sensor_sees(sensor, **place)
+        .find(|(slot, ((who, _), seen))| {
+            **who == sensor.seat.raw()
+                && due_at(**seen, tick)
+                && world
+                    .sighting_target(*slot)
+                    .is_some_and(|target| world.sensor_sees(sensor, target))
         })
         .map(|(slot, _)| slot)
 }
@@ -343,44 +347,7 @@ fn seat_alive(world: &World, seat: SeatId) -> bool {
 fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Row>, report: bool) {
     let seat = sensor.seat;
     let limit = Sq::of_radius(sensor.radius);
-    world.units_within(sensor.centre, sensor.radius, found);
-    for row in found.iter() {
-        let units = world.units();
-        let at = row.index();
-        let (Some(owner), Some(hp), Some(kind), Some(place), Some(id)) = (
-            units.seats().get(at).copied(),
-            units.hit_points().get(at).copied(),
-            units.kinds().get(at).copied(),
-            units.positions().get(at).copied(),
-            units.ids().get(at).copied(),
-        ) else {
-            continue;
-        };
-        if owner == seat.raw()
-            || !SeatId::new(owner).is_some()
-            || !hp.is_alive()
-            || !world.sensor_sees(sensor, place)
-        {
-            continue;
-        }
-        let kind = if kind == UnitKind::Commander.id() {
-            AssetKind::Commander
-        } else {
-            AssetKind::Unit
-        };
-        if let Ok(id) = AssetId::of_unit(UnitId::new(id)) {
-            let seen = Seen {
-                seat,
-                id,
-                owner: SeatId::new(owner),
-                kind,
-                blueprint: NO_BLUEPRINT,
-                place,
-                tick,
-            };
-            note(world, report, seen);
-        }
-    }
+    look_at_units(world, sensor, tick, found, report);
 
     for at in 0..crate::math::index::row(world.beacons().len()) {
         let b = world.beacons();
@@ -396,7 +363,7 @@ fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Ro
             && SeatId::new(owner).is_some()
             && hp.is_alive()
             && Sq::between(place, sensor.centre) <= limit
-            && world.sensor_sees(sensor, place)
+            && world.sensor_sees(sensor, Target::beacon(world.rules(), place))
             && let Ok(id) = AssetId::of_beacon(BeaconId::new(id))
         {
             let seen = Seen {
@@ -427,7 +394,9 @@ fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Ro
             && SeatId::new(owner).is_some()
             && hp.is_alive()
             && Sq::between(place, sensor.centre) <= limit
-            && world.sensor_sees(sensor, place)
+            && world
+                .structure_target(at)
+                .is_some_and(|target| world.sensor_sees(sensor, target))
             && let Ok(id) = AssetId::of_structure(StructureId::new(id))
         {
             let seen = Seen {
@@ -436,6 +405,57 @@ fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Ro
                 owner: SeatId::new(owner),
                 kind: AssetKind::Structure,
                 blueprint,
+                place,
+                tick,
+            };
+            note(world, report, seen);
+        }
+    }
+}
+
+/// [`look_around`]'s units: every enemy unit `sensor` sees, noted.
+fn look_at_units(
+    world: &mut World,
+    sensor: &Sensor,
+    tick: u32,
+    found: &mut Vec<Row>,
+    report: bool,
+) {
+    let seat = sensor.seat;
+    world.units_within(sensor.centre, sensor.radius, found);
+    for row in found.iter() {
+        let units = world.units();
+        let at = row.index();
+        let (Some(owner), Some(hp), Some(kind), Some(place), Some(id)) = (
+            units.seats().get(at).copied(),
+            units.hit_points().get(at).copied(),
+            units.kinds().get(at).copied(),
+            units.positions().get(at).copied(),
+            units.ids().get(at).copied(),
+        ) else {
+            continue;
+        };
+        if owner == seat.raw()
+            || !SeatId::new(owner).is_some()
+            || !hp.is_alive()
+            || !world
+                .unit_target(at)
+                .is_some_and(|target| world.sensor_sees(sensor, target))
+        {
+            continue;
+        }
+        let kind = if kind == UnitKind::Commander.id() {
+            AssetKind::Commander
+        } else {
+            AssetKind::Unit
+        };
+        if let Ok(id) = AssetId::of_unit(UnitId::new(id)) {
+            let seen = Seen {
+                seat,
+                id,
+                owner: SeatId::new(owner),
+                kind,
+                blueprint: NO_BLUEPRINT,
                 place,
                 tick,
             };

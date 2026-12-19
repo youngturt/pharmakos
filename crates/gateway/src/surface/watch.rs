@@ -39,6 +39,7 @@
 //! spectator; the owner's "Own seat only", decisions-log item 168 (11)). Walls,
 //! which are voxels, are listed as structures ([`visible_walls`]).
 
+use pharmakos_sim::sight::rows::Height;
 use std::collections::BTreeSet;
 
 use pharmakos_proto::gp::v1::Voxel;
@@ -187,10 +188,17 @@ impl Surface {
         )
     }
 
-    /// A digest of everything besides the fog policy that decides what this
-    /// viewer may see: every one of its own sensors, as the sim's live view
-    /// draws them ([`pharmakos_sim::world::World::sight`]) -- each one's kind,
-    /// centre and radius, in the sim's walk order.
+    /// A digest of the viewer's own sensors, as the sim walks them
+    /// ([`pharmakos_sim::world::World::sensor_at`]) -- each one's kind,
+    /// centre, radius and eye, in the sim's walk order: with the fog policy
+    /// and the ground, everything that decides what this viewer may see.
+    ///
+    /// The ground is not in it. A line of sight crosses chunks a write did not
+    /// touch, so any write may show the viewer any chunk, and the feed
+    /// recomputes every modified chunk for a viewer on any write since its
+    /// last look ([`ViewFeed::refresh`]); a key the write moved would move the
+    /// view's stamp, which a seat reads, for a write it cannot see (M7's
+    /// `sense1a`).
     ///
     /// When the viewer's answer to this changes, the feed recomputes **every**
     /// modified chunk for it rather than only the ones the world wrote --
@@ -215,14 +223,20 @@ impl Surface {
         let Viewer::Seat(seat) = viewer else {
             return Ok(0);
         };
-        let sight = self.host()?.world().sight();
+        let world = self.host()?.world();
         let mut bytes: Vec<u8> = Vec::new();
-        for sensor in sight.sensors().iter().filter(|sensor| sensor.seat == seat) {
+        let mut at: usize = 0;
+        while let Some((sensor, next)) = world.sensor_at(at) {
+            at = next;
+            if sensor.seat != seat {
+                continue;
+            }
             bytes.push(sensor_tag(sensor.kind));
             for axis in sensor.centre {
                 bytes.extend_from_slice(&axis.raw().to_le_bytes());
             }
             bytes.extend_from_slice(&sensor.radius.raw().to_le_bytes());
+            bytes.extend_from_slice(&sensor.eye.voxels().to_le_bytes());
         }
         Ok(pharmakos_sim::digest(&bytes))
     }
@@ -702,7 +716,8 @@ fn visible_beacons<V: Vision>(
         }
         let owner = column(beacons.seats().get(row), "beacon", "seat")?;
         let at = view::voxel_of(column(beacons.positions().get(row), "beacon", "position")?);
-        if !filter.visible(viewer, &world_at(Some(owner), at)) {
+        let top = world.rules().beacon_row().heights.top;
+        if !filter.visible(viewer, &world_at(Some(owner), at, top)) {
             continue;
         }
         let id = column(beacons.ids().get(row), "beacon", "id")?;
@@ -833,10 +848,6 @@ fn visible_units<V: Vision>(
         }
         let owner = column(units.seats().get(row), "unit", "seat")?;
         let at = view::voxel_of(column(units.positions().get(row), "unit", "position")?);
-        if !filter.visible(viewer, &world_at(Some(owner), at)) {
-            continue;
-        }
-        let id = column(units.ids().get(row), "unit", "id")?;
         let raw_kind = column(units.kinds().get(row), "unit", "kind")?;
         let kind = UnitKind::from_id(raw_kind).ok_or_else(|| {
             Error::internal(said!(
@@ -844,6 +855,11 @@ fn visible_units<V: Vision>(
                 raw_kind
             ))
         })?;
+        let top = world.rules().unit(kind).heights.top;
+        if !filter.visible(viewer, &world_at(Some(owner), at, top)) {
+            continue;
+        }
+        let id = column(units.ids().get(row), "unit", "id")?;
         let heading = column(units.headings().get(row), "unit", "heading")?;
         let condition = Condition {
             hp: Some((
@@ -1179,6 +1195,7 @@ fn visible_cables<V: Vision>(
                     &Audience::World {
                         owner: None,
                         at: ground,
+                        top: pharmakos_sim::sight::rows::Height::PLACE,
                     },
                 );
                 seen.then_some(Voxel { x, y, z: first.z })
@@ -1286,10 +1303,6 @@ fn visible_structures<V: Vision>(
             "structure",
             "position",
         )?);
-        if !filter.visible(viewer, &world_at(owner, at)) {
-            continue;
-        }
-        let id = column(structures.ids().get(row), "structure", "id")?;
         let raw_kind = column(structures.kinds().get(row), "structure", "kind")?;
         let kind = StructureKind::from_id(raw_kind).ok_or_else(|| {
             Error::internal(said!(
@@ -1297,6 +1310,11 @@ fn visible_structures<V: Vision>(
                 raw_kind
             ))
         })?;
+        let top = pharmakos_sim::sight::structure_top(world.rules(), kind);
+        if !filter.visible(viewer, &world_at(owner, at, top)) {
+            continue;
+        }
+        let id = column(structures.ids().get(row), "structure", "id")?;
         let hp = match world.structure_max_hp(kind) {
             Some(max) if owner.is_some() => Some((view::hp_wire(hp)?, view::hp_wire(max)?)),
             // A wall has no hit points of its own, and a ruin shows none.
@@ -1462,16 +1480,14 @@ fn visible_walls<V: Vision>(
         } else {
             let seen: BTreeSet<[i32; 3]> = theirs
                 .filter(|[x, y, z]| {
-                    filter.visible(
+                    filter.ground_visible(
                         viewer,
-                        &world_at(
-                            Some(seat),
-                            Voxel {
-                                x: *x,
-                                y: *y,
-                                z: *z,
-                            },
-                        ),
+                        Some(SeatId::new(seat)),
+                        &Voxel {
+                            x: *x,
+                            y: *y,
+                            z: *z,
+                        },
                     )
                 })
                 .collect();
@@ -1725,7 +1741,7 @@ fn visible_wrecks<V: Vision>(
             continue;
         }
         let at = view::voxel_of(column(wrecks.positions().get(row), "wreck", "position")?);
-        if !filter.visible(viewer, &world_at(None, at)) {
+        if !filter.visible(viewer, &world_at(None, at, Height::PLACE)) {
             continue;
         }
         let id = column(wrecks.ids().get(row), "wreck", "id")?;
@@ -1813,7 +1829,7 @@ fn visible_shells<V: Vision>(
             ))
         })?;
         let at = view::voxel_of(now);
-        if !filter.visible(viewer, &world_at(Some(raw_owner), at)) {
+        if !filter.visible(viewer, &world_at(Some(raw_owner), at, Height::PLACE)) {
             continue;
         }
         let handle = views.shell_handle(viewer, key)?;
@@ -1847,16 +1863,17 @@ fn column<T: Copy>(value: Option<&T>, table: &str, name: &str) -> Result<T, Erro
     })
 }
 
-/// One row's audience: a thing of `owner`'s, standing at `at`.
+/// One row's audience: a thing of `owner`'s, `top` high, standing at `at`.
 ///
 /// `None` is a thing nobody owns, and it stays `None` all the way into the
 /// filter. A missing seat defaulted to zero would be filtered as seat 0's own
 /// asset -- visible to that seat wherever it stood -- which is the one kind of
 /// mistake a fog filter must not make quietly.
-fn world_at(owner: Option<u8>, at: Voxel) -> Audience {
+fn world_at(owner: Option<u8>, at: Voxel, top: Height) -> Audience {
     Audience::World {
         owner: owner.map(SeatId::new),
         at,
+        top,
     }
 }
 

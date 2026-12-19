@@ -103,8 +103,10 @@ fn pushed() -> Surface {
 // The fog rule
 // ---------------------------------------------------------------------------
 
-/// An edit one voxel outside the seat's spheres, inside a chunk it half sees,
-/// produces **no chunk at all** -- not an empty one and not a smaller one.
+/// An edit the seat is not shown, under ground it sees and nobody opened,
+/// inside a chunk it half sees, produces **no chunk at all** -- not an empty
+/// one and not a smaller one -- and moves the cursor's stamp no more than a
+/// quiet tick does.
 #[test]
 fn an_edit_a_seat_cannot_see_never_reaches_it_as_a_delta() {
     let mut surface = pushed();
@@ -121,11 +123,20 @@ fn an_edit_a_seat_cannot_see_never_reaches_it_as_a_delta() {
 
     erase(&mut surface, unseen);
     step(&mut surface, 1);
-    let (page, _) = view(&mut surface, &token, &after_quiet);
+    let (page, after_edit) = view(&mut surface, &token, &after_quiet);
+    // The cursor's third field, the stamp it reaches (`feed.rs`'s
+    // `ViewCursor::render`): an unseen write moves it no more than a quiet
+    // tick did, or its stride would say the ground changed somewhere.
+    let stamp = |cursor: &str| u64::from_str_radix(&cursor[32..48], 16).expect("a stamp");
+    assert_eq!(
+        stamp(&after_edit) - stamp(&after_quiet),
+        stamp(&after_quiet) - stamp(&quiet_cursor),
+        "an unseen write moves the stamp as a quiet tick does"
+    );
     assert!(
         array_of(&page, "chunks").is_empty(),
         "a delta whose presence said `something happened over there` is a fog leak by \
-         arithmetic, and the voxel is one outside this seat's own sphere"
+         arithmetic, and the voxel lies under ground this seat sees and nobody opened"
     );
     assert!(
         matches!(page.get("complete"), Some(Json::Bool(true))),
@@ -141,7 +152,7 @@ fn an_edit_a_seat_cannot_see_never_reaches_it_as_a_delta() {
     );
 }
 
-/// The same edit, one voxel the other side of the sphere's boundary, arrives
+/// An edit to the top of a column the seat sees inside its sphere arrives
 /// with the world's current byte.
 #[test]
 fn an_edit_a_seat_can_see_arrives_with_its_current_bytes() {
@@ -291,22 +302,33 @@ fn the_view_reads_every_sensor_the_sim_walks() {
     };
     let inside = |dx: i32| dx.saturating_mul(dx) <= radius.saturating_mul(radius);
     assert!(inside(24) && !inside(25), "24² ≤ 24² < 25²");
+    // Over open ground, so the radius alone decides.
+    let place = pharmakos_sim::sight::Target::place;
     assert!(
-        sphere.sees(&pharmakos_sim::sight::RadiusOnly, point(24)),
+        sphere.sees(&OpenGround, place(point(24))),
         "the boundary voxel is seen"
     );
     assert!(
-        !sphere.sees(&pharmakos_sim::sight::RadiusOnly, point(25)),
+        !sphere.sees(&OpenGround, place(point(25))),
         "one voxel past it is not"
     );
 }
 
+/// Ground that hides nothing: every column's surface is below every line.
+struct OpenGround;
+
+impl pharmakos_sim::sight::Columns for OpenGround {
+    fn surface_at(&self, _x: i32, _y: i32) -> i32 {
+        i32::MIN
+    }
+}
+
 /// The view draws with the sim's own sensor rule and no copy of it (T17,
-/// decisions-log items 107 (6) and 110 (5), and S2's E10): the production
-/// vision and `Sight::sees` -- the interpreter's `within`, per sensor --
-/// agree on every voxel of a square around the core's sphere boundary, for
-/// the seat that owns it and for the seat that does not, and inside the
-/// sphere the owner sees.
+/// decisions-log items 107 (6) and 110 (5), S2's E10, and M7's `sense1a`):
+/// the production vision, the sim's owned `Sight` and the world's own
+/// `seen_by` -- radius and line of sight, per sensor -- agree on every voxel
+/// of a square around the core's sphere boundary, for the seat that owns it
+/// and for the seat that does not, and a seat sees its own core's column.
 #[test]
 fn the_view_uses_the_sims_own_sensor_rule() {
     let surface = hosted(2, SEGMENT_MS, 3);
@@ -316,14 +338,28 @@ fn the_view_uses_the_sims_own_sensor_rule() {
     let sight = LiveVision::of(world);
     let sim = world.sight();
 
-    // Inside the sphere along an axis, the sim and the view both see it.
+    let height = pharmakos_sim::sight::rows::Height::PLACE;
+    // The core's own column: a sensor's own column never hides it.
+    assert!(sim.sees_at(SeatId::new(0), centre, height));
     let along = |dx: i32| [centre[0].saturating_add(dx), centre[1], centre[2]];
-    assert!(sim.sees(SeatId::new(0), along(radius)));
     assert!(world.in_own_sphere(SeatId::new(0), along(radius)));
 
     let mut compared = 0_u32;
+    let mut seen = 0_u32;
+    let mut grounds = 0_u32;
     for dx in -(radius + 2)..=(radius + 2) {
         for dy in [-(radius + 1), -radius, -3, 0, 3, radius, radius + 1] {
+            for seat in [SeatId::new(0), SeatId::new(1)] {
+                let (x, y) = (centre[0].saturating_add(dx), centre[1].saturating_add(dy));
+                let shown = sight.ground_shown_from(seat, x, y);
+                assert_eq!(shown, sim.ground_shown_from(seat, x, y), "({x}, {y})");
+                assert_eq!(
+                    shown,
+                    world.ground_shown_from(seat, x, y),
+                    "the world's own ground, ({x}, {y})"
+                );
+                grounds = grounds.saturating_add(u32::from(shown.is_some()));
+            }
             for dz in [-2_i32, 0, 2] {
                 let at = [
                     centre[0].saturating_add(dx),
@@ -335,26 +371,33 @@ fn the_view_uses_the_sims_own_sensor_rule() {
                     y: at[1],
                     z: at[2],
                 };
+                let point = pharmakos_sim::sight::point_of(at).expect("on the map");
                 for seat in [SeatId::new(0), SeatId::new(1)] {
+                    let told = sight.sees(seat, &voxel, height);
                     assert_eq!(
-                        sight.sees(seat, &voxel),
-                        sim.sees(seat, at),
+                        told,
+                        sim.sees_at(seat, at, height),
                         "seat {} at {at:?}",
                         seat.raw()
                     );
-                    if world.in_own_sphere(seat, at) {
-                        assert!(
-                            sight.sees(seat, &voxel),
-                            "a seat sees inside its own spheres, seat {} at {at:?}",
-                            seat.raw()
-                        );
-                    }
+                    assert_eq!(
+                        told,
+                        world.seen_by(seat, pharmakos_sim::sight::Target::place(point)),
+                        "the world's own answer, seat {} at {at:?}",
+                        seat.raw()
+                    );
                     compared = compared.saturating_add(1);
+                    seen = seen.saturating_add(u32::from(told));
                 }
             }
         }
     }
     assert!(compared > 1_000, "a comparison over nothing proves nothing");
+    assert!(
+        seen > 0 && seen < compared,
+        "and one over all-seen or all-unseen proves no rule: {seen} of {compared}"
+    );
+    assert!(grounds > 0, "some ground is seen");
 }
 // ---------------------------------------------------------------------------
 // Entities
@@ -1292,8 +1335,9 @@ fn check(case: &str, extension: &str, contents: &str) {
 fn the_view_one_tick_golden() {
     let mut out = String::from(
         "# One tick of a hosted match through every viewer's `get_view` (item 107 (5)).\n\
-         # Two voxels of ONE chunk were turned to air in the same tick: `seen` is inside\n\
-         # seat 0's core sphere and `unseen` is outside it, so the chunk is half seen.\n\
+         # Two voxels of ONE chunk were turned to air in the same tick: `seen` tops a\n\
+         # column seat 0 sees, and `unseen` lies under ground it sees and nobody\n\
+         # opened (M7's `sense1a`), so the chunk is half seen.\n\
          # The material column is what THAT viewer's own bytes say at that voxel.\n\
          # policy\tviewer\tchunks\tseen\tunseen\tentities\n",
     );
@@ -1803,8 +1847,12 @@ fn another_seats_beacon_is_e_nn_minted_where_the_lull_opens() {
 struct Everything;
 
 impl Vision for Everything {
-    fn sees(&self, _seat: SeatId, _at: &Voxel) -> bool {
+    fn sees(&self, _seat: SeatId, _at: &Voxel, _top: pharmakos_sim::sight::rows::Height) -> bool {
         true
+    }
+
+    fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+        Some(i32::MIN)
     }
 }
 

@@ -17,31 +17,31 @@
 //! **knowledge store's sightings and reach** ([`crate::survey`], which walks
 //! the same sensors through [`World::sensor_at`]).
 //!
-//! A sensor sees everything within its radius (item 144 (4): unit vision is a
-//! radius, with no line of sight). The line-of-sight test is a seam,
-//! [`LineOfSight`], whose one model today, [`RadiusOnly`], answers "visible" for
-//! every point in the radius; a later model replaces the model, not its
-//! callers.
+//! # Line of sight
+//!
+//! A sensor sees what stands inside its radius when no column between them
+//! stands above the line from its eye to the thing's top (M7, decisions-log
+//! items 351 and 353; `docs/design/sensing.md`, section 2): ground and walls
+//! hide, and the sky never does. Its eye stands its kind's
+//! `eye_height_voxels` above where it stands ([`Sensor::eye`]); what it looks
+//! at is a [`Target`], a place and how high what stands there is (its kind's
+//! `top_height_voxels`, or [`rows::Height::PLACE`] for a bare place). The
+//! walk over the columns is [`line::clear`], over the world's own column tops
+//! ([`Columns`]); it allocates nothing.
 //!
 //! # One question, asked in one place
 //!
-//! "Does this seat see this place now" is [`World::seen_by`], and "does this
+//! "Does this seat see this thing now" is [`World::seen_by`], and "does this
 //! sensor" is [`World::sensor_sees`]: every weapon, mandate, sighting, feed
 //! line and mark asks one of the two, and no reader walks the sensors to
-//! answer it for itself. A model that reads the ground has three more places
-//! to reach, each of which knows today that sight is a radius:
+//! answer it for itself. Three places outside the tick ask the same rule:
 //!
-//! * [`Sight::sees`], the owned copy a host holds, which holds no ground;
+//! * [`Sight::sees`], the owned copy a host holds, which carries the column
+//!   tops it was built over ([`crate::pathing::surface::Tops`]);
 //! * the frozen snapshot's threat sum (`crate::interpreter::cond`'s
-//!   `row_threat`), which counts every armed enemy in a sphere as seen;
+//!   `row_threat`), which asks the hosted world's [`Sight`];
 //! * the gateway's recompute key (`surface/watch.rs`'s `sight_key`), which
-//!   changes only when a sensor does, and not when a crater opens a view.
-//!
-//! # The line of sight to come
-//!
-//! [`line`] is the walk over the columns between two points that M7's model
-//! will ask (`docs/design/sensing.md`, section 2). Nothing in the tick calls it
-//! yet: the bench times it at the gate's load first.
+//!   changes when a sensor does and when the ground does.
 //!
 //! # The sphere rule the live view still draws with
 //!
@@ -87,11 +87,16 @@ pub mod line;
 pub mod rows;
 
 use crate::ids::Row;
+use crate::knowledge::{AssetId, AssetKind};
 use crate::math::fixed::Fx;
 use crate::math::quantity::Hp;
+use crate::pathing::surface::{Surface, Tops};
 use crate::programs::within;
-use crate::tables::{BeaconId, SeatId, StructureKind, UnitKind};
+use crate::rules::RulesTable;
+use crate::tables::{BeaconId, SeatId, StructureId, StructureKind, UnitId, UnitKind};
 use crate::world::World;
+use line::End;
+use rows::Height;
 
 /// What a sensor is: the source its radius comes from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -105,7 +110,7 @@ pub enum SensorKind {
 }
 
 /// One source of sight (S2's plan, E10): whose it is, where it stands, how far
-/// it sees, and what it is.
+/// it sees, how high its eye stands, and what it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Sensor {
     /// The seat that sees through it.
@@ -114,62 +119,326 @@ pub struct Sensor {
     pub centre: [Fx; 3],
     /// How far it sees, in Q16.16 voxels.
     pub radius: Fx,
+    /// How high its eye stands above where it stands, its kind's
+    /// `eye_height_voxels` (M7's `sense1a`; a Stake's sphere looks from its
+    /// key-core, at `structures.beacon`'s).
+    pub eye: Height,
     /// What it is.
     pub kind: SensorKind,
 }
 
-/// The line-of-sight seam (item 144 (4)): whether a sensor that reaches a point
-/// sees it.
-///
-/// A later model -- terrain masking, a 3D voxel traversal (the radar memo's
-/// section 10) -- replaces the model, not the sensors' callers.
-pub trait LineOfSight {
-    /// Whether `sensor` sees `point`, which lies within its radius.
-    fn visible(&self, sensor: &Sensor, point: [Fx; 3]) -> bool;
+/// What a line of sight is drawn to: a place, and how high what stands there
+/// is above it (M7's `sense1a`; `docs/design/sensing.md`, section 2).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Target {
+    /// Where it stands.
+    pub at: [Fx; 3],
+    /// How high it stands to be seen: its kind's `top_height_voxels`, or
+    /// [`Height::PLACE`] for a bare place.
+    pub top: Height,
 }
 
-/// The one model today: everything in the radius is visible (item 144 (4):
-/// "unit vision is a radius, with no line of sight").
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct RadiusOnly;
-
-impl LineOfSight for RadiusOnly {
-    fn visible(&self, _sensor: &Sensor, _point: [Fx; 3]) -> bool {
-        true
+impl Target {
+    /// A bare place: a voxel's top face ([`Height::PLACE`]).
+    #[must_use]
+    pub const fn place(at: [Fx; 3]) -> Target {
+        Target {
+            at,
+            top: Height::PLACE,
+        }
     }
+
+    /// A unit of `kind` standing at `at`.
+    #[must_use]
+    pub const fn unit(rules: &RulesTable, kind: UnitKind, at: [Fx; 3]) -> Target {
+        Target {
+            at,
+            top: rules.unit(kind).heights.top,
+        }
+    }
+
+    /// A structure of `kind` standing at `at` ([`structure_top`]).
+    #[must_use]
+    pub const fn structure(rules: &RulesTable, kind: StructureKind, at: [Fx; 3]) -> Target {
+        Target {
+            at,
+            top: structure_top(rules, kind),
+        }
+    }
+
+    /// A Stake, by its key-core at `at`.
+    #[must_use]
+    pub const fn beacon(rules: &RulesTable, at: [Fx; 3]) -> Target {
+        Target {
+            at,
+            top: rules.beacon_row().heights.top,
+        }
+    }
+
+    /// The place a seat remembers a thing at, by what the sighting kept of it
+    /// (its [`AssetKind`] and, for a structure, its blueprint). A sighting
+    /// keeps no unit's kind, so a unit's place is drawn to at the lowest top
+    /// any unit kind has: a sensor that would see the shortest unit there
+    /// sees the place empty of any. An asset of no kind this build names, or
+    /// a structure of no blueprint it names, is no target at all (`None`):
+    /// nobody sees what the memory cannot say the height of.
+    #[must_use]
+    pub fn of_sighting(rules: &RulesTable, kind: u8, blueprint: u8, at: [Fx; 3]) -> Option<Target> {
+        Some(match AssetKind::from_id(kind)? {
+            AssetKind::Commander => Target::unit(rules, UnitKind::Commander, at),
+            AssetKind::Unit => Target {
+                at,
+                top: UnitKind::ALL
+                    .into_iter()
+                    .filter(|kind| *kind != UnitKind::Commander)
+                    .map(|kind| rules.unit(kind).heights.top)
+                    .min()?,
+            },
+            AssetKind::Beacon => Target::beacon(rules, at),
+            AssetKind::Structure => {
+                Target::structure(rules, StructureKind::from_id(blueprint)?, at)
+            }
+            // A wreck lies where it fell, and a sighting of an unknown thing
+            // keeps only its place: each is drawn to at that place.
+            AssetKind::Unknown | AssetKind::Wreck => Target::place(at),
+        })
+    }
+}
+
+/// Who sees what, as one question: the world as it stands
+/// ([`World::seen_by`]) or the owned copy a host holds ([`Sight::sees`]).
+/// What a reader outside the tick that asks for a seat takes, so that it can
+/// be handed the world it already borrows rather than a copy of it. It is
+/// asked outside a decision (the frozen snapshot's ranking, in a Lull), so it
+/// carries no meter: a decision asks [`World::seen_by_metered`].
+pub trait Seer {
+    /// Whether one of `seat`'s sensors sees `target`.
+    fn seat_sees(&self, seat: SeatId, target: Target) -> bool;
+}
+
+impl Seer for World {
+    fn seat_sees(&self, seat: SeatId, target: Target) -> bool {
+        self.seen_by(seat, target)
+    }
+}
+
+impl Seer for Sight {
+    fn seat_sees(&self, seat: SeatId, target: Target) -> bool {
+        Sight::sees(self, seat, target)
+    }
+}
+
+/// How high a structure of `kind` stands to be seen: its row's
+/// `top_height_voxels`. A wall or a cable has no row: it is ground, so a line
+/// is drawn to its voxel's top face, [`Height::PLACE`], the rule a voxel of
+/// ground is seen by.
+#[must_use]
+pub const fn structure_top(rules: &RulesTable, kind: StructureKind) -> Height {
+    match rules.structure(kind) {
+        Some(row) => row.heights.top,
+        None => Height::PLACE,
+    }
+}
+
+/// The ground a line of sight is walked over: each column's top surface
+/// ([`End`]'s scale), `i32::MIN` off the map. The world's own
+/// ([`Surface`]) and the owned copy a host holds ([`Tops`]) are the two.
+pub trait Columns {
+    /// The top surface of the column at `(x, y)`.
+    fn surface_at(&self, x: i32, y: i32) -> i32;
+}
+
+impl Columns for Surface {
+    fn surface_at(&self, x: i32, y: i32) -> i32 {
+        Surface::surface_at(self, x, y)
+    }
+}
+
+impl Columns for Tops {
+    fn surface_at(&self, x: i32, y: i32) -> i32 {
+        Tops::surface_at(self, x, y)
+    }
+}
+
+/// A column's open face (M7's `sense1a`): what of the column at `(x, y)` a
+/// sensor can see of the ground, from the lowest top surface among it and the
+/// four columns beside it on the map to the higher of its own and that lowest
+/// one. A sensor sees a column's ground by a line to the face's `top`
+/// ([`Sensor::sees_ground`]); a changed column is drawn from the face's
+/// `floor` up. So a wall shows its foot, a crater is seen into at its rim's
+/// height and drawn from its own floor, and what lies under the face, a
+/// tunnel under ground nobody opened, stays unseen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Face {
+    /// The lowest voxel shown: the solid voxel the lowest surface stands on.
+    pub floor: i32,
+    /// The height a line to the column's ground is drawn to, on
+    /// [`line::End`]'s scale.
+    pub top: i32,
+}
+
+/// The open face of the column at `(x, y)` ([`Face`]), or `None` off the map.
+#[must_use]
+pub fn open_face<C: Columns + ?Sized>(columns: &C, x: i32, y: i32) -> Option<Face> {
+    let own = columns.surface_at(x, y);
+    if own == i32::MIN {
+        return None;
+    }
+    let beside = [
+        x.checked_sub(1).map(|x| (x, y)),
+        x.checked_add(1).map(|x| (x, y)),
+        y.checked_sub(1).map(|y| (x, y)),
+        y.checked_add(1).map(|y| (x, y)),
+    ];
+    let lowest_beside = beside
+        .into_iter()
+        .flatten()
+        .map(|(x, y)| columns.surface_at(x, y))
+        // A column off the map stands nowhere and opens nothing.
+        .filter(|surface| *surface != i32::MIN)
+        .min()
+        // E7: a column with no neighbour on the map (a map one column wide) is its own face
+        .unwrap_or(own);
+    Some(Face {
+        floor: own.min(lowest_beside).checked_sub(1)?,
+        top: own.max(lowest_beside),
+    })
+}
+
+/// One end of a line at `at`, `over` voxels above where it stands: the column
+/// it floors onto, and its height on the surface scale. `None` past an
+/// `i16`, which no table the sim loads reaches (`rules.rs`'s
+/// `height_room_of`) and which is seen by nobody, as a point off every map is.
+fn end(at: [Fx; 3], over: Height) -> Option<End> {
+    let [x, y, z] = at;
+    Some(End {
+        x: i16::try_from(x.floor_voxels()).ok()?,
+        y: i16::try_from(y.floor_voxels()).ok()?,
+        height: i16::try_from(z.floor_voxels().checked_add(i32::from(over.voxels()))?).ok()?,
+    })
 }
 
 impl Sensor {
-    /// Whether this sensor sees `point`: inside its radius, and visible under
-    /// the line-of-sight model.
+    /// Whether this sensor sees `target`: inside its radius, asked first, and
+    /// with no column between its eye and the target's top standing above
+    /// the line ([`line::clear`]; `sensing.md`, section 2).
     #[must_use]
-    pub fn sees<L: LineOfSight>(&self, model: &L, point: [Fx; 3]) -> bool {
-        within(point, self.centre, self.radius) && model.visible(self, point)
+    pub fn sees<C: Columns + ?Sized>(&self, columns: &C, target: Target) -> bool {
+        self.sees_metered(columns, target, &())
+    }
+
+    /// [`Sensor::sees`], reporting to `meter` ([`crate::seams::Meter`]) each
+    /// column its line asks the ground about, one row read a column. What it
+    /// answers is [`Sensor::sees`]'s.
+    pub fn sees_metered<C: Columns + ?Sized, M: crate::seams::Meter + ?Sized>(
+        &self,
+        columns: &C,
+        target: Target,
+        meter: &M,
+    ) -> bool {
+        if !within(target.at, self.centre, self.radius) {
+            return false;
+        }
+        let (Some(from), Some(to)) = (end(self.centre, self.eye), end(target.at, target.top))
+        else {
+            return false;
+        };
+        // A line asks at most `|dx| + |dy|` columns, each once, so the count
+        // stays far inside a `usize`.
+        let asked = core::cell::Cell::new(0_usize);
+        let clear = line::clear(
+            |x, y| {
+                asked.set(asked.get().saturating_add(1));
+                columns.surface_at(x, y)
+            },
+            from,
+            to,
+        );
+        meter.rows(asked.get());
+        clear
+    }
+
+    /// Whether this sensor sees the ground of the column at `(x, y)`: the top
+    /// of its open face ([`open_face`]), inside the radius and in line of
+    /// sight. What a viewer is shown of a column that changed is asked this
+    /// way, a column at a time.
+    #[must_use]
+    pub fn sees_ground<C: Columns + ?Sized>(&self, columns: &C, x: i32, y: i32) -> bool {
+        let Some(face) = open_face(columns, x, y) else {
+            return false;
+        };
+        let (Ok(cx), Ok(cy), Ok(cz)) =
+            (i16::try_from(x), i16::try_from(y), i16::try_from(face.top))
+        else {
+            return false;
+        };
+        let at = [
+            Fx::from_voxels(cx),
+            Fx::from_voxels(cy),
+            Fx::from_voxels(cz),
+        ];
+        if !within(at, self.centre, self.radius) {
+            return false;
+        }
+        let Some(from) = end(self.centre, self.eye) else {
+            return false;
+        };
+        line::clear(
+            |x, y| columns.surface_at(x, y),
+            from,
+            End {
+                x: cx,
+                y: cy,
+                height: cz,
+            },
+        )
     }
 }
 
-/// The live view's output of the sensor interface: every seat's sensors, owned,
-/// for a host that asks many times while the world moves on ([`World::sight`]).
+/// The live view's output of the sensor interface: every seat's sensors and
+/// the ground's column tops, owned, for a host that asks many times while the
+/// world moves on ([`World::sight`]).
 ///
-/// Rebuild it after anything that can move, place or lose a sensor: a stale
-/// one draws last tick's sight.
+/// Rebuild it after anything that can move, place or lose a sensor, or change
+/// the ground: a stale one draws last tick's sight.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Sight {
     sensors: Vec<Sensor>,
+    tops: Tops,
 }
 
 impl Sight {
-    /// True when `voxel` is seen by one of `seat`'s sensors. A coordinate
-    /// outside the fixed-point range is off every map and is seen by nobody.
+    /// True when `target` is seen by one of `seat`'s sensors, as
+    /// [`World::seen_by`] answers it.
     #[must_use]
-    pub fn sees(&self, seat: SeatId, voxel: [i32; 3]) -> bool {
-        let Some(point) = point_of(voxel) else {
-            return false;
-        };
+    pub fn sees(&self, seat: SeatId, target: Target) -> bool {
         self.sensors
             .iter()
             .filter(|sensor| sensor.seat == seat)
-            .any(|sensor| sensor.sees(&RadiusOnly, point))
+            .any(|sensor| sensor.sees(&self.tops, target))
+    }
+
+    /// True when something of `top` height standing on `voxel` is seen by one
+    /// of `seat`'s sensors. A coordinate outside the fixed-point range is off
+    /// every map and is seen by nobody.
+    #[must_use]
+    pub fn sees_at(&self, seat: SeatId, voxel: [i32; 3], top: Height) -> bool {
+        point_of(voxel).is_some_and(|at| self.sees(seat, Target { at, top }))
+    }
+
+    /// The lowest voxel of the column at `(x, y)` that `seat` is shown, when
+    /// one of its sensors sees the column's ground ([`Sensor::sees_ground`]),
+    /// as [`World::ground_shown_from`] answers it: the column's open face
+    /// ([`open_face`]). `None` when no sensor of the seat sees its ground.
+    #[must_use]
+    pub fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
+        self.sensors
+            .iter()
+            .filter(|sensor| sensor.seat == seat)
+            .any(|sensor| sensor.sees_ground(&self.tops, x, y))
+            .then(|| open_face(&self.tops, x, y))
+            .flatten()
+            .map(|face| face.floor)
     }
 
     /// Every sensor, in the order [`World::sensor_at`] walks them.
@@ -232,7 +501,8 @@ impl Spheres {
 }
 
 /// One whole voxel as the fixed-point point a squared distance is taken to.
-fn point_of(voxel: [i32; 3]) -> Option<[Fx; 3]> {
+#[must_use]
+pub fn point_of(voxel: [i32; 3]) -> Option<[Fx; 3]> {
     let [x, y, z] = voxel;
     Some([
         Fx::from_voxels(i16::try_from(x).ok()?),
@@ -316,6 +586,7 @@ impl World {
                 row,
                 meter,
             )),
+            eye: self.rules().beacon_row().heights.eye,
             kind: SensorKind::Sphere,
         })
     }
@@ -338,6 +609,7 @@ impl World {
             seat: seat.is_some().then_some(seat)?,
             centre: units.positions().get(row).copied()?,
             radius: Fx::from_voxels(self.rules().unit(kind).vision_radius_voxels),
+            eye: self.rules().unit(kind).heights.eye,
             kind: SensorKind::Unit(kind),
         })
     }
@@ -359,10 +631,12 @@ impl World {
         }
         let seat = SeatId::new(structures.seats().get(row).copied()?);
         let kind = StructureKind::from_id(structures.kinds().get(row).copied()?)?;
+        let rules = self.rules().structure(kind)?;
         Some(Sensor {
             seat: seat.is_some().then_some(seat)?,
             centre: structures.positions().get(row).copied()?,
-            radius: Fx::from_voxels(self.rules().structure(kind)?.vision_radius_voxels),
+            radius: Fx::from_voxels(rules.vision_radius_voxels),
+            eye: rules.heights.eye,
             kind: SensorKind::Structure(kind),
         })
     }
@@ -378,16 +652,90 @@ impl World {
             == Some(true)
     }
 
-    /// Whether `sensor` sees `point`, under the model the sim runs.
-    ///
-    /// Asked of the world because the model to come reads its ground.
+    /// The lowest voxel of the column at `(x, y)` that `seat` is shown: its
+    /// open face ([`open_face`]) when one of the seat's sensors sees the
+    /// column's ground ([`Sensor::sees_ground`]), else `None`.
     #[must_use]
-    #[allow(
-        clippy::unused_self,
-        reason = "line of sight, the model to come, reads the world's ground; today's reads the radius alone"
-    )]
-    pub fn sensor_sees(&self, sensor: &Sensor, point: [Fx; 3]) -> bool {
-        sensor.sees(&RadiusOnly, point)
+    pub fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
+        let surface = self.ground().surface;
+        let mut at: usize = 0;
+        while let Some((sensor, next)) = self.sensor_at(at) {
+            at = next;
+            if sensor.seat == seat && sensor.sees_ground(surface, x, y) {
+                return open_face(surface, x, y).map(|face| face.floor);
+            }
+        }
+        None
+    }
+
+    /// Whether `sensor` sees `target` over the world's ground as it stands
+    /// ([`Sensor::sees`]): the one question for a sensor.
+    #[must_use]
+    pub fn sensor_sees(&self, sensor: &Sensor, target: Target) -> bool {
+        sensor.sees(self.ground().surface, target)
+    }
+
+    /// What a line of sight is drawn to for the asset at `row` of its table,
+    /// as it stands now: a unit or a structure of its kind, or a Stake. `None`
+    /// for a row the table does not hold.
+    #[must_use]
+    pub fn unit_target(&self, row: usize) -> Option<Target> {
+        let kind = UnitKind::from_id(self.units().kinds().get(row).copied()?)?;
+        let at = self.units().positions().get(row).copied()?;
+        Some(Target::unit(self.rules(), kind, at))
+    }
+
+    /// As [`World::unit_target`], for the structure at `row`.
+    #[must_use]
+    pub fn structure_target(&self, row: usize) -> Option<Target> {
+        let kind = StructureKind::from_id(self.structures().kinds().get(row).copied()?)?;
+        let at = self.structures().positions().get(row).copied()?;
+        Some(Target::structure(self.rules(), kind, at))
+    }
+
+    /// As [`World::unit_target`], for the Stake at `row`, by its key-core.
+    #[must_use]
+    pub fn beacon_target(&self, row: usize) -> Option<Target> {
+        let at = self.beacons().positions().get(row).copied()?;
+        Some(Target::beacon(self.rules(), at))
+    }
+
+    /// The asset `asset` names ([`AssetId`]) as it stands now, by its table's
+    /// own row: `None` for an id no table holds.
+    #[must_use]
+    pub fn asset_target(&self, asset: u32) -> Option<Target> {
+        let id = AssetId::new(asset);
+        match id.tag() {
+            AssetId::TAG_UNIT => {
+                self.unit_target(self.units().row_of(UnitId::new(id.index())).ok()?.index())
+            }
+            AssetId::TAG_STRUCTURE => self.structure_target(
+                self.structures()
+                    .row_of(StructureId::new(id.index()))
+                    .ok()?
+                    .index(),
+            ),
+            AssetId::TAG_BEACON => self.beacon_target(
+                self.beacons()
+                    .row_of(BeaconId::new(id.index()))
+                    .ok()?
+                    .index(),
+            ),
+            _ => None,
+        }
+    }
+
+    /// The place the sighting in `slot` of the seat's memory keeps
+    /// ([`Target::of_sighting`]).
+    #[must_use]
+    pub fn sighting_target(&self, slot: usize) -> Option<Target> {
+        let table = self.sightings();
+        Target::of_sighting(
+            self.rules(),
+            table.kinds().get(slot).copied()?,
+            table.blueprints().get(slot).copied()?,
+            table.places().get(slot).copied()?,
+        )
     }
 
     /// Whether `point` lies in `seat`'s live vision this tick: some sensor of
@@ -406,8 +754,8 @@ impl World {
     /// in flight lands whatever is seen. Walked sensor by sensor, so nothing
     /// allocates inside the tick.
     #[must_use]
-    pub fn seen_by(&self, seat: SeatId, point: [Fx; 3]) -> bool {
-        self.seen_by_metered(seat, point, &())
+    pub fn seen_by(&self, seat: SeatId, target: Target) -> bool {
+        self.seen_by_metered(seat, target, &())
     }
 
     /// [`World::seen_by`], reporting the sensor positions its walk reads to
@@ -416,13 +764,14 @@ impl World {
     pub(crate) fn seen_by_metered<M: crate::seams::Meter + ?Sized>(
         &self,
         seat: SeatId,
-        point: [Fx; 3],
+        target: Target,
         meter: &M,
     ) -> bool {
+        let surface = self.ground().surface;
         let mut at: usize = 0;
         while let Some((sensor, next)) = self.sensor_at_metered(at, meter) {
             at = next;
-            if sensor.seat == seat && self.sensor_sees(&sensor, point) {
+            if sensor.seat == seat && sensor.sees_metered(surface, target, meter) {
                 return true;
             }
         }
@@ -460,7 +809,10 @@ impl World {
             sensors.push(sensor);
             at = next;
         }
-        Sight { sensors }
+        Sight {
+            sensors,
+            tops: self.ground().surface.tops(),
+        }
     }
 
     /// Every living beacon's sphere, owned, for a host that asks many times.

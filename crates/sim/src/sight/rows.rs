@@ -23,6 +23,11 @@ use crate::rules::RulesError;
 pub struct Height(i16);
 
 impl Height {
+    /// A bare place's height: a voxel's top face, as a unit's (every unit
+    /// kind stands 1 high today). What a line is drawn to when only a place
+    /// is known: a sighting's place, a wall's top voxel, a feed line's place.
+    pub const PLACE: Height = Height(1);
+
     /// The rules row `field` as a height, at most `most` voxels.
     ///
     /// # Errors

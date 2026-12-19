@@ -584,9 +584,9 @@ message RulesTable {
     // PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     uint32 interface_range_voxels = 7;             // item 90: 4
 
-    // How far the commander sees, in voxels: everything within this radius,
-    // with no line of sight (decisions-log item 144 (4); the register's
-    // S1-34). A row beside the per-kind `vision_radius_voxels` of `UnitKind`
+    // How far the commander sees, in voxels: what stands within this radius
+    // and in its line of sight over the ground (decisions-log items 144 (4)
+    // and 351; M7's `sense1a`; the register's S1-34). A row beside the per-kind `vision_radius_voxels` of `UnitKind`
     // and `StructureKind`, because the commander is not a unit kind. S2's
     // `ids` #123 reads the row through the one sensor interface (S2's plan,
     // E10), and revision 6 set it to decision 17's proposal.
@@ -733,8 +733,9 @@ message RulesTable {
     uint32 draw_kw = 3;
     uint32 cost_per_second = 4;
 
-    // How far the kind sees, in voxels: everything within this radius, with
-    // no line of sight (decisions-log item 144 (4); the register's S1-34).
+    // How far the kind sees, in voxels: what stands within this radius and in
+    // its line of sight over the ground (decisions-log items 144 (4) and 351;
+    // M7's `sense1a`; the register's S1-34).
     // S2's `ids` #123 reads the rows through the one sensor interface (S2's
     // plan, E10) and deleted the sim's old constant; revision 6 set them to
     // decision 17's proposal. The marker is on `Units`.

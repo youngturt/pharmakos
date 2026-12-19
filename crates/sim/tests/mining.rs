@@ -658,7 +658,7 @@ fn starting_walk_pops(fixture: &World) -> u64 {
 /// position up to and including the first sensor of `seat`'s that sees it, or
 /// every position when none does. Counted from `World::sensor_at`'s own
 /// positions, not from the sim's walk.
-fn seen_rows(world: &World, seat: SeatId, point: [pharmakos_sim::math::fixed::Fx; 3]) -> u64 {
+fn seen_rows(world: &World, seat: SeatId, target: pharmakos_sim::sight::Target) -> u64 {
     let beacons = world.beacons().seats().len();
     let total = beacons + world.units().seats().len() + world.structures().seats().len();
     // Each beacon sensor the walk meets sizes its sphere: the Spire test's
@@ -670,17 +670,32 @@ fn seen_rows(world: &World, seat: SeatId, point: [pharmakos_sim::math::fixed::Fx
     );
     let sphere = u64::try_from(kinds.len()).expect("a count");
     let mut spheres = 0_u64;
+    // And each column a line of the seat's sensors in reach asks the ground
+    // about (M7's `sense1a`).
+    let lines = Columns::default();
     let mut at = 0_usize;
     while let Some((sensor, next)) = world.sensor_at(at) {
         at = next;
         if at <= beacons {
             spheres += sphere;
         }
-        if sensor.seat == seat && world.sensor_sees(&sensor, point) {
-            return u64::try_from(at).expect("a count") + spheres;
+        if sensor.seat == seat && sensor.sees_metered(world.surface(), target, &lines) {
+            return u64::try_from(at).expect("a count") + spheres + lines.0.get();
         }
     }
-    u64::try_from(total).expect("a count") + spheres
+    u64::try_from(total).expect("a count") + spheres + lines.0.get()
+}
+
+/// A meter that counts the rows it is told of.
+#[derive(Debug, Default)]
+struct Columns(std::cell::Cell<u64>);
+
+impl pharmakos_sim::seams::Meter for Columns {
+    fn rows(&self, rows: usize) {
+        self.0.set(self.0.get() + u64::try_from(rows).unwrap());
+    }
+
+    fn measured(&self, _units: Result<u64, pharmakos_sim::seams::Unmeasured>) {}
 }
 
 /// The rows one known-threat scan for `seat` reads, counted from the tables
@@ -710,7 +725,15 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .and_then(|kind| rules.unit(kind).weapon)
             .is_some();
         if hp.is_alive() && enemy(*owner) && armed {
-            rows += seen_rows(world, seat, *at);
+            rows += seen_rows(
+                world,
+                seat,
+                pharmakos_sim::sight::Target::unit(
+                    rules,
+                    pharmakos_sim::tables::UnitKind::from_id(*kind).expect("a kind"),
+                    *at,
+                ),
+            );
         }
     }
     let structures = world.structures();
@@ -727,7 +750,15 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .and_then(|row| row.weapon)
             .is_some();
         if hp.is_alive() && !*building && enemy(*owner) && armed {
-            rows += seen_rows(world, seat, *at);
+            rows += seen_rows(
+                world,
+                seat,
+                pharmakos_sim::sight::Target::structure(
+                    rules,
+                    StructureKind::from_id(*kind).expect("a kind"),
+                    *at,
+                ),
+            );
         }
     }
     let beacons = world.beacons();
@@ -751,7 +782,11 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .map(|(_, id)| *id)
             .min();
         if core == Some(*id) {
-            rows += seen_rows(world, seat, *at);
+            rows += seen_rows(
+                world,
+                seat,
+                pharmakos_sim::sight::Target::beacon(rules, *at),
+            );
         }
     }
     rows
@@ -873,7 +908,7 @@ fn a_safest_seam_choice_counts_the_threats_it_scans() {
 fn known_threats(world: &World, seat: SeatId) -> u64 {
     let rules = world.rules();
     let enemy = |owner: u8| SeatId::new(owner).is_some() && owner != seat.raw();
-    let sees = |point| world.seen_by(seat, point);
+    let sees = |target| world.seen_by(seat, target);
     let mut known = 0;
     let units = world.units();
     for (((owner, kind), hp), at) in units
@@ -886,7 +921,15 @@ fn known_threats(world: &World, seat: SeatId) -> u64 {
         let armed = UnitKind::from_id(*kind)
             .and_then(|kind| rules.unit(kind).weapon)
             .is_some();
-        if hp.is_alive() && enemy(*owner) && armed && sees(*at) {
+        if hp.is_alive()
+            && enemy(*owner)
+            && armed
+            && sees(pharmakos_sim::sight::Target::unit(
+                rules,
+                UnitKind::from_id(*kind).expect("a kind"),
+                *at,
+            ))
+        {
             known += 1;
         }
     }
@@ -903,7 +946,16 @@ fn known_threats(world: &World, seat: SeatId) -> u64 {
             .and_then(|kind| rules.structure(kind))
             .and_then(|row| row.weapon)
             .is_some();
-        if hp.is_alive() && !*building && enemy(*owner) && armed && sees(*at) {
+        if hp.is_alive()
+            && !*building
+            && enemy(*owner)
+            && armed
+            && sees(pharmakos_sim::sight::Target::structure(
+                rules,
+                StructureKind::from_id(*kind).expect("a kind"),
+                *at,
+            ))
+        {
             known += 1;
         }
     }
@@ -926,7 +978,7 @@ fn known_threats(world: &World, seat: SeatId) -> u64 {
             .filter(|(seat, _)| *seat == owner)
             .map(|(_, id)| *id)
             .min();
-        if core == Some(*id) && sees(*at) {
+        if core == Some(*id) && sees(pharmakos_sim::sight::Target::beacon(rules, *at)) {
             known += 1;
         }
     }

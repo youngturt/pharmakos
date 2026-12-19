@@ -1431,10 +1431,10 @@ fn the_survey_scenario_pins_its_beats() {
         SURVEY_KEEPS_A_CORE_FRESH,
         &[
             // A scout comes within sight of seat 1's core, in round 1.
-            (3_986, "enemy_beacon_found", Some(0)),
+            (4_036, "enemy_beacon_found", Some(0)),
             // The first refresh and the last.
-            (6_131, "sighting_refreshed", Some(0)),
-            (20_701, "sighting_refreshed", Some(0)),
+            (6_276, "sighting_refreshed", Some(0)),
+            (22_796, "sighting_refreshed", Some(0)),
         ],
     );
     let ticks_of = |kind: &str, seat: u8| -> Vec<u32> {
@@ -1447,14 +1447,14 @@ fn the_survey_scenario_pins_its_beats() {
     };
     assert_eq!(
         ticks_of("enemy_beacon_found", 0),
-        vec![3_986],
+        vec![4_036],
         "the core is found once"
     );
     // Seat 1's core gun starts stood down (decisions-log item 303), so no
     // scout of seat 0's is shot, and one lives to finish the survey in round 2.
     assert_eq!(
         ticks_of("area_surveyed", 0),
-        vec![11_636],
+        vec![11_286],
         "the area is reported surveyed once, in round 2"
     );
     let refreshed = ticks_of("sighting_refreshed", 0);
@@ -1470,7 +1470,7 @@ fn the_survey_scenario_pins_its_beats() {
             within(ROUND_2, ROUND_3),
             within(ROUND_3, u32::MAX)
         ),
-        (0, 9, 3),
+        (0, 6, 6),
         "no refresh is due in round 1, and each longer Push has its own: {refreshed:?}"
     );
     assert_eq!(

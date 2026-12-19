@@ -176,6 +176,7 @@ use pharmakos_sim::interpreter::Plan;
 use pharmakos_sim::math::quantity::{Kw, Money, Ms, Tick};
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::runner::{MatchPhase, TickReport};
+use pharmakos_sim::sight::rows::Height;
 use pharmakos_sim::tables::SeatId;
 use pharmakos_verifier::Scope as VerifierScope;
 
@@ -2923,9 +2924,11 @@ impl Surface {
         let sight = WorldSight::of(world);
         let tick = world.tick();
         for shot in world.shots() {
+            // A shot is told at its place, as every world event is.
             let audience = Audience::World {
                 owner: Some(shot.seat),
                 at: crate::view::voxel_of(shot.at),
+                top: pharmakos_sim::sight::rows::Height::PLACE,
             };
             let witnesses = Witnesses::of(&sight, seats.iter().map(|slot| slot.seat), &audience)?;
             let slot = world
@@ -3805,6 +3808,8 @@ impl Surface {
     /// be told of it, so it is refused and never placed at (0, 0, 0).
     fn world_audience(event: &pharmakos_sim::events::Event) -> Result<Audience, Error> {
         Ok(Audience::World {
+            // An event is told at its place: what a seat sees of a place.
+            top: pharmakos_sim::sight::rows::Height::PLACE,
             owner: event.seat,
             at: event.at.map(crate::view::voxel_of_position).ok_or_else(|| {
                 Error::internal(said!(
@@ -6049,7 +6054,7 @@ fn private_place<V: crate::fog::Vision>(
         return None;
     };
     let at = crate::view::voxel_of_position(at);
-    (fog.unfogged(*seat) || sight.sees(*seat, &at)).then_some(at)
+    (fog.unfogged(*seat) || sight.sees(*seat, &at, Height::PLACE)).then_some(at)
 }
 
 /// A feed line's words for `event` as its audience may be told them
@@ -6100,7 +6105,7 @@ fn shot_sight<V: crate::fog::Vision>(
         && event
             .seat
             .zip(event.at.map(crate::view::voxel_of_position))
-            .is_some_and(|(seat, at)| fog.unfogged(seat) || sight.sees(seat, &at));
+            .is_some_and(|(seat, at)| fog.unfogged(seat) || sight.sees(seat, &at, Height::PLACE));
     if seen {
         crate::strings::ShotSight::Seen
     } else {
@@ -7054,8 +7059,17 @@ mod tests {
     struct Everywhere;
 
     impl crate::fog::Vision for Everywhere {
-        fn sees(&self, _seat: SeatId, _at: &pharmakos_proto::gp::v1::Voxel) -> bool {
+        fn sees(
+            &self,
+            _seat: SeatId,
+            _at: &pharmakos_proto::gp::v1::Voxel,
+            _top: pharmakos_sim::sight::rows::Height,
+        ) -> bool {
             true
+        }
+
+        fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+            Some(i32::MIN)
         }
     }
 
@@ -7199,8 +7213,17 @@ mod tests {
     struct SeesColumn(i32, i32);
 
     impl crate::fog::Vision for SeesColumn {
-        fn sees(&self, _seat: SeatId, at: &pharmakos_proto::gp::v1::Voxel) -> bool {
+        fn sees(
+            &self,
+            _seat: SeatId,
+            at: &pharmakos_proto::gp::v1::Voxel,
+            _top: pharmakos_sim::sight::rows::Height,
+        ) -> bool {
             (at.x, at.y) == (self.0, self.1)
+        }
+
+        fn ground_shown_from(&self, _seat: SeatId, x: i32, y: i32) -> Option<i32> {
+            ((x, y) == (self.0, self.1)).then_some(i32::MIN)
         }
     }
 
@@ -8918,6 +8941,61 @@ mod tests {
         assert_eq!(mine.get("hp"), Some(&Json::Number(String::from("40"))));
     }
 
+    /// A vision that sees only a thing of exactly one height, anywhere.
+    struct AtTop(pharmakos_sim::sight::rows::Height);
+
+    impl crate::fog::Vision for AtTop {
+        fn sees(
+            &self,
+            _seat: SeatId,
+            _at: &pharmakos_proto::gp::v1::Voxel,
+            top: pharmakos_sim::sight::rows::Height,
+        ) -> bool {
+            top == self.0
+        }
+
+        fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+            None
+        }
+    }
+
+    /// M7's `sense1a`: the view asks the fog filter of a Stake at the Stake's
+    /// own height (`top_height_voxels`, three on the beacon row, where a unit
+    /// or an unarmed structure stands one high), so a line that reaches a
+    /// Stake's top and not its foot shows it: seat 1's core is listed to seat
+    /// 0 by a vision that sees only things the beacon row's height, and not
+    /// by one that sees only things a place's.
+    #[test]
+    fn the_view_draws_a_stake_to_its_own_top() {
+        let tall = rules().beacon_row().heights.top;
+        assert_ne!(
+            tall,
+            pharmakos_sim::sight::rows::Height::PLACE,
+            "a test of two heights"
+        );
+        let mut fogged = resumed_with(FogPolicy::fogged(), |_, _| {});
+        let mut their_stakes = |vision: &AtTop| -> usize {
+            let token = seat_token(&mut fogged, 0);
+            let page = result(&fogged.call(Some(&token), &request("get_view", "{}"), vision));
+            match page.get("entities") {
+                Some(Json::Array(entities)) => entities
+                    .iter()
+                    .filter(|entity| {
+                        entity.get("kind") == Some(&Json::String(String::from("beacon")))
+                            && entity.get("owner") == Some(&Json::String(String::from("seat.1")))
+                    })
+                    .count(),
+                other => panic!("entities: {other:?}"),
+            }
+        };
+        assert_eq!(their_stakes(&AtTop(tall)), 1, "seen at its own top");
+        assert_eq!(
+            their_stakes(&AtTop(pharmakos_sim::sight::rows::Height::PLACE)),
+            0,
+            "and not by a line to its foot"
+        );
+    }
+
     // -----------------------------------------------------------------------
     // SHELL, WRECK and RUIN on the view (`ViewEntity.Kind` 4 to 6)
     // -----------------------------------------------------------------------
@@ -10234,8 +10312,17 @@ mod tests {
         use pharmakos_sim::world::{DamageOrder, DamageTarget};
         struct Everywhere;
         impl crate::fog::Vision for Everywhere {
-            fn sees(&self, _seat: SeatId, _at: &pharmakos_proto::gp::v1::Voxel) -> bool {
+            fn sees(
+                &self,
+                _seat: SeatId,
+                _at: &pharmakos_proto::gp::v1::Voxel,
+                _top: pharmakos_sim::sight::rows::Height,
+            ) -> bool {
                 true
+            }
+
+            fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+                Some(i32::MIN)
             }
         }
         let mut surface = hosted_with_an_outpost();
@@ -10538,6 +10625,7 @@ mod tests {
             Audience::World {
                 owner: Some(seat),
                 at: seen,
+                top: pharmakos_sim::sight::rows::Height::PLACE,
             },
         ] {
             assert_eq!(

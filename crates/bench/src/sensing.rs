@@ -328,7 +328,7 @@ fn pairs(world: &World) -> Result<[Vec<(End, End)>; 2], Error> {
             .iter()
             .filter(|thing| thing.seat != sensor.seat.raw())
         {
-            if world.sensor_sees(&sensor, thing.at) {
+            if Sq::between(thing.at, sensor.centre) <= Sq::of_radius(sensor.radius) {
                 sightings.push((end(sensor.centre, EYE)?, end(thing.at, TOP)?));
             }
         }
@@ -379,7 +379,7 @@ fn ground_line(
             .map_err(|_| Error::Overflow("a column's place"))
     };
     let place = [whole(x)?, whole(y)?, whole(surface.standing_z(node))?];
-    if !world.sensor_sees(sensor, place) {
+    if Sq::between(place, sensor.centre) > Sq::of_radius(sensor.radius) {
         return Ok(None);
     }
     Ok(Some((end(sensor.centre, EYE)?, end(place, 0)?)))

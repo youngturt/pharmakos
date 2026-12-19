@@ -49,6 +49,7 @@ use pharmakos_proto::said;
 use pharmakos_sim::holdfast::Grade;
 use pharmakos_sim::knowledge::AssetKind;
 use pharmakos_sim::rote::Machine;
+use pharmakos_sim::sight::rows::Height;
 use pharmakos_sim::tables::{
     BeaconId, BeaconName, NOT_RUINED, QuarterTurns, SeatId, StructureKind, parse_beacon_name,
 };
@@ -205,12 +206,13 @@ impl Surface {
     ) -> Result<Vec<(KnownGun, bool)>, Error> {
         let world = self.host()?.world();
         let filter = FogFilter::new(self.fog_policy(), vision);
-        let sees = |owner: SeatId, at: Voxel| {
+        let sees = |owner: SeatId, at: Voxel, top: Height| {
             filter.visible(
                 Viewer::Seat(seat),
                 &Audience::World {
                     owner: Some(owner),
                     at,
+                    top,
                 },
             )
         };
@@ -223,7 +225,10 @@ impl Surface {
             let Some(machine) = machine else {
                 continue;
             };
-            if seen.owner == seat || !is_in_match(world, seen.owner) || sees(seen.owner, seen.at) {
+            if seen.owner == seat
+                || !is_in_match(world, seen.owner)
+                || sees(seen.owner, seen.at, machine_top(world, machine))
+            {
                 continue;
             }
             guns.push((
@@ -383,6 +388,7 @@ impl Surface {
                 &Audience::World {
                     owner: Some(seen.owner),
                     at: seen.at,
+                    top: world.rules().beacon_row().heights.top,
                 },
             );
             if !in_sight && is_in_match(world, seen.owner) {
@@ -492,6 +498,16 @@ fn at_row<T: Copy>(column: &[T], row: usize, name: &'static str) -> Result<T, Er
         .ok_or_else(|| Error::internal(said!("a sim table has no {} in row {}", name, row)))
 }
 
+/// How high a gun of `machine` stands to be seen: its structure kind's
+/// `top_height_voxels`, or a core's Stake's.
+fn machine_top(world: &World, machine: Machine) -> Height {
+    let rules = world.rules();
+    match machine {
+        Machine::Structure(kind) => pharmakos_sim::sight::structure_top(rules, kind),
+        Machine::Core => rules.beacon_row().heights.top,
+    }
+}
+
 /// Other seats' guns in `seat`'s live vision that are structures: standing or
 /// going up, never a ruin, each with a Sentry's facing.
 ///
@@ -501,7 +517,7 @@ fn at_row<T: Copy>(column: &[T], row: usize, name: &'static str) -> Result<T, Er
 fn guns_in_sight(
     world: &World,
     seat: SeatId,
-    sees: &impl Fn(SeatId, Voxel) -> bool,
+    sees: &impl Fn(SeatId, Voxel, Height) -> bool,
 ) -> Result<Vec<KnownGun>, Error> {
     let structures = world.structures();
     let mut guns = Vec::new();
@@ -527,7 +543,7 @@ fn guns_in_sight(
             continue;
         };
         let at = view::voxel_of(at_row(structures.positions(), row, "structure position")?);
-        if !sees(owner, at) {
+        if !sees(owner, at, machine_top(world, machine)) {
             continue;
         }
         let facing = if kind == StructureKind::Sentry {
@@ -561,7 +577,7 @@ fn guns_in_sight(
 fn core_guns_in_sight(
     world: &World,
     seat: SeatId,
-    sees: &impl Fn(SeatId, Voxel) -> bool,
+    sees: &impl Fn(SeatId, Voxel, Height) -> bool,
 ) -> Result<Vec<KnownGun>, Error> {
     let beacons = world.beacons();
     let mut guns = Vec::new();
@@ -576,7 +592,7 @@ fn core_guns_in_sight(
             continue;
         }
         let at = view::voxel_of(at_row(beacons.positions(), row, "beacon position")?);
-        if sees(owner, at) {
+        if sees(owner, at, machine_top(world, Machine::Core)) {
             guns.push(KnownGun {
                 owner,
                 machine: Machine::Core,

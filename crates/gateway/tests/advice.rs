@@ -1405,8 +1405,12 @@ fn a_seat_is_told_its_own_economy_and_never_another_seats() {
 struct Everywhere;
 
 impl Vision for Everywhere {
-    fn sees(&self, _seat: SeatId, _at: &Voxel) -> bool {
+    fn sees(&self, _seat: SeatId, _at: &Voxel, _top: pharmakos_sim::sight::rows::Height) -> bool {
         true
+    }
+
+    fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+        Some(i32::MIN)
     }
 }
 

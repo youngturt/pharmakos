@@ -281,7 +281,7 @@ fn the_most_threatened_beacon_holds_the_most_threat() {
     // The frozen snapshot answers as the live world does.
     let snapshot = Snapshot::capture(&world).expect("a world between ticks");
     assert_eq!(
-        resolve_beacon_in(&snapshot, world.rules(), seat(0), spec, None),
+        resolve_beacon_in(&snapshot, world.rules(), &world, seat(0), spec, None),
         Some(quiet)
     );
     // And `safest` ranks the threatened beacons behind every quiet one.
@@ -289,7 +289,14 @@ fn the_most_threatened_beacon_holds_the_most_threat() {
     assert_ne!(safest, Some(quiet));
     assert_ne!(safest, Some(threatened));
     assert_eq!(
-        resolve_beacon_in(&snapshot, world.rules(), seat(0), BeaconSpec::Safest, None),
+        resolve_beacon_in(
+            &snapshot,
+            world.rules(),
+            &world.sight(),
+            seat(0),
+            BeaconSpec::Safest,
+            None
+        ),
         safest
     );
 }
@@ -484,7 +491,9 @@ fn a_picket_sees_past_the_sphere() {
         lurker_at[2].floor_voxels(),
     ];
     assert!(
-        !fixture.sight().sees(seat(0), voxel),
+        !fixture
+            .sight()
+            .sees_at(seat(0), voxel, pharmakos_sim::sight::rows::Height::PLACE),
         "the sphere does not reach it"
     );
     unit(&mut fixture, seat(0), post, UnitKind::Scout, here);
@@ -492,7 +501,11 @@ fn a_picket_sees_past_the_sphere() {
     let mut seen = false;
     for _ in 0..800 {
         play(&mut runner, 1);
-        seen |= runner.world().sight().sees(seat(0), voxel);
+        seen |= runner.world().sight().sees_at(
+            seat(0),
+            voxel,
+            pharmakos_sim::sight::rows::Height::PLACE,
+        );
     }
     assert!(seen, "the picket saw past the sphere");
 }
@@ -540,6 +553,7 @@ fn a_wounded_commander_is_walked_to_a_repair_drone() {
         resolve_beacon_in(
             &snapshot,
             runner.world().rules(),
+            runner.world(),
             seat(0),
             BeaconSpec::Safest,
             None
@@ -717,7 +731,7 @@ fn the_frozen_snapshot_ranks_as_the_live_world_does() {
     ] {
         assert_eq!(
             resolve_beacon_now(world, seat(0), spec),
-            resolve_beacon_in(&snapshot, world.rules(), seat(0), spec, None),
+            resolve_beacon_in(&snapshot, world.rules(), world, seat(0), spec, None),
             "{spec:?}"
         );
     }

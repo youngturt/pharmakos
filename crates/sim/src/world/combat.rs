@@ -117,6 +117,7 @@ use crate::knowledge::{AssetId, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Damage, Hp, Money, TICK_HZ};
 use crate::runner::MatchPhase;
+use crate::sight::Target;
 use crate::tables::{
     Armament, Arms, BeaconId, SeatId, StructureId, StructureKind, Tally, UnitId, UnitKind,
 };
@@ -1127,7 +1128,9 @@ impl World {
             if !hp.is_alive()
                 || (spares_keybearer && seat == gun.seat && kind == UnitKind::Commander.id())
                 || Sq::between(gun.at, at) > reach
-                || !self.seen_by(SeatId::new(gun.seat), at)
+                || !self
+                    .unit_target(index)
+                    .is_some_and(|target| self.seen_by(SeatId::new(gun.seat), target))
                 || !self.shot_allowed(gun, aim, at, seat)
                 || self.word_of(posted.unit, gun.seat, network, tick) != Some(word)
             {
@@ -1369,7 +1372,9 @@ impl World {
             }
             if !machine.covers(gun.at, at)
                 || Sq::between(gun.at, at) > reach
-                || !self.seen_by(SeatId::new(gun.seat), at)
+                || !self
+                    .unit_target(index)
+                    .is_some_and(|target| self.seen_by(SeatId::new(gun.seat), target))
                 || (read == Challenged::Unanswered && !self.moved_this_beat(row))
                 || holding.is_some_and(|(centre, radius)| Sq::between(centre, at) > radius)
                 || !self.shot_allowed(gun, aim, at, seat)
@@ -1431,7 +1436,9 @@ impl World {
             }
             if !machine.covers(gun.at, at)
                 || Sq::between(gun.at, at) > reach
-                || !self.seen_by(SeatId::new(gun.seat), at)
+                || !self
+                    .unit_target(index)
+                    .is_some_and(|target| self.seen_by(SeatId::new(gun.seat), target))
                 || !self.shot_allowed(gun, aim, at, seat)
             {
                 continue;
@@ -1522,7 +1529,9 @@ impl World {
             }
             if !machine.covers(gun.at, at)
                 || !self.moved_this_beat(*row)
-                || !self.seen_by(SeatId::new(gun.seat), at)
+                || !self
+                    .unit_target(index)
+                    .is_some_and(|target| self.seen_by(SeatId::new(gun.seat), target))
                 || !self.shot_allowed(gun, aim, at, seat)
             {
                 continue;
@@ -2290,7 +2299,9 @@ impl World {
                 continue;
             };
             if !Self::may_target(gun.seat, mark.asset, only)
-                || !self.seen_by(SeatId::new(gun.seat), mark.at)
+                || !self
+                    .unit_target(row.index())
+                    .is_some_and(|target| self.seen_by(SeatId::new(gun.seat), target))
                 || Sq::between(mark.at, centre) > Sq::of_radius(engage)
             {
                 continue;
@@ -2348,7 +2359,9 @@ impl World {
                 continue;
             };
             if Self::may_target(gun.seat, mark.asset, only)
-                && self.seen_by(SeatId::new(gun.seat), mark.at)
+                && self
+                    .unit_target(row.index())
+                    .is_some_and(|target| self.seen_by(SeatId::new(gun.seat), target))
             {
                 best = Some(nearer(best, mark));
             }
@@ -2378,11 +2391,12 @@ impl World {
     fn nearest_site(&self, gun: &Gun, range: Fx, only: Option<&[(u8, u32)]>) -> Option<Mark> {
         let limit = Sq::of_radius(range);
         let mut best: Option<Mark> = None;
-        self.for_each_enemy_site(gun.seat, |mark_target, asset, at| {
+        self.for_each_enemy_site(gun.seat, |mark_target, asset, seen| {
+            let at = seen.at;
             let d2 = Sq::between(gun.at, at);
             if d2 <= limit
                 && Self::may_target(gun.seat, asset, only)
-                && self.seen_by(SeatId::new(gun.seat), at)
+                && self.seen_by(SeatId::new(gun.seat), seen)
             {
                 best = Some(nearer(
                     best,
@@ -2399,8 +2413,8 @@ impl World {
     }
 
     /// Call `f` with every live enemy structure and beacon of `seat`'s, in
-    /// table and row order.
-    fn for_each_enemy_site(&self, seat: u8, mut f: impl FnMut(DamageTarget, AssetId, [Fx; 3])) {
+    /// table and row order, with what a line of sight is drawn to for each.
+    fn for_each_enemy_site(&self, seat: u8, mut f: impl FnMut(DamageTarget, AssetId, Target)) {
         let structures = self
             .structures
             .ids()
@@ -2408,14 +2422,22 @@ impl World {
             .zip(self.structures.seats())
             .zip(self.structures.hit_points())
             .zip(self.structures.positions())
-            .zip(self.structures.frees());
-        for ((((id, owner), hp), at), free) in structures {
+            .zip(self.structures.frees())
+            .zip(self.structures.kinds());
+        for (((((id, owner), hp), at), free), kind) in structures {
             if *free || !hp.is_alive() || !SeatId::new(*owner).is_some() || *owner == seat {
                 continue;
             }
+            let Some(kind) = StructureKind::from_id(*kind) else {
+                continue;
+            };
             let id = StructureId::new(*id);
             if let Ok(asset) = AssetId::of_structure(id) {
-                f(DamageTarget::Structure(id), asset, *at);
+                f(
+                    DamageTarget::Structure(id),
+                    asset,
+                    Target::structure(&self.rules, kind, *at),
+                );
             }
         }
         let beacons = self
@@ -2432,7 +2454,11 @@ impl World {
             }
             let id = BeaconId::new(*id);
             if let Ok(asset) = AssetId::of_beacon(id) {
-                f(DamageTarget::Beacon(id), asset, *at);
+                f(
+                    DamageTarget::Beacon(id),
+                    asset,
+                    Target::beacon(&self.rules, *at),
+                );
             }
         }
     }

@@ -149,6 +149,32 @@ impl StepCosts {
     }
 }
 
+/// Every column's top solid `z`, owned ([`Surface::tops`]): what a line of
+/// sight reads of the ground, without the walking graph.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Tops {
+    size: [i32; 2],
+    top: Vec<i16>,
+}
+
+impl Tops {
+    /// As [`Surface::surface_at`]: one above the column's top solid voxel,
+    /// or `i32::MIN` off the map.
+    #[must_use]
+    pub fn surface_at(&self, x: i32, y: i32) -> i32 {
+        let [size_x, size_y] = self.size;
+        if x < 0 || y < 0 || x >= size_x || y >= size_y {
+            return i32::MIN;
+        }
+        y.checked_mul(size_x)
+            .and_then(|row| row.checked_add(x))
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| self.top.get(index))
+            // E7: cannot miss: the bounds are checked above, and `top` holds one entry a column of the map
+            .map_or(i32::MIN, |top| i32::from(*top).saturating_add(1))
+    }
+}
+
 /// The surface graph over a chunk store.
 ///
 /// Derived state: a pure function of the store and the cost rows, rebuilt from
@@ -237,6 +263,27 @@ impl Surface {
         };
         // E7: rule: a node off the graph has no top, which is -1 everywhere in the graph
         i32::from(self.top.get(index).copied().unwrap_or(-1))
+    }
+
+    /// Every column's top, owned, for a host that asks many lines of sight
+    /// while the world moves on ([`crate::sight::Sight`]). Allocates; never
+    /// asked inside a tick.
+    #[must_use]
+    pub fn tops(&self) -> Tops {
+        let [size_x, size_y, _] = self.size;
+        Tops {
+            size: [size_x, size_y],
+            top: self.top.clone(),
+        }
+    }
+
+    /// The top surface of the column at `(x, y)` on a line of sight's scale
+    /// ([`crate::sight::line::End`]): one above its top solid voxel, or
+    /// `i32::MIN` off the map, which hides nothing.
+    #[must_use]
+    pub fn surface_at(&self, x: i32, y: i32) -> i32 {
+        self.node_of(x, y)
+            .map_or(i32::MIN, |node| self.top(node).saturating_add(1))
     }
 
     /// Whether a column can be stood on.

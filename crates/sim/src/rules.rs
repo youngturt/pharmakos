@@ -331,9 +331,10 @@ pub struct UnitRow {
     pub draw: Kw,
     /// Its walking speed in cost units per second (item 90).
     pub cost_per_second: i32,
-    /// How far it sees, in whole voxels: `vision_radius_voxels`, everything
-    /// within it and no line of sight (item 144 (4); S1-34). Read through the
-    /// one sensor interface ([`crate::sight::Sensor`]; S2's plan, E10).
+    /// How far it sees, in whole voxels: `vision_radius_voxels`, what stands
+    /// within it and in its line of sight (items 144 (4) and 351; S1-34).
+    /// Read through the one sensor interface ([`crate::sight::Sensor`]; S2's
+    /// plan, E10).
     pub vision_radius_voxels: i16,
     /// The kind's gun, `units.<kind>.weapon`, or `None` for an unarmed kind
     /// (S2's `fire`; the raider's in S2). The commander has none: its block
