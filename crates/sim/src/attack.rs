@@ -49,7 +49,7 @@
 //!   decided **on arrival** (item 13): `NEAREST_KNOWN` retargets the nearest
 //!   enemy beacon the seat holds a fresh sighting of, nearest where the lost
 //!   target was, ties to the lowest id; `NONE` ends the attack. Raiding a
-//!   voxel, a raider stops to fire at any enemy the seat sees in its reach,
+//!   voxel, a raider stops to fire at any enemy the force sees in its reach,
 //!   and the attack ends once the force stands at the voxel with none left.
 //! * **Retreat** (`retreat`): fewer than `force_below_pct` of the launch force
 //!   alive, or `after_launch_ms` since the launch, ends the attack, as does a
@@ -1975,7 +1975,7 @@ pub(crate) fn run_raider(world: &mut World, unit: u32) -> bool {
             }
             let destination = destination_of(world, &row);
             // A raider stops where it can fire: at its target or weak point in
-            // range, or, raiding a voxel, at any enemy the seat sees in reach.
+            // range, or, raiding a voxel, at any enemy the force sees in reach.
             let at_target = (row.mark != NO_TARGET || row.target != NO_TARGET)
                 && world
                     .rules()

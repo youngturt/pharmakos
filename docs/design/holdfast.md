@@ -661,8 +661,12 @@ the AI play harness and the defeat rule (`s4-plan.md`):
   Vouched costs seconds and exposes nothing, so a player vouches every Stake the route passes. The
   decisions are in facing, in the cards (fire at once, or challenge and wait) and in where cable is
   worth laying.
-- **Mark shares nothing new until each machine senses for itself.** Today a seat's units already
-  share one map. In the three towers Mark's one use is firing outside a Sentry's own arc.
+- **Mark shares nothing new until each machine senses for itself.** In the three towers a seat's
+  units shared one map, and Mark's one use was firing outside a Sentry's own arc. From M7's
+  `sense1a` each machine fires only on what it sees itself (decisions-log item 354), so a mark
+  lets a gun take a stranger it never challenged, where it sees it, and lets a mortar shell what
+  only its seat sees; from `sense1b` a mark names the place a contact was last seen
+  (`sensing.md`, section 4.1).
 - **Buried cable has almost no counterplay.** That is the owner's default safe option (item 229,
   point 65 accepted it). The risk side of the network arrives with radio.
 

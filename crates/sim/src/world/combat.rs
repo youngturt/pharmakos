@@ -1111,7 +1111,8 @@ impl World {
 
     /// The nearest contact a mark that reached the machine's Stake names and
     /// whose `word` is the one asked for ([`World::word_of`]), inside its
-    /// weapon's range in any direction and seen by its seat, with its kind and
+    /// weapon's range in any direction and seen by the machine itself (by its
+    /// seat, for a mortar: `World::sees_marked`), with its kind and
     /// seat (S4's slice 3; `gp.v1.MarkedInRange`, and M6's
     /// `gp.v1.UnconfirmedInRange`). A mark
     /// reaches the Stake while the network joined both it and the Stake that
@@ -1346,8 +1347,8 @@ impl World {
     /// since they were put, one whose contact answered (`answered`: a unit of
     /// the machine's own seat) or one whose contact did not and has moved on
     /// this beat (another seat's), still inside the sensor's cover and reach
-    /// and seen by the machine's seat; ties as every gun's ([`Mark::key`]).
-    /// The machine's own seat's Keybearer answers, and is no contact while
+    /// and seen by the machine itself (M7's `sense1a`); ties as every gun's
+    /// ([`Mark::key`]). The machine's own seat's Keybearer answers, and is no contact while
     /// `structures.sentry_fires_on_own_keybearer` is false, as for the motion
     /// sensor; nor, for a card that fires a gun whose shell has a blast
     /// (`fires`), is one the blast rules pass over. With the mark, the unit's
@@ -1429,7 +1430,7 @@ impl World {
     /// The nearest of the machine's own seat's units that carry the kin tag
     /// (M5's `study1k`; `study.md` section 3.1: a machine at a Vouched Stake
     /// reads a tagged unit as a friend with no challenge wait), alive, inside
-    /// the gun's range and its sensor's cover and seen by its seat, moving or
+    /// the gun's range and its sensor's cover and seen by the machine itself, moving or
     /// not, as an answered contact is; ties as every gun's ([`Mark::key`]).
     /// The caller reads it only where Vouched is in force. A Keybearer
     /// carries no tag, and none of the units read here holds a challenge
@@ -1519,7 +1520,7 @@ impl World {
     /// a live unit of any seat, the machine's own included, that is inside the
     /// gun's range and its sensor's cover (the quarter a Sentry faces, every
     /// direction for a gun with no arc), has moved on this beat and is seen by
-    /// the machine's seat; ties as every gun's ([`Mark::key`]). The machine's
+    /// the machine itself; ties as every gun's ([`Mark::key`]). The machine's
     /// own seat's Keybearer is no contact while
     /// `structures.sentry_fires_on_own_keybearer` is false: every deployment
     /// carries its birthright and cannot turn on its Keybearer. Nor, for a

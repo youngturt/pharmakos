@@ -349,8 +349,9 @@ Proving House with its line.
 *As built by `tamp1` (decisions-log item 341):* the hand is looked for on every tick of the act, and
 a Stake already in doubt is marked no more, so a mark is one line a doubt. The House keeps its log
 only while its Stake is lit, and finds a strip made in the dark when it is lit again. Until sight
-is blocked by ground and walls (M7, item 337 (4)) nearly every strip is seen: a gun sees the hand
-at it.
+was blocked by ground and walls (M7's `sense1a`, items 337 (4) and 353) nearly every strip was
+seen, since a gun sees the hand at it; now a hand behind a wall or a ridge from every sensor of
+the seat's is not.
 
 Nothing else is a mark against a Stake: shelling, damage, strangers in the holding, a shelled wall,
 a planted charge, a cut cable, a dark key-core, a fallen guarantor and enemies nearby are attack or

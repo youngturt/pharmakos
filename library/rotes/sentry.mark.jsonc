@@ -17,9 +17,10 @@
 // first true card that fires each act, so card 1 marks and card 2 fires on
 // the same beat. Card 2 fires on a stranger moving in the arc. Card 3 fires
 // on a stranger another Sentry of the network marked, inside this Sentry's
-// range, in any direction. Card 4 holds the Sentry's fire while one of your
-// own units that has answered its challenge stands in its arc; it guards
-// your own units from a card you add below it.
+// range, in any direction, once this Sentry sees it: its eyes see all round,
+// though it challenges only in its arc. Card 4 holds the Sentry's fire while
+// one of your own units that has answered its challenge stands in its arc; it
+// guards your own units from a card you add below it.
 //
 // Cards 1 and 3 need Commissioned in force at the Sentry's Stake, and cards
 // 2 and 4 need Vouched. At a Stake that is only Vouched, or set apart from

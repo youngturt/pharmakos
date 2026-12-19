@@ -156,8 +156,8 @@ seen, the tick this holder was told, and whether it is unconfirmed.
 | A raider, or any unit, firing or firing back | its own eyes |
 | A unit fleeing, following, or choosing whom to chase | its party's eyes |
 | Attack: whether to launch, at what, by which way, and whether that way is closed | its Stake's group's picture, as the force leaves |
-| Attack in the field: the weak point, lost, gone, retarget, whether the way is closed and where to breach | the party's eyes and the ground it has learnt, then what it left with |
-| Defend: a warning, sending guards, a picket | its Stake's group's picture; once out, the party's eyes |
+| Attack in the field: the weak point, lost, gone, retarget, whether the way is closed and where to breach | the party's eyes and the ground it has learnt, then what it left with (built for the weak point, lost, gone and arrival in `sense1a`; an unseen quarry is followed, and a retarget chosen, by the seat's fresh sightings until `sense1b`: item 354 (3)) |
+| Defend: a warning, sending guards, a picket | its Stake's group's picture; once out, the party's eyes (built in `sense1a`: "once out" is past the sphere, where a quarry is chosen and kept only by what a guard or picket sees; item 354 (4)) |
 | Survey: which contacts and which ground to look at again | its Stake's group's picture as it leaves; once out, what it carries, the cells it has covered included |
 | Build and Mine crews: whom they flee | in their Stake's ground, its group's picture; away from it, their own eyes; seam safety, the group's picture |
 | A playbook's conditions, guards, `most_threatened`, `SAFEST`, `AVOID_KNOWN_THREATS` | in a Push: what the commander sees, and what it was last told at a Stake (ruled, question 2; item 351) |
@@ -175,7 +175,8 @@ Consequences worth saying:
   they see, 28 voxels against the core gun's 24, where the ground allows. Told, since it touches
   that ruling's reason and not the ruling.
 - **The shipped rotes that fire a direct-fire gun on a mark** lose that use, but for a target the gun
-  itself sees; they are rewritten in the lane that changes the guns.
+  itself sees; they are rewritten in the lane that changes the guns (`sense1a`, item 354). A
+  Sentry's eyes see all round, as its sensor always has; only its challenge keeps to its arc.
 - **The Ledger still reads the seat's picture** for a target too old to launch on (`E0418`, `W0709`),
   and says how old the look is. It adds a warning for a Stake that will not hear of its target.
 
@@ -185,7 +186,9 @@ Consequences worth saying:
 
 - **A mark names a place.** While the machine that marked it still sees the contact, the mark moves
   with it; once it does not, the mark stays where the contact was last seen until it lapses, and the
-  mortar fires on that place. Today it fires at the unit's true position.
+  mortar fires on that place. Until `sense1b` it fires at the unit's true position, and only while
+  the seat sees the contact, so a marked contact nothing of the seat's sees is not shelled (item 354
+  (2)).
 - **A structure or a Stake may be marked too**, by a reading of its own in the cards' vocabulary. A
   mortar sees 12 voxels and reaches 40, so without it nothing that stands still could be shelled
   from afar.
@@ -197,7 +200,7 @@ Consequences worth saying:
   the field, which is an order by no wire. So some breaches now wait for a second raid, or for radio.
 - **The seat's own Keybearer is spared as now**, by its true place, seen or not (items 300 and 301).
 - **Other friends.** Clear line and clear blast spare the friends the gun sees, and the seat's own
-  buildings. The kin line's second step, **kin on the network**, adds the rest: a tagged unit's place
+  buildings (until `sense1b`, every friend by its true place, as before; item 354). The kin line's second step, **kin on the network**, adds the rest: a tagged unit's place
   is passed on by any Stake on the roll that sees it. Until a seat holds it, a mortar firing on a
   mark may hit its own raiders, and the Ledger says so.
 

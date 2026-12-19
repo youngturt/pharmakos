@@ -1114,7 +1114,8 @@ pub mod reading {
         /// direction: `motion_in_arc` for a gun with no arc (M3; decisions-log
         /// item 299). Read by a gun whose sensor covers its whole reach, the
         /// autocannon, the mortar and the core's gun, and refused on a machine
-        /// with an arc, the Sentry, whose sensor sees only its quarter; as
+        /// with an arc, the Sentry, whose motion sensor covers only its quarter
+        /// (its eyes see all round: M7's `sense1a`); as
         /// `motion_in_arc` is refused on a gun with no arc. Needs no grade.
         #[prost(message, tag="5")]
         MotionInReach(super::MotionInReach),
@@ -3340,11 +3341,12 @@ pub mod defend_settings {
         /// A guard follows a threat as far as the sphere edge.
         SphereEdge = 2,
         /// A guard follows a threat while the guards keep sight of it: inside
-        /// the beacon's sphere by the beacon's own picture, and past it only by
-        /// what one of its guards or pickets sees (M7: the party's eyes, by
-        /// radius and line of sight; sensing.md, section 4). A threat they lose
-        /// is let go, and is chosen again only where the beacon's own picture
-        /// finds it.
+        /// the beacon's sphere by the beacon's own picture (its seat's, until a
+        /// group of Stakes holds a picture of its own), and past it only by what
+        /// one of its guards or pickets sees (M7: the party's eyes, by radius and
+        /// line of sight; sensing.md, section 4). A threat is chosen by the same
+        /// sight, so one they lose is let go and chosen again only where they see
+        /// it.
         WhileInReach = 3,
     }
     impl Pursue {
@@ -3418,8 +3420,10 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MyCommander".into() }f
 /// attacks the weak point — the target beacon's lowest-HP structure inside its
 /// sphere, else the beacon — then retreats or regroups (decision 14). The
 /// target is pinned at the seal and launch never re-tests it, except an enemy
-/// commander target, which retargets live while any of the seat's units sees
-/// it (spec section 6; decisions-log item 13).
+/// commander target, which the force follows by its own eyes while they see
+/// it and by the seat's fresh sightings while they do not (spec section 6;
+/// decisions-log items 13 and 354; what a force carries out with it is M7's
+/// `sense1b`).
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AttackSettings {
     /// What to attack. Required.

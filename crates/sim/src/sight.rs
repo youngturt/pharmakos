@@ -516,23 +516,27 @@ impl World {
     /// sensor as [`World::sensor_at`] walks it, or `None` when it has none (it
     /// is dead or freed, it is dark, or it is no seat's). What a gun, a
     /// raider and a challenge look through, rather than its seat's whole
-    /// picture.
+    /// picture. An id its table no longer holds, freed or of an older
+    /// generation, has no eyes.
     #[must_use]
     pub fn sensor_of(&self, asset: AssetId) -> Option<Sensor> {
-        let index = match asset.tag() {
-            AssetId::TAG_UNIT => self.units().row_of(UnitId::new(asset.index())).ok()?,
-            AssetId::TAG_STRUCTURE => self
-                .structures()
-                .row_of(StructureId::new(asset.index()))
-                .ok()?,
-            AssetId::TAG_BEACON => self.beacons().row_of(BeaconId::new(asset.index())).ok()?,
-            _ => return None,
-        }
-        .index();
         match asset.tag() {
-            AssetId::TAG_UNIT => self.unit_sensor(index),
-            AssetId::TAG_STRUCTURE => self.structure_sensor(index),
-            _ => self.beacon_sensor(index, &()),
+            AssetId::TAG_UNIT => {
+                let row = self.units().row_of(UnitId::new(asset.index())).ok()?;
+                self.unit_sensor(row.index())
+            }
+            AssetId::TAG_STRUCTURE => {
+                let row = self
+                    .structures()
+                    .row_of(StructureId::new(asset.index()))
+                    .ok()?;
+                self.structure_sensor(row.index())
+            }
+            AssetId::TAG_BEACON => {
+                let row = self.beacons().row_of(BeaconId::new(asset.index())).ok()?;
+                self.beacon_sensor(row.index(), &())
+            }
+            _ => None,
         }
     }
 
@@ -787,12 +791,15 @@ impl World {
     /// It walks every sensor for each candidate target, so its cost is
     /// targets times sensors per tick; G3'-real's tick-time gate measures it.
     ///
-    /// **Every weapon chooses only what its seat sees** (the owner's answer
-    /// of 2026-10-20): vision gates the choice of target, range is still the
-    /// weapon's own squared-distance test, and an attacker the seat cannot
-    /// see is not answered. The mortar's friendly-fire test stays on ground
-    /// truth, since it is about the firer's own assets, and a shell already
-    /// in flight lands whatever is seen. Walked sensor by sensor, so nothing
+    /// What the seat's whole picture gates (the owner's answer of 2026-10-20,
+    /// narrowed by M7's `sense1a`, decisions-log item 354): a mortar's marked
+    /// contact, a breach's aim, the threats a Defend beacon answers and the
+    /// beacons an Attack retargets to. A gun or a raider chooses by its own
+    /// eyes ([`World::sensor_of`]) and a force follows by its own
+    /// ([`World::party_sees`]). Range is still the weapon's own
+    /// squared-distance test. The friendly-fire tests stay on ground truth
+    /// until `sense1b`, since they are about the firer's own assets, and a
+    /// shell already in flight lands whatever is seen. Walked sensor by sensor, so nothing
     /// allocates inside the tick.
     #[must_use]
     pub fn seen_by(&self, seat: SeatId, target: Target) -> bool {

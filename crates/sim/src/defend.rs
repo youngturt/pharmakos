@@ -427,15 +427,18 @@ impl Candidate {
     }
 }
 
-/// The enemy units `seat` sees inside the sphere centred on `centre`, of
-/// radius `radius`, with where each stands and its threat, in ascending row: a
-/// quarry's candidates. Unarmed units are candidates too, at no threat, so
-/// they rank after every armed one. A unit outside the sphere is passed over
-/// before its line of sight is asked.
+/// The enemy units of `seat`'s inside the sphere centred on `centre`, of
+/// radius `radius`, that `sees` sees, with where each stands and its threat,
+/// in ascending row: a quarry's candidates, chosen by what the guards keep
+/// sight of ([`guards_see`]), so a quarry is never chosen that they could not
+/// follow. Unarmed units are candidates too, at no threat, so they rank after
+/// every armed one. A unit outside the sphere is passed over before its line
+/// of sight is asked.
 fn for_each_seen_enemy_unit<F: FnMut(AssetId, [Fx; 3], Threat)>(
     world: &World,
     seat: SeatId,
     (centre, radius): ([Fx; 3], Fx),
+    sees: impl Fn(Target) -> bool,
     mut each: F,
 ) {
     let limit = Sq::of_radius(radius);
@@ -454,7 +457,7 @@ fn for_each_seen_enemy_unit<F: FnMut(AssetId, [Fx; 3], Threat)>(
         if !hp.is_alive()
             || !enemy(seat, *owner)
             || Sq::between(*at, centre) > limit
-            || !world.seen_by(seat, Target::unit(world.rules(), kind, *at))
+            || !sees(Target::unit(world.rules(), kind, *at))
         {
             continue;
         }
@@ -579,10 +582,9 @@ fn choose_quarry(world: &World, row: &DefendRow, post: &Post, attackers: &[(u8, 
     let near = |centre: [Fx; 3], at: [Fx; 3]| Sq::between(centre, at) <= Sq::of_radius(post.engage);
     let held_in =
         |at: [Fx; 3]| !matches!(pursue, Pursue::Never | Pursue::Unset) || near(post.centre, at);
-    // Keep the quarry while pursue lets the guards follow it.
-    // Kept and followed by what the guards keep sight of ([`guards_see`]): a
-    // quarry they lose is dropped, and is chosen again only where the
-    // beacon's own picture finds it below.
+    // Keep the quarry while pursue lets the guards follow it. Kept, followed
+    // and chosen by what the guards keep sight of ([`guards_see`]): a quarry
+    // they lose is dropped, and is chosen again below only where they see it.
     if let Some(at) = quarry_at(world, post.seat, row.quarry, |target| {
         guards_see(world, row.beacon, post, target)
     }) && allowed(AssetId::new(row.quarry))
@@ -604,6 +606,7 @@ fn choose_quarry(world: &World, row: &DefendRow, post: &Post, attackers: &[(u8, 
                 world,
                 post.seat,
                 (centre, post.engage),
+                |target| guards_see(world, row.beacon, post, target),
                 |asset, at, threat| {
                     let is_armed = threat > Threat::NONE;
                     if is_armed != armed || !near(centre, at) || !held_in(at) || !allowed(asset) {

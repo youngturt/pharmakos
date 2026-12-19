@@ -8,16 +8,17 @@
 // network. A gun at a Commissioned Stake (on your roll, joined by whole
 // buried cable to another Stake on your roll) marks each stranger it
 // challenges and gets no answer from, and every gun on the same network that
-// runs a marking rote can fire on a marked stranger inside its gun's range.
-// A mortar fires on a mark it cannot see itself, while your network sees it:
-// it sees only a short way and reaches far. A contact only Stakes in doubt
-// marked does not count.
+// runs a marking rote can fire on a marked stranger inside its gun's range. A
+// mortar fires on a mark it cannot see itself, while one of your sensors sees
+// it: it sees only a short way and reaches far. A contact only Stakes in
+// doubt marked does not count.
 //
 // Card 1 marks a stranger moving in the reach for the network; a mark is a
 // signal, not a shot, so card 2 fires on the same beat. Card 2 fires on a
 // stranger moving in the reach. Card 3 fires on a stranger another gun of the
-// network marked, inside this gun's range. Card 4 holds the fire while one of
-// your own units that has answered stands in range.
+// network marked, inside this gun's range, even one the mortar cannot see,
+// while one of your sensors does. Card 4 holds the fire while one of your own
+// units that has answered stands in range.
 //
 // A mortar's shell bursts where it lands, and its blast strikes whatever
 // stands there, your own units included: this rote spares your own as
