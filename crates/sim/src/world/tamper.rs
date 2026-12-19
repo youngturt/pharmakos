@@ -428,8 +428,8 @@ impl World {
         if !self.units.hit_points().get(commander)?.is_alive() {
             return None;
         }
-        let stands_at = *self.units.positions().get(commander)?;
-        if !self.seen_by_metered(owner, stands_at, meter) {
+        let seen = self.unit_target(commander)?;
+        if !self.seen_by_metered(owner, seen, meter) {
             return None;
         }
         let column = crate::targeting::column_of(at);

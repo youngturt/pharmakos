@@ -176,6 +176,7 @@ use pharmakos_sim::interpreter::Plan;
 use pharmakos_sim::math::quantity::{Kw, Money, Ms, Tick};
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::runner::{MatchPhase, TickReport};
+use pharmakos_sim::sight::rows::Height;
 use pharmakos_sim::tables::SeatId;
 use pharmakos_verifier::Scope as VerifierScope;
 
@@ -2923,9 +2924,11 @@ impl Surface {
         let sight = WorldSight::of(world);
         let tick = world.tick();
         for shot in world.shots() {
+            // A shot is told at its place, as every world event is.
             let audience = Audience::World {
                 owner: Some(shot.seat),
                 at: crate::view::voxel_of(shot.at),
+                top: pharmakos_sim::sight::rows::Height::PLACE,
             };
             let witnesses = Witnesses::of(&sight, seats.iter().map(|slot| slot.seat), &audience)?;
             let slot = world
@@ -3805,6 +3808,8 @@ impl Surface {
     /// be told of it, so it is refused and never placed at (0, 0, 0).
     fn world_audience(event: &pharmakos_sim::events::Event) -> Result<Audience, Error> {
         Ok(Audience::World {
+            // An event is told at its place: what a seat sees of a place.
+            top: pharmakos_sim::sight::rows::Height::PLACE,
             owner: event.seat,
             at: event.at.map(crate::view::voxel_of_position).ok_or_else(|| {
                 Error::internal(said!(
@@ -6049,7 +6054,7 @@ fn private_place<V: crate::fog::Vision>(
         return None;
     };
     let at = crate::view::voxel_of_position(at);
-    (fog.unfogged(*seat) || sight.sees(*seat, &at)).then_some(at)
+    (fog.unfogged(*seat) || sight.sees(*seat, &at, Height::PLACE)).then_some(at)
 }
 
 /// A feed line's words for `event` as its audience may be told them
@@ -6100,7 +6105,7 @@ fn shot_sight<V: crate::fog::Vision>(
         && event
             .seat
             .zip(event.at.map(crate::view::voxel_of_position))
-            .is_some_and(|(seat, at)| fog.unfogged(seat) || sight.sees(seat, &at));
+            .is_some_and(|(seat, at)| fog.unfogged(seat) || sight.sees(seat, &at, Height::PLACE));
     if seen {
         crate::strings::ShotSight::Seen
     } else {
@@ -7054,7 +7059,16 @@ mod tests {
     struct Everywhere;
 
     impl crate::fog::Vision for Everywhere {
-        fn sees(&self, _seat: SeatId, _at: &pharmakos_proto::gp::v1::Voxel) -> bool {
+        fn sees(
+            &self,
+            _seat: SeatId,
+            _at: &pharmakos_proto::gp::v1::Voxel,
+            _top: pharmakos_sim::sight::rows::Height,
+        ) -> bool {
+            true
+        }
+
+        fn sees_ground(&self, _seat: SeatId, _x: i32, _y: i32) -> bool {
             true
         }
     }
@@ -7199,8 +7213,17 @@ mod tests {
     struct SeesColumn(i32, i32);
 
     impl crate::fog::Vision for SeesColumn {
-        fn sees(&self, _seat: SeatId, at: &pharmakos_proto::gp::v1::Voxel) -> bool {
+        fn sees(
+            &self,
+            _seat: SeatId,
+            at: &pharmakos_proto::gp::v1::Voxel,
+            _top: pharmakos_sim::sight::rows::Height,
+        ) -> bool {
             (at.x, at.y) == (self.0, self.1)
+        }
+
+        fn sees_ground(&self, _seat: SeatId, x: i32, y: i32) -> bool {
+            (x, y) == (self.0, self.1)
         }
     }
 
@@ -10234,7 +10257,16 @@ mod tests {
         use pharmakos_sim::world::{DamageOrder, DamageTarget};
         struct Everywhere;
         impl crate::fog::Vision for Everywhere {
-            fn sees(&self, _seat: SeatId, _at: &pharmakos_proto::gp::v1::Voxel) -> bool {
+            fn sees(
+                &self,
+                _seat: SeatId,
+                _at: &pharmakos_proto::gp::v1::Voxel,
+                _top: pharmakos_sim::sight::rows::Height,
+            ) -> bool {
+                true
+            }
+
+            fn sees_ground(&self, _seat: SeatId, _x: i32, _y: i32) -> bool {
                 true
             }
         }
@@ -10538,6 +10570,7 @@ mod tests {
             Audience::World {
                 owner: Some(seat),
                 at: seen,
+                top: pharmakos_sim::sight::rows::Height::PLACE,
             },
         ] {
             assert_eq!(

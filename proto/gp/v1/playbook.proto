@@ -1029,7 +1029,7 @@ message MotionInReach {}
 
 // The challenge (holdfast.md, section 4): a short sealed question and
 // answer between a machine and what its sensor sees, through the sim's sight
-// seam, which is radius-only. A machine at a Vouched beacon challenges each
+// rule, its radius and its line of sight (M7's `sense1a`). A machine at a Vouched beacon challenges each
 // contact its motion sensor reads (a unit or commander that moved in the arc,
 // or for a gun with no arc in its reach, of any seat), and holds the
 // challenge while the contact stays inside the arc and the reach, or the

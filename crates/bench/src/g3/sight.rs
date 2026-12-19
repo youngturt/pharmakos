@@ -23,6 +23,7 @@
 //! The combat phase's own time, which includes the real calls, is the
 //! segment's per-phase figure; the probe is what isolates the term.
 
+use pharmakos_sim::sight::Target;
 use std::time::Instant;
 
 use pharmakos_sim::math::fixed::{Fx, Sq};
@@ -61,6 +62,7 @@ const RUNS: usize = 3;
 /// How many sensors [`World::seen_by`] visits to answer for `seat` and
 /// `point`: every one up to the first that sees it, or all of them.
 fn visited(world: &World, seat: SeatId, point: [Fx; 3]) -> u64 {
+    let point = Target::place(point);
     let mut at: usize = 0;
     let mut visits: u64 = 0;
     while let Some((sensor, next)) = world.sensor_at(at) {
@@ -197,7 +199,7 @@ fn pass(world: &World, assets: &[Asset], within: &impl Fn(&Asset, &Asset) -> boo
             if !within(gun, target) {
                 continue;
             }
-            std::hint::black_box(world.seen_by(SeatId::new(gun.seat), target.at));
+            std::hint::black_box(world.seen_by(SeatId::new(gun.seat), Target::place(target.at)));
         }
     }
     started.elapsed().as_nanos()

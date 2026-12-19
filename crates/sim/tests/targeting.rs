@@ -361,6 +361,7 @@ fn a_seats_core_is_b_00_and_ids_are_per_seat() {
         resolve_beacon_in(
             &snapshot,
             world.rules(),
+            &world,
             SeatId::new(SEAT),
             BeaconSpec::Own(1),
             None
@@ -371,6 +372,7 @@ fn a_seats_core_is_b_00_and_ids_are_per_seat() {
         resolve_beacon_in(
             &snapshot,
             world.rules(),
+            &world,
             SeatId::new(1),
             BeaconSpec::Own(1),
             None
@@ -381,6 +383,7 @@ fn a_seats_core_is_b_00_and_ids_are_per_seat() {
         resolve_beacon_in(
             &snapshot,
             world.rules(),
+            &world,
             SeatId::new(2),
             BeaconSpec::Own(1),
             None
@@ -392,6 +395,7 @@ fn a_seats_core_is_b_00_and_ids_are_per_seat() {
         resolve_beacon_in(
             &snapshot,
             world.rules(),
+            &world,
             SeatId::new(SEAT),
             BeaconSpec::Foreign(1),
             None
@@ -1061,7 +1065,7 @@ fn the_feature_table_is_regenerated_identically_on_restore() {
 /// position up to and including the first sensor of `seat`'s that sees it, or
 /// every position when none does. Counted from `World::sensor_at`'s own
 /// positions, not from the sim's walk.
-fn seen_rows(world: &World, seat: SeatId, point: [Fx; 3]) -> u64 {
+fn seen_rows(world: &World, seat: SeatId, target: pharmakos_sim::sight::Target) -> u64 {
     let beacons = world.beacons().seats().len();
     let total = beacons + world.units().seats().len() + world.structures().seats().len();
     // Each beacon sensor the walk meets sizes its sphere: the Spire test's
@@ -1079,7 +1083,7 @@ fn seen_rows(world: &World, seat: SeatId, point: [Fx; 3]) -> u64 {
         if at <= beacons {
             spheres += sphere;
         }
-        if sensor.seat == seat && world.sensor_sees(&sensor, point) {
+        if sensor.seat == seat && world.sensor_sees(&sensor, target) {
             return u64::try_from(at).unwrap() + spheres;
         }
     }
@@ -1113,7 +1117,15 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .and_then(|kind| rules.unit(kind).weapon)
             .is_some();
         if hp.is_alive() && enemy(*owner) && armed {
-            rows += seen_rows(world, seat, *at);
+            rows += seen_rows(
+                world,
+                seat,
+                pharmakos_sim::sight::Target::unit(
+                    rules,
+                    pharmakos_sim::tables::UnitKind::from_id(*kind).unwrap(),
+                    *at,
+                ),
+            );
         }
     }
     let structures = world.structures();
@@ -1130,7 +1142,15 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .and_then(|row| row.weapon)
             .is_some();
         if hp.is_alive() && !*building && enemy(*owner) && armed {
-            rows += seen_rows(world, seat, *at);
+            rows += seen_rows(
+                world,
+                seat,
+                pharmakos_sim::sight::Target::structure(
+                    rules,
+                    StructureKind::from_id(*kind).unwrap(),
+                    *at,
+                ),
+            );
         }
     }
     let beacons = world.beacons();
@@ -1154,7 +1174,11 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .map(|(_, id)| *id)
             .min();
         if core == Some(*id) {
-            rows += seen_rows(world, seat, *at);
+            rows += seen_rows(
+                world,
+                seat,
+                pharmakos_sim::sight::Target::beacon(rules, *at),
+            );
         }
     }
     rows

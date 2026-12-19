@@ -58,6 +58,8 @@
 //! setting the lobby typed.
 
 use pharmakos_proto::said;
+use pharmakos_sim::sight::Target;
+use pharmakos_sim::sight::rows::Height;
 use std::path::{Path, PathBuf};
 
 use pharmakos_proto::gp::v1::Voxel;
@@ -922,12 +924,11 @@ impl Host {
 /// from its kind's rules row, the commander's included, and each finished
 /// structure's; a unit or a structure homed to a dormant beacon is powered
 /// down and sees nothing, while the commander keeps its own sight (the
-/// owner's ruling of 2026-10-19, decisions-log item 146). Vision is a radius
-/// with no line of sight (item 144 (4)); the line-of-sight model is the sim's
-/// seam, [`pharmakos_sim::sight::LineOfSight`], and a later model changes
-/// what this answers without a line changing here.
-/// `the_view_uses_the_sims_own_sensor_rule` holds the two together voxel by
-/// voxel.
+/// owner's ruling of 2026-10-19, decisions-log item 146). A sensor sees
+/// what stands in its radius and in its line of sight over the ground (M7,
+/// decisions-log items 351 and 353), as the sim answers it: the snapshot
+/// carries the column tops it was built over.
+/// `the_view_uses_the_sims_own_sensor_rule` holds the two together.
 ///
 /// What a seat **remembers** -- the knowledge store's sightings, with their
 /// ages -- is not live vision and is not here: the beacon listing and the
@@ -988,28 +989,25 @@ impl<'a> WorldSight<'a> {
 }
 
 impl Vision for WorldSight<'_> {
-    fn sees(&self, seat: SeatId, at: &Voxel) -> bool {
+    fn sees(&self, seat: SeatId, at: &Voxel, top: Height) -> bool {
         // A coordinate outside the fixed-point range is off every map, and is
-        // seen by nobody, as the sim's own `Sight::sees` answers it.
-        let (Ok(x), Ok(y), Ok(z)) = (
-            i16::try_from(at.x),
-            i16::try_from(at.y),
-            i16::try_from(at.z),
-        ) else {
-            return false;
-        };
-        let point = [
-            pharmakos_sim::math::fixed::Fx::from_voxels(x),
-            pharmakos_sim::math::fixed::Fx::from_voxels(y),
-            pharmakos_sim::math::fixed::Fx::from_voxels(z),
-        ];
-        self.world.seen_by(seat, point)
+        // seen by nobody, as the sim's own `Sight::sees_at` answers it.
+        pharmakos_sim::sight::point_of([at.x, at.y, at.z])
+            .is_some_and(|at| self.world.seen_by(seat, Target { at, top }))
+    }
+
+    fn sees_ground(&self, seat: SeatId, x: i32, y: i32) -> bool {
+        self.world.ground_seen_by(seat, x, y)
     }
 }
 
 impl Vision for LiveVision {
-    fn sees(&self, seat: SeatId, at: &Voxel) -> bool {
-        self.sight.sees(seat, [at.x, at.y, at.z])
+    fn sees(&self, seat: SeatId, at: &Voxel, top: Height) -> bool {
+        self.sight.sees_at(seat, [at.x, at.y, at.z], top)
+    }
+
+    fn sees_ground(&self, seat: SeatId, x: i32, y: i32) -> bool {
+        self.sight.sees_ground(seat, x, y)
     }
 }
 

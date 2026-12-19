@@ -1302,7 +1302,9 @@ impl Surface {
             Some(voxel) => Some(fx_point(voxel, &at)?),
             None => None,
         };
-        let Some(beacon) = resolve_beacon_in(snapshot, host.rules(), seat, spec, origin) else {
+        let Some(beacon) =
+            resolve_beacon_in(snapshot, host.rules(), host.world(), seat, spec, origin)
+        else {
             let shown = pharmakos_proto::json::grammar::quoted_pointer(&at);
             return Err(Error::not_found(match spec {
                 BeaconSpec::Own(ordinal) => said!(
@@ -1728,6 +1730,11 @@ impl Surface {
                 &Audience::World {
                     owner: Some(owner),
                     at,
+                    top: world
+                        .rules()
+                        .unit(pharmakos_sim::tables::UnitKind::Commander)
+                        .heights
+                        .top,
                 },
             ) {
                 found.push((
@@ -2128,7 +2135,8 @@ impl Surface {
         vision: &V,
         row: usize,
     ) -> Result<Option<(u32, Voxel, SeatId, Seen)>, Error> {
-        let beacons = self.host()?.world().beacons();
+        let world = self.host()?.world();
+        let beacons = world.beacons();
         // A freed row is no beacon at all (S2's plan, E1): listed, it would
         // be a phantom beacon of the no-seat value's.
         let missing = |name: &str| {
@@ -2177,6 +2185,7 @@ impl Surface {
         let audience = Audience::World {
             owner: Some(owner),
             at,
+            top: world.rules().beacon_row().heights.top,
         };
         if !filter.visible(viewer, &audience) {
             return Ok(None);

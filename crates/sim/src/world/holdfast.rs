@@ -573,7 +573,7 @@ impl World {
 
     /// Whether the unit at `row` is a contact `challenger` may hold a
     /// challenge on: alive and of a seat, inside its sensor's cover and its
-    /// reach, and seen by its seat (the sight seam, radius-only).
+    /// reach, and seen by its seat (radius and line of sight, [`crate::sight`]).
     pub(super) fn holds_contact(&self, challenger: &Challenger, row: Row) -> bool {
         let index = row.index();
         let (Some(seat), Some(hp), Some(at)) = (
@@ -589,7 +589,9 @@ impl World {
                 .facing
                 .is_none_or(|facing| crate::rote::in_quarter(facing, challenger.at, *at))
             && Sq::between(challenger.at, *at) <= Sq::of_radius(challenger.reach)
-            && self.seen_by(SeatId::new(challenger.seat), *at)
+            && self
+                .unit_target(index)
+                .is_some_and(|target| self.seen_by(SeatId::new(challenger.seat), target))
     }
 
     /// Whether the unit at `row` is the challenger's own seat's Keybearer

@@ -10,7 +10,14 @@
 //           on the work in hand and they gather at the beacon;
 //   seat 1  seals scenarios/s2/hunt-the-commander.enemy.playbook.jsonc: its
 //           commander walks south down the map to sixty voxels short of seat
-//           0's core, outside the core's autocannon.
+//           0's core, outside the core's autocannon, and holds there.
+//
+// Until M7's `sense1a` the commander's fallback walked it home to its safest
+// beacon, and the force, seeing through hills, ran it down on the way. With
+// line of sight it walks back over a ridge out of the seat's sight, and the
+// force, finding the place it was last seen empty, ends its attack: a hunt
+// loses a quarry the seat cannot see. That is the rule; this file pins the
+// hunt that sees its quarry to the kill, so the quarry holds where it stops.
 //
 // No commander is sighted when seat 0 seals. The target names no seat, so
 // the verifier qualifies it with W0708 (the force waits until the seat sees

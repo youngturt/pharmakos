@@ -291,22 +291,33 @@ fn the_view_reads_every_sensor_the_sim_walks() {
     };
     let inside = |dx: i32| dx.saturating_mul(dx) <= radius.saturating_mul(radius);
     assert!(inside(24) && !inside(25), "24² ≤ 24² < 25²");
+    // Over open ground, so the radius alone decides.
+    let place = pharmakos_sim::sight::Target::place;
     assert!(
-        sphere.sees(&pharmakos_sim::sight::RadiusOnly, point(24)),
+        sphere.sees(&OpenGround, place(point(24))),
         "the boundary voxel is seen"
     );
     assert!(
-        !sphere.sees(&pharmakos_sim::sight::RadiusOnly, point(25)),
+        !sphere.sees(&OpenGround, place(point(25))),
         "one voxel past it is not"
     );
 }
 
+/// Ground that hides nothing: every column's surface is below every line.
+struct OpenGround;
+
+impl pharmakos_sim::sight::Columns for OpenGround {
+    fn surface_at(&self, _x: i32, _y: i32) -> i32 {
+        i32::MIN
+    }
+}
+
 /// The view draws with the sim's own sensor rule and no copy of it (T17,
-/// decisions-log items 107 (6) and 110 (5), and S2's E10): the production
-/// vision and `Sight::sees` -- the interpreter's `within`, per sensor --
-/// agree on every voxel of a square around the core's sphere boundary, for
-/// the seat that owns it and for the seat that does not, and inside the
-/// sphere the owner sees.
+/// decisions-log items 107 (6) and 110 (5), S2's E10, and M7's `sense1a`):
+/// the production vision, the sim's owned `Sight` and the world's own
+/// `seen_by` -- radius and line of sight, per sensor -- agree on every voxel
+/// of a square around the core's sphere boundary, for the seat that owns it
+/// and for the seat that does not, and a seat sees its own core's column.
 #[test]
 fn the_view_uses_the_sims_own_sensor_rule() {
     let surface = hosted(2, SEGMENT_MS, 3);
@@ -316,9 +327,10 @@ fn the_view_uses_the_sims_own_sensor_rule() {
     let sight = LiveVision::of(world);
     let sim = world.sight();
 
-    // Inside the sphere along an axis, the sim and the view both see it.
+    let height = pharmakos_sim::sight::rows::Height::PLACE;
+    // The core's own column: a sensor's own column never hides it.
+    assert!(sim.sees_at(SeatId::new(0), centre, height));
     let along = |dx: i32| [centre[0].saturating_add(dx), centre[1], centre[2]];
-    assert!(sim.sees(SeatId::new(0), along(radius)));
     assert!(world.in_own_sphere(SeatId::new(0), along(radius)));
 
     let mut compared = 0_u32;
@@ -335,20 +347,21 @@ fn the_view_uses_the_sims_own_sensor_rule() {
                     y: at[1],
                     z: at[2],
                 };
+                let point = pharmakos_sim::sight::point_of(at).expect("on the map");
                 for seat in [SeatId::new(0), SeatId::new(1)] {
+                    let told = sight.sees(seat, &voxel, height);
                     assert_eq!(
-                        sight.sees(seat, &voxel),
-                        sim.sees(seat, at),
+                        told,
+                        sim.sees_at(seat, at, height),
                         "seat {} at {at:?}",
                         seat.raw()
                     );
-                    if world.in_own_sphere(seat, at) {
-                        assert!(
-                            sight.sees(seat, &voxel),
-                            "a seat sees inside its own spheres, seat {} at {at:?}",
-                            seat.raw()
-                        );
-                    }
+                    assert_eq!(
+                        told,
+                        world.seen_by(seat, pharmakos_sim::sight::Target::place(point)),
+                        "the world's own answer, seat {} at {at:?}",
+                        seat.raw()
+                    );
                     compared = compared.saturating_add(1);
                 }
             }
@@ -1803,7 +1816,11 @@ fn another_seats_beacon_is_e_nn_minted_where_the_lull_opens() {
 struct Everything;
 
 impl Vision for Everything {
-    fn sees(&self, _seat: SeatId, _at: &Voxel) -> bool {
+    fn sees(&self, _seat: SeatId, _at: &Voxel, _top: pharmakos_sim::sight::rows::Height) -> bool {
+        true
+    }
+
+    fn sees_ground(&self, _seat: SeatId, _x: i32, _y: i32) -> bool {
         true
     }
 }

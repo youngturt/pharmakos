@@ -1345,7 +1345,14 @@ fn beacon_place(
         Place::Safest(_) => BeaconSpec::Safest,
         Place::Voxel(_) | Place::On(_) | Place::Covering(_) | Place::Toward(_) => return None,
     };
-    let id = resolve_beacon_in(snapshot, reader.world.rules(), reader.seat, spec, None)?;
+    let id = resolve_beacon_in(
+        snapshot,
+        reader.world.rules(),
+        reader.world,
+        reader.seat,
+        spec,
+        None,
+    )?;
     beacon_point(reader.world, id)
 }
 
@@ -1359,7 +1366,14 @@ fn interface_beacon(
     reference: Option<&BeaconRef>,
 ) -> Option<(BeaconId, [Fx; 3])> {
     let spec = crate::surface::plan_words::beacon_spec(reference?, reader.world.rules()).ok()?;
-    let id = resolve_beacon_in(snapshot, reader.world.rules(), reader.seat, spec, None)?;
+    let id = resolve_beacon_in(
+        snapshot,
+        reader.world.rules(),
+        reader.world,
+        reader.seat,
+        spec,
+        None,
+    )?;
     Some((id, beacon_point(reader.world, id)?))
 }
 

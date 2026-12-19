@@ -1182,7 +1182,7 @@ const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.MotionInReach".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.MotionInReach".into() }}
 /// The challenge (holdfast.md, section 4): a short sealed question and
 /// answer between a machine and what its sensor sees, through the sim's sight
-/// seam, which is radius-only. A machine at a Vouched beacon challenges each
+/// rule, its radius and its line of sight (M7's `sense1a`). A machine at a Vouched beacon challenges each
 /// contact its motion sensor reads (a unit or commander that moved in the arc,
 /// or for a gun with no arc in its reach, of any seat), and holds the
 /// challenge while the contact stays inside the arc and the reach, or the
@@ -5403,9 +5403,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Power".into
         /// item 90: 4
         #[prost(uint32, tag="7")]
         pub interface_range_voxels: u32,
-        /// How far the commander sees, in voxels: everything within this radius,
-        /// with no line of sight (decisions-log item 144 (4); the register's
-        /// S1-34). A row beside the per-kind `vision_radius_voxels` of `UnitKind`
+        /// How far the commander sees, in voxels: what stands within this radius
+        /// and in its line of sight over the ground (decisions-log items 144 (4)
+        /// and 351; M7's `sense1a`; the register's S1-34). A row beside the per-kind `vision_radius_voxels` of `UnitKind`
         /// and `StructureKind`, because the commander is not a unit kind. S2's
         /// `ids` #123 reads the row through the one sensor interface (S2's plan,
         /// E10), and revision 6 set it to decision 17's proposal.
@@ -5621,8 +5621,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Map".into()
         pub draw_kw: u32,
         #[prost(uint32, tag="4")]
         pub cost_per_second: u32,
-        /// How far the kind sees, in voxels: everything within this radius, with
-        /// no line of sight (decisions-log item 144 (4); the register's S1-34).
+        /// How far the kind sees, in voxels: what stands within this radius and in
+        /// its line of sight over the ground (decisions-log items 144 (4) and 351;
+        /// M7's `sense1a`; the register's S1-34).
         /// S2's `ids` #123 reads the rows through the one sensor interface (S2's
         /// plan, E10) and deleted the sim's old constant; revision 6 set them to
         /// decision 17's proposal. The marker is on `Units`.

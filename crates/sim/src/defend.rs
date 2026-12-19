@@ -81,6 +81,7 @@ use crate::ids::Row;
 use crate::knowledge::AssetId;
 use crate::math::fixed::{Fx, Sq};
 use crate::seams::MandateKind;
+use crate::sight::Target;
 use crate::tables::{
     BeaconId, DefendRow, NO_QUARRY, Pursue, SeatId, StructureKind, UnitId, UnitKind,
 };
@@ -115,9 +116,42 @@ pub(crate) fn for_each_known_threat<F: FnMut(Known)>(world: &World, seat: SeatId
 /// ([`World::seen_by_metered`]), and the beacon rows each
 /// [`crate::power::core_of`] it asks reads. What it hands `each` is
 /// [`for_each_known_threat`]'s.
-pub(crate) fn for_each_known_threat_metered<M, F>(
+pub(crate) fn for_each_known_threat_metered<M, F>(world: &World, seat: SeatId, meter: &M, each: F)
+where
+    M: crate::seams::Meter + ?Sized,
+    F: FnMut(Known),
+{
+    walk_known_threats(world, seat, None, meter, each);
+}
+
+/// [`for_each_known_threat`] held to the sphere centred on `centre`, of radius
+/// `radius`: an asset outside it is passed over before its line of sight is
+/// asked, which is what keeps a sphere's question as cheap as its sphere
+/// (M7's `sense1a`). What it hands `each` is what
+/// [`for_each_known_threat`] hands inside the sphere.
+fn for_each_known_threat_near<F: FnMut(Known)>(
     world: &World,
     seat: SeatId,
+    centre: [Fx; 3],
+    radius: Fx,
+    each: F,
+) {
+    walk_known_threats(
+        world,
+        seat,
+        Some((centre, Sq::of_radius(radius))),
+        &(),
+        each,
+    );
+}
+
+/// The walk behind [`for_each_known_threat_metered`] and
+/// [`for_each_known_threat_near`]: `near`, when given, passes over an asset
+/// outside it before its line of sight is asked.
+fn walk_known_threats<M, F>(
+    world: &World,
+    seat: SeatId,
+    near: Option<([Fx; 3], Sq)>,
     meter: &M,
     mut each: F,
 ) where
@@ -136,12 +170,14 @@ pub(crate) fn for_each_known_threat_metered<M, F>(
         if !hp.is_alive() || !enemy(seat, *owner) {
             continue;
         }
-        let Some(weapon) =
-            UnitKind::from_id(*kind).and_then(|kind| world.rules().unit(kind).weapon)
-        else {
+        let Some(kind) = UnitKind::from_id(*kind) else {
             continue;
         };
-        report(world, seat, *at, weapon, meter, &mut each);
+        let Some(weapon) = world.rules().unit(kind).weapon else {
+            continue;
+        };
+        let target = Target::unit(world.rules(), kind, *at);
+        report(world, seat, near, target, weapon, meter, &mut each);
     }
     let structures = world.structures();
     let rows = structures
@@ -156,13 +192,14 @@ pub(crate) fn for_each_known_threat_metered<M, F>(
         if !hp.is_alive() || *building || !enemy(seat, *owner) {
             continue;
         }
-        let Some(weapon) = StructureKind::from_id(*kind)
-            .and_then(|kind| world.rules().structure(kind))
-            .and_then(|row| row.weapon)
-        else {
+        let Some(kind) = StructureKind::from_id(*kind) else {
             continue;
         };
-        report(world, seat, *at, weapon, meter, &mut each);
+        let Some(weapon) = world.rules().structure(kind).and_then(|row| row.weapon) else {
+            continue;
+        };
+        let target = Target::structure(world.rules(), kind, *at);
+        report(world, seat, near, target, weapon, meter, &mut each);
     }
     let beacons = world.beacons();
     let rows = beacons
@@ -185,7 +222,8 @@ pub(crate) fn for_each_known_threat_metered<M, F>(
         report(
             world,
             seat,
-            *at,
+            near,
+            Target::beacon(world.rules(), *at),
             world.rules().core_weapon(),
             meter,
             &mut each,
@@ -198,18 +236,22 @@ pub(crate) fn enemy(seat: SeatId, owner: u8) -> bool {
     SeatId::new(owner).is_some() && owner != seat.raw()
 }
 
-/// Hand one armed enemy asset to `each` when `seat` sees it.
+/// Hand one armed enemy asset to `each` when `seat` sees it (and it stands
+/// inside `near`, when that is given).
 fn report<M: crate::seams::Meter + ?Sized, F: FnMut(Known)>(
     world: &World,
     seat: SeatId,
-    at: [Fx; 3],
+    near: Option<([Fx; 3], Sq)>,
+    target: Target,
     weapon: WeaponRow,
     meter: &M,
     each: &mut F,
 ) {
-    if world.seen_by_metered(seat, at, meter) {
+    if near.is_none_or(|(centre, limit)| Sq::between(target.at, centre) <= limit)
+        && world.seen_by_metered(seat, target, meter)
+    {
         each(Known {
-            at,
+            at: target.at,
             threat: Threat::of(Some(weapon)),
             weapon,
         });
@@ -246,12 +288,9 @@ pub(crate) fn sphere_threat<M: crate::seams::Meter + ?Sized>(
 /// `centre`, of radius `radius`: a Defend beacon's work in hand for its guards (decision 13).
 #[must_use]
 pub(crate) fn threats_in_sphere(world: &World, seat: SeatId, centre: [Fx; 3], radius: Fx) -> u32 {
-    let limit = Sq::of_radius(radius);
     let mut count: u32 = 0;
-    for_each_known_threat(world, seat, |known| {
-        if Sq::between(known.at, centre) <= limit {
-            count = count.saturating_add(1);
-        }
+    for_each_known_threat_near(world, seat, centre, radius, |_| {
+        count = count.saturating_add(1);
     });
     count
 }
@@ -386,14 +425,18 @@ impl Candidate {
     }
 }
 
-/// The enemy units `seat` sees, with where each stands and its threat, in
-/// ascending row: a quarry's candidates. Unarmed units are candidates too, at
-/// no threat, so they rank after every armed one.
+/// The enemy units `seat` sees inside the sphere centred on `centre`, of
+/// radius `radius`, with where each stands and its threat, in ascending row: a
+/// quarry's candidates. Unarmed units are candidates too, at no threat, so
+/// they rank after every armed one. A unit outside the sphere is passed over
+/// before its line of sight is asked.
 fn for_each_seen_enemy_unit<F: FnMut(AssetId, [Fx; 3], Threat)>(
     world: &World,
     seat: SeatId,
+    (centre, radius): ([Fx; 3], Fx),
     mut each: F,
 ) {
+    let limit = Sq::of_radius(radius);
     let units = world.units();
     let rows = units
         .seats()
@@ -403,14 +446,20 @@ fn for_each_seen_enemy_unit<F: FnMut(AssetId, [Fx; 3], Threat)>(
         .zip(units.positions())
         .zip(Row::all());
     for ((((owner, kind), hp), at), row) in rows {
-        if !hp.is_alive() || !enemy(seat, *owner) || !world.seen_by(seat, *at) {
+        let Some(kind) = UnitKind::from_id(*kind) else {
+            continue;
+        };
+        if !hp.is_alive()
+            || !enemy(seat, *owner)
+            || Sq::between(*at, centre) > limit
+            || !world.seen_by(seat, Target::unit(world.rules(), kind, *at))
+        {
             continue;
         }
         let Some(asset) = units.id_of(row).and_then(|id| AssetId::of_unit(id).ok()) else {
             continue;
         };
-        let weapon = UnitKind::from_id(*kind).and_then(|kind| world.rules().unit(kind).weapon);
-        each(asset, *at, Threat::of(weapon));
+        each(asset, *at, Threat::of(world.rules().unit(kind).weapon));
     }
 }
 
@@ -428,8 +477,8 @@ fn seen_unit_at(world: &World, seat: SeatId, quarry: u32) -> Option<[Fx; 3]> {
     let index = row.index();
     let owner = world.units().seats().get(index).copied()?;
     let alive = world.units().hit_points().get(index)?.is_alive();
-    let at = world.units().positions().get(index).copied()?;
-    (alive && enemy(seat, owner) && world.seen_by(seat, at)).then_some(at)
+    let target = world.unit_target(index)?;
+    (alive && enemy(seat, owner) && world.seen_by(seat, target)).then_some(target.at)
 }
 
 /// The centres guards intercept threats near, in tier order (see the module
@@ -525,20 +574,25 @@ fn choose_quarry(world: &World, row: &DefendRow, post: &Post, attackers: &[(u8, 
         let mut chosen = NO_QUARRY;
         for_each_tier(world, row, post, |centre| {
             let mut best: Option<Candidate> = None;
-            for_each_seen_enemy_unit(world, post.seat, |asset, at, threat| {
-                let is_armed = threat > Threat::NONE;
-                if is_armed != armed || !near(centre, at) || !held_in(at) || !allowed(asset) {
-                    return;
-                }
-                let found = Candidate {
-                    asset,
-                    threat,
-                    d2: Sq::between(centre, at),
-                };
-                if best.is_none_or(|held| found.beats(&held)) {
-                    best = Some(found);
-                }
-            });
+            for_each_seen_enemy_unit(
+                world,
+                post.seat,
+                (centre, post.engage),
+                |asset, at, threat| {
+                    let is_armed = threat > Threat::NONE;
+                    if is_armed != armed || !near(centre, at) || !held_in(at) || !allowed(asset) {
+                        return;
+                    }
+                    let found = Candidate {
+                        asset,
+                        threat,
+                        d2: Sq::between(centre, at),
+                    };
+                    if best.is_none_or(|held| found.beats(&held)) {
+                        best = Some(found);
+                    }
+                },
+            );
             match best {
                 Some(found) => {
                     chosen = found.asset.raw();

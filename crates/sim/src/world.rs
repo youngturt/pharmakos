@@ -10866,8 +10866,12 @@ mod ids_tests {
             centre[1].floor_voxels(),
             centre[2].floor_voxels(),
         ];
-        assert_eq!(sight.sees(SEAT, voxel), spheres.contains(SEAT, voxel));
-        assert!(sight.sees(SEAT, voxel));
+        let place = crate::sight::rows::Height::PLACE;
+        assert_eq!(
+            sight.sees_at(SEAT, voxel, place),
+            spheres.contains(SEAT, voxel)
+        );
+        assert!(sight.sees_at(SEAT, voxel, place));
     }
 
     /// S2's plan, E1, the fix pass: a restore refuses every row this sim does

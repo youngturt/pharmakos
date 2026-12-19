@@ -232,12 +232,12 @@ impl Witnesses {
         seats: impl IntoIterator<Item = SeatId>,
         audience: &Audience,
     ) -> Result<Witnesses, Error> {
-        let Audience::World { owner, at } = audience else {
+        let Audience::World { owner, at, top } = audience else {
             return Ok(Witnesses::NONE);
         };
         let mut bits = 0_u8;
         for seat in seats {
-            if *owner != Some(seat) && vision.sees(seat, at) {
+            if *owner != Some(seat) && vision.sees(seat, at, *top) {
                 bits |= Witnesses::bit(seat).ok_or_else(|| {
                     Error::internal(said!(
                         "seat {} is past the eight seats a feed's witness set holds",
@@ -303,8 +303,18 @@ impl Witnesses {
 struct Witnessed(Witnesses);
 
 impl Vision for Witnessed {
-    fn sees(&self, seat: SeatId, _at: &pharmakos_proto::gp::v1::Voxel) -> bool {
+    fn sees(
+        &self,
+        seat: SeatId,
+        _at: &pharmakos_proto::gp::v1::Voxel,
+        _top: pharmakos_sim::sight::rows::Height,
+    ) -> bool {
         self.0.contains(seat)
+    }
+
+    /// A feed line is told by who witnessed it, never by a column.
+    fn sees_ground(&self, _seat: SeatId, _x: i32, _y: i32) -> bool {
+        false
     }
 }
 
@@ -1190,6 +1200,7 @@ mod tests {
         Audience::World {
             owner: Some(SeatId::new(seat)),
             at: Voxel { x: 1, y: 2, z: 3 },
+            top: pharmakos_sim::sight::rows::Height::PLACE,
         }
     }
 
@@ -1701,7 +1712,16 @@ mod tests {
     struct Sees(bool);
 
     impl Vision for Sees {
-        fn sees(&self, _seat: SeatId, _at: &Voxel) -> bool {
+        fn sees(
+            &self,
+            _seat: SeatId,
+            _at: &Voxel,
+            _top: pharmakos_sim::sight::rows::Height,
+        ) -> bool {
+            self.0
+        }
+
+        fn sees_ground(&self, _seat: SeatId, _x: i32, _y: i32) -> bool {
             self.0
         }
     }

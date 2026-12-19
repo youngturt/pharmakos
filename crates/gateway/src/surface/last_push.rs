@@ -947,7 +947,7 @@ fn render_feed(feed: &SavedFeed, format_version: u32) -> Json {
                 Audience::Private(seat) => {
                     object(vec![("to", text("private")), ("seat", seat_json(seat))])
                 }
-                Audience::World { owner, at } => object(vec![
+                Audience::World { owner, at, .. } => object(vec![
                     ("to", text("world")),
                     ("owner", nullable(owner, seat_json)),
                     (
@@ -1058,7 +1058,14 @@ fn parse_feed(value: &Json, format_version: u32) -> Result<SavedFeed, Error> {
                     },
                     _ => return Err(damaged("a line's place is not three coordinates")),
                 };
-                Audience::World { owner, at }
+                // A feed line is told at its place (`Surface::world_audience`
+                // and the shots' audience), so the save keeps no height: a
+                // place's is the line's.
+                Audience::World {
+                    owner,
+                    at,
+                    top: pharmakos_sim::sight::rows::Height::PLACE,
+                }
             }
             _ => return Err(damaged("a line's audience is not public, private or world")),
         };
