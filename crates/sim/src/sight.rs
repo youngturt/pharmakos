@@ -512,6 +512,47 @@ pub fn point_of(voxel: [i32; 3]) -> Option<[Fx; 3]> {
 }
 
 impl World {
+    /// The asset's own eyes (M7's `sense1a`; `sensing.md`, section 4): its
+    /// sensor as [`World::sensor_at`] walks it, or `None` when it has none (it
+    /// is dead or freed, it is dark, or it is no seat's). What a gun, a
+    /// raider and a challenge look through, rather than its seat's whole
+    /// picture.
+    #[must_use]
+    pub fn sensor_of(&self, asset: AssetId) -> Option<Sensor> {
+        let index = match asset.tag() {
+            AssetId::TAG_UNIT => self.units().row_of(UnitId::new(asset.index())).ok()?,
+            AssetId::TAG_STRUCTURE => self
+                .structures()
+                .row_of(StructureId::new(asset.index()))
+                .ok()?,
+            AssetId::TAG_BEACON => self.beacons().row_of(BeaconId::new(asset.index())).ok()?,
+            _ => return None,
+        }
+        .index();
+        match asset.tag() {
+            AssetId::TAG_UNIT => self.unit_sensor(index),
+            AssetId::TAG_STRUCTURE => self.structure_sensor(index),
+            _ => self.beacon_sensor(index, &()),
+        }
+    }
+
+    /// Whether the party homed to `home` sees `target` (M7's `sense1a`;
+    /// `sensing.md`, section 4): one of the units homed there whose sensor is
+    /// on, an Attack beacon's force or a Defend beacon's guards and pickets.
+    /// What a party that has gone out follows and gives up by. It allocates
+    /// nothing.
+    #[must_use]
+    pub fn party_sees(&self, home: BeaconId, target: Target) -> bool {
+        let surface = self.ground().surface;
+        self.units()
+            .homes()
+            .iter()
+            .enumerate()
+            .filter(|(_, homed)| **homed == home)
+            .filter_map(|(row, _)| self.unit_sensor(row))
+            .any(|sensor| sensor.sees(surface, target))
+    }
+
     /// The sensor at position `at` of the walk over every sensor, and the
     /// position after it, or `None` once the walk is done (S2's plan, E10).
     ///

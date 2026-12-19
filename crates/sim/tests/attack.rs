@@ -33,6 +33,7 @@ use pharmakos_sim::pathing::route::{Surcharge, Zone, route, route_with};
 use pharmakos_sim::pathing::search::Scratch;
 use pharmakos_sim::runner::{MatchPhase, Runner, SealRefused};
 use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::sight::Target;
 use pharmakos_sim::snapshot::Snapshot;
 use pharmakos_sim::tables::{BeaconId, Common, PRIORITY_NORMAL, SeatId, UnitId, UnitKind};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
@@ -45,6 +46,7 @@ const SEED: u64 = 0x00F1_2E00_C0DE_0001;
 /// `MandateSettings.Roe`'s wire values.
 const RETURN_FIRE: u8 = 2;
 const FREE_FIRE: u8 = 3;
+const HOLD_FIRE: u8 = 1;
 
 fn rules() -> RulesTable {
     let path = default_rules_path().unwrap_or_else(|| PathBuf::from("rules/rules.v1.json"));
@@ -484,8 +486,10 @@ fn a_hunted_commander_is_retargeted_while_seen_and_lost_when_not() {
     assert!(launched, "a fresh sighting launches the hunt");
     let hunted = AssetId::of_unit(commander).unwrap().raw();
     assert_eq!(row(runner.world(), post).target, hunted);
-    // While a sensor sees it, the hunt follows it live.
-    let moved = ground(runner.world(), here, 14, 6);
+    // While the force sees it, the hunt follows it live (M7's `sense1a`: the
+    // force's own eyes, so it moves in the raider's own sight).
+    let by = unit_at(runner.world(), raider);
+    let moved = ground(runner.world(), by, 4, 3);
     assert!(runner.world_mut().place_unit_directly(commander, moved));
     play(&mut runner, 2, &mut log);
     assert!(
@@ -518,14 +522,12 @@ fn a_hunted_commander_is_retargeted_while_seen_and_lost_when_not() {
     let _ = unit_at(runner.world(), raider);
 }
 
-/// M7's `sense1a`: a hunted commander that steps behind a wall a few voxels
-/// on is lost at once, because the seat still sees the place it last saw it,
-/// and nothing stands there. A hunt goes on to a sighting only while the
-/// place itself is out of sight. (Part two puts the hunt on its party's own
-/// eyes, which must walk there to see the place empty; `sensing.md`,
-/// section 4.)
+/// A hunt is given up by the force's own eyes (M7's `sense1a`; `sensing.md`,
+/// section 4): seat 0's scout sees the hunted commander's place empty at
+/// once, but the raider is far off, and the hunt is lost only once the raider
+/// itself sees the place.
 #[test]
-fn a_commander_behind_a_wall_is_lost_where_the_seat_saw_it_go() {
+fn a_hunt_is_lost_only_once_the_force_sees_the_place_empty() {
     let mut fixture = world();
     let here = field(&fixture);
     let post = attack(
@@ -535,10 +537,19 @@ fn a_commander_behind_a_wall_is_lost_where_the_seat_saw_it_go() {
         FREE_FIRE,
         raid(Aim::Commander(Some(1)), 1),
     );
-    let _raider = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let raider = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
     let commander = fixture.commander_of(seat(1)).expect("a commander");
-    let seen_at = ground(&fixture, here, 14, 6);
+    let seen_at = ground(&fixture, here, 30, 0);
     assert!(fixture.place_unit_directly(commander, seen_at));
+    let watch_at = ground(&fixture, here, 26, 4);
+    let watch = beacon(
+        &mut fixture,
+        seat(0),
+        watch_at,
+        MandateKind::Build,
+        HOLD_FIRE,
+    );
+    unit(&mut fixture, seat(0), watch, UnitKind::Scout, watch_at);
     let mut runner = pushing(fixture);
     let mut log = Vec::new();
     let launched = play_until(&mut runner, 100, &mut log, |world, _| {
@@ -548,49 +559,36 @@ fn a_commander_behind_a_wall_is_lost_where_the_seat_saw_it_go() {
             .is_some_and(|row| row.phase == Phase::Launched)
     });
     assert!(launched, "a fresh sighting launches the hunt");
-    // A ring of stone six high round a column four voxels further on.
-    let hide = ground(runner.world(), here, 18, 6);
-    let [hx, hy] = column(hide);
-    let mut edits = Vec::new();
-    for dx in -1_i32..=1 {
-        for dy in -1_i32..=1 {
-            if (dx, dy) == (0, 0) {
-                continue;
-            }
-            let (x, y) = (hx + dx, hy + dy);
-            let top = runner.world().voxels().top_solid_z(x, y).expect("ground");
-            let floor = hide[2].floor_voxels();
-            for z in (top + 1)..=(floor + 6) {
-                edits.push([x, y, z]);
-            }
-        }
-    }
-    let mut left = edits.as_slice();
-    while let Some((&at, rest)) = left.split_first() {
-        match runner.world_mut().request_voxel_edit(VoxelEdit::Set {
-            at,
-            material: Material::STONE,
-            by: None,
-        }) {
-            Ok(()) => left = rest,
-            Err(_) => play(&mut runner, 1, &mut log),
-        }
-    }
-    play(&mut runner, 1, &mut log);
-    assert_eq!(fired(&log, EventKind::AttackEnded), 0, "still hunting");
-    assert!(runner.world_mut().place_unit_directly(commander, hide));
-    let ended = play_until(&mut runner, 3, &mut log, |_, log| {
+    let gone = ground(runner.world(), here, 30, 70);
+    assert!(runner.world_mut().place_unit_directly(commander, gone));
+    let place = Target::unit(runner.world().rules(), UnitKind::Commander, seen_at);
+    assert!(
+        runner.world().seen_by(seat(0), place),
+        "the scout sees the place"
+    );
+    play(&mut runner, 3, &mut log);
+    assert_eq!(
+        fired(&log, EventKind::AttackEnded),
+        0,
+        "the force has not seen it, so the hunt goes on"
+    );
+    let vision = runner
+        .world()
+        .rules()
+        .unit(UnitKind::Raider)
+        .vision_radius_voxels;
+    let ended = play_until(&mut runner, 2_000, &mut log, |_, log| {
         fired(log, EventKind::AttackEnded) > 0
     });
-    assert!(ended, "lost at once, where the seat saw it go");
+    assert!(ended, "lost once the raider comes to look");
     let end = log
         .iter()
         .find(|event| event.kind == EventKind::AttackEnded)
         .unwrap();
     assert_eq!(end.value, 1, "the commander is lost");
     assert!(
-        runner.world().commander_of(seat(1)).is_some(),
-        "alive, behind the wall"
+        within(unit_at(runner.world(), raider), seen_at, vision),
+        "where the raider itself sees the place"
     );
 }
 

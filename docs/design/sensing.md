@@ -25,7 +25,8 @@ independent review.
 
 So news moves in two ways only: along whole cable, or on foot. Radio (M8) will be the third, and
 what it carries is unconfirmed. Until `sense1b` every sensor a seat owns fills one picture at once
-(`World::seen_by`), each seeing only along its lines since `sense1a` (item 353).
+(`World::seen_by`), each seeing only along its lines since `sense1a` (item 353); and from its part two a gun, a raider
+and a challenge choose by their own eyes, and a party that has gone out follows by its own (item 354).
 
 Ruled: that a gun needs its own sight, that the Stakes cabled to the core report, and that a unit
 reports when it gets back, but for the commander, whose look the seat knows in a Lull (question
@@ -303,7 +304,7 @@ decided.*
 |---|---|---|---|
 | `sight0` (built, item 348) | the one sight function, the walk that line of sight will ask, and the figures sections 2, 3.3 and 5 are set from | no | two |
 | `sense0` (built as `sense0a`, item 352) | the contract: eye and top heights and the sensing rows. The rest of it, `sense0b`, is dissolved into the lanes that first write or read each piece (item 353 (6)) | the rules hash | two |
-| `sense1a` (part one built, item 353) | the sim: line of sight, in every place section 2 names (part one), and every machine on its own eyes or its party's (part two) | yes | two each |
+| `sense1a` (built, items 353 and 354) | the sim: line of sight, in every place section 2 names (part one), and every machine on its own eyes or its party's (part two) | yes | two each |
 | `sense1b` | the sim: groups, reports, what a unit carries, marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`), a report's two times and its unconfirmed flag, carried news, the scouts' routing (item 227, point 32) | yes | two |
 | `sense1c` | the sim: a seat's ground and its graph, walking by it, and rule A | yes | two |
 | `sense1d` | the sim: the Sensor Spire, its pulse and its licence | yes | two |

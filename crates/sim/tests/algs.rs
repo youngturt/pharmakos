@@ -592,7 +592,7 @@ fn is_dark(world: &World, beacon: BeaconId) -> bool {
 // --- Clear blast and own fire. ---------------------------------------------
 
 /// Seat 0's mortar running `cards` at a vouched field Stake with a
-/// judgement House, and seat 1's raider walking through its reach; with
+/// judgement House, and seat 1's raider moving in its reach; with
 /// `escort`, a scout of seat 0's put at the raider's side each tick.
 fn mortar(cards: &[Card], algs: &[Licence], escort: bool) -> (Vec<Event>, World) {
     let mut world = world();
@@ -615,18 +615,24 @@ fn mortar(cards: &[Card], algs: &[Licence], escort: bool) -> (Vec<Event>, World)
         assert!(world.award_licence_directly(SEAT, *licence, 0));
     }
     let theirs = enemy_beacon(&mut world, here);
-    let start = ground(&world, here, -4, 12);
+    // Inside the mortar's own sight of 12 (M7's `sense1a`: it fires on its
+    // own eyes but for a mark).
+    let start = ground(&world, here, -4, 8);
     let raider = world
         .field_unit(ENEMY, theirs, UnitKind::Raider, start)
         .expect("a raider");
-    let to = ground(&world, here, 4, 16);
-    world.send_unit_directly(raider.raw(), to);
+    // Kept moving there, a step and back every few ticks, since its own
+    // walk home leaves that sight before a challenge has run.
+    let steps = [start, ground(&world, here, -3, 8)];
     let scout = escort.then(|| {
         world
             .field_unit(SEAT, home, UnitKind::Scout, start)
             .expect("a scout")
     });
-    push(world, 200, &mut |world, _| {
+    push(world, 200, &mut |world, tick| {
+        if tick % 4 == 0 {
+            let _ = world.place_unit_directly(raider, steps[usize::from(tick % 8 == 0)]);
+        }
         if let Some(scout) = scout
             && let Ok(row) = world.units().row_of(raider)
         {

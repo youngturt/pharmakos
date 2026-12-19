@@ -43,7 +43,9 @@
 //! * **The quarry.** Kept while the beacon's `pursue` lets the guards follow
 //!   it -- `NEVER`, while it is inside the engagement radius (or near a
 //!   protected asset); `SPHERE_EDGE`, while it is inside the sphere;
-//!   `WHILE_IN_REACH`, while the seat sees it -- and otherwise chosen again:
+//!   `WHILE_IN_REACH`, while the guards keep sight of it: inside the
+//!   sphere by the Stake's own picture, past it by their own eyes (M7's
+//!   `sense1a`) -- and otherwise chosen again, from what its seat sees:
 //!   first among the threats near the commander, when the protect list holds
 //!   `my_commander` and the commander is inside the sphere (spec section 4:
 //!   "guards escort the commander and intercept threats near it while it is
@@ -463,9 +465,16 @@ fn for_each_seen_enemy_unit<F: FnMut(AssetId, [Fx; 3], Threat)>(
     }
 }
 
-/// Where an enemy unit the seat sees stands, or `None` when it is dead, gone,
-/// no enemy's or unseen.
-fn seen_unit_at(world: &World, seat: SeatId, quarry: u32) -> Option<[Fx; 3]> {
+/// Where an enemy unit stands that `sees` sees, or `None` when it is dead,
+/// gone, no enemy of `seat`'s or unseen: a guard's own eyes when it fires, the
+/// party's when the guards keep and follow it (M7's `sense1a`; `sensing.md`,
+/// section 4).
+fn quarry_at(
+    world: &World,
+    seat: SeatId,
+    quarry: u32,
+    sees: impl Fn(Target) -> bool,
+) -> Option<[Fx; 3]> {
     if quarry == NO_QUARRY {
         return None;
     }
@@ -478,7 +487,20 @@ fn seen_unit_at(world: &World, seat: SeatId, quarry: u32) -> Option<[Fx; 3]> {
     let owner = world.units().seats().get(index).copied()?;
     let alive = world.units().hit_points().get(index)?.is_alive();
     let target = world.unit_target(index)?;
-    (alive && enemy(seat, owner) && world.seen_by(seat, target)).then_some(target.at)
+    (alive && enemy(seat, owner) && sees(target)).then_some(target.at)
+}
+
+/// Whether the guards of the Defend beacon `home` keep sight of `target`
+/// (M7's `sense1a`; `sensing.md`, section 4): inside its sphere, by the
+/// Stake's own picture (its seat's, until a group of Stakes holds one of its
+/// own, `sense1b`); past it, once they are out, only by what one of its
+/// guards or pickets itself sees ([`World::party_sees`]).
+fn guards_see(world: &World, home: BeaconId, post: &Post, target: Target) -> bool {
+    if Sq::between(target.at, post.centre) <= Sq::of_radius(post.sphere) {
+        world.seen_by(post.seat, target)
+    } else {
+        world.party_sees(home, target)
+    }
 }
 
 /// The centres guards intercept threats near, in tier order (see the module
@@ -558,8 +580,12 @@ fn choose_quarry(world: &World, row: &DefendRow, post: &Post, attackers: &[(u8, 
     let held_in =
         |at: [Fx; 3]| !matches!(pursue, Pursue::Never | Pursue::Unset) || near(post.centre, at);
     // Keep the quarry while pursue lets the guards follow it.
-    if let Some(at) = seen_unit_at(world, post.seat, row.quarry)
-        && allowed(AssetId::new(row.quarry))
+    // Kept and followed by what the guards keep sight of ([`guards_see`]): a
+    // quarry they lose is dropped, and is chosen again only where the
+    // beacon's own picture finds it below.
+    if let Some(at) = quarry_at(world, post.seat, row.quarry, |target| {
+        guards_see(world, row.beacon, post, target)
+    }) && allowed(AssetId::new(row.quarry))
     {
         let keep = match pursue {
             Pursue::WhileInReach => true,
@@ -803,7 +829,9 @@ pub(crate) fn run_guard(world: &mut World, unit: u32) -> bool {
     let Some(here) = world.units().positions().get(index).copied() else {
         return true;
     };
-    if let Some(at) = seen_unit_at(world, post.seat, row.quarry) {
+    if let Some(at) = quarry_at(world, post.seat, row.quarry, |target| {
+        guards_see(world, row.beacon, &post, target)
+    }) {
         let reach = world
             .units()
             .kinds()
@@ -873,19 +901,14 @@ pub(crate) fn run_picket(world: &mut World, unit: u32) -> bool {
 pub(crate) fn quarry_in_range(
     world: &World,
     home: BeaconId,
-    from: [Fx; 3],
+    eyes: &crate::sight::Sensor,
     range: Fx,
 ) -> Option<(UnitId, [Fx; 3])> {
     let row = world.defend().row_of(home)?;
-    let seat = SeatId::new(
-        world
-            .beacons()
-            .seats()
-            .get(world.beacons().row_of(home).ok()?.index())
-            .copied()?,
-    );
-    let at = seen_unit_at(world, seat, row.quarry)?;
-    crate::programs::within(from, at, range)
+    let at = quarry_at(world, eyes.seat, row.quarry, |target| {
+        world.sensor_sees(eyes, target)
+    })?;
+    crate::programs::within(eyes.centre, at, range)
         .then(|| (UnitId::new(AssetId::new(row.quarry).index()), at))
 }
 

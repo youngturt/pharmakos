@@ -473,7 +473,8 @@ state. In M8, every contact that arrives by radio is unconfirmed by the same rul
 
 *As built by M6's `tamp1m` (decisions-log item 342; decided, the main session's, the owner can
 veto):* the reading is `unconfirmed_in_range` (`gp.v1.Reading`, 8): true while a contact that only
-Stakes in doubt marked lies in the machine's range, in any direction, and its seat sees it; it
+Stakes in doubt marked lies in the machine's range, in any direction, and its seat sees it (from
+M7's `sense1a`, decisions-log item 354: the machine itself sees it, or for a mortar its seat); it
 needs Commissioned, as `marked_in_range` does. Such a card may only hold fire (`E0531`). A machine
 also marks only what its own sensor finds: a card that marks what the network marked, counted or
 not, is refused under the same code, since it would pass another Stake's word on as its own and keep

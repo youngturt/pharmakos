@@ -13,20 +13,28 @@
     reason = "clippy.toml sets allow-expect-in-tests and allow-unwrap-in-tests, but that configuration only recognises #[test] functions and #[cfg(test)] modules, not an integration test's helpers. A panic is this file's failure report, an out-of-bounds index in an assertion among them: these are panic lints, not determinism lints (AGENTS.md section 5)."
 )]
 
+use pharmakos_sim::events::{Event, EventKind};
 use pharmakos_sim::interpreter::{BeaconSpec, Filter, resolve_beacon_in, resolve_beacon_now};
+use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::sight::rows::Height;
 use pharmakos_sim::sight::{Columns, Sensor, SensorKind, Target};
 use pharmakos_sim::snapshot::Snapshot;
-use pharmakos_sim::tables::{BeaconId, PRIORITY_NORMAL, SeatId, StructureKind, UnitKind};
+use pharmakos_sim::tables::{
+    BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind,
+};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{FileRefused, World, WorldConfig};
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
 use std::path::PathBuf;
 
 const SEED: u64 = 0x00F1_2E00_5E45_0001;
+
+/// `MandateSettings.Roe`'s wire values.
+const FREE_FIRE: u8 = 3;
+const HOLD_FIRE: u8 = 1;
 
 fn rules() -> RulesTable {
     let path = default_rules_path().unwrap_or_else(|| PathBuf::from("rules/rules.v1.json"));
@@ -540,4 +548,219 @@ fn a_column_is_shown_from_its_open_face_up() {
     );
     assert_eq!(open_face(&grid, 0, 0), face(9, 10), "the map's edge");
     assert_eq!(open_face(&grid, -1, 0), None, "off the map");
+}
+
+/// A world in its Push, ready to be stepped.
+fn running(world: World) -> Runner {
+    let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+    runner.begin_push().expect("the Push begins");
+    runner
+}
+
+/// Step `runner` `ticks` times, gathering what the ticks announce.
+fn step(runner: &mut Runner, ticks: u32, feed: &mut Vec<Event>) {
+    for _ in 0..ticks {
+        runner
+            .step()
+            .unwrap_or_else(|error| panic!("the tick runs: {error}"))
+            .expect("still in the Push");
+        feed.extend_from_slice(runner.events());
+        runner.clear_events();
+    }
+}
+
+/// The hit points the unit `id` holds, 0 once it is gone.
+fn unit_hp(world: &World, id: UnitId) -> i32 {
+    world
+        .units()
+        .row_of(id)
+        .map_or(0, |row| world.units().hit_points()[row.index()].raw())
+}
+
+/// Whether the unit `id`'s own eyes see `target`.
+fn own_eyes_see(world: &World, id: AssetId, target: Target) -> bool {
+    world
+        .sensor_of(id)
+        .is_some_and(|eyes| world.sensor_sees(&eyes, target))
+}
+
+/// The line of sight drawn to the unit `id` as it stands.
+fn target_of(world: &World, id: UnitId) -> Target {
+    let row = world.units().row_of(id).expect("a unit").index();
+    world.unit_target(row).expect("a target")
+}
+
+/// A beacon of `of` at `at` that holds its fire, so what stands at it fires
+/// on nobody.
+fn holding_fire(world: &mut World, of: SeatId, at: [Fx; 3]) -> BeaconId {
+    let id = world
+        .place_beacon_directly(of, at, MandateKind::Build, PRIORITY_NORMAL)
+        .unwrap_or_else(|| panic!("a beacon for seat {}", of.raw()));
+    world.set_common(
+        id,
+        Common {
+            roe: HOLD_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    id
+}
+
+/// A gun fires only on what its own eyes see (M7's `sense1a`; `sensing.md`,
+/// section 4): seat 0's scout past a wall sees a raider moving that the
+/// autocannon behind the wall does not, and the gun holds; with a crater
+/// through the wall, it fires.
+#[test]
+fn a_gun_fires_only_on_what_its_own_eyes_see() {
+    let (mut world, [x, y], level) = strip();
+    let home = world
+        .place_beacon_directly(
+            seat(0),
+            on(&world, x - 9, y),
+            MandateKind::Build,
+            PRIORITY_NORMAL,
+        )
+        .expect("a beacon for seat 0");
+    // A quiet writ fields nothing, so nothing of seat 0's walks in the
+    // reach of a gun that fires on any motion.
+    quiet(&mut world, home);
+    let gun = world
+        .raise_structure(
+            seat(0),
+            home,
+            StructureKind::Autocannon,
+            on(&world, x - 6, y),
+        )
+        .expect("an autocannon");
+    let gun = AssetId::of_structure(gun).expect("an asset");
+    // Seat 1's home stands far off, so nothing of its own walks near.
+    let their_spot = on(&world, x, y + 60);
+    let theirs = holding_fire(&mut world, seat(1), their_spot);
+    // The scout stands at a home of its own, so it stays to watch.
+    let watch_at = on(&world, x + 1, y + 1);
+    let watch = holding_fire(&mut world, seat(0), watch_at);
+    quiet(&mut world, watch);
+    world
+        .field_unit(seat(0), watch, UnitKind::Scout, watch_at)
+        .expect("seat 0's scout");
+    let spots = [on(&world, x + 3, y), on(&world, x + 4, y)];
+    let walker = world
+        .field_unit(seat(1), theirs, UnitKind::Raider, spots[0])
+        .expect("seat 1's raider");
+    let world = shaped(world, &wall(x - 3, [y - 1, y + 1], level, 6));
+    let seen = target_of(&world, walker);
+    assert!(world.seen_by(seat(0), seen), "the scout sees it");
+    assert!(!own_eyes_see(&world, gun, seen), "the gun does not");
+    let mut runner = running(world);
+    let mut feed = Vec::new();
+    jiggle(&mut runner, walker, spots, 60, &mut feed);
+    let full = runner.world().unit_max_hp(UnitKind::Raider).raw();
+    assert_eq!(
+        unit_hp(runner.world(), walker),
+        full,
+        "the gun held its fire"
+    );
+    // A raw gun fires on its own seat's walkers too (decisions-log item 290
+    // (3)), so only a line on seat 1's counts: the target's seat is the
+    // value's third byte.
+    assert!(
+        !feed
+            .iter()
+            .any(|event| event.kind == EventKind::FiredOnCard && (event.value >> 16) & 0xFF == 1),
+        "no card fired on seat 1's"
+    );
+    let world = shaped(
+        runner.into_world(),
+        &crater(x - 3, [y - 1, y + 1], level, 6),
+    );
+    let mut runner = running(world);
+    jiggle(&mut runner, walker, spots, 60, &mut feed);
+    assert!(
+        unit_hp(runner.world(), walker) < full,
+        "with the wall cratered the gun sees it, and fires"
+    );
+}
+
+/// Put `beacon` on the Survey writ, keeping its settings: with no list it
+/// fields nothing and sends nothing out.
+fn quiet(world: &mut World, beacon: BeaconId) {
+    let row = world.beacons().row_of(beacon).expect("the beacon stands");
+    let common = world.beacons().commons()[row.index()];
+    world.set_writ(beacon, MandateKind::Survey);
+    world.set_common(beacon, common);
+}
+
+/// Step `runner` `ticks` times, putting `unit` at one of `spots` and then
+/// the other every few ticks, so a gun that fires on motion reads it moving.
+fn jiggle(
+    runner: &mut Runner,
+    unit: UnitId,
+    spots: [[Fx; 3]; 2],
+    ticks: u32,
+    feed: &mut Vec<Event>,
+) {
+    for tick in 0..ticks {
+        if tick % 4 == 0 {
+            let spot = spots[usize::from(tick % 8 == 0)];
+            let _ = runner.world_mut().place_unit_directly(unit, spot);
+        }
+        step(runner, 1, feed);
+    }
+}
+
+/// A raider fires only on what its own eyes see (M7's `sense1a`): seat 0's
+/// scout past a wall sees an enemy raider in the reach of seat 0's raider,
+/// whose own line the wall blocks, and it holds; with a crater through the
+/// wall, it fires.
+#[test]
+fn a_raider_never_fires_through_a_wall_its_seat_sees_past() {
+    let (mut world, [x, y], level) = strip();
+    let home = world
+        .place_beacon_directly(
+            seat(0),
+            on(&world, x - 4, y),
+            MandateKind::Build,
+            PRIORITY_NORMAL,
+        )
+        .expect("a beacon for seat 0");
+    world.set_common(
+        home,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    let ours = world
+        .field_unit(seat(0), home, UnitKind::Raider, on(&world, x - 2, y))
+        .expect("seat 0's raider");
+    let ours = AssetId::of_unit(ours).expect("an asset");
+    world
+        .field_unit(seat(0), home, UnitKind::Scout, on(&world, x + 3, y))
+        .expect("seat 0's scout");
+    let their_spot = on(&world, x, y + 60);
+    let theirs = holding_fire(&mut world, seat(1), their_spot);
+    let stand = on(&world, x + 1, y);
+    let enemy = world
+        .field_unit(seat(1), theirs, UnitKind::Raider, stand)
+        .expect("seat 1's raider");
+    let world = shaped(world, &wall(x, [y - 1, y + 1], level, 6));
+    let seen = target_of(&world, enemy);
+    assert!(world.seen_by(seat(0), seen), "the scout sees it");
+    assert!(!own_eyes_see(&world, ours, seen), "the raider does not");
+    let mut runner = running(world);
+    let mut feed = Vec::new();
+    jiggle(&mut runner, enemy, [stand, stand], 40, &mut feed);
+    let full = runner.world().unit_max_hp(UnitKind::Raider).raw();
+    assert_eq!(
+        unit_hp(runner.world(), enemy),
+        full,
+        "no shot through the wall"
+    );
+    let world = shaped(runner.into_world(), &crater(x, [y - 1, y + 1], level, 6));
+    let mut runner = running(world);
+    jiggle(&mut runner, enemy, [stand, stand], 40, &mut feed);
+    assert!(
+        unit_hp(runner.world(), enemy) < full,
+        "with the wall cratered the raider sees it, and fires"
+    );
 }

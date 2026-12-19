@@ -5503,7 +5503,9 @@ pub enum Pursue {
     Never,
     /// A guard follows a threat as far as the sphere edge.
     SphereEdge,
-    /// A guard follows a threat while its seat sees it.
+    /// A guard follows a threat while the guards keep sight of it: inside
+    /// the sphere by the Stake's own picture, past it by what one of its
+    /// guards or pickets sees (M7's `sense1a`).
     WhileInReach,
 }
 

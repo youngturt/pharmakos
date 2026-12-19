@@ -32,6 +32,10 @@ pub(super) struct Challenger {
     /// The way a Sentry's arc faces; `None` for a gun that senses its whole
     /// reach.
     pub(super) facing: Option<QuarterTurns>,
+    /// Its own eyes ([`World::sensor_of`]; M7's `sense1a`): what it holds a
+    /// challenge through, never its seat's whole picture. `None` sees
+    /// nothing.
+    pub(super) eyes: Option<crate::sight::Sensor>,
 }
 
 impl World {
@@ -568,12 +572,14 @@ impl World {
             at,
             reach,
             facing,
+            eyes: self.sensor_of(machine),
         })
     }
 
     /// Whether the unit at `row` is a contact `challenger` may hold a
     /// challenge on: alive and of a seat, inside its sensor's cover and its
-    /// reach, and seen by its seat (radius and line of sight, [`crate::sight`]).
+    /// reach, and seen by its own eyes (radius and line of sight,
+    /// [`crate::sight`]; M7's `sense1a`).
     pub(super) fn holds_contact(&self, challenger: &Challenger, row: Row) -> bool {
         let index = row.index();
         let (Some(seat), Some(hp), Some(at)) = (
@@ -589,9 +595,11 @@ impl World {
                 .facing
                 .is_none_or(|facing| crate::rote::in_quarter(facing, challenger.at, *at))
             && Sq::between(challenger.at, *at) <= Sq::of_radius(challenger.reach)
-            && self
-                .unit_target(index)
-                .is_some_and(|target| self.seen_by(SeatId::new(challenger.seat), target))
+            && self.unit_target(index).is_some_and(|target| {
+                challenger
+                    .eyes
+                    .is_some_and(|eyes| self.sensor_sees(&eyes, target))
+            })
     }
 
     /// Whether the unit at `row` is the challenger's own seat's Keybearer

@@ -9,7 +9,8 @@
 // buried cable to another Stake on your roll) marks each stranger it
 // challenges and gets no answer from, and every Sentry on the same network
 // that runs this rote can fire on a marked stranger inside its gun's range,
-// even outside its own arc. A contact only Stakes in doubt marked does not count.
+// even outside its own arc, when the Sentry can see it itself. A contact only
+// Stakes in doubt marked does not count.
 //
 // Card 1 marks a stranger moving in the arc for the network. A mark is a
 // signal, not a shot: on each beat the first true card that signals and the
