@@ -996,8 +996,8 @@ impl Vision for WorldSight<'_> {
             .is_some_and(|at| self.world.seen_by(seat, Target { at, top }))
     }
 
-    fn sees_ground(&self, seat: SeatId, x: i32, y: i32) -> bool {
-        self.world.ground_seen_by(seat, x, y)
+    fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
+        self.world.ground_shown_from(seat, x, y)
     }
 }
 
@@ -1006,8 +1006,8 @@ impl Vision for LiveVision {
         self.sight.sees_at(seat, [at.x, at.y, at.z], top)
     }
 
-    fn sees_ground(&self, seat: SeatId, x: i32, y: i32) -> bool {
-        self.sight.sees_ground(seat, x, y)
+    fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
+        self.sight.ground_shown_from(seat, x, y)
     }
 }
 

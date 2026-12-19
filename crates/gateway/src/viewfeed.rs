@@ -616,18 +616,6 @@ impl ViewFeed {
         }
     }
 
-    /// The stamp of the latest write to the ground, `None` before any: what
-    /// moves a viewer's sight when a crater or a wall opens or closes a line
-    /// anywhere (`Surface::sight_key`).
-    #[must_use]
-    pub fn last_written(&self) -> Option<u64> {
-        self.modified
-            .iter()
-            .filter_map(|chunk| usize::try_from(*chunk).ok())
-            .filter_map(|chunk| self.changed_at.get(chunk).copied())
-            .max()
-    }
-
     /// How many chunks have ever been written.
     #[must_use]
     pub fn modified(&self) -> usize {
@@ -645,7 +633,13 @@ impl ViewFeed {
     /// Two reasons to recompute a chunk, and the second is the one that makes
     /// the unlock free: the world wrote it since this viewer last looked, or
     /// the viewer's own sight changed -- a beacon gained or lost, the fog
-    /// policy lifted.
+    /// policy lifted. Since lines of sight (M7's `sense1a`) a write to one
+    /// chunk can open or close a line onto another, so any write since this
+    /// viewer last looked recomputes every modified chunk for it, as a sight
+    /// change does; and, unlike a sight change, moves no stamp of its own:
+    /// the tick that wrote it already moved the stamp past this viewer's
+    /// cursor, and only a chunk whose bytes really change for the viewer is
+    /// stamped, so a write it cannot see changes nothing it is sent.
     ///
     /// # A sight change stamps the feed itself
     ///
@@ -694,7 +688,16 @@ impl ViewFeed {
         let state = viewers.get_mut(index).ok_or_else(|| {
             Error::internal("the view feed lost the viewer slot it had just made")
         })?;
-        let whole = state.sight != sight || state.refreshed_at == 0;
+        // Any write since this viewer last looked, wherever it landed.
+        let mut ground_moved = false;
+        for chunk in modified.iter() {
+            let stamp = changed_at
+                .get(slot(*chunk)?)
+                .copied()
+                .ok_or_else(|| unmapped(*chunk))?;
+            ground_moved |= stamp > state.refreshed_at;
+        }
+        let whole = state.sight != sight || state.refreshed_at == 0 || ground_moved;
         let seat = match viewer {
             Viewer::Seat(seat) => Some(seat),
             Viewer::Spectator { .. } | Viewer::Admin => None,
@@ -1801,14 +1804,16 @@ fn entitled_bytes<V: Vision>(
             pharmakos_proto::json::grammar::escaped(&format!("{error:?}"))
         ))
     })?;
-    let [ox, oy, _] = voxels.chunk_origin(chunk).ok_or_else(|| unmapped(chunk))?;
+    let [ox, oy, oz] = voxels.chunk_origin(chunk).ok_or_else(|| unmapped(chunk))?;
 
     let mut out: Vec<u8> = Vec::with_capacity(chunk_rle::CHUNK_VOXELS);
-    // Whether the seat sees each of the chunk's 32 by 32 columns, asked once
-    // a column and only for a column that changed: a changed column is shown
-    // whole or not at all, by a line of sight to its top surface (M7's
-    // `sense1a`), so a wall is never drawn as a top with its foot hidden.
-    let mut columns: [Option<bool>; 1024] = [None; 1024];
+    // From which voxel up the seat is shown each of the chunk's 32 by 32
+    // columns, if at all, asked once a column and only for a column that
+    // changed: a changed column is shown from its open face up or not at all,
+    // by a line of sight to its top surface (M7's `sense1a`), so a wall is
+    // never drawn as a top with its foot hidden, and a tunnel under ground
+    // nobody opened is never drawn.
+    let mut columns: [Option<Option<i32>>; 1024] = [None; 1024];
     // The store's chunk and the decoded generated chunk are both
     // `CHUNK_VOXELS` long by construction (the store's array type, and the
     // codec's refusal of a short run list), so the zip walks every voxel.
@@ -1826,12 +1831,19 @@ fn entitled_bytes<V: Vision>(
         // A seat whose fog has lifted (a casual match, a seat out of the
         // match, a match that has ended) still never sees it (decisions-log
         // item 269 (1)).
-        if pharmakos_sim::voxels::Material::from_raw(current)
-            .cable_of()
-            .is_some_and(|owner| owner != seat)
-        {
-            out.push(pristine);
-            continue;
+        match pharmakos_sim::voxels::Material::from_raw(current).cable_of() {
+            Some(owner) if owner != seat => {
+                out.push(pristine);
+                continue;
+            }
+            // A seat's own cable is its own, drawn to it wherever it lies, as
+            // every thing of its own is (the module's fog table: owned by the
+            // seat, yes), buried under ground it does not see included.
+            Some(_) => {
+                out.push(current);
+                continue;
+            }
+            None => {}
         }
         if unfogged {
             out.push(current);
@@ -1843,16 +1855,21 @@ fn entitled_bytes<V: Vision>(
         // voxel of the map, so neither step can overflow.
         let offset = i32::try_from(index)
             .map_err(|_| Error::internal(said!("chunk {} has a voxel past i32", chunk)))?;
-        let (x, y) = (
+        let (x, y, z) = (
             ox.saturating_add(offset & 31),
             oy.saturating_add((offset >> 5_i32) & 31),
+            oz.saturating_add(offset >> 10_i32),
         );
         let memo = usize::try_from(offset & 1023)
             .ok()
             .and_then(|column| columns.get_mut(column))
             .ok_or_else(|| Error::internal(said!("chunk {} has a column past 1024", chunk)))?;
-        let seen = *memo.get_or_insert_with(|| vision.sees_ground(seat, x, y));
-        out.push(if seen { current } else { pristine });
+        let floor = *memo.get_or_insert_with(|| vision.ground_shown_from(seat, x, y));
+        out.push(if floor.is_some_and(|floor| z >= floor) {
+            current
+        } else {
+            pristine
+        });
     }
     Ok(chunk_rle::encode(&out))
 }
@@ -2032,24 +2049,83 @@ mod tests {
         );
     }
 
-    /// The key's ground stamp (M7's `sense1a`): none before the ground is
-    /// written, and a later one after each write, so a crater anywhere moves
-    /// every viewer's key.
+    /// A write elsewhere can open a line onto a change made before it (M7's
+    /// `sense1a`): column (4, 4)'s change is unseen when it is made and
+    /// reaches no delta, and once a later write in the other chunk lets the
+    /// seat see the column (as a crater on a ridge would), the next delta
+    /// carries it, though the chunk it lies in was not written again.
     #[test]
-    fn the_last_write_is_none_before_any_and_moves_with_each_write() {
+    fn a_write_elsewhere_shows_a_change_it_opens_a_line_onto() {
         let (mut feed, mut store) = open();
-        assert_eq!(feed.last_written(), None, "nothing written yet");
+        let seat = SeatId::new(0);
+        let viewer = Viewer::Seat(seat);
+        let blind = KnownVoxels::new();
+        feed.refresh(viewer, sight(false), &store, &blind)
+            .expect("refreshed");
+        let start = feed.page(viewer, None, &store).expect("a page").next;
         let mut digests = pharmakos_sim::chunks::ChunkDigests::new(store.chunk_count());
-        let mut write = |feed: &mut ViewFeed, at: [i32; 3]| {
-            store.set(at, Material::AIR);
+        let mut write = |feed: &mut ViewFeed, store: &mut VoxelStore, at: [i32; 3]| {
+            store.set(at, Material::STONE);
             store.settle(&mut digests);
             feed.bump();
             feed.stamp(store.settled());
-            feed.last_written().expect("a write is stamped")
         };
-        let first = write(&mut feed, [4, 4, 0]);
-        let second = write(&mut feed, [40, 4, 0]);
-        assert!(second > first, "{first} then {second}");
+        write(&mut feed, &mut store, [4, 4, 1]);
+        feed.refresh(viewer, sight(false), &store, &blind)
+            .expect("refreshed");
+        let unseen = feed.page(viewer, Some(start), &store).expect("a page");
+        assert!(unseen.chunks.is_empty(), "unseen when made");
+        write(&mut feed, &mut store, [40, 4, 1]);
+        let mut opened = KnownVoxels::new();
+        opened.see(seat, &Voxel { x: 4, y: 4, z: 0 });
+        feed.refresh(viewer, sight(false), &store, &opened)
+            .expect("refreshed");
+        let page = feed
+            .page(viewer, Some(unseen.next), &store)
+            .expect("a page");
+        let (_, bytes) = page
+            .chunks
+            .first()
+            .expect("the first chunk, written before");
+        let voxels = chunk_rle::decode(bytes).expect("a chunk");
+        let index = 4_usize
+            .saturating_add(4_usize.saturating_mul(32))
+            .saturating_add(1024);
+        assert_eq!(
+            voxels.get(index).copied(),
+            Some(Material::STONE.raw()),
+            "the earlier change, now in sight"
+        );
+    }
+
+    /// A write the seat cannot see moves no stamp it is sent beyond what the
+    /// tick moved (M7's `sense1a`): the cursor after a tick with an unseen
+    /// write is the cursor after a tick with none.
+    #[test]
+    fn an_unseen_write_moves_the_stamp_no_more_than_a_quiet_tick() {
+        let seat = SeatId::new(0);
+        let viewer = Viewer::Seat(seat);
+        let mut vision = KnownVoxels::new();
+        vision.see(seat, &Voxel { x: 4, y: 4, z: 0 });
+        let cursor_after = |written: bool| {
+            let (mut feed, mut store) = open();
+            feed.refresh(viewer, sight(false), &store, &vision)
+                .expect("refreshed");
+            let start = feed.page(viewer, None, &store).expect("a page").next;
+            let mut digests = pharmakos_sim::chunks::ChunkDigests::new(store.chunk_count());
+            if written {
+                store.set([40, 20, 1], Material::STONE);
+            }
+            store.settle(&mut digests);
+            feed.bump();
+            feed.stamp(store.settled());
+            feed.refresh(viewer, sight(false), &store, &vision)
+                .expect("refreshed");
+            let page = feed.page(viewer, Some(start), &store).expect("a page");
+            assert!(page.chunks.is_empty(), "nothing this seat sees changed");
+            page.next
+        };
+        assert_eq!(cursor_after(true), cursor_after(false));
     }
 
     /// A changed column is shown whole or not at all (M7's `sense1a`): the

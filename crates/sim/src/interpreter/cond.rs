@@ -719,7 +719,7 @@ impl Board for SnapshotBoard<'_> {
         let enemy = |owner: u8| owner != seat && SeatId::new(owner).is_some();
         let sight = self.sight;
         let seen = |target: Target| {
-            Sq::between(target.at, centre) <= limit && sight.sees(self.seat, target)
+            Sq::between(target.at, centre) <= limit && sight.seat_sees(self.seat, target)
         };
         let mut sum: u64 = 0;
         let mut add = |weapon: Option<crate::arms::WeaponRow>| {

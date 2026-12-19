@@ -103,8 +103,10 @@ fn pushed() -> Surface {
 // The fog rule
 // ---------------------------------------------------------------------------
 
-/// An edit one voxel outside the seat's spheres, inside a chunk it half sees,
-/// produces **no chunk at all** -- not an empty one and not a smaller one.
+/// An edit the seat is not shown, under ground it sees and nobody opened,
+/// inside a chunk it half sees, produces **no chunk at all** -- not an empty
+/// one and not a smaller one -- and moves the cursor's stamp no more than a
+/// quiet tick does.
 #[test]
 fn an_edit_a_seat_cannot_see_never_reaches_it_as_a_delta() {
     let mut surface = pushed();
@@ -121,11 +123,20 @@ fn an_edit_a_seat_cannot_see_never_reaches_it_as_a_delta() {
 
     erase(&mut surface, unseen);
     step(&mut surface, 1);
-    let (page, _) = view(&mut surface, &token, &after_quiet);
+    let (page, after_edit) = view(&mut surface, &token, &after_quiet);
+    // The cursor's third field, the stamp it reaches (`feed.rs`'s
+    // `ViewCursor::render`): an unseen write moves it no more than a quiet
+    // tick did, or its stride would say the ground changed somewhere.
+    let stamp = |cursor: &str| u64::from_str_radix(&cursor[32..48], 16).expect("a stamp");
+    assert_eq!(
+        stamp(&after_edit) - stamp(&after_quiet),
+        stamp(&after_quiet) - stamp(&quiet_cursor),
+        "an unseen write moves the stamp as a quiet tick does"
+    );
     assert!(
         array_of(&page, "chunks").is_empty(),
         "a delta whose presence said `something happened over there` is a fog leak by \
-         arithmetic, and the voxel is one outside this seat's own sphere"
+         arithmetic, and the voxel lies under ground this seat sees and nobody opened"
     );
     assert!(
         matches!(page.get("complete"), Some(Json::Bool(true))),
@@ -141,7 +152,7 @@ fn an_edit_a_seat_cannot_see_never_reaches_it_as_a_delta() {
     );
 }
 
-/// The same edit, one voxel the other side of the sphere's boundary, arrives
+/// An edit to the top of a column the seat sees inside its sphere arrives
 /// with the world's current byte.
 #[test]
 fn an_edit_a_seat_can_see_arrives_with_its_current_bytes() {
@@ -334,8 +345,21 @@ fn the_view_uses_the_sims_own_sensor_rule() {
     assert!(world.in_own_sphere(SeatId::new(0), along(radius)));
 
     let mut compared = 0_u32;
+    let mut seen = 0_u32;
+    let mut grounds = 0_u32;
     for dx in -(radius + 2)..=(radius + 2) {
         for dy in [-(radius + 1), -radius, -3, 0, 3, radius, radius + 1] {
+            for seat in [SeatId::new(0), SeatId::new(1)] {
+                let (x, y) = (centre[0].saturating_add(dx), centre[1].saturating_add(dy));
+                let shown = sight.ground_shown_from(seat, x, y);
+                assert_eq!(shown, sim.ground_shown_from(seat, x, y), "({x}, {y})");
+                assert_eq!(
+                    shown,
+                    world.ground_shown_from(seat, x, y),
+                    "the world's own ground, ({x}, {y})"
+                );
+                grounds = grounds.saturating_add(u32::from(shown.is_some()));
+            }
             for dz in [-2_i32, 0, 2] {
                 let at = [
                     centre[0].saturating_add(dx),
@@ -363,11 +387,17 @@ fn the_view_uses_the_sims_own_sensor_rule() {
                         seat.raw()
                     );
                     compared = compared.saturating_add(1);
+                    seen = seen.saturating_add(u32::from(told));
                 }
             }
         }
     }
     assert!(compared > 1_000, "a comparison over nothing proves nothing");
+    assert!(
+        seen > 0 && seen < compared,
+        "and one over all-seen or all-unseen proves no rule: {seen} of {compared}"
+    );
+    assert!(grounds > 0, "some ground is seen");
 }
 // ---------------------------------------------------------------------------
 // Entities
@@ -1305,8 +1335,9 @@ fn check(case: &str, extension: &str, contents: &str) {
 fn the_view_one_tick_golden() {
     let mut out = String::from(
         "# One tick of a hosted match through every viewer's `get_view` (item 107 (5)).\n\
-         # Two voxels of ONE chunk were turned to air in the same tick: `seen` is inside\n\
-         # seat 0's core sphere and `unseen` is outside it, so the chunk is half seen.\n\
+         # Two voxels of ONE chunk were turned to air in the same tick: `seen` tops a\n\
+         # column seat 0 sees, and `unseen` lies under ground it sees and nobody\n\
+         # opened (M7's `sense1a`), so the chunk is half seen.\n\
          # The material column is what THAT viewer's own bytes say at that voxel.\n\
          # policy\tviewer\tchunks\tseen\tunseen\tentities\n",
     );
@@ -1820,8 +1851,8 @@ impl Vision for Everything {
         true
     }
 
-    fn sees_ground(&self, _seat: SeatId, _x: i32, _y: i32) -> bool {
-        true
+    fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+        Some(i32::MIN)
     }
 }
 

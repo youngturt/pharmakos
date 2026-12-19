@@ -1647,7 +1647,11 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
         Aim::Commander(_) if hunting => match track_commander(world, post.seat, row.target) {
             Some((at, live)) => {
                 row.aim_at = at;
-                // Arrived where the seat last saw it, and it is not there.
+                // The seat sees the place it last saw it, and it is not
+                // there: lost, wherever the force stands. Until `sense1a`'s
+                // part two these are the seat's eyes, and a quarry that steps
+                // behind a wall is lost at once; on the party's own eyes the
+                // force must walk there first (`sensing.md`, section 4).
                 !live
                     && world.seen_by(
                         post.seat,

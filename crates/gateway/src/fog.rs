@@ -206,9 +206,12 @@ pub trait Vision {
     /// now.
     fn sees(&self, seat: SeatId, at: &Voxel, top: Height) -> bool;
 
-    /// True when `seat` can see the ground of the column at `(x, y)` right
-    /// now: its top surface. What a changed column of the ground is shown by.
-    fn sees_ground(&self, seat: SeatId, x: i32, y: i32) -> bool;
+    /// The lowest voxel of the column at `(x, y)` that `seat` is shown right
+    /// now, or `None` when it does not see the column's ground: what a
+    /// changed column of the ground is shown by, from that voxel up (the
+    /// sim's `World::ground_shown_from`: a line to the column's top surface,
+    /// and the column's open face, `pharmakos_sim::sight::open_floor`).
+    fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32>;
 }
 
 /// A plain set of voxels per seat: the simplest thing that satisfies [`Vision`].
@@ -254,12 +257,13 @@ impl Vision for KnownVoxels {
         self.seen.contains(&(seat.raw(), at.x, at.y, at.z))
     }
 
-    /// A column is seen when any voxel of it is recorded.
-    fn sees_ground(&self, seat: SeatId, x: i32, y: i32) -> bool {
+    /// A column is shown from the lowest of its voxels recorded, and not at
+    /// all when none is.
+    fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
         self.seen
             .range((seat.raw(), x, y, i32::MIN)..=(seat.raw(), x, y, i32::MAX))
             .next()
-            .is_some()
+            .map(|(_, _, _, z)| *z)
     }
 }
 
@@ -273,8 +277,8 @@ impl Vision for Blind {
         false
     }
 
-    fn sees_ground(&self, _seat: SeatId, _x: i32, _y: i32) -> bool {
-        false
+    fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+        None
     }
 }
 
@@ -323,6 +327,29 @@ impl<'a, V: Vision> FogFilter<'a, V> {
             // answers are both no, for the two different reasons the module
             // docs give.
             (_, Audience::Private(_) | Audience::World { .. }) => false,
+        }
+    }
+
+    /// Whether `viewer` is shown the voxel `at` of the ground, a voxel of a
+    /// wall `owner` raised among them: as [`FogFilter::visible`] answers a
+    /// thing in the world of `owner`'s, but by the column rule the view's
+    /// chunks are drawn by (M7's `sense1a`): seen when the column's ground is
+    /// and `at` lies no lower than the column's open face
+    /// ([`Vision::ground_shown_from`]), so a wall is listed exactly where its
+    /// voxels are drawn.
+    #[must_use]
+    pub fn ground_visible(&self, viewer: Viewer, owner: Option<SeatId>, at: &Voxel) -> bool {
+        match viewer {
+            Viewer::Seat(seat) => {
+                owner == Some(seat)
+                    || self.policy.unfogged(seat)
+                    || self
+                        .vision
+                        .ground_shown_from(seat, at.x, at.y)
+                        .is_some_and(|floor| at.z >= floor)
+            }
+            Viewer::Spectator { nofog } => nofog,
+            Viewer::Admin => false,
         }
     }
 }

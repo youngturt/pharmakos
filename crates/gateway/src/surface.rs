@@ -7068,8 +7068,8 @@ mod tests {
             true
         }
 
-        fn sees_ground(&self, _seat: SeatId, _x: i32, _y: i32) -> bool {
-            true
+        fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+            Some(i32::MIN)
         }
     }
 
@@ -7222,8 +7222,8 @@ mod tests {
             (at.x, at.y) == (self.0, self.1)
         }
 
-        fn sees_ground(&self, _seat: SeatId, x: i32, y: i32) -> bool {
-            (x, y) == (self.0, self.1)
+        fn ground_shown_from(&self, _seat: SeatId, x: i32, y: i32) -> Option<i32> {
+            ((x, y) == (self.0, self.1)).then_some(i32::MIN)
         }
     }
 
@@ -8941,6 +8941,61 @@ mod tests {
         assert_eq!(mine.get("hp"), Some(&Json::Number(String::from("40"))));
     }
 
+    /// A vision that sees only a thing of exactly one height, anywhere.
+    struct AtTop(pharmakos_sim::sight::rows::Height);
+
+    impl crate::fog::Vision for AtTop {
+        fn sees(
+            &self,
+            _seat: SeatId,
+            _at: &pharmakos_proto::gp::v1::Voxel,
+            top: pharmakos_sim::sight::rows::Height,
+        ) -> bool {
+            top == self.0
+        }
+
+        fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+            None
+        }
+    }
+
+    /// M7's `sense1a`: the view asks the fog filter of a Stake at the Stake's
+    /// own height (`top_height_voxels`, three on the beacon row, where a unit
+    /// or an unarmed structure stands one high), so a line that reaches a
+    /// Stake's top and not its foot shows it: seat 1's core is listed to seat
+    /// 0 by a vision that sees only things the beacon row's height, and not
+    /// by one that sees only things a place's.
+    #[test]
+    fn the_view_draws_a_stake_to_its_own_top() {
+        let tall = rules().beacon_row().heights.top;
+        assert_ne!(
+            tall,
+            pharmakos_sim::sight::rows::Height::PLACE,
+            "a test of two heights"
+        );
+        let mut fogged = resumed_with(FogPolicy::fogged(), |_, _| {});
+        let mut their_stakes = |vision: &AtTop| -> usize {
+            let token = seat_token(&mut fogged, 0);
+            let page = result(&fogged.call(Some(&token), &request("get_view", "{}"), vision));
+            match page.get("entities") {
+                Some(Json::Array(entities)) => entities
+                    .iter()
+                    .filter(|entity| {
+                        entity.get("kind") == Some(&Json::String(String::from("beacon")))
+                            && entity.get("owner") == Some(&Json::String(String::from("seat.1")))
+                    })
+                    .count(),
+                other => panic!("entities: {other:?}"),
+            }
+        };
+        assert_eq!(their_stakes(&AtTop(tall)), 1, "seen at its own top");
+        assert_eq!(
+            their_stakes(&AtTop(pharmakos_sim::sight::rows::Height::PLACE)),
+            0,
+            "and not by a line to its foot"
+        );
+    }
+
     // -----------------------------------------------------------------------
     // SHELL, WRECK and RUIN on the view (`ViewEntity.Kind` 4 to 6)
     // -----------------------------------------------------------------------
@@ -10266,8 +10321,8 @@ mod tests {
                 true
             }
 
-            fn sees_ground(&self, _seat: SeatId, _x: i32, _y: i32) -> bool {
-                true
+            fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+                Some(i32::MIN)
             }
         }
         let mut surface = hosted_with_an_outpost();

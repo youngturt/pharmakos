@@ -188,11 +188,17 @@ impl Surface {
         )
     }
 
-    /// A digest of everything besides the fog policy that decides what this
-    /// viewer may see: the stamp of the ground's latest write, which a line of
-    /// sight reads, and every one of its own sensors, as the sim walks them
+    /// A digest of the viewer's own sensors, as the sim walks them
     /// ([`pharmakos_sim::world::World::sensor_at`]) -- each one's kind,
-    /// centre, radius and eye, in the sim's walk order.
+    /// centre, radius and eye, in the sim's walk order: with the fog policy
+    /// and the ground, everything that decides what this viewer may see.
+    ///
+    /// The ground is not in it. A line of sight crosses chunks a write did not
+    /// touch, so any write may show the viewer any chunk, and the feed
+    /// recomputes every modified chunk for a viewer on any write since its
+    /// last look ([`ViewFeed::refresh`]); a key the write moved would move the
+    /// view's stamp, which a seat reads, for a write it cannot see (M7's
+    /// `sense1a`).
     ///
     /// When the viewer's answer to this changes, the feed recomputes **every**
     /// modified chunk for it rather than only the ones the world wrote --
@@ -218,13 +224,7 @@ impl Surface {
             return Ok(0);
         };
         let world = self.host()?.world();
-        // The ground's last write first: a line of sight crosses chunks the
-        // write did not touch, so a crater anywhere may show the seat any
-        // chunk (M7's `sense1a`).
-        let mut bytes: Vec<u8> = match self.views.last_written() {
-            Some(stamp) => [&[1_u8][..], &stamp.to_le_bytes()].concat(),
-            None => vec![0_u8],
-        };
+        let mut bytes: Vec<u8> = Vec::new();
         let mut at: usize = 0;
         while let Some((sensor, next)) = world.sensor_at(at) {
             at = next;
@@ -1480,17 +1480,14 @@ fn visible_walls<V: Vision>(
         } else {
             let seen: BTreeSet<[i32; 3]> = theirs
                 .filter(|[x, y, z]| {
-                    filter.visible(
+                    filter.ground_visible(
                         viewer,
-                        &world_at(
-                            Some(seat),
-                            Voxel {
-                                x: *x,
-                                y: *y,
-                                z: *z,
-                            },
-                            Height::PLACE,
-                        ),
+                        Some(SeatId::new(seat)),
+                        &Voxel {
+                            x: *x,
+                            y: *y,
+                            z: *z,
+                        },
                     )
                 })
                 .collect();

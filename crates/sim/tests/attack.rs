@@ -518,6 +518,82 @@ fn a_hunted_commander_is_retargeted_while_seen_and_lost_when_not() {
     let _ = unit_at(runner.world(), raider);
 }
 
+/// M7's `sense1a`: a hunted commander that steps behind a wall a few voxels
+/// on is lost at once, because the seat still sees the place it last saw it,
+/// and nothing stands there. A hunt goes on to a sighting only while the
+/// place itself is out of sight. (Part two puts the hunt on its party's own
+/// eyes, which must walk there to see the place empty; `sensing.md`,
+/// section 4.)
+#[test]
+fn a_commander_behind_a_wall_is_lost_where_the_seat_saw_it_go() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        FREE_FIRE,
+        raid(Aim::Commander(Some(1)), 1),
+    );
+    let _raider = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let commander = fixture.commander_of(seat(1)).expect("a commander");
+    let seen_at = ground(&fixture, here, 14, 6);
+    assert!(fixture.place_unit_directly(commander, seen_at));
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    let launched = play_until(&mut runner, 100, &mut log, |world, _| {
+        world
+            .attack()
+            .row_of(post)
+            .is_some_and(|row| row.phase == Phase::Launched)
+    });
+    assert!(launched, "a fresh sighting launches the hunt");
+    // A ring of stone six high round a column four voxels further on.
+    let hide = ground(runner.world(), here, 18, 6);
+    let [hx, hy] = column(hide);
+    let mut edits = Vec::new();
+    for dx in -1_i32..=1 {
+        for dy in -1_i32..=1 {
+            if (dx, dy) == (0, 0) {
+                continue;
+            }
+            let (x, y) = (hx + dx, hy + dy);
+            let top = runner.world().voxels().top_solid_z(x, y).expect("ground");
+            let floor = hide[2].floor_voxels();
+            for z in (top + 1)..=(floor + 6) {
+                edits.push([x, y, z]);
+            }
+        }
+    }
+    let mut left = edits.as_slice();
+    while let Some((&at, rest)) = left.split_first() {
+        match runner.world_mut().request_voxel_edit(VoxelEdit::Set {
+            at,
+            material: Material::STONE,
+            by: None,
+        }) {
+            Ok(()) => left = rest,
+            Err(_) => play(&mut runner, 1, &mut log),
+        }
+    }
+    play(&mut runner, 1, &mut log);
+    assert_eq!(fired(&log, EventKind::AttackEnded), 0, "still hunting");
+    assert!(runner.world_mut().place_unit_directly(commander, hide));
+    let ended = play_until(&mut runner, 3, &mut log, |_, log| {
+        fired(log, EventKind::AttackEnded) > 0
+    });
+    assert!(ended, "lost at once, where the seat saw it go");
+    let end = log
+        .iter()
+        .find(|event| event.kind == EventKind::AttackEnded)
+        .unwrap();
+    assert_eq!(end.value, 1, "the commander is lost");
+    assert!(
+        runner.world().commander_of(seat(1)).is_some(),
+        "alive, behind the wall"
+    );
+}
+
 #[test]
 fn avoid_known_threats_routes_around_range() {
     let world = world();

@@ -670,17 +670,32 @@ fn seen_rows(world: &World, seat: SeatId, target: pharmakos_sim::sight::Target) 
     );
     let sphere = u64::try_from(kinds.len()).expect("a count");
     let mut spheres = 0_u64;
+    // And each column a line of the seat's sensors in reach asks the ground
+    // about (M7's `sense1a`).
+    let lines = Columns::default();
     let mut at = 0_usize;
     while let Some((sensor, next)) = world.sensor_at(at) {
         at = next;
         if at <= beacons {
             spheres += sphere;
         }
-        if sensor.seat == seat && world.sensor_sees(&sensor, target) {
-            return u64::try_from(at).expect("a count") + spheres;
+        if sensor.seat == seat && sensor.sees_metered(world.surface(), target, &lines) {
+            return u64::try_from(at).expect("a count") + spheres + lines.0.get();
         }
     }
-    u64::try_from(total).expect("a count") + spheres
+    u64::try_from(total).expect("a count") + spheres + lines.0.get()
+}
+
+/// A meter that counts the rows it is told of.
+#[derive(Debug, Default)]
+struct Columns(std::cell::Cell<u64>);
+
+impl pharmakos_sim::seams::Meter for Columns {
+    fn rows(&self, rows: usize) {
+        self.0.set(self.0.get() + u64::try_from(rows).unwrap());
+    }
+
+    fn measured(&self, _units: Result<u64, pharmakos_sim::seams::Unmeasured>) {}
 }
 
 /// The rows one known-threat scan for `seat` reads, counted from the tables

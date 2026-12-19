@@ -313,8 +313,8 @@ impl Vision for Witnessed {
     }
 
     /// A feed line is told by who witnessed it, never by a column.
-    fn sees_ground(&self, _seat: SeatId, _x: i32, _y: i32) -> bool {
-        false
+    fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+        None
     }
 }
 
@@ -1721,8 +1721,8 @@ mod tests {
             self.0
         }
 
-        fn sees_ground(&self, _seat: SeatId, _x: i32, _y: i32) -> bool {
-            self.0
+        fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+            self.0.then_some(i32::MIN)
         }
     }
 

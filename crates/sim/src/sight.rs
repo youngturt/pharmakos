@@ -179,45 +179,51 @@ impl Target {
     /// (its [`AssetKind`] and, for a structure, its blueprint). A sighting
     /// keeps no unit's kind, so a unit's place is drawn to at the lowest top
     /// any unit kind has: a sensor that would see the shortest unit there
-    /// sees the place empty of any.
+    /// sees the place empty of any. An asset of no kind this build names, or
+    /// a structure of no blueprint it names, is no target at all (`None`):
+    /// nobody sees what the memory cannot say the height of.
     #[must_use]
-    pub fn of_sighting(rules: &RulesTable, kind: u8, blueprint: u8, at: [Fx; 3]) -> Target {
-        match AssetKind::from_id(kind) {
-            Some(AssetKind::Commander) => Target::unit(rules, UnitKind::Commander, at),
-            Some(AssetKind::Unit) => Target {
+    pub fn of_sighting(rules: &RulesTable, kind: u8, blueprint: u8, at: [Fx; 3]) -> Option<Target> {
+        Some(match AssetKind::from_id(kind)? {
+            AssetKind::Commander => Target::unit(rules, UnitKind::Commander, at),
+            AssetKind::Unit => Target {
                 at,
                 top: UnitKind::ALL
                     .into_iter()
                     .filter(|kind| *kind != UnitKind::Commander)
                     .map(|kind| rules.unit(kind).heights.top)
-                    .min()
-                    .unwrap_or(Height::PLACE),
+                    .min()?,
             },
-            Some(AssetKind::Beacon) => Target::beacon(rules, at),
-            Some(AssetKind::Structure) => StructureKind::from_id(blueprint)
-                .map_or(Target::place(at), |kind| Target::structure(rules, kind, at)),
-            Some(AssetKind::Unknown | AssetKind::Wreck) | None => Target::place(at),
-        }
+            AssetKind::Beacon => Target::beacon(rules, at),
+            AssetKind::Structure => {
+                Target::structure(rules, StructureKind::from_id(blueprint)?, at)
+            }
+            // A wreck lies where it fell, and a sighting of an unknown thing
+            // keeps only its place: each is drawn to at that place.
+            AssetKind::Unknown | AssetKind::Wreck => Target::place(at),
+        })
     }
 }
 
 /// Who sees what, as one question: the world as it stands
 /// ([`World::seen_by`]) or the owned copy a host holds ([`Sight::sees`]).
 /// What a reader outside the tick that asks for a seat takes, so that it can
-/// be handed the world it already borrows rather than a copy of it.
+/// be handed the world it already borrows rather than a copy of it. It is
+/// asked outside a decision (the frozen snapshot's ranking, in a Lull), so it
+/// carries no meter: a decision asks [`World::seen_by_metered`].
 pub trait Seer {
     /// Whether one of `seat`'s sensors sees `target`.
-    fn sees(&self, seat: SeatId, target: Target) -> bool;
+    fn seat_sees(&self, seat: SeatId, target: Target) -> bool;
 }
 
 impl Seer for World {
-    fn sees(&self, seat: SeatId, target: Target) -> bool {
+    fn seat_sees(&self, seat: SeatId, target: Target) -> bool {
         self.seen_by(seat, target)
     }
 }
 
 impl Seer for Sight {
-    fn sees(&self, seat: SeatId, target: Target) -> bool {
+    fn seat_sees(&self, seat: SeatId, target: Target) -> bool {
         Sight::sees(self, seat, target)
     }
 }
@@ -254,6 +260,51 @@ impl Columns for Tops {
     }
 }
 
+/// A column's open face (M7's `sense1a`): what of the column at `(x, y)` a
+/// sensor can see of the ground, from the lowest top surface among it and the
+/// four columns beside it on the map to the higher of its own and that lowest
+/// one. A sensor sees a column's ground by a line to the face's `top`
+/// ([`Sensor::sees_ground`]); a changed column is drawn from the face's
+/// `floor` up. So a wall shows its foot, a crater is seen into at its rim's
+/// height and drawn from its own floor, and what lies under the face, a
+/// tunnel under ground nobody opened, stays unseen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Face {
+    /// The lowest voxel shown: the solid voxel the lowest surface stands on.
+    pub floor: i32,
+    /// The height a line to the column's ground is drawn to, on
+    /// [`line::End`]'s scale.
+    pub top: i32,
+}
+
+/// The open face of the column at `(x, y)` ([`Face`]), or `None` off the map.
+#[must_use]
+pub fn open_face<C: Columns + ?Sized>(columns: &C, x: i32, y: i32) -> Option<Face> {
+    let own = columns.surface_at(x, y);
+    if own == i32::MIN {
+        return None;
+    }
+    let beside = [
+        x.checked_sub(1).map(|x| (x, y)),
+        x.checked_add(1).map(|x| (x, y)),
+        y.checked_sub(1).map(|y| (x, y)),
+        y.checked_add(1).map(|y| (x, y)),
+    ];
+    let lowest_beside = beside
+        .into_iter()
+        .flatten()
+        .map(|(x, y)| columns.surface_at(x, y))
+        // A column off the map stands nowhere and opens nothing.
+        .filter(|surface| *surface != i32::MIN)
+        .min()
+        // E7: a column with no neighbour on the map (a map one column wide) is its own face
+        .unwrap_or(own);
+    Some(Face {
+        floor: own.min(lowest_beside).checked_sub(1)?,
+        top: own.max(lowest_beside),
+    })
+}
+
 /// One end of a line at `at`, `over` voxels above where it stands: the column
 /// it floors onto, and its height on the surface scale. `None` past an
 /// `i16`, which no table the sim loads reaches (`rules.rs`'s
@@ -273,22 +324,51 @@ impl Sensor {
     /// the line ([`line::clear`]; `sensing.md`, section 2).
     #[must_use]
     pub fn sees<C: Columns + ?Sized>(&self, columns: &C, target: Target) -> bool {
+        self.sees_metered(columns, target, &())
+    }
+
+    /// [`Sensor::sees`], reporting to `meter` ([`crate::seams::Meter`]) each
+    /// column its line asks the ground about, one row read a column. What it
+    /// answers is [`Sensor::sees`]'s.
+    pub fn sees_metered<C: Columns + ?Sized, M: crate::seams::Meter + ?Sized>(
+        &self,
+        columns: &C,
+        target: Target,
+        meter: &M,
+    ) -> bool {
         if !within(target.at, self.centre, self.radius) {
             return false;
         }
-        match (end(self.centre, self.eye), end(target.at, target.top)) {
-            (Some(from), Some(to)) => line::clear(|x, y| columns.surface_at(x, y), from, to),
-            _ => false,
-        }
+        let (Some(from), Some(to)) = (end(self.centre, self.eye), end(target.at, target.top))
+        else {
+            return false;
+        };
+        // A line asks at most `|dx| + |dy|` columns, each once, so the count
+        // stays far inside a `usize`.
+        let asked = core::cell::Cell::new(0_usize);
+        let clear = line::clear(
+            |x, y| {
+                asked.set(asked.get().saturating_add(1));
+                columns.surface_at(x, y)
+            },
+            from,
+            to,
+        );
+        meter.rows(asked.get());
+        clear
     }
 
-    /// Whether this sensor sees the ground of the column at `(x, y)`: its top
-    /// surface, inside the radius and in line of sight. What a viewer is
-    /// shown of a column that changed is asked this way, a column at a time.
+    /// Whether this sensor sees the ground of the column at `(x, y)`: the top
+    /// of its open face ([`open_face`]), inside the radius and in line of
+    /// sight. What a viewer is shown of a column that changed is asked this
+    /// way, a column at a time.
     #[must_use]
     pub fn sees_ground<C: Columns + ?Sized>(&self, columns: &C, x: i32, y: i32) -> bool {
-        let surface = columns.surface_at(x, y);
-        let (Ok(cx), Ok(cy), Ok(cz)) = (i16::try_from(x), i16::try_from(y), i16::try_from(surface))
+        let Some(face) = open_face(columns, x, y) else {
+            return false;
+        };
+        let (Ok(cx), Ok(cy), Ok(cz)) =
+            (i16::try_from(x), i16::try_from(y), i16::try_from(face.top))
         else {
             return false;
         };
@@ -346,14 +426,19 @@ impl Sight {
         point_of(voxel).is_some_and(|at| self.sees(seat, Target { at, top }))
     }
 
-    /// True when the ground of the column at `(x, y)` is seen by one of
-    /// `seat`'s sensors ([`Sensor::sees_ground`]).
+    /// The lowest voxel of the column at `(x, y)` that `seat` is shown, when
+    /// one of its sensors sees the column's ground ([`Sensor::sees_ground`]),
+    /// as [`World::ground_shown_from`] answers it: the column's open face
+    /// ([`open_face`]). `None` when no sensor of the seat sees its ground.
     #[must_use]
-    pub fn sees_ground(&self, seat: SeatId, x: i32, y: i32) -> bool {
+    pub fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
         self.sensors
             .iter()
             .filter(|sensor| sensor.seat == seat)
             .any(|sensor| sensor.sees_ground(&self.tops, x, y))
+            .then(|| open_face(&self.tops, x, y))
+            .flatten()
+            .map(|face| face.floor)
     }
 
     /// Every sensor, in the order [`World::sensor_at`] walks them.
@@ -567,19 +652,20 @@ impl World {
             == Some(true)
     }
 
-    /// Whether one of `seat`'s sensors sees the ground of the column at
-    /// `(x, y)` ([`Sensor::sees_ground`]).
+    /// The lowest voxel of the column at `(x, y)` that `seat` is shown: its
+    /// open face ([`open_face`]) when one of the seat's sensors sees the
+    /// column's ground ([`Sensor::sees_ground`]), else `None`.
     #[must_use]
-    pub fn ground_seen_by(&self, seat: SeatId, x: i32, y: i32) -> bool {
+    pub fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
         let surface = self.ground().surface;
         let mut at: usize = 0;
         while let Some((sensor, next)) = self.sensor_at(at) {
             at = next;
             if sensor.seat == seat && sensor.sees_ground(surface, x, y) {
-                return true;
+                return open_face(surface, x, y).map(|face| face.floor);
             }
         }
-        false
+        None
     }
 
     /// Whether `sensor` sees `target` over the world's ground as it stands
@@ -644,12 +730,12 @@ impl World {
     #[must_use]
     pub fn sighting_target(&self, slot: usize) -> Option<Target> {
         let table = self.sightings();
-        Some(Target::of_sighting(
+        Target::of_sighting(
             self.rules(),
             table.kinds().get(slot).copied()?,
             table.blueprints().get(slot).copied()?,
             table.places().get(slot).copied()?,
-        ))
+        )
     }
 
     /// Whether `point` lies in `seat`'s live vision this tick: some sensor of
@@ -681,10 +767,11 @@ impl World {
         target: Target,
         meter: &M,
     ) -> bool {
+        let surface = self.ground().surface;
         let mut at: usize = 0;
         while let Some((sensor, next)) = self.sensor_at_metered(at, meter) {
             at = next;
-            if sensor.seat == seat && self.sensor_sees(&sensor, target) {
+            if sensor.seat == seat && sensor.sees_metered(surface, target, meter) {
                 return true;
             }
         }

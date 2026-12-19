@@ -346,14 +346,29 @@ fn over_generated_ground_two_raiders_see_each_other_or_neither() {
             Target::unit(world.rules(), UnitKind::Raider, a),
         );
         assert_eq!(ab, ba, "{a:?} and {b:?}");
+        // Over ground that hides nothing, the radius alone answers.
+        let in_reach = raider_sensor(&world, seat(0), a)
+            .sees(&Open, Target::unit(world.rules(), UnitKind::Raider, b));
         if ab {
             seen += 1;
-        } else {
+        } else if in_reach {
             hidden += 1;
         }
     }
     assert!(seen > 0, "a sweep that sees nothing proves nothing");
-    let _ = hidden;
+    assert!(
+        hidden > 0,
+        "and one the ground hides nothing in proves no line: a radius alone would pass it"
+    );
+}
+
+/// Ground that hides nothing: every column off the map.
+struct Open;
+
+impl Columns for Open {
+    fn surface_at(&self, _x: i32, _y: i32) -> i32 {
+        i32::MIN
+    }
 }
 
 /// The owned `Sight` a host holds answers as the world does, for things and
@@ -391,8 +406,8 @@ fn the_owned_sight_answers_as_the_world_does_round_a_ridge() {
                 compared += 1;
             }
             assert_eq!(
-                sight.sees_ground(seat(0), x + dx, y + dy),
-                world.ground_seen_by(seat(0), x + dx, y + dy),
+                sight.ground_shown_from(seat(0), x + dx, y + dy),
+                world.ground_shown_from(seat(0), x + dx, y + dy),
                 "the ground of ({}, {})",
                 x + dx,
                 y + dy
@@ -457,4 +472,72 @@ fn the_frozen_ranking_counts_only_what_the_seat_sees() {
         );
     }
     let _ = outpost;
+}
+
+/// A plain grid of column tops on the surface scale, `i32::MIN` off it.
+struct Grid {
+    size: i32,
+    surface: Vec<i32>,
+}
+
+impl Grid {
+    fn flat(size: i32, surface: i32) -> Grid {
+        Grid {
+            size,
+            surface: vec![surface; usize::try_from(size * size).unwrap()],
+        }
+    }
+
+    fn set(&mut self, x: i32, y: i32, surface: i32) {
+        self.surface[usize::try_from(y * self.size + x).unwrap()] = surface;
+    }
+}
+
+impl Columns for Grid {
+    fn surface_at(&self, x: i32, y: i32) -> i32 {
+        if x < 0 || y < 0 || x >= self.size || y >= self.size {
+            return i32::MIN;
+        }
+        self.surface[usize::try_from(y * self.size + x).unwrap()]
+    }
+}
+
+/// A changed column is drawn from its open face up: untouched ground from its
+/// top voxel, so a tunnel under it stays unseen; a wall from its foot, the
+/// ground beside it; a crater from its own floor; and a column at the edge of
+/// the map by the columns on it.
+#[test]
+fn a_column_is_shown_from_its_open_face_up() {
+    use pharmakos_sim::sight::{Face, open_face};
+    let face = |floor, top| Some(Face { floor, top });
+    let mut grid = Grid::flat(8, 10);
+    assert_eq!(
+        open_face(&grid, 3, 3),
+        face(9, 10),
+        "untouched: its top voxel"
+    );
+    grid.set(3, 3, 14);
+    assert_eq!(
+        open_face(&grid, 3, 3),
+        face(9, 14),
+        "a wall: from its foot to its top"
+    );
+    assert_eq!(
+        open_face(&grid, 4, 3),
+        face(9, 10),
+        "beside a wall: unchanged"
+    );
+    grid.set(5, 5, 6);
+    assert_eq!(
+        open_face(&grid, 5, 5),
+        face(5, 10),
+        "a crater: from its floor, seen into at its rim"
+    );
+    assert_eq!(
+        open_face(&grid, 5, 4),
+        face(5, 10),
+        "its rim shows its wall"
+    );
+    assert_eq!(open_face(&grid, 0, 0), face(9, 10), "the map's edge");
+    assert_eq!(open_face(&grid, -1, 0), None, "off the map");
 }

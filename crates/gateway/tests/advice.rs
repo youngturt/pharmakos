@@ -1409,8 +1409,8 @@ impl Vision for Everywhere {
         true
     }
 
-    fn sees_ground(&self, _seat: SeatId, _x: i32, _y: i32) -> bool {
-        true
+    fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+        Some(i32::MIN)
     }
 }
 
