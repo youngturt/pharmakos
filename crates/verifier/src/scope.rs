@@ -65,8 +65,9 @@
 //! `reach1`, decisions-log item 355 (1): a Stake stands still); the enemy
 //! commander with no seat named, which the sim chooses at launch, is only
 //! warned of without one (`W0708`), and the nearest known enemy beacon
-//! without one (`W0709`) or with only looks past the window (`W0720`). An enemy beacon's handle anywhere but an Attack target is
-//! `E0421` (S3's `vfy6`, which retired `W0703`, the warning such a handle
+//! without one (`W0709`) or with only looks past the window (`W0720`). An
+//! enemy beacon's handle anywhere but an Attack target is `E0421` (S3's
+//! `vfy6`, which retired `W0703`, the warning such a handle
 //! resting on an old sighting had).
 //! The verifier **reads ages and nothing else**: it never ranks the
 //! sightings, never guesses where an asset went, and never models what an

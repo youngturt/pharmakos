@@ -1074,10 +1074,11 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "W0720",
         message: "{what}, older than the reach window, {max} ms; a beacon does not move, so the \
-                  raid still goes to where it was seen, and decides there whether it still \
-                  stands.",
-        beginner: "Your side's look at this enemy beacon is old. The raid still goes, but the \
-                   beacon may have fallen or gained guns since; a scout's fresh look tells you.",
+                  raid still goes on an old look, and decides where it arrives whether its beacon \
+                  still stands.",
+        beginner: "Your side's look at the enemy beacon this raid goes to is old. The raid still \
+                   goes, but the beacon may have fallen or gained guns since; a scout's fresh \
+                   look tells you.",
     },
     // --- I...: information ---------------------------------------------------
     Text {

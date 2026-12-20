@@ -1490,8 +1490,9 @@ impl Semantics<'_> {
     /// The check reads the sightings' ages and compares them with the window:
     /// it never ranks a sighting, never guesses where an asset went since, and
     /// never models an enemy (AGENTS.md section 3 rule 2). A selector target
-    /// takes its freshness from the same window when its step starts, in the
-    /// sim, so nothing is judged here for one; a voxel target rests on no
+    /// is chosen in the sim when its force launches, from the seat's looks
+    /// then (a commander's inside the window, a beacon's of any age since M7's
+    /// `reach1`), so here it is only warned of; a voxel target rests on no
     /// sighting.
     fn attack(&mut self, at: &str, attack: &AttackSettings) {
         let Some(target) = attack.target.as_ref() else {
@@ -1611,14 +1612,15 @@ impl Semantics<'_> {
     }
 
     /// The nearest known enemy beacon as an Attack target (S2's `atk2`):
-    /// `W0709` when no enemy beacon is sighted inside the reach window. Any
-    /// other selector says nothing here.
+    /// `W0709` when the seat remembers no enemy beacon, and `W0720` when its
+    /// freshest look of one is older than the reach window (M7's `reach1`).
+    /// Any other selector says nothing here.
     ///
     /// Advice, and an approximation of the sim's choice on one side only:
-    /// the view carries no "seen gone" mark, so a fresh sighting of a beacon
-    /// the seat has since seen destroyed silences the warning although the
-    /// sim, which skips such a beacon, holds the force. The verdict is the
-    /// same either way: the file qualifies.
+    /// the view carries no "seen gone" mark, so a sighting of a beacon the
+    /// seat has since seen destroyed silences the warning although the sim,
+    /// which skips such a beacon, holds the force. The verdict is the same
+    /// either way: the file qualifies.
     fn nearest_known_beacon(&mut self, beacon: &BeaconRef, target_at: &str, window: i64) {
         if !crate::refusals::is_nearest_known_enemy_beacon(beacon) {
             return;
@@ -1629,10 +1631,10 @@ impl Semantics<'_> {
         // the force, counted, until the seat knows one, so the file
         // qualifies; with no enemy beacon remembered it says so, and
         // with only looks older than the window it says the raid goes
-        // on an old look (item 355 (1)). An age is compared and nothing is ranked: the
-        // freshest sighting is read only to say how old it is, and
-        // which beacon is nearest is the sim's (AGENTS.md section 3
-        // rule 2).
+        // on an old look (item 355 (1)). An age is compared and nothing
+        // is ranked: the freshest sighting is read only to say how old
+        // it is, and which beacon is nearest is the sim's (AGENTS.md
+        // section 3 rule 2).
         let freshest = self
             .scope
             .sightings()

@@ -1422,6 +1422,19 @@ fn nearest_commander(
     best.map(|(_, asset, at)| (asset, at))
 }
 
+/// Strike `seat`'s sighting of `target` off its memory, if it holds one: the
+/// force saw the place and the Stake is gone. One sighting an asset a seat,
+/// so the first match is the only one.
+fn forget_disproved(world: &mut World, seat: SeatId, target: u32) {
+    let sightings = world.sightings();
+    let slot = sightings
+        .rows_of(seat)
+        .find(|slot| sightings.assets().get(*slot) == Some(&target));
+    if let Some(slot) = slot {
+        world.forget_sighting(slot);
+    }
+}
+
 /// The nearest enemy beacon `seat` holds a sighting of, of any age, nearest
 /// `from`, ties to the lowest id, other than `not` when it names one and
 /// other than one the seat sees is gone: `NEAREST_KNOWN`'s retarget, which
@@ -1703,6 +1716,16 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
         Aim::Unset => true,
     };
     if lost {
+        // A Stake the force came to and found gone is struck off its seat's
+        // memory (ruled, decisions-log item 351, question 6: a machine that
+        // sees an old contact's place empty strikes it off, a Stake at once),
+        // so neither this force's retarget nor a later launch goes back to
+        // it, now that a look of a Stake serves at any age (M7's `reach1`,
+        // item 356). A commander lost is not: it moved, and its look ages
+        // out of the window.
+        if !hunting {
+            forget_disproved(world, post.seat, row.target);
+        }
         let retarget = match row.settings.retarget_reading() {
             Retarget::NearestKnown => {
                 nearest_known_beacon(world, post.seat, Some(row.target), row.aim_at)

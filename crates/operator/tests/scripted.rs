@@ -3478,10 +3478,11 @@ fn easy_raids_the_nearest_enemy_beacon_it_knows_of_by_name() {
     assert!(note.contains("raid the enemy beacon e_01"), "{note}");
 }
 
-/// Decisions-log item 278: a beacon whose sighting is older than
-/// `verifier.reach_memory_ms` is E0418's refusal at the seal by name, so,
-/// once a Survey post stands beside the core, it is raided as the place the
-/// seat last saw it, a voxel, which needs no fresh sighting. No estimate
+/// Decisions-log item 278: Easy raids a beacon whose sighting is older than
+/// `verifier.reach_memory_ms` not by name (the Ledger's `E0418` refused that
+/// until M7's `reach1`, and Easy keeps the rule as its own) but, once a
+/// Survey post stands beside the core, as the place the seat last saw it, a
+/// voxel, which needs no fresh sighting. No estimate
 /// names the beacon, and the note says where and why.
 #[test]
 fn a_stale_sighting_is_raided_as_the_place_it_was_seen() {
@@ -3735,7 +3736,7 @@ fn a_stale_sighting_with_no_survey_post_places_the_post_and_raids_nothing() {
 }
 
 /// The window's edge is inside it: a sighting exactly `reach_memory_ms` old
-/// is raided by name, as E0418 accepts it; one a millisecond older is raided
+/// is raided by name, as the Ledger takes it silently; one a millisecond older is raided
 /// only as the place it was seen, once a Survey post stands
 /// (`a_stale_sighting_is_raided_as_the_place_it_was_seen`).
 #[test]

@@ -131,8 +131,9 @@ seen, the tick this holder was told, and whether it is unconfirmed.
   itself is confirmed, whatever the grade of the Stake it comes to. The last trusted look at a
   contact is kept beside a newer unconfirmed one, so a doubtful word never takes away a trusted one
   (as item 342 (4) decided for marks).
-- **Seen gone.** Today only a Survey scout forgets a contact, a minute or more after it was seen (kept
-  at S2's demo, item 152 (1), point 6). *Ruled (question 6; item 351):* any machine that sees an old
+- **Seen gone.** Today a Survey scout forgets a contact a minute or more after it was seen (kept at
+  S2's demo, item 152 (1), point 6), and an Attack force that comes to its Stake and finds it gone
+  strikes it off at once (`reach1`, item 356 (2a)). *Ruled (question 6; item 351):* any machine that sees an old
   contact's place empty strikes it off, a Stake or a building at once and a unit after a minute.
   Forgetting keeps the tick the place was seen clear, so an older look that arrives later does not
   bring the contact back.
@@ -184,7 +185,8 @@ Consequences worth saying:
   one and a half early Pushes of raider walking apart, about four minutes for a scout, so a look a
   scout carries home is usually past reach memory by the Lull. A Stake or a building stands still: a
   raid may go on any remembered look of one, the Ledger warns how old it is, and the raid decides on
-  arrival (built in `reach1`, item 356). The window still holds for units and commanders, which move. Radio's worth later is
+  arrival (built in `reach1`, item 356; a force that finds its Stake gone strikes it off, as
+  question 6 rules). The window still holds for units and commanders, which move. Radio's worth later is
   fresher news (the ruling's words); whether a Stake still stands, and what guards it, are the main
   session's examples of it.
 

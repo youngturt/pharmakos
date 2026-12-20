@@ -511,7 +511,7 @@ footer{margin-top:60px;padding-top:16px;border-top:1px solid var(--rule);color:v
   <h3>Conditions</h3>
   <ul>
     <li><strong>Structure:</strong> all / any / not trees, depth ≤4 and ≤24 nodes, integer comparisons only.</li>
-    <li><span class="tag t-new">Draft 6</span> <strong>Knowledge:</strong> conditions read only the seat's knowledge store. Enemy predicates must declare freshness (<code>VISIBLE_NOW</code> or <code>KNOWN_WITHIN ms</code>); Attack target selectors take their freshness from the seat's reach memory N (<span class="tag t-tune">Tuning</span>) instead, so there is one reach window and one verifier check.</li>
+    <li><span class="tag t-new">Draft 6</span> <strong>Knowledge:</strong> conditions read only the seat's knowledge store. Enemy predicates must declare freshness (<code>VISIBLE_NOW</code> or <code>KNOWN_WITHIN ms</code>); Attack target selectors take their freshness from the seat's reach memory N (<span class="tag t-tune">Tuning</span>) instead, so there is one reach window and one verifier check. A look of an enemy beacon serves past it, warned, since a beacon does not move (decisions-log item 355 (1)).</li>
     <li><strong>Predicate families:</strong> clock; commander (HP, position, deaths, recent damage); own beacon (status, HP, under attack, units by role, mandate, powered or dormant, structures, reports since); aggregates; enemy knowledge (units near, beacon known, structure near); economy (treasury, income forecast, kW supply, draw and headroom); capability licence and structure state; mast coverage; playbook state (step reached, rule fired, posture).</li>
     <li><strong>Deliberately absent:</strong> enemy playbooks, enemy treasury and mandates, unseen positions, enemy intent, and randomness.</li>
   </ul>

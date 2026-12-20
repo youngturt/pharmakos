@@ -299,8 +299,8 @@ pub(crate) enum RaidTarget {
     /// beacon only on a fresh sighting, its own rule from when the Ledger
     /// refused an older one (`E0418`; since M7's `reach1`, decisions-log item
     /// 355 (1), the Ledger warns of it instead, `W0720`, and Easy is kept as
-    /// built), and a voxel needs none. The raiders march there and fire on any enemy the
-    /// seat sees in their reach on the way and on arrival
+    /// built), and a voxel needs none. The raiders march there and fire on
+    /// any enemy the seat sees in their reach on the way and on arrival
     /// (`crates/sim/src/attack.rs`), so a seat that once found its enemy
     /// keeps going to meet it (decisions-log item 278).
     LastSeen {

@@ -3193,8 +3193,10 @@ impl World {
     }
 
     /// Forget sighting row `slot`. Crate-internal: [`crate::survey`]'s
-    /// re-check is the only caller (S2's `surv`). The sighting table is hashed
-    /// and snapshotted whole, so a forget is hashed state like a sighting.
+    /// re-check (S2's `surv`) and an Attack force that finds its Stake gone
+    /// ([`crate::attack`], M7's `reach1`) are the callers. The sighting table
+    /// is hashed and snapshotted whole, so a forget is hashed state like a
+    /// sighting.
     pub(crate) fn forget_sighting(&mut self, slot: usize) {
         self.sightings.forget(slot);
     }

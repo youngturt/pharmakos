@@ -23,8 +23,9 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **A raid may go on an old look of a Stake** (decisions-log items 355 and 356). A Stake stands
   still, so an Attack beacon may name one you saw long ago: the Ledger warns how old your look is
   (`W0720`) instead of refusing it, and a raid on the nearest known enemy beacon launches, and
-  retargets on arrival, on a look of any age. A commander moves, so hunting one still needs a look
-  from the last three minutes.
+  retargets on arrival, on a look of any age. A raid that finds its target gone forgets it, so no
+  later wave goes back. A commander moves, so hunting one still needs a look from the last three
+  minutes.
 
 ## 0.4.0-m6
 

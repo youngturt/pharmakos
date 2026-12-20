@@ -1481,6 +1481,19 @@ fn sighted_by_seat_0(world: &World, beacon: BeaconId) -> bool {
         .any(|(by, of)| *by == seat(0).raw() && *of == raw)
 }
 
+/// The tick seat 0 last saw `beacon`, if it holds a sighting of it.
+fn seen_by_seat_0(world: &World, beacon: BeaconId) -> Option<u32> {
+    let raw = AssetId::of_beacon(beacon).unwrap().raw();
+    let table = world.sightings();
+    table
+        .seats()
+        .iter()
+        .zip(table.assets())
+        .zip(table.seen_at())
+        .find(|((by, of), _)| **by == seat(0).raw() && **of == raw)
+        .map(|(_, seen)| *seen)
+}
+
 #[test]
 fn a_tie_between_two_equally_near_known_beacons_goes_to_the_lowest_id() {
     let mut fixture = world();
@@ -1599,6 +1612,11 @@ fn a_stale_sighting_of_an_enemy_beacon_still_sends_the_force() {
     assert!(
         sighted(runner.world()),
         "the sighting is still held, only stale"
+    );
+    let seen = seen_by_seat_0(runner.world(), enemy).expect("held");
+    assert!(
+        runner.world().tick().raw().saturating_sub(seen) > window,
+        "and older than the reach window: nothing renewed it"
     );
     assert_eq!(row(runner.world(), post).phase, Phase::Gathering);
     assert_eq!(runner.phase(), MatchPhase::Push, "still in the Push");
@@ -3261,5 +3279,163 @@ fn a_search_out_of_budget_is_exhausted_and_one_that_finishes_is_no_way() {
         search_between(&fixture, column(here), column(inside)).map(|breach| breach.wall),
         Err(pharmakos_sim::attack::BreachRefused::NoWay),
         "a pocket of stone, with no wall to cross"
+    );
+}
+
+/// M7's `reach1` (decisions-log item 356): a force that comes to its Stake
+/// and finds it gone strikes it off its seat's memory (item 351, question 6),
+/// so a look of any age never sends a second wave, or a retarget, back to a
+/// Stake the seat has seen is gone. Without it, a remembered dead Stake that
+/// nothing of the seat's sees drew every wave back to it.
+#[test]
+fn a_force_that_finds_its_stake_gone_strikes_it_off() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        RETURN_FIRE,
+        AttackSettings {
+            waves: 2,
+            ..raid(Aim::NearestKnownBeacon, 1)
+        },
+    );
+    unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    // Seat 1's Stake out of the force's sight (raiders see 12 voxels), seen
+    // by a scout of seat 0's beside it.
+    let gone_at = ground(&fixture, here, 30, 0);
+    let gone = beacon(&mut fixture, seat(1), gone_at, MandateKind::Build, 0);
+    let home = core(&fixture, seat(0));
+    let scout_at = ground(&fixture, gone_at, -6, 0);
+    let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    assert!(
+        play_until(&mut runner, 100, &mut log, |world, _| sighted_by_seat_0(
+            world, gone
+        )),
+        "the scout sights the Stake"
+    );
+    // The scout falls, then the Stake, so nothing of seat 0's sees it fall.
+    hit(
+        runner.world_mut(),
+        DamageTarget::Unit(scout),
+        1_000_000,
+        seat(1),
+    );
+    play(&mut runner, 2, &mut log);
+    hit(
+        runner.world_mut(),
+        DamageTarget::Beacon(gone),
+        1_000_000,
+        seat(1),
+    );
+    play(&mut runner, 2, &mut log);
+    assert!(
+        sighted_by_seat_0(runner.world(), gone),
+        "the recipe: still remembered"
+    );
+    runner.world_mut().set_common(
+        post,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    let ended = play_until(&mut runner, 2_000, &mut log, |_, log| {
+        fired(log, EventKind::AttackEnded) >= 1
+    });
+    assert!(ended, "the force came to the place and found nothing");
+    assert!(
+        !sighted_by_seat_0(runner.world(), gone),
+        "struck off its seat's memory"
+    );
+    let held_before = runner.world().attack_counts().launch_without_known_beacon;
+    play(&mut runner, 600, &mut log);
+    assert_eq!(
+        fired(&log, EventKind::AttackLaunched),
+        1,
+        "no second wave back to it"
+    );
+    assert!(
+        runner.world().attack_counts().launch_without_known_beacon > held_before,
+        "the second wave waits, counted, for a Stake the seat knows of"
+    );
+}
+
+/// M7's `reach1` keeps the window for a commander, which moves: a hunt with
+/// only a look older than reach memory is held, counted, and never sent.
+#[test]
+fn a_stale_look_of_a_commander_still_holds_the_hunt() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        RETURN_FIRE,
+        raid(Aim::Commander(None), 1),
+    );
+    unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    // Seat 1's commander beside a scout of seat 0's, out of the force's
+    // sight; the scout then falls, so nothing renews the look.
+    let commander = fixture.commander_of(seat(1)).expect("a commander");
+    let far = ground(&fixture, here, 30, 0);
+    assert!(fixture.place_unit_directly(commander, far));
+    let home = core(&fixture, seat(0));
+    let scout_at = ground(&fixture, far, -6, 0);
+    let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
+    let hunted = AssetId::of_unit(commander).unwrap().raw();
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    assert!(
+        play_until(&mut runner, 100, &mut log, |world, _| {
+            let table = world.sightings();
+            table
+                .seats()
+                .iter()
+                .zip(table.assets())
+                .any(|(by, of)| *by == seat(0).raw() && *of == hunted)
+        }),
+        "the scout sights the commander"
+    );
+    hit(
+        runner.world_mut(),
+        DamageTarget::Unit(scout),
+        1_000_000,
+        seat(1),
+    );
+    let window = runner.world().rules().attack().reach_memory.to_ticks_ceil();
+    play(&mut runner, window + 40, &mut log);
+    let held_before = runner.world().attack_counts().launch_without_target;
+    runner.world_mut().set_common(
+        post,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    play(&mut runner, 100, &mut log);
+    let seen = {
+        let table = runner.world().sightings();
+        table
+            .seats()
+            .iter()
+            .zip(table.assets())
+            .zip(table.seen_at())
+            .find(|((by, of), _)| **by == seat(0).raw() && **of == hunted)
+            .map(|(_, seen)| *seen)
+    };
+    let seen = seen.expect("the look is still held: the hunt waits on its age");
+    assert!(
+        runner.world().tick().raw().saturating_sub(seen) > window,
+        "and it is older than the reach window"
+    );
+    assert_eq!(row(runner.world(), post).phase, Phase::Gathering, "held");
+    assert_eq!(fired(&log, EventKind::AttackLaunched), 0);
+    assert!(
+        runner.world().attack_counts().launch_without_target > held_before,
+        "each held decision is counted"
     );
 }

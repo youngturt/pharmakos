@@ -19,7 +19,7 @@
 //! | "An earlier step places a beacon; this may read differently" | `W0705` | **S1**, here |
 //! | A fixed site beside a vent the seat already covers, with a Fix that swaps in the description | `W0706` | **S1**, here |
 //! | A handler an earlier one wins every time both are true | `W0702` | **S3**, here (task `vfy5`) |
-//! | A reference to an enemy beacon resting on a sighting older than the reach window, an Attack target aside | `W0703` | **S2** (task `vfy2`); retired by S3's `vfy6`, since an enemy handle outside an Attack target is refused (`E0421`) and an Attack target's freshness is `E0418`'s |
+//! | A reference to an enemy beacon resting on a sighting older than the reach window, an Attack target aside | `W0703` | **S2** (task `vfy2`); retired by S3's `vfy6`, since an enemy handle outside an Attack target is refused (`E0421`) and an Attack target's freshness is `E0418`'s and, past the window for a Stake, `W0720`'s |
 //! | Selector previews — "if this resolved now, it would pick…" | `I0002` | **S3** |
 //!
 //! A lint is **advice**, never a refusal: everything this stage can raise is a

@@ -1890,8 +1890,8 @@ W0719  WARNING  schedule, conflicts and staleness  raised at: lint
   Your commander stands still while it strips a machine or a Stake, and one hit ends the work with nothing done. Pick a target no enemy gun reaches, or send a force to take the gun down first.
 
 W0720  WARNING  schedule, conflicts and staleness  raised at: semantics
-  {what}, older than the reach window, {max} ms; a beacon does not move, so the raid still goes to where it was seen, and decides there whether it still stands.
-  Your side's look at this enemy beacon is old. The raid still goes, but the beacon may have fallen or gained guns since; a scout's fresh look tells you.
+  {what}, older than the reach window, {max} ms; a beacon does not move, so the raid still goes on an old look, and decides where it arrives whether its beacon still stands.
+  Your side's look at the enemy beacon this raid goes to is old. The raid still goes, but the beacon may have fallen or gained guns since; a scout's fresh look tells you.
 
 I0001  INFO  information  raised at: estimate
   the route is at least {found} ms of walking, between the places it names.

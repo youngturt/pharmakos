@@ -20,8 +20,8 @@
       "code": "W0720",
       "severity": "WARNING",
       "path": "/declarative/route/0/place_beacon/initial/mandate/attack/target/beacon/beacon_id",
-      "message": "`e_01` was last seen 240000 ms ago, older than the reach window, 180000 ms; a beacon does not move, so the raid still goes to where it was seen, and decides there whether it still stands.",
-      "beginner": "Your side's look at this enemy beacon is old. The raid still goes, but the beacon may have fallen or gained guns since; a scout's fresh look tells you.",
+      "message": "`e_01` was last seen 240000 ms ago, older than the reach window, 180000 ms; a beacon does not move, so the raid still goes on an old look, and decides where it arrives whether its beacon still stands.",
+      "beginner": "Your side's look at the enemy beacon this raid goes to is old. The raid still goes, but the beacon may have fallen or gained guns since; a scout's fresh look tells you.",
       "map_refs": [
         {
           "x": 300,
