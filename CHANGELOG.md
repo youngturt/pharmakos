@@ -15,9 +15,40 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 
 ## 0.4.0-dev
 
-S4, Signals, in progress: builds from `main` between the `v0.4.0-m5` tag and S4's next tag. This
+S4, Signals, in progress: builds from `main` between the `v0.4.0-m6` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+## 0.4.0-m6
+
+S4's sixth milestone build, tampering (decisions-log items 335 to 346), which also carries the
+first part of the seventh, M7, on sight (items 348 to 354). **Your commander can strip an enemy's guns by hand**, a gun or a
+whole Stake at a time, and a stripped gun runs its basic rote until its owner mends it. **A Stake
+an enemy touched is in doubt**: it stops studying, no gun fires on its word alone, and your
+commander's scan clears it. The Ledger warns about tampering before you seal, the map and the
+editor show it and send your commander from a click, and the recap tells both sides. A new
+opponent, Sapper, strips a Sentry of yours in round 5. From M7, **every gun but the mortar, and
+every raider, fires only on what it sees itself**, along lines of sight that the ground and walls
+block; a mortar may also shell a contact your machines have marked. Your side as a whole still
+learns at once what any of its machines sees; that changes in later builds of M7.
+Unsigned zips for Windows x86_64 and Linux x86_64, published as a prerelease. It holds everything
+`0.4.0-m5` holds; S4 closes at `0.4.0`.
+
+### Saves and replays
+
+A match saved by `0.4.0-m5` or earlier does not load in this build, and its private replay does
+not play back: the rules table changed (revision 19 adds the strip times, revision 20 the time a
+scan adds for each stripped gun, and revision 21 the heights a line of sight runs between and rows
+for later sensing), and the save is refused by its stamp. Finish or abandon an older match before upgrading. Within this build, saves
+are at format version 15.
+
+### Tampering
+
+- **Your commander can strip an enemy's guns by hand** (decisions-log item 339). Send it to an enemy
+  beacon and it can strip one gun (8 s), or the whole Stake at its key-core (20 to 40 s, longer
+  the higher the Stake's grade). A stripped gun forgets the rote it was given and runs its basic
+  one until its own commander installs a rote there again or scans the beacon; a stripped core's own gun falls silent.
+  If your commander is hit, or the target falls, the work breaks and the time is lost. The visit
+  holds nothing else (`tamper`; `E0528` to `E0530` say what it cannot do).
 - **A Stake an enemy touched is in doubt, and your commander's scan clears it** (decisions-log item
   341). When your side sees an enemy commander at work at one of your Stakes, or a Proving House
   there finds a gun running other than what you installed, that Stake stops studying and loses the
@@ -34,7 +65,7 @@ section collects what lands, and the next tag's own pull request renames it to t
   leave a Stake in doubt unscanned, with a Fix where your route already visits it; when every gun at
   a Stake is left holding its fire and nothing else covers its key-core; and when your commander would
   stand stripping something where an enemy gun you have seen may fire. It knows only the guns your
-  side has seen, never the rotes they run. It also says what a whole Stake's strip is priced at.
+  side has seen, never the rotes they run. It also says what a whole Stake's strip is priced at. Reports are verifier `0.1.0-s4.16`.
 - **The Ledger reads a stripped gun as it really fires** (decisions-log item 343). A gun of yours
   that an enemy stripped runs its basic rote, so the arc warnings now read it that way until a
   row of your route mends it, and on what it may run from then on.
@@ -46,35 +77,68 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **Your own doctrine can tamper and scan for doubt** (decisions-log item 344). A Steward's card can
   now read "a Stake of yours is in doubt", scan the ones its route passes, and strip an enemy Sentry
   you have seen.
-- **A beacon no longer flickers on a short grid as its own guns arm** (decisions-log item 340). A
-  dark beacon relights, on spare power or by a raised priority, only where the grid also carries its
-  guns once they arm. So raising a beacon can darken a lower one to make room for its guns even
-  while they are quiet, and a core that a brownout darkened, whose own supply cannot carry it with
-  its guns armed, stays dark until the seat has more power or less load there.
-- **A dark beacon that costs the grid nothing relights at once** (decisions-log item 335 (1)).
-  Before, a beacon the brownout had shed stayed dark until the grid had 2 kW spare, even when its
-  load had gone or lighting it would have added power. A beacon that would take more power than it
-  brings, with its guns armed, still waits for that margin.
-- **Your commander can strip an enemy's guns by hand** (decisions-log item 339). Send it to an enemy
-  beacon and it can strip one gun (8 s), or the whole Stake at its key-core (20 to 40 s, longer
-  the higher the Stake's grade). A stripped gun forgets the rote it was given and runs its basic
-  one until its own commander installs a rote there again or scans the beacon; a stripped core's own gun falls silent.
-  If your commander is hit, or the target falls, the work breaks and the time is lost. The visit
-  holds nothing else (`tamper`; `E0528` to `E0530` say what it cannot do).
 - **Tampering on the map and in the editor** (decisions-log item 346). Click an enemy's gun or Stake
   to send your commander to strip it. The guns your side remembers but cannot see now are drawn
   faint in the Lull, and take the same click. A Stake's Visit & change menu offers a scan by hand.
   The map marks your Stakes in doubt, your stripped guns and the contacts only a Stake in doubt has
   marked, which no card fires on from the mark alone. It shows your commander's work with the time
   left, and the film stays on it unless something weightier happens.
+- **The recap tells both sides of tampering** (decisions-log item 345). Yours: what your commander
+  stripped and when, and why its work broke if it did. Theirs against you: the hand seen at work, or
+  the gun a Proving House logged running other than your rote, that put each Stake in doubt, what
+  each scan found, and which Stakes are still in doubt.
+
+### Line of sight
+
+- **Sight runs along lines** (decisions-log items 352 and 353). A machine or unit sees what stands
+  inside its radius only where no ground or wall rises above the line from its eye to the thing's
+  top. A Stake and every gun look from 3 voxels up, one above the lowest wall you can build, so
+  they see over your lowest wall, though such a wall still hides a unit standing just beyond it
+  (up to twice the wall's distance from the gun); a unit, the commander and every other building
+  look from 1 voxel up. What looks from a height is seen at that height too. Threat rankings in a
+  playbook (`most_threatened`, `SAFEST`) now count what your side sees along these lines, and a
+  scout or a Survey post sees a far Stake only where a line reaches it, so it may find it later
+  and refresh it less often.
+- **A strip can go unseen** (decisions-log items 341 and 354). An enemy commander at work behind
+  ground or a wall your machines cannot see past is not seen, so its strip puts no Stake in doubt
+  unless a Proving House there finds the gun running other than your rote.
+- **Every gun and raider fires only on what it sees itself** (decisions-log item 354). A gun whose
+  line a wall blocks holds its fire, even while another machine of yours sees the target; the
+  same goes for raiders and for Defend guards. A card that marks marks only what its own machine
+  sees, and a gun takes a mark only where it sees the contact itself. The mortar is the exception:
+  it sees 12 voxels but reaches 40, so beyond its own sight it shells only a contact one of your
+  machines has marked, while your side sees it. A mortar on a challenge rote now seldom fires on a
+  walker passing by.
+- **A raid follows by its own eyes** (decisions-log item 354). An Attack force finds its target's
+  weak point, decides it has arrived, and decides a hunt is lost or its quarry dead, by what the
+  force itself sees: a quarry your side sees step away is lost only once the raiders come to
+  look. Defend guards past
+  their Stake's sphere chase only what a guard or a picket sees.
+- **The map draws what your side can see** (decisions-log item 353). Ground is shown where a line
+  reaches it: a crater is seen into from its rim and drawn from its floor, a wall shows its foot,
+  and a tunnel under ground nobody has opened is never drawn, however near.
+
+### Remembered enemy Stakes
+
 - **The enemy Stakes you remember are on the map** (decisions-log items 349 and 350). In a Lull the
   enemy Stakes your side has seen but cannot see now, but a core (drawn as its gun), are drawn
   faint, each with its name and how long ago it was seen, and a click on one sends your commander
   to strip it. A gun or a Stake last seen as the Push ended is now drawn too. A Stake your side can
-  see is gone is no longer listed or drawn, and the built-in player no longer walks to it.
-- **Saves:** a match saved by `0.4.0-m5` does not load in this build, and its private replay does
-  not play back, since the rules table changed (revisions 19 and 20). Finish or abandon an older match
-  before upgrading.
+  see is gone is no longer listed or drawn, and Easy no longer raids it or goes to strip it. A
+  Stake that fell out of your sight is still drawn, as is a gone one once its place is out of
+  sight again, until a later build of M7 records what your side saw gone.
+
+### Power
+
+- **A beacon no longer flickers on a short grid as its own guns arm** (decisions-log item 340). A
+  dark beacon relights, on spare power or by a raised priority, only where the grid also carries its
+  guns once they arm. So raising a beacon can darken a lower one to make room for its guns even
+  while they are quiet, and a core that a brownout darkened, whose own supply cannot carry it with
+  its guns armed, stays dark until the seat has more power or less load there.
+- **A dark beacon that costs the grid nothing relights at once** (decisions-log items 335 (1) and 338).
+  Before, a beacon the brownout had shed stayed dark until the grid had 2 kW spare, even when its
+  load had gone or lighting it would have added power. A beacon that would take more power than it
+  brings, with its guns armed, still waits for that margin.
 
 ### For programs and testing
 
@@ -86,15 +150,16 @@ section collects what lands, and the next tag's own pull request renames it to t
   (`known_stakes`); a core is told by its gun in `known_guns`. Each known gun and Stake says whether
   the seat sees it now (`in_sight`), since an age of 0 does not. The beacon list, `get_beacon` and
   the briefing leave out a remembered Stake whose place the seat sees is empty (item 349).
+- **Tampering and sight on the wire** (decisions-log items 345, 349, 352 and 353): `compose_tamper`
+  answers a click on an enemy's gun or Stake, in a Lull, with the visit and its `tamper` row; the
+  view marks Stakes in doubt (`in_doubt`), stripped guns (`stripped`), a commander's work by hand
+  (`hand_work`) and unconfirmed contacts (`unconfirmed`); `tamper_broken` says why the work broke;
+  a `list_beacons` cursor resumes after the last name shown; the rules table gives every kind an
+  eye and a top height and a `sensing` block; and the view sends only what a line reaches.
 - **Tampering counted** (experimental; decisions-log item 344): `gamectl match tally`
   (`pharmakos.match-tally.v6`) and each match of `gamectl arena --format json`
   (`pharmakos.arena-result.v4`) count each seat's strips, the marks against it, its scans and the
   doubts they cleared (`tampering`).
-- **The recap tells both sides of tampering** (decisions-log item 345). Yours: what your commander
-  stripped and when, and why its work broke if it did. Theirs against you: the hand seen at work, or
-  the gun a Proving House logged running other than your rote, that put each Stake in doubt, what
-  each scan found, and which Stakes are still in doubt. A match saved by an earlier build still loads; its last round says
-  it kept no record of tampering.
 
 ## 0.4.0-m5
 
