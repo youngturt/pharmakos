@@ -403,7 +403,7 @@ is the carry-in, which has no tag of its own.
 | Every gun on cards (`gun1`), the lock function's alg arm | research (M5) | Clear blast is a mortar's alg and clear line a direct-fire gun's; the alg lock has nothing to unlock until guns read cards (`study.md` section 3.1). |
 | M4's plays and M5's House | tampering (M6) | A log anomaly needs a House; the scan and the tamper row are plays the Steward drafts; the attack is measured against a defence already built (item 290 (10)). Tampering is a milestone of its own, as the owner ruled (item 309 (2); section 8.8). |
 | The owner's revisit of a sleeper's effects, what wakes it and what each side is told (item 290 (13)) | sleepers and seeding, in S5 | The owner moved both acts to S5 (item 336); M6 waits on neither (`study.md` section 9). |
-| The sensing design batch | M7's contract (`sense0`) | What a seat knows against what a machine knows, and what the player's map shows, are owner-facing rules. Answered but for the Push view (item 337); the design note it asks for comes before `sense0`. |
+| The sensing design batch | M7's contract (`sense0`) | What a seat knows against what a machine knows, and what the player's map shows, are owner-facing rules. Answered, the Push view last (items 337 and 359 (1)); the design note it asks for comes before `sense0`. |
 | Local sensing (M7) and the kin tag (M5) | radio (M8) | Radio carries marked contacts, which mean something only when machines sense for themselves (`holdfast.md` section 18); a kin tag is an emission an enemy listener could hear. |
 | Surety (`sur1`) | radio (M8) | Surety's price on radio stands until the radio batch rules (`holdfast.md` section 7). |
 | The radio batch (`holdfast.md` section 20, item 3) | M8's contract (`radio0`) | Lapsed, Outcast, false reports, static and casting out one's own Stake are the owner's. |
@@ -755,7 +755,7 @@ section 9), which are answered before `sense0`: all six as recommended (decision
 | `sense1a` to `sense1d` | the sim, in order: line of sight and own eyes (built, items 353 and 354); groups, reports, carrying, marks as places, kin on the network and the scouts' routing; a seat's ground, walking by it and rule A; the Sensor Spire | two each |
 | `sense2`, `sense2a` | the gateway (the fog filter, the briefing and recap from reports, the estimates) and the Ledger's warnings | two each |
 | `sense3` | the operator (scouts sent and brought home, reads of the new picture, the Spire as a play) | two |
-| `sense4` | the client (dimmed ground, last-seen marks, unconfirmed contacts); waits for the Push view | two |
+| `sense4` | the client (dimmed ground, last-seen marks, unconfirmed contacts, and the Push view of item 359 (1) with its test switch) | two |
 | `sense5` | gunfire heard (ruled, decisions-log item 351), with its own contract piece; may slip to M8 | two |
 
 **Chains and goldens.** Every chain (sight feeds the hashed sightings, `crates/sim/src/tables.rs`'s

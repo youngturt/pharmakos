@@ -299,10 +299,14 @@ decided.*
   kinds is closed and its room stated. Each becomes a feed line when the seat is told.
 - **What was never told is not in the recap**, and the recap does not say that something is missing. The
   briefing does say how many units are still out, on purpose: you know whom you sent.
-- **The Push view is held** (item 337 (7)): whether the screen shows, during a Push, what units see and
-  have not reported, and with it what is shown then of the seat's own units and cut-off Stakes. Until
-  the owner answers, the gateway sends only what has been told. That is a holding state and not the
-  answer, and `v0.4.0-m7` is not tagged before it.
+- **The Push view shows what has been told** (item 359 (1), answering item 337 (7)): during a Push the
+  screen shows the seat's own picture as it changes, live wherever cable reaches the core, and a
+  scout's or a raid's news when it gets home. The seat's own units out of touch, and its cut-off
+  Stakes, are drawn at their last report, with its age. What a machine has seen and not reported is
+  not shown. A test switch shows the other way (what the seat's own machines see as it happens,
+  marked unreported) in the same match, so the two can be compared by watching: off by default,
+  never offered in the lobby, set on the host for a test match on this machine and never for a
+  real seat (decided; the owner can veto).
 - **A match with no fog, a seat eliminated and a match that has ended** lift what the viewer is shown,
   as now, and change nothing a machine knows.
 - **Easy and the doctrines** read the seat's picture through the same calls as a player. In the first
@@ -325,7 +329,7 @@ decided.*
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
 | `sense2a` | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |
 | `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play | nightly | two |
-| `sense4` | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts. Waits for the Push view | no | two |
+| `sense4` | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch | no | two |
 | `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; may slip to M8 | yes | two |
 
 `sense1a` to `sense1c` land in that order, each playable: until `sense1b` a machine has its own eyes
@@ -369,7 +373,7 @@ among them and stays held.
    steps behind a ridge stays on the map with its age. The other way: only a Survey scout does, as
    now.
 
-The Push view stays held beside them (section 7), to be brought back with both ways playing.
+The Push view was answered on 2026-12-20 (decisions-log item 359 (1)): what has been told, with a test switch that shows the other way (section 7).
 
 Asked on 2026-12-19 and answered as recommended (decisions-log item 355):
 
