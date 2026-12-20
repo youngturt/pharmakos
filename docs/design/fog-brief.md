@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # The look and sound of fog: a brief for `sense4`
 
-*A brief for the owner (decisions-log item 359 (3)): drafted from the design notes and the decisions log, checked by a critic, and not yet ruled. Each question's first option is the main session's recommendation; what is marked decided is engineering the main session settles (the owner can veto). It becomes `sense4`'s design once the owner answers. The AI review of this brief is not independent review.*
+*A brief for the owner (decisions-log item 359 (3); question 9 answered in item 360): drafted from the design notes and the decisions log, checked by a critic, and not yet ruled. Each question's first option is the main session's recommendation; what is marked decided is engineering the main session settles (the owner can veto). It becomes `sense4`'s design once the owner answers. The AI review of this brief is not independent review.*
 
 ## What this decides
 

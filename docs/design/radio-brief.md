@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # The radio batch (M8): what the air is for, and how a seat keeps its word on it
 
-*A brief for the owner (decisions-log item 359 (3)): drafted from the design notes and the decisions log, checked by a critic, and not yet ruled. Each question's first option is the main session's recommendation; what is marked decided is engineering the main session settles (the owner can veto). It becomes the radio batch's record once the owner answers. The AI review of this brief is not independent review.*
+*A brief for the owner (decisions-log item 359 (3); questions 2 and 9 answered and question 4 opened for discussion in item 360): drafted from the design notes and the decisions log, checked by a critic, and not yet ruled. Each question's first option is the main session's recommendation; what is marked decided is engineering the main session settles (the owner can veto). It becomes the radio batch's record once the owner answers. The AI review of this brief is not independent review.*
 
 ## What this decides
 
