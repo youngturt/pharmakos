@@ -732,7 +732,8 @@ lists calls the main session has decided, which the owner can veto.
 2. **Whether a guarantor may be commissioned.** Answered by the owner on 2026-12-08: it may
    (decisions-log item 309 (3)). The ruling (point 69) bars only the wards. The number stays so
    the list keeps its order.
-3. **The radio batch:** Lapsed, Outcast, forged marks (tampering has left the batch for a
+3. **The radio batch** (the owner's direction, not yet a ruling, in decisions-log item 359 (2)):
+   Lapsed, Outcast, forged marks (tampering has left the batch for a
    milestone of its own, M6, decisions-log item 309 (2)), the two proposals of `study.md`
    section 6.3, whether a seat may cast out its own Stake, what radio is
    for when cable reaches everywhere a seat holds, and whether point 57's price as put still binds
