@@ -177,8 +177,16 @@ Consequences worth saying:
 - **The shipped rotes that fire a direct-fire gun on a mark** lose that use, but for a target the gun
   itself sees; they are rewritten in the lane that changes the guns (`sense1a`, item 354). A
   Sentry's eyes see all round, as its sensor always has; only its challenge keeps to its arc.
-- **The Ledger still reads the seat's picture** for a target too old to launch on (`E0418`, `W0709`),
-  and says how old the look is. It adds a warning for a Stake that will not hear of its target.
+- **The Ledger still reads the seat's picture** for a commander too old to hunt (`E0418`, `W0708`),
+  and says how old the look is; for a Stake it warns of an old look (`W0720`) rather than refusing it
+  (below). It adds a warning for a Stake that will not hear of its target.
+- **A raid may go on an old look of a Stake** (ruled, question 7; item 355). Cores stand at least
+  one and a half early Pushes of raider walking apart, about four minutes for a scout, so a look a
+  scout carries home is usually past reach memory by the Lull. A Stake or a building stands still: a
+  raid may go on any remembered look of one, the Ledger warns how old it is, and the raid decides on
+  arrival. The window still holds for units and commanders, which move. Radio's worth later is
+  fresher news (the ruling's words); whether a Stake still stands, and what guards it, are the main
+  session's examples of it.
 
 ### 4.1 Marks, and the mortar
 
@@ -308,6 +316,7 @@ decided.*
 | `sight0` (built, item 348) | the one sight function, the walk that line of sight will ask, and the figures sections 2, 3.3 and 5 are set from | no | two |
 | `sense0` (built as `sense0a`, item 352) | the contract: eye and top heights and the sensing rows. The rest of it, `sense0b`, is dissolved into the lanes that first write or read each piece (item 353 (6)) | the rules hash | two |
 | `sense1a` (built, items 353 and 354) | the sim: line of sight, in every place section 2 names (part one), and every machine on its own eyes or its party's (part two) | yes | two each |
+| `reach1` (item 355 (1)) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`) | yes | two |
 | `sense1b` | the sim: groups, reports, what a unit carries, marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`), a report's two times and its unconfirmed flag, carried news, the scouts' routing (item 227, point 32) | yes | two |
 | `sense1c` | the sim: a seat's ground and its graph, walking by it, and rule A | yes | two |
 | `sense1d` | the sim: the Sensor Spire, its pulse and its licence | yes | two |
@@ -359,3 +368,14 @@ among them and stays held.
    now.
 
 The Push view stays held beside them (section 7), to be brought back with both ways playing.
+
+Asked on 2026-12-19 and answered as recommended (decisions-log item 355):
+
+7. **How does a raid on a far Stake work, when its look comes home on foot?** (changes item 13's
+   plan-time test for a Stake target, and item 150 (2)'s launch rule on the main session's reading.)
+   Recommended: a Stake or a building stands still, so a raid may go on any remembered look of one;
+   the Ledger warns how old the look is, and the raid decides on arrival as today. The 3-minute window
+   still holds for units and commanders, which move. Radio's worth later is fresher news. The other
+   ways, as asked: keep the 3-minute window, so a far raid waits until a Stake cabled home stands near
+   the target, or until radio carries the look; or raise reach memory to about 15 minutes, when the
+   window means little for anything, units included.
