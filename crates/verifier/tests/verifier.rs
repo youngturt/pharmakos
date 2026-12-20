@@ -394,7 +394,7 @@ fn map_scope() -> Scope {
 
 /// The cases checked against [`sight_scope`]: the ones whose code reads how
 /// long ago the seat saw something (S2's `vfy2`).
-const SIGHT_CASES: &[&str] = &["e0418_an_attack_target_seen_too_long_ago"];
+const SIGHT_CASES: &[&str] = &["w0720_a_raid_on_an_old_look_of_a_beacon"];
 
 /// [`fixture_scope`] with the seat's sightings and nothing else changed:
 ///
@@ -1098,9 +1098,11 @@ fn the_spire_fixture_adds_the_licence_and_the_spire_and_nothing_else() {
 }
 
 /// Freshness reads ages and nothing else (spec section 6; AGENTS.md section 3
-/// rule 2): the same Attack target qualifies on its freshness when the
-/// sighting is inside the window, and is `E0418` when it is not, or when the
-/// view holds none.
+/// rule 2): an Attack target naming an enemy beacon qualifies on any look of
+/// it, silent inside the window and warned past it (`W0720`; M7's `reach1`,
+/// decisions-log item 355 (1): a Stake stands still, so a raid goes on an old
+/// look and decides on arrival), and is `E0418` only when the view holds
+/// none.
 #[test]
 fn an_attack_targets_freshness_is_its_sightings_age_against_the_window() {
     let rules = rules();
@@ -1125,19 +1127,40 @@ fn an_attack_targets_freshness_is_its_sightings_age_against_the_window() {
             None => plain,
         }
     };
-    let playbook = case_bytes("e0418_an_attack_target_seen_too_long_ago");
+    let playbook = case_bytes("w0720_a_raid_on_an_old_look_of_a_beacon");
     let snapshot = fixture_snapshot();
-    let refused = |scope: &Scope, bytes: &[u8]| -> bool {
+    // (qualifies, E0418, W0720)
+    let verdict = |scope: &Scope, bytes: &[u8]| -> (bool, bool, bool) {
         let input = Input::new(bytes, &snapshot, scope, &rules).expect("an input");
-        verify(&input, Depth::Quick)
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == "E0418")
+        let report = verify(&input, Depth::Quick);
+        let has = |code: &str| report.diagnostics.iter().any(|d| d.code == code);
+        (report.qualifies, has("E0418"), has("W0720"))
     };
-    assert!(!refused(&with_age(Some(0)), &playbook), "seen now");
-    assert!(!refused(&with_age(Some(window)), &playbook), "at the edge");
-    assert!(refused(&with_age(Some(window + 1)), &playbook), "past it");
-    assert!(refused(&with_age(None), &playbook), "never seen");
+    assert_eq!(
+        verdict(&with_age(Some(0)), &playbook),
+        (true, false, false),
+        "seen now"
+    );
+    assert_eq!(
+        verdict(&with_age(Some(window)), &playbook),
+        (true, false, false),
+        "at the edge"
+    );
+    assert_eq!(
+        verdict(&with_age(Some(window + 1)), &playbook),
+        (true, false, true),
+        "past it: warned, and it still goes"
+    );
+    assert_eq!(
+        verdict(&with_age(Some(u32::MAX)), &playbook),
+        (true, false, true),
+        "the oldest look a view can hold"
+    );
+    assert_eq!(
+        verdict(&with_age(None), &playbook),
+        (false, true, false),
+        "never seen"
+    );
 }
 
 /// A commander target reads the commander sightings alone, with the same ages
@@ -1163,7 +1186,7 @@ fn a_commander_targets_freshness_warns_unset_and_refuses_set() {
         let has = |code: &str| report.diagnostics.iter().any(|d| d.code == code);
         (report.qualifies, has("E0418"), has("W0708"))
     };
-    let seatless = String::from_utf8(case_bytes("e0418_an_attack_target_seen_too_long_ago"))
+    let seatless = String::from_utf8(case_bytes("w0720_a_raid_on_an_old_look_of_a_beacon"))
         .expect("UTF-8")
         .replace(
             "\"beacon\": {\n                    \"beacon_id\": \"e_01\"\n                  }",
@@ -1225,11 +1248,13 @@ fn a_commander_targets_freshness_warns_unset_and_refuses_set() {
 
 /// The nearest known enemy beacon as an Attack target (S2's `atk2`,
 /// decisions-log item 150 (2)): `nearest` with the filter
-/// `side: ENEMY_KNOWN` and nothing else qualifies, warned (`W0709`) while no
-/// enemy beacon is seen inside the window, because the sim chooses it at
-/// launch and holds the force until one is. Every other enemy selector, and
-/// this one with a further filter field or anywhere but an Attack target, is
-/// still `E0015`.
+/// `side: ENEMY_KNOWN` and nothing else qualifies, warned (`W0709`) while the
+/// seat remembers no enemy beacon, because the sim chooses it at launch and
+/// holds the force until it knows one, and warned (`W0720`) while its
+/// freshest look is older than the window, because the raid goes on that
+/// old look (M7's `reach1`, decisions-log item 355 (1)). Every other enemy
+/// selector, and this one with a further filter field or anywhere but an
+/// Attack target, is still `E0015`.
 #[test]
 fn only_the_nearest_known_enemy_beacon_is_lifted_and_it_is_warned_unseen() {
     let rules = rules();
@@ -1240,12 +1265,12 @@ fn only_the_nearest_known_enemy_beacon_is_lifted_and_it_is_warned_unseen() {
     )
     .expect("a window is not negative");
     let snapshot = fixture_snapshot();
-    // (qualifies, E0015, W0709)
-    let verdict = |scope: &Scope, bytes: &[u8]| -> (bool, bool, bool) {
+    // (qualifies, E0015, W0709, W0720)
+    let verdict = |scope: &Scope, bytes: &[u8]| -> (bool, bool, bool, bool) {
         let input = Input::new(bytes, &snapshot, scope, &rules).expect("an input");
         let report = verify(&input, Depth::Quick);
         let has = |code: &str| report.diagnostics.iter().any(|d| d.code == code);
-        (report.qualifies, has("E0015"), has("W0709"))
+        (report.qualifies, has("E0015"), has("W0709"), has("W0720"))
     };
     let lifted = String::from_utf8(case_bytes(
         "w0709_a_raid_on_the_nearest_known_beacon_with_no_sighting",
@@ -1260,25 +1285,38 @@ fn only_the_nearest_known_enemy_beacon_is_lifted_and_it_is_warned_unseen() {
             age_ms,
         })
     };
-    for (scope, unseen, why) in [
-        (fixture_scope(), true, "none seen"),
-        (seen_beacon(10), false, "seen"),
-        (seen_beacon(window), false, "at the edge"),
-        (seen_beacon(window + 1), true, "past it"),
+    for (scope, unseen, old, why) in [
+        (fixture_scope(), true, false, "none seen"),
+        (seen_beacon(10), false, false, "seen"),
+        (seen_beacon(window), false, false, "at the edge"),
+        (seen_beacon(window + 1), false, true, "past it"),
     ] {
         assert_eq!(
             verdict(&scope, lifted.as_bytes()),
-            (true, false, unseen),
+            (true, false, unseen, old),
             "{why}"
         );
     }
+    // The freshest look decides: one fresh look among old ones warns of none.
+    let fresh_among_old = seen_beacon(window + 1).with_sighting(Sighting {
+        what: Sighted::Beacon("e_02".to_owned()),
+        at: Voxel { x: 2, y: 2, z: 1 },
+        age_ms: 10,
+    });
+    assert_eq!(
+        verdict(&fresh_among_old, lifted.as_bytes()),
+        (true, false, false, false)
+    );
     // A fresh commander sighting says nothing about a beacon raid.
     let commander = fixture_scope().with_sighting(Sighting {
         what: Sighted::Commander(SeatId::new(1)),
         at: Voxel { x: 1, y: 1, z: 1 },
         age_ms: 10,
     });
-    assert_eq!(verdict(&commander, lifted.as_bytes()), (true, false, true));
+    assert_eq!(
+        verdict(&commander, lifted.as_bytes()),
+        (true, false, true, false)
+    );
     // Every other shape stays refused, seen or not.
     for refused in [
         lifted.replace("\"nearest\"", "\"weakest\""),
@@ -1287,8 +1325,8 @@ fn only_the_nearest_known_enemy_beacon_is_lifted_and_it_is_warned_unseen() {
         lifted.replace(filter, &format!("{filter}, \"tags\": [\"east\"]")),
     ] {
         assert_ne!(refused, lifted, "the shape was changed");
-        let (qualifies, e0015, w0709) = verdict(&seen_beacon(10), refused.as_bytes());
-        assert!(!qualifies && e0015 && !w0709, "{refused}");
+        let (qualifies, e0015, w0709, w0720) = verdict(&seen_beacon(10), refused.as_bytes());
+        assert!(!qualifies && e0015 && !w0709 && !w0720, "{refused}");
     }
 }
 
@@ -3844,6 +3882,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0717", Carries::Engine),
     ("W0718", Carries::Engine),
     ("W0719", Carries::Engine),
+    ("W0720", Carries::Engine),
     ("I0001", Carries::Engine),
     ("I0002", Carries::Engine),
     ("I0003", Carries::Engine),

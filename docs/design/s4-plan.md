@@ -751,6 +751,7 @@ section 9), which are answered before `sense0`: all six as recommended (decision
 |---|---|---|
 | `sight0` (built, item 348) | one sight function in place of several, the walk line of sight will ask, and the figures that set the rooms and the ground's shape; no chain moves | two |
 | `sense0` | proto and rules: eye and top heights and the sensing rows (built as `sense0a`, item 352); its other pieces go to the lanes that first write or read them (item 353 (6)) | two |
+| `reach1` (built, item 356) | a raid on an old look of a Stake (ruled, item 355 (1)): the Ledger's warning `W0720` in place of `E0418` for a Stake, and the sim's launch and retarget on the nearest known enemy beacon at any age; no chain moves | two |
 | `sense1a` to `sense1d` | the sim, in order: line of sight and own eyes (built, items 353 and 354); groups, reports, carrying, marks as places, kin on the network and the scouts' routing; a seat's ground, walking by it and rule A; the Sensor Spire | two each |
 | `sense2`, `sense2a` | the gateway (the fog filter, the briefing and recap from reports, the estimates) and the Ledger's warnings | two each |
 | `sense3` | the operator (scouts sent and brought home, reads of the new picture, the Spire as a play) | two |

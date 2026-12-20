@@ -1863,7 +1863,9 @@ message RuleFired {
 // Every enemy predicate must declare its freshness. Attack target selectors
 // do not: they take their freshness from the seat's reach memory N instead,
 // so there is one reach window and one verifier check (spec section 10,
-// "Knowledge").
+// "Knowledge"). An enemy beacon's look serves at any age, warned past N
+// (decisions-log item 355 (1): a Stake stands still); a commander's must be
+// inside N.
 message Freshness {
   Kind kind = 1;
 
@@ -2111,8 +2113,9 @@ message Voxel {
 }
 
 // A beacon, fixed or late-bound. The selector catalogue: the spec's worked
-// examples are "my weakest Defend beacon" and "the nearest known enemy beacon
-// within the reach window", and the editor's alt-click offers nearest,
+// examples are "my weakest Defend beacon" and "the nearest known enemy beacon"
+// (which the spec once bounded by the reach window, until decisions-log item
+// 355 (1) let a raid go on an old look of a Stake), and the editor's alt-click offers nearest,
 // weakest, safest and most threatened (spec section 13).
 //
 // A selector resolves at step start over the beacons that pass its filter and
@@ -2210,7 +2213,8 @@ message BeaconFilter {
 
     // Enemy beacons the seat knows about. Freshness comes from the seat's
     // reach memory N, not from a per-selector window: one reach window, one
-    // verifier check (spec section 10, "Knowledge").
+    // verifier check (spec section 10, "Knowledge"). A look past N still
+    // serves, warned (decisions-log item 355 (1): a Stake stands still).
     ENEMY_KNOWN = 2;
   }
 

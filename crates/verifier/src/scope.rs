@@ -59,11 +59,13 @@
 //! section 6: "Freshness is a qualification test at plan time only; the
 //! target is pinned at the seal", and spec section 10 takes an Attack
 //! target's freshness from the seat's one reach window,
-//! `verifier.reach_memory_ms`. So an Attack target named by id, or one seat's
-//! commander, must rest on a sighting inside that window (`E0418`); the enemy
+//! `verifier.reach_memory_ms`. So one seat's commander as an Attack target
+//! must rest on a sighting inside that window (`E0418`); an Attack target
+//! named by id must rest on a sighting, warned past the window (`W0720`; M7's
+//! `reach1`, decisions-log item 355 (1): a Stake stands still); the enemy
 //! commander with no seat named, which the sim chooses at launch, is only
-//! warned of without one (`W0708`), as is the nearest known enemy beacon
-//! (`W0709`). An enemy beacon's handle anywhere but an Attack target is
+//! warned of without one (`W0708`), and the nearest known enemy beacon
+//! without one (`W0709`) or with only looks past the window (`W0720`). An enemy beacon's handle anywhere but an Attack target is
 //! `E0421` (S3's `vfy6`, which retired `W0703`, the warning such a handle
 //! resting on an old sighting had).
 //! The verifier **reads ages and nothing else**: it never ranks the

@@ -1471,14 +1471,18 @@ impl Semantics<'_> {
     }
 
     /// S2's Attack target against the seat's view: a handle names an enemy
-    /// beacon (`E0414`), and a target named by its handle, or one seat's
-    /// commander, rests on a sighting inside the reach window (`E0418`); the
-    /// enemy commander with no seat named qualifies without one, with a
+    /// beacon (`E0414`); a target named by its handle rests on a sighting
+    /// (`E0418`), warned when it is older than the reach window (`W0720`,
+    /// decisions-log item 355 (1): a Stake stands still, so a raid goes on an
+    /// old look of one and decides on arrival); one seat's commander rests on
+    /// a sighting inside the reach window (`E0418`), since a commander moves;
+    /// the enemy commander with no seat named qualifies without one, with a
     /// warning (`W0708`), because the sim chooses it at launch and holds the
     /// force until a fresh sighting exists. The nearest known enemy beacon
-    /// (S2's `atk2`) is the same: chosen at launch, so it qualifies with or
-    /// without a fresh sighting of an enemy beacon, and is warned without one
-    /// (`W0709`).
+    /// (S2's `atk2`) is chosen at launch from every enemy beacon the seat
+    /// remembers, whatever the look's age, so it qualifies with or without
+    /// one, and is warned without one (`W0709`) or when the freshest is older
+    /// than the window (`W0720`).
     ///
     /// **Freshness is a plan-time test** (spec section 6: "Freshness is a
     /// qualification test at plan time only; the target is pinned at the
@@ -1523,8 +1527,11 @@ impl Semantics<'_> {
                             .arg("max", window)
                             .map_ref(known.at),
                     ),
+                    // A Stake stands still: a raid may go on any remembered
+                    // look of one, warned of its age (item 355 (1)); it goes
+                    // where the Stake was seen and decides there.
                     Some(sighting) if i64::from(sighting.age_ms) > window => self.out.emit(
-                        Diag::new("E0418", here)
+                        Diag::new("W0720", here)
                             .arg("what", strings::id_sighted_ago(id, sighting.age_ms))
                             .arg("max", window)
                             .map_ref(sighting.at),
@@ -1620,8 +1627,9 @@ impl Semantics<'_> {
         // Decisions-log item 150 (2), S2's `atk2`: the sim chooses
         // the beacon at launch, nearest the staging point, and holds
         // the force, counted, until the seat knows one, so the file
-        // qualifies; with no enemy beacon seen inside the window it
-        // says so. An age is compared and nothing is ranked: the
+        // qualifies; with no enemy beacon remembered it says so, and
+        // with only looks older than the window it says the raid goes
+        // on an old look (item 355 (1)). An age is compared and nothing is ranked: the
         // freshest sighting is read only to say how old it is, and
         // which beacon is nearest is the sim's (AGENTS.md section 3
         // rule 2).
@@ -1642,14 +1650,12 @@ impl Semantics<'_> {
             })
             .min_by_key(|(_, seen)| seen.age_ms);
         match freshest {
-            None => self.out.emit(
-                Diag::new("W0709", here)
-                    .arg("what", strings::NO_BEACON_SIGHTED)
-                    .arg("max", window),
-            ),
+            None => self
+                .out
+                .emit(Diag::new("W0709", here).arg("what", strings::NO_BEACON_SIGHTED)),
             Some((id, sighting)) if i64::from(sighting.age_ms) > window => {
                 self.out.emit(
-                    Diag::new("W0709", here)
+                    Diag::new("W0720", here)
                         .arg(
                             "what",
                             strings::sighted_ago(

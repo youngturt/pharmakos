@@ -131,7 +131,9 @@ pub(crate) struct Tuning {
     /// plus that many `units.raider.cost_dollars`).
     pub(crate) raid_cost_dollars: i64,
     /// `verifier.reach_memory_ms`: how long a sighting stays fresh, the
-    /// window an Attack target's sighting must fall inside (E0418).
+    /// window a commander target's sighting must fall inside (E0418) and the
+    /// one Easy names a beacon target inside (the Ledger warns past it,
+    /// `W0720`; M7's `reach1`).
     pub(crate) reach_memory_ms: i64,
     /// What a Survey post spends, whole $: its beacon and the scouts it
     /// fields (`structures.beacon.cost_dollars` plus

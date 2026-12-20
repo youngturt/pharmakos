@@ -177,8 +177,12 @@ Consequences worth saying:
 - **The shipped rotes that fire a direct-fire gun on a mark** lose that use, but for a target the gun
   itself sees; they are rewritten in the lane that changes the guns (`sense1a`, item 354). A
   Sentry's eyes see all round, as its sensor always has; only its challenge keeps to its arc.
-- **The Ledger still reads the seat's picture** for a target too old to launch on (`E0418`, `W0709`),
-  and says how old the look is. It adds a warning for a Stake that will not hear of its target.
+- **The Ledger still reads the seat's picture** for a raid's target, and says how old the look is.
+  A raid may go on an old look of a Stake, which stands still (ruled, item 355 (1); built in
+  `reach1`, item 356): a Stake named by its handle past the reach window is warned (`W0720`), not
+  refused, and the sim launches on the nearest known enemy beacon, and retargets to one, at any
+  age. A commander, which moves, keeps the window (`E0418`, and a hunt waits for a fresh look). It
+  adds a warning for a Stake that will not hear of its target.
 
 ### 4.1 Marks, and the mortar
 

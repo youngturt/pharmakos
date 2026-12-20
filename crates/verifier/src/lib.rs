@@ -44,13 +44,17 @@
 //! Defend's and Attack's settings are checked for what they must write and
 //! the ranges of what they write (the structure stage), for the side of the
 //! beacons they name (`E0414`, `E0415`) and, for an Attack target, for its
-//! freshness: a target named by its handle, or one seat's commander, must
-//! rest on a sighting inside the reach window when the playbook is sealed
+//! freshness: a target named by its handle must rest on a sighting, warned
+//! when it is older than the reach window (`W0720`; M7's `reach1`,
+//! decisions-log item 355 (1): a Stake stands still), and one seat's
+//! commander on a sighting inside the window when the playbook is sealed
 //! (`E0418`; spec section 6). The enemy commander with no seat named
 //! qualifies without one, with `W0708`: the sim chooses it at launch and holds
 //! the force until a fresh sighting exists (S2's `vfy4`), and so does the
 //! nearest known enemy beacon, `nearest` with the filter `side: ENEMY_KNOWN`
-//! and nothing else, with `W0709` (S2's `atk2`). A `wall` target's
+//! and nothing else, with `W0709` (S2's `atk2`) while the seat remembers
+//! none, and `W0720` while its freshest look is older than the window. A
+//! `wall` target's
 //! box is required, unturned, anchored inside itself, tall enough and inside
 //! its beacon's sphere
 //! (`E0101`, `E0511`, `E0417`, `E0512`, `E0416`). The sim's handler ceiling is
@@ -506,8 +510,13 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// has seen may fire (`W0719`); it says by which grade a whole Stake's strip
 /// is priced (`I0009`); and a gun the snapshot shows stripped is read on its
 /// basic rote by the arc warnings. Its reports are not comparable with
-/// `0.1.0-s4.15`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.16";
+/// `0.1.0-s4.15`'s. `0.1.0-s4.17` lets a raid go on an old look of a Stake
+/// (M7's `reach1`; decisions-log item 355 (1)): an Attack target naming an
+/// enemy beacon seen longer ago than the reach window, or the nearest known
+/// one when the freshest look is that old, qualifies with a warning
+/// (`W0720`) in place of `E0418`, and `W0709` and `E0418` say so in their
+/// words. Its reports are not comparable with `0.1.0-s4.16`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.17";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

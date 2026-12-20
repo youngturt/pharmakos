@@ -295,9 +295,11 @@ pub(crate) enum RaidTarget {
     },
     /// The place the seat last saw an enemy beacon whose sighting has gone
     /// stale (older than `verifier.reach_memory_ms`), raided as a voxel once
-    /// a Survey post stands beside the core ([`raid_goals`]): a
-    /// beacon by name needs a fresh sighting at the seal (`E0418`), and a
-    /// voxel needs none. The raiders march there and fire on any enemy the
+    /// a Survey post stands beside the core ([`raid_goals`]): Easy names a
+    /// beacon only on a fresh sighting, its own rule from when the Ledger
+    /// refused an older one (`E0418`; since M7's `reach1`, decisions-log item
+    /// 355 (1), the Ledger warns of it instead, `W0720`, and Easy is kept as
+    /// built), and a voxel needs none. The raiders march there and fire on any enemy the
     /// seat sees in their reach on the way and on arrival
     /// (`crates/sim/src/attack.rs`), so a seat that once found its enemy
     /// keeps going to meet it (decisions-log item 278).
@@ -1027,8 +1029,10 @@ fn post_beside_core(
 /// Whether the enemy sightings Easy needs are stale or missing (spec section
 /// 14: the operator "places a Survey post when the enemy sightings it needs
 /// are stale or missing"): no enemy beacon the seat holds a sighting of
-/// inside `verifier.reach_memory_ms`, the window a raid's target must be
-/// sighted in (E0418), so exactly a round with no beacon to raid by name
+/// inside `verifier.reach_memory_ms`, the window Easy names a raid's target
+/// in (its own rule; the Ledger refused an older look as `E0418` until M7's
+/// `reach1` and warns of it since, `W0720`), so exactly a round with no
+/// beacon to raid by name
 /// ([`raid_goals`]). An enemy commander in sight is no sighting this needs:
 /// it is never remembered, so it raids only while it is in sight.
 pub(crate) fn sightings_stale(situation: &Situation, tuning: &Tuning) -> bool {
@@ -1127,8 +1131,10 @@ type RaidKey = (bool, Option<i64>, u8, String);
 
 /// The raids a round could make: one goal per fixed target, the post beside
 /// the core ([`post_seam`]) for all of them. A target is an enemy beacon with
-/// a sighting inside `verifier.reach_memory_ms` (an older one is E0418's
-/// refusal at the seal), or an enemy commander the view shows now, which is
+/// a sighting inside `verifier.reach_memory_ms` (an older one Easy raids
+/// only as the place it was seen, below: its own rule, kept as built since
+/// the Ledger turned that refusal, `E0418`, into a warning, `W0720`, in M7's
+/// `reach1`), or an enemy commander the view shows now, which is
 /// a sighting of age 0 -- a remembered commander is on no seat-facing wire,
 /// so Easy raids only one it sees. One list, ordered by ground distance from
 /// the core, ties to the lowest seat, then a seat's commander before its

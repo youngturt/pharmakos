@@ -132,11 +132,12 @@ const NAMES: &[&str] = &[
 /// table's.
 const WINDOW: u32 = 180_000;
 
-/// S2's `vfy2` codes, S2's `atk`'s E0419, S2's `vfy4`'s W0708 and S2's
-/// `atk2`'s W0709, in code order: the ten thousand runs reach every one.
-const S2_CODES: [&str; 15] = [
+/// S2's `vfy2` codes, S2's `atk`'s E0419, S2's `vfy4`'s W0708, S2's
+/// `atk2`'s W0709 and M7's `reach1`'s W0720 (decisions-log item 355 (1)), in
+/// code order: the ten thousand runs reach every one.
+const S2_CODES: [&str; 16] = [
     "E0113", "E0414", "E0415", "E0416", "E0417", "E0418", "E0419", "E0508", "E0510", "E0511",
-    "E0512", "W0502", "W0708", "W0709", "I0004",
+    "E0512", "W0502", "W0708", "W0709", "W0720", "I0004",
 ];
 
 /// S3's `vfy5` codes, in code order: the ten thousand runs reach every one.
@@ -1373,15 +1374,17 @@ fn feature(
 /// nobody covers, a live vent the core covers (inside the core's sphere, where
 /// a clean run's voxels sit, so W0706 fires), a lost vent and a seam.
 fn scope() -> Scope {
-    scope_aged(0, WINDOW)
+    scope_seen(Some((0, WINDOW)))
 }
 
-/// [`scope`] with no enemy beacon seen inside the window (S2's `atk2`): the
-/// two fresh beacon sightings aged past it, so the nearest known enemy beacon
-/// as an Attack target meets `W0709`, which [`scope`]'s fresh `e_01`
-/// silences.
+/// [`scope`] with no enemy beacon remembered at all (S2's `atk2`; M7's
+/// `reach1`, decisions-log item 355 (1), under which an old look still
+/// serves): the nearest known enemy beacon as an Attack target meets `W0709`,
+/// which any of [`scope`]'s beacon sightings silences, and a beacon named by
+/// its handle meets `E0418`. [`scope`]'s old looks of `e_03` and `e_04` meet
+/// `W0720`.
 fn stale_scope() -> Scope {
-    scope_aged(WINDOW.saturating_add(1), WINDOW.saturating_add(2))
+    scope_seen(None)
 }
 
 /// [`scope`] with the Resonance licence held and a Spire standing at the
@@ -1394,9 +1397,11 @@ fn licensed_scope() -> Scope {
         .unwrap_or_else(|error| panic!("the licensed fuzz scope builds: {error}"))
 }
 
-/// The fuzz scope with `e_01` and `e_02` seen `first` and `second` ms ago.
-fn scope_aged(first: u32, second: u32) -> Scope {
-    Scope::new(
+/// The fuzz scope with `e_01` and `e_02` seen `first` and `second` ms ago,
+/// and `e_03` and `e_04` past the window, or, given `None`, with no enemy
+/// beacon remembered.
+fn scope_seen(beacons: Option<(u32, u32)>) -> Scope {
+    let scope = Scope::new(
         SeatId::new(0),
         SeatEconomy {
             treasury: Money::new(TREASURY),
@@ -1425,48 +1430,53 @@ fn scope_aged(first: u32, second: u32) -> Scope {
     .with_beacon(enemy("e_01", 0))
     .with_beacon(enemy("e_02", 1))
     .with_beacon(enemy("e_03", 2))
-    .with_beacon(enemy("e_04", 3))
-    .with_sighting(seen(Sighted::Beacon("e_01".to_owned()), first))
-    .with_sighting(seen(Sighted::Beacon("e_02".to_owned()), second))
-    .with_sighting(seen(
-        Sighted::Beacon("e_03".to_owned()),
-        WINDOW.saturating_add(1),
-    ))
-    .with_sighting(seen(Sighted::Beacon("e_04".to_owned()), u32::MAX))
-    .with_sighting(seen(Sighted::Commander(SeatId::new(0)), 0))
-    .with_sighting(seen(
-        Sighted::Commander(SeatId::new(1)),
-        WINDOW.saturating_add(1),
-    ))
-    .with_sighting(seen(Sighted::Commander(SeatId::new(2)), u32::MAX))
-    .with_feature(feature(
-        "vent_150_25",
-        FeatureKind::Vent,
-        (150, 25),
-        true,
-        None,
-    ))
-    .with_feature(feature(
-        "vent_84_12",
-        FeatureKind::Vent,
-        (84, 12),
-        true,
-        Some("b_01"),
-    ))
-    .with_feature(feature(
-        "vent_300_300",
-        FeatureKind::Vent,
-        (300, 300),
-        false,
-        None,
-    ))
-    .with_feature(feature(
-        "seam_200_60",
-        FeatureKind::Seam,
-        (200, 60),
-        true,
-        None,
-    ))
+    .with_beacon(enemy("e_04", 3));
+    let scope = match beacons {
+        Some((first, second)) => scope
+            .with_sighting(seen(Sighted::Beacon("e_01".to_owned()), first))
+            .with_sighting(seen(Sighted::Beacon("e_02".to_owned()), second))
+            .with_sighting(seen(
+                Sighted::Beacon("e_03".to_owned()),
+                WINDOW.saturating_add(1),
+            ))
+            .with_sighting(seen(Sighted::Beacon("e_04".to_owned()), u32::MAX)),
+        None => scope,
+    };
+    scope
+        .with_sighting(seen(Sighted::Commander(SeatId::new(0)), 0))
+        .with_sighting(seen(
+            Sighted::Commander(SeatId::new(1)),
+            WINDOW.saturating_add(1),
+        ))
+        .with_sighting(seen(Sighted::Commander(SeatId::new(2)), u32::MAX))
+        .with_feature(feature(
+            "vent_150_25",
+            FeatureKind::Vent,
+            (150, 25),
+            true,
+            None,
+        ))
+        .with_feature(feature(
+            "vent_84_12",
+            FeatureKind::Vent,
+            (84, 12),
+            true,
+            Some("b_01"),
+        ))
+        .with_feature(feature(
+            "vent_300_300",
+            FeatureKind::Vent,
+            (300, 300),
+            false,
+            None,
+        ))
+        .with_feature(feature(
+            "seam_200_60",
+            FeatureKind::Seam,
+            (200, 60),
+            true,
+            None,
+        ))
 }
 
 /// An enemy beacon the seat knows, the `offset`th along the far corner.

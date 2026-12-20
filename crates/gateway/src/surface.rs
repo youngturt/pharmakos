@@ -4374,7 +4374,8 @@ impl Surface {
     /// From S2 the scope carries the seat's own sightings of other seats'
     /// beacons and commanders, live ones at an age of 0 and remembered ones
     /// at their sighting's age ([`Surface::verifier_sightings`]): what the
-    /// verifier's `E0418` and `W0703` read, and nothing else. Every one is a
+    /// verifier's Attack freshness reads (`E0418`, `W0708`, `W0709` and,
+    /// from M7's `reach1`, `W0720`), and nothing else. Every one is a
     /// `report_hash` input.
     ///
     /// # Enemy guns and grades (M6's `tamp2`)

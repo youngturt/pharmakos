@@ -33,8 +33,10 @@
 //!   table, never from ground truth. With no such sighting the force does not
 //!   launch. **The nearest known enemy beacon** (`nearest` with the filter
 //!   `side: ENEMY_KNOWN`, S2's `atk2`, decisions-log item 150 (2)) is chosen
-//!   the same way: at launch, the nearest enemy beacon the seat holds a fresh
-//!   sighting of and does not see gone, nearest the staging point, ties to the
+//!   the same way: at launch, the nearest enemy beacon the seat holds a
+//!   sighting of, of any age (M7's `reach1`, decisions-log item 355 (1): a
+//!   Stake stands still, so a raid goes on an old look and decides on
+//!   arrival), and does not see gone, nearest the staging point, ties to the
 //!   lowest id. With none the force does not launch either, and each such
 //!   decision is counted (`launch_without_known_beacon`), never sent to a
 //!   default.
@@ -47,8 +49,8 @@
 //!   the seat's last sighting of it; once that sighting is older than the
 //!   reach window the commander is lost. A target that moved or died is
 //!   decided **on arrival** (item 13): `NEAREST_KNOWN` retargets the nearest
-//!   enemy beacon the seat holds a fresh sighting of, nearest where the lost
-//!   target was, ties to the lowest id; `NONE` ends the attack. Raiding a
+//!   enemy beacon the seat holds a sighting of, of any age, nearest where the
+//!   lost target was, ties to the lowest id; `NONE` ends the attack. Raiding a
 //!   voxel, a raider stops to fire at any enemy the force sees in its reach,
 //!   and the attack ends once the force stands at the voxel with none left.
 //! * **Retreat** (`retreat`): fewer than `force_below_pct` of the launch force
@@ -969,8 +971,8 @@ pub struct AttackCounts {
     /// no fresh sighting of an enemy commander, counted per decision.
     pub launch_without_target: u64,
     /// A launch condition that held for a raid on the nearest known enemy
-    /// beacon ([`Aim::NearestKnownBeacon`]) while the seat held no fresh
-    /// sighting of one it does not see gone, counted per decision.
+    /// beacon ([`Aim::NearestKnownBeacon`]) while the seat held no sighting
+    /// of one it does not see gone, counted per decision.
     pub launch_without_known_beacon: u64,
 }
 
@@ -1281,8 +1283,9 @@ fn gather(world: &mut World, row: &mut AttackRow, post: &Post) {
         return;
     }
     let Some((target, aim)) = launch_target(world, row, post) else {
-        // Counted, never silent (E4): a hunt or a raid on the nearest known
-        // beacon with no fresh sighting waits, each under its own reason.
+        // Counted, never silent (E4): a hunt with no fresh sighting, or a raid
+        // on the nearest known beacon with no sighting, waits, each under its
+        // own reason.
         if row.settings.aim == Aim::NearestKnownBeacon {
             world.count_launch_without_known_beacon();
         } else {
@@ -1312,7 +1315,8 @@ fn gather(world: &mut World, row: &mut AttackRow, post: &Post) {
 
 /// What a launch goes after and where: the pinned beacon where the seat last
 /// saw it, a voxel, or the nearest enemy commander or enemy beacon the seat
-/// has a fresh sighting of. `None` when there is nothing to launch at.
+/// has a fresh sighting of, or the nearest enemy beacon it holds a sighting
+/// of at any age. `None` when there is nothing to launch at.
 fn launch_target(world: &World, row: &AttackRow, post: &Post) -> Option<(u32, [Fx; 3])> {
     match row.settings.aim {
         Aim::Unset => None,
@@ -1418,11 +1422,14 @@ fn nearest_commander(
     best.map(|(_, asset, at)| (asset, at))
 }
 
-/// The nearest enemy beacon `seat` holds a fresh sighting of, nearest `from`,
-/// ties to the lowest id, other than `not` when it names one and other than
-/// one the seat sees is gone: `NEAREST_KNOWN`'s retarget, which excludes the
-/// lost target, and [`Aim::NearestKnownBeacon`]'s launch, which excludes
-/// nothing.
+/// The nearest enemy beacon `seat` holds a sighting of, of any age, nearest
+/// `from`, ties to the lowest id, other than `not` when it names one and
+/// other than one the seat sees is gone: `NEAREST_KNOWN`'s retarget, which
+/// excludes the lost target, and [`Aim::NearestKnownBeacon`]'s launch, which
+/// excludes nothing. A look's age does not bar it (M7's `reach1`,
+/// decisions-log item 355 (1)): a Stake stands still, and the raid decides
+/// on arrival whether it still stands (item 13). A commander's look still
+/// must be fresh ([`nearest_commander`]), since a commander moves.
 fn nearest_known_beacon(
     world: &World,
     seat: SeatId,
@@ -1434,7 +1441,6 @@ fn nearest_known_beacon(
         if seen.kind != AssetKind::Beacon.id()
             || not == Some(seen.asset)
             || !crate::defend::enemy(seat, seen.owner)
-            || !fresh(world, seen.tick)
         {
             return;
         }

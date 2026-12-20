@@ -1544,8 +1544,12 @@ fn a_tie_between_two_equally_near_known_beacons_goes_to_the_lowest_id() {
     assert_eq!(fired(&log, EventKind::AttackLaunched), 1);
 }
 
+/// M7's `reach1` (decisions-log item 355 (1)): a Stake stands still, so the
+/// nearest known enemy beacon is chosen from a look of any age, and a raid
+/// goes on a look older than the reach window, deciding on arrival whether
+/// the beacon still stands (item 13). Before it, such a force was held.
 #[test]
-fn a_stale_sighting_of_an_enemy_beacon_holds_the_force() {
+fn a_stale_sighting_of_an_enemy_beacon_still_sends_the_force() {
     let mut fixture = world();
     let here = field(&fixture);
     // `RETURN_FIRE` gathers and never launches, so the force stands ready
@@ -1610,14 +1614,15 @@ fn a_stale_sighting_of_an_enemy_beacon_holds_the_force() {
     let row = row(runner.world(), post);
     assert_eq!(
         row.phase,
-        Phase::Gathering,
-        "held, never sent to a stale sighting"
+        Phase::Launched,
+        "sent on the old look, to where the core was seen"
     );
-    assert_eq!(row.target, pharmakos_sim::attack::NO_TARGET);
-    assert_eq!(fired(&log, EventKind::AttackLaunched), 0);
-    assert!(
-        runner.world().attack_counts().launch_without_known_beacon > held_before,
-        "each held decision is counted"
+    assert_eq!(row.target, AssetId::of_beacon(enemy).unwrap().raw());
+    assert_eq!(fired(&log, EventKind::AttackLaunched), 1);
+    assert_eq!(
+        runner.world().attack_counts().launch_without_known_beacon,
+        held_before,
+        "nothing held once it was free to fire"
     );
 }
 
