@@ -7,8 +7,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 This is the plan for the next wave of S4's seventh milestone, M7 (`s4-plan.md` section 8.9; the design
 is `sensing.md`). It starts from `main` once `sense1b` part one has merged and the main session has
-recorded it as item 357 (reserved for it by item 358 (4)), and once this plan and item 360 (pull
-request #413, which the lanes cite) have merged, so no run passes `docs_ref` and a lane may edit the
+recorded it as item 357 (reserved for it by item 358 (4)), and once this plan has merged (item 360, which the lanes
+cite, merged with pull request #413), so no run passes `docs_ref` and a lane may edit the
 design text its section names. It is eight pull requests,
 each a task of its own in section 3 with its own heading, branch, Owns, Needs and Acceptance, built
 through `.claude/workflows/wave-lanes.js` in six runs of one or two agents (section 2.2; AGENTS.md
@@ -82,7 +82,7 @@ signed merge and re-blesses it (section 2.4).
 
 | Run | Lanes, run together | Starts once these have merged |
 |---|---|---|
-| 1 | `sense2-told` | `sense1b` part one (item 357), this plan, and item 360 (#413) |
+| 1 | `sense2-told` | `sense1b` part one (item 357) and this plan (item 360 merged with #413) |
 | 2 | `sense1b2-word` | `sense2-told` |
 | 3 | `sense2-wire`, `sense3-scouts` | `sense1b2-word` |
 | 4 | `sense2-push`, `sense3-picture` | `sense2-wire` and `sense3-scouts` |
@@ -127,7 +127,7 @@ Each is edited by a later lane only after the earlier one has merged.
 | `crates/sim/src/sight.rs`, with its tests | `sense2-told` (the whole file), then `sense1b2-word`, then `sense1b2-marks` (each owning the sim whole) |
 | the rest of `crates/sim` | `sense1b2-word`, then `sense1b2-marks` |
 | gateway `src/surface.rs` | `sense2-told`, then `sense1b2-word` (the tests' hand-built snapshots), then `sense2-push` (the method's dispatch), then `sense1b2-marks` (the snapshots, if the mark columns reach them), then `sense2a` (`verifier_scope`) |
-| gateway tests that build a snapshot (`crates/gateway/tests/handles.rs` among them) | `sense2-told`, then `sense1b2-word`, then `sense1b2-marks` |
+| gateway tests that build a snapshot by hand (the unit tests in `crates/gateway/src/surface.rs`) | `sense2-told`, then `sense1b2-word`, then `sense1b2-marks` |
 | gateway `src/surface/watch.rs` | `sense2-told`, then `sense2-push` (`get_view`, `visible_units`), then `sense1b2-marks` (the mark lookup) |
 | gateway `src/surface/knowledge.rs` | `sense2-told`, then `sense2-wire`, then `sense2a` (`verifier_sightings`) |
 | gateway `src/surface/seen.rs`, `src/feed.rs` | `sense2-told`, then `sense2-wire` |
@@ -139,7 +139,7 @@ Each is edited by a later lane only after the earlier one has merged.
 | `crates/gamectl/src/{cli,lib,host}.rs` | `sense2-push` only (`sense3-picture` adds no field to a type `host.rs`'s tests build) |
 | verifier `src/{catalogue,strings,arc,lib}.rs` (`lib.rs` for `VERIFIER_VERSION` and its `mod` lines), `tests/verifier.rs` (the `Carries` table), `tests/plan_error_table/mod.rs` | `sense1b2-marks` (`0.1.0-s4.18`, E0532), then `sense2a` (`0.1.0-s4.19`, W0721 to W0723, `mod sensing;`) |
 | `crates/bench/src/quick.rs` | `sense1b2-marks`, then `sense2a` |
-| Golden areas, re-blessed by each later lane after it takes `main`: `tests/golden/verifier/**`; `tests/golden/scenarios/**` (every scenario chain, the `against-easy*` chains among them, and `nightly-result` and `arena-result`); `tests/golden/determinism` (`sense1b2-word` and `sense1b2-marks` only); the gateway's goldens under `tests/golden/gateway/` (verify, save, `view_*`, `get_vocabulary`, `instantiate_suggested`, recap and beacon) and their Godot copies under `godot/fixtures/` (`view_*.jsonl`, `vocabulary.json`, `instantiate_suggested.json`, `beacon_*.json`, `recap_*.json`); `tests/golden/schema/get_schema` and `tests/golden/proto/expected.method-scopes.txt` (the methods); `tests/golden/proto/expected.rules.v1.json`; `tests/golden/docs/` (`gamectl docs`); `tests/golden/operator/` (the wizard reports) | every lane that moves one |
+| Golden areas, re-blessed by each later lane after it takes `main`: `tests/golden/verifier/**`; `tests/golden/scenarios/**` (every scenario chain, the `against-easy*` chains among them, and `nightly-result` and `arena-result`); `tests/golden/determinism` (`sense1b2-word` and `sense1b2-marks` only); the gateway's goldens under `tests/golden/gateway/` (verify, save, `view_*`, `get_vocabulary`, `instantiate_suggested`, recap and beacon) and their Godot copies under `godot/fixtures/` (`view_*.jsonl`, `vocabulary.json`, `instantiate_suggested.json`, `beacon_*.json`, `recap_*.json`, `own_steward.json`, `feed_ledger_memo.json`, `get_status_probation.json`, `list_templates_guided.json`); `tests/golden/schema/get_schema` and `tests/golden/proto/expected.method-scopes.txt` (the methods); `tests/golden/proto/expected.rules.v1.json`; `tests/golden/docs/` (`gamectl docs`); `tests/golden/operator/` (the wizard reports) | every lane that moves one |
 | `SNAPSHOT_VERSION` 29 (`sense1b2-word`) and 30 (`sense1b2-marks`), rules revision 22 (`sense1b2-marks`), `SAVE_FORMAT_VERSION` 16 (`sense2-wire`), `VERIFIER_VERSION` | each number held by one lane, so no clash |
 | `docs/design/sensing.md` and the other design notes | each lane edits only the sections its own task names, landed in merge order |
 | `decisions-log.md`, `CHANGELOG.md` and `AGENTS.md` | the main session only (among them AGENTS.md section 5's sentence on the save's format version, for `sense2-wire`'s version 16) |
@@ -190,12 +190,12 @@ Each is edited by a later lane only after the earlier one has merged.
   - `Remembered` gains the seat's told tick, read from `SightingTable::told()`. It is used inside the
     gateway and not yet on the wire, for `sense2a`.
   - What only a field unit (other than the commander) or a group that does not speak for the seat
-    sees is not drawn, named or put in the feed (3.2).
+    sees is not drawn, named or put in the feed (`sensing.md` 3.2).
   - **An interim, until `sense2-push`.** The seat's own things stay shown live by the fog table's owner
     row, where item 359 (1) draws own units out of touch and cut-off Stakes at their last report;
     `sense2-push` builds that and rewrites `the_seats_own_field_unit_and_cut_off_stake_are_drawn` to it.
     In a Lull the seat's own things are shown with their state (item 351 (4)). No fog, an eliminated
-    seat and an ended match lift as now (section 7).
+    seat and an ended match lift as now (`sensing.md` 7).
   - Not built here: the fog price and the seat's ground (`sense1c`), and carried news lines
     (`sense1b3`).
 - **Implements:** items 337 (1) and (2), 347 (2), 351 (1) to (4), 359 (1), 360 (4); `sensing.md` 1,
@@ -237,7 +237,7 @@ Each is edited by a later lane only after the earlier one has merged.
     scenario files and chains it moves; `tests/golden/determinism`.
   - Named places in the gateway, which no lane owns in run 2: the hand-built snapshots in
     `crates/gateway/src/surface.rs`'s tests and in any `crates/gateway/tests` file that builds one
-    (`handles.rs` among them), filled for the new columns as `sense1b` part one filled `sighting_told`;
+    (the unit tests in `crates/gateway/src/surface.rs`), filled for the new columns as `sense1b` part one filled `sighting_told`;
     and the gateway's save goldens, which the snapshot's version moves.
   - The operator-output pins (as `sense2-told`'s list, with `crates/gateway/tests/advice.rs`), if
     Easy's play moves.
@@ -246,7 +246,7 @@ Each is edited by a later lane only after the earlier one has merged.
     sensor that took it stood at a Stake whose grade in force was below Vouched, or at a Stake in doubt
     (ruled, item 337 (2); `study.md` 3.7; `holdfast.md` 8). A unit's own look is always confirmed,
     whatever the grade of the Stake it reports to. A handed look keeps its word (`sensing.md` 3.2). The
-    flag is no bar to a mandate, and no gun fires on an unconfirmed look alone (3.3).
+    flag is no bar to a mandate, and no gun fires on an unconfirmed look alone (`sensing.md` 3.3).
   - **The trusted look kept.** The last trusted look of a contact (its place, its seen tick and its told
     tick) is kept in the same row beside a newer unconfirmed one, so no room changes and a doubtful
     word never takes away a trusted one (3.3; item 342 (4)). Merges, reports and the commander's
@@ -254,7 +254,7 @@ Each is edited by a later lane only after the earlier one has merged.
   - **When a unit left, and its last report** (decided). A table of its own, keyed by unit, hashed and
     saved, holds for each of the seat's units:
     - the tick it left: the last tick it stood at a Stake of a group that speaks for the seat (item 351
-      (1)). The briefing's "how many and since when" reads it (3.2);
+      (1)). The briefing's "how many and since when" reads it (`sensing.md` 3.2);
     - its last report, a tick and a place: the later of the tick it left, where it stood then, and the
       Push's first tick, where it stood then, since the Lull before a Push told the seat all its own
       (item 351 (4)). `sense2-push` draws a unit out of touch there, with the age (item 359 (1));
@@ -269,8 +269,8 @@ Each is edited by a later lane only after the earlier one has merged.
   - **The seen tick on a homecoming line.** `EnemyBeaconFound` and `SightingRefreshed` carry the time
     from a look's seeing to its telling, in value bits that every older value holds at zero. This is
     the event vocabulary's additive rule (AGENTS.md section 5; items 135 and 248), so the recap can give
-    both times (section 7).
-  - **An order brings what it names** (3.2). `World::set_attack_settings` writes into the Stake's group
+    both times (`sensing.md` 7).
+  - **An order brings what it names** (`sensing.md` 3.2). `World::set_attack_settings` writes into the Stake's group
     the commander's look of a target it names: a handle, or a named commander, with its place and seen
     tick.
   - The sim exposes `SightingTable::unconfirmed()`, the trusted columns, the left and last-report
@@ -325,7 +325,7 @@ Each is edited by a later lane only after the earlier one has merged.
     (the row's shape decided). It leaves out the commander and never says what a unit saw (3.2; item
     351 (3)).
   - The recap is ordered by the telling, with both times where they differ, from one string-table entry
-    (section 7).
+    (`sensing.md` 7).
   - Save format 16 keeps each line's seen time. A version-15 save still loads, each line read as told
     when it was seen.
 - **Implements:** items 337 (2), 351 (3), 359 (1); `sensing.md` 3.2 and 7.
@@ -459,7 +459,8 @@ Each is edited by a later lane only after the earlier one has merged.
     - It is a lone `{"label": "send scouts", "when": {"always": {}}, "play": {"survey_post": {}}}`, after
       "the Spire" and before the pool. It keeps `survey_post`'s own conditions (`sightings_stale`, and no
       Survey post beside the core).
-    - Each doctrine that pools "look again" moves that card out, and `bastion` gains one.
+    - Each doctrine that pools "look again" moves that card out, and `bastion` gains one. The card's
+     form and place are the main session's (decided; the owner can veto).
     - `Steward::easy()` follows `easy.jsonc`, and `scenarios/doctrines/` follows Easy's own.
     - Bringing scouts home is the sim's (`sense1b`).
   - **The core threat is kept as built** (decided, under the relax: item 227, point 35, and the owner's
@@ -519,12 +520,13 @@ Each is edited by a later lane only after the earlier one has merged.
   - Windows key on the seen age (`sensing.md` 4).
   - An unconfirmed look is no bar to a play: the main session's reading of `sensing.md` 3.3, which says
     so of a mandate (decided; the owner can veto).
-  - The memo names how many scouts are out and since when, never what they saw (3.2).
+  - The memo names how many scouts are out and since when, never what they saw (`sensing.md` 3.2).
 - **Implements:** items 337 (2), 351 (3) and (4), 356 (4); `sensing.md` 3.2, 3.3, 4 and 7.
 - **Needs:** `sense2-wire` and `sense3-scouts` merged.
 - **Acceptance:**
   - whole, absent and refused reads in `situation.rs`' unit tests;
-  - a memo golden with scouts out.
+  - a new golden of Easy's memo (`Played.why`) with scouts out, written by
+    `crates/gamectl/tests/operator_host.rs`.
 - **Re-measured and acknowledged:** as `sense3-scouts`, on this lane's head.
 - **Moves:** as `sense3-scouts`, where Easy's play moves.
 - **Contract PR:** none.
@@ -640,7 +642,8 @@ Each is edited by a later lane only after the earlier one has merged.
   - Named places in the gateway, which no lane owns in run 6: `Surface::verifier_scope` in
     `crates/gateway/src/surface.rs`, `verifier_sightings` in `src/surface/knowledge.rs`, one test in
     `crates/gateway/tests/told.rs`, and the gateway's verify and save goldens.
-  - Re-blesses: `tests/golden/verifier/**`, the wizard report goldens, and `crates/bench/src/quick.rs` if
+  - Re-blesses: `tests/golden/verifier/**`, `tests/golden/docs/reference` (it lists every
+    diagnostic code), the wizard report goldens, and `crates/bench/src/quick.rs` if
     a case list moves.
 - **Builds:**
   - **Ages** (`sensing.md` 4 and 7).
@@ -660,7 +663,7 @@ Each is edited by a later lane only after the earlier one has merged.
     - On such a target, `W0721` replaces `W0709` and `W0720` (decided).
     - No Fix: choosing a beacon would be ranking (AGENTS.md section 3 rule 2). Its words never say what a
       forward group knows.
-  - **`W0722`: a mortar's friends** (4.1, "the Ledger says so").
+  - **`W0722`: a mortar's friends** (`sensing.md` 4.1, "the Ledger says so").
     - It fires for each of the seat's mortars, standing or raised in this file, whose rote holds a fire
       card on `MarkedInRange`, while the seat lacks `KIN_NETWORK`, and whose reach plus blast holds an
       Attack target place or staging point that this file or the snapshot's Attack rows write.
