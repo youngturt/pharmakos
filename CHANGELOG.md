@@ -18,6 +18,14 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m6` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+### Sight
+
+- **A raid may go on an old look of a Stake** (decisions-log items 355 and 356). A Stake stands
+  still, so an Attack beacon may name one you saw long ago: the Ledger warns how old your look is
+  (`W0720`) instead of refusing it, and a raid on the nearest known enemy beacon launches, and
+  retargets on arrival, on a look of any age. A commander moves, so hunting one still needs a look
+  from the last three minutes.
+
 ## 0.4.0-m6
 
 S4's sixth milestone build, tampering (decisions-log items 335 to 346), which also carries the
