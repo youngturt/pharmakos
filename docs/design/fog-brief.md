@@ -228,24 +228,24 @@ The client only knows that what it was sent has changed. The way the arrival is 
 
 Music was left out of the watch pass (`watch-plan.md` section 4) and stays a later lane if the owner asks for it.
 
----
-
 ## 9. Your commander during a Push
 
-**Why it matters.** A playbook's conditions in a Push read what the commander sees (item 351 (2)), and in a
-Lull the seat knows what the commander saw (item 351 (3)). Under the told Push view (item 359 (1)) the
-commander out in the field is a unit out of touch, so the screen could show it at its last report while
-its own orders react to what it sees now. The reviews of item 359 raised this as the owner's to say.
+**Why it matters.** A playbook's conditions in a Push read what the commander sees (item 351 (2)), and in a Lull the seat knows what the commander saw (item 351 (3)). Under the told Push view (item 359 (1)) the commander out in the field is a unit out of touch, so the screen could show it at its last report while its own orders react to what it sees now. The reviews of item 359 raised this as the owner's to say.
 
-- **(Recommended) The commander and what it sees are drawn live.** The commander is the seat's own eyes
-  in the field and the one hand that changes anything; drawing it live keeps the screen and its orders
-  in step. Everything else it has not reported stays as the told view draws it. *Feel:* you follow your
-  commander's walk as it happens, and the rest of the map waits for news. *Cost:* one more reader of
-  the commander's sight in the gateway's Push view; nothing in the sim.
-- **The commander as any unit out of touch.** It is drawn at its last report until it reaches a Stake.
-  The purest realism, but the film then shows an empty walk while the commander acts on what it sees.
-- **The commander live, what it sees told.** Its body is drawn live and its sight is not: you see where
-  it is, not what it is looking at. A middle way, with a gap between the screen and its orders.
+**Answered** (item 360 (4)): the owner picked the first option, put to them as "Live, with its sight (Recommended)", and gave a direction for the commanders' story with it, which `link-brief.md` takes up. The option stands as written below.
+
+1. **Live, with its sight (Recommended).**
+   - **What it shows:** the commander and what it sees are drawn live. Everything else it has not reported stays as the told view draws it.
+   - **How it feels:** you follow your commander's walk as it happens, and the rest of the map waits for news. The commander is the seat's own eyes in the field and the one hand that changes anything, so drawing it live keeps the screen and its orders in step.
+   - **Cost:** one more reader of the commander's sight in the gateway's Push view; nothing in the sim.
+2. **As any unit out of touch.**
+   - **What it shows:** the commander is drawn at its last report until it reaches a Stake.
+   - **How it feels:** the purest realism, but the film then shows an empty walk while the commander acts on what it sees.
+   - **Cost:** nothing beyond the told view.
+3. **Live body, told sight.**
+   - **What it shows:** the commander's body is drawn live and its sight is not: you see where it is, not what it is looking at.
+   - **How it feels:** a middle way, with a gap between the screen and its orders.
+   - **Cost:** one more reader of the commander's place in the gateway's Push view.
 
 ## Needs what the project does not have
 

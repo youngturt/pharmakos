@@ -24,11 +24,11 @@ The lore anchor is the spec's: the Overwrite taught the world that a machine tha
 
 **Kept as the spec and the plan have them (no question here).**
 - **The Radio Mast (the Signal spar):** its licence is earned by holding three or more beacons at a settlement. Its range grows with its height, with no line of sight, no relays and no static in this model. Destroying it silences the network (spec section 8).
-- **What may be sent** is the spec's closed list: mark target, threat at, go-code and rally. Reports of contacts are added on question 1's answer. Every message carries its sender and its Mast of origin.
+- **What may be sent** is the spec's closed list: mark target, threat at, go-code and rally. Reports of contacts are added on question 1's answer. Every message carries its sender and its Mast of origin (spec section 2), as the listener hears them (decided; the owner can veto): the stamp names the Stake and the Mast the message claims, and the sim keeps each message's true origin as hashed state, for the recap and for question 12 (a). That is what lets question 4's false report speak in another's name; `radio0` amends the `BroadcastStep` comment, which today says the engine stamps the sender, to say so.
 - **A beacon's common setting `accept_broadcasts`,** reserved in the proto, lets a seat stop a Stake taking anything from the air.
 - **P7,** coverage for 200 Masts rebuilt within 1 ms, is the half's depth gate.
 
-The proto's `BroadcastStep` marker leaves the message bodies, field by field, to the owner with the Radio Mast. The answers below are that resolution. `radio0` writes the fields from them, and they are told, not asked again.
+The proto's `BroadcastStep` marker leaves the message bodies, field by field, to the owner with the Radio Mast. The answers below are that resolution. `radio0` writes the fields from them: the fields that follow from answered questions are told, not asked again, and the rest wait for the questions still open, question 4 among them.
 
 ## 1. What radio is for
 
@@ -39,7 +39,7 @@ The proto's `BroadcastStep` marker leaves the message bodies, field by field, to
   - news from anything that moves: a flying scout, a raid in the field, the Keybearer;
   - the Keybearer's go-codes.
 
-  This matches `sensing.md` section 1's "what radio is for". A Stake in the core's cable group does not speak its reports on the air, because its seat already has them. Every report heard by radio is unconfirmed. A fresher one is kept beside the last trusted look and never replaces it (`sensing.md` section 3.3; decided, the owner can veto). A raid's call from the field is a report, never a mark a gun counts (`sensing.md` section 4.1).
+  This matches `sensing.md` section 1's "what radio is for". A Stake in the core's cable group does not speak its reports on the air, because its seat already has them. Every report heard by radio is unconfirmed. A fresher one is kept beside the last trusted look and never replaces it (`sensing.md` section 3.3; decided, the owner can veto). Radio carries marks as well as reports, each with the medium that brought it, so a card can trust cable and doubt radio (`holdfast.md` sections 4 and 11; `s4-plan.md` section 8.10). A mark that comes by radio, a raid's from the field among them (`sensing.md` section 4.1), is unconfirmed like every contact on the air: no gun fires on it alone, the mortar included, and it counts again when a trusted Stake marks the same contact (item 290 (12)).
   - *Why:* it does what item 355 (1) named as radio's worth (fresher news), and it leaves the cable cut as the counterplay it is (point 65).
   - *Feel:* in the Push view of item 359 (1), the map's far edge flickers with dashed, unconfirmed calls ("radio, 0:12 old, unconfirmed"), while home stays solid.
   - *Cost:* the smallest radio.
@@ -50,10 +50,12 @@ The proto's `BroadcastStep` marker leaves the message bodies, field by field, to
 
 **Why it matters.** The owner's guard against false reports is channels arranged in advance. In the lore the arrangement has to reach each Stake by hand, or it would itself be words on the air.
 
+**Answered** (item 360 (1)): the owner picked this question's first option, put to them as "Key by hand + signal book (Recommended)". It stands as written below.
+
 - **(Recommended) Put on the air by hand, with a signal book.**
   - **The book.** A seat's **signal book** gives each Stake a page: a cycle of channels from a fixed band, stepped on a beat both ends know. The Ledger issues a default book, and the player may rewrite it in the editor, as item 138 (1) asked of the codebook. The book also holds the seat's brevity codes, as item 138 (1) (h)'s sealed code table.
   - **The key press.** A **key** press puts a Stake **on the air**. It is made at a Stake whose record holds a commission, under the seat's own Mast, and it loads the book that is in the sealed playbook. Cable is not needed. This is radio's stricter, separate admission (point 69): a vouch, then a commission, then a key, each by hand.
-  - **A rewritten book** reaches a Stake only when the Keybearer keys it there. A Stake keyed with an older book cannot hear pages written after its key, and the Ledger warns of it. Units made at a Stake on the air carry its book. The Keybearer carries the whole book and speaks on the core's page (decided; the owner can veto).
+  - **A rewritten book** reaches a Stake only when the Keybearer keys it there. A Stake on the air with an older book cannot hear pages written after its key press, and the Ledger warns of it. Units made at a Stake on the air carry its book. The Keybearer carries the whole book and speaks on the core's page (decided; the owner can veto).
   - *Why:* this is the owner's arrangement made beforehand, carried by the only courier the lore trusts.
   - *Feel:* the Mast's tip blinks on each step, drawn as the gateway sends it. A Stake on an older book shows a broken-tooth badge.
   - *Cost:* one press kind (the press row gains it, as it gained `underwrite`), one playbook block, and one table for each seat.
@@ -65,13 +67,14 @@ The proto's `BroadcastStep` marker leaves the message bodies, field by field, to
 - The live channel is a pure function of the book and game time, with no new random stream.
 - The band and the beats are rules rows.
 - A Stake is "on the air", never "keyed", so the grade Unkeyed keeps its one meaning (`terms.md`).
+- "Key" keeps three senses, each said in full: the **press key** the Keybearer carries; a **key press**, the act that puts a Stake on the air (to key it); and a Stake's **key**, its place on the air, which is what Lapses.
 
 ## 3. Overhearing, and Lapsed
 
 **Why it matters.** Rule 4 of `holdfast.md` section 3 says every step up is both a remedy and a poison. Radio is the only medium that can be overheard, so this is where speaking costs something.
 
 - **(Recommended) Always heard; read only once the page is learnt.**
-  - **What a listener hears.** Every broadcast is an emission. An enemy Mast or Sensor Spire in range hears that something spoke, and roughly where. That is an unconfirmed contact nothing fires on, as with heard gunfire (item 351 (5)).
+  - **What a listener hears.** Every broadcast is an emission. An enemy Mast or Sensor Spire in range hears that something spoke, and roughly where: the place is coarsened by a fixed rule, with no new random stream (AGENTS.md section 4.7; decided, the owner can veto), as heard gunfire's will be. That is an unconfirmed contact nothing fires on, as with heard gunfire (item 351 (5)).
   - **Learning a page.** A listener that has heard one Stake speak on enough of its page's steps (a rules row) has learnt the page. Its seat then reads that Stake's words and can speak in step with it (question 4).
   - **Lapsed.** At the next settlement the Ledger declares that Stake's key **Lapsed**: it is off the air but keeps its cables, grade and record, until a Keybearer keys it again on site to a fresh page (`holdfast.md` section 11's direction).
   - **Listening** is never heard (section 11). The Keybearer's broadcasts are emissions too, so a go-code from the field can give away where the piece a seat cannot lose is standing (section 9). The Ledger warns of both before the Push (rule 3).
@@ -81,6 +84,8 @@ The proto's `BroadcastStep` marker leaves the message bodies, field by field, to
 - **Read always, Lapsed by count.** Words are read whenever heard, and a Stake overheard a set number of times lapses. Channels then guard nothing but the count. It is simpler, and it fits "No channels" in question 2.
 
 ## 4. False reports: what they can do, and how they are told apart
+
+**Opened for discussion** (item 360 (2)): the owner picked none of the three options below and asked to tie false reports into the lore. Not yet a ruling. `link-brief.md` question 6 brings it back in the lore's terms.
 
 **Why it matters.** No gun fires on radio alone, so a false report cannot kill directly. Its teeth are elsewhere. An unconfirmed report is no bar to a mandate (`sensing.md` section 3.3), so a false one can:
 - draw defenders out of their sphere;
@@ -102,7 +107,7 @@ The proto's `BroadcastStep` marker leaves the message bodies, field by field, to
   - Cards and conditions gain the readings "heard by radio" and "confirmed".
   - *Why:* this gives the book its teeth, and it reuses the flag and the medium that marks and reports already carry (`holdfast.md` section 4).
   - *Feel:* "the radio tells you now; the homecoming tells you true".
-- **The same, plus agreement between two senders.** Two senders on the air reporting one contact make it **corroborated**: drawn apart from other reports, preferred by mandates, never fired on. It is one more state to read.
+- **The same, plus agreement between two senders.** Two senders on the air reporting one contact make it **heard twice** (put to the owner as "corroboration"): drawn apart from other reports, preferred by mandates, never fired on. It is one more state to read. "Witness" stays for proof (`terms.md`).
 - **No channel check.** Everything on the air is unconfirmed until confirmed as above. It is simple. A false report costs only the walk it wastes, and only confirmation guards against it.
 
 ## 5. Go-codes on the air
@@ -142,6 +147,7 @@ The proto's `BroadcastStep` marker leaves the message bodies, field by field, to
   - **What it keeps.** It changes the seat's books, not the Stake. Nothing is sent to the Stake, so touch to change stands. It lowers trust and never raises it, so rule 1 (every rise begins with a hand) stands too. This is why it does not keep point 59's "back to raw cards": doing that from afar would change what a Stake's machines do with no walk.
   - *Use:* a Stake that is Lapsed or in doubt, which the commander cannot reach, and whose name the enemy may be using on the air.
   - *Feel:* its badge turns ash-grey with a broken ring, and the recap says "B4 was cast out by your Ledger".
+  - *Changes:* `holdfast.md` section 8's decided rule that striking a Stake from the roll is a press on site by its own Keybearer, for this one case: casting out takes a Stake off the roll with no walk. It lowers trust only and sends nothing to the Stake, but it is a change made without a touch, and weighing that against touch to change is the owner's.
 - **Only on site.** The same state, by the Keybearer's press there. Every act stays by hand. But it is nearly the strike from the roll that the press row already names (`holdfast.md` sections 8 and 15), and it is no help where the commander cannot reach.
 - **By the Ledger's own finding.** A Stake whose radio reports are found false a set number of times is cast out unasked. It teaches the contest, but a fall the player did not write breaks rule 3.
 
@@ -167,6 +173,8 @@ The proto's `BroadcastStep` marker leaves the message bodies, field by field, to
 - *Sight:* its own eye and top rows.
 - *Reports:* by radio inside its seat's Mast coverage, unconfirmed; whole and confirmed when it lands at a Stake.
 - *The Ledger:* a straight flight is priced without a path.
+
+**Answered** (item 360 (3)): the owner picked this question's first option, put to them as "M8, last lane, with radio (Recommended)". It stands as written below, and the flyer's name is still the owner's to choose.
 
 - **(Recommended) In M8, as its last lane, made at a Survey Stake, beside the walking scout.** In this option, direct-fire guns, Sentries and raiders can hit it, and a mortar cannot. Picking the option rules that. Its radio reports need a Mast; without one it reports only on landing.
   - *Why:* it is radio's best user, and the owner named it.
@@ -197,7 +205,7 @@ The proto's `BroadcastStep` marker leaves the message bodies, field by field, to
 
 **(a) Is an order heard on the air and refused a challenge passed?** Machines never obey the air, so every such order is refused.
 
-- **(Recommended) Only a stale code caught in step.** A go-code heard in step, and set aside because its code had rolled out (question 5), counts as a challenge passed at that Stake, once per sender per Push. It counts only when the true sender is another seat's, so a seat cannot feed its own record. The settlement tells it as a challenge passed. That also tells the seat an enemy has its page, which is a reason to key it again.
+- **(Recommended) Only a stale code caught in step.** A go-code heard in step, and set aside because its code had rolled out (question 5), counts as a challenge passed at that Stake, once per sender per Push. It counts only when the message's true origin, which the sim keeps (above), is another seat's, so a seat cannot feed its own record. The settlement tells it as a challenge passed. That also tells the seat an enemy has its page, which is a reason to key it again.
   - *Why:* the enemy came close, and the record shows the Stake held. Noise off the page counts for nothing.
 - **Any refused order, once per sender per Push.** This is the proposal as written: an enemy who floods the air feeds its target's record. It is simpler to read.
 - **No.** Radio feeds nothing to the record, just as it witnesses nothing.
@@ -209,11 +217,11 @@ The proto's `BroadcastStep` marker leaves the message bodies, field by field, to
 
 ## 13. The radar lab
 
-**Why it matters.** The owner folded the radar lab into the radio contest (item 226 (6), point 18), and `s4-plan.md` section 8.10 carries it. Item 138 (4) prepares two paths. Both wait on the owner's choice of path, on whether a walled lab ships with the game, and on the map's scale in metres per voxel.
+**Why it matters.** The owner folded the radar lab into the radio contest (item 226 (6), point 18), and `s4-plan.md` section 8.10 carries it. Item 140 settled its shape: the owner chose path 3, the lab first as a walled, float-allowed test-bed (item 140 (1)), approved the crate in principle, never to ship, starting after S2 (item 140 (3) (a) and (b)). No lab is built yet. What stays open is the owner's: the map's scale in metres per voxel (item 138 (4) (e)), which stage gets in-sim radar, and the memo's other questions (item 140 (3)).
 
 - **(Recommended) Named, not built, in M8.** The Mast and the Spire listen as this batch rules, and no radar physics enters the sim.
   - *Why:* M8 is already the half's largest milestone, and the lab's open questions are the owner's.
-- **A small walled lab in M8.** A research tool outside the game's tick, which item 138 (4) (b) says is a contract change, with the owner's choice of path made first.
+- **The lab's first phases in M8.** A research tool outside the game's tick, as item 140 approved it. Its phase 0 is a contract pull request that stops for the owner (AGENTS.md section 5; item 140 (3) (a)), and the metric scale is set before the lab needs it.
 
 ## What the main session builds once this is answered
 
