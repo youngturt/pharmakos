@@ -179,6 +179,12 @@ Consequences worth saying:
   Sentry's eyes see all round, as its sensor always has; only its challenge keeps to its arc.
 - **The Ledger still reads the seat's picture** for a target too old to launch on (`E0418`, `W0709`),
   and says how old the look is. It adds a warning for a Stake that will not hear of its target.
+- **A raid may go on an old look of a Stake** (ruled, question 7; item 355). Cores stand about one
+  and a half Pushes' walk apart, so a look a scout walks home is older than reach memory by the Lull.
+  A Stake stands still: a raid may go on any remembered look of one, the Ledger warns of its age
+  rather than refusing it, and the raid decides on arrival, as item 13 has it. The window still
+  holds for a commander, which moves. Radio's worth then is fresher news: whether it still stands,
+  and what guards it.
 
 ### 4.1 Marks, and the mortar
 
@@ -359,3 +365,12 @@ among them and stays held.
    now.
 
 The Push view stays held beside them (section 7), to be brought back with both ways playing.
+
+Asked on 2026-12-19 and answered as recommended (decisions-log item 355):
+
+7. **How does a raid on a far Stake work, when its look comes home on foot?** Recommended: a Stake
+   or a building stands still, so a raid may go on any remembered look of one; the Ledger warns of
+   its age, and the raid decides on arrival as today. The 3-minute window still holds for units and
+   commanders, which move. The other ways: keep the window, so a far raid waits for a Stake cabled
+   home near the target or for radio; or raise reach memory to about 15 minutes, when the window
+   means little for anything.
