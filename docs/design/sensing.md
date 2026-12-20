@@ -35,7 +35,8 @@ unit acts on its own sight, and that a group of Stakes cut off from the core kee
 its own.
 
 **What radio is for after this.** Everything that is neither cabled nor home: a raid's calls from the
-field, a forward Stake no cable reaches, orders heard by what moves. M7 leaves all of it to M8.
+field, a forward Stake no cable reaches, orders heard by what moves. M7 leaves all of it to M8. The
+owner's direction for it is in decisions-log item 359 (2), not yet a ruling.
 
 ## 2. Seeing: line of sight
 
@@ -300,13 +301,25 @@ decided.*
 - **What was never told is not in the recap**, and the recap does not say that something is missing. The
   briefing does say how many units are still out, on purpose: you know whom you sent.
 - **The Push view shows what has been told** (item 359 (1), answering item 337 (7)): during a Push the
-  screen shows the seat's own picture as it changes, live wherever cable reaches the core, and a
-  scout's or a raid's news when it gets home. The seat's own units out of touch, and its cut-off
-  Stakes, are drawn at their last report, with its age. What a machine has seen and not reported is
-  not shown. A test switch shows the other way (what the seat's own machines see as it happens,
-  marked unreported) in the same match, so the two can be compared by watching: off by default,
-  never offered in the lobby, set on the host for a test match on this machine and never for a
-  real seat (decided; the owner can veto).
+  screen shows the seat's own picture as it changes, live wherever cable reaches the Stakes that speak
+  for the seat (its core, or once it has fallen its oldest standing Stake; item 351 (1)), and a scout's
+  or a raid's news when it gets home. A cut-off group's own picture is not drawn until it is told home.
+  The seat's own units out of touch, and its cut-off Stakes, are drawn at their last report, with its
+  age; in the next Lull the seat knows all its own again (item 351 (4)). What a unit has seen and not
+  reported is not shown. Raids and cut-off Stakes are the main session's reading of the owner's
+  answer (the owner can veto).
+- **The test switch** (item 359 (1); decided, the owner can veto) shows the other way, item 337's
+  option A (what the seat's own units see as it happens, marked unreported), in the same match. A
+  `gamectl host` command-line flag, fixed when the match starts and never passed by the lobby, makes
+  a toggle available; it is in no config line, save or `match.json`. The client shows the toggle only
+  when the gateway says it is available, with a banner on screen while it shows the other way, and
+  each flip is one call the gateway audits, with no token reissued. It changes only the Push view
+  sent to the client of the seat played at this machine: never what a machine knows, the seat's
+  picture, the briefing, the recap, knowledge reads, a playbook's conditions, the Steward's, the
+  advisor's or the external seat's answers, the next Lull, or anything hashed or saved. "Never for
+  a real seat" is a rule for people (AGENTS.md section 7). The gateway sends each age and each
+  unreported mark and the client draws them as sent (AGENTS.md section 3 rule 4): `sense2` builds
+  the gateway's side, `sense4` the drawing.
 - **A match with no fog, a seat eliminated and a match that has ended** lift what the viewer is shown,
   as now, and change nothing a machine knows.
 - **Easy and the doctrines** read the seat's picture through the same calls as a player. In the first
@@ -329,7 +342,7 @@ decided.*
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
 | `sense2a` | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |
 | `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play | nightly | two |
-| `sense4` | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch | no | two |
+| `sense4` | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch's toggle, drawn as the gateway sends them; its entry in rule 4's list (`docs/agents/client-pieces.md`) | no | two |
 | `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; may slip to M8 | yes | two |
 
 `sense1a` to `sense1c` land in that order, each playable: until `sense1b` a machine has its own eyes
@@ -349,7 +362,7 @@ as a rule (`rules.proto`, `rules.rs`, `survey.rs`).
 ## 9. Asked of the owner, and answered
 
 Answered on 2026-12-17 (decisions-log item 351): each as recommended below. The Push view is not
-among them and stays held.
+among them; it was answered on 2026-12-20 (below).
 
 1. **When your core falls, which Stakes speak for your seat?** Recommended: your oldest standing Stake
    and those cabled to it. You then know what they knew, which may be little. The other way: none
@@ -373,7 +386,8 @@ among them and stays held.
    steps behind a ridge stays on the map with its age. The other way: only a Survey scout does, as
    now.
 
-The Push view was answered on 2026-12-20 (decisions-log item 359 (1)): what has been told, with a test switch that shows the other way (section 7).
+The Push view was answered on 2026-12-20 (decisions-log item 359 (1)): what has been told, with a
+test switch that shows the other way (section 7).
 
 Asked on 2026-12-19 and answered as recommended (decisions-log item 355):
 
