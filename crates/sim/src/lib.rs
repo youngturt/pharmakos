@@ -98,6 +98,7 @@ pub mod marks;
 pub mod math;
 pub mod mining;
 pub mod pathing;
+pub mod picture;
 pub mod power;
 pub mod programs;
 pub mod reserved;

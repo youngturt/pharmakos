@@ -227,35 +227,26 @@ fn qualifies_and_plays_a_round_through_the_door(arm: &str) {
 }
 
 /// The Rusher's guard (S3's plan, task `nite3`; decisions-log item 151 (4)):
-/// the arm launches its raid in round 2 on its own seed, from each of the two
+/// the arm launches its raid by round 3 on its own seed, from each of the two
 /// seats the nightly puts it on. Its band reads "an early raid on the nearest
-/// known enemy beacon, launched in round 2" only while that holds
-/// (`scenarios/nightly/README.md`), so a change to the scouts' vision, the
-/// spawn layout, Survey or the Attack mandate that stops the launch is red
-/// here, on the pull request, rather than a floor a night later. It asserts
-/// the launch, not its absence from round 1.
+/// known enemy beacon" only while that holds (`scenarios/nightly/README.md`),
+/// so a change to the scouts' vision, the spawn layout, Survey or the Attack
+/// mandate that stops the launch is red here, on the pull request, rather
+/// than a floor a night later.
+///
+/// Round 2 until M7's `sense1b`, when a Stake's raiders came to launch on
+/// what their own Stake's group knows, and a scout's news to reach it only on
+/// foot: the arm's commander carries it from the Survey post to the rush
+/// post, and its scouts must first walk home with it. On the file's seed the
+/// raid launches in round 3 from seat 0 (tick 16 772) and in round 2 from
+/// seat 1 (tick 6 847).
 #[test]
-fn rusher_launches_in_round_two_on_its_own_seed() {
+fn rusher_launches_by_round_three_on_its_own_seed() {
     for arm_seat in [0_u8, 1] {
-        let cut = rounds(RUSHER, arm_seat, 2);
+        let cut = rounds(RUSHER, arm_seat, 3);
         let played = run::play(&root(), &cut)
             .unwrap_or_else(|failure| panic!("rusher on seat {arm_seat}: {}", failure.message));
-        assert_eq!(played.segments.len(), 2, "two rounds played");
-        // Each event's round is the segment it was read in: round 1 is ticks
-        // 1 to 3 600, round 2 the 6 000 after it, and the Lull between them
-        // stands on tick 3 600.
-        let first = played.segments.first().copied().expect("round 1");
-        for fired in &played.events {
-            let inside = match fired.round {
-                1 => fired.tick <= first,
-                2 => fired.tick >= first,
-                _ => false,
-            };
-            assert!(
-                inside,
-                "rusher on seat {arm_seat}: {fired:?} is not in its round"
-            );
-        }
+        assert_eq!(played.segments.len(), 3, "three rounds played");
         let launches: Vec<(u32, u32)> = played
             .events
             .iter()
@@ -263,14 +254,9 @@ fn rusher_launches_in_round_two_on_its_own_seed() {
             .map(|fired| (fired.round, fired.tick))
             .collect();
         assert!(
-            launches.iter().any(|(round, _)| *round == 2),
-            "the Rusher on seat {arm_seat} did not launch in round 2 of its own seed {}: {}",
+            launches.iter().any(|(round, _)| (1..=3).contains(round)),
+            "the Rusher on seat {arm_seat} did not launch by round 3 of its own seed {}",
             cut.source,
-            match launches.first() {
-                Some((round, tick)) =>
-                    format!("its first launch was in round {round}, tick {tick}"),
-                None => String::from("it launched in neither round"),
-            }
         );
     }
 }

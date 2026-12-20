@@ -2853,7 +2853,9 @@ fn a_sighting_stores_the_tick_it_was_taken_at_so_the_lull_adds_nothing() {
     // that the brownout order cannot take this test's eye away from it: the
     // beacon furthest from the core sheds first within a band, and this is by
     // a long way the furthest.
-    world
+    // The eye stands alone, a group of one, so what it sees is its own
+    // picture's (M7's `sense1b`), read here as the eye's.
+    let eye = world
         .place_beacon_directly(watcher, offset(at, 4), MandateKind::None, PRIORITY_HIGH)
         .unwrap_or_else(|| panic!("room for a beacon"));
 
@@ -2861,6 +2863,13 @@ fn a_sighting_stores_the_tick_it_was_taken_at_so_the_lull_adds_nothing() {
     let mut feed: Vec<Event> = Vec::new();
     play_segment(&mut runner, &mut feed);
 
+    let sightings_of = |world: &World, _: SeatId| -> Vec<(u8, u32)> {
+        world
+            .picture_looks(eye)
+            .iter()
+            .map(|look| (look.owner, look.seen))
+            .collect()
+    };
     let seen = sightings_of(runner.world(), watcher);
     assert!(
         !seen.is_empty(),
@@ -2906,28 +2915,6 @@ fn living_scouts(world: &World, beacon: BeaconId) -> u32 {
         }
     }
     total
-}
-
-/// One seat's sightings as `(owner, tick it was taken at)`, in table order.
-fn sightings_of(world: &World, seat: SeatId) -> Vec<(u8, u32)> {
-    let table = world.sightings();
-    let owners = table.owners();
-    let seen = table.seen_at();
-    let mut out: Vec<(u8, u32)> = Vec::new();
-    for (row, who) in table.seats().iter().enumerate() {
-        if *who == seat.raw() {
-            out.push((
-                owners
-                    .get(row)
-                    .copied()
-                    .unwrap_or_else(|| panic!("the value is there")),
-                seen.get(row)
-                    .copied()
-                    .unwrap_or_else(|| panic!("the value is there")),
-            ));
-        }
-    }
-    out
 }
 
 // ---------------------------------------------------------------------------

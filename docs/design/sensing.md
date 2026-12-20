@@ -97,9 +97,13 @@ falls first reports nothing. The rest is decided.*
 - **Away from its seat's Stakes, a unit keeps its own list** of the contacts it has seen: what, whose,
   where and when. It keeps too the cells of ground it has looked over and when, and the columns it has
   seen to stand otherwise than its seat believes, as it saw them.
-- **It reports on coming to a standing Stake of its seat**, at once and whole, to that Stake's group,
-  and takes in what the group knows as it leaves: its target first, then the freshest looks, as many
-  as its room holds. What it was handed keeps its word, confirmed or not.
+- **It reports on coming to a standing Stake of its seat**, at once and whole, to that Stake's group
+  and to the group of every other Stake of its seat whose ground it stands by, each once: it stands by
+  them all. It counts as at its own home Stake wherever it stands by it, and otherwise at the nearest.
+  It takes in what the group it is at knows as it leaves: its target first, then what stands (Stakes,
+  buildings, wrecks) before what moves, the freshest first, as many as its room holds, so fresh looks
+  of units never crowd a group's Stakes out of a unit's room. What it was handed keeps its word,
+  confirmed or not.
   **Coming to a Stake** is standing in its ground or as near as its pickets walk (their ring is six
   voxels outside, and a picket stops up to two short), measured on the map whatever the heights. So
   a picket warns as it sees.
@@ -110,11 +114,30 @@ falls first reports nothing. The rest is decided.*
   scout's list.
 - **An order brings what it names.** When the commander sets a target at a Stake, the Stake learns that
   contact, its place and its age, so a forward Attack Stake knows what it is to attack.
+- **Survey scouts bring their news home** (decided; built in `sense1b`). A scout out from its Stake
+  walks home at once only with news that lets its Stake plan a raid at all: its group's first enemy
+  Stake, while the group holds a look of none, or a contact the scout struck off itself that the
+  group still holds. Anything else (another Stake, a building, a gun, a unit, a re-check) it tells on
+  the walk home that only just fits before the Lull, so a scout does not walk home across the map for
+  each Stake it finds and never get past its enemy's first ones. The Survey program that plans for a group's scouts
+  weighs, beside the group's picture, what its scouts out carry and what they see now: a sighting a
+  scout out holds a fresher look of is weighed at that look, and a gun a scout out sees is a known
+  threat to all of them, so no scout is sent again for what another has just seen, or under a gun
+  one of them sees. The group's picture itself is not written until the scout is home.
+- **A scout's trip ends at home.** A list is priced from where the scout stands, through its
+  sightings, and back to its Stake: it sets off when that walk, with its slack, no longer leaves time
+  before the Lull, and a needed sighting goes into a list only where the walk home still fits and the
+  span from the list's first needed look to its telling stays inside reach memory. A sighting no
+  scout could walk to and home in time, or whose walk home from it alone is longer than reach memory,
+  is dropped as out of reach, never silently stale. So a far contact is fresh at the Lull only through
+  a Stake nearer to it whose cable runs home.
 - **The settlement empties nothing.** A unit still out at the Lull has not reported. The briefing says
   how many have not and since when, never what they saw. In a Lull, two things are known at once,
   ruled (questions 3 and 4; item 351): what the commander has seen, still in the field or not, and
   the seat's own Stakes, machines and units, where they stand and in what state. Only enemies and
-  ground are as reported.
+  ground are as reported. A commander standing by a Stake that no cable joins to the core also tells
+  what that Stake's group knows, read on the spot (decided; built in `sense1b`), so a player brings an
+  uncabled post's news home by walking the commander to it.
 
 ### 3.3 The picture's form
 
@@ -297,7 +320,10 @@ decided.*
   as now, and change nothing a machine knows.
 - **Easy and the doctrines** read the seat's picture through the same calls as a player. In the first
   rounds it may be empty, so each shipped doctrine holds a card that sends scouts out early and
-  brings them home. They need this to play at all; it is not tuning.
+  brings them home. They need this to play at all; it is not tuning. Easy also cables its core, each
+  round, to every Stake of its own inside the core's sphere that no cable joins (built in `sense1b`),
+  so what those Stakes' scouts bring home reaches the seat; it is engine behaviour, not a doctrine
+  card.
 
 ## 8. How it is built
 

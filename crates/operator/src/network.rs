@@ -48,6 +48,22 @@
 //! with them is offered to the seal, which verifies it at FULL depth; one it
 //! refuses is offered again without them ([`NetworkRound::Withdrawn`],
 //! [`NetworkRound::NotSealed`]).
+//!
+//! # The Stakes beside the core
+//!
+//! What a Stake's machines and scouts learn reaches the seat only through
+//! whole cable to its core (M7's `sense1b`; `docs/design/sensing.md`,
+//! section 3.1): a Survey post or a raid's post that stands alone keeps what
+//! its own group knows. So each round, whatever its doctrine's cards, Easy
+//! cables its core to every Stake of its own whose column lies inside the
+//! core's sphere, of any grade, dark ones included, and that the core's
+//! Build list holds no cable to ([`joins`]): one step at the core, labelled
+//! [`CABLE_CORE`], written beside the network's and falling with them. A
+//! post placed this round is not on the snapshot yet, so it is cabled the
+//! round after. The network's partner is left to the network's own row,
+//! which lays the same cable. The run stays in the core's holding for the
+//! reason the partner's does, so `E0520` never refuses it, and a cable needs
+//! no vouch: only a commission does.
 
 use pharmakos_proto::json::Json;
 
@@ -59,6 +75,10 @@ pub(crate) const COMMISSION_CORE: &str = "commission_core";
 
 /// The label of the partner's network step.
 pub(crate) const COMMISSION_STAKE: &str = "commission_stake";
+
+/// The label of the step that cables the core to the Stakes beside it
+/// ([`joins`]).
+pub(crate) const CABLE_CORE: &str = "cable_core";
 
 /// A cable's blueprint id, as a Build target spells it.
 const CABLE_BLUEPRINT: &str = "cable";
@@ -143,11 +163,11 @@ pub(crate) fn network(
         return Err(NetworkRound::CoreNotVouched);
     }
     let partner = partner(situation, core.at, radius, vouches).ok_or(NetworkRound::NoPartner)?;
-    let list = core_list(wire, reads, &core.id, &partner.0).map_err(NetworkRound::Refused)?;
+    let list = core_list(wire, reads, &core.id).map_err(NetworkRound::Refused)?;
     if !list.building {
         return Err(NetworkRound::CoreNotBuilding);
     }
-    let cabled = list.cabled;
+    let cabled = list.cables(&partner.0);
     let mut core_rows = Vec::new();
     if core_hold == Hold::Vouched {
         core_rows.push(press("COMMISSION"));
@@ -203,9 +223,7 @@ fn partner(
         if !may {
             continue;
         }
-        let dx = i64::from(beacon.at[0]).checked_sub(i64::from(core[0]))?;
-        let dy = i64::from(beacon.at[1]).checked_sub(i64::from(core[1]))?;
-        let distance = dx.checked_mul(dx)?.checked_add(dy.checked_mul(dy)?)?;
+        let distance = columns_apart(beacon.at, core)?;
         if distance == 0 || distance > reach {
             continue;
         }
@@ -222,17 +240,144 @@ fn partner(
     best.map(|(_, id, hold)| (id, hold))
 }
 
+/// What became of a round's cables from the core to the Stakes beside it
+/// (module docs, "The Stakes beside the core").
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum JoinRound {
+    /// None was asked for: the seat is shown no core, no complete view or no
+    /// sphere of its core.
+    NotWanted,
+    /// The core carries no Build mandate, so it lays no cable.
+    CoreNotBuilding,
+    /// Every Stake beside the core is cabled from it already, or none stands
+    /// there: nothing is left to write.
+    Joined,
+    /// The plan with the rows qualified and the seal refused it at a door
+    /// after the verifier: the plan without them was offered instead.
+    NotSealed,
+    /// The plan with the rows did not qualify: the plan without them was
+    /// offered instead.
+    Withdrawn {
+        /// The Stakes the rows would have cabled, by `b_NN`.
+        stakes: Vec<String>,
+    },
+    /// Sealed with the rows.
+    Written {
+        /// The Stakes cabled, by `b_NN`.
+        stakes: Vec<String>,
+    },
+    /// The gateway refused the core's `get_beacon`, or answered it malformed:
+    /// the plan without the rows was offered.
+    Refused(Refused),
+}
+
+/// The round's cables from the core, composed before they are checked.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Joins {
+    /// The Stakes the step cables, by `b_NN`, lowest first.
+    pub(crate) stakes: Vec<String>,
+    /// The step at the core, one `cable` row a Stake.
+    pub(crate) step: Json,
+}
+
+/// The step that cables the core to every Stake of the seat's own beside it
+/// that its Build list holds no cable to (module docs), but the round's
+/// network's partner, whose cable the network's own step writes (a round
+/// with no network has no partner); or why there is none.
+pub(crate) fn joins(
+    wire: &mut Wire<'_, '_>,
+    situation: &Situation,
+    reads: &mut crate::reads::Reads,
+    network: Result<&Network, &NetworkRound>,
+) -> Result<Joins, JoinRound> {
+    if !situation.view_complete() {
+        return Err(JoinRound::NotWanted);
+    }
+    let core = situation.core().ok_or(JoinRound::NotWanted)?;
+    let radius = core.sphere_radius_voxels.ok_or(JoinRound::NotWanted)?;
+    let reach = radius.checked_mul(radius).ok_or(JoinRound::NotWanted)?;
+    let list = core_list(wire, reads, &core.id).map_err(JoinRound::Refused)?;
+    if !list.building {
+        return Err(JoinRound::CoreNotBuilding);
+    }
+    let mut stakes: Vec<&str> = Vec::new();
+    for beacon in situation.own_beacons().filter(|beacon| !beacon.core) {
+        let partner = matches!(network, Ok(network) if network.partner == beacon.id);
+        if partner || list.cables(&beacon.id) {
+            continue;
+        }
+        // A distance that does not fit the arithmetic is no Stake beside the
+        // core, as the partner's is not.
+        let Some(distance) = columns_apart(beacon.at, core.at) else {
+            continue;
+        };
+        // A Stake of the core's column is not cabled: a cable joins two
+        // different columns' Stakes.
+        if distance == 0 || distance > reach {
+            continue;
+        }
+        stakes.push(&beacon.id);
+    }
+    if stakes.is_empty() {
+        return Err(JoinRound::Joined);
+    }
+    // Lowest first: a shorter handle is a lower one, and handles of one
+    // length order as their text.
+    stakes.sort_unstable_by(|a, b| (a.len(), *a).cmp(&(b.len(), *b)));
+    let rows = stakes
+        .iter()
+        .map(|stake| cable_row(&core.id, stake))
+        .collect();
+    Ok(Joins {
+        step: visit(CABLE_CORE, &core.id, rows),
+        stakes: stakes.into_iter().map(String::from).collect(),
+    })
+}
+
+/// The squared distance between two places by columns, `None` when it does
+/// not fit.
+fn columns_apart(a: [i32; 3], b: [i32; 3]) -> Option<i64> {
+    let dx = i64::from(a[0]).checked_sub(i64::from(b[0]))?;
+    let dy = i64::from(a[1]).checked_sub(i64::from(b[1]))?;
+    dx.checked_mul(dx)?.checked_add(dy.checked_mul(dy)?)
+}
+
+/// The round's sentence for its cables from the core, for Easy's memo: empty
+/// unless the rows were sealed.
+#[must_use]
+pub(crate) fn joins_why(round: &JoinRound) -> Option<String> {
+    match round {
+        JoinRound::Written { stakes } => Some(format!(
+            "It lays cable from its core to {}, so what {} learns reaches it.",
+            stakes.join(", "),
+            if stakes.len() == 1 {
+                "that Stake"
+            } else {
+                "those Stakes"
+            }
+        )),
+        _ => None,
+    }
+}
+
 /// What the core's `get_beacon` says of the network.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 struct CoreList {
     /// The core carries the Build mandate.
     building: bool,
-    /// Its Build list holds a `cable` target to the partner.
-    cabled: bool,
+    /// The far end of every `cable` target on its Build list, by `b_NN`.
+    cabled: Vec<String>,
 }
 
-/// The core's mandate, and whether its Build list holds a `cable` target to
-/// `partner`.
+impl CoreList {
+    /// Whether its Build list holds a `cable` target to `stake`.
+    fn cables(&self, stake: &str) -> bool {
+        self.cabled.iter().any(|far| far == stake)
+    }
+}
+
+/// The core's mandate, and the far ends of the `cable` targets its Build
+/// list holds.
 ///
 /// # Errors
 ///
@@ -242,7 +387,6 @@ fn core_list(
     wire: &mut Wire<'_, '_>,
     reads: &mut crate::reads::Reads,
     core: &str,
-    partner: &str,
 ) -> Result<CoreList, Refused> {
     const MANDATE: &str = "gp.v1.BeaconFilter.MandateKind";
     let misread = |misread: Misread| misread.refused("get_beacon");
@@ -260,7 +404,7 @@ fn core_list(
             name == "BUILD"
         }
     };
-    let mut cabled = false;
+    let mut cabled = Vec::new();
     for target in array_of(&answer, "build_targets").map_err(misread)? {
         if text_of(target, "blueprint_id").map_err(misread)? != CABLE_BLUEPRINT {
             continue;
@@ -268,9 +412,7 @@ fn core_list(
         let far = target
             .get("cable_to")
             .ok_or_else(|| malformed("get_beacon", "a cable target with no far end"))?;
-        if text_of(far, "beacon_id").map_err(misread)? == partner {
-            cabled = true;
-        }
+        cabled.push(String::from(text_of(far, "beacon_id").map_err(misread)?));
     }
     Ok(CoreList { building, cabled })
 }

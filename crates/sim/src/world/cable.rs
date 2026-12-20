@@ -527,6 +527,11 @@ impl World {
         }
         network.forget_before();
         self.network = network;
+        // M7's `sense1b`: the groups re-form on the cables this pass read
+        // whole. A restore keeps the groups its file holds.
+        if tell {
+            self.regroup();
+        }
         // The tick's applied edits have been read for what cut a cable.
         self.applied.clear();
         // Surety reads what the cable pass settled: the rows the tick freed

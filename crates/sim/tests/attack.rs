@@ -523,8 +523,8 @@ fn a_hunted_commander_is_retargeted_while_seen_and_lost_when_not() {
 }
 
 /// A hunt is given up by the force's own eyes (M7's `sense1a`; `sensing.md`,
-/// section 4): seat 0's scout sees the hunted commander's place empty at
-/// once, but the raider is far off, and the hunt is lost only once the raider
+/// section 4): seat 0's scout, at a Stake cabled to the post, sees the hunted
+/// commander's place empty at once, but the raider is far off, and the hunt is lost only once the raider
 /// itself sees the place.
 #[test]
 fn a_hunt_is_lost_only_once_the_force_sees_the_place_empty() {
@@ -550,6 +550,8 @@ fn a_hunt_is_lost_only_once_the_force_sees_the_place_empty() {
         HOLD_FIRE,
     );
     unit(&mut fixture, seat(0), watch, UnitKind::Scout, watch_at);
+    // One group, so the scout's eyes are the post's picture (`sense1b`).
+    assert!(fixture.lay_cable_directly(seat(0), post, watch), "a cable");
     let mut runner = pushing(fixture);
     let mut log = Vec::new();
     let launched = play_until(&mut runner, 100, &mut log, |world, _| {
@@ -1470,15 +1472,24 @@ fn tied_pair(world: &World, centre: [Fx; 3], min: i32, max: i32, apart: i32) -> 
     panic!("no two ground points tie round the field on this seed");
 }
 
-/// Whether seat 0 holds a sighting of `beacon`.
-fn sighted_by_seat_0(world: &World, beacon: BeaconId) -> bool {
+/// Whether `post`'s picture holds a sighting of `beacon` (M7's `sense1b`:
+/// an Attack post plans from its group's picture).
+fn known_at(world: &World, post: BeaconId, beacon: BeaconId) -> bool {
     let raw = AssetId::of_beacon(beacon).unwrap().raw();
-    let table = world.sightings();
-    table
-        .seats()
-        .iter()
-        .zip(table.assets())
-        .any(|(by, of)| *by == seat(0).raw() && *of == raw)
+    world.picture_holds(post, raw).is_some()
+}
+
+/// `scout`, which has seen what it was sent to see, brings it to `post` (M7's
+/// `sense1b`: a unit away reports on coming to a Stake). Moved there
+/// directly, as a fixture: the walk is not what these tests are about.
+fn bring_news(runner: &mut Runner, scout: UnitId, post: BeaconId, log: &mut Vec<Event>) {
+    // A decision interval and more, so the scout has looked where it stands.
+    play(runner, 30, log);
+    let at = beacon_at(runner.world(), post);
+    assert!(
+        runner.world_mut().place_unit_directly(scout, at),
+        "at the post"
+    );
 }
 
 #[test]
@@ -1509,18 +1520,20 @@ fn a_tie_between_two_equally_near_known_beacons_goes_to_the_lowest_id() {
         "the two stand equally near the staging point"
     );
     let home = core(&fixture, seat(0));
-    unit(&mut fixture, seat(0), home, UnitKind::Scout, high_at);
+    let first = unit(&mut fixture, seat(0), home, UnitKind::Scout, high_at);
     let mut runner = pushing(fixture);
     let mut log = Vec::new();
-    // The higher id is seen first, so the sighting table holds it first and
+    // The higher id is seen first, so the post's picture holds it first and
     // an order-only choice would take it: only the id breaks the tie.
+    bring_news(&mut runner, first, post, &mut log);
     assert!(play_until(&mut runner, 100, &mut log, |world, _| {
-        sighted_by_seat_0(world, high)
+        known_at(world, post, high)
     }));
-    assert!(!sighted_by_seat_0(runner.world(), low), "not yet seen");
-    unit(runner.world_mut(), seat(0), home, UnitKind::Scout, low_at);
+    assert!(!known_at(runner.world(), post, low), "not yet seen");
+    let second = unit(runner.world_mut(), seat(0), home, UnitKind::Scout, low_at);
+    bring_news(&mut runner, second, post, &mut log);
     assert!(play_until(&mut runner, 100, &mut log, |world, _| {
-        sighted_by_seat_0(world, low)
+        known_at(world, post, low)
     }));
     runner.world_mut().set_common(
         post,
@@ -1572,9 +1585,10 @@ fn a_stale_sighting_of_an_enemy_beacon_holds_the_force() {
     );
     let home = core(&fixture, seat(0));
     let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
-    let sighted = |world: &World| sighted_by_seat_0(world, enemy);
+    let sighted = |world: &World| known_at(world, post, enemy);
     let mut runner = pushing(fixture);
     let mut log = Vec::new();
+    bring_news(&mut runner, scout, post, &mut log);
     assert!(
         play_until(&mut runner, 100, &mut log, |world, _| sighted(world)),
         "the scout sights the enemy core"
@@ -1697,10 +1711,7 @@ fn a_second_wave_launches_at_the_nearest_known_beacon_left() {
     let held_before = runner.world().attack_counts().launch_without_known_beacon;
     play(&mut runner, 600, &mut log);
     assert_eq!(runner.phase(), MatchPhase::Push, "still in the Push");
-    assert!(
-        sighted_by_seat_0(runner.world(), spare),
-        "the spare is known"
-    );
+    assert!(known_at(runner.world(), post, spare), "the spare is known");
     assert!(runner.world().beacons().row_of(spare).is_ok(), "and alive");
     assert_eq!(
         runner.world().attack_counts().launch_without_known_beacon,

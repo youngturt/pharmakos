@@ -1199,7 +1199,12 @@ fn run_visit(
 /// given a handle by a sighting, and a full table alone makes it forget one.
 fn stake_place(world: &World, seat: SeatId, beacon: BeaconId) -> Option<[Fx; 3]> {
     let asset = AssetId::of_beacon(beacon).ok()?;
-    crate::attack::sighting_of(world, seat, asset.raw())
+    // The commander's own knowledge (M7's `sense1b`): its list in the field,
+    // or its Stake's group's picture while it stands at one.
+    let picture = commander_row(world, seat)
+        .and_then(|row| world.holder_of_unit_row(row.index()))
+        .unwrap_or(crate::picture::Holder::Seat(seat));
+    crate::attack::sighting_of(world, picture, asset.raw())
         .map(|(place, _)| place)
         .or_else(|| beacon_at(world, beacon))
 }

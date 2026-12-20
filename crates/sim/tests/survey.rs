@@ -209,12 +209,31 @@ fn going(world: &World, unit: UnitId) -> [Fx; 3] {
     world.units().destinations()[row.index()]
 }
 
-/// Where seat 0 remembers `asset`, and the tick it saw it on, or `None`.
-fn remembered(world: &World, asset: AssetId) -> Option<([Fx; 3], u32)> {
-    let table = world.sightings();
-    (0..table.seats().len())
-        .find(|row| table.seats()[*row] == 0 && table.assets()[*row] == asset.raw())
-        .map(|row| (table.places()[row], table.seen_at()[row]))
+/// Where `post`'s picture remembers `asset`, and the tick it was seen on, or
+/// `None` (M7's `sense1b`: a Survey Stake plans from its group's picture; a
+/// post at the field is a group of one).
+fn remembered(world: &World, post: BeaconId, asset: AssetId) -> Option<([Fx; 3], u32)> {
+    world.picture_holds(post, asset.raw())
+}
+
+/// A seat-0 Survey beacon twelve columns from its core toward the field,
+/// cabled to the core, so that what its scouts bring home is the seat's
+/// (M7's `sense1b`), with no scout and a scout count of nought.
+fn home_post(world: &mut World) -> BeaconId {
+    let home = core(world, seat(0));
+    let from = beacon_at(world, home);
+    let [cx, _] = column(from);
+    let [fx, _] = column(field(world));
+    let at = ground(world, from, 12 * (fx - cx).signum(), 0);
+    let post = world
+        .place_beacon_directly(seat(0), at, MandateKind::Survey, PRIORITY_NORMAL)
+        .expect("a beacon");
+    world.set_scouts(post, 0);
+    assert!(
+        world.lay_cable_directly(seat(0), home, post),
+        "a cable home"
+    );
+    post
 }
 
 fn due() -> u32 {
@@ -448,8 +467,10 @@ const RENEWAL_TICK: u32 = 3_961;
 /// The chain's hash on [`RENEWAL_TICK`]. Re-blessed by S4's slice 2
 /// (decisions-log item 259): the match's first-round setting is hashed with
 /// the match state, and the settlement enters each seat's Stakes; the tick
-/// did not move.
-const RENEWAL_HASH: u64 = 0xb30f_9d81_47a1_8633;
+/// did not move. Re-blessed by M7's `sense1b` (decisions-log item 357):
+/// the groups and the holders a founding world forms (its core speaks for its seat from the first Lull), each sighting's told tick and the pictures are hashed; the tick did not
+/// move.
+const RENEWAL_HASH: u64 = 0x7106_6be2_50ae_06bd;
 
 /// Fix pass 1, C1 (AGENTS.md section 4.8, the second place): a save and a
 /// restore with both of snapshot 16's columns filled. A Survey scout has
@@ -488,13 +509,13 @@ fn a_save_keeps_every_explore_tick_and_every_sighted_blueprint() {
         ticks.len() >= 2,
         "the scout marked cells of its area on different ticks: {ticks:?}"
     );
-    let sightings = runner.world().sightings();
     assert!(
-        sightings
-            .blueprints()
+        runner
+            .world()
+            .picture_looks(post)
             .iter()
-            .any(|blueprint| *blueprint == pharmakos_sim::tables::StructureKind::Generator.id()),
-        "seat 0 remembers seat 1's Generator"
+            .any(|look| look.blueprint == pharmakos_sim::tables::StructureKind::Generator.id()),
+        "the post remembers seat 1's Generator"
     );
 
     let bytes = runner
@@ -517,8 +538,8 @@ fn a_save_keeps_every_explore_tick_and_every_sighted_blueprint() {
         "every explore tick is the saved one"
     );
     assert_eq!(
-        resumed.world().sightings().blueprints(),
-        runner.world().sightings().blueprints(),
+        resumed.world().picture_looks(post),
+        runner.world().picture_looks(post),
         "every sighted blueprint is the saved one"
     );
     for _ in 0..200 {
@@ -549,8 +570,8 @@ fn the_stalest_sighting_is_refreshed_next() {
 
     let first = AssetId::of_unit(first).unwrap();
     let second = AssetId::of_unit(second).unwrap();
-    let (first_place, first_seen) = remembered(runner.world(), first).expect("seen");
-    let (second_place, second_seen) = remembered(runner.world(), second).expect("seen");
+    let (first_place, first_seen) = remembered(runner.world(), post, first).expect("seen");
+    let (second_place, second_seen) = remembered(runner.world(), post, second).expect("seen");
     assert!(first_seen < second_seen, "the first is the older");
 
     // Both due, and only then a scout: its first choice is between the two.
@@ -564,10 +585,10 @@ fn the_stalest_sighting_is_refreshed_next() {
     );
     // There, the first is in sight and not renewed: it is forgotten, and the
     // next stalest is next.
-    until_forgotten(&mut runner, first, &mut feed);
+    until_forgotten(&mut runner, post, first, &mut feed);
     play(&mut runner, 6, &mut feed);
     assert_eq!(
-        remembered(runner.world(), first),
+        remembered(runner.world(), post, first),
         None,
         "a re-check that finds nothing forgets the sighting"
     );
@@ -602,8 +623,8 @@ fn enemy_beacons_come_first() {
 
     let raider = AssetId::of_unit(raider).unwrap();
     let beacon = AssetId::of_beacon(theirs).unwrap();
-    let (raider_place, raider_seen) = remembered(runner.world(), raider).expect("seen");
-    let (beacon_place, beacon_seen) = remembered(runner.world(), beacon).expect("seen");
+    let (raider_place, raider_seen) = remembered(runner.world(), post, raider).expect("seen");
+    let (beacon_place, beacon_seen) = remembered(runner.world(), post, beacon).expect("seen");
     assert!(
         raider_seen < beacon_seen,
         "the raider's sighting is the older"
@@ -619,11 +640,11 @@ fn enemy_beacons_come_first() {
         "an enemy beacon's sighting is re-checked before an older unit's"
     );
     assert!(
-        remembered(runner.world(), raider).is_some(),
+        remembered(runner.world(), post, raider).is_some(),
         "the older unit's sighting was still there to choose"
     );
     // The beacon is gone; the raider is next.
-    until_forgotten(&mut runner, beacon, &mut feed);
+    until_forgotten(&mut runner, post, beacon, &mut feed);
     play(&mut runner, 6, &mut feed);
     assert_eq!(going(runner.world(), scout), raider_place);
 }
@@ -644,7 +665,7 @@ fn the_refresh_pass_takes_over_before_the_lull() {
     play(&mut runner, 10, &mut feed);
     away(runner.world_mut(), raider);
     let raider = AssetId::of_unit(raider).unwrap();
-    let (place, seen) = remembered(runner.world(), raider).expect("seen");
+    let (place, seen) = remembered(runner.world(), post, raider).expect("seen");
 
     play_to(&mut runner, seen + due() - 5, &mut feed);
     assert_ne!(going(runner.world(), scout), place, "still scanning");
@@ -665,12 +686,17 @@ fn the_refresh_pass_takes_over_before_the_lull() {
 #[test]
 fn a_survey_scout_reports_an_enemy_beacon_it_finds_and_its_refresh() {
     let mut world = world();
-    let post = survey_post(&mut world);
+    // The seat is told, and so the events fire, once the scout brings the
+    // look to a Stake that speaks for it (M7's `sense1b`).
+    let post = home_post(&mut world);
     let at = beacon_at(&world, post);
     // An enemy beacon just past the post's sphere, inside a probe area: the
     // sphere does not see it, the scout scanning the area does.
     let reach = i32::from(rules().sphere_radius_voxels());
-    let theirs_at = ground(&world, at, reach + 6, 0);
+    // Away from the core, past the core's sphere as well as the post's.
+    let away_from_core =
+        (column(at)[0] - column(beacon_at(&world, core(&world, seat(0))))[0]).signum();
+    let theirs_at = ground(&world, at, away_from_core * (reach + 6), 0);
     let theirs = world
         .place_beacon_directly(seat(1), theirs_at, MandateKind::None, PRIORITY_NORMAL)
         .expect("a beacon");
@@ -698,7 +724,7 @@ fn a_survey_scout_reports_an_enemy_beacon_it_finds_and_its_refresh() {
 
     // The scan done, the scout goes home; once the sighting is due it goes
     // back, and the beacon, still standing, is refreshed.
-    let (_, seen) = remembered(runner.world(), beacon).expect("seen");
+    let (_, seen) = remembered(runner.world(), post, beacon).expect("seen");
     play_to(&mut runner, seen + due() + 600, &mut feed);
     let refreshed: Vec<&Event> = feed
         .iter()
@@ -713,10 +739,11 @@ fn a_survey_scout_reports_an_enemy_beacon_it_finds_and_its_refresh() {
     );
 }
 
-/// Play until seat 0 no longer remembers `asset`, for at most a minute.
-fn until_forgotten(runner: &mut Runner, asset: AssetId, feed: &mut Vec<Event>) {
+/// Play until `post`'s picture no longer remembers `asset`, for at most a
+/// minute.
+fn until_forgotten(runner: &mut Runner, post: BeaconId, asset: AssetId, feed: &mut Vec<Event>) {
     for _ in 0..1_200 {
-        if remembered(runner.world(), asset).is_none() {
+        if remembered(runner.world(), post, asset).is_none() {
             return;
         }
         play(runner, 1, feed);

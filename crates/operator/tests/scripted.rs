@@ -40,9 +40,9 @@ use pharmakos_operator::easy::{
     NETWORK_CALLS, SENTRY_CALLS,
 };
 use pharmakos_operator::{
-    DoubtRound, Drafting, Easy, FailedStones, GunsRound, HouseRound, LastWord, NetworkRound,
-    OverTraffic, PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread, StoodDown,
-    StripRound, Submitted, SuretyRound, TapsUnread, Unarmed, Undrafted, Warning,
+    DoubtRound, Drafting, Easy, FailedStones, GunsRound, HouseRound, JoinRound, LastWord,
+    NetworkRound, OverTraffic, PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread,
+    StoodDown, StripRound, Submitted, SuretyRound, TapsUnread, Unarmed, Undrafted, Warning,
 };
 use pharmakos_proto::doctrine::{Gun, Line};
 use pharmakos_proto::json::{Json, read, write};
@@ -5657,6 +5657,12 @@ fn guarded(holding: [i32; 2]) -> Script {
         powered: true,
         priority: "normal",
     });
+    // Already cabled to the core, so the round's joins (M7's `sense1b`) lay
+    // no cable to it and the Sentry's step is the round's only late patch.
+    world.core_targets.push(
+        read(r#"{"blueprint_id":"cable","anchor":{"beacon_anchor":{"beacon_id":"b_00"}},"cable_to":{"beacon_id":"b_01"}}"#)
+            .unwrap(),
+    );
     world
 }
 
@@ -8769,5 +8775,91 @@ fn a_draft_whose_offer_does_not_read_says_so() {
             assert_eq!(refused.code, "MALFORMED");
         }
         other => panic!("said as misread: {other:?}"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The Stakes beside the core (M7's `sense1b`)
+// ---------------------------------------------------------------------------
+
+/// [`guarded`]'s seat with its Mine beacon `holding` columns from the core
+/// and no cable to it yet.
+fn uncabled(holding: [i32; 2]) -> Script {
+    let mut world = guarded(holding);
+    world.core_targets.clear();
+    world
+}
+
+/// The Build targets the round's `cable_core` steps add, in any of its
+/// patches, as `(anchor, far end)` handles.
+fn cables_laid(transcript: &[String]) -> Vec<(String, String)> {
+    transcript
+        .iter()
+        .filter_map(|line| line.strip_prefix("patch_plan "))
+        .filter_map(|params| read(params).ok())
+        .filter_map(|params| read(params.get("json_patch").and_then(text)?).ok())
+        .flat_map(|patch| match patch {
+            Json::Array(ops) => ops,
+            _ => Vec::new(),
+        })
+        .filter_map(|op| op.get("value").cloned())
+        .flat_map(|value| match value {
+            Json::Array(steps) => steps,
+            other => vec![other],
+        })
+        .filter(|step| step.get("label").and_then(text) == Some("cable_core"))
+        .filter_map(|step| match step.get("interface")?.get("rows")? {
+            Json::Array(rows) => Some(rows.clone()),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|row| {
+            let target = row.get("add_build_target")?.get("target")?;
+            let anchor = target
+                .get("anchor")?
+                .get("beacon_anchor")?
+                .get("beacon_id")
+                .and_then(text)?;
+            let far = target.get("cable_to")?.get("beacon_id").and_then(text)?;
+            Some((anchor.to_owned(), far.to_owned()))
+        })
+        .collect()
+}
+
+/// Decided (`sensing.md` section 3.1): a Stake inside the core's sphere that
+/// no cable joins hears nothing of what the core's group knows, so Easy
+/// cables its core to it, one `cable` row at the core, and says so.
+#[test]
+fn easy_cables_its_core_to_a_stake_inside_its_sphere() {
+    let (script, played) = play(uncabled([-12, 0]));
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert_eq!(
+        played.joins,
+        JoinRound::Written {
+            stakes: vec![String::from("b_01")]
+        }
+    );
+    assert_eq!(
+        cables_laid(&script.transcript),
+        vec![(String::from("b_00"), String::from("b_01"))]
+    );
+    assert!(
+        played.why.contains("lays cable from its core to b_01"),
+        "{}",
+        played.why
+    );
+}
+
+/// A Stake past the core's sphere is no Stake beside it, and one the core's
+/// Build list already cables is joined: neither is cabled again.
+#[test]
+fn easy_lays_no_cable_past_its_sphere_or_twice() {
+    for (world, why) in [
+        (uncabled([-30, 0]), "past the sphere"),
+        (guarded([-12, 0]), "already cabled"),
+    ] {
+        let (script, played) = play(world);
+        assert_eq!(played.joins, JoinRound::Joined, "{why}");
+        assert!(cables_laid(&script.transcript).is_empty(), "{why}");
     }
 }

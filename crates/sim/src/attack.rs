@@ -133,6 +133,7 @@ use crate::knowledge::{AssetId, AssetKind, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Damage, Hp, Money, Ms};
 use crate::pathing::surface::{Node, Surface};
+use crate::picture::Holder;
 use crate::reserved::Reserved;
 use crate::rules::RulesError;
 use crate::seams::MandateKind;
@@ -143,6 +144,19 @@ use crate::world::{Roe, World};
 
 /// No target: a row whose force has nothing to go after, or a voxel target.
 pub const NO_TARGET: u32 = u32::MAX;
+
+/// What the force of Attack beacon `home` is out to find, while it has a
+/// target: what a raider leaving its Stake is handed first (M7's `sense1b`;
+/// `docs/design/sensing.md`, section 3.2). `None` for no Attack beacon, or
+/// one with no target.
+#[must_use]
+pub fn force_target_asset(world: &World, home: BeaconId) -> Option<u32> {
+    world
+        .attack()
+        .row_of(home)
+        .map(|row| row.target)
+        .filter(|target| *target != NO_TARGET)
+}
 
 /// Never: a force that has not launched.
 pub const NEVER: u32 = u32::MAX;
@@ -1087,6 +1101,9 @@ impl AttackRows {
 #[derive(Clone, Copy, Debug)]
 struct Post {
     seat: SeatId,
+    /// The picture the beacon reads: its group's (M7's `sense1b`;
+    /// `docs/design/sensing.md`, section 4).
+    picture: Holder,
     /// Where its force gathers: the staging point, or the beacon.
     staging: [Fx; 3],
     roe: Roe,
@@ -1109,13 +1126,19 @@ fn post_of(world: &World, row: &AttackRow) -> Option<Post> {
     if !seat.is_some() {
         return None;
     }
+    let picture = world.holder_of_beacon_row(at)?;
     let centre = beacons.positions().get(at).copied()?;
     let roe = Roe::of_setting(beacons.commons().get(at)?.roe, MandateKind::Attack)?;
     let staging = row
         .settings
         .staging
         .map_or(centre, |at| world.standing_point(widen(at)));
-    Some(Post { seat, staging, roe })
+    Some(Post {
+        seat,
+        picture,
+        staging,
+        roe,
+    })
 }
 
 /// Bring every Attack beacon's force up to date, then fire every charge whose
@@ -1325,31 +1348,22 @@ fn launch_target(world: &World, row: &AttackRow, post: &Post) -> Option<(u32, [F
             // decided at once, from the staging point.
             // E7: rule: a pinned target the seat no longer remembers is sought from the staging point, where the arrival rule decides it at once; never from ground truth
             let place =
-                sighting_of(world, post.seat, asset.raw()).map_or(post.staging, |(at, _)| at);
+                sighting_of(world, post.picture, asset.raw()).map_or(post.staging, |(at, _)| at);
             Some((asset.raw(), place))
         }
-        Aim::Commander(seat) => nearest_commander(world, post.seat, seat, post.staging),
+        Aim::Commander(seat) => nearest_commander(world, post, seat, post.staging),
         // No beacon is excluded at launch.
-        Aim::NearestKnownBeacon => nearest_known_beacon(world, post.seat, None, post.staging),
+        Aim::NearestKnownBeacon => nearest_known_beacon(world, post, None, post.staging),
     }
 }
 
-/// The seat's sighting of `asset`: where it last saw it and the tick it saw it
-/// on.
-pub(crate) fn sighting_of(world: &World, seat: SeatId, asset: u32) -> Option<([Fx; 3], u32)> {
-    let table = world.sightings();
-    let rows = table
-        .seats()
-        .iter()
-        .zip(table.assets())
-        .zip(table.places())
-        .zip(table.seen_at());
-    for (((by, of), at), seen) in rows {
-        if *by == seat.raw() && *of == asset {
-            return Some((*at, *seen));
-        }
-    }
-    None
+/// What `picture` knows of `asset`: where it was last seen and the tick it
+/// was seen on (M7's `sense1b`: a Stake's group's picture, a unit's list or
+/// the seat's).
+pub(crate) fn sighting_of(world: &World, picture: Holder, asset: u32) -> Option<([Fx; 3], u32)> {
+    world
+        .look_in(picture, asset)
+        .map(|look| (look.at, look.seen))
 }
 
 /// Whether a sighting taken on `seen` is inside the reach window now.
@@ -1368,41 +1382,31 @@ struct Seen {
     tick: u32,
 }
 
-/// Call `each` with every sighting `seat` holds, in the table's order.
-fn for_each_sighting<F: FnMut(Seen)>(world: &World, seat: SeatId, mut each: F) {
-    let table = world.sightings();
-    let rows = table
-        .seats()
-        .iter()
-        .zip(table.assets())
-        .zip(table.owners())
-        .zip(table.kinds())
-        .zip(table.places())
-        .zip(table.seen_at());
-    for (((((by, asset), owner), kind), at), seen) in rows {
-        if *by == seat.raw() {
-            each(Seen {
-                asset: *asset,
-                owner: *owner,
-                kind: *kind,
-                at: *at,
-                tick: *seen,
-            });
-        }
-    }
+/// Call `each` with every look `picture` holds, in asset order.
+fn for_each_sighting<F: FnMut(Seen)>(world: &World, picture: Holder, mut each: F) {
+    world.for_each_look(picture, |look| {
+        each(Seen {
+            asset: look.asset,
+            owner: look.owner,
+            kind: look.kind,
+            at: look.at,
+            tick: look.seen,
+        });
+    });
 }
 
-/// The nearest enemy commander `seat` has a fresh sighting of, nearest
-/// `from`, ties to the lowest seat id; only `only`'s when it names a seat
-/// (the owner's answer of 2026-10-26).
+/// The nearest enemy commander `post`'s picture holds a fresh look of,
+/// nearest `from`, ties to the lowest seat id; only `only`'s when it names a
+/// seat (the owner's answer of 2026-10-26).
 fn nearest_commander(
     world: &World,
-    seat: SeatId,
+    post: &Post,
     only: Option<u8>,
     from: [Fx; 3],
 ) -> Option<(u32, [Fx; 3])> {
+    let seat = post.seat;
     let mut best: Option<((Sq, u8), u32, [Fx; 3])> = None;
-    for_each_sighting(world, seat, |seen| {
+    for_each_sighting(world, post.picture, |seen| {
         if seen.kind != AssetKind::Commander.id()
             || !crate::defend::enemy(seat, seen.owner)
             || only.is_some_and(|only| only != seen.owner)
@@ -1418,19 +1422,20 @@ fn nearest_commander(
     best.map(|(_, asset, at)| (asset, at))
 }
 
-/// The nearest enemy beacon `seat` holds a fresh sighting of, nearest `from`,
-/// ties to the lowest id, other than `not` when it names one and other than
-/// one the seat sees is gone: `NEAREST_KNOWN`'s retarget, which excludes the
-/// lost target, and [`Aim::NearestKnownBeacon`]'s launch, which excludes
-/// nothing.
+/// The nearest enemy beacon `post`'s picture holds a fresh look of, nearest
+/// `from`, ties to the lowest id, other than `not` when it names one and
+/// other than one the group's own sensors see is gone: `NEAREST_KNOWN`'s
+/// retarget, which excludes the lost target, and
+/// [`Aim::NearestKnownBeacon`]'s launch, which excludes nothing.
 fn nearest_known_beacon(
     world: &World,
-    seat: SeatId,
+    post: &Post,
     not: Option<u32>,
     from: [Fx; 3],
 ) -> Option<(u32, [Fx; 3])> {
+    let seat = post.seat;
     let mut best: Option<((Sq, u32), [Fx; 3])> = None;
-    for_each_sighting(world, seat, |seen| {
+    for_each_sighting(world, post.picture, |seen| {
         if seen.kind != AssetKind::Beacon.id()
             || not == Some(seen.asset)
             || !crate::defend::enemy(seat, seen.owner)
@@ -1438,7 +1443,8 @@ fn nearest_known_beacon(
         {
             return;
         }
-        if !alive(world, seen.asset) && world.seen_by(seat, Target::beacon(world.rules(), seen.at))
+        if !alive(world, seen.asset)
+            && world.holder_sees(post.picture, Target::beacon(world.rules(), seen.at))
         {
             return;
         }
@@ -1456,7 +1462,7 @@ fn nearest_known_beacon(
 /// (`false`); `None` once it is dead or the sighting has gone stale.
 fn track_commander(
     world: &World,
-    seat: SeatId,
+    picture: Holder,
     home: BeaconId,
     asset: u32,
 ) -> Option<([Fx; 3], bool)> {
@@ -1469,7 +1475,7 @@ fn track_commander(
         let here = here.at;
         return alive(world, asset).then_some((here, true));
     }
-    let (at, seen) = sighting_of(world, seat, asset)?;
+    let (at, seen) = sighting_of(world, picture, asset)?;
     fresh(world, seen).then_some((at, false))
 }
 
@@ -1652,7 +1658,7 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
     let hunting = AssetId::new(row.target).tag() == AssetId::TAG_UNIT;
     let lost = match row.settings.aim {
         Aim::Commander(_) if hunting => {
-            match track_commander(world, post.seat, row.beacon, row.target) {
+            match track_commander(world, post.picture, row.beacon, row.target) {
                 Some((at, live)) => {
                     row.aim_at = at;
                     // The force sees the place the seat last saw it, and it is
@@ -1699,7 +1705,7 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
     if lost {
         let retarget = match row.settings.retarget_reading() {
             Retarget::NearestKnown => {
-                nearest_known_beacon(world, post.seat, Some(row.target), row.aim_at)
+                nearest_known_beacon(world, post, Some(row.target), row.aim_at)
             }
             Retarget::None | Retarget::Unset => None,
         };
@@ -2081,17 +2087,13 @@ pub(crate) fn breach_aim(
     range: Fx,
 ) -> Option<[Fx; 3]> {
     let breach = world.attack().row_of(home)?.breach?;
-    let seat = world
-        .beacons()
-        .seats()
-        .get(world.beacons().row_of(home).ok()?.index())
-        .copied()?;
+    let picture = world.picture_of_beacon(home)?;
     if !wall_stands(world, breach.wall) {
         return None;
     }
     let aim = voxel_centre(breach.wall);
     (Sq::between(from, aim) <= Sq::of_radius(range)
-        && world.seen_by(SeatId::new(seat), Target::place(aim)))
+        && world.holder_sees(picture, Target::place(aim)))
     .then_some(aim)
 }
 

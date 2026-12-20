@@ -1940,7 +1940,17 @@ const SURVEY_MATCHES: [(u64, u32); 5] = [
 /// item 261) eleven of the twelve do: Easy's Sentry step at the core from
 /// round 2 vouches for it and installs `sentry.kin`, which spends the
 /// round's hold differently and moves the scouts' Pushes with it.
-const SURVEY_POSTS: (usize, usize) = (12, 11);
+///
+/// Moved from `(12, 11)` by M7's `sense1b`, where a scout's news reaches
+/// the seat only when the scout walks home with it to a Stake cabled to the
+/// core, and `enemy_beacon_found` is said when that report reaches the seat.
+/// The posts are unchanged, still every seat in round 2. A post placed in
+/// round 2 is cabled to the core in round 3 (Easy cables every Stake beside
+/// its core a round after it stands, [`pharmakos_operator::JoinRound`]), and
+/// a scout that sees a far core in round 2 or 3 is not home with it before
+/// that round's Lull: the seats first hear of an enemy beacon in rounds 3 to
+/// 5, two of the twelve by the round after their post.
+const SURVEY_POSTS: (usize, usize) = (12, 2);
 
 /// Spec section 14's Survey post through the real gateway (S3's plan,
 /// decision 3), looking over the half of the ground away from the seat's core

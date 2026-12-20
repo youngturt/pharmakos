@@ -1027,6 +1027,7 @@ fn an_attack_raider_holds_fire_on_a_quarry_only_another_sensor_sees() {
     world
         .field_unit(seat(0), watch, UnitKind::Scout, watch_at)
         .expect("seat 0's scout");
+    assert!(world.lay_cable_directly(seat(0), post, watch), "one group");
     let world = shaped(world, &wall(x, [y - 1, y + 1], level, 6));
     let seen = target_of(&world, commander);
     assert!(world.seen_by(seat(0), seen), "the scout sees it");
@@ -1049,8 +1050,8 @@ fn an_attack_raider_holds_fire_on_a_quarry_only_another_sensor_sees() {
 
 /// A Defend guard fires on its quarry only where it sees it itself (M7's
 /// `sense1a`): inside the sphere the quarry is chosen by the Stake's
-/// picture, which seat 0's scout makes, but the guard behind the wall holds;
-/// with the wall cratered it fires.
+/// picture, which seat 0's scout makes at a Stake cabled to it (`sense1b`),
+/// but the guard behind the wall holds; with the wall cratered it fires.
 #[test]
 fn a_guard_holds_fire_on_a_quarry_only_another_sensor_sees() {
     let (mut world, [x, y], level) = strip();
@@ -1085,6 +1086,7 @@ fn a_guard_holds_fire_on_a_quarry_only_another_sensor_sees() {
     world
         .field_unit(seat(0), watch, UnitKind::Scout, watch_at)
         .expect("seat 0's scout");
+    assert!(world.lay_cable_directly(seat(0), post, watch), "one group");
     let world = shaped(world, &wall(x, [y - 1, y + 1], level, 6));
     let seen = target_of(&world, drone);
     assert!(world.seen_by(seat(0), seen), "the scout sees it");

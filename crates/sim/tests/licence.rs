@@ -380,15 +380,29 @@ fn an_empty_licence_table_hashes_nothing() {
     world.award_licence_directly(SeatId::new(0), Licence::ResonanceSpire, 1);
     world.encode(&mut enc);
     let held = enc.as_bytes().to_vec();
+    let block = 1 + 4 + 1 + 1 + 4;
     assert_eq!(
-        &held[..bare.len()],
-        &bare[..],
+        held.len() - bare.len(),
+        block,
+        "the tag, the count and one row of seat, licence and round"
+    );
+    // The block goes in where the table stands in the encoding, before the
+    // blocks that follow it (a founding world's holders, M7's `sense1b`),
+    // so the encoding is the bare one with the block inserted whole.
+    let at = held
+        .iter()
+        .zip(&bare)
+        .position(|(a, b)| a != b)
+        .unwrap_or(bare.len());
+    assert_eq!(
+        &held[..at],
+        &bare[..at],
         "everything before the block is unchanged"
     );
     assert_eq!(
-        held.len() - bare.len(),
-        1 + 4 + 1 + 1 + 4,
-        "the tag, the count and one row of seat, licence and round"
+        &held[at + block..],
+        &bare[at..],
+        "everything after the block is unchanged"
     );
 }
 

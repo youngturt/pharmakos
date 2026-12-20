@@ -205,26 +205,29 @@ impl Target {
     }
 }
 
-/// Who sees what, as one question: the world as it stands
-/// ([`World::seen_by`]) or the owned copy a host holds ([`Sight::sees`]).
-/// What a reader outside the tick that asks for a seat takes, so that it can
-/// be handed the world it already borrows rather than a copy of it. It is
-/// asked outside a decision (the frozen snapshot's ranking, in a Lull), so it
-/// carries no meter: a decision asks [`World::seen_by_metered`].
+/// What a seat's commander sees now, as one question: the world as it stands
+/// or the owned copy a host holds ([`Sight::commander_sees`]). What a reader
+/// outside the tick that asks for a seat takes, so that it can be handed the
+/// world it already borrows rather than a copy of it. It is asked outside a
+/// decision (the frozen snapshot's ranking, in a Lull), so it carries no
+/// meter; a decision asks the same of the world with its meter, so a Lull's
+/// ranking is the Push's (M7's `sense1b`: a playbook's conditions read what
+/// the commander sees; `sensing.md`, section 4, question 2; item 351).
 pub trait Seer {
-    /// Whether one of `seat`'s sensors sees `target`.
+    /// Whether `seat`'s commander's eyes see `target`: the sensors whose
+    /// looks go where its own do ([`World::commander_picture`]).
     fn seat_sees(&self, seat: SeatId, target: Target) -> bool;
 }
 
 impl Seer for World {
     fn seat_sees(&self, seat: SeatId, target: Target) -> bool {
-        self.seen_by(seat, target)
+        self.holder_sees(self.commander_picture(seat), target)
     }
 }
 
 impl Seer for Sight {
     fn seat_sees(&self, seat: SeatId, target: Target) -> bool {
-        Sight::sees(self, seat, target)
+        Sight::commander_sees(self, seat, target)
     }
 }
 
@@ -404,6 +407,12 @@ impl Sensor {
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Sight {
     sensors: Vec<Sensor>,
+    /// Whose picture each sensor's looks go to, in the walk's order (M7's
+    /// `sense1b`); `None` for a sensor of no seat.
+    holders: Vec<Option<crate::picture::Holder>>,
+    /// Each seat's commander's eyes, by seat id
+    /// ([`World::commander_picture`]).
+    eyes: Vec<crate::picture::Holder>,
     tops: Tops,
 }
 
@@ -416,6 +425,21 @@ impl Sight {
             .iter()
             .filter(|sensor| sensor.seat == seat)
             .any(|sensor| sensor.sees(&self.tops, target))
+    }
+
+    /// True when `target` is seen by `seat`'s commander's eyes, as
+    /// [`Seer::seat_sees`] answers it of the world: the sensors whose looks
+    /// go where the commander's do.
+    #[must_use]
+    pub fn commander_sees(&self, seat: SeatId, target: Target) -> bool {
+        let Some(eyes) = self.eyes.get(usize::from(seat.raw())).copied() else {
+            return false;
+        };
+        self.sensors
+            .iter()
+            .zip(&self.holders)
+            .filter(|(_, holder)| **holder == Some(eyes))
+            .any(|(sensor, _)| sensor.sees(&self.tops, target))
     }
 
     /// True when something of `top` height standing on `voxel` is seen by one
@@ -852,13 +876,21 @@ impl World {
     #[must_use]
     pub fn sight(&self) -> Sight {
         let mut sensors = Vec::new();
+        let mut holders = Vec::new();
         let mut at: usize = 0;
         while let Some((sensor, next)) = self.sensor_at(at) {
             sensors.push(sensor);
+            holders.push(self.holder_at_walk(next.saturating_sub(1)));
             at = next;
         }
+        let eyes = (0..self.seats().len())
+            .filter_map(|seat| u8::try_from(seat).ok())
+            .map(|seat| self.commander_picture(SeatId::new(seat)))
+            .collect();
         Sight {
             sensors,
+            holders,
+            eyes,
             tops: self.ground().surface.tops(),
         }
     }

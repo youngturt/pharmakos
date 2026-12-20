@@ -823,8 +823,12 @@ fn the_never_vouch_arm_presses_no_vouch_and_easy_does() {
 
 /// Easy puts its core and a Stake beside it on the roll and joins them by
 /// cable, and the never-commission arm across the table, which vouches as
-/// Easy does, commissions nothing and lays no cable (decisions-log item
-/// 271): played on the file's own seed, its three rounds.
+/// Easy does, commissions nothing (decisions-log item 271): played on the
+/// file's own seed, its three rounds. It laid no cable at all until M7's
+/// `sense1b`; now every Easy seat, the arm too, cables the Stakes beside its
+/// core so that what they learn reaches the seat
+/// ([`pharmakos_operator::JoinRound`]), which is not the network card's
+/// commission and is not counted here.
 #[test]
 fn the_never_commission_arm_commissions_nothing_and_easy_joins_a_stake() {
     let loaded = scenario::load(&root(), Path::new(NEVER_COMMISSION)).expect("a valid match-up");
@@ -854,7 +858,6 @@ fn the_never_commission_arm_commissions_nothing_and_easy_joins_a_stake() {
         0,
         "the arm commissions nothing"
     );
-    assert_eq!(fired("cable_whole", 1), 0, "the arm lays no cable");
 }
 
 /// A seat that plays a doctrine is named by it in both of the arena's

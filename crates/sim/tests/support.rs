@@ -1729,6 +1729,9 @@ fn collapse_credits_the_blast() {
     // run did not (with the block written out, the old values hold).
     // Re-blessed by S4's slice 2 (decisions-log item 259): the match's
     // first-round setting is hashed with the match state; the hash moved and
+    // the run did not. Re-blessed by M7's `sense1b` (decisions-log item
+    // 355): the groups and the holders a founding world forms, each
+    // sighting's told tick and the pictures are hashed; the hash moved and
     // the run did not.
     let pinned: Vec<(u32, u64)> = first
         .iter()
@@ -1738,9 +1741,9 @@ fn collapse_credits_the_blast() {
     assert_eq!(
         pinned,
         vec![
-            (CUT_TICK - 1, 0xab8f_e020_968d_11f1),
-            (CUT_TICK, 0x3880_8ea8_5b10_081d),
-            (CUT_TICK + 1, 0x75bf_7a6e_2e9a_c214),
+            (CUT_TICK - 1, 0x2577_d6b3_ec8a_1f49),
+            (CUT_TICK, 0xb25e_e050_a252_437a),
+            (CUT_TICK + 1, 0xba0d_dbfc_c52f_fdda),
         ],
         "the staged blast's chain at the cut"
     );

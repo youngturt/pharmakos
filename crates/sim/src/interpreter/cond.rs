@@ -402,7 +402,7 @@ fn within_radius(at: [Fx; 3], centre: [Fx; 3], radius: u32) -> bool {
     i128::from(Sq::between(at, centre).raw()) <= reach.saturating_mul(reach)
 }
 
-/// One row of the seat's own sighting table, as an enemy predicate reads it.
+/// One look of the commander's, as an enemy predicate reads it.
 #[derive(Clone, Copy, Debug)]
 struct Seen {
     kind: u8,
@@ -410,43 +410,35 @@ struct Seen {
     at: [Fx; 3],
 }
 
-/// How many of the seat's **own** sightings of an **enemy** asset pass
-/// `fresh` and `keep`: the enemy predicates' one read, of the seat's knowledge
-/// and never of the world (spec section 10, "Knowledge"). A sighting's kind,
-/// blueprint and place are what the seat saw, so nothing here can tell it
-/// whether the asset still stands where it was seen.
+/// How many of the commander's **own** looks of an **enemy** asset pass
+/// `fresh` and `keep`: the enemy predicates' one read, of the seat's
+/// knowledge and never of the world (spec section 10, "Knowledge"). The
+/// commander knows what its own list holds in the field, and what its
+/// Stake's group knows while it stands at one (M7's `sense1b`;
+/// [`World::commander_picture`]). A look's kind, blueprint and place are what
+/// was seen, so nothing here can tell it whether the asset still stands
+/// where it was seen.
+///
+/// [`World::commander_picture`]: crate::world::World::commander_picture
 fn count_sightings<F: Fn(Seen) -> bool>(view: &View<'_>, fresh: Freshness, keep: F) -> i64 {
-    let table = view.world.sightings();
     let now = view.world.tick().raw();
     let mut count: i64 = 0;
-    let rows = table
-        .seats()
-        .iter()
-        .zip(table.owners())
-        .zip(table.kinds())
-        .zip(table.blueprints())
-        .zip(table.places())
-        .zip(table.seen_at());
-    for (((((by, owner), kind), blueprint), at), seen) in rows {
-        // One unit a sighting row read, the seat's own or another's: the
-        // table is shared, so every row is read to find the seat's (dunit
-        // part 2).
+    let picture = view.world.commander_picture(view.seat);
+    view.world.for_each_look(picture, |look| {
+        // One unit a look read.
         view.meter.rows(1);
-        if *by != view.seat.raw() {
-            continue;
-        }
-        if crate::defend::enemy(view.seat, *owner)
-            && is_fresh(fresh, *seen, now)
+        if crate::defend::enemy(view.seat, look.owner)
+            && is_fresh(fresh, look.seen, now)
             && keep(Seen {
-                kind: *kind,
-                blueprint: *blueprint,
-                at: *at,
+                kind: look.kind,
+                blueprint: look.blueprint,
+                at: look.at,
             })
         {
-            // E7: rule: the count is at most the sighting table's capacity, a `u32`, far inside `i64`
+            // E7: rule: the count is at most a picture's room, a `u32`, far inside `i64`
             count = count.saturating_add(1);
         }
-    }
+    });
     count
 }
 
@@ -1049,7 +1041,9 @@ fn live_row_threat<M: crate::seams::Meter + ?Sized>(
         .map_or(0, |centre| {
             crate::defend::sphere_threat(
                 world,
-                seat,
+                // What the commander sees (M7's `sense1b`; ruled, question
+                // 2, item 351).
+                world.commander_picture(seat),
                 centre,
                 Fx::from_voxels(crate::spire::metered::radius_at_row(
                     world.rules(),

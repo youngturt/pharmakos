@@ -1541,11 +1541,11 @@ fn a_wounded_safest_selector_counts_the_repair_search_it_reads() {
     );
 }
 
-/// An enemy predicate reads the sighting table, which every seat shares: one
-/// unit a sighting row it reads, the seat's own and every other seat's (dunit
-/// part 2; before it, the other seats' rows it skipped were charged nothing).
-/// Here seat 0 sees seat 1's outpost and raider, and seat 1 sees seat 0's,
-/// so the table holds rows of both.
+/// An enemy predicate reads its commander's picture (M7's `sense1b`; ruled,
+/// question 2, item 351): one unit a look it reads. Here the commander stands
+/// at its core, whose picture is the seat's, and seat 0 sees seat 1's
+/// outpost and raider. Before `sense1b` the predicate read the whole shared
+/// table, every other seat's rows charged too (dunit part 2).
 #[test]
 fn an_enemy_predicate_counts_every_sighting_row_it_reads() {
     let wait = concat!(
@@ -1570,17 +1570,18 @@ fn an_enemy_predicate_counts_every_sighting_row_it_reads() {
     let world = runner.world();
     let units = world.decision_work(0).expect("seat 0").expect("measured");
     let sightings = world.sightings().seats();
-    let others = sightings.iter().filter(|by| **by != SEAT).count();
+    let own = world
+        .sightings()
+        .len_of(pharmakos_sim::tables::SeatId::new(SEAT));
     println!(
-        "enemy predicate: {units} units; {} sighting rows, {others} of other seats",
+        "enemy predicate: {units} units; {} sighting rows, {own} of seat 0's",
         sightings.len()
     );
-    assert!(others > 0, "the table holds another seat's rows");
-    assert!(sightings.contains(&SEAT), "and seat 0's own");
+    assert!(own > 0, "the seat's picture holds seat 1's outpost");
     assert_eq!(
         units,
-        4 + u64::try_from(sightings.len()).unwrap() + upkeep_rows(world),
-        "the handler, its `not`, the predicate, every sighting row, the wait's node and the seam upkeep"
+        4 + u64::from(own) + upkeep_rows(world),
+        "the handler, its `not`, the predicate, every look of the commander's picture, the wait's node and the seam upkeep"
     );
 }
 

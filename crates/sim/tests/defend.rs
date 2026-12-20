@@ -265,6 +265,18 @@ fn the_most_threatened_beacon_holds_the_most_threat() {
     let threatened = beacon(&mut world, seat(0), east, MandateKind::Build, 0);
     let spot_3 = ground(&world, here, 6 * r, 0);
     let enemy_home = beacon(&mut world, seat(1), spot_3, MandateKind::Build, HOLD_FIRE);
+    // The two cabled to the core, so the commander there sees what they see
+    // (M7's `sense1b`: a playbook's ranking reads the commander's eyes); the
+    // cables land on the next tick, and the groups form at its end.
+    let home = core(&world, seat(0));
+    assert!(world.lay_cable_directly(seat(0), home, quiet), "a cable");
+    assert!(
+        world.lay_cable_directly(seat(0), quiet, threatened),
+        "a cable"
+    );
+    let mut runner = pushing(world);
+    play(&mut runner, 2);
+    let mut world = runner.into_world();
     let spec = BeaconSpec::MostThreatened(Filter::default());
     // No threat anywhere: every sum is zero, and the tie goes to the lowest id.
     let lowest = resolve_beacon_now(&world, seat(0), spec);

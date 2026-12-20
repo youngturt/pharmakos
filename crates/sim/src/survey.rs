@@ -177,6 +177,7 @@ use crate::math::quantity::Ms;
 use crate::pathing::estimate::{PastTicks, WalkError, ticks_of, walk_cost_in};
 use crate::pathing::surface::Node;
 use crate::pathing::{Speed, ticks_for_cost};
+use crate::picture::{Holder, Look, Wrote};
 use crate::reserved::Reserved;
 use crate::seams::MandateKind;
 use crate::sight::Sensor;
@@ -251,42 +252,53 @@ fn pack(cx: i32, cy: i32) -> Option<u32> {
 /// asset at the same place on the same tick.
 pub(crate) fn record_sightings(world: &mut World) {
     let tick = world.tick().raw();
-    let mut found = core::mem::take(world.sight_rows_mut());
+    // Explored cells are marked where the scout stands, at once (M7's
+    // `sense1b` keeps them so until `sense1b3`'s carried news).
     for row in 0..crate::math::index::row(world.units().len()) {
         let Some((sensor, home)) = world.survey_scout_sensor(row) else {
             continue;
         };
         if seat_alive(world, sensor.seat) {
-            look_around(world, &sensor, tick, &mut found, true);
             explore(world, &sensor, home);
         }
     }
-    for index in 0..crate::math::index::row(world.seats().len()) {
-        let seat = world.seats().seats().get(index).copied().map(SeatId::new);
-        let alive = world.seats().is_alive(index);
-        let Some(seat) = seat.filter(|_| alive) else {
+    // One walk over every sensor, each look written to the sensor's holder
+    // (`docs/design/sensing.md`, section 3.1; [`World::holder_at_walk`]).
+    let mut found = core::mem::take(world.sight_rows_mut());
+    let mut at: usize = 0;
+    while let Some((sensor, next)) = world.sensor_at(at) {
+        at = next;
+        let walked = next.saturating_sub(1);
+        if !seat_alive(world, sensor.seat) {
+            continue;
+        }
+        let Some(holder) = world.holder_at_walk(walked) else {
             continue;
         };
-        // One walk over every sensor, whose order is seat-blind, keeping this
-        // seat's.
-        let mut at: usize = 0;
-        while let Some((sensor, next)) = world.sensor_at(at) {
-            at = next;
-            if sensor.seat == seat {
-                look_around(world, &sensor, tick, &mut found, false);
-            }
-        }
+        let scout = scout_at_walk(world, walked);
+        look_around(world, &sensor, holder, tick, &mut found, scout);
     }
     found.clear();
     *world.sight_rows_mut() = found;
     recheck(world, tick);
 }
 
-/// A Survey scout's re-check that found nothing: a due sighting of its
-/// seat's (at least [`REFRESH_INTERVAL`] old) whose place the scout has in
-/// sight, and which no sensor renewed this tick,
-/// is a memory of an asset no longer there, and the seat forgets it. Scouts in
-/// ascending unit row, sightings in table order, so the forgets are a total
+/// Whether position `walked` of the sensor walk is a Survey scout's: its
+/// looks are what Survey reports ([`reported`]).
+fn scout_at_walk(world: &World, walked: usize) -> bool {
+    let beacons = crate::math::index::row(world.beacons().len());
+    walked
+        .checked_sub(beacons)
+        .filter(|row| *row < crate::math::index::row(world.units().len()))
+        .is_some_and(|row| world.survey_scout_sensor(row).is_some())
+}
+
+/// A Survey scout's re-check that found nothing: a due look of its holder's
+/// (at least [`REFRESH_INTERVAL`] old) whose place the scout has in sight,
+/// and which no sensor renewed this tick, is a memory of an asset no longer
+/// there, and the scout strikes it off (its own list while it is out, its
+/// Stake's group at home; `docs/design/sensing.md`, section 3.3). Scouts in
+/// ascending unit row, looks in asset order, so the strikes are a total
 /// order.
 fn recheck(world: &mut World, tick: u32) {
     for row in 0..crate::math::index::row(world.units().len()) {
@@ -296,35 +308,34 @@ fn recheck(world: &mut World, tick: u32) {
         if !seat_alive(world, sensor.seat) {
             continue;
         }
-        let mut from: usize = 0;
-        while let Some(slot) = gone_from(world, &sensor, tick, from) {
-            // The next row moves into `slot`, so the walk goes on from it.
-            world.forget_sighting(slot);
-            from = slot;
+        let Some(holder) = world.holder_of_unit_row(row) else {
+            continue;
+        };
+        while let Some(asset) = gone_from(world, &sensor, holder, tick) {
+            world.strike_off(holder, asset, tick);
         }
     }
 }
 
-/// The first sighting row at or after `from` that `sensor` disproves: its
-/// seat's, due a re-check (at least [`REFRESH_INTERVAL`] old, so not renewed
-/// on `tick`), and with its place in the sensor's sight.
-fn gone_from(world: &World, sensor: &Sensor, tick: u32, from: usize) -> Option<usize> {
-    let table = world.sightings();
-    table
-        .seats()
-        .iter()
-        .zip(table.places())
-        .zip(table.seen_at())
-        .enumerate()
-        .skip(from)
-        .find(|(slot, ((who, _), seen))| {
-            **who == sensor.seat.raw()
-                && due_at(**seen, tick)
-                && world
-                    .sighting_target(*slot)
-                    .is_some_and(|target| world.sensor_sees(sensor, target))
-        })
-        .map(|(slot, _)| slot)
+/// The first look of `holder`'s, in asset order, that `sensor` disproves:
+/// due a re-check (at least [`REFRESH_INTERVAL`] old, so not renewed on
+/// `tick`), and with its place in the sensor's sight.
+fn gone_from(world: &World, sensor: &Sensor, holder: Holder, tick: u32) -> Option<u32> {
+    let mut gone = None;
+    world.for_each_look(holder, |look| {
+        if gone.is_none()
+            && due_at(look.seen, tick)
+            && look_target(world, &look).is_some_and(|target| world.sensor_sees(sensor, target))
+        {
+            gone = Some(look.asset);
+        }
+    });
+    gone
+}
+
+/// What `look` remembers, as a sight target at its place.
+pub(crate) fn look_target(world: &World, look: &Look) -> Option<Target> {
+    Target::of_sighting(world.rules(), look.kind, look.blueprint, look.at)
 }
 
 /// Whether `seat` is a seat of the match still in it.
@@ -337,17 +348,25 @@ fn seat_alive(world: &World, seat: SeatId) -> bool {
         .is_some_and(|index| world.seats().is_alive(index))
 }
 
-/// Everything of another seat's that `sensor` sees becomes a sighting; and,
-/// for a Survey scout's sensor (`report`), what it brought in is reported.
+/// Everything of another seat's that `sensor` sees is told to `holder`; and,
+/// for a Survey scout's sensor (`report`), what it brought in is reported
+/// when the holder is its seat ([`reported`]).
 ///
 /// Only **another** seat's: a seat does not remember seeing its own things,
 /// because it knows where they are. That is not an optimisation — it is what
 /// keeps a sighting a memory of somebody else rather than a duplicate of the
 /// unit table.
-fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Row>, report: bool) {
+fn look_around(
+    world: &mut World,
+    sensor: &Sensor,
+    holder: Holder,
+    tick: u32,
+    found: &mut Vec<Row>,
+    report: bool,
+) {
     let seat = sensor.seat;
     let limit = Sq::of_radius(sensor.radius);
-    look_at_units(world, sensor, tick, found, report);
+    look_at_units(world, sensor, holder, tick, found, report);
 
     for at in 0..crate::math::index::row(world.beacons().len()) {
         let b = world.beacons();
@@ -367,7 +386,6 @@ fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Ro
             && let Ok(id) = AssetId::of_beacon(BeaconId::new(id))
         {
             let seen = Seen {
-                seat,
                 id,
                 owner: SeatId::new(owner),
                 kind: AssetKind::Beacon,
@@ -375,7 +393,7 @@ fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Ro
                 place,
                 tick,
             };
-            note(world, report, seen);
+            note(world, holder, report, seen);
         }
     }
 
@@ -400,7 +418,6 @@ fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Ro
             && let Ok(id) = AssetId::of_structure(StructureId::new(id))
         {
             let seen = Seen {
-                seat,
                 id,
                 owner: SeatId::new(owner),
                 kind: AssetKind::Structure,
@@ -408,7 +425,7 @@ fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Ro
                 place,
                 tick,
             };
-            note(world, report, seen);
+            note(world, holder, report, seen);
         }
     }
 }
@@ -417,6 +434,7 @@ fn look_around(world: &mut World, sensor: &Sensor, tick: u32, found: &mut Vec<Ro
 fn look_at_units(
     world: &mut World,
     sensor: &Sensor,
+    holder: Holder,
     tick: u32,
     found: &mut Vec<Row>,
     report: bool,
@@ -451,7 +469,6 @@ fn look_at_units(
         };
         if let Ok(id) = AssetId::of_unit(UnitId::new(id)) {
             let seen = Seen {
-                seat,
                 id,
                 owner: SeatId::new(owner),
                 kind,
@@ -459,15 +476,14 @@ fn look_at_units(
                 place,
                 tick,
             };
-            note(world, report, seen);
+            note(world, holder, report, seen);
         }
     }
 }
 
-/// One sighting about to be written: the columns of [`World::see`].
+/// One look about to be told: the columns of a [`Look`].
 #[derive(Clone, Copy, Debug)]
 struct Seen {
-    seat: SeatId,
     id: AssetId,
     owner: SeatId,
     kind: AssetKind,
@@ -478,26 +494,51 @@ struct Seen {
     tick: u32,
 }
 
-/// Record one sighting, and when a Survey scout took it (`report`), report
-/// what it brought in: an enemy beacon the seat held no sighting of, or a sighting
-/// that was due a re-check ([`REFRESH_INTERVAL`]).
-fn note(world: &mut World, report: bool, seen: Seen) {
-    let before = report.then(|| seen_at(world, seen.seat, seen.id));
-    world.see(
-        seen.seat,
-        seen.id,
-        seen.owner,
-        seen.kind.id(),
-        seen.blueprint,
-        seen.place,
-        seen.tick,
-    );
+/// Tell `holder` of one look, and when a Survey scout took it (`report`)
+/// and the holder is its seat, report what it brought in ([`reported`]).
+fn note(world: &mut World, holder: Holder, report: bool, seen: Seen) {
+    let look = Look {
+        asset: seen.id.raw(),
+        owner: seen.owner.raw(),
+        kind: seen.kind.id(),
+        blueprint: seen.blueprint,
+        at: seen.place,
+        seen: seen.tick,
+        told: seen.tick,
+    };
+    let before = world.look_in(holder, look.asset);
+    let wrote = world.tell(holder, look);
+    if report {
+        reported(world, holder, look, before, wrote);
+    }
+}
+
+/// What a Survey scout's look brought its seat, once it lands in the seat's
+/// picture (on sight from home, or in its report on coming home; M7's
+/// `sense1b`): an enemy beacon the seat held no look of, or a look that was
+/// due a re-check ([`REFRESH_INTERVAL`]). A look told to a group that does
+/// not speak for its seat, or one the holder had fresher or had struck off,
+/// reports nothing.
+pub(crate) fn reported(
+    world: &mut World,
+    holder: Holder,
+    look: Look,
+    before: Option<Look>,
+    wrote: Wrote,
+) {
+    let Holder::Seat(seat) = holder else {
+        return;
+    };
+    if !matches!(wrote, Wrote::Again | Wrote::New | Wrote::NewOverOldest) {
+        return;
+    }
+    let subject = AssetId::new(look.asset);
     let line = match before {
-        Some(None) if seen.kind == AssetKind::Beacon => Emission::of(EventKind::EnemyBeaconFound),
-        Some(Some(then)) => {
-            // E7: rule: a sighting is taken on a tick already played, so it is never later than now
-            let age = seen.tick.saturating_sub(then);
-            if !due_at(then, seen.tick) {
+        None if look.kind == AssetKind::Beacon.id() => Emission::of(EventKind::EnemyBeaconFound),
+        Some(then) if then.seen < look.seen => {
+            // E7: rule: a look is taken on a tick already played, so it is never later than now
+            let age = look.seen.saturating_sub(then.seen);
+            if !due_at(then.seen, look.seen) {
                 return;
             }
             // E7: rule: `Ms::from_ticks` saturates at `i32::MAX` ms, past any reach window a rules table holds
@@ -508,23 +549,10 @@ fn note(world: &mut World, report: bool, seen: Seen) {
     let now = world.tick();
     world.emit(
         now,
-        line.seat(seen.seat)
-            .subject(seen.id)
-            .at(Position::from_array(seen.place)),
+        line.seat(seat)
+            .subject(subject)
+            .at(Position::from_array(look.at)),
     );
-}
-
-/// The tick `seat` last saw `asset` on, or `None` when it remembers nothing of
-/// it.
-fn seen_at(world: &World, seat: SeatId, asset: AssetId) -> Option<u32> {
-    let table = world.sightings();
-    table
-        .seats()
-        .iter()
-        .zip(table.assets())
-        .zip(table.seen_at())
-        .find(|((who, what), _)| **who == seat.raw() && **what == asset.raw())
-        .map(|(_, seen)| *seen)
 }
 
 /// Mark the cell a Survey scout stands in as explored for its seat once it
@@ -724,11 +752,32 @@ fn nearest_cell(
     pick: Pick,
     open: &dyn Fn([Fx; 3]) -> bool,
 ) -> Option<(u32, [Fx; 3])> {
+    let mut best: Option<(Sq, u32, [Fx; 3])> = None;
+    each_cell(world, seat, home, here, pick, &mut |cell, point| {
+        let distance = Sq::between(here, point);
+        if best.is_none_or(|(bd, bc, _)| (distance, cell) < (bd, bc)) && open(point) {
+            best = Some((distance, cell, point));
+        }
+    });
+    best.map(|(_, cell, point)| (cell, point))
+}
+
+/// Each cell of `home`'s probe areas that `pick` admits for `seat` and a
+/// scout at `here` can reach, with the point it would scan from, to `each`.
+fn each_cell(
+    world: &World,
+    seat: SeatId,
+    home: BeaconId,
+    here: [Fx; 3],
+    pick: Pick,
+    each: &mut dyn FnMut(u32, [Fx; 3]),
+) {
     let now = world.tick().raw();
     let surface = world.surface();
     let [hx, hy] = column_of(here);
-    let start = surface.node_of(hx, hy)?;
-    let mut best: Option<(Sq, u32, [Fx; 3])> = None;
+    let Some(start) = surface.node_of(hx, hy) else {
+        return;
+    };
     for (index, area) in probe_areas(world, home).enumerate() {
         for (cell, [cx, cy], [x, y]) in cells_of(area) {
             // A cell two areas overlap is scanned from the first's column
@@ -751,14 +800,9 @@ fn nearest_cell(
             if !world.clusters().connected(surface, start, node) {
                 continue;
             }
-            let point = world.standing_point([x, y, 0]);
-            let distance = Sq::between(here, point);
-            if best.is_none_or(|(bd, bc, _)| (distance, cell) < (bd, bc)) && open(point) {
-                best = Some((distance, cell, point));
-            }
+            each(cell, world.standing_point([x, y, 0]));
         }
     }
-    best.map(|(_, cell, point)| (cell, point))
 }
 
 /// The scan a scout of `home` standing at `here` is walking to (`to`), as
@@ -885,14 +929,29 @@ pub(crate) fn is_survey_scout(world: &World, row: usize) -> bool {
             .is_some_and(|hp| hp.is_alive())
 }
 
+/// Whose scouts a Survey decision plans for: the seat, the picture it
+/// weighs, the members it decides and whether any of them is away.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Planning {
+    seat: SeatId,
+    picture: Holder,
+    members: Members,
+    away: bool,
+}
+
 /// The scouts one [`decide_seat`] decides.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Members {
     /// The seat's Survey scouts whose programs run this tick: home lit and
     /// not retreating. A scout whose retreat ends on this tick is decided on
     /// the next decision tick, one interval later, because the retreat is
-    /// read here before the programs end it.
+    /// read here before the programs end it. [`decide_seat`] decides them a
+    /// picture at a time, as [`Members::Group`].
     Survey,
+    /// Those of [`Members::Survey`] whose home's picture is this one (M7's
+    /// `sense1b`): the scouts of one group of Stakes, who plan from what it
+    /// knows.
+    Group(Holder),
     /// One scout, in this row.
     One(usize),
 }
@@ -901,16 +960,19 @@ enum Members {
 fn member(world: &World, seat: SeatId, members: Members, row: usize) -> bool {
     match members {
         Members::One(one) => one == row,
-        Members::Survey => {
+        Members::Survey | Members::Group(_) => {
             let units = world.units();
+            let home = units.homes().get(row).copied();
             units.seats().get(row).copied() == Some(seat.raw())
                 && is_survey_scout(world, row)
                 && units.retreats().get(row).is_some_and(|to| !to.is_some())
-                && units
-                    .homes()
-                    .get(row)
-                    .copied()
-                    .is_some_and(|home| crate::power::beacon_is_live(world, home))
+                && home.is_some_and(|home| crate::power::beacon_is_live(world, home))
+                && match members {
+                    Members::Group(picture) => {
+                        home.and_then(|home| world.picture_of_beacon(home)) == Some(picture)
+                    }
+                    _ => true,
+                }
         }
     }
 }
@@ -954,71 +1016,61 @@ struct Due {
     armed: Option<u32>,
 }
 
-/// The weapon range of what the sighting in `slot` remembers, if it is armed
-/// as far as its seat can know: an enemy beacon has the core's gun
-/// (`beacon.core_weapon`; a seat does not know which beacon is a core, so it
-/// takes every beacon for one), and an enemy structure its blueprint's weapon
-/// row. Units move and are not counted here.
-fn armed_reach(world: &World, slot: usize) -> Option<Sq> {
-    let table = world.sightings();
-    let kind = table.kinds().get(slot).copied()?;
-    if kind == AssetKind::Beacon.id() {
+/// The weapon range of what `look` remembers, if it is armed as far as its
+/// seat can know: an enemy beacon has the core's gun (`beacon.core_weapon`;
+/// a seat does not know which beacon is a core, so it takes every beacon for
+/// one), and an enemy structure its blueprint's weapon row. Units move and
+/// are not counted here.
+fn armed_reach(world: &World, look: &Look) -> Option<Sq> {
+    if look.kind == AssetKind::Beacon.id() {
         return Some(Sq::of_radius(world.rules().core_weapon().range()));
     }
-    if kind == AssetKind::Structure.id() {
-        let blueprint = table.blueprints().get(slot).copied()?;
-        let row = crate::tables::StructureKind::from_id(blueprint)
+    if look.kind == AssetKind::Structure.id() {
+        let row = crate::tables::StructureKind::from_id(look.blueprint)
             .and_then(|kind| world.rules().structure(kind))?;
         return row.weapon.map(|weapon| Sq::of_radius(weapon.range()));
     }
     None
 }
 
-/// The first armed sighting of `seat`'s, in table order, whose range holds
+/// The first armed look of `picture`'s, in its order, whose range holds
 /// `place`: its asset id, its place and its range squared.
 fn gun_over<M: crate::seams::Meter + ?Sized>(
     world: &World,
-    seat: SeatId,
+    picture: Holder,
     place: [Fx; 3],
     meter: &M,
 ) -> Option<(u32, [Fx; 3], Sq)> {
-    let table = world.sightings();
-    table.rows_of(seat).find_map(|slot| {
+    (0..world.picture_len(picture)).find_map(|i| {
         meter.rows(1);
-        let at = table.places().get(slot).copied()?;
-        let reach = armed_reach(world, slot)?;
-        (Sq::between(at, place) <= reach)
-            .then(|| {
-                table
-                    .assets()
-                    .get(slot)
-                    .copied()
-                    .map(|asset| (asset, at, reach))
-            })
-            .flatten()
+        let look = world.look_at(picture, i)?;
+        let reach = armed_reach(world, &look)?;
+        (Sq::between(look.at, place) <= reach).then_some((look.asset, look.at, reach))
     })
 }
 
-/// The due sighting in the sighting table's `slot`, if it is still one of
-/// `seat`'s due sightings open to a scout.
+/// The `i`th look of `picture`'s, if it is still a due sighting open to a
+/// scout.
 fn due_in<M: crate::seams::Meter + ?Sized>(
     world: &World,
-    seat: SeatId,
-    slot: usize,
+    picture: Holder,
+    i: usize,
     threats: &[([Fx; 3], Sq)],
     meter: &M,
 ) -> Option<Due> {
     meter.rows(1);
-    let table = world.sightings();
-    let (Some(who), Some(asset), Some(kind), Some(place), Some(seen)) = (
-        table.seats().get(slot).copied(),
-        table.assets().get(slot).copied(),
-        table.kinds().get(slot).copied(),
-        table.places().get(slot).copied(),
-        table.seen_at().get(slot).copied(),
-    ) else {
-        return None;
-    };
+    due_of(world, world.look_at(picture, i)?, threats)
+}
+
+/// [`due_in`] for one look, wherever it was read.
+fn due_of(world: &World, look: Look, threats: &[([Fx; 3], Sq)]) -> Option<Due> {
+    let Look {
+        asset,
+        kind,
+        at: place,
+        seen,
+        ..
+    } = look;
     let tick = world.tick().raw();
     // E7: rule: a sighting is taken on a tick already played, so it is never later than now
     let age = tick.saturating_sub(seen);
@@ -1030,8 +1082,7 @@ fn due_in<M: crate::seams::Meter + ?Sized>(
     // re-check before the Lull though it is not due yet, so a list's walk
     // counts it before it falls due rather than after, when the time to
     // walk it may be gone.
-    if who != seat.raw()
-        || !(due || needed)
+    if !(due || needed)
         || threats
             .iter()
             .any(|(at, reach)| Sq::between(*at, place) <= *reach)
@@ -1048,6 +1099,103 @@ fn due_in<M: crate::seams::Meter + ?Sized>(
         // rank walk.
         armed: None,
     })
+}
+
+/// [`due_in`] for the scouts of `members`, who plan from `picture` and, when
+/// any of them is `away`, from what they carry (M7's `sense1b`): a sighting one of them carries a fresher
+/// look of, out from its Stake, is weighed at that look, which it tells its
+/// Stake when it comes home ([`list_leaves_time`] prices the walk home), so
+/// a scout that has re-checked a sighting does not walk to it again, and
+/// another is not sent. The group's picture, which the guns, the writs and
+/// the Ledger read, is not written: a scout's errand is the Survey program's
+/// own business until the scout is home.
+fn due_planned<M: crate::seams::Meter + ?Sized>(
+    world: &World,
+    Planning {
+        seat,
+        picture,
+        members,
+        away,
+    }: Planning,
+    i: usize,
+    threats: &[([Fx; 3], Sq)],
+    meter: &M,
+) -> Option<Due> {
+    let due = due_in(world, picture, i, threats, meter)?;
+    if !away {
+        return Some(due);
+    }
+    match carried(world, seat, members, due.asset, meter) {
+        Some(look) if look.seen > due.rank.2 => due_of(world, look, threats),
+        _ => Some(due),
+    }
+}
+
+/// Whether any member of `members` is out from its Stake (its looks go to
+/// its own list), and every armed enemy asset such a member sees now into
+/// `threats`, once each (M7's `sense1b`): its own look of it, taken on the
+/// last decision tick's sightings, which its Stake hears of only when it
+/// comes home. A known threat is what is seen on the tick (decision 12), and
+/// the Survey program weighs what its scouts out see as it weighs what they
+/// carry ([`due_planned`]), so no scout is sent under a gun one of them sees.
+/// One unit a unit row, once a decision. Every asset is one row of
+/// `threats` at most, so they stay inside its room (every row the world's
+/// tables can hold): a gun is a beacon or a structure, which stands still,
+/// so the place a scout saw it at this decision is the place every other
+/// look of it holds.
+fn away_and_seen<M: crate::seams::Meter + ?Sized>(
+    world: &World,
+    seat: SeatId,
+    members: Members,
+    threats: &mut Vec<([Fx; 3], Sq)>,
+    meter: &M,
+) -> bool {
+    let now = world.tick().raw();
+    let interval = world.decision_ticks();
+    let mut away = false;
+    for row in 0..crate::math::index::row(world.units().len()) {
+        meter.rows(1);
+        let own = Holder::Unit(row);
+        if world.holder_of_unit_row(row) != Some(own) || !member(world, seat, members, row) {
+            continue;
+        }
+        away = true;
+        world.for_each_look(own, |look| {
+            // E7: rule: a look is taken on a tick already played, so it is never later than now
+            let seen_now = now.saturating_sub(look.seen) <= interval;
+            if let Some(reach) = armed_reach(world, &look).filter(|_| seen_now)
+                && !threats.contains(&(look.at, reach))
+            {
+                threats.push((look.at, reach));
+            }
+        });
+    }
+    away
+}
+
+/// The freshest look of `asset` a member of `members` carries out from its
+/// Stake (its looks go to its own list), if any: one unit a unit row.
+fn carried<M: crate::seams::Meter + ?Sized>(
+    world: &World,
+    seat: SeatId,
+    members: Members,
+    asset: u32,
+    meter: &M,
+) -> Option<Look> {
+    let mut freshest: Option<Look> = None;
+    for row in 0..crate::math::index::row(world.units().len()) {
+        meter.rows(1);
+        let own = Holder::Unit(row);
+        if world.holder_of_unit_row(row) != Some(own) || !member(world, seat, members, row) {
+            continue;
+        }
+        if let Some(look) = world.look_in(own, asset)
+            && freshest.is_none_or(|held| look.seen > held.seen)
+        {
+            freshest = Some(look);
+        }
+    }
+    freshest
 }
 
 /// Whether a scout of `seat` that this decision does not decide is walking
@@ -1547,7 +1695,8 @@ fn drop_reason(
     alone_reaches: bool,
 ) -> Drop {
     let meter = &();
-    let gun = gun_over(world, seat, place, meter);
+    let gun =
+        picture_of(world, seat, members).and_then(|picture| gun_over(world, picture, place, meter));
     let sight = Sq::of_radius(Fx::from_voxels(
         world.rules().unit(UnitKind::Scout).vision_radius_voxels,
     ));
@@ -1807,30 +1956,99 @@ fn decide_seat<M: crate::seams::Meter + ?Sized>(
     members: Members,
     meter: &M,
 ) {
+    match members {
+        Members::One(_) => {
+            if let Some(picture) = picture_of(world, seat, members) {
+                decide_picture(world, seat, picture, members, meter);
+            }
+        }
+        Members::Group(picture) => decide_picture(world, seat, picture, members, meter),
+        Members::Survey => {
+            // Each picture the seat's Survey Stakes read, once, in the order
+            // of the lowest beacon row that reads it (M7's `sense1b`).
+            let rows = crate::math::index::row(world.beacons().len());
+            for row in 0..rows {
+                let Some(picture) = survey_picture(world, seat, row) else {
+                    continue;
+                };
+                if (0..row).any(|before| survey_picture(world, seat, before) == Some(picture)) {
+                    continue;
+                }
+                decide_picture(world, seat, picture, Members::Group(picture), meter);
+            }
+        }
+    }
+}
+
+/// The picture `members` plan from: a group's, the seat's for the whole
+/// Survey pass, or a lone scout's home's; `None` for a lone scout whose home
+/// no longer stands, which plans nothing.
+fn picture_of(world: &World, seat: SeatId, members: Members) -> Option<Holder> {
+    match members {
+        Members::Group(picture) => Some(picture),
+        Members::One(row) => world
+            .units()
+            .homes()
+            .get(row)
+            .copied()
+            .and_then(|home| world.picture_of_beacon(home)),
+        Members::Survey => Some(Holder::Seat(seat)),
+    }
+}
+
+/// The picture beacon row `row` reads when it is a living Survey Stake of
+/// `seat`'s.
+fn survey_picture(world: &World, seat: SeatId, row: usize) -> Option<Holder> {
+    let beacons = world.beacons();
+    let ours = beacons.seats().get(row).copied() == Some(seat.raw())
+        && beacons.mandates().get(row).copied() == Some(MandateKind::Survey.id())
+        && beacons
+            .hit_points()
+            .get(row)
+            .is_some_and(|hp| hp.is_alive());
+    ours.then(|| world.holder_of_beacon_row(row)).flatten()
+}
+
+/// [`decide_seat`] for the scouts of one picture: they plan from what it
+/// knows, and the threats its sensors see now.
+fn decide_picture<M: crate::seams::Meter + ?Sized>(
+    world: &mut World,
+    seat: SeatId,
+    picture: Holder,
+    members: Members,
+    meter: &M,
+) {
     let mut threats = world.take_threat_scratch();
-    crate::defend::for_each_known_threat_metered(world, seat, meter, |known| {
+    crate::defend::for_each_known_threat_metered(world, picture, meter, |known| {
         threats.push((known.at, Sq::of_radius(known.weapon.range())));
     });
+    let away = away_and_seen(world, seat, members, &mut threats, meter);
     // A seat with no scout this decision decides holds no list: its
     // sightings wait for a scout, and none of them is a drop.
     if !note_scouts(world, seat, members, meter) {
         world.put_threat_scratch(threats);
         return;
     }
-    drop_threatened(world, seat, &threats, meter);
+    drop_threatened(world, seat, picture, members, away, &threats, meter);
+    let plan = Planning {
+        seat,
+        picture,
+        members,
+        away,
+    };
     let mut lists = Lists {
         entries: [None; LIST_ROOM],
         n: 0,
     };
     // The seat's most due sightings, in rank order, but for those a scout
     // this decision does not decide is walking to.
-    most_due(world, seat, members, &threats, &mut lists, meter);
-    drop_unweighed(world, seat, members, &threats, &lists, meter);
+    most_due(world, plan, &threats, &mut lists, meter);
+    drop_unweighed(world, plan, &threats, &lists, meter);
     for p in 0..lists.n {
         let Some(entry) = lists.get(p) else {
             continue;
         };
-        let armed = gun_over(world, seat, entry.due.place, meter).map(|(asset, _, _)| asset);
+        let armed = gun_over(world, picture, entry.due.place, meter).map(|(asset, _, _)| asset);
         lists.set(
             p,
             Entry {
@@ -1861,15 +2079,20 @@ fn decide_seat<M: crate::seams::Meter + ?Sized>(
 /// [`SightingTable::rows_of`]: crate::tables::SightingTable::rows_of
 fn most_due<M: crate::seams::Meter + ?Sized>(
     world: &World,
-    seat: SeatId,
-    members: Members,
+    plan: Planning,
     threats: &[([Fx; 3], Sq)],
     lists: &mut Lists,
     meter: &M,
 ) {
-    for slot in world.sightings().rows_of(seat) {
+    let Planning {
+        seat,
+        picture,
+        members,
+        ..
+    } = plan;
+    for i in 0..world.picture_len(picture) {
         // `due_in` counts the row it reads.
-        let Some(due) = due_in(world, seat, slot, threats, meter) else {
+        let Some(due) = due_planned(world, plan, i, threats, meter) else {
             continue;
         };
         // Where its rank stands among those kept: after every lower rank.
@@ -1954,6 +2177,9 @@ fn keep<M: crate::seams::Meter + ?Sized>(
 fn drop_threatened<M: crate::seams::Meter + ?Sized>(
     world: &mut World,
     seat: SeatId,
+    picture: Holder,
+    members: Members,
+    away: bool,
     threats: &[([Fx; 3], Sq)],
     meter: &M,
 ) {
@@ -1967,22 +2193,31 @@ fn drop_threatened<M: crate::seams::Meter + ?Sized>(
     // the search scratch and writes no sighting, so the rows stand still
     // under the walk, and no list between the two bounds how many a
     // decision names.
-    for slot in world.sightings().rows_of(seat) {
+    for i in 0..world.picture_len(picture) {
         meter.rows(1);
-        let table = world.sightings();
-        let (Some(asset), Some(place), Some(seen)) = (
-            table.assets().get(slot).copied(),
-            table.places().get(slot).copied(),
-            table.seen_at().get(slot).copied(),
-        ) else {
+        let Some(Look {
+            asset,
+            at: place,
+            seen,
+            ..
+        }) = world.look_at(picture, i)
+        else {
             continue;
         };
         // E7: rule: as `due_in`'s: a sighting is never later than now, and an age and a tick count of one match sum inside `u32`
         let needed = tick.saturating_sub(seen).saturating_add(left) > window;
+        // A fresher look a scout out carries home answers it (M7's
+        // `sense1b`), as the seat's own sight of a gun over a beacon renewed
+        // the beacon before news went on foot: whether it is told in time is
+        // the lists' to count ([`insert`]), once no scout out sees it.
+        let answered = || {
+            away && carried(world, seat, members, asset, meter).is_some_and(|look| look.seen > seen)
+        };
         if needed
             && threats
                 .iter()
                 .any(|(at, reach)| Sq::between(*at, place) <= *reach)
+            && !answered()
         {
             log_drop(world, seat, asset, Drop::UnderThreat);
         }
@@ -1997,12 +2232,17 @@ fn drop_threatened<M: crate::seams::Meter + ?Sized>(
 /// ([`walked_by_another`]).
 fn drop_unweighed<M: crate::seams::Meter + ?Sized>(
     world: &mut World,
-    seat: SeatId,
-    members: Members,
+    plan: Planning,
     threats: &[([Fx; 3], Sq)],
     lists: &Lists,
     meter: &M,
 ) {
+    let Planning {
+        seat,
+        picture,
+        members,
+        ..
+    } = plan;
     if lists.n < LIST_ROOM {
         return;
     }
@@ -2012,9 +2252,9 @@ fn drop_unweighed<M: crate::seams::Meter + ?Sized>(
     else {
         return;
     };
-    for slot in world.sightings().rows_of(seat) {
+    for i in 0..world.picture_len(picture) {
         // `due_in` counts the row it reads.
-        let Some(due) = due_in(world, seat, slot, threats, meter) else {
+        let Some(due) = due_planned(world, plan, i, threats, meter) else {
             continue;
         };
         if due.needed
@@ -2101,9 +2341,7 @@ fn insert<M: crate::seams::Meter + ?Sized>(
                 continue;
             }
             connected = true;
-            if bound_ticks(world, start, due.place).saturating_add(link) <= left {
-                alone_reaches = true;
-            }
+
             // The list in order, with each entry's bound finish and the
             // margin the needed entries from it on leave.
             let len = lists.sequence(row, &mut order, meter);
@@ -2154,6 +2392,29 @@ fn insert<M: crate::seams::Meter + ?Sized>(
                 if let Some(slot) = margin.get_mut(index) {
                     *slot = least;
                 }
+            }
+            // The scout's Stake, where what it re-checks is told (M7's
+            // `sense1b`): a list with a needed sighting ends with the walk
+            // home from the last of them.
+            let home = world
+                .units()
+                .homes()
+                .get(row)
+                .copied()
+                .and_then(|home| crate::defend::live_beacon_at(world, home));
+            let home_leg = |from: [Fx; 3]| home.map_or(0, |home| bound_ticks(world, from, home));
+            // A scout alone reaches the sighting when it can walk there and
+            // home before the Lull, and the walk home from it, where the look
+            // is told (M7's `sense1b`), leaves the look inside the reach
+            // window at the Lull.
+            let back = home_leg(due.place);
+            if bound_ticks(world, start, due.place)
+                .saturating_add(back)
+                .saturating_add(link.saturating_mul(2))
+                <= left
+                && back.saturating_add(link).saturating_add(cadence) <= window
+            {
+                alone_reaches = true;
             }
             // Every position: before the entry at `index` (or at the end).
             // A kept head stays first: positions start after it.
@@ -2212,16 +2473,41 @@ fn insert<M: crate::seams::Meter + ?Sized>(
                     })
                 };
                 let own = due.needed.then(|| reach.saturating_add(to_it));
-                let span_of = |first: Option<i64>, last: Option<i64>, legs: i64| match (first, last)
-                {
-                    (Some(earliest), Some(latest)) => latest
+                // The walk to the last needed entry after the insertion: its
+                // finish, its place and its legs.
+                let last_entry = last_needed.and_then(|i| {
+                    let listed = order.get(i).and_then(|q| lists.get(*q))?;
+                    let finish = shifted(i)?;
+                    let legs = index_legs(i).saturating_add(i64::from(i >= index));
+                    Some((finish, listed.due.place, legs))
+                });
+                let own_entry = own.map(|finish| (finish, due.place, index_legs(index)));
+                let last_after_insert = match (last_entry, own_entry) {
+                    (Some(listed), Some(mine)) => {
+                        Some(if mine.2 > listed.2 { mine } else { listed })
+                    }
+                    (listed, mine) => listed.or(mine),
+                };
+                // The span from the list's first needed refresh to its last,
+                // and then the walk home where they are told (M7's
+                // `sense1b`), with the slack, must stay inside the reach
+                // window, or the first would be stale at the Lull: before and
+                // after.
+                let span_of = |first: Option<i64>, last: Option<(i64, [Fx; 3])>, legs: i64| match (
+                    first, last,
+                ) {
+                    (Some(earliest), Some((latest, place))) => latest
                         .saturating_sub(earliest)
+                        .saturating_add(home_leg(place))
                         .saturating_add(cadence)
-                        .saturating_add(link.saturating_mul(legs)),
+                        .saturating_add(link.saturating_mul(legs.saturating_add(1))),
                     _ => 0,
                 };
                 let earliest_now = first_needed.and_then(|i| prefix.get(i).copied());
-                let latest_now = last_needed.and_then(|i| prefix.get(i).copied());
+                let latest_now = last_needed.and_then(|i| {
+                    let place = order.get(i).and_then(|q| lists.get(*q))?.due.place;
+                    Some((prefix.get(i).copied()?, place))
+                });
                 // E7: rule: a list with no needed entry has no span, and no legs to count
                 let legs_now = last_needed.map_or(0, index_legs);
                 let old_span = span_of(earliest_now, latest_now, legs_now);
@@ -2229,16 +2515,21 @@ fn insert<M: crate::seams::Meter + ?Sized>(
                     .into_iter()
                     .flatten()
                     .min();
-                let last_after = [last_needed.and_then(shifted), own]
-                    .into_iter()
-                    .flatten()
-                    .max();
-                let legs_after = last_needed
-                    .map_or(0, |i| index_legs(i).saturating_add(1))
-                    .max(if due.needed { index_legs(index) } else { 0 });
-                let new_span = span_of(first_after, last_after, legs_after);
+                let new_span = span_of(
+                    first_after,
+                    last_after_insert.map(|(finish, place, _)| (finish, place)),
+                    last_after_insert.map_or(0, |(_, _, legs)| legs),
+                );
                 let in_window = new_span <= window || new_span <= old_span;
-                if !keeps || !fits_itself || !in_window {
+                // The walk to the last needed entry after the insertion, then
+                // home, with a re-ask a leg, fits before the Lull.
+                let home_fits = last_after_insert.is_none_or(|(finish, place, legs)| {
+                    finish
+                        .saturating_add(home_leg(place))
+                        .saturating_add(link.saturating_mul(legs.saturating_add(1)))
+                        <= left
+                });
+                if !keeps || !fits_itself || !in_window || !home_fits {
                     continue;
                 }
                 let place = Place {
@@ -2348,10 +2639,20 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
                 .iter()
                 .any(|(at, reach)| Sq::between(*at, point) <= *reach)
         };
+        // A gun over the cell it walks to: it has looked at the cell,
+        // whether it scans on or turns home.
         if let Some((cell, point)) = scan_walk(world, seat, home, here, to)
             && threatened(point)
         {
             seen_under_a_gun(world, seat, home, here, cell);
+        }
+        // News travels on foot (M7's `sense1b`; `docs/design/sensing.md`,
+        // section 3.2): a scout out from its Stake with news its Stake's
+        // group would plan by, or one whose walk home only just fits before
+        // the Lull, goes home to tell it.
+        if goes_home(world, row, home, here) {
+            crate::programs::idle_at_home(world, unit);
+            continue;
         }
         let target = if leaves {
             head
@@ -2376,8 +2677,114 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
     }
 }
 
+/// Whether the Survey scout in unit `row`, homed to `home` and standing at
+/// `here`, goes home to tell what it carries (M7's `sense1b`): it is out
+/// from its Stake's group (its looks go to its own list, or to the group of
+/// another Stake whose ground it stands in, which it carries on as it
+/// leaves; without that, a scout whose walk home crossed a forward Stake
+/// would tell it there, carry nothing, and turn back out) and holds news,
+/// and either
+/// that news is what its Stake's group plans by ([`news_to_plan_by`]) or its
+/// walk home, at the octile bound and the same slack a list's walk takes
+/// ([`list_leaves_time`]), only just fits before the Lull. A scout that
+/// carries nothing its group does not know already, the looks it was handed
+/// as it left among them, has nothing to tell and scans on.
+fn goes_home(world: &World, row: usize, home: BeaconId, here: [Fx; 3]) -> bool {
+    let Some(picture) = world.picture_of_beacon(home) else {
+        return false;
+    };
+    // What it carries: its own list in the field, or, standing in another
+    // group's Stake's ground, that group's picture, which it was told there
+    // and is handed as it leaves. At a Stake of its own Stake's group it has
+    // told it all.
+    let Some(carried) = world.holder_of_unit_row(row) else {
+        return false;
+    };
+    if carried == picture {
+        return false;
+    }
+    if !carries_news(world, row, carried, picture) {
+        return false;
+    }
+    if news_to_plan_by(world, row, carried, picture) {
+        return true;
+    }
+    let Some(stake) = crate::defend::live_beacon_at(world, home) else {
+        return false;
+    };
+    let left = i64::from(ticks_left(world));
+    // As `list_leaves_time`'s slack, for the one leg home: inside an `i64`.
+    let slack = 2 * i64::from(world.decision_ticks()) * i64::from(REPRICE_DECISIONS)
+        + i64::from(world.link_ticks());
+    bound_ticks(world, here, stake).saturating_add(slack) >= left
+}
+
+/// Whether what a scout carries (`own`) is news `picture` plans by: the
+/// group's first enemy beacon, while it holds a look of none, which is what
+/// lets a raid be planned at all, or a contact it struck off itself that the
+/// group still holds (a strike travels only on a unit's own list, since a
+/// hand-off hands looks). Anything else is told when the scout's walk home only just
+/// fits before the Lull ([`goes_home`]): another Stake, a building (a gun's
+/// included: a building does not move, and the Survey program already weighs
+/// a gun a scout out sees, [`due_planned`]), a unit's look (units move) or a
+/// re-check. A scout that walked home across the map for each Stake it found
+/// would never get past its enemy's first ones.
+fn news_to_plan_by(world: &World, row: usize, carried: Holder, picture: Holder) -> bool {
+    let mut known = false;
+    world.for_each_look(picture, |look| {
+        known |= look.kind == AssetKind::Beacon.id();
+    });
+    let first = !known
+        && carried_any(world, row, carried, |look| {
+            look.kind == AssetKind::Beacon.id()
+        });
+    first
+        || matches!(carried, Holder::Unit(_))
+            && world.struck_of(carried).iter().any(|gone| {
+                world
+                    .look_in(picture, gone.asset)
+                    .is_some_and(|held| held.seen <= gone.tick)
+            })
+}
+
+/// Whether unit row `row` carries anything `picture` does not know: its own
+/// list's looks and strikes in the field ([`World::news_for`]); standing at
+/// another group's Stake, what it would be handed there as it leaves
+/// ([`World::any_handed`]), which is all of that group's picture it can
+/// carry home. Judged by the group's whole picture, a scout at a forward
+/// Stake holding more than a unit's room would carry news for ever that it
+/// could never tell.
+fn carries_news(world: &World, row: usize, carried: Holder, picture: Holder) -> bool {
+    match carried {
+        Holder::Unit(_) => world.news_for(carried, picture),
+        _ => world.any_handed(row, carried, |look| {
+            world
+                .look_in(picture, look.asset)
+                .is_none_or(|held| held.seen < look.seen)
+        }),
+    }
+}
+
+/// Whether a look `row` carries ([`carries_news`]'s sense) meets `test`.
+fn carried_any(
+    world: &World,
+    row: usize,
+    carried: Holder,
+    mut test: impl FnMut(&crate::picture::Look) -> bool,
+) -> bool {
+    match carried {
+        Holder::Unit(_) => {
+            let mut any = false;
+            world.for_each_look(carried, |look| any |= test(&look));
+            any
+        }
+        _ => world.any_handed(row, carried, test),
+    }
+}
+
 /// Whether the member in unit `row` may scan on: its list `order[..len]`,
-/// walked from where it stands up to its last needed sighting, leaves time
+/// walked from where it stands up to its last needed sighting and then home
+/// to its Stake, where what it saw is told (M7's `sense1b`), leaves time
 /// before the Lull.
 ///
 /// A scout that dies on its list (decisions-log item 173 (2): the refresh
@@ -2419,6 +2826,14 @@ fn list_leaves_time<M: crate::seams::Meter + ?Sized>(
     let Some(start) = world.units().positions().get(row).copied() else {
         return true;
     };
+    // The walk ends at home, where what the scout saw is told (M7's
+    // `sense1b`): a trip is there and back.
+    let home = world
+        .units()
+        .homes()
+        .get(row)
+        .copied()
+        .and_then(|home| crate::defend::live_beacon_at(world, home));
     let mut places = [[Fx::ZERO; 3]; LIST_ROOM];
     let mut needed: usize = 0;
     for (index, q) in order.iter().take(len).enumerate() {
@@ -2440,7 +2855,7 @@ fn list_leaves_time<M: crate::seams::Meter + ?Sized>(
     // A `u32` interval times a small cadence, doubled, plus a `u32` re-ask
     // a leg for at most 64 legs: inside an `i64`.
     let slack = 2 * i64::from(world.decision_ticks()) * i64::from(REPRICE_DECISIONS)
-        + i64::from(world.link_ticks()) * index_legs(needed.saturating_sub(1));
+        + i64::from(world.link_ticks()) * index_legs(needed);
     // The walk up to the last needed sighting, at the bound or served; `None`
     // when a leg has no walk.
     let walked = |world: &mut World, priced: bool| -> Option<i64> {
@@ -2450,7 +2865,7 @@ fn list_leaves_time<M: crate::seams::Meter + ?Sized>(
         };
         let mut total: i64 = 0;
         let mut from = start;
-        for to in places.iter().take(needed) {
+        for to in places.iter().take(needed).chain(home.iter()) {
             meter.rows(1);
             let leg = if priced {
                 let [ax, ay] = column_of(from);
@@ -2610,11 +3025,13 @@ mod tests {
     //! [`Meter`]: crate::seams::Meter
 
     use super::{
-        LIST_ROOM, Lists, Members, Rank, decide_seat, due_in, most_due, seen_at, walked_by_another,
+        LIST_ROOM, Lists, Members, Planning, Rank, decide_seat, due_in, most_due, news_to_plan_by,
+        walked_by_another,
     };
     use crate::knowledge::{AssetId, AssetKind};
     use crate::math::fixed::Fx;
     use crate::math::fixed::Sq;
+    use crate::picture::Holder;
     use crate::seams::{MandateKind, UnitTally};
     use crate::tables::{
         AreaKind, BeaconId, ColumnBox, NO_BLUEPRINT, PRIORITY_NORMAL, SeatId, UnitKind,
@@ -2656,6 +3073,14 @@ mod tests {
             .place_beacon_directly(SeatId::new(0), field, MandateKind::Survey, PRIORITY_NORMAL)
             .unwrap_or_else(|| panic!("a post"));
         world.set_scouts(post, 0);
+        // The post is cabled to the core, so its group's picture is the
+        // seat's (M7's `sense1b`): what its scouts bring home is the seat's.
+        let core =
+            crate::power::core_of(&world, SeatId::new(0)).unwrap_or_else(|| panic!("a core"));
+        assert!(
+            world.lay_cable_directly(SeatId::new(0), core, post),
+            "a cable to the post"
+        );
         let last_x = i16::try_from(map.size_x - 1).unwrap_or_else(|error| panic!("{error}"));
         world
             .add_area(
@@ -2879,24 +3304,37 @@ mod tests {
         );
     }
 
-    /// Review 3's R3B: one scout, 85 s left, two needed enemy beacon
-    /// sightings, the older 100 columns east and the newer off the axis near
-    /// the post. Near then far fits; far then near, the rank order, does not.
+    /// Review 3's R3B, with the walk home (M7's `sense1b`): one scout out
+    /// 100 columns west of its post with 190 s left, two needed enemy beacon
+    /// sightings, the older 100 columns east of the post and the newer 50
+    /// west. A trip ends at the post, where what the scout saw is told: near
+    /// then far then home is 300 columns and fits; far then near then home,
+    /// the rank order, is 400 and does not.
     #[test]
     fn another_order_fits_what_the_rank_order_does_not() {
-        let (mut runner, cx, cy) = late_in_the_push(1, 85);
+        let (mut runner, cx, cy) = late_in_the_push(1, 190);
+        let out = runner.world().standing_point([cx - 100, cy, 0]);
+        let scouts: Vec<u32> = (0..crate::math::index::row(runner.world().units().len()))
+            .filter(|row| {
+                runner.world().units().kinds().get(*row).copied() == Some(UnitKind::Scout.id())
+                    && runner.world().units().seats().get(*row).copied() == Some(0)
+            })
+            .filter_map(|row| runner.world().units().ids().get(row).copied())
+            .collect();
+        for id in scouts {
+            assert!(
+                runner
+                    .world_mut()
+                    .place_unit_directly(crate::tables::UnitId::new(id), out),
+                "a scout"
+            );
+        }
         let far = AssetId::of_beacon(BeaconId::new(901))
             .unwrap_or_else(|error| panic!("an id: {error:?}"));
         let near = AssetId::of_beacon(BeaconId::new(902))
             .unwrap_or_else(|error| panic!("an id: {error:?}"));
         sighted(&mut runner, AssetKind::Beacon, far, [cx + 100, cy], 130);
-        sighted(
-            &mut runner,
-            AssetKind::Beacon,
-            near,
-            [cx + 30, cy + 40],
-            120,
-        );
+        sighted(&mut runner, AssetKind::Beacon, near, [cx - 50, cy], 120);
         let window = window();
         let (far_age, near_age) = {
             let far_age = age_at_the_lull(&mut runner, far);
@@ -2983,13 +3421,11 @@ mod tests {
             let world = runner.world();
             assert_eq!(world.sightings().len_of(seat), count, "all are kept");
             let mut threats = Vec::new();
-            crate::defend::for_each_known_threat_metered(world, seat, &(), |known| {
+            crate::defend::for_each_known_threat_metered(world, Holder::Seat(seat), &(), |known| {
                 threats.push((known.at, Sq::of_radius(known.weapon.range())));
             });
-            let mut expected: Vec<Rank> = world
-                .sightings()
-                .rows_of(seat)
-                .filter_map(|slot| due_in(world, seat, slot, &threats, &()))
+            let mut expected: Vec<Rank> = (0..world.picture_len(Holder::Seat(seat)))
+                .filter_map(|slot| due_in(world, Holder::Seat(seat), slot, &threats, &()))
                 .filter(|due| !walked_by_another(world, seat, Members::Survey, due.place, &()))
                 .map(|due| due.rank)
                 .collect();
@@ -3000,7 +3436,19 @@ mod tests {
                 entries: [None; LIST_ROOM],
                 n: 0,
             };
-            most_due(world, seat, Members::Survey, &threats, &mut lists, &());
+            most_due(
+                world,
+                Planning {
+                    seat,
+                    picture: super::picture_of(world, seat, Members::Survey)
+                        .unwrap_or_else(|| panic!("a picture")),
+                    members: Members::Survey,
+                    away: false,
+                },
+                &threats,
+                &mut lists,
+                &(),
+            );
             let kept: Vec<Rank> = (0..lists.n)
                 .filter_map(|p| lists.get(p))
                 .map(|entry| entry.due.rank)
@@ -3037,10 +3485,8 @@ mod tests {
             panic!("the recipe: two scouts, {scouts:?}");
         };
         let world = runner.world();
-        let mut all: Vec<(Rank, [Fx; 3])> = world
-            .sightings()
-            .rows_of(seat)
-            .filter_map(|slot| due_in(world, seat, slot, &[], &()))
+        let mut all: Vec<(Rank, [Fx; 3])> = (0..world.picture_len(Holder::Seat(seat)))
+            .filter_map(|slot| due_in(world, Holder::Seat(seat), slot, &[], &()))
             .map(|due| (due.rank, due.place))
             .collect();
         // item 62: a rank ends in the asset id, and a seat holds one
@@ -3066,7 +3512,19 @@ mod tests {
             entries: [None; LIST_ROOM],
             n: 0,
         };
-        most_due(world, seat, Members::One(decided), &[], &mut lists, &());
+        most_due(
+            world,
+            Planning {
+                seat,
+                picture: super::picture_of(world, seat, Members::One(decided))
+                    .unwrap_or_else(|| panic!("a picture")),
+                members: Members::One(decided),
+                away: false,
+            },
+            &[],
+            &mut lists,
+            &(),
+        );
         let kept: Vec<Rank> = (0..lists.n)
             .filter_map(|p| lists.get(p))
             .map(|entry| entry.due.rank)
@@ -3119,8 +3577,8 @@ mod tests {
         let mut expected = u64::from(world.sightings().len_of(seat));
         let mut kept: Vec<Rank> = Vec::new();
         let mut passed_a_full_list = false;
-        for slot in world.sightings().rows_of(seat) {
-            let Some(due) = due_in(world, seat, slot, &[], &()) else {
+        for slot in 0..world.picture_len(Holder::Seat(seat)) {
+            let Some(due) = due_in(world, Holder::Seat(seat), slot, &[], &()) else {
                 continue;
             };
             let greater = kept.iter().filter(|held| **held > due.rank).count();
@@ -3149,7 +3607,7 @@ mod tests {
             entries: [None; LIST_ROOM],
             n: 0,
         };
-        most_due(world, seat, Members::Survey, &[], &mut lists, &counted);
+        most_due(world, survey_plan(world, seat), &[], &mut lists, &counted);
         assert_eq!(counted.rows.get(), expected);
         assert_eq!(counted.measured.get(), 0, "the rank walk prices no leg");
     }
@@ -3354,7 +3812,8 @@ mod tests {
     /// adopted): random sightings with fixed seeds over three seats and a
     /// fourth the table holds no rows for, at allowances from none to five,
     /// against a map from (seat, asset) to the tick that evicts a full
-    /// seat's stalest by (tick, asset). Every answer and the whole table
+    /// seat's stalest by (tick, asset) and keeps the fresher look of one
+    /// asset (M7's `sense1b`). Every answer and the whole table
     /// agree at every step, and no seat is ever past its allowance.
     #[test]
     fn the_sighting_table_answers_as_a_model_does() {
@@ -3371,8 +3830,14 @@ mod tests {
                     let expected = if seat >= 3 || per_seat == 0 {
                         Sighted::Refused
                     } else if let Some(seen) = model.get_mut(&(seat, asset)) {
-                        *seen = tick;
-                        Sighted::Again
+                        // The fresher look wins (M7's `sense1b`); one of the
+                        // same tick, told no sooner, changes nothing.
+                        if tick > *seen {
+                            *seen = tick;
+                            Sighted::Again
+                        } else {
+                            Sighted::Older
+                        }
                     } else if u32::try_from(held).is_ok_and(|held| held < per_seat) {
                         model.insert((seat, asset), tick);
                         Sighted::New
@@ -3394,6 +3859,7 @@ mod tests {
                         AssetKind::Unit.id(),
                         NO_BLUEPRINT,
                         [Fx::ZERO; 3],
+                        tick,
                         tick,
                     );
                     assert_eq!(
@@ -3418,16 +3884,30 @@ mod tests {
         }
     }
 
-    /// **The two drop walks count their own seat's rows** (review 2's probe
-    /// P-C, adopted). At two hundred sightings of the seat's beside forty of
-    /// another seat's, with a full list: naming what ranks past the lists
-    /// reads each of the seat's rows once and the whole unit table for each
-    /// needed sighting past the list; naming what a threat covers reads each
-    /// of the seat's rows once, names none of the other seat's rows though
-    /// the threat covers them too, and with no threat reads nothing.
-    #[test]
-    fn the_drop_walks_count_their_own_seats_rows() {
-        let seat = SeatId::new(0);
+    /// A whole Survey decision's planning for `seat`, at its own picture,
+    /// with no scout away.
+    fn survey_plan(world: &World, seat: SeatId) -> Planning {
+        Planning {
+            seat,
+            picture: super::picture_of(world, seat, Members::Survey)
+                .unwrap_or_else(|| panic!("a picture")),
+            members: Members::Survey,
+            away: false,
+        }
+    }
+
+    /// `members`' planning at `seat`'s own picture, with no scout away.
+    fn seat_plan(seat: SeatId, members: Members) -> Planning {
+        Planning {
+            seat,
+            picture: Holder::Seat(seat),
+            members,
+            away: false,
+        }
+    }
+
+    /// Two hundred sightings of `seat`'s beside forty of another seat's.
+    fn crowded_beside_another(seat: SeatId) -> Runner {
         let mut runner = arranged(1, 0);
         crowd(&mut runner, 200);
         for index in 0..40_u32 {
@@ -3443,6 +3923,20 @@ mod tests {
                 1,
             );
         }
+        runner
+    }
+
+    /// **The two drop walks count their own seat's rows** (review 2's probe
+    /// P-C, adopted). At two hundred sightings of the seat's beside forty of
+    /// another seat's, with a full list: naming what ranks past the lists
+    /// reads each of the seat's rows once and the whole unit table for each
+    /// needed sighting past the list; naming what a threat covers reads each
+    /// of the seat's rows once, names none of the other seat's rows though
+    /// the threat covers them too, and with no threat reads nothing.
+    #[test]
+    fn the_drop_walks_count_their_own_seats_rows() {
+        let seat = SeatId::new(0);
+        let mut runner = crowded_beside_another(seat);
         let world = runner.world();
         let mine = u64::from(world.sightings().len_of(seat));
         let units = u64::from(world.units().len());
@@ -3450,14 +3944,12 @@ mod tests {
             entries: [None; LIST_ROOM],
             n: 0,
         };
-        most_due(world, seat, Members::Survey, &[], &mut lists, &());
+        most_due(world, survey_plan(world, seat), &[], &mut lists, &());
         let last = lists
             .get(LIST_ROOM - 1)
             .map_or_else(|| panic!("the recipe: a full list"), |entry| entry.due.rank);
-        let past = world
-            .sightings()
-            .rows_of(seat)
-            .filter_map(|slot| due_in(world, seat, slot, &[], &()))
+        let past = (0..world.picture_len(Holder::Seat(seat)))
+            .filter_map(|slot| due_in(world, Holder::Seat(seat), slot, &[], &()))
             .filter(|due| due.needed && due.rank > last)
             .count();
         let past = u64::try_from(past).unwrap_or_else(|error| panic!("{error}"));
@@ -3467,10 +3959,8 @@ mod tests {
         );
         // The same count a second way: sort every due sighting by rank, skip
         // the lists' room, keep the needed.
-        let mut ranked: Vec<(Rank, bool)> = world
-            .sightings()
-            .rows_of(seat)
-            .filter_map(|slot| due_in(world, seat, slot, &[], &()))
+        let mut ranked: Vec<(Rank, bool)> = (0..world.picture_len(Holder::Seat(seat)))
+            .filter_map(|slot| due_in(world, Holder::Seat(seat), slot, &[], &()))
             .map(|due| (due.rank, due.needed))
             .collect();
         ranked.sort_unstable();
@@ -3490,7 +3980,7 @@ mod tests {
             entries: [None; LIST_ROOM],
             n: 0,
         };
-        most_due(world, seat, Members::Survey, &[], &mut again, &rank_walk);
+        most_due(world, survey_plan(world, seat), &[], &mut again, &rank_walk);
         let whole = Counted::default();
         let mut decided = arranged(1, 0);
         crowd(&mut decided, 200);
@@ -3503,8 +3993,7 @@ mod tests {
         let counted = Counted::default();
         super::drop_unweighed(
             runner.world_mut(),
-            seat,
-            Members::Survey,
+            seat_plan(seat, Members::Survey),
             &[],
             &lists,
             &counted,
@@ -3513,7 +4002,15 @@ mod tests {
         // A threat wide enough to cover every sighting of both seats.
         let threats = [([Fx::ZERO; 3], Sq::of_radius(Fx::from_voxels(i16::MAX)))];
         let counted = Counted::default();
-        super::drop_threatened(runner.world_mut(), seat, &threats, &counted);
+        super::drop_threatened(
+            runner.world_mut(),
+            seat,
+            Holder::Seat(seat),
+            Members::Survey,
+            false,
+            &threats,
+            &counted,
+        );
         assert_eq!(counted.rows.get(), mine, "the seat's rows, once");
         let scratch = runner.world_mut().scratch_mut();
         let under: Vec<u8> = scratch
@@ -3528,7 +4025,15 @@ mod tests {
             "every one of the seat's, and none of the other seat's"
         );
         let counted = Counted::default();
-        super::drop_threatened(runner.world_mut(), seat, &[], &counted);
+        super::drop_threatened(
+            runner.world_mut(),
+            seat,
+            Holder::Seat(seat),
+            super::Members::Survey,
+            false,
+            &[],
+            &counted,
+        );
         assert_eq!(counted.rows.get(), 0, "no threat, no walk");
     }
 
@@ -3554,10 +4059,9 @@ mod tests {
         };
         let members = Members::One(decided);
         let world = runner.world();
-        let mut ranked: Vec<(Rank, u32, [Fx; 3], bool)> = world
-            .sightings()
-            .rows_of(seat)
-            .filter_map(|slot| due_in(world, seat, slot, &[], &()))
+        let mut ranked: Vec<(Rank, u32, [Fx; 3], bool)> = (0..world
+            .picture_len(Holder::Seat(seat)))
+            .filter_map(|slot| due_in(world, Holder::Seat(seat), slot, &[], &()))
             .map(|due| (due.rank, due.asset, due.place, due.needed))
             .collect();
         // item 62: a rank ends in the asset id, and a seat holds one
@@ -3574,9 +4078,31 @@ mod tests {
             entries: [None; LIST_ROOM],
             n: 0,
         };
-        most_due(world, seat, members, &[], &mut lists, &());
+        most_due(
+            world,
+            Planning {
+                seat,
+                picture: Holder::Seat(seat),
+                members,
+                away: false,
+            },
+            &[],
+            &mut lists,
+            &(),
+        );
         assert_eq!(lists.n, LIST_ROOM, "the recipe: a full list");
-        super::drop_unweighed(runner.world_mut(), seat, members, &[], &lists, &());
+        super::drop_unweighed(
+            runner.world_mut(),
+            Planning {
+                seat,
+                picture: Holder::Seat(seat),
+                members,
+                away: false,
+            },
+            &[],
+            &lists,
+            &(),
+        );
         let named: Vec<u32> = runner
             .world_mut()
             .scratch_mut()
@@ -3616,7 +4142,15 @@ mod tests {
         sighted(&mut runner, AssetKind::Unit, id(1), [cx + 62, cy], 100);
         let over = runner.world().standing_point([cx + 61, cy, 0]);
         let threats = [(over, Sq::of_radius(Fx::from_voxels(8)))];
-        super::drop_threatened(runner.world_mut(), seat, &threats, &());
+        super::drop_threatened(
+            runner.world_mut(),
+            seat,
+            Holder::Seat(seat),
+            super::Members::Survey,
+            false,
+            &threats,
+            &(),
+        );
         let named: Vec<u32> = runner
             .world_mut()
             .scratch_mut()
@@ -4056,7 +4590,7 @@ mod tests {
         );
         for index in 0..room + 3 {
             assert_eq!(
-                seen_at(world, seat, id(index)).is_some(),
+                world.look_in(Holder::Seat(seat), id(index).raw()).is_some(),
                 index >= 3,
                 "sighting {index}: the three seen longest ago are the three forgotten"
             );
@@ -4078,6 +4612,7 @@ mod tests {
                 AssetKind::Unit.id(),
                 NO_BLUEPRINT,
                 [Fx::ZERO; 3],
+                tick,
                 tick,
             )
         };
@@ -4179,6 +4714,7 @@ mod tests {
             blueprint: vec![NO_BLUEPRINT; rows.len()],
             at: vec![[Fx::ZERO; 3]; rows.len()],
             seen_at: vec![1; rows.len()],
+            told: vec![1; rows.len()],
         };
         let mut table = SightingTable::with_room(2, 2);
         assert_eq!(
@@ -4339,7 +4875,15 @@ mod tests {
             })
             .count();
         assert!(covered >= 150, "the recipe: {covered} covered");
-        super::drop_threatened(runner.world_mut(), seat, &threats, &());
+        super::drop_threatened(
+            runner.world_mut(),
+            seat,
+            Holder::Seat(seat),
+            super::Members::Survey,
+            false,
+            &threats,
+            &(),
+        );
         let scratch = runner.world_mut().scratch_mut();
         let named = scratch
             .survey_drops()
@@ -4371,10 +4915,8 @@ mod tests {
         let mut runner = arranged(1, 0);
         crowd(&mut runner, 200);
         let world = runner.world();
-        let mut ranks: Vec<(Rank, u32, bool)> = world
-            .sightings()
-            .rows_of(seat)
-            .filter_map(|slot| due_in(world, seat, slot, &[], &()))
+        let mut ranks: Vec<(Rank, u32, bool)> = (0..world.picture_len(Holder::Seat(seat)))
+            .filter_map(|slot| due_in(world, Holder::Seat(seat), slot, &[], &()))
             .filter(|due| !walked_by_another(world, seat, Members::Survey, due.place, &()))
             .map(|due| (due.rank, due.asset, due.needed))
             .collect();
@@ -4477,15 +5019,30 @@ mod tests {
             let mine = u64::from(world.sightings().len_of(seat));
             assert_eq!(mine, 1, "the recipe: the seat holds the one sighting");
             let threat = Counted::default();
-            crate::defend::for_each_known_threat_metered(world, seat, &threat, |_| {});
+            crate::defend::for_each_known_threat_metered(
+                world,
+                Holder::Seat(seat),
+                &threat,
+                |_| {},
+            );
             let n: u64 = 1;
+            let out = (0..crate::math::index::row(world.units().len())).position(|row| {
+                world.holder_of_unit_row(row) == Some(Holder::Unit(row))
+                    && super::member(world, seat, Members::Survey, row)
+            });
+            let away = out.is_some();
             let expected = threat.rows.get()
                 // The member walk (`note_scouts`): every unit row.
                 + units
+                // The walk for the members out from their Stake and the guns
+                // they see (`away_and_seen`): every unit row.
+                + units
                 // The rank walk (`most_due`): one `due_in` read for each of
                 // the seat's rows, and no list position, since the one due
-                // sighting meets an empty list.
+                // sighting meets an empty list; with a member out, the whole
+                // unit table for what it carries of the sighting (`carried`).
                 + mine
+                + if away { n * units } else { 0 }
                 // `walked_by_another`, the whole unit table, for the sighting.
                 + n * units
                 // The armed walk over the seat's own rows, up to the sighting
@@ -4498,9 +5055,10 @@ mod tests {
                 // position; and the splice's head find, at the front.
                 + n + units + n + 1 + n
                 // `depart_or_scan`: every unit row; the head find and the
-                // list's one entry; `list_leaves_time`'s entry and its bound
-                // leg, and on a pricing decision its served leg too.
-                + units + n + 1 + 1 + 1 + u64::from(pricing);
+                // list's one entry; `list_leaves_time`'s entry and its two
+                // bound legs, out and home (M7's `sense1b`), and on a
+                // pricing decision its two served legs too.
+                + units + n + 1 + 1 + 2 + 2 * u64::from(pricing);
             let before = crate::targeting::popped(runner.world_mut().scratch_mut())
                 .unwrap_or_else(|reason| panic!("{reason:?}"));
             let meter = Counted::default();
@@ -4763,7 +5321,8 @@ mod tests {
     }
 
     /// Fix pass 4, item 1: a miss that follows the death of the scout carrying
-    /// the sighting is a scout lost, not out of reach. Two scouts, 90 s left:
+    /// the sighting is a scout lost, not out of reach. Two scouts, 130 s left
+    /// (the walk there and home, M7's `sense1b`):
     /// one at the post, one sent 180 columns west; a needed sighting of a unit
     /// a hundred columns east, which the post's scout alone reaches (a 50 s
     /// walk) and the far one does not, and seat 1's forward beacon twenty
@@ -4775,7 +5334,7 @@ mod tests {
     /// death, so the drop is [`super::Drop::ScoutLost`], never out of reach.
     #[test]
     fn a_miss_after_the_carrying_scout_dies_is_a_scout_lost() {
-        let (mut runner, cx, cy) = late_in_the_push(2, 90);
+        let (mut runner, cx, cy) = late_in_the_push(2, 130);
         let rows = scout_rows(&runner);
         let (Some(near), Some(far)) = (rows.first().copied(), rows.get(1).copied()) else {
             panic!("two scouts: {rows:?}");
@@ -4968,12 +5527,13 @@ mod tests {
         );
     }
 
-    /// Two scouts, 90 s left: the near one at the post, the far one 180
+    /// Two scouts, 130 s left (the walk there and home, M7's `sense1b`): the
+    /// near one at the post, the far one 180
     /// columns west; a needed unit sighting a hundred columns east with no
     /// remembered gun near it. Step until the near scout is sent to it; the
     /// runner, the unit rows of the near and far scouts, and the sighting.
     fn carried(cx_dx: i32) -> (Runner, usize, usize, AssetId) {
-        let (mut runner, cx, cy) = late_in_the_push(2, 90);
+        let (mut runner, cx, cy) = late_in_the_push(2, 130);
         let rows = scout_rows(&runner);
         let (Some(near), Some(far)) = (rows.first().copied(), rows.get(1).copied()) else {
             panic!("two scouts: {rows:?}");
@@ -5144,5 +5704,149 @@ mod tests {
         let memory = &mut runner.world_mut().scratch_mut().survey;
         memory.begin(u32::MAX);
         assert!(!memory.missed());
+    }
+
+    /// A world with seat 0's Stake 12 voxels east of its core, joined to
+    /// nothing, and a scout of that Stake's 90 voxels east, in the field:
+    /// the world, the Stake's row and the scout's row.
+    fn lone_post_and_scout() -> (World, usize, usize) {
+        let path = crate::default_rules_path().unwrap_or_else(|| panic!("the rules table"));
+        let rules =
+            RulesTable::load(&path).unwrap_or_else(|error| panic!("the rules load: {error}"));
+        let mut world = World::new(&WorldConfig {
+            match_seed: SEED,
+            seats: 2,
+            rules,
+            match_settings: MatchSettings::default(),
+        })
+        .unwrap_or_else(|error| panic!("the world: {error}"));
+        let seat = SeatId::new(0);
+        let core = crate::power::core_of(&world, seat).unwrap_or_else(|| panic!("a core"));
+        let [x, y, _] =
+            crate::defend::live_beacon_at(&world, core).unwrap_or_else(|| panic!("it stands"));
+        let east = |world: &World, voxels: i32| {
+            world.standing_point([x.floor_voxels().saturating_add(voxels), y.floor_voxels(), 0])
+        };
+        let post = world
+            .place_beacon_directly(seat, east(&world, 12), MandateKind::Survey, PRIORITY_NORMAL)
+            .unwrap_or_else(|| panic!("a post"));
+        let mut enc = crate::encoding::Enc::with_capacity(0);
+        world
+            .step(&mut enc)
+            .unwrap_or_else(|error| panic!("a tick: {error}"));
+        let post_row = world
+            .beacons()
+            .row_of(post)
+            .unwrap_or_else(|error| panic!("a row: {error:?}"))
+            .index();
+        assert_eq!(
+            world.holder_of_beacon_row(post_row),
+            Some(Holder::Group(post_row)),
+            "the post is a group of its own"
+        );
+        let scout = world
+            .field_unit(seat, post, UnitKind::Scout, east(&world, 90))
+            .unwrap_or_else(|| panic!("a scout"));
+        world.units_report(|_, _| false);
+        let scout_row = world
+            .units()
+            .row_of(scout)
+            .unwrap_or_else(|error| panic!("a row: {error:?}"))
+            .index();
+        assert_eq!(
+            world.holder_of_unit_row(scout_row),
+            Some(Holder::Unit(scout_row)),
+            "in the field, on its own list"
+        );
+        (world, post_row, scout_row)
+    }
+
+    /// Seat 1's look of `asset` (a beacon's id when `stake`, else a unit's),
+    /// seen on tick `seen`.
+    fn enemy_look(raw: u32, stake: bool, seen: u32) -> crate::picture::Look {
+        let (asset, kind) = if stake {
+            (beacon_id(raw), AssetKind::Beacon)
+        } else {
+            (unit_id(raw), AssetKind::Unit)
+        };
+        crate::picture::Look {
+            asset: asset.raw(),
+            owner: 1,
+            kind: kind.id(),
+            blueprint: NO_BLUEPRINT,
+            at: [Fx::ZERO; 3],
+            seen,
+            told: seen,
+        }
+    }
+
+    /// M7's `sense1b` (`docs/design/sensing.md` section 3.2): a scout walks
+    /// home at once with its group's first enemy Stake, the news that lets
+    /// a raid be planned at all, and not with a second one.
+    #[test]
+    fn the_first_enemy_stake_is_news_to_plan_by_and_a_second_is_not() {
+        let (mut world, post, scout) = lone_post_and_scout();
+        let (carried, picture) = (Holder::Unit(scout), Holder::Group(post));
+        world.tell(carried, enemy_look(700, true, 5));
+        assert!(
+            news_to_plan_by(&world, scout, carried, picture),
+            "the group knows no enemy Stake: the first is news to plan by"
+        );
+        world.tell(picture, enemy_look(701, true, 3));
+        assert!(
+            !news_to_plan_by(&world, scout, carried, picture),
+            "the group knows one already: another waits for the walk home"
+        );
+    }
+
+    /// A unit's look is never news to plan by: units move.
+    #[test]
+    fn a_units_look_is_not_news_to_plan_by() {
+        let (mut world, post, scout) = lone_post_and_scout();
+        let (carried, picture) = (Holder::Unit(scout), Holder::Group(post));
+        world.tell(carried, enemy_look(702, false, 5));
+        assert!(!news_to_plan_by(&world, scout, carried, picture));
+    }
+
+    /// A contact the scout struck off that its group still holds, by a look
+    /// no fresher than the strike, is news to plan by: a raid would go to a
+    /// place the scout has seen empty. A group look taken after the strike
+    /// outranks it, and is not.
+    #[test]
+    fn a_strike_the_group_still_holds_is_news_to_plan_by() {
+        let (mut world, post, scout) = lone_post_and_scout();
+        let (carried, picture) = (Holder::Unit(scout), Holder::Group(post));
+        let gone = enemy_look(703, true, 4);
+        world.tell(picture, gone);
+        world.strike_off(carried, gone.asset, 9);
+        assert!(
+            news_to_plan_by(&world, scout, carried, picture),
+            "the group holds the look of tick 4, the scout saw it gone at 9"
+        );
+        world.tell(picture, enemy_look(703, true, 12));
+        assert!(
+            !news_to_plan_by(&world, scout, carried, picture),
+            "a look of tick 12 is fresher than the strike"
+        );
+    }
+
+    /// A scout standing at another group's Stake carries what it would be
+    /// handed there: that group's first enemy Stake is news to a picture that
+    /// holds none.
+    #[test]
+    fn what_a_scout_would_be_handed_counts_as_carried() {
+        let (mut world, post, scout) = lone_post_and_scout();
+        let seat = Holder::Seat(SeatId::new(0));
+        world.tell(Holder::Group(post), enemy_look(704, true, 5));
+        assert!(
+            news_to_plan_by(&world, scout, Holder::Group(post), seat),
+            "the seat knows no enemy Stake; the post's group does"
+        );
+        world.tell(Holder::Group(post), enemy_look(705, false, 6));
+        world.tell(seat, enemy_look(706, true, 2));
+        assert!(
+            !news_to_plan_by(&world, scout, Holder::Group(post), seat),
+            "the seat knows one: nothing the post hands is the first"
+        );
     }
 }

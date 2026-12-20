@@ -155,7 +155,7 @@ pub use easy::{
 };
 pub use guns::{GunsRound, LastWord, OverTraffic, StoodDown, Unarmed, Warning};
 pub use house::{HOUSE_OFFSET_COLUMNS, HouseRound, ScanRound};
-pub use network::NetworkRound;
+pub use network::{JoinRound, NetworkRound};
 pub use sentry::{
     SEAM_DISC_COLUMNS, SENTRY_OFFSET_COLUMNS, SENTRY_SIDE_MARGIN_COLUMNS, SentryFault, SentryRound,
 };
