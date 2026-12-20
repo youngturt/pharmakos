@@ -319,10 +319,10 @@ interview before S4's second half was planned, and the owner answered it on 2026
 grammar at three clocks, the shipped ladder at built-in seats now and the player's own doctrine
 there from S5 (decisions-log item 290 (1) to (3)). Section 8 plans it.
 
-**In S4's second half** the owner is asked: what the screen shows during a Push, before `sense4`, and
-what M7's design note finds is theirs, before `sense0` (item 337); the radio batch, with its two
-proposals, before M8; and each milestone's tag (section 8.2). Answered: the rest of the sensing
-batch (item 337); sleepers and seeding wait for S5, with the questions on them (item 336);
+**In S4's second half** the owner is asked: what M7's design note finds is theirs, before `sense0`
+(item 337); the radio batch, with its two
+proposals, before M8; and each milestone's tag (section 8.2). Answered: the sensing
+batch (items 337 and 351) and the Push view (item 359 (1)); sleepers and seeding wait for S5, with the questions on them (item 336);
 tampering as a milestone of its own, M6, apart from radio (decisions-log item 309 (2)); the
 mortar's check against a splash that holds an own asset (item 301); a guarantor may be
 commissioned (item 309 (3)); whether a built-in seat's sealed orders may be read after a match is
@@ -403,7 +403,7 @@ is the carry-in, which has no tag of its own.
 | Every gun on cards (`gun1`), the lock function's alg arm | research (M5) | Clear blast is a mortar's alg and clear line a direct-fire gun's; the alg lock has nothing to unlock until guns read cards (`study.md` section 3.1). |
 | M4's plays and M5's House | tampering (M6) | A log anomaly needs a House; the scan and the tamper row are plays the Steward drafts; the attack is measured against a defence already built (item 290 (10)). Tampering is a milestone of its own, as the owner ruled (item 309 (2); section 8.8). |
 | The owner's revisit of a sleeper's effects, what wakes it and what each side is told (item 290 (13)) | sleepers and seeding, in S5 | The owner moved both acts to S5 (item 336); M6 waits on neither (`study.md` section 9). |
-| The sensing design batch | M7's contract (`sense0`) | What a seat knows against what a machine knows, and what the player's map shows, are owner-facing rules. Answered but for the Push view (item 337); the design note it asks for comes before `sense0`. |
+| The sensing design batch | M7's contract (`sense0`) | What a seat knows against what a machine knows, and what the player's map shows, are owner-facing rules. Answered, the Push view last (items 337, 351 and 359 (1)); the design note is `sensing.md`. |
 | Local sensing (M7) and the kin tag (M5) | radio (M8) | Radio carries marked contacts, which mean something only when machines sense for themselves (`holdfast.md` section 18); a kin tag is an emission an enemy listener could hear. |
 | Surety (`sur1`) | radio (M8) | Surety's price on radio stands until the radio batch rules (`holdfast.md` section 7). |
 | The radio batch (`holdfast.md` section 20, item 3) | M8's contract (`radio0`) | Lapsed, Outcast, false reports, static and casting out one's own Stake are the owner's. |
@@ -717,7 +717,7 @@ network (`study.md` section 3.1). Marked contacts start carrying news a gun did 
 (`holdfast.md` section 18). `sense1` re-points M5's and M6's "seen" (a hand seen, a challenge) at
 the new sensing in the pull request that moves every chain, and says so.
 
-**Before it.** The sensing design batch, answered in decisions-log item 337 but for one part:
+**Before it.** The sensing design batch, answered in decisions-log items 337 and 351, the Push view last (item 359 (1)):
 
 - **A seat knows what its connected sensors report.** Until radio (M8) the connection is buried
   cable: a Stake joined to the seat's core by whole cable reports, whatever its grade, and what one
@@ -736,11 +736,11 @@ the new sensing in the pull request that moves every chain, and says so.
 - **A unit plans its walk over the ground its seat knows** and plans again when it meets what it did not
   expect. The fallback, if the tick budget (G3′-real) or P3 breaks: it walks the true ground, as
   today.
-- **Held: what the screen shows during a Push** of what the seat has not been told. `sense4` does
-  not start before the owner answers, and neither does the part of `sense0` and `sense2` that sends
-  a seat, in a Push, anything it has not been told: the view feed answers the external seat as it
-  answers the client. The sim does not wait, since either view is drawn from the same two facts,
-  what a unit saw and what the seat was told.
+- **What the screen shows during a Push** is what the seat has been told, with a host-only test
+  switch that shows the other way to the client of the seat played at this machine and to nothing
+  else: never the external seat, whose view feed is still what its seat has been told (item 359 (1);
+  `sensing.md` section 7). Both ways are drawn from the same two facts, what a unit saw and what the
+  seat was told, so the sim builds them once.
 
 **The design note** the answers ask for is `sensing.md` (decisions-log item 347). It settles where a
 seat's picture is kept, what a unit carries, what each machine and mandate reads, the seat's ground
@@ -755,7 +755,7 @@ section 9), which are answered before `sense0`: all six as recommended (decision
 | `sense1a` to `sense1d` | the sim, in order: line of sight and own eyes (built, items 353 and 354); groups, reports, carrying, marks as places, kin on the network and the scouts' routing; a seat's ground, walking by it and rule A; the Sensor Spire | two each |
 | `sense2`, `sense2a` | the gateway (the fog filter, the briefing and recap from reports, the estimates) and the Ledger's warnings | two each |
 | `sense3` | the operator (scouts sent and brought home, reads of the new picture, the Spire as a play) | two |
-| `sense4` | the client (dimmed ground, last-seen marks, unconfirmed contacts); waits for the Push view | two |
+| `sense4` | the client (dimmed ground, last-seen marks, unconfirmed contacts, and the Push view of item 359 (1) with its test switch) | two |
 | `sense5` | gunfire heard (ruled, decisions-log item 351), with its own contract piece; may slip to M8 | two |
 
 **Chains and goldens.** Every chain (sight feeds the hashed sightings, `crates/sim/src/tables.rs`'s
@@ -779,7 +779,8 @@ point 18); P7, mast coverage rebuilt for 200 masts within 1 ms (spec section 16)
 depth gate; and of the radio contest (moved into S4 by item 227, point 37), what the radio batch
 rules.
 
-**Before it.** The radio batch (`holdfast.md` section 20, item 3): Lapsed, Outcast, false reports
+**Before it.** The radio batch (`holdfast.md` section 20, item 3; the owner's direction, not yet a
+ruling, in decisions-log item 359 (2)): Lapsed, Outcast, false reports
 beyond the unconfirmed rule, static, whether a seat may cast out its own Stake, what radio is for
 when cable reaches everywhere a seat holds, surety's price on radio, and the two proposals above.
 Tampering has left this batch for a milestone of its own, M6 (section 8.8; decisions-log item
