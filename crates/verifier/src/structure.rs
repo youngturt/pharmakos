@@ -1256,9 +1256,9 @@ impl Sites<'_> {
     /// alone can judge them. Requiredness follows the carrier, as
     /// [`Sites::defend`] says.
     ///
-    /// Whether a target named by its handle is the seat's own, and whether it
-    /// was seen recently enough, read the view, and are the semantics stage's
-    /// (`E0414`, `E0418`).
+    /// Whether a target named by its handle is the seat's own, and whether and
+    /// how long ago it was seen, read the view, and are the semantics stage's
+    /// (`E0414`, `E0418`, `W0720`).
     fn attack(&mut self, at: &str, attack: &AttackSettings, carrier: Carrier) {
         if *attack == AttackSettings::default() {
             return;

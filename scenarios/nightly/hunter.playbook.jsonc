@@ -24,8 +24,8 @@
 // first, are what give it a sighting; the raiders' own sight is the rest.
 // When the hunted commander is lost (seen dead, its sighting stale, or gone
 // when the force reaches it), `NEAREST_KNOWN` retargets the nearest enemy
-// beacon the seat holds a fresh sighting of, nearest where the commander
-// was.
+// beacon the seat knows of (of any age since M7's `reach1`), nearest where
+// the commander was.
 {
   "schema_version": {"major": 1, "minor": 0},
   "meta": {"title": "Nightly Hunter", "author_kind": "HUMAN"},

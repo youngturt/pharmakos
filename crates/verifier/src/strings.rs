@@ -524,10 +524,12 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "E0418",
-        message: "{what}; this Attack target must have been seen within the reach window, \
-                  {max} ms, when the playbook is sealed.",
-        beginner: "An Attack beacon attacks what the seat has seen recently. Look again with a \
-                   scout, or choose a target the seat has seen.",
+        message: "{what}; this Attack target must be one the seat has seen when the playbook \
+                  is sealed: an enemy beacon at any time, a commander within the reach window, \
+                  {max} ms.",
+        beginner: "An Attack beacon attacks what the seat has seen: a beacon it has ever seen, \
+                   or a commander seen recently. Look with a scout, or choose a target the seat \
+                   has seen.",
     },
     Text {
         code: "E0419",
@@ -980,11 +982,11 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "W0709",
-        message: "{what}, and the reach window is {max} ms; the Attack raids the enemy beacon \
-                  seen within it nearest its staging point when its force is ready to launch, \
-                  and the force waits until there is one.",
-        beginner: "This Attack beacon's raiders wait until your side has recently seen an enemy \
-                   beacon, then raid the nearest one. Scouts help them find one sooner.",
+        message: "{what}; the Attack raids the enemy beacon the seat knows of nearest its \
+                  staging point when its force is ready to launch, and the force waits until \
+                  there is one.",
+        beginner: "This Attack beacon's raiders wait until your side has seen an enemy beacon, \
+                   then raid the nearest one it knows of. Scouts help them find one sooner.",
     },
     Text {
         code: "W0710",
@@ -1068,6 +1070,15 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "Your commander stands still while it strips a machine or a Stake, and one hit \
                    ends the work with nothing done. Pick a target no enemy gun reaches, or send a \
                    force to take the gun down first.",
+    },
+    Text {
+        code: "W0720",
+        message: "{what}, older than the reach window, {max} ms; a beacon does not move, so the \
+                  raid still goes on an old look, and decides where it arrives whether its beacon \
+                  still stands.",
+        beginner: "Your side's look at the enemy beacon this raid goes to is old. The raid still \
+                   goes, but the beacon may have fallen or gained guns since; a scout's fresh \
+                   look tells you.",
     },
     // --- I...: information ---------------------------------------------------
     Text {
@@ -1881,13 +1892,13 @@ pub fn never_sighted(beacon_id: &str) -> Said {
     )
 }
 
-/// E0418's and W0708's `{what}` for a sighting older than the window.
+/// E0418's, W0708's and W0720's `{what}` for a sighting older than the window.
 #[must_use]
 pub fn sighted_ago(what: impl Into<Said>, age_ms: u32) -> Said {
     pharmakos_proto::said!("{} was last seen {} ms ago", what.into(), age_ms)
 }
 
-/// E0418's `{what}` for a named beacon whose sighting is older than the
+/// W0720's `{what}` for a named beacon whose sighting is older than the
 /// window: its id quoted.
 #[must_use]
 pub fn id_sighted_ago(id: &str, age_ms: u32) -> Said {
@@ -1900,7 +1911,7 @@ pub fn id_sighted_ago(id: &str, age_ms: u32) -> Said {
 /// W0709's `{what}`: no enemy beacon has been sighted.
 pub const NO_BEACON_SIGHTED: &str = "the seat has no sighting of an enemy beacon";
 
-/// W0709's subject for the most recently seen enemy beacon, whose sighting is
+/// W0720's subject for the most recently seen enemy beacon, whose sighting is
 /// older than the window.
 #[must_use]
 pub fn freshest_enemy_beacon(id: &str) -> Said {

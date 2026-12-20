@@ -139,9 +139,10 @@
 //!   and snapshotted whole, so this is hashed state like any sighting). A
 //!   sighting younger than [`REFRESH_INTERVAL`] is not due a re-check and is
 //!   kept, so an asset that has just walked out of a scout's sight is still
-//!   remembered where it was last seen. Only a Survey scout's re-check
-//!   forgets: a sphere or a picket that sees the place passively changes no
-//!   memory.
+//!   remembered where it was last seen. Only a Survey scout's re-check, and
+//!   an Attack force that comes to its Stake and finds it gone (M7's
+//!   `reach1`, [`crate::attack`]), forget: a sphere or a picket that sees the
+//!   place passively changes no memory.
 //! * **Known threats** (decision 12, under item 148's seat sight): a cell or
 //!   a sighting inside the weapon range of an armed enemy asset the seat sees
 //!   now is no destination. The walk itself is the router's: a route that

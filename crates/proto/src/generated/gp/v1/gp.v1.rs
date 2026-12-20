@@ -2480,7 +2480,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RuleFired".into() }fn 
 /// Every enemy predicate must declare its freshness. Attack target selectors
 /// do not: they take their freshness from the seat's reach memory N instead,
 /// so there is one reach window and one verifier check (spec section 10,
-/// "Knowledge").
+/// "Knowledge"). An enemy beacon's look serves at any age, warned past N
+/// (decisions-log item 355 (1): a Stake stands still); a commander's must be
+/// inside N.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Freshness {
     #[prost(enumeration="freshness::Kind", tag="1")]
@@ -2863,8 +2865,9 @@ const NAME: &'static str = "Voxel";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.Voxel".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.Voxel".into() }}
 /// A beacon, fixed or late-bound. The selector catalogue: the spec's worked
-/// examples are "my weakest Defend beacon" and "the nearest known enemy beacon
-/// within the reach window", and the editor's alt-click offers nearest,
+/// examples are "my weakest Defend beacon" and "the nearest known enemy beacon"
+/// (which the spec once bounded by the reach window, until decisions-log item
+/// 355 (1) let a raid go on an old look of a Stake), and the editor's alt-click offers nearest,
 /// weakest, safest and most threatened (spec section 13).
 ///
 /// A selector resolves at step start over the beacons that pass its filter and
@@ -2994,7 +2997,8 @@ pub mod beacon_filter {
         Own = 1,
         /// Enemy beacons the seat knows about. Freshness comes from the seat's
         /// reach memory N, not from a per-selector window: one reach window, one
-        /// verifier check (spec section 10, "Knowledge").
+        /// verifier check (spec section 10, "Knowledge"). A look past N still
+        /// serves, warned (decisions-log item 355 (1): a Stake stands still).
         EnemyKnown = 2,
     }
     impl Side {

@@ -75,8 +75,8 @@
           "severity": "warning",
           "path": "/declarative/route/1/place_beacon/initial/mandate/attack/target/beacon/nearest",
           "related_paths": [],
-          "message": "the seat has no sighting of an enemy beacon, and the reach window is 180000 ms; the Attack raids the enemy beacon seen within it nearest its staging point when its force is ready to launch, and the force waits until there is one.",
-          "beginner": "This Attack beacon's raiders wait until your side has recently seen an enemy beacon, then raid the nearest one. Scouts help them find one sooner.",
+          "message": "the seat has no sighting of an enemy beacon; the Attack raids the enemy beacon the seat knows of nearest its staging point when its force is ready to launch, and the force waits until there is one.",
+          "beginner": "This Attack beacon's raiders wait until your side has seen an enemy beacon, then raid the nearest one it knows of. Scouts help them find one sooner.",
           "suggestions": [],
           "map_refs": []
         },
@@ -91,10 +91,10 @@
           "map_refs": []
         }
       ],
-      "report_hash": "OlX0urSIYqA=",
+      "report_hash": "WMdrFqwpCfM=",
       "rules_hash": "aVvWc0d7FD8=",
       "plan_fingerprint": "OHThS+KGLvY=",
-      "verifier_version": "0.1.0-s4.16",
+      "verifier_version": "0.1.0-s4.17",
       "size_units": 6,
       "size_budget": 128,
       "left_out": [

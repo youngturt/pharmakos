@@ -441,7 +441,7 @@ pub fn map_scope() -> Scope {
 /// The cases checked against [`sight_scope`], as
 /// `crates/verifier/tests/verifier.rs` lists them in `SIGHT_CASES` (S2's `vfy2`).
 pub const SIGHT_CASES: &[&str] = &[
-    "e0418_an_attack_target_seen_too_long_ago",
+    "w0720_a_raid_on_an_old_look_of_a_beacon",
     "w0703_a_reference_resting_on_an_old_sighting",
 ];
 

@@ -275,11 +275,13 @@ impl Limits {
     /// (`verifier.reach_memory_ms`).
     ///
     /// The one reach window of spec section 10: Attack target selectors take
-    /// their freshness from it rather than declaring their own. From S2 an
-    /// Attack target named by id, or one seat's commander, is compared
-    /// against it (`E0418`), as are the enemy commander with no seat named
-    /// (`W0708`) and the nearest known enemy beacon (`W0709`, S2's `atk2`),
-    /// each over the sightings the view carries. (`W0703`, for any other
+    /// their freshness from it rather than declaring their own. From S2 one
+    /// seat's commander as an Attack target is compared against it
+    /// (`E0418`), as is the enemy commander with no seat named (`W0708`); an
+    /// Attack target named by id and the nearest known enemy beacon (S2's
+    /// `atk2`) are warned past it (`W0720`, M7's `reach1`, decisions-log item
+    /// 355 (1): a Stake stands still), each over the sightings the view
+    /// carries. (`W0703`, for any other
     /// reference to an enemy beacon, retired with S3's `vfy6`: no other slot
     /// takes one, `E0421`.)
     ///
