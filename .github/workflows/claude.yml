@@ -4,15 +4,17 @@
 # CONTRACT FILE (AGENTS.md section 5).
 #
 # @claude on issues and pull requests, through the Claude GitHub App. Only the owner can
-# trigger it (the owner's own GitHub account, matched by its numeric id below, on top of the
-# action's own write-access check), so an outside comment never starts a run or spends the
-# subscription. The id is the account `thomvisser-ux`'s, and an id never changes or passes to
-# another account, as a login can when it is renamed. It replaced `author_association == 'OWNER'`
-# (decisions-log items 121 and 355 (3)): since the repository moved to an organisation the
-# owner's association is MEMBER, which every member of the organisation shares, so that test
-# admitted nobody, and MEMBER would admit too many. A run the owner starts
-# still reads the thread, so outside text can reach Claude; the limits below bound what it can
-# then do.
+# trigger it (the owner's own GitHub account, matched by its numeric id in all four tests
+# below, on top of the action's own write-access check), so an outside comment never starts a
+# run or spends the subscription. The id is the account `thomvisser-ux`'s, and an id never
+# changes or passes to another account, as a login can when it is renamed. This test replaced
+# `author_association == 'OWNER'` (decisions-log items 121 and 355 (3)): since the repository
+# moved to an organisation the owner's association is MEMBER, which every member of the
+# organisation shares, so that test admitted nobody, and MEMBER would admit too many. Only the
+# trigger is tied to the id: `include_comments_by_actor` below takes logins only, so a rename
+# of the owner's login changes that line and `.github/CODEOWNERS` in the same change. A run the
+# owner starts still reads the thread, so outside text can reach Claude; the limits below
+# bound what it can then do.
 #
 # What a run can do: the action exchanges this job's OIDC token (`id-token: write`) for the
 # Claude App's token, which can write contents, pull requests and issues. With it Claude posts
