@@ -6971,6 +6971,7 @@ impl World {
     /// playing a segment (see [`crate::runner`]).
     fn phase_match(&mut self) {
         self.report_sealed_units();
+        let mut closed = false;
         if self.match_state.phase() == MatchPhase::Push {
             self.settle_keybearer_deaths();
             self.settle_beacon_deaths();
@@ -6979,13 +6980,21 @@ impl World {
             // before the segment may close (`study.md` section 3.9).
             self.study_pass();
             if !self.check_match_end() {
-                self.close_segment_if_over();
+                closed = self.close_segment_if_over();
             }
             self.free_settled_rows();
         }
         // Last, after the rows the tick freed are gone, in every phase a tick
         // runs: the joins hold until the next tick's end.
         self.cable_pass();
+        if closed {
+            // In a Lull a seat knows what its commander has seen (M7's
+            // `sense1b`; ruled, question 3, item 351). After the pass above,
+            // since where the core fell this tick its regroup rebuilds the
+            // seat's picture from the Stakes that speak for it now, and
+            // would empty what had been told before it.
+            self.commanders_tell_their_seats();
+        }
     }
 
     /// Free every row whose asset is dead and whose death has settled (S2's
@@ -7642,12 +7651,12 @@ impl World {
         true
     }
 
-    /// Close the segment once it has run its length.
-    fn close_segment_if_over(&mut self) {
+    /// Close the segment once it has run its length; whether it closed.
+    fn close_segment_if_over(&mut self) -> bool {
         let ticks = self.match_state.segment_ticks();
         let ran = self.tick.since(self.match_state.segment_started());
         if ran < ticks {
-            return;
+            return false;
         }
         self.abandon_steps();
         let tick = self.tick;
@@ -7655,9 +7664,6 @@ impl World {
             tick,
             Emission::of(EventKind::SegmentEnded).value(i64::from(ran)),
         );
-        // In a Lull a seat knows what its commander has seen (M7's
-        // `sense1b`; ruled, question 3, item 351).
-        self.commanders_tell_their_seats();
         self.match_state.close_segment(tick);
         let round = self.match_state.round();
         self.emit(
@@ -7697,6 +7703,7 @@ impl World {
             }
             self.emit(tick, emission);
         }
+        true
     }
 
     /// The Ledger settles (item 19; spec section 7, "Settlement").

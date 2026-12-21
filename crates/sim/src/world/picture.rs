@@ -1244,24 +1244,34 @@ mod tests {
 
     fn world() -> World {
         static BASE: std::sync::OnceLock<World> = std::sync::OnceLock::new();
-        BASE.get_or_init(|| {
-            let rules = RulesTable::load(
-                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("..")
-                    .join("..")
-                    .join("rules")
-                    .join("rules.v1.json"),
-            )
-            .unwrap_or_else(|error| panic!("the committed rules table loads: {error}"));
-            World::new(&WorldConfig {
-                match_seed: crate::DETERMINISM_MATCH_SEED,
-                seats: 2,
-                rules,
-                match_settings: MatchSettings::default(),
-            })
-            .unwrap_or_else(|error| panic!("a world: {error}"))
+        BASE.get_or_init(|| world_with(MatchSettings::default()))
+            .clone()
+    }
+
+    /// A world whose Pushes run ten ticks.
+    fn short_push_world() -> World {
+        world_with(MatchSettings {
+            segment_lengths_ms: vec![500],
+            ..MatchSettings::default()
         })
-        .clone()
+    }
+
+    fn world_with(match_settings: MatchSettings) -> World {
+        let rules = RulesTable::load(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("..")
+                .join("rules")
+                .join("rules.v1.json"),
+        )
+        .unwrap_or_else(|error| panic!("the committed rules table loads: {error}"));
+        World::new(&WorldConfig {
+            match_seed: crate::DETERMINISM_MATCH_SEED,
+            seats: 2,
+            rules,
+            match_settings,
+        })
+        .unwrap_or_else(|error| panic!("a world: {error}"))
     }
 
     fn core(world: &World) -> BeaconId {
@@ -1949,6 +1959,111 @@ mod tests {
         assert!(world.look_in(Holder::Unit(row), known.asset).is_some());
     }
 
+    /// Both Stakes of one group fall in one tick of a Push, as the tick
+    /// itself runs it: the living unit there stands in the field with as
+    /// much of the group's picture as it carries, and the dead one beside
+    /// it, freed in the same tick, leaves nothing in its row.
+    #[test]
+    fn a_whole_group_falling_in_a_push_leaves_its_living_unit_what_it_carries() {
+        let mut world = world();
+        let (one, _) = lone_stake(&mut world, 40);
+        let (other, _) = lone_stake(&mut world, 52);
+        assert!(world.lay_cable_directly(SEAT, one, other), "a cable");
+        steps(&mut world, 2);
+        let named = row_of_beacon(&world, one);
+        assert_eq!(
+            world.holder_of_beacon_row(row_of_beacon(&world, other)),
+            Some(Holder::Group(named)),
+            "the recipe: one group"
+        );
+        for id in 0..world.picture_cap(Holder::Group(named)) {
+            world.tell(Holder::Group(named), look(2_000_u32.saturating_add(id), 1));
+        }
+        let at =
+            crate::defend::live_beacon_at(&world, other).unwrap_or_else(|| panic!("it stands"));
+        let (_, living) = scout_at(&mut world, at);
+        let (_, dead) = scout_at(&mut world, at);
+        world.units_report(|_, _| false);
+        for unit in [living, dead] {
+            assert_eq!(
+                world.holder_of_unit_row(unit),
+                Some(Holder::Group(named)),
+                "the recipe: at the group's Stake"
+            );
+        }
+        let tick = world.tick;
+        world.open_push(tick);
+        for stake in [one, other] {
+            let row = row_of_beacon(&world, stake);
+            if let Some(hp) = world.beacons.hit_points_mut().get_mut(row) {
+                *hp = Hp::ZERO;
+            }
+        }
+        if let Some(hp) = world.units.hit_points_mut().get_mut(dead) {
+            *hp = Hp::ZERO;
+        }
+        steps(&mut world, 1);
+        assert_eq!(world.holder_of_unit_row(living), Some(Holder::Unit(living)));
+        assert_eq!(
+            world.picture_len(Holder::Unit(living)),
+            crate::math::index::row(world.picture_cap(Holder::Unit(living)))
+        );
+        assert_eq!(world.pictures.at_stake(dead), NO_HOLDER);
+        assert_eq!(world.pictures.units.key(dead), Some(super::NO_KEY));
+    }
+
+    /// Ruled (question 3): the seat knows in the Lull what its commander has
+    /// seen, though a Stake falls on the tick the Push closes: its core,
+    /// with the commander in the field, whose picture the tick's regroup
+    /// rebuilds, and an uncabled post with the commander at it, which tells
+    /// what it carried away from there (M7's `sense1b` review, third pass).
+    #[test]
+    fn a_stake_falling_as_the_push_closes_keeps_the_commanders_news() {
+        for core_falls in [true, false] {
+            let mut world = short_push_world();
+            let (post, post_row) = lone_stake(&mut world, 40);
+            let commander = world
+                .commander_of(SEAT)
+                .unwrap_or_else(|| panic!("a commander"));
+            let row = row_of_unit(&world, commander);
+            let place = if core_falls {
+                east(&world, 90)
+            } else {
+                crate::defend::live_beacon_at(&world, post).unwrap_or_else(|| panic!("it stands"))
+            };
+            let tick = world.tick;
+            world.open_push(tick);
+            let ran = world.match_state.segment_ticks().saturating_sub(1);
+            steps(&mut world, ran);
+            assert!(world.place_unit_directly(commander, place), "placed");
+            world.units_report(|_, _| false);
+            let holder = if core_falls {
+                Holder::Unit(row)
+            } else {
+                Holder::Group(post_row)
+            };
+            assert_eq!(world.holder_of_unit_row(row), Some(holder), "the recipe");
+            let seen = look(950, 2);
+            world.tell(holder, seen);
+            assert_eq!(world.look_in(Holder::Seat(SEAT), seen.asset), None);
+            let falls = if core_falls {
+                row_of_beacon(&world, core(&world))
+            } else {
+                post_row
+            };
+            if let Some(hp) = world.beacons.hit_points_mut().get_mut(falls) {
+                *hp = Hp::ZERO;
+            }
+            assert_eq!(world.match_state.phase(), crate::runner::MatchPhase::Push);
+            steps(&mut world, 1);
+            assert_eq!(world.match_state.phase(), crate::runner::MatchPhase::Recap);
+            assert!(
+                world.look_in(Holder::Seat(SEAT), seen.asset).is_some(),
+                "told, the core falling: {core_falls}"
+            );
+        }
+    }
+
     /// A unit never writes into another seat's group, whatever its Stake
     /// column names.
     #[test]
@@ -2062,6 +2177,24 @@ mod tests {
             refused(astray),
             Some(SnapshotError::OutOfRange("picture_at_stake"))
         ));
+        // A Stake of its own that fell, as a tick that settles its death
+        // never leaves it.
+        let mut world = self::world();
+        let (stake, stake_row) = lone_stake(&mut world, 40);
+        let at =
+            crate::defend::live_beacon_at(&world, stake).unwrap_or_else(|| panic!("it stands"));
+        let _ = scout_at(&mut world, at);
+        world.units_report(|_, _| false);
+        let mut fallen = Snapshot::capture(&world).unwrap_or_else(|error| panic!("{error:?}"));
+        assert!(refused(fallen.clone()).is_none(), "the recipe: standing");
+        if let Some(hp) = fallen.beacon_hp.get_mut(stake_row) {
+            *hp = 0;
+        }
+        let error = refused(fallen);
+        assert!(
+            matches!(error, Some(SnapshotError::OutOfRange("picture_at_stake"))),
+            "{error:?}"
+        );
         // The pair's second Stake read as a group of its own: the pair's
         // block now holds two Stakes' looks for one.
         let mut over = saved;

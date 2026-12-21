@@ -2630,42 +2630,15 @@ impl Snapshot {
         Ok(sightings)
     }
 
-    /// What each seat's machines know away from its core (M7's `sense1b`),
-    /// sized as the world's own rule sizes it and refused where a column is
-    /// not the length the world gives it, a holder names no row it could, or
-    /// a look or a strike is of a tick not yet played.
+    /// The pictures' two holder columns hold what a run writes: every named
+    /// row is one the save has, of the seat that names it, and standing.
     ///
     /// # Errors
     ///
-    /// [`SnapshotError::Ragged`] and [`SnapshotError::OutOfRange`].
-    fn restore_pictures(
-        &self,
-        world: &World,
-        seat_count: u32,
-        sightings: &SightingTable,
-    ) -> Result<crate::picture::Pictures, SnapshotError> {
+    /// [`SnapshotError::OutOfRange`].
+    fn check_holders(&self) -> Result<(), SnapshotError> {
         use crate::picture::{HOLDER_SEAT, NO_HOLDER};
-        let mut pictures = crate::picture::Pictures::new(
-            seat_count,
-            sightings.per_seat(),
-            world.beacon_limit(),
-            world.unit_limit(),
-            world.rules().sensing().unit_room.get(),
-        );
         let file = &self.pictures;
-        // A save carries each column up to its last held row
-        // ([`crate::picture::Pictures::held_part`]), never past the table it
-        // describes.
-        if file.group_of.len() > self.beacon_id.len()
-            || file.group_of.len() > pictures.group_of_column().len()
-        {
-            return Err(SnapshotError::Ragged("picture_group_of"));
-        }
-        if file.at_stake.len() > self.unit_id.len()
-            || file.at_stake.len() > pictures.at_stake_column().len()
-        {
-            return Err(SnapshotError::Ragged("picture_at_stake"));
-        }
         // A group's naming row holds the group itself; a unit stands at one of
         // the save's beacon rows, which speaks for a group, for the seat, or,
         // placed since the last pass, for itself alone.
@@ -2690,8 +2663,9 @@ impl Snapshot {
         }) {
             return Err(SnapshotError::OutOfRange("picture_at_stake"));
         }
-        // A group is of one seat, and a unit stands only at a Stake of its
-        // own: no run writes a holder that mixes seats.
+        // A group is of one seat, and a unit stands only at a standing Stake
+        // of its own (one that falls clears its units as it does): no run
+        // writes a holder that mixes seats, or names a fallen Stake.
         let beacon_seat = |row: usize| self.beacon_seat.get(row).copied();
         let mixed_group = file.group_of.iter().enumerate().any(|(row, holder)| {
             *holder != NO_HOLDER
@@ -2705,13 +2679,54 @@ impl Snapshot {
         }
         let mixed_stake = file.at_stake.iter().enumerate().any(|(row, stake)| {
             *stake != NO_HOLDER
-                && usize::try_from(*stake)
-                    .ok()
-                    .is_none_or(|at| beacon_seat(at) != self.unit_seat.get(row).copied())
+                && usize::try_from(*stake).ok().is_none_or(|at| {
+                    beacon_seat(at) != self.unit_seat.get(row).copied()
+                        || self.beacon_hp.get(at).is_none_or(|hp| *hp <= 0)
+                })
         });
         if mixed_stake {
             return Err(SnapshotError::OutOfRange("picture_at_stake"));
         }
+        Ok(())
+    }
+
+    /// What each seat's machines know away from its core (M7's `sense1b`),
+    /// sized as the world's own rule sizes it and refused where a column is
+    /// not the length the world gives it, a holder names no row it could, or
+    /// a look or a strike is of a tick not yet played.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`] and [`SnapshotError::OutOfRange`].
+    fn restore_pictures(
+        &self,
+        world: &World,
+        seat_count: u32,
+        sightings: &SightingTable,
+    ) -> Result<crate::picture::Pictures, SnapshotError> {
+        use crate::picture::NO_HOLDER;
+        let mut pictures = crate::picture::Pictures::new(
+            seat_count,
+            sightings.per_seat(),
+            world.beacon_limit(),
+            world.unit_limit(),
+            world.rules().sensing().unit_room.get(),
+        );
+        let file = &self.pictures;
+        // A save carries each column up to its last held row
+        // ([`crate::picture::Pictures::held_part`]), never past the table it
+        // describes.
+        if file.group_of.len() > self.beacon_id.len()
+            || file.group_of.len() > pictures.group_of_column().len()
+        {
+            return Err(SnapshotError::Ragged("picture_group_of"));
+        }
+        if file.at_stake.len() > self.unit_id.len()
+            || file.at_stake.len() > pictures.at_stake_column().len()
+        {
+            return Err(SnapshotError::Ragged("picture_at_stake"));
+        }
+        self.check_holders()?;
         pictures.restore_holders(&file.group_of, &file.at_stake);
         let refused = |what: &'static str| {
             move |refused: crate::picture::BlocksRefused| match refused {

@@ -104,7 +104,8 @@ falls first reports nothing. The rest is decided.*
   It takes in what the group it is at knows as it leaves: its target first, then what stands (Stakes,
   buildings, wrecks) before what moves, the freshest first, as many as its room holds, so fresh looks
   of units never crowd a group's Stakes out of a unit's room. What it was handed keeps its word,
-  confirmed or not.
+  confirmed or not. **When a Stake falls, the living units at it leave it as it falls**, with what
+  its group knew, by the same rule.
   **Coming to a Stake** is standing in its ground or as near as its pickets walk (their ring is six
   voxels outside, and a picket stops up to two short), measured on the map whatever the heights. So
   a picket warns as it sees.
