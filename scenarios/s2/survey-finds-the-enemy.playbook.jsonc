@@ -3,7 +3,10 @@
 //
 // S2's `surv`, seat 0: deploy a Survey beacon beside the core whose probe area
 // is a strip of ground just outside the enemy core's reach, beside the beacon
-// seat 1 deploys, and field one scout. See survey-finds-the-enemy.scenario.jsonc.
+// seat 1 deploys, and field one scout. Since M7's `sense1b` a scout's news
+// reaches its seat only through a Stake cabled to the core (decisions-log
+// item 357), so the core lays a cable to the post, `b_01`. See
+// survey-finds-the-enemy.scenario.jsonc.
 {
   "schema_version": {"major": 1, "minor": 0},
   "meta": {"title": "Watch the enemy", "author_kind": "HUMAN"},
@@ -15,7 +18,13 @@
           "initial": {"priority": "NORMAL", "mandate": {"survey": {
             "probe_areas": [{"min": {"x": 337, "y": 343, "z": 0}, "max": {"x": 337, "y": 345, "z": 63}}],
             "scout_count": 1}}}},
-        "on_fail": {"action": "ABORT_ROUTE"}}
+        "on_fail": {"action": "ABORT_ROUTE"}},
+      {"label": "wire_post", "timeout_ms": 30000,
+        "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"add_build_target": {"target": {"blueprint_id": "cable",
+            "anchor": {"beacon_anchor": {"beacon_id": "b_00"}},
+            "cable_to": {"beacon_id": "b_01"}}}}]},
+        "on_fail": {"action": "SKIP"}}
     ],
     "handlers": []
   },

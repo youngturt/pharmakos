@@ -1427,6 +1427,16 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Lint),
     },
+    // M7's `reach1` (decisions-log item 355 (1)): an Attack target naming an
+    // enemy beacon, or the nearest known one, rests on a look older than the
+    // reach window. A Stake stands still, so the raid goes and decides on
+    // arrival; the semantics stage compares the age, as `E0418` does.
+    Entry {
+        code: "W0720",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
     // --- I...: information ---------------------------------------------------
     Entry {
         code: "I0001",

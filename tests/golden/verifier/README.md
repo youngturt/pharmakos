@@ -322,7 +322,7 @@ cargo xtask golden --bless              # accepts them
   S2's `atk` merged, so the Attack case carries no `E0013`.
 
 **The sightings, for the cases that read them (S2).** The cases named in
-`verifier.rs`'s `SIGHT_CASES` (`e0418_an_attack_target_seen_too_long_ago`,
+`verifier.rs`'s `SIGHT_CASES` (`w0720_a_raid_on_an_old_look_of_a_beacon`, `E0418` until M7's `reach1`,
 `w0703_a_reference_resting_on_an_old_sighting`) are checked against
 `sight_scope`, the plain fixture with the seat's sightings added and nothing
 else changed:

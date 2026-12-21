@@ -154,8 +154,9 @@ seen, the tick this holder was told, and whether it is unconfirmed.
   itself is confirmed, whatever the grade of the Stake it comes to. The last trusted look at a
   contact is kept beside a newer unconfirmed one, so a doubtful word never takes away a trusted one
   (as item 342 (4) decided for marks).
-- **Seen gone.** Today only a Survey scout forgets a contact, a minute or more after it was seen (kept
-  at S2's demo, item 152 (1), point 6). *Ruled (question 6; item 351):* any machine that sees an old
+- **Seen gone.** Today a Survey scout forgets a contact a minute or more after it was seen (kept at
+  S2's demo, item 152 (1), point 6), and an Attack force that comes to its Stake and finds it gone
+  strikes it off at once (`reach1`, item 356 (2a)). *Ruled (question 6; item 351):* any machine that sees an old
   contact's place empty strikes it off, a Stake or a building at once and a unit after a minute.
   Forgetting keeps the tick the place was seen clear, so an older look that arrives later does not
   bring the contact back.
@@ -178,10 +179,10 @@ seen, the tick this holder was told, and whether it is unconfirmed.
 | A card that marks | its own eyes, as today |
 | A raider, or any unit, firing or firing back | its own eyes |
 | A unit fleeing, following, or choosing whom to chase | its party's eyes |
-| Attack: whether to launch, at what, by which way, and whether that way is closed | its Stake's group's picture, as the force leaves |
-| Attack in the field: the weak point, lost, gone, retarget, whether the way is closed and where to breach | the party's eyes and the ground it has learnt, then what it left with (built for the weak point, lost, gone and arrival in `sense1a`; an unseen quarry is followed, and a retarget chosen, by the seat's fresh sightings until `sense1b`: item 354 (3)) |
+| Attack: whether to launch, at what, by which way, and whether that way is closed | its Stake's group's picture, as the force leaves (built in `sense1b`, item 357) |
+| Attack in the field: the weak point, lost, gone, retarget, whether the way is closed and where to breach | the party's eyes and the ground it has learnt, then what it left with (built for the weak point, lost, gone and arrival in `sense1a`; an unseen quarry is followed, and a retarget chosen, by its Stake's group's picture since `sense1b`, less every Stake a member of the force has found gone, which the force tells its group when it comes home: items 354 (3) and 357) |
 | Defend: a warning, sending guards, a picket | its Stake's group's picture; once out, the party's eyes (built in `sense1a`: "once out" is past the sphere, where a quarry is chosen and kept only by what a guard or picket sees; item 354 (4)) |
-| Survey: which contacts and which ground to look at again | its Stake's group's picture as it leaves; once out, what it carries, the cells it has covered included |
+| Survey: which contacts and which ground to look at again | its Stake's group's picture as it leaves; once out, what it carries, the cells it has covered included (built in `sense1b`, item 357) |
 | Build and Mine crews: whom they flee | in their Stake's ground, its group's picture; away from it, their own eyes; seam safety, the group's picture |
 | A playbook's conditions, guards, `most_threatened`, `SAFEST`, `AVOID_KNOWN_THREATS` | in a Push: what the commander sees, and what it was last told at a Stake (ruled, question 2; item 351) |
 | The commander walking to a Stake it is to work on | the Stake's place as last told; never its true place where the seat has none |
@@ -200,8 +201,17 @@ Consequences worth saying:
 - **The shipped rotes that fire a direct-fire gun on a mark** lose that use, but for a target the gun
   itself sees; they are rewritten in the lane that changes the guns (`sense1a`, item 354). A
   Sentry's eyes see all round, as its sensor always has; only its challenge keeps to its arc.
-- **The Ledger still reads the seat's picture** for a target too old to launch on (`E0418`, `W0709`),
-  and says how old the look is. It adds a warning for a Stake that will not hear of its target.
+- **The Ledger still reads the seat's picture** for a commander too old to hunt (`E0418`, `W0708`),
+  and says how old the look is; for a Stake it warns of an old look (`W0720`) rather than refusing it
+  (below). It adds a warning for a Stake that will not hear of its target.
+- **A raid may go on an old look of a Stake** (ruled, question 7; item 355). Cores stand at least
+  one and a half early Pushes of raider walking apart, about four minutes for a scout, so a look a
+  scout carries home is usually past reach memory by the Lull. A Stake or a building stands still: a
+  raid may go on any remembered look of one, the Ledger warns how old it is, and the raid decides on
+  arrival (built in `reach1`, item 356; a force that finds its Stake gone strikes it off, as
+  question 6 rules). The window still holds for units and commanders, which move. Radio's worth later is
+  fresher news (the ruling's words); whether a Stake still stands, and what guards it, are the main
+  session's examples of it.
 
 ### 4.1 Marks, and the mortar
 
@@ -334,7 +344,8 @@ decided.*
 | `sight0` (built, item 348) | the one sight function, the walk that line of sight will ask, and the figures sections 2, 3.3 and 5 are set from | no | two |
 | `sense0` (built as `sense0a`, item 352) | the contract: eye and top heights and the sensing rows. The rest of it, `sense0b`, is dissolved into the lanes that first write or read each piece (item 353 (6)) | the rules hash | two |
 | `sense1a` (built, items 353 and 354) | the sim: line of sight, in every place section 2 names (part one), and every machine on its own eyes or its party's (part two) | yes | two each |
-| `sense1b` | the sim: groups, reports, what a unit carries, marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`), a report's two times and its unconfirmed flag, carried news, the scouts' routing (item 227, point 32) | yes | two |
+| `reach1` (item 355 (1)) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`) | yes | two |
+| `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries, carried news and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`), a report's two times and its unconfirmed flag | yes | two each |
 | `sense1c` | the sim: a seat's ground and its graph, walking by it, and rule A | yes | two |
 | `sense1d` | the sim: the Sensor Spire, its pulse and its licence | yes | two |
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
@@ -385,3 +396,14 @@ among them and stays held.
    now.
 
 The Push view stays held beside them (section 7), to be brought back with both ways playing.
+
+Asked on 2026-12-19 and answered as recommended (decisions-log item 355):
+
+7. **How does a raid on a far Stake work, when its look comes home on foot?** (changes item 13's
+   plan-time test for a Stake target, and item 150 (2)'s launch rule on the main session's reading.)
+   Recommended: a Stake or a building stands still, so a raid may go on any remembered look of one;
+   the Ledger warns how old the look is, and the raid decides on arrival as today. The 3-minute window
+   still holds for units and commanders, which move. Radio's worth later is fresher news. The other
+   ways, as asked: keep the 3-minute window, so a far raid waits until a Stake cabled home stands near
+   the target, or until radio carries the look; or raise reach memory to about 15 minutes, when the
+   window means little for anything, units included.

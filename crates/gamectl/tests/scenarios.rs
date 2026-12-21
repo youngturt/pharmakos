@@ -238,7 +238,20 @@ const TERRAFORM_LEVELS_A_FOOTPRINT: &str =
 /// where one stands (E0513). The scenario format seals one file for every
 /// round, and the codes in their notes are the proof the gateway's scope
 /// carries the licence, the grown sphere and the Spire round by round.
-const HARNESS_DOOR: &[&str] = &[REFUSING, MORTAR_BREAKS_WALL, RESONANCE_SPIRE, SPIRE_LOST];
+///
+/// M7's `sense1b` (decisions-log item 357) adds two for `mortar-breaks-wall`'s
+/// reason: news travels on foot to a Stake cabled to the core, so
+/// `survey-finds-the-enemy` and `survey-keeps-a-core-fresh` lay a cable from
+/// the core to the Survey post they deploy, named `b_01`, which does not
+/// exist when the seat seals (E0401).
+const HARNESS_DOOR: &[&str] = &[
+    REFUSING,
+    MORTAR_BREAKS_WALL,
+    RESONANCE_SPIRE,
+    SPIRE_LOST,
+    SURVEY_FINDS_THE_ENEMY,
+    SURVEY_KEEPS_A_CORE_FRESH,
+];
 
 /// What a doctored copy is named.
 ///
@@ -1430,11 +1443,13 @@ fn the_survey_scenario_pins_its_beats() {
         "survey-keeps-a-core-fresh",
         SURVEY_KEEPS_A_CORE_FRESH,
         &[
-            // A scout comes within sight of seat 1's core, in round 1.
-            (4_036, "enemy_beacon_found", Some(0)),
+            // A scout that saw seat 1's core in round 1 comes home with it
+            // in round 2 (M7's `sense1b`, decisions-log item 357: news
+            // travels on foot).
+            (7_011, "enemy_beacon_found", Some(0)),
             // The first refresh and the last.
-            (6_276, "sighting_refreshed", Some(0)),
-            (22_796, "sighting_refreshed", Some(0)),
+            (15_371, "sighting_refreshed", Some(0)),
+            (24_966, "sighting_refreshed", Some(0)),
         ],
     );
     let ticks_of = |kind: &str, seat: u8| -> Vec<u32> {
@@ -1447,15 +1462,15 @@ fn the_survey_scenario_pins_its_beats() {
     };
     assert_eq!(
         ticks_of("enemy_beacon_found", 0),
-        vec![4_036],
+        vec![7_011],
         "the core is found once"
     );
-    // Seat 1's core gun starts stood down (decisions-log item 303), so no
-    // scout of seat 0's is shot, and one lives to finish the survey in round 2.
+    // Since M7's `sense1b` the scouts' walks home cost the scan its time:
+    // the area, reported surveyed once in round 2 before it, is not.
     assert_eq!(
         ticks_of("area_surveyed", 0),
-        vec![11_286],
-        "the area is reported surveyed once, in round 2"
+        Vec::<u32>::new(),
+        "the area is not reported surveyed"
     );
     let refreshed = ticks_of("sighting_refreshed", 0);
     let within = |from: u32, to: u32| {
@@ -1470,7 +1485,7 @@ fn the_survey_scenario_pins_its_beats() {
             within(ROUND_2, ROUND_3),
             within(ROUND_3, u32::MAX)
         ),
-        (0, 6, 6),
+        (0, 1, 2),
         "no refresh is due in round 1, and each longer Push has its own: {refreshed:?}"
     );
     assert_eq!(

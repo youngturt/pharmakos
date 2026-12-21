@@ -33,8 +33,10 @@
 //!   table, never from ground truth. With no such sighting the force does not
 //!   launch. **The nearest known enemy beacon** (`nearest` with the filter
 //!   `side: ENEMY_KNOWN`, S2's `atk2`, decisions-log item 150 (2)) is chosen
-//!   the same way: at launch, the nearest enemy beacon the seat holds a fresh
-//!   sighting of and does not see gone, nearest the staging point, ties to the
+//!   the same way: at launch, the nearest enemy beacon the seat holds a
+//!   sighting of, of any age (M7's `reach1`, decisions-log item 355 (1): a
+//!   Stake stands still, so a raid goes on an old look and decides on
+//!   arrival), and does not see gone, nearest the staging point, ties to the
 //!   lowest id. With none the force does not launch either, and each such
 //!   decision is counted (`launch_without_known_beacon`), never sent to a
 //!   default.
@@ -47,8 +49,8 @@
 //!   the seat's last sighting of it; once that sighting is older than the
 //!   reach window the commander is lost. A target that moved or died is
 //!   decided **on arrival** (item 13): `NEAREST_KNOWN` retargets the nearest
-//!   enemy beacon the seat holds a fresh sighting of, nearest where the lost
-//!   target was, ties to the lowest id; `NONE` ends the attack. Raiding a
+//!   enemy beacon the seat holds a sighting of, of any age, nearest where the
+//!   lost target was, ties to the lowest id; `NONE` ends the attack. Raiding a
 //!   voxel, a raider stops to fire at any enemy the force sees in its reach,
 //!   and the attack ends once the force stands at the voxel with none left.
 //! * **Retreat** (`retreat`): fewer than `force_below_pct` of the launch force
@@ -983,8 +985,8 @@ pub struct AttackCounts {
     /// no fresh sighting of an enemy commander, counted per decision.
     pub launch_without_target: u64,
     /// A launch condition that held for a raid on the nearest known enemy
-    /// beacon ([`Aim::NearestKnownBeacon`]) while the seat held no fresh
-    /// sighting of one it does not see gone, counted per decision.
+    /// beacon ([`Aim::NearestKnownBeacon`]) while the seat held no sighting
+    /// of one it does not see gone, counted per decision.
     pub launch_without_known_beacon: u64,
 }
 
@@ -1304,8 +1306,9 @@ fn gather(world: &mut World, row: &mut AttackRow, post: &Post) {
         return;
     }
     let Some((target, aim)) = launch_target(world, row, post) else {
-        // Counted, never silent (E4): a hunt or a raid on the nearest known
-        // beacon with no fresh sighting waits, each under its own reason.
+        // Counted, never silent (E4): a hunt with no fresh sighting, or a raid
+        // on the nearest known beacon with no sighting, waits, each under its
+        // own reason.
         if row.settings.aim == Aim::NearestKnownBeacon {
             world.count_launch_without_known_beacon();
         } else {
@@ -1333,9 +1336,10 @@ fn gather(world: &mut World, row: &mut AttackRow, post: &Post) {
     }
 }
 
-/// What a launch goes after and where: the pinned beacon where the seat last
-/// saw it, a voxel, or the nearest enemy commander or enemy beacon the seat
-/// has a fresh sighting of. `None` when there is nothing to launch at.
+/// What a launch goes after and where: the pinned beacon where the Stake's
+/// group last knew it, a voxel, the nearest enemy commander the group holds
+/// a fresh look of, or the nearest enemy beacon it holds a look of at any
+/// age. `None` when there is nothing to launch at.
 fn launch_target(world: &World, row: &AttackRow, post: &Post) -> Option<(u32, [Fx; 3])> {
     match row.settings.aim {
         Aim::Unset => None,
@@ -1353,7 +1357,9 @@ fn launch_target(world: &World, row: &AttackRow, post: &Post) -> Option<(u32, [F
         }
         Aim::Commander(seat) => nearest_commander(world, post, seat, post.staging),
         // No beacon is excluded at launch.
-        Aim::NearestKnownBeacon => nearest_known_beacon(world, post, None, post.staging),
+        Aim::NearestKnownBeacon => {
+            nearest_known_beacon(world, (post, row.beacon), None, post.staging)
+        }
     }
 }
 
@@ -1422,14 +1428,60 @@ fn nearest_commander(
     best.map(|(_, asset, at)| (asset, at))
 }
 
-/// The nearest enemy beacon `post`'s picture holds a fresh look of, nearest
-/// `from`, ties to the lowest id, other than `not` when it names one and
-/// other than one the group's own sensors see is gone: `NEAREST_KNOWN`'s
-/// retarget, which excludes the lost target, and
-/// [`Aim::NearestKnownBeacon`]'s launch, which excludes nothing.
+/// Strike `target` off what the force of `post` knows: each of its
+/// members' own lists, or the group of the Stake a member stands at (M7's
+/// `reach1`, ported to `sense1b`'s pictures: decisions-log items 351,
+/// question 6, and 356 (2a)). The force saw the place and the Stake is
+/// gone. Its group hears it when a member reports at a Stake (section 3.2 of
+/// `docs/design/sensing.md`), and until then the force's own choices skip
+/// it ([`struck_by_force`]). Members in ascending unit row, so the strikes are
+/// a total order.
+fn forget_disproved(world: &mut World, home: BeaconId, target: u32) {
+    let now = world.tick().raw();
+    for row in 0..crate::math::index::row(world.units().len()) {
+        if !force_member(world, home, row) {
+            continue;
+        }
+        if let Some(holder) = world.holder_of_unit_row(row) {
+            world.strike_off(holder, target, now);
+        }
+    }
+}
+
+/// Whether unit row `row` is a living unit homed to `home`: a member of its
+/// force, which remembers what it has seen whether or not its sensor is on.
+fn force_member(world: &World, home: BeaconId, row: usize) -> bool {
+    let units = world.units();
+    units.homes().get(row) == Some(&home)
+        && units.hit_points().get(row).is_some_and(|hp| hp.is_alive())
+}
+
+/// Whether a member of the force homed to `home` has struck `asset` off as of
+/// a look taken on `seen` or earlier: the force saw its place empty since.
+fn struck_by_force(world: &World, home: BeaconId, asset: u32, seen: u32) -> bool {
+    (0..crate::math::index::row(world.units().len())).any(|row| {
+        force_member(world, home, row)
+            && world.holder_of_unit_row(row).is_some_and(|holder| {
+                world
+                    .struck_of(holder)
+                    .iter()
+                    .any(|gone| gone.asset == asset && gone.tick >= seen)
+            })
+    })
+}
+
+/// The nearest enemy beacon `post`'s picture holds a look of, of any age,
+/// nearest `from`, ties to the lowest id, other than `not` when it names one,
+/// one the group's own sensors see is gone, and one a member of the force
+/// has struck off since its look ([`struck_by_force`]): `NEAREST_KNOWN`'s
+/// retarget, which excludes the lost target, and [`Aim::NearestKnownBeacon`]'s
+/// launch, which excludes nothing. A look's age does not bar it (M7's
+/// `reach1`, decisions-log item 355 (1)): a Stake stands still, and the raid
+/// decides on arrival whether it still stands (item 13). A commander's look
+/// still must be fresh ([`nearest_commander`]), since a commander moves.
 fn nearest_known_beacon(
     world: &World,
-    post: &Post,
+    (post, home): (&Post, BeaconId),
     not: Option<u32>,
     from: [Fx; 3],
 ) -> Option<(u32, [Fx; 3])> {
@@ -1439,12 +1491,12 @@ fn nearest_known_beacon(
         if seen.kind != AssetKind::Beacon.id()
             || not == Some(seen.asset)
             || !crate::defend::enemy(seat, seen.owner)
-            || !fresh(world, seen.tick)
         {
             return;
         }
-        if !alive(world, seen.asset)
-            && world.holder_sees(post.picture, Target::beacon(world.rules(), seen.at))
+        if (!alive(world, seen.asset)
+            && world.holder_sees(post.picture, Target::beacon(world.rules(), seen.at)))
+            || struck_by_force(world, home, seen.asset, seen.tick)
         {
             return;
         }
@@ -1703,9 +1755,19 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
         Aim::Unset => true,
     };
     if lost {
+        // A Stake the force came to and found gone is struck off its seat's
+        // memory (ruled, decisions-log item 351, question 6: a machine that
+        // sees an old contact's place empty strikes it off, a Stake at once),
+        // so neither this force's retarget nor a later launch goes back to
+        // it, now that a look of a Stake serves at any age (M7's `reach1`,
+        // item 356). A commander lost is not: it moved, and its look ages
+        // out of the window.
+        if !hunting {
+            forget_disproved(world, row.beacon, row.target);
+        }
         let retarget = match row.settings.retarget_reading() {
             Retarget::NearestKnown => {
-                nearest_known_beacon(world, post, Some(row.target), row.aim_at)
+                nearest_known_beacon(world, (post, row.beacon), Some(row.target), row.aim_at)
             }
             Retarget::None | Retarget::Unset => None,
         };

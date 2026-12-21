@@ -135,13 +135,15 @@
 //! * **A re-check that finds nothing forgets.** A due sighting whose place one
 //!   of the seat's Survey scouts has in sight, and which no sensor renewed on
 //!   that decision tick, remembers an asset that is no longer there, and the
-//!   seat forgets it ([`World::forget_sighting`]; the sighting table is hashed
-//!   and snapshotted whole, so this is hashed state like any sighting). A
+//!   scout strikes it off (its own list while it is out, its Stake's group at
+//!   home: [`recheck`]; pictures are hashed and snapshotted whole, so this is
+//!   hashed state like any look). A
 //!   sighting younger than [`REFRESH_INTERVAL`] is not due a re-check and is
 //!   kept, so an asset that has just walked out of a scout's sight is still
-//!   remembered where it was last seen. Only a Survey scout's re-check
-//!   forgets: a sphere or a picket that sees the place passively changes no
-//!   memory.
+//!   remembered where it was last seen. Only a Survey scout's re-check, and
+//!   an Attack force that comes to its Stake and finds it gone (M7's
+//!   `reach1`, [`crate::attack`]), strike off: a sphere or a picket that sees
+//!   the place passively changes no memory.
 //! * **Known threats** (decision 12, under item 148's seat sight): a cell or
 //!   a sighting inside the weapon range of an armed enemy asset the seat sees
 //!   now is no destination. The walk itself is the router's: a route that
@@ -2721,10 +2723,14 @@ fn goes_home(world: &World, row: usize, home: BeaconId, here: [Fx; 3]) -> bool {
 
 /// Whether what a scout carries (`own`) is news `picture` plans by: the
 /// group's first enemy beacon, while it holds a look of none, which is what
-/// lets a raid be planned at all, or a contact it struck off itself that the
-/// group still holds (a strike travels only on a unit's own list, since a
-/// hand-off hands looks). Anything else is told when the scout's walk home only just
-/// fits before the Lull ([`goes_home`]): another Stake, a building (a gun's
+/// lets a raid be planned at all, or a standing contact (a Stake or a
+/// building) it struck off itself that the group still holds (a strike
+/// travels only on a unit's own list, since a hand-off hands looks). A unit
+/// it struck off is not: units move, so a unit gone from where it was seen
+/// is no news a raid plans by, and a scout that walked home for each one
+/// would leave the sightings its list holds for it unrenewed. Anything else
+/// is told when the scout's walk home only just fits before the Lull
+/// ([`goes_home`]): another Stake, a building (a gun's
 /// included: a building does not move, and the Survey program already weighs
 /// a gun a scout out sees, [`due_planned`]), a unit's look (units move) or a
 /// re-check. A scout that walked home across the map for each Stake it found
@@ -2743,7 +2749,7 @@ fn news_to_plan_by(world: &World, row: usize, carried: Holder, picture: Holder) 
             && world.struck_of(carried).iter().any(|gone| {
                 world
                     .look_in(picture, gone.asset)
-                    .is_some_and(|held| held.seen <= gone.tick)
+                    .is_some_and(|held| held.seen <= gone.tick && held.kind != AssetKind::Unit.id())
             })
 }
 
@@ -5806,6 +5812,23 @@ mod tests {
         let (carried, picture) = (Holder::Unit(scout), Holder::Group(post));
         world.tell(carried, enemy_look(702, false, 5));
         assert!(!news_to_plan_by(&world, scout, carried, picture));
+    }
+
+    /// A unit the scout struck off is not news to plan by: units move. The
+    /// survey scenario's scouts walked home for one in M7's `sense1b` and
+    /// left the core their lists held for them unrenewed at the Lull.
+    #[test]
+    fn a_struck_unit_is_not_news_to_plan_by() {
+        let (mut world, post, scout) = lone_post_and_scout();
+        let (carried, picture) = (Holder::Unit(scout), Holder::Group(post));
+        world.tell(picture, enemy_look(701, true, 3));
+        let gone = enemy_look(707, false, 4);
+        world.tell(picture, gone);
+        world.strike_off(carried, gone.asset, 9);
+        assert!(
+            !news_to_plan_by(&world, scout, carried, picture),
+            "the group holds the unit's look of tick 4, the scout saw it gone at 9"
+        );
     }
 
     /// A contact the scout struck off that its group still holds, by a look

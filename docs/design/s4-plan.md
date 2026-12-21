@@ -751,7 +751,8 @@ section 9), which are answered before `sense0`: all six as recommended (decision
 |---|---|---|
 | `sight0` (built, item 348) | one sight function in place of several, the walk line of sight will ask, and the figures that set the rooms and the ground's shape; no chain moves | two |
 | `sense0` | proto and rules: eye and top heights and the sensing rows (built as `sense0a`, item 352); its other pieces go to the lanes that first write or read them (item 353 (6)) | two |
-| `sense1a` to `sense1d` | the sim, in order: line of sight and own eyes (built, items 353 and 354); groups, reports, carrying, marks as places, kin on the network and the scouts' routing; a seat's ground, walking by it and rule A; the Sensor Spire | two each |
+| `reach1` (built, item 356) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`; item 355 (1)), before `sense1b` | two |
+| `sense1a` to `sense1d` | the sim, in order: line of sight and own eyes (built, items 353 and 354); groups, reports, carrying and the scouts' routing (`sense1b` part one, built, item 357), then marks as places and kin on the network; a seat's ground, walking by it and rule A; the Sensor Spire | two each |
 | `sense2`, `sense2a` | the gateway (the fog filter, the briefing and recap from reports, the estimates) and the Ledger's warnings | two each |
 | `sense3` | the operator (scouts sent and brought home, reads of the new picture, the Spire as a play) | two |
 | `sense4` | the client (dimmed ground, last-seen marks, unconfirmed contacts); waits for the Push view | two |

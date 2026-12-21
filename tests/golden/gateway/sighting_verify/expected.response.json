@@ -91,21 +91,27 @@
           "map_refs": []
         },
         {
-          "code": "W0701",
+          "code": "W0720",
           "severity": "warning",
-          "path": "/declarative/route/0",
+          "path": "/declarative/route/2/place_beacon/initial/mandate/attack/target/beacon/beacon_id",
           "related_paths": [],
-          "message": "the route needs at least 351100 ms if every step runs, and the coming segment is 300000 ms.",
-          "beginner": "There is not time for this whole route this round.",
+          "message": "`e_01` was last seen 289450 ms ago, older than the reach window, 180000 ms; a beacon does not move, so the raid still goes on an old look, and decides where it arrives whether its beacon still stands.",
+          "beginner": "Your side's look at the enemy beacon this raid goes to is old. The raid still goes, but the beacon may have fallen or gained guns since; a scout's fresh look tells you.",
           "suggestions": [],
-          "map_refs": []
+          "map_refs": [
+            {
+              "x": 337,
+              "y": 350,
+              "z": 29
+            }
+          ]
         },
         {
           "code": "I0001",
           "severity": "info",
           "path": "/declarative/route",
           "related_paths": [],
-          "message": "the route is at least 331600 ms of walking, between the places it names.",
+          "message": "the route is at least 326400 ms of walking, between the places it names.",
           "beginner": "The least time the walking can take; going round anything in the way takes longer.",
           "suggestions": [],
           "map_refs": []
@@ -121,10 +127,10 @@
           "map_refs": []
         }
       ],
-      "report_hash": "/ntyRMTIRB0=",
+      "report_hash": "6OAs9HvYPZ8=",
       "rules_hash": "aVvWc0d7FD8=",
       "plan_fingerprint": "s/Nmt34GUnc=",
-      "verifier_version": "0.1.0-s4.16",
+      "verifier_version": "0.1.0-s4.17",
       "size_units": 4,
       "size_budget": 128,
       "left_out": [
@@ -139,7 +145,7 @@
     "_status": {
       "phase": "lull",
       "phase_remaining_ms": 599950,
-      "segment_length_ms": 300000,
+      "segment_length_ms": 480000,
       "round": 2
     }
   }

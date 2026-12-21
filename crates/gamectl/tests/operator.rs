@@ -1949,8 +1949,12 @@ const SURVEY_MATCHES: [(u64, u32); 5] = [
 /// its core a round after it stands, [`pharmakos_operator::JoinRound`]), and
 /// a scout that sees a far core in round 2 or 3 is not home with it before
 /// that round's Lull: the seats first hear of an enemy beacon in rounds 3 to
-/// 5, two of the twelve by the round after their post.
-const SURVEY_POSTS: (usize, usize) = (12, 2);
+/// 5, two of the twelve by the round after their post. Merged with M7's
+/// `reach1` (decisions-log item 356), the one sim change that merge brings,
+/// five of the twelve do: a raid now launches on an old look of a Stake, so
+/// raids that did not launch before walk out, and what they see comes home
+/// with them as a scout's news does.
+const SURVEY_POSTS: (usize, usize) = (12, 5);
 
 /// Spec section 14's Survey post through the real gateway (S3's plan,
 /// decision 3), looking over the half of the ground away from the seat's core

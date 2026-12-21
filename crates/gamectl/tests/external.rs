@@ -68,12 +68,19 @@ fn fresh_dir(name: &str) -> PathBuf {
     dir
 }
 
-/// Run one command line in process, from the workspace root.
+/// Run one command line in process, from the workspace root, on the stack
+/// `gamectl`'s `main` runs every command on
+/// (`pharmakos_plan_core::stack::player_text_thread`): a match command hosts a
+/// whole match, which the test thread's own size was never measured against.
 fn gamectl(args: &[&str]) -> pharmakos_gamectl::Outcome {
     let root = root();
     let mut all: Vec<String> = vec![String::from("--root"), root.display().to_string()];
     all.extend(args.iter().map(|arg| (*arg).to_owned()));
-    pharmakos_gamectl::run(all, &root)
+    pharmakos_plan_core::stack::player_text_thread("gamectl test")
+        .spawn(move || pharmakos_gamectl::run(all, &root))
+        .expect("the command's thread starts")
+        .join()
+        .unwrap_or_else(|_| panic!("the command panicked"))
 }
 
 fn dir_arg(dir: &Path) -> String {

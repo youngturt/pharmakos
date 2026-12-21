@@ -798,8 +798,16 @@ impl World {
     }
 
     /// What `holder` knows, its looks and its strikes, told to `seat` at
-    /// `now`; `holder` keeps it all.
+    /// `now`; `holder` keeps it all. What a group tells its seat this way is
+    /// what its Stakes' sensors and the scouts that reported to it saw, so
+    /// it raises the lines a scout's report to the seat raises
+    /// ([`crate::survey::reported`]: an enemy beacon found, a sighting
+    /// refreshed), at the tick the seat is told (`sensing.md`, section 7):
+    /// a post's news a commander brings home is said when it comes home. A
+    /// commander's own looks raise none, as a unit's report other than a
+    /// scout's raises none.
     fn tell_seat_from(&mut self, seat: SeatId, holder: Holder, now: u32) {
+        let lines = matches!(holder, Holder::Group(_));
         let mut moved = core::mem::take(&mut self.pictures.moved);
         let mut struck = core::mem::take(&mut self.pictures.moved_struck);
         moved.clear();
@@ -810,7 +818,12 @@ impl World {
             self.strike_off(Holder::Seat(seat), gone.asset, gone.tick);
         }
         for look in &moved {
-            self.tell(Holder::Seat(seat), Look { told: now, ..*look });
+            let told = Look { told: now, ..*look };
+            let before = self.look_in(Holder::Seat(seat), look.asset);
+            let wrote = self.tell(Holder::Seat(seat), told);
+            if lines {
+                crate::survey::reported(self, Holder::Seat(seat), told, before, wrote);
+            }
         }
         moved.clear();
         struck.clear();
@@ -1579,6 +1592,44 @@ mod tests {
             world.look_in(Holder::Group(lone_row), seen.asset).is_some(),
             "and kept"
         );
+        assert_eq!(
+            found_lines(&world),
+            1,
+            "the post's news is said as it comes home"
+        );
+    }
+
+    /// A commander's own look of an enemy Stake, told as the Push closes,
+    /// raises no line: only a scout's news or a group's says one.
+    #[test]
+    fn a_commanders_own_look_told_as_the_push_closes_raises_no_line() {
+        let mut world = world();
+        let commander = world
+            .commander_of(SEAT)
+            .unwrap_or_else(|| panic!("a commander"));
+        let row = row_of_unit(&world, commander);
+        let far = east(&world, 90);
+        assert!(world.place_unit_directly(commander, far), "out");
+        world.units_report(|_, _| false);
+        let seen = stake_look(1001, 4);
+        world.tell(Holder::Unit(row), seen);
+        world.commanders_tell_their_seats();
+        assert!(
+            world.look_in(Holder::Seat(SEAT), seen.asset).is_some(),
+            "told"
+        );
+        assert_eq!(found_lines(&world), 0, "and no line said");
+    }
+
+    /// How many `enemy_beacon_found` lines the world holds for [`SEAT`].
+    fn found_lines(world: &World) -> usize {
+        world
+            .events()
+            .iter()
+            .filter(|event| {
+                event.kind == crate::events::EventKind::EnemyBeaconFound && event.seat == Some(SEAT)
+            })
+            .count()
     }
 
     /// Decided (section 3.2): a unit leaving is handed what stands before

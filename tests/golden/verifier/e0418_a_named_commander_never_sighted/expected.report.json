@@ -19,14 +19,14 @@
       "code": "E0418",
       "severity": "ERROR",
       "path": "/declarative/route/0/place_beacon/initial/mandate/attack/target/enemy_commander",
-      "message": "the seat has no sighting of seat 1's commander; this Attack target must have been seen within the reach window, 180000 ms, when the playbook is sealed.",
-      "beginner": "An Attack beacon attacks what the seat has seen recently. Look again with a scout, or choose a target the seat has seen."
+      "message": "the seat has no sighting of seat 1's commander; this Attack target must be one the seat has seen when the playbook is sealed: an enemy beacon at any time, a commander within the reach window, 180000 ms.",
+      "beginner": "An Attack beacon attacks what the seat has seen: a beacon it has ever seen, or a commander seen recently. Look with a scout, or choose a target the seat has seen."
     }
   ],
-  "report_hash": "+eSzmIz2yXw=",
+  "report_hash": "UDjOWzw+IQk=",
   "rules_hash": "aVvWc0d7FD8=",
   "plan_fingerprint": "5vTfDNd5ku8=",
-  "verifier_version": "0.1.0-s4.16",
+  "verifier_version": "0.1.0-s4.17",
   "size_units": 1,
   "size_budget": 128
 }

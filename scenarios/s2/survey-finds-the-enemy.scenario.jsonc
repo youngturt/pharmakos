@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // S2's `surv` (S2's plan, task `surv`): full Survey through the playbook door,
-// on the golden seed, in one Push of five minutes.
+// on the golden seed, in two Pushes of five minutes (one until M7's
+// `sense1b`, decisions-log item 357: since then news travels on foot, and
+// the scout's walk home with the find takes the second).
 //
 //   seat 0  seals scenarios/s2/survey-finds-the-enemy.playbook.jsonc: it
 //           deploys a Survey beacon beside its core with one probe area, a
@@ -11,7 +13,10 @@
 //           map to the strip's unexplored cell, marks it, and from there sees
 //           the outpost (and, from rules revision 8, whose scout sees 28
 //           voxels, seat 1's core 24 voxels off as well: the strip is outside
-//           the core's gun and inside a scout's sight);
+//           the core's gun and inside a scout's sight). Its seat is told
+//           when the scout comes home to the post, which the core cables
+//           in round 1, so the playbook is sealed through the harness door
+//           (it names the post, `b_01`, before it stands: E0401);
 //   seat 1  seals scenarios/s2/survey-finds-the-enemy-seat1.playbook.jsonc: it
 //           deploys an outpost beacon inside its core's sphere.
 //
@@ -31,7 +36,7 @@
   },
 
   "rules": "rules/rules.v1.json",
-  "round_limit": 1,
+  "round_limit": 2,
 
   "seats": [
     { "seat": 0, "kind": "playbook", "playbook": "scenarios/s2/survey-finds-the-enemy.playbook.jsonc" },
@@ -39,7 +44,8 @@
   ],
 
   "segments": [
-    { "index": 0, "length_ms": 300000, "note": "The deploys, the scout's walk, its scan and its find." }
+    { "index": 0, "length_ms": 300000, "note": "The deploys, the cable, the scout's walk, its scan and its find." },
+    { "index": 1, "length_ms": 300000, "note": "The scout walks home with the find, and the seat is told." }
   ],
 
   "assertions": [
@@ -51,8 +57,8 @@
       "note": "The Survey beacon fields its scout." },
     { "assert": "event_fired", "event": "area_surveyed", "seat": 0, "by_tick": 6000,
       "note": "The scout marks the probe area's one cell." },
-    { "assert": "event_fired", "event": "enemy_beacon_found", "seat": 0, "by_tick": 6000,
-      "note": "From there it sees seat 1's outpost, a beacon seat 0 had never seen." },
+    { "assert": "event_fired", "event": "enemy_beacon_found", "seat": 0, "by_tick": 12000,
+      "note": "From there it sees seat 1's outpost, a beacon seat 0 had never seen, and brings it home." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/survey-finds-the-enemy/expected.hashes.txt",
       "note": "Byte-identical on Windows, Linux and macOS; pins the explored table and the scout's walk. Re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }
