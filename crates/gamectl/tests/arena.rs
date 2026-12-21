@@ -706,7 +706,13 @@ fn the_arenas_result_counts_each_seats_study() {
 /// matches, never in both of one seed's. Where it strips, the rest of the loop
 /// plays every time. So each seed is pinned with the rotation it strips in,
 /// and the other rotation of the same seed, where it is told of no gun, strips
-/// nothing.
+/// nothing. When a change moves the chains and these two stop stripping,
+/// find two again the way these were found: play the match-up over
+/// `scenarios/arena/hundred.seeds.txt` (`gamectl arena
+/// scenarios/arena/sapper.scenario.jsonc --seeds
+/// scenarios/arena/hundred.seeds.txt`) and take, from the result's
+/// `tampering` rows, a seed on which the Sapper strips with it at seat 0 and
+/// one with it at seat 1.
 #[test]
 fn a_sapper_strips_a_sentry_and_easy_scans_the_stake_it_left_in_doubt() {
     let loaded = scenario::load(&root(), Path::new(SAPPER)).expect("a valid match-up");

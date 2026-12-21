@@ -3376,6 +3376,108 @@ fn a_force_that_finds_its_stake_gone_strikes_it_off() {
     );
 }
 
+/// A pinned raid's force that found its Stake gone sends no later wave
+/// back to it, though its group, which the force never reaches again from
+/// a staging point past the post's reach, still remembers the Stake: the
+/// next wave is sent from the staging point, where the arrival rule decides
+/// it at once (M7's `sense1b` review; until the fix every wave walked back to
+/// the place).
+#[test]
+fn a_pinned_raid_sends_no_wave_back_to_a_stake_its_force_found_gone() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    // Seat 1's Stake out of the force's sight and past the post's reach,
+    // seen by a scout of seat 0's beside it, which brings the news home.
+    let gone_at = ground(&fixture, here, 45, 0);
+    let gone = beacon(&mut fixture, seat(1), gone_at, MandateKind::Build, 0);
+    let staging = ground(&fixture, here, -40, 0);
+    let staging_voxel = [
+        i16::try_from(staging[0].floor_voxels()).unwrap(),
+        i16::try_from(staging[1].floor_voxels()).unwrap(),
+        i16::try_from(staging[2].floor_voxels()).unwrap(),
+    ];
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        RETURN_FIRE,
+        AttackSettings {
+            waves: 3,
+            staging: Some(staging_voxel),
+            ..raid(Aim::Beacon(gone), 2)
+        },
+    );
+    // A force of two launches; one raider waits at the staging point, and
+    // the second joins it once the Stake has fallen, so the first wave goes
+    // after the fall. At the staging point, so the test is not about the
+    // walk there.
+    unit(&mut fixture, seat(0), post, UnitKind::Raider, staging);
+    let home = core(&fixture, seat(0));
+    let scout_at = ground(&fixture, gone_at, -6, 0);
+    let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    bring_news(&mut runner, scout, post, &mut log);
+    assert!(
+        play_until(&mut runner, 100, &mut log, |world, _| known_at(
+            world, post, gone
+        )),
+        "the post knows the Stake"
+    );
+    hit(
+        runner.world_mut(),
+        DamageTarget::Unit(scout),
+        1_000_000,
+        seat(1),
+    );
+    play(&mut runner, 2, &mut log);
+    hit(
+        runner.world_mut(),
+        DamageTarget::Beacon(gone),
+        1_000_000,
+        seat(1),
+    );
+    play(&mut runner, 2, &mut log);
+    assert_eq!(
+        fired(&log, EventKind::AttackLaunched),
+        0,
+        "the recipe: no wave before the fall"
+    );
+    runner.world_mut().set_common(
+        post,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    unit(runner.world_mut(), seat(0), post, UnitKind::Raider, staging);
+    let ended = play_until(&mut runner, 3_000, &mut log, |_, log| {
+        fired(log, EventKind::AttackEnded) >= 1
+    });
+    assert!(
+        ended,
+        "the first wave came to the place and found nothing: {:?}",
+        log.iter()
+            .filter(|event| event.kind == EventKind::AttackLaunched)
+            .collect::<Vec<_>>()
+    );
+    play(&mut runner, 1_500, &mut log);
+    let raw = AssetId::of_beacon(gone).unwrap().raw();
+    assert!(
+        seen_at(runner.world(), post, raw).is_some(),
+        "the recipe: the group never heard"
+    );
+    let launches: Vec<&Event> = log
+        .iter()
+        .filter(|event| event.kind == EventKind::AttackLaunched)
+        .collect();
+    let first = launches.first().expect("a first wave").at;
+    assert!(
+        launches.iter().skip(1).all(|later| later.at != first),
+        "no later wave is sent to the place the first found empty: {launches:?}"
+    );
+}
+
 /// M7's `reach1` on `sense1b`'s pictures: in the field, a force's retarget
 /// skips every Stake a member of the force has struck off, though its group,
 /// which it has not reached again, still remembers them. Two remembered

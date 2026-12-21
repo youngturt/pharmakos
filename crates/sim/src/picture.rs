@@ -763,9 +763,9 @@ pub struct Pictures {
     pub(crate) next: Reserved<u32>,
     /// Scratch: the looks gathered for each holder a pass re-forms, by the
     /// new holder's naming row (or [`HOLDER_SEAT`] with the seat beside it).
-    pub(crate) gather: Reserved<(u32, u8, Look)>,
+    pub(crate) gather: Reserved<(u32, Look)>,
     /// Scratch: the struck rows gathered as [`Pictures::gather`].
-    pub(crate) gather_struck: Reserved<(u32, u8, Struck)>,
+    pub(crate) gather_struck: Reserved<(u32, Struck)>,
     /// Scratch: the looks one report or one hand-off moves.
     pub(crate) moved: Reserved<Look>,
     /// Scratch: the struck rows one report moves.

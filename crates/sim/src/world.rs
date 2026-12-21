@@ -7022,6 +7022,7 @@ impl World {
                     if self.units.release(row) {
                         self.refs.retired();
                     }
+                    self.forget_unit_row(row.index());
                     self.router.reset(row.raw());
                 }
             }

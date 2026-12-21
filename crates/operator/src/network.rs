@@ -162,7 +162,9 @@ pub(crate) fn network(
     if !matches!(core_hold, Hold::Vouched | Hold::Commissioned) {
         return Err(NetworkRound::CoreNotVouched);
     }
-    let partner = partner(situation, core.at, radius, vouches).ok_or(NetworkRound::NoPartner)?;
+    let partner = partner(situation, core.at, radius, vouches)
+        .map_err(NetworkRound::Refused)?
+        .ok_or(NetworkRound::NoPartner)?;
     let list = core_list(wire, reads, &core.id).map_err(NetworkRound::Refused)?;
     if !list.building {
         return Err(NetworkRound::CoreNotBuilding);
@@ -202,14 +204,18 @@ pub(crate) fn network(
 }
 
 /// The partner (module docs), its `b_NN` and its holdfast; `None` when no
-/// Stake qualifies, or a distance does not fit the arithmetic.
+/// Stake qualifies. A radius or a distance that does not fit the arithmetic
+/// is no place the gateway could have named: the answer is refused as
+/// malformed.
 fn partner(
     situation: &Situation,
     core: [i32; 3],
     radius: i64,
     vouches: bool,
-) -> Option<(String, Hold)> {
-    let reach = radius.checked_mul(radius)?;
+) -> Result<Option<(String, Hold)>, Refused> {
+    let reach = radius
+        .checked_mul(radius)
+        .ok_or_else(|| malformed("list_beacons", "a sphere too wide to square"))?;
     let mut best: Option<(i64, String, Hold)> = None;
     for beacon in situation.own_beacons().filter(|beacon| !beacon.core) {
         let Some(hold) = situation.hold(&beacon.id) else {
@@ -223,7 +229,8 @@ fn partner(
         if !may {
             continue;
         }
-        let distance = columns_apart(beacon.at, core)?;
+        let distance = columns_apart(beacon.at, core)
+            .ok_or_else(|| malformed("list_beacons", "a Stake too far to measure"))?;
         if distance == 0 || distance > reach {
             continue;
         }
@@ -237,7 +244,7 @@ fn partner(
             best = Some((distance, beacon.id.clone(), hold));
         }
     }
-    best.map(|(_, id, hold)| (id, hold))
+    Ok(best.map(|(_, id, hold)| (id, hold)))
 }
 
 /// What became of a round's cables from the core to the Stakes beside it
@@ -266,8 +273,9 @@ pub enum JoinRound {
         /// The Stakes cabled, by `b_NN`.
         stakes: Vec<String>,
     },
-    /// The gateway refused the core's `get_beacon`, or answered it malformed:
-    /// the plan without the rows was offered.
+    /// The gateway refused the core's `get_beacon`, or answered it, or its
+    /// list of the seat's Stakes, malformed: the plan without the rows was
+    /// offered.
     Refused(Refused),
 }
 
@@ -295,7 +303,9 @@ pub(crate) fn joins(
     }
     let core = situation.core().ok_or(JoinRound::NotWanted)?;
     let radius = core.sphere_radius_voxels.ok_or(JoinRound::NotWanted)?;
-    let reach = radius.checked_mul(radius).ok_or(JoinRound::NotWanted)?;
+    let reach = radius.checked_mul(radius).ok_or_else(|| {
+        JoinRound::Refused(malformed("list_beacons", "a sphere too wide to square"))
+    })?;
     let list = core_list(wire, reads, &core.id).map_err(JoinRound::Refused)?;
     if !list.building {
         return Err(JoinRound::CoreNotBuilding);
@@ -306,11 +316,11 @@ pub(crate) fn joins(
         if partner || list.cables(&beacon.id) {
             continue;
         }
-        // A distance that does not fit the arithmetic is no Stake beside the
-        // core, as the partner's is not.
-        let Some(distance) = columns_apart(beacon.at, core.at) else {
-            continue;
-        };
+        // A distance that does not fit the arithmetic is no place the
+        // gateway could have named, as the partner's is not.
+        let distance = columns_apart(beacon.at, core.at).ok_or_else(|| {
+            JoinRound::Refused(malformed("list_beacons", "a Stake too far to measure"))
+        })?;
         // A Stake of the core's column is not cabled: a cable joins two
         // different columns' Stakes.
         if distance == 0 || distance > reach {

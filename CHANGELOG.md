@@ -31,7 +31,9 @@ section collects what lands, and the next tag's own pull request renames it to t
   you; a Stake not joined keeps its news to itself, and the machines working from it act on it. A
   scout brings what it saw home: it walks back at once with the first enemy Stake its post has
   seen, and otherwise just before the Lull. As the Push closes, your commander tells you what it
-  saw and what any Stake it stands by knows. Easy cables its posts to its core.
+  saw and what any Stake it stands by knows. Easy cables its posts to its core. What the screen
+  and the Ledger show is not narrowed yet: they still include what your machines see at the
+  moment, until the next M7 build.
 
 ## 0.4.0-m6
 

@@ -2690,6 +2690,28 @@ impl Snapshot {
         }) {
             return Err(SnapshotError::OutOfRange("picture_at_stake"));
         }
+        // A group is of one seat, and a unit stands only at a Stake of its
+        // own: no run writes a holder that mixes seats.
+        let beacon_seat = |row: usize| self.beacon_seat.get(row).copied();
+        let mixed_group = file.group_of.iter().enumerate().any(|(row, holder)| {
+            *holder != NO_HOLDER
+                && *holder != HOLDER_SEAT
+                && usize::try_from(*holder)
+                    .ok()
+                    .is_none_or(|name| beacon_seat(name) != beacon_seat(row))
+        });
+        if mixed_group {
+            return Err(SnapshotError::OutOfRange("picture_group_of"));
+        }
+        let mixed_stake = file.at_stake.iter().enumerate().any(|(row, stake)| {
+            *stake != NO_HOLDER
+                && usize::try_from(*stake)
+                    .ok()
+                    .is_none_or(|at| beacon_seat(at) != self.unit_seat.get(row).copied())
+        });
+        if mixed_stake {
+            return Err(SnapshotError::OutOfRange("picture_at_stake"));
+        }
         pictures.restore_holders(&file.group_of, &file.at_stake);
         let refused = |what: &'static str| {
             move |refused: crate::picture::BlocksRefused| match refused {
@@ -2704,6 +2726,33 @@ impl Snapshot {
         pictures
             .restore_blocks(&groups, &units, &seat_struck)
             .map_err(|(what, why)| refused(what)(why))?;
+        // A group keeps at most `sensing.group_room_per_stake` looks for each
+        // Stake in it, up to the seat's whole room (section 3.3).
+        let per_stake = world.rules().sensing().group_room_per_stake.get();
+        let whole = sightings.per_seat();
+        for block in 0..pictures.groups().blocks() {
+            let held = pictures.groups().looks(block).len();
+            if held == 0 {
+                continue;
+            }
+            let named =
+                u32::try_from(block).map_err(|_| SnapshotError::OutOfRange("picture_groups"))?;
+            let members = file
+                .group_of
+                .iter()
+                .enumerate()
+                .filter(|(row, holder)| {
+                    **holder == named || (*row == block && **holder == NO_HOLDER)
+                })
+                .count()
+                .max(1);
+            let members =
+                u32::try_from(members).map_err(|_| SnapshotError::OutOfRange("picture_groups"))?;
+            let cap = per_stake.saturating_mul(members).min(whole);
+            if held > crate::math::index::row(cap) {
+                return Err(SnapshotError::OutOfRange("picture_groups"));
+            }
+        }
         Ok(pictures)
     }
 

@@ -1351,8 +1351,13 @@ fn launch_target(world: &World, row: &AttackRow, post: &Post) -> Option<(u32, [F
             // A target the seat holds no sighting of and that is gone is
             // decided at once, from the staging point.
             // E7: rule: a pinned target the seat no longer remembers is sought from the staging point, where the arrival rule decides it at once; never from ground truth
-            let place =
-                sighting_of(world, post.picture, asset.raw()).map_or(post.staging, |(at, _)| at);
+            // A look the force itself has since seen disproved, which its
+            // group has not yet heard, is no place to send a wave: the force
+            // is sent from the staging point, where the arrival rule decides
+            // it at once (decisions-log item 356 (2a)).
+            let place = sighting_of(world, post.picture, asset.raw())
+                .filter(|(_, seen)| !struck_by_force(world, row.beacon, asset.raw(), *seen))
+                .map_or(post.staging, |(at, _)| at);
             Some((asset.raw(), place))
         }
         Aim::Commander(seat) => nearest_commander(world, post, seat, post.staging),

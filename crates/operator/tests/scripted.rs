@@ -8851,6 +8851,25 @@ fn easy_cables_its_core_to_a_stake_inside_its_sphere() {
     );
 }
 
+/// The round's network partner is cabled by the network's own step, never
+/// by the core's cables as well: one cable row to it in the sealed plan, so
+/// no patch carries two rows for one pair (M7's `sense1b` review).
+#[test]
+fn easy_leaves_the_networks_partner_to_the_networks_own_cable() {
+    let mut world = networked(&[("b_01", [-12, 0], "unkeyed", Some(true))]);
+    world.offers.push_back(Offer::Accept);
+    let (script, played) = play(world);
+    assert_eq!(
+        played.network,
+        NetworkRound::Written {
+            partner: String::from("b_01")
+        },
+        "the recipe: the network cables b_01"
+    );
+    assert_eq!(played.joins, JoinRound::Joined, "{}", played.why);
+    assert!(cables_laid(&script.transcript).is_empty());
+}
+
 /// A Stake past the core's sphere is no Stake beside it, and one the core's
 /// Build list already cables is joined: neither is cabled again.
 #[test]

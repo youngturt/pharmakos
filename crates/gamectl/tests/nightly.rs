@@ -11,8 +11,9 @@
 //! * every arm's playbook **qualifies**, and each arm plays **one round on its
 //!   own seed** through `submit_plan`, with no refusal and its event
 //!   assertions held, from each of the two seats the nightly puts it on;
-//! * the Rusher plays **two rounds** on its own seed from each seat and
-//!   launches its raid in round 2 (S3's `nite3`; decisions-log item 151 (4)),
+//! * the Rusher plays **three rounds** on its own seed from each seat and
+//!   launches its raid by round 3 (S3's `nite3`, decisions-log item 151 (4);
+//!   round 2 until M7's `sense1b`, item 357),
 //!   so its band cannot turn into a floor between two nights without a red
 //!   pull request, and each night's result counts every seat's launches per
 //!   round and the hunts that never launched (E14);
@@ -247,6 +248,27 @@ fn rusher_launches_by_round_three_on_its_own_seed() {
         let played = run::play(&root(), &cut)
             .unwrap_or_else(|failure| panic!("rusher on seat {arm_seat}: {}", failure.message));
         assert_eq!(played.segments.len(), 3, "three rounds played");
+        // Each event's round is the segment it was read in: round 1 is ticks
+        // 1 to the first segment's length, each later round the ticks of its
+        // own segment after it, and the Lull between two stands on the
+        // tick the first of them ends.
+        let mut ends = vec![0_u32];
+        for ticks in &played.segments {
+            let last = ends.last().copied().expect("a start");
+            ends.push(last.checked_add(*ticks).expect("a match of u32 ticks"));
+        }
+        for fired in &played.events {
+            let round = usize::try_from(fired.round).expect("a round");
+            let inside = round >= 1
+                && ends
+                    .get(round - 1)
+                    .zip(ends.get(round))
+                    .is_some_and(|(from, to)| fired.tick >= *from && fired.tick <= *to);
+            assert!(
+                inside,
+                "rusher on seat {arm_seat}: {fired:?} is not in its round"
+            );
+        }
         let launches: Vec<(u32, u32)> = played
             .events
             .iter()

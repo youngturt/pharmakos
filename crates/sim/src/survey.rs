@@ -2728,7 +2728,8 @@ fn goes_home(world: &World, row: usize, home: BeaconId, here: [Fx; 3]) -> bool {
 /// travels only on a unit's own list, since a hand-off hands looks). A unit
 /// it struck off is not: units move, so a unit gone from where it was seen
 /// is no news a raid plans by, and a scout that walked home for each one
-/// would leave the sightings its list holds for it unrenewed. Anything else
+/// would leave the sightings its list holds for it unrenewed; nor is a
+/// commander, which moves too. Anything else
 /// is told when the scout's walk home only just fits before the Lull
 /// ([`goes_home`]): another Stake, a building (a gun's
 /// included: a building does not move, and the Survey program already weighs
@@ -2747,9 +2748,11 @@ fn news_to_plan_by(world: &World, row: usize, carried: Holder, picture: Holder) 
     first
         || matches!(carried, Holder::Unit(_))
             && world.struck_of(carried).iter().any(|gone| {
-                world
-                    .look_in(picture, gone.asset)
-                    .is_some_and(|held| held.seen <= gone.tick && held.kind != AssetKind::Unit.id())
+                world.look_in(picture, gone.asset).is_some_and(|held| {
+                    held.seen < gone.tick
+                        && (held.kind == AssetKind::Beacon.id()
+                            || held.kind == AssetKind::Structure.id())
+                })
             })
 }
 
@@ -5811,6 +5814,35 @@ mod tests {
         let (mut world, post, scout) = lone_post_and_scout();
         let (carried, picture) = (Holder::Unit(scout), Holder::Group(post));
         world.tell(carried, enemy_look(702, false, 5));
+        assert!(!news_to_plan_by(&world, scout, carried, picture));
+    }
+
+    /// Nor is a commander it struck off: commanders move too (M7's
+    /// `sense1b` review).
+    #[test]
+    fn a_struck_commander_is_not_news_to_plan_by() {
+        let (mut world, post, scout) = lone_post_and_scout();
+        let (carried, picture) = (Holder::Unit(scout), Holder::Group(post));
+        world.tell(picture, enemy_look(701, true, 3));
+        let gone = crate::picture::Look {
+            kind: AssetKind::Commander.id(),
+            ..enemy_look(708, false, 4)
+        };
+        world.tell(picture, gone);
+        world.strike_off(carried, gone.asset, 9);
+        assert!(!news_to_plan_by(&world, scout, carried, picture));
+    }
+
+    /// A look taken on the strike's own tick outlives the strike
+    /// (`Blocks::strike`), so it is no news a raid plans by.
+    #[test]
+    fn a_look_of_the_strikes_own_tick_is_not_news_to_plan_by() {
+        let (mut world, post, scout) = lone_post_and_scout();
+        let (carried, picture) = (Holder::Unit(scout), Holder::Group(post));
+        world.tell(picture, enemy_look(701, true, 3));
+        let gone = enemy_look(709, true, 9);
+        world.tell(picture, gone);
+        world.strike_off(carried, gone.asset, 9);
         assert!(!news_to_plan_by(&world, scout, carried, picture));
     }
 

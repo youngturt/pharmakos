@@ -68,7 +68,7 @@
 {
   "format": "pharmakos.scenario.v1",
   "name": "survey-keeps-a-core-fresh",
-  "summary": "Seat 0's Survey scouts find seat 1's core in round 1, tell it in round 2 and refresh its sighting in every later Push, though each Push is longer than the reach window, so seat 0 holds it fresh at every Lull.",
+  "summary": "Seat 0's Survey scouts find seat 1's core in round 1, tell it in round 2 and refresh its sighting in every later Push, though each Push is longer than the reach window, so seat 0 holds it fresh at the Lulls of rounds 2 and 3.",
 
   "map": {
     "seed": "0x00000000ca5caded",

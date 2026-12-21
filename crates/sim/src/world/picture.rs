@@ -252,8 +252,10 @@ impl World {
                     .is_none_or(|held| held.seen < look.seen);
         });
         news || self.struck_of(from).iter().any(|gone| {
+            // A look taken on the strike's own tick outlives it
+            // (`Blocks::strike`), so only an older one is news.
             self.look_in(to, gone.asset)
-                .is_some_and(|held| held.seen <= gone.tick)
+                .is_some_and(|held| held.seen < gone.tick)
         })
     }
 
@@ -580,6 +582,23 @@ impl World {
             }
         }
         self.pictures.reach.clear();
+    }
+
+    /// Unit row `row` is freed: it forgets the Stake it stood at and its
+    /// list, so the next unit to take the row starts in the field with an
+    /// empty list rather than as its last occupant (M7's `sense1b` review).
+    pub(crate) fn forget_unit_row(&mut self, row: usize) {
+        if let Some(at) = self.pictures.at_stake.get_mut(row) {
+            *at = NO_HOLDER;
+        }
+        if self
+            .pictures
+            .units
+            .key(row)
+            .is_some_and(|key| key != NO_KEY)
+        {
+            self.pictures.units.reset(row, NO_KEY);
+        }
     }
 
     /// Unit row `row` reports its list, whole, to `holder`, the group of the
@@ -1045,9 +1064,9 @@ impl World {
                 }) {
                     continue;
                 }
-                self.for_each_look(source, |look| gather.push((key, 0, look)));
+                self.for_each_look(source, |look| gather.push((key, look)));
                 for gone in self.struck_of(source) {
-                    gather_struck.push((key, 0, *gone));
+                    gather_struck.push((key, *gone));
                 }
             }
         }
@@ -1062,10 +1081,10 @@ impl World {
                 continue;
             };
             self.empty_holder(holder);
-            for (_, _, gone) in gather_struck.iter().filter(|(k, _, _)| *k == key) {
+            for (_, gone) in gather_struck.iter().filter(|(k, _)| *k == key) {
                 self.strike_off(holder, gone.asset, gone.tick);
             }
-            for (_, _, look) in gather.iter().filter(|(k, _, _)| *k == key) {
+            for (_, look) in gather.iter().filter(|(k, _)| *k == key) {
                 self.tell(holder, *look);
             }
         }
@@ -1075,6 +1094,17 @@ impl World {
             let held = next.contains(&named);
             if !held && self.pictures.groups.key(row) != Some(NO_KEY) {
                 self.pictures.groups.reset(row, NO_KEY);
+            }
+        }
+        // A group that lost a Stake and kept its name was not rebuilt, and
+        // its room counts its members now (section 3.3, "room grows with its
+        // Stakes"): it forgets its oldest looks down to that room.
+        for row in 0..rows {
+            if let Some(Holder::Group(named)) = self.holder_in(next, row, false)
+                && named == row
+            {
+                let cap = self.picture_cap(Holder::Group(named));
+                self.pictures.groups.shrink_to(named, cap);
             }
         }
         gather.clear();
@@ -1718,5 +1748,185 @@ mod tests {
             !back.struck_of(Holder::Seat(SEAT)).is_empty(),
             "the strike is kept"
         );
+    }
+
+    /// Cut the cable between `one` and `other`: take its voxel in the column
+    /// halfway along.
+    fn cut(world: &mut World, one: BeaconId, other: BeaconId) {
+        let near = world
+            .beacon_column(one)
+            .unwrap_or_else(|| panic!("a column"));
+        let far = world
+            .beacon_column(other)
+            .unwrap_or_else(|| panic!("a column"));
+        let columns: Vec<[i32; 2]> = crate::cable::laid_columns(near, far).collect();
+        let [x, y] = columns
+            .get(columns.len().div_euclid(2))
+            .copied()
+            .unwrap_or_else(|| panic!("a run"));
+        let at = (-64..256)
+            .map(|z| [x, y, z])
+            .find(|at| {
+                world
+                    .voxels
+                    .get(*at)
+                    .and_then(crate::voxels::Material::cable_of)
+                    == Some(SEAT)
+            })
+            .unwrap_or_else(|| panic!("the cable's voxel"));
+        world
+            .request_voxel_edit(crate::voxels::VoxelEdit::Set {
+                at,
+                material: crate::voxels::Material::AIR,
+                by: None,
+            })
+            .unwrap_or_else(|error| panic!("an edit: {error:?}"));
+    }
+
+    /// Two of seat 0's Stakes joined by cable to each other and not to the
+    /// core, their group filled to its room: the group's name and room.
+    fn a_full_pair(world: &mut World) -> (BeaconId, BeaconId, usize, u32) {
+        let (one, one_row) = lone_stake(world, 12);
+        let (other, _) = lone_stake(world, 24);
+        assert!(world.lay_cable_directly(SEAT, one, other), "a cable");
+        steps(world, 2);
+        let Some(Holder::Group(named)) = world.holder_of_beacon_row(one_row) else {
+            panic!("the recipe: the two Stakes are one group, not the core's");
+        };
+        let room = world.picture_cap(Holder::Group(named));
+        let per = world.rules.sensing().group_room_per_stake.get();
+        assert!(room > per, "the recipe: two Stakes' room");
+        for id in 0..room {
+            world.tell(Holder::Group(named), look(2_000_u32.saturating_add(id), 1));
+        }
+        assert_eq!(
+            world.picture_len(Holder::Group(named)),
+            crate::math::index::row(room),
+            "the recipe: full"
+        );
+        (one, other, named, room)
+    }
+
+    /// A freed unit row forgets the Stake its last unit stood at, and its
+    /// list (M7's `sense1b` review): the next unit to take the row, another
+    /// seat's, starts in the field and is handed nothing of the first seat's.
+    /// Until the fix it stood at seat 0's core until the next decision tick,
+    /// and leaving it there was handed seat 0's picture.
+    #[test]
+    fn a_freed_unit_row_starts_its_next_unit_in_the_field() {
+        let mut world = world();
+        let home = core_at(&world);
+        let (unit, row) = scout_at(&mut world, home);
+        world.units_report(|_, _| false);
+        assert_eq!(
+            world.holder_of_unit_row(row),
+            Some(Holder::Seat(SEAT)),
+            "the recipe: at its core"
+        );
+        let secret = look(700, 1);
+        world.tell(Holder::Seat(SEAT), secret);
+        if let Some(hp) = world.units.hit_points_mut().get_mut(row) {
+            *hp = Hp::ZERO;
+        }
+        world.free_settled_rows();
+        assert!(world.units.row_of(unit).is_err(), "the recipe: freed");
+        assert_eq!(
+            world.pictures.at_stake(row),
+            NO_HOLDER,
+            "it forgot its Stake"
+        );
+        let other = SeatId::new(1);
+        let theirs =
+            crate::power::core_of(&world, other).unwrap_or_else(|| panic!("seat 1 has a core"));
+        let far = east(&world, 90);
+        let next = world
+            .field_unit(other, theirs, UnitKind::Scout, far)
+            .unwrap_or_else(|| panic!("a scout of seat 1's"));
+        assert_eq!(row_of_unit(&world, next), row, "the recipe: the same row");
+        assert_eq!(world.holder_of_unit_row(row), Some(Holder::Unit(row)));
+        world.units_report(|_, _| false);
+        assert_eq!(world.look_in(Holder::Unit(row), secret.asset), None);
+        assert_eq!(world.look_in(Holder::Seat(other), secret.asset), None);
+    }
+
+    /// Decided (section 3.3, "room grows with its Stakes"): a group that
+    /// loses a Stake and keeps its name forgets its oldest looks down to its
+    /// smaller room (M7's `sense1b` review; until the fix it kept them all).
+    #[test]
+    fn a_group_that_loses_a_stake_forgets_down_to_its_room() {
+        let mut world = world();
+        let (one, other, named, room) = a_full_pair(&mut world);
+        cut(&mut world, one, other);
+        steps(&mut world, 2);
+        let kept = world
+            .holder_of_beacon_row(named)
+            .unwrap_or_else(|| panic!("a holder"));
+        let cap = world.picture_cap(kept);
+        assert!(cap < room, "the recipe: one Stake's room");
+        assert_eq!(world.picture_len(kept), crate::math::index::row(cap));
+    }
+
+    /// A restore refuses holders no run writes (M7's `sense1b` review): a
+    /// group of two seats' Stakes, a unit at another seat's Stake, and a
+    /// group holding more than its Stakes' room.
+    #[test]
+    fn a_restore_refuses_holders_no_run_writes() {
+        use crate::snapshot::{Snapshot, SnapshotError};
+        let mut world = world();
+        let (one, _, named, _) = a_full_pair(&mut world);
+        let far = east(&world, 90);
+        let (_, unit_row) = scout_at(&mut world, far);
+        world.units_report(|_, _| false);
+        let saved = Snapshot::capture(&world).unwrap_or_else(|error| panic!("{error:?}"));
+        let theirs = crate::power::core_of(&world, SeatId::new(1))
+            .unwrap_or_else(|| panic!("seat 1 has a core"));
+        let their_row = row_of_beacon(&world, theirs);
+        let own_row = row_of_beacon(&world, one);
+        let refused = |snapshot: Snapshot| {
+            let mut back = self::world();
+            snapshot.restore_into(&mut back).err()
+        };
+        let mut mixed = saved.clone();
+        let column = &mut mixed.pictures.group_of;
+        let need = own_row.max(their_row).saturating_add(1);
+        if column.len() < need {
+            column.resize(need, NO_HOLDER);
+        }
+        let name = u32::try_from(their_row).unwrap_or_else(|_| panic!("a row"));
+        if let Some(holder) = column.get_mut(their_row) {
+            *holder = name;
+        }
+        if let Some(holder) = column.get_mut(own_row) {
+            *holder = name;
+        }
+        assert!(matches!(
+            refused(mixed),
+            Some(SnapshotError::OutOfRange("picture_group_of"))
+        ));
+        let mut astray = saved.clone();
+        let column = &mut astray.pictures.at_stake;
+        if column.len() <= unit_row {
+            column.resize(unit_row.saturating_add(1), NO_HOLDER);
+        }
+        if let Some(stake) = column.get_mut(unit_row) {
+            *stake = u32::try_from(their_row).unwrap_or_else(|_| panic!("a row"));
+        }
+        assert!(matches!(
+            refused(astray),
+            Some(SnapshotError::OutOfRange("picture_at_stake"))
+        ));
+        // The pair's second Stake read as a group of its own: the pair's
+        // block now holds two Stakes' looks for one.
+        let mut over = saved;
+        let named = u32::try_from(named).unwrap_or_else(|_| panic!("a row"));
+        for holder in &mut over.pictures.group_of {
+            if *holder == named {
+                *holder = NO_HOLDER;
+            }
+        }
+        assert!(matches!(
+            refused(over),
+            Some(SnapshotError::OutOfRange("picture_groups"))
+        ));
     }
 }

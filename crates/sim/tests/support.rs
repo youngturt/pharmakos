@@ -1732,7 +1732,9 @@ fn collapse_credits_the_blast() {
     // the run did not. Re-blessed by M7's `sense1b` (decisions-log item
     // 357): the groups and the holders a founding world forms, each
     // sighting's told tick and the pictures are hashed; the hash moved and
-    // the run did not.
+    // the run did not. Again by its review's fix pass: a freed unit row now
+    // forgets its Stake as it is freed, and the drone's row is freed at the
+    // cut; the hash moved and the run did not.
     let pinned: Vec<(u32, u64)> = first
         .iter()
         .copied()
@@ -1742,8 +1744,8 @@ fn collapse_credits_the_blast() {
         pinned,
         vec![
             (CUT_TICK - 1, 0xbcee_b388_d090_935a),
-            (CUT_TICK, 0xf6ec_1a89_37cb_d751),
-            (CUT_TICK + 1, 0xd69e_20be_ab21_f9e7),
+            (CUT_TICK, 0x8dca_1dc8_4b4d_cad0),
+            (CUT_TICK + 1, 0x2279_c9d5_d7c3_543a),
         ],
         "the staged blast's chain at the cut"
     );
