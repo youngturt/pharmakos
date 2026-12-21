@@ -14,7 +14,8 @@
 //! thread made by [`player_text_thread`]:
 //!
 //! * `gamectl`'s whole command (`verify`, `host`, `scenario run`,
-//!   `seat doctor`), from its `main`;
+//!   `seat doctor`, and the external seat's `match` commands), from its
+//!   `main`;
 //! * the gateway's surface thread, which answers every method, and its
 //!   connection threads, which parse every frame (`serve.rs`), and its
 //!   accept threads (`net.rs`), which read no text and are held to the same
@@ -23,7 +24,8 @@
 //! `tests/stack.rs` in the gateway and in `gamectl` run the deepest accepted
 //! text, and the deepest refused one, through those real entry points on a
 //! thread of **half** this size in a debug build, where frames are largest: a
-//! factor of two over the worst build, not a pass.
+//! factor of two over the worst build, not a pass. `gamectl`'s also plays a
+//! whole match through the `match` commands on that half.
 
 /// The stack, in bytes, of every thread that reads player text.
 ///
@@ -35,6 +37,19 @@
 /// 3.6 KiB a container. So half of 4 MiB is more than six times the worst
 /// debug need. A thread's stack is reserved address space, committed only as
 /// it is touched, so the figure costs no memory a reader does not use.
+///
+/// The external seat's `match` commands, measured later (2026-12-20, the
+/// same build; the stack the thread had committed when the command
+/// returned, read from the thread's own record, to 4 KiB): each opens or
+/// resumes a whole match, and needed 1712 KiB for `match new`, 1936 KiB for
+/// a `match call set_ready` and 1112 KiB for `match tally`, nearly all of it
+/// the frames of the opening path, where a debug build gave every by-value
+/// move of the 17 KiB runner, inside the host inside the surface, its own
+/// slot (`external::run` 496 KiB, `serve::resume_surface` 303 KiB,
+/// `serve::open_match` 279 KiB). With the runner boxed in the host and the
+/// surface boxed before it leaves `open_surface` and `resume_surface`, they need 272, 288 and 280 KiB, the
+/// largest frame left the 85 KiB that holds the generated world before the
+/// runner takes it: half of 4 MiB is still more than seven times as much.
 pub const PLAYER_TEXT_STACK: usize = 4 << 20;
 
 /// A thread builder for work that reads player text: named, and on
