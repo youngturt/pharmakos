@@ -184,7 +184,11 @@ pub struct Settings {
 /// The match and the folder the templates are read from.
 #[derive(Debug)]
 pub struct Host {
-    runner: Runner,
+    /// Boxed, so that a `Host` is small to move: the world and the runner
+    /// are some 17 KiB, and a debug build gives every by-value move of them
+    /// through the opening path its own slot in the frame
+    /// (`pharmakos_plan_core::stack`).
+    runner: Box<Runner>,
     library: Option<PathBuf>,
     safe_playbook: String,
     /// The match's one search scratch for planning reads, made at the first
@@ -208,23 +212,29 @@ impl Host {
         Host::check_seats(config.seats)?;
         Host::check_settings(&config.match_settings)?;
         Host::check_rules(&config.rules)?;
+        Ok(Host {
+            runner: Host::runner_on(config)?,
+            library,
+            safe_playbook: safe_playbook()?,
+            planning_scratch: PlanningScratch::new(),
+        })
+    }
+
+    /// The world `config` describes, generated, and the runner over it, on
+    /// the heap: the only frame that holds the world by value is this one,
+    /// which has returned before anything is called on the match.
+    fn runner_on(config: &WorldConfig) -> Result<Box<Runner>, Error> {
         let world = World::new(config).map_err(|error| {
             Error::internal(said!(
                 "this match's map could not be generated: {}",
                 crate::error::engine(&error)
             ))
         })?;
-        let runner = Runner::new(world).map_err(|error| {
+        Runner::new(world).map(Box::new).map_err(|error| {
             Error::internal(said!(
                 "this match could not be opened on its world: {}",
                 crate::error::engine(&error)
             ))
-        })?;
-        Ok(Host {
-            runner,
-            library,
-            safe_playbook: safe_playbook()?,
-            planning_scratch: PlanningScratch::new(),
         })
     }
 

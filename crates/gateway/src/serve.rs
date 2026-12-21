@@ -1332,7 +1332,8 @@ pub fn run_in<C: Read + Send + 'static, A: Write>(
 /// what [`run_in`] and [`External::open`] both start from.
 struct OpenedMatch {
     cache: MatchCache,
-    surface: Surface,
+    /// Boxed, as [`open_surface`] makes it.
+    surface: Box<Surface>,
     seats: Vec<SeatId>,
     rules_hash: u64,
     /// The largest a save of this match can be ([`Save::max_bytes`]).
@@ -1571,25 +1572,33 @@ fn host_for(
 }
 
 /// Open the match and the surface over it, in its opening Lull.
+///
+/// The surface is boxed where it is made, and stays boxed for the life of the
+/// match: a debug build gives every by-value move of a value its own slot in
+/// each frame it passes through, and the opening path is deep enough that
+/// those slots, not the text, were what its stack held
+/// (`pharmakos_plan_core::stack`).
 fn open_surface(
     rules_json: &str,
     library: Option<PathBuf>,
     config: &Config,
-) -> Result<(Surface, Vec<SeatId>), Error> {
+) -> Result<(Box<Surface>, Vec<SeatId>), Error> {
     let (host, seats) = host_for(rules_json, library, config)?;
     let rules = host.rules().clone();
-    let mut surface = Surface::new(
-        &config.match_id,
-        config.seed,
-        rules,
-        // Fogged, always: the demo has no casual match, and a flag that could
-        // turn the fog off from a config line would be a flag a bug could turn
-        // off (spec section 12 makes it a per-match policy chosen when the
-        // match is made, not something the transport carries).
-        FogPolicy::fogged(),
-        &seats,
-    )?
-    .with_preset(config.preset, config.human_seat.map(SeatId::new));
+    let mut surface = Box::new(
+        Surface::new(
+            &config.match_id,
+            config.seed,
+            rules,
+            // Fogged, always: the demo has no casual match, and a flag that could
+            // turn the fog off from a config line would be a flag a bug could turn
+            // off (spec section 12 makes it a per-match policy chosen when the
+            // match is made, not something the transport carries).
+            FogPolicy::fogged(),
+            &seats,
+        )?
+        .with_preset(config.preset, config.human_seat.map(SeatId::new)),
+    );
     surface.attach(host)?;
     surface.open_lull()?;
     Ok((surface, seats))
@@ -1620,13 +1629,14 @@ fn largest_save(config: &Config, rules_json: &str) -> Result<u64, Error> {
 /// The pristine world is regenerated from the save's own config line --
 /// [`Host::open_from`], exactly as a new match is opened -- and the surface
 /// puts the save into it ([`Surface::resume`], which calls [`Host::resume`]).
+/// The surface is boxed, as [`open_surface`]'s is.
 fn resume_surface(
     rules_json: &str,
     library: Option<PathBuf>,
     config: &Config,
     save: &Save,
     continuation: crate::save::Continuation,
-) -> Result<(Surface, Vec<SeatId>), Error> {
+) -> Result<(Box<Surface>, Vec<SeatId>), Error> {
     let (host, seats) = host_for(rules_json, library, config)?;
     let rules = host.rules().clone();
     // The preset before the save goes in, so the first time synced is the
@@ -1641,7 +1651,7 @@ fn resume_surface(
     )?
     .with_preset(config.preset, config.human_seat.map(SeatId::new))
     .resume(host, &save.state, continuation)?;
-    Ok((surface, seats))
+    Ok((Box::new(surface), seats))
 }
 
 /// The two tokens this host hands out, and the only time either is.
@@ -2087,7 +2097,8 @@ fn advisor_call(
 /// ([`External::close`], then a resume line), which is what lets one command
 /// make one call.
 pub struct External {
-    surface: Surface,
+    /// Boxed, as [`open_surface`] makes it.
+    surface: Box<Surface>,
     writer: Writer,
     in_process: InProcessSeats,
     /// The seat's own token: minted here, used here, never rendered.
