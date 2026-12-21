@@ -111,11 +111,12 @@ fn gamectl_verify_reads_the_deepest_text_on_half_the_stated_stack() {
 /// then a `match call set_ready` that resumes the match from its folder and
 /// plays round 1's Push, and one more that plays round 2's and ends it. Each
 /// command opens or resumes the hosted match from nothing, which is the
-/// deepest the `match` commands go.
-fn play_a_match() {
+/// deepest the `match` commands go; then `match tally` reads the ended
+/// match's folder.
+fn play_a_match(name: &str) {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("gamectl-stack")
-        .join(format!("match-{}", std::process::id()));
+        .join(format!("match-{name}-{}", std::process::id()));
     match std::fs::remove_dir_all(&dir) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -146,6 +147,13 @@ fn play_a_match() {
             ready.err
         );
     }
+    let tally = gamectl(&["match", "tally", "--dir", &at]);
+    assert!(
+        matches!(tally.code, Exit::Ok),
+        "match tally of the ended match: {:?} {}",
+        tally.code,
+        tally.err
+    );
 }
 
 #[test]
@@ -153,8 +161,25 @@ fn gamectl_match_opens_and_plays_a_match_on_half_the_stated_stack() {
     std::thread::Builder::new()
         .name("half the stated stack".to_owned())
         .stack_size(PLAYER_TEXT_STACK >> 1)
-        .spawn(play_a_match)
+        .spawn(|| play_a_match("half"))
         .expect("a thread")
         .join()
         .expect("gamectl match answers on half the stated stack");
+}
+
+/// The same match on a quarter of the stated stack: the boxed opening path
+/// needs under 300 KiB in a debug build, and moving the runner or the surface
+/// by value through it again needed nearly 2 MiB, which this overflows. The
+/// half-stack test above is the standing margin; this one is the regression
+/// test for the boxing (`crates/gateway/src/host.rs`' `runner_on`,
+/// `serve.rs`' `open_surface` and `resume_surface`).
+#[test]
+fn gamectl_match_plays_a_match_on_a_quarter_of_the_stated_stack() {
+    std::thread::Builder::new()
+        .name("a quarter of the stated stack".to_owned())
+        .stack_size(PLAYER_TEXT_STACK >> 2)
+        .spawn(|| play_a_match("quarter"))
+        .expect("a thread")
+        .join()
+        .expect("gamectl match answers on a quarter of the stated stack");
 }

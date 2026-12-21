@@ -221,7 +221,8 @@ impl Host {
     }
 
     /// The world `config` describes, generated, and the runner over it, on
-    /// the heap: the only frame that holds the world by value is this one,
+    /// the heap: the only frame in this crate that holds the world by value
+    /// is this one,
     /// which has returned before anything is called on the match.
     fn runner_on(config: &WorldConfig) -> Result<Box<Runner>, Error> {
         let world = World::new(config).map_err(|error| {

@@ -47,7 +47,7 @@
 /// move of the 17 KiB runner, inside the host inside the surface, its own
 /// slot (`external::run` 496 KiB, `serve::resume_surface` 303 KiB,
 /// `serve::open_match` 279 KiB). With the runner boxed in the host and the
-/// surface boxed where it is made, they need 272, 288 and 280 KiB, the
+/// surface boxed before it leaves `open_surface` and `resume_surface`, they need 272, 288 and 280 KiB, the
 /// largest frame left the 85 KiB that holds the generated world before the
 /// runner takes it: half of 4 MiB is still more than seven times as much.
 pub const PLAYER_TEXT_STACK: usize = 4 << 20;
