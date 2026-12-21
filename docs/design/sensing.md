@@ -98,9 +98,14 @@ falls first reports nothing. The rest is decided.*
 - **Away from its seat's Stakes, a unit keeps its own list** of the contacts it has seen: what, whose,
   where and when. It keeps too the cells of ground it has looked over and when, and the columns it has
   seen to stand otherwise than its seat believes, as it saw them.
-- **It reports on coming to a standing Stake of its seat**, at once and whole, to that Stake's group,
-  and takes in what the group knows as it leaves: its target first, then the freshest looks, as many
-  as its room holds. What it was handed keeps its word, confirmed or not.
+- **It reports on coming to a standing Stake of its seat**, at once and whole, to that Stake's group
+  and to the group of every other Stake of its seat whose ground it stands by, each once: it stands by
+  them all. It counts as at its own home Stake wherever it stands by it, and otherwise at the nearest.
+  It takes in what the group it is at knows as it leaves: its target first, then what stands (Stakes,
+  buildings, wrecks) before what moves, the freshest first, as many as its room holds, so fresh looks
+  of units never crowd a group's Stakes out of a unit's room. What it was handed keeps its word,
+  confirmed or not. **When a Stake falls, the living units at it leave it as it falls**, with what
+  its group knew, by the same rule.
   **Coming to a Stake** is standing in its ground or as near as its pickets walk (their ring is six
   voxels outside, and a picket stops up to two short), measured on the map whatever the heights. So
   a picket warns as it sees.
@@ -111,11 +116,30 @@ falls first reports nothing. The rest is decided.*
   scout's list.
 - **An order brings what it names.** When the commander sets a target at a Stake, the Stake learns that
   contact, its place and its age, so a forward Attack Stake knows what it is to attack.
+- **Survey scouts bring their news home** (decided; built in `sense1b`). A scout out from its Stake
+  walks home at once only with news that lets its Stake plan a raid at all: its group's first enemy
+  Stake, while the group holds a look of none, or a contact the scout struck off itself that the
+  group still holds. Anything else (another Stake, a building, a gun, a unit, a re-check) it tells on
+  the walk home that only just fits before the Lull, so a scout does not walk home across the map for
+  each Stake it finds and never get past its enemy's first ones. The Survey program that plans for a group's scouts
+  weighs, beside the group's picture, what its scouts out carry and what they see now: a sighting a
+  scout out holds a fresher look of is weighed at that look, and a gun a scout out sees is a known
+  threat to all of them, so no scout is sent again for what another has just seen, or under a gun
+  one of them sees. The group's picture itself is not written until the scout is home.
+- **A scout's trip ends at home.** A list is priced from where the scout stands, through its
+  sightings, and back to its Stake: it sets off when that walk, with its slack, no longer leaves time
+  before the Lull, and a needed sighting goes into a list only where the walk home still fits and the
+  span from the list's first needed look to its telling stays inside reach memory. A sighting no
+  scout could walk to and home in time, or whose walk home from it alone is longer than reach memory,
+  is dropped as out of reach, never silently stale. So a far contact is fresh at the Lull only through
+  a Stake nearer to it whose cable runs home.
 - **The settlement empties nothing.** A unit still out at the Lull has not reported. The briefing says
   how many have not and since when, never what they saw. In a Lull, two things are known at once,
   ruled (questions 3 and 4; item 351): what the commander has seen, still in the field or not, and
   the seat's own Stakes, machines and units, where they stand and in what state. Only enemies and
-  ground are as reported.
+  ground are as reported. A commander standing by a Stake that no cable joins to the core also tells
+  what that Stake's group knows, read on the spot (decided; built in `sense1b`), so a player brings an
+  uncabled post's news home by walking the commander to it.
 
 ### 3.3 The picture's form
 
@@ -157,10 +181,10 @@ seen, the tick this holder was told, and whether it is unconfirmed.
 | A card that marks | its own eyes, as today |
 | A raider, or any unit, firing or firing back | its own eyes |
 | A unit fleeing, following, or choosing whom to chase | its party's eyes |
-| Attack: whether to launch, at what, by which way, and whether that way is closed | its Stake's group's picture, as the force leaves |
-| Attack in the field: the weak point, lost, gone, retarget, whether the way is closed and where to breach | the party's eyes and the ground it has learnt, then what it left with (built for the weak point, lost, gone and arrival in `sense1a`; an unseen quarry is followed, and a retarget chosen, by the seat's fresh sightings until `sense1b`: item 354 (3)) |
+| Attack: whether to launch, at what, by which way, and whether that way is closed | its Stake's group's picture, as the force leaves (built in `sense1b`, item 357) |
+| Attack in the field: the weak point, lost, gone, retarget, whether the way is closed and where to breach | the party's eyes and the ground it has learnt, then what it left with (built for the weak point, lost, gone and arrival in `sense1a`; an unseen quarry is followed, and a retarget chosen, by its Stake's group's picture since `sense1b`, less every Stake a member of the force has found gone, which the force tells its group when it comes home: items 354 (3) and 357) |
 | Defend: a warning, sending guards, a picket | its Stake's group's picture; once out, the party's eyes (built in `sense1a`: "once out" is past the sphere, where a quarry is chosen and kept only by what a guard or picket sees; item 354 (4)) |
-| Survey: which contacts and which ground to look at again | its Stake's group's picture as it leaves; once out, what it carries, the cells it has covered included |
+| Survey: which contacts and which ground to look at again | its Stake's group's picture as it leaves; once out, what it carries, the cells it has covered included (built in `sense1b`, item 357) |
 | Build and Mine crews: whom they flee | in their Stake's ground, its group's picture; away from it, their own eyes; seam safety, the group's picture |
 | A playbook's conditions, guards, `most_threatened`, `SAFEST`, `AVOID_KNOWN_THREATS` | in a Push: what the commander sees, and what it was last told at a Stake (ruled, question 2; item 351) |
 | The commander walking to a Stake it is to work on | the Stake's place as last told; never its true place where the seat has none |
@@ -324,7 +348,10 @@ decided.*
   as now, and change nothing a machine knows.
 - **Easy and the doctrines** read the seat's picture through the same calls as a player. In the first
   rounds it may be empty, so each shipped doctrine holds a card that sends scouts out early and
-  brings them home. They need this to play at all; it is not tuning.
+  brings them home. They need this to play at all; it is not tuning. Easy also cables its core, each
+  round, to every Stake of its own inside the core's sphere that no cable joins (built in `sense1b`),
+  so what those Stakes' scouts bring home reaches the seat; it is engine behaviour, not a doctrine
+  card.
 
 ## 8. How it is built
 
@@ -336,7 +363,7 @@ decided.*
 | `sense0` (built as `sense0a`, item 352) | the contract: eye and top heights and the sensing rows. The rest of it, `sense0b`, is dissolved into the lanes that first write or read each piece (item 353 (6)) | the rules hash | two |
 | `sense1a` (built, items 353 and 354) | the sim: line of sight, in every place section 2 names (part one), and every machine on its own eyes or its party's (part two) | yes | two each |
 | `reach1` (item 355 (1)) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`) | yes | two |
-| `sense1b` | the sim: groups, reports, what a unit carries, marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`), a report's two times and its unconfirmed flag, carried news, the scouts' routing (item 227, point 32) | yes | two |
+| `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries, carried news and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`), a report's two times and its unconfirmed flag | yes | two each |
 | `sense1c` | the sim: a seat's ground and its graph, walking by it, and rule A | yes | two |
 | `sense1d` | the sim: the Sensor Spire, its pulse and its licence | yes | two |
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |

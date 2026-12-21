@@ -42,6 +42,11 @@
             "probe_areas": [{"min": {"x": 0, "y": 0, "z": 0}, "max": {"x": 383, "y": 383, "z": 63}}],
             "scout_count": 2}}}},
         "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},
+      // The commander carries the scouts' news to the hunting party's post
+      // (M7's `sense1b`), as the Rusher's does: handed what the Survey
+      // post's group knows as it leaves, it tells it at the post below.
+      {"label": "fetch", "move": {"to": {"beacon_anchor": {"nearest": {"filter": {"mandate": "SURVEY"}}}}},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},
       // The hunting party: three raiders launch together at the nearest
       // enemy commander seen. Skipped once the seat has an Attack beacon.
       {"label": "hunt",
@@ -54,6 +59,8 @@
             "launch": {"force_size": 3},
             "after_action": "REGROUP_AT_STAGING",
             "waves": 1}}}},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},
+      {"label": "deliver", "move": {"to": {"beacon_anchor": {"nearest": {"filter": {"mandate": "ATTACK"}}}}},
         "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},
       // A generator on the nearest free vent while the grid has under 4 kW to
       // spare.

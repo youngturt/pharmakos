@@ -44,6 +44,7 @@
 mod cable;
 mod combat;
 mod holdfast;
+mod picture;
 mod study;
 mod tamper;
 
@@ -595,6 +596,9 @@ pub struct World {
     /// sighting closest to leaving the reach window and that decides where a
     /// scout walks.
     sightings: SightingTable,
+    /// What each seat's machines know away from its core: the groups' and
+    /// units' pictures (M7's `sense1b`; [`crate::picture`]). Hashed.
+    pictures: crate::picture::Pictures,
     /// Per-seat kill-credit counters, at most three per asset (item 17).
     /// Hashed **from the day it exists**, even though nothing fills it until
     /// combat lands at S2: a field that affects behaviour and is not hashed is
@@ -1056,7 +1060,7 @@ impl SightingDrops {
     fn count(&mut self, seat: SeatId, outcome: crate::tables::Sighted) {
         use crate::tables::Sighted;
         match outcome {
-            Sighted::Again | Sighted::New => {}
+            Sighted::Again | Sighted::New | Sighted::Older => {}
             Sighted::NewOverStalest => {
                 match self.forgotten.get_mut(usize::from(seat.raw())) {
                     Some(count) => *count = count.saturating_add(1),
@@ -1470,6 +1474,7 @@ pub(crate) struct RestoredTables {
     pub(crate) wrecks: WreckTable,
     pub(crate) targets: TargetTable,
     pub(crate) sightings: SightingTable,
+    pub(crate) pictures: crate::picture::Pictures,
     pub(crate) credit: CreditTable,
     pub(crate) shells: ShellTable,
     pub(crate) defend: crate::tables::DefendTable,
@@ -1708,6 +1713,13 @@ impl World {
                 config.seats,
                 sighting_room_of(unit_ceiling, beacon_limit),
             ),
+            pictures: crate::picture::Pictures::new(
+                config.seats,
+                sighting_room_of(unit_ceiling, beacon_limit),
+                beacon_limit,
+                unit_ceiling,
+                config.rules.sensing().unit_room.get(),
+            ),
             credit: CreditTable::with_capacity(
                 unit_ceiling
                     .saturating_add(beacon_limit)
@@ -1825,6 +1837,9 @@ impl World {
         // before the first tick (`holdfast.md`, section 10).
         world.vouch_founding_stakes();
         world.reserve_table_rooms();
+        // M7's `sense1b`: the groups as the founding Stakes stand, so the
+        // core speaks for its seat from the first Lull.
+        world.regroup();
         Ok(world)
     }
 
@@ -2062,6 +2077,13 @@ impl World {
             .reserve_rows(self.beacon_limit.saturating_mul(TARGETS_PER_BEACON));
         let sighting_rows = self.seats.len().saturating_mul(self.sightings.per_seat());
         self.sightings.reserve_rows(sighting_rows);
+        self.pictures.reserve(
+            self.seats.len(),
+            self.sightings.per_seat(),
+            self.beacon_limit,
+            self.unit_limit,
+            self.rules.sensing().unit_room.get(),
+        );
         self.credit.reserve_rows(
             self.unit_limit
                 .saturating_add(self.beacon_limit)
@@ -2804,6 +2826,13 @@ impl World {
         &self.sightings
     }
 
+    /// What each seat's machines know away from its core: the groups' and
+    /// units' pictures (M7's `sense1b`; [`crate::picture`]).
+    #[must_use]
+    pub const fn pictures(&self) -> &crate::picture::Pictures {
+        &self.pictures
+    }
+
     /// The per-seat kill-credit counters.
     #[must_use]
     pub const fn credit(&self) -> &CreditTable {
@@ -3152,11 +3181,12 @@ impl World {
         self.sightings.places().get(row).copied()
     }
 
-    /// Record a sighting. Crate-internal: [`crate::survey`] is the only caller,
-    /// so nothing outside can put a memory in a seat's head.
+    /// Tell `seat`'s picture of one look taken on `tick`: the tests' way to
+    /// put a memory in a seat's head ([`World::tell`] is the tick's).
+    #[cfg(test)]
     #[allow(
         clippy::too_many_arguments,
-        reason = "one argument per column of the sighting being written, as `SightingTable::see`"
+        reason = "one argument per column of the look being written"
     )]
     pub(crate) fn see(
         &mut self,
@@ -3168,10 +3198,16 @@ impl World {
         at: [Fx; 3],
         tick: u32,
     ) {
-        let outcome = self
-            .sightings
-            .see(seat, asset.raw(), owner, kind, blueprint, at, tick);
-        self.sighting_drops.count(seat, outcome);
+        let look = crate::picture::Look {
+            asset: asset.raw(),
+            owner: owner.raw(),
+            kind,
+            blueprint,
+            at,
+            seen: tick,
+            told: tick,
+        };
+        self.tell(crate::picture::Holder::Seat(seat), look);
     }
 
     /// How many memories `seat` has forgotten for room since the world was
@@ -3190,15 +3226,6 @@ impl World {
     #[must_use]
     pub const fn sightings_refused(&self) -> u64 {
         self.sighting_drops.refused()
-    }
-
-    /// Forget sighting row `slot`. Crate-internal: [`crate::survey`]'s
-    /// re-check (S2's `surv`) and an Attack force that finds its Stake gone
-    /// ([`crate::attack`], M7's `reach1`) are the callers. The sighting table
-    /// is hashed and snapshotted whole, so a forget is hashed state like a
-    /// sighting.
-    pub(crate) fn forget_sighting(&mut self, slot: usize) {
-        self.sightings.forget(slot);
     }
 
     /// Send a unit somewhere. The programs' one way to move anything.
@@ -6704,7 +6731,8 @@ impl World {
         if !self.interpreter.avoids_threats(usize::from(seat)) {
             return;
         }
-        crate::defend::for_each_known_threat(self, SeatId::new(seat), |known| {
+        let eyes = self.commander_picture(SeatId::new(seat));
+        crate::defend::for_each_known_threat(self, eyes, |known| {
             let [x, y, _] = known.at;
             zones.push(crate::pathing::route::Zone::Disc {
                 centre: [x, y, Fx::from_raw(0)],
@@ -6935,14 +6963,20 @@ impl World {
     ///    A seat whose Keybearer died this tick has no beacon left by now,
     ///    so this is the one rule that defeats a seat. Nobody comes back.
     /// 5. **The one-tick match-end rule** (item 16), evaluated every tick.
-    /// 6. **The segment's end**, last, because a segment that ends must first
-    ///    let this tick's deaths settle.
+    /// 6. **The segment's end**, after them, because a segment that ends must
+    ///    first let this tick's deaths settle.
+    /// 7. **The settled rows are freed**, once nothing above reads them.
+    /// 8. **The cable pass**, over the rows that are left: the joins, the
+    ///    groups and their pictures hold until the next tick's end.
+    /// 9. **The commanders tell their seats**, on a tick that closed the
+    ///    segment, after the pass has rebuilt the seats' pictures.
     ///
-    /// Outside a Push, only step 1 runs: `World::step` is the tick and runs
+    /// Outside a Push, only steps 1 and 8 run: `World::step` is the tick and runs
     /// whatever phase it is in, and a world nobody opened a Push on is not
     /// playing a segment (see [`crate::runner`]).
     fn phase_match(&mut self) {
         self.report_sealed_units();
+        let mut closed = false;
         if self.match_state.phase() == MatchPhase::Push {
             self.settle_keybearer_deaths();
             self.settle_beacon_deaths();
@@ -6951,13 +6985,21 @@ impl World {
             // before the segment may close (`study.md` section 3.9).
             self.study_pass();
             if !self.check_match_end() {
-                self.close_segment_if_over();
+                closed = self.close_segment_if_over();
             }
             self.free_settled_rows();
         }
         // Last, after the rows the tick freed are gone, in every phase a tick
         // runs: the joins hold until the next tick's end.
         self.cable_pass();
+        if closed {
+            // In a Lull a seat knows what its commander has seen (M7's
+            // `sense1b`; ruled, question 3, item 351). After the pass above,
+            // since where the core fell this tick its regroup rebuilds the
+            // seat's picture from the Stakes that speak for it now, and
+            // would empty what had been told before it.
+            self.commanders_tell_their_seats();
+        }
     }
 
     /// Free every row whose asset is dead and whose death has settled (S2's
@@ -6994,6 +7036,7 @@ impl World {
                     if self.units.release(row) {
                         self.refs.retired();
                     }
+                    self.forget_unit_row(row.index());
                     self.router.reset(row.raw());
                 }
             }
@@ -7131,6 +7174,10 @@ impl World {
                 ) else {
                     break;
                 };
+                // Every unit at the Stake stands in the field from here,
+                // with what its group knew: at the edge, while the group's
+                // picture is whole, and before the row can be freed.
+                self.stake_fell(index);
                 // X-08's "beacons lost", counted at the edge: the row will be
                 // freed once the death settles, so the count cannot be read
                 // off the table afterwards (S2's plan, E1).
@@ -7609,12 +7656,12 @@ impl World {
         true
     }
 
-    /// Close the segment once it has run its length.
-    fn close_segment_if_over(&mut self) {
+    /// Close the segment once it has run its length; whether it closed.
+    fn close_segment_if_over(&mut self) -> bool {
         let ticks = self.match_state.segment_ticks();
         let ran = self.tick.since(self.match_state.segment_started());
         if ran < ticks {
-            return;
+            return false;
         }
         self.abandon_steps();
         let tick = self.tick;
@@ -7661,6 +7708,7 @@ impl World {
             }
             self.emit(tick, emission);
         }
+        true
     }
 
     /// The Ledger settles (item 19; spec section 7, "Settlement").
@@ -8087,6 +8135,10 @@ impl World {
         // M6's `tamp1`: the Stakes in doubt, writing nothing while none is
         // (item 136's block rule).
         self.encode_doubt(enc);
+        // M7's `sense1b`: the groups' and units' pictures and the seats'
+        // struck-off contacts, each writing nothing while it holds nothing
+        // (item 136's block rule).
+        self.pictures.encode(enc);
     }
 
     /// The kin-tag block (M5's `study1k`): **nothing while no beacon's
@@ -8498,14 +8550,16 @@ impl World {
             .zip(self.sightings.owners())
             .zip(self.sightings.kinds())
             .zip(self.sightings.places())
-            .zip(self.sightings.seen_at());
-        for (((((seat, asset), owner), kind), place), seen) in rows {
+            .zip(self.sightings.seen_at())
+            .zip(self.sightings.told());
+        for ((((((seat, asset), owner), kind), place), seen), told) in rows {
             enc.u8(*seat);
             enc.u32(*asset);
             enc.u8(*owner);
             enc.u8(*kind);
             encode_point(enc, place);
             enc.u32(*seen);
+            enc.u32(*told);
         }
     }
 
@@ -8785,6 +8839,7 @@ impl World {
         self.wrecks = restored.wrecks;
         self.targets = restored.targets;
         self.sightings = restored.sightings;
+        self.pictures = restored.pictures;
         // A count a seat of the restored match, none yet: as the decision
         // figures above, sized from the seats the file seats, so a seat the
         // restored table holds rows for has a count to file a forgotten

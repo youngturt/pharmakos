@@ -1615,6 +1615,9 @@ fn duel_evidence(seat0: BuildSettings) -> (Vec<u64>, Vec<pharmakos_sim::Event>) 
 /// (`shell_each_other`). The first shell falls at tick 120, the mortar's
 /// first ready tick after the fixture's first order, and the first repair
 /// still at 181.
+/// Re-blessed by M7's `sense1b` (decisions-log item 357): the groups and the
+/// holders a founding world forms, each sighting's told tick and the
+/// pictures are hashed; the hash moved and the duel did not.
 fn pinned_around(
     chain: &[u64],
     events: &[pharmakos_sim::Event],
@@ -1670,12 +1673,12 @@ fn a_mortar_duel_repairs_and_salvages() {
             &[EventKind::ShellLanded, EventKind::AssetRepaired]
         ),
         vec![
-            (120, 0x5e78_8186_62e1_426f),
-            (121, 0x442d_87d5_a658_62d5),
-            (122, 0x69a5_e37c_1362_99c7),
-            (181, 0x785d_dc9f_9e3c_7bef),
-            (182, 0xa8ac_c589_2b69_45b4),
-            (183, 0xbfc8_2044_bbda_a5de)
+            (120, 0xd9d3_7933_d000_a6f9),
+            (121, 0x92ac_7163_5572_aee9),
+            (122, 0x53b1_b84d_128a_e2a9),
+            (181, 0xcca6_7757_3e84_9ebd),
+            (182, 0x0d1f_208a_2dbf_31af),
+            (183, 0x188d_634f_0cff_114b)
         ],
         "the duel's chain at its first shell and its first repair"
     );
@@ -1702,12 +1705,12 @@ fn a_mortar_duel_refills_its_craters() {
             &[EventKind::ShellLanded, EventKind::GroundRefilled]
         ),
         vec![
-            (120, 0x777d_ae17_ee4f_66a7),
-            (121, 0xbf37_9a16_30b8_36fb),
-            (122, 0x40a9_c231_4575_0e8c),
-            (141, 0x9f4f_f704_641b_0522),
-            (142, 0x13aa_ccf4_2ead_8a1b),
-            (143, 0x97a5_9ac6_a1fc_1787)
+            (120, 0xb7c7_0a71_dc34_8fcc),
+            (121, 0xb899_77a6_125a_fd93),
+            (122, 0x0c98_9e89_913f_d7e0),
+            (141, 0x7007_20ab_2c81_3b16),
+            (142, 0x33d7_98cc_5a9d_4592),
+            (143, 0xdbe9_744e_1d36_2b32)
         ],
         "the duel's chain at its first shell and its first refill"
     );

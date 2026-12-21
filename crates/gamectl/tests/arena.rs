@@ -697,28 +697,48 @@ fn the_arenas_result_counts_each_seats_study() {
 /// The whole of M6's loop in a played match (decisions-log item 344): Sapper's
 /// commander strips a Sentry in its one round, Easy's sensors see the hand,
 /// and Easy's own commander scans the Stake on its way and ends the doubt. Easy
-/// strips nothing. One seed, each contestant on each seat.
+/// strips nothing.
+///
+/// Two seeds, one with the Sapper at each seat. Until M7's `sense1b`
+/// (decisions-log item 357) one seed served for both: since then the Sapper
+/// strips only a gun its seat has been told of, which a scout must carry home
+/// first, and on the committed hundred seeds it strips in 20 of the 200
+/// matches, never in both of one seed's. Where it strips, the rest of the loop
+/// plays every time. So each seed is pinned with the rotation it strips in,
+/// and the other rotation of the same seed, where it is told of no gun, strips
+/// nothing. When a change moves the chains and these two stop stripping,
+/// find two again the way these were found: play the match-up over
+/// `scenarios/arena/hundred.seeds.txt` (`gamectl arena
+/// scenarios/arena/sapper.scenario.jsonc --seeds
+/// scenarios/arena/hundred.seeds.txt`) and take, from the result's
+/// `tampering` rows, a seed on which the Sapper strips with it at seat 0 and
+/// one with it at seat 1.
 #[test]
 fn a_sapper_strips_a_sentry_and_easy_scans_the_stake_it_left_in_doubt() {
     let loaded = scenario::load(&root(), Path::new(SAPPER)).expect("a valid match-up");
     let contestants = arena::contestants_of(&loaded).expect("two contestants");
-    let seeds = [Listed {
-        seed: 0x1641_dd80_12cf_3111,
-        line: 1,
-    }];
+    // (seed, the rotation the Sapper strips in): rotation 0 seats it at seat
+    // 1, rotation 1 at seat 0.
+    let pinned: [(u64, usize); 2] = [(0x80d4_2f30_bb33_e57f, 0), (0x6bf9_98d4_c092_d0ea, 1)];
+    let seeds = pinned.map(|(seed, _)| Listed { seed, line: 1 });
     let result = arena::play_seeds(
         &root(),
         &loaded,
         &contestants,
         &seeds,
         Operator::Easy,
-        "one seed",
+        "two seeds",
     )
     .expect("the match-up plays");
-    assert_eq!(result.matches.len(), 2, "each contestant on each seat");
+    assert_eq!(
+        result.matches.len(),
+        4,
+        "each contestant on each seat, twice"
+    );
     for played in &result.matches {
         assert!(played.tampering.complete, "no event dropped");
         assert_eq!(played.tampering.seats.len(), 2, "every seat is listed");
+        let strips = pinned.contains(&(played.seed, played.rotation));
         for (seat, contestant) in played.contestant_by_seat.iter().enumerate() {
             let counted = played
                 .tampering
@@ -728,13 +748,25 @@ fn a_sapper_strips_a_sentry_and_easy_scans_the_stake_it_left_in_doubt() {
             if *contestant == 0 {
                 assert_eq!(counted.machines_stripped, 0, "Easy never tampers");
                 assert_eq!(counted.first_strip_round, None);
-                assert_eq!(counted.hands_seen, 1, "it saw the hand: {counted:?}");
-                assert_eq!(counted.doubts_cleared, 1, "and cleared it: {counted:?}");
-                assert_eq!(counted.scans_mended, 1, "and mended it: {counted:?}");
-            } else {
+                let loop_count = u64::from(strips);
+                assert_eq!(
+                    counted.hands_seen, loop_count,
+                    "it saw the hand: {counted:?}"
+                );
+                assert_eq!(
+                    counted.doubts_cleared, loop_count,
+                    "and cleared it: {counted:?}"
+                );
+                assert_eq!(
+                    counted.scans_mended, loop_count,
+                    "and mended it: {counted:?}"
+                );
+            } else if strips {
                 assert_eq!(counted.machines_stripped, 1, "one a match: {counted:?}");
                 assert_eq!(counted.first_strip_round, Some(5), "in its own round");
                 assert_eq!(counted.stakes_stripped, 0);
+            } else {
+                assert_eq!(counted.machines_stripped, 0, "told of no gun: {counted:?}");
             }
         }
     }
@@ -823,8 +855,12 @@ fn the_never_vouch_arm_presses_no_vouch_and_easy_does() {
 
 /// Easy puts its core and a Stake beside it on the roll and joins them by
 /// cable, and the never-commission arm across the table, which vouches as
-/// Easy does, commissions nothing and lays no cable (decisions-log item
-/// 271): played on the file's own seed, its three rounds.
+/// Easy does, commissions nothing (decisions-log item 271): played on the
+/// file's own seed, its three rounds. It laid no cable at all until M7's
+/// `sense1b`; now every Easy seat, the arm too, cables the Stakes beside its
+/// core so that what they learn reaches the seat
+/// ([`pharmakos_operator::JoinRound`]), which is not the network card's
+/// commission and is not counted here.
 #[test]
 fn the_never_commission_arm_commissions_nothing_and_easy_joins_a_stake() {
     let loaded = scenario::load(&root(), Path::new(NEVER_COMMISSION)).expect("a valid match-up");
@@ -854,7 +890,6 @@ fn the_never_commission_arm_commissions_nothing_and_easy_joins_a_stake() {
         0,
         "the arm commissions nothing"
     );
-    assert_eq!(fired("cable_whole", 1), 0, "the arm lays no cable");
 }
 
 /// A seat that plays a doctrine is named by it in both of the arena's

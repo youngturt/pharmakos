@@ -178,6 +178,9 @@ pub(crate) fn run_all(world: &mut World) {
         unit = unit.saturating_add(1);
     }
     if world.is_decision_tick() {
+        // M7's `sense1b`: the units' comings and goings first, so a unit
+        // that came home this tick looks into its Stake's picture.
+        world.units_report(crate::survey::is_survey_scout);
         crate::survey::record_sightings(world);
     }
 }
@@ -372,7 +375,7 @@ impl Program for MineProgram {
         // 0. Flee a known threat inside the home beacon's sphere, when the
         //    beacon's `flee_on_threat` says so (decision 12): the dig in hand
         //    is dropped and the drone walks home with what it carries.
-        if flees(world, me.seat, me.home) {
+        if flees(world, me.home) {
             if me.busy != NO_WORK
                 && let Some(slot) = world.units_mut().busy_until_mut().get_mut(row)
             {
@@ -482,9 +485,9 @@ impl Program for ScoutProgram {
 }
 
 /// Whether a mining drone homed to `home` flees: the beacon's
-/// `flee_on_threat` is set and its seat knows of a threat inside the beacon's
-/// sphere (decision 12).
-fn flees(world: &World, seat: SeatId, home: BeaconId) -> bool {
+/// `flee_on_threat` is set and its group sees a threat inside the beacon's
+/// sphere (decision 12; M7's `sense1b`).
+fn flees(world: &World, home: BeaconId) -> bool {
     let Ok(row) = world.beacons().row_of(home) else {
         return false;
     };
@@ -497,12 +500,14 @@ fn flees(world: &World, seat: SeatId, home: BeaconId) -> bool {
             .get(index)
             .copied()
             .is_some_and(|centre| {
-                crate::defend::threat_in_sphere(
-                    world,
-                    seat,
-                    centre,
-                    world.sphere_radius_at_row(index),
-                )
+                world.holder_of_beacon_row(index).is_some_and(|eyes| {
+                    crate::defend::threat_in_sphere(
+                        world,
+                        eyes,
+                        centre,
+                        world.sphere_radius_at_row(index),
+                    )
+                })
             })
 }
 

@@ -2237,8 +2237,12 @@ pub struct TargetColumns {
 /// What [`SightingTable::see`] did with one sighting.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sighted {
-    /// The seat already remembered the asset: that memory was replaced.
+    /// The seat already remembered the asset: that memory was replaced by
+    /// the fresher look.
     Again,
+    /// The seat holds a look at least as fresh, and kept it (M7's
+    /// `sense1b`: a report that arrives late never replaces a newer look).
+    Older,
     /// A new memory, in room the seat had.
     New,
     /// A new memory, after the seat forgot its own stalest for room.
@@ -2294,6 +2298,10 @@ pub struct SightingTable {
     blueprint: Reserved<u8>,
     at: Reserved<[Fx; 3]>,
     seen_at: Reserved<u32>,
+    /// The tick the seat was told each look (M7's `sense1b`;
+    /// `docs/design/sensing.md`, section 7): the tick it was seen, for a look
+    /// a sensor of the group that speaks for the seat took itself.
+    told: Reserved<u32>,
     capacity: u32,
     per_seat: u32,
     /// How many seats the table holds rows for: seat ids below this.
@@ -2318,6 +2326,7 @@ impl SightingTable {
         self.blueprint.reserve_total(n);
         self.at.reserve_total(n);
         self.seen_at.reserve_total(n);
+        self.told.reserve_total(n);
     }
 
     /// The blueprint block's tag in the state hash, after the explore-tick
@@ -2345,6 +2354,7 @@ impl SightingTable {
             blueprint: Reserved::with_capacity(n),
             at: Reserved::with_capacity(n),
             seen_at: Reserved::with_capacity(n),
+            told: Reserved::with_capacity(n),
             capacity,
             per_seat,
             seats,
@@ -2445,6 +2455,18 @@ impl SightingTable {
         &self.seen_at
     }
 
+    /// The tick the seat was told each sighting (M7's `sense1b`).
+    #[must_use]
+    pub fn told(&self) -> &[u32] {
+        &self.told
+    }
+
+    /// The row holding `seat`'s look at `asset`, if it holds one.
+    #[must_use]
+    pub fn slot_of(&self, seat: SeatId, asset: u32) -> Option<usize> {
+        self.seek(seat.raw(), asset).ok()
+    }
+
     /// Where `(seat, asset)` sits, or where it would be inserted. The list is
     /// sorted by that pair, which is unique by construction (item 62).
     #[allow(
@@ -2470,10 +2492,13 @@ impl SightingTable {
         Err(lo)
     }
 
-    /// Record that `seat` saw `asset` at `at` on `tick`.
+    /// Record that `seat` saw `asset` at `at` on `tick`, and was told it on
+    /// `told`.
     ///
     /// A second sighting of the same asset **replaces** the memory of it rather
-    /// than joining it, which is what keeps the `(seat, asset)` key unique. A
+    /// than joining it, which is what keeps the `(seat, asset)` key unique,
+    /// when it is the fresher look, by the tick it was seen; one no fresher is
+    /// not kept ([`Sighted::Older`]; M7's `sense1b`). A
     /// seat that is holding its [`SightingTable::per_seat`] allowance forgets
     /// its **own** stalest sighting first, ties to the lowest asset id — the
     /// same order the Survey mandate refreshes in, so what falls out is what
@@ -2498,12 +2523,26 @@ impl SightingTable {
         blueprint: u8,
         at: [Fx; 3],
         tick: u32,
+        told: u32,
     ) -> Sighted {
         if u32::from(seat.raw()) >= self.seats {
             return Sighted::Refused;
         }
         match self.seek(seat.raw(), asset) {
             Ok(slot) => {
+                let (Some(seen), Some(heard)) = (
+                    self.seen_at.get(slot).copied(),
+                    self.told.get(slot).copied(),
+                ) else {
+                    return Sighted::Refused;
+                };
+                // The fresher look wins; of two of one tick, the sooner told.
+                if seen > tick || (seen == tick && heard <= told) {
+                    return Sighted::Older;
+                }
+                if let Some(when) = self.told.get_mut(slot) {
+                    *when = if seen == tick { heard.min(told) } else { told };
+                }
                 if let Some(place) = self.at.get_mut(slot) {
                     *place = at;
                 }
@@ -2550,6 +2589,7 @@ impl SightingTable {
                 self.blueprint.insert(slot, blueprint);
                 self.at.insert(slot, at);
                 self.seen_at.insert(slot, tick);
+                self.told.insert(slot, told);
                 self.count = self.count.saturating_add(1);
                 outcome
             }
@@ -2588,6 +2628,7 @@ impl SightingTable {
         self.blueprint.remove(slot);
         self.at.remove(slot);
         self.seen_at.remove(slot);
+        self.told.remove(slot);
         self.count = self.count.saturating_sub(1);
     }
 
@@ -2609,6 +2650,7 @@ impl SightingTable {
             || columns.blueprint.len() != n
             || columns.at.len() != n
             || columns.seen_at.len() != n
+            || columns.told.len() != n
         {
             return Err(SightingsRefused::Ragged);
         }
@@ -2659,6 +2701,7 @@ impl SightingTable {
         self.blueprint = columns.blueprint.into();
         self.at = columns.at.into();
         self.seen_at = columns.seen_at.into();
+        self.told = columns.told.into();
         Ok(())
     }
 }
@@ -2681,6 +2724,8 @@ pub struct SightingColumns {
     pub at: Vec<[Fx; 3]>,
     /// The tick it was seen at.
     pub seen_at: Vec<u32>,
+    /// The tick the seat was told it (M7's `sense1b`).
+    pub told: Vec<u32>,
 }
 
 /// The Quartermaster priority a beacon carries when nobody has set one:

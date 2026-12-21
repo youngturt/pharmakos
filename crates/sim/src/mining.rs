@@ -956,15 +956,11 @@ fn choose_seam(world: &mut World, row: usize, settings: MineSettings, meter: &dy
     // seam is chosen.
     let mut threats = world.take_threat_scratch();
     if settings.seam_choice == SeamChoice::Safest
-        && let Some(seat) = world
-            .beacons()
-            .seats()
-            .get(row)
-            .copied()
-            .map(crate::tables::SeatId::new)
+        && let Some(eyes) = world.holder_of_beacon_row(row)
     {
-        // The scan is the seat's decision's work, one unit a row it reads.
-        crate::defend::for_each_known_threat_metered(world, seat, meter, |known| {
+        // The scan is the seat's decision's work, one unit a row it reads,
+        // over what the beacon's group sees (M7's `sense1b`).
+        crate::defend::for_each_known_threat_metered(world, eyes, meter, |known| {
             threats.push((known.at, Sq::of_radius(known.weapon.range())));
         });
     }

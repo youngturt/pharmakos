@@ -868,11 +868,17 @@ impl World {
     }
 
     /// Whether `gun` may take a marked contact at `target`: a mortar while its
-    /// seat sees it (it may fire on a mark it cannot see itself, ruled), any
-    /// other gun while its own eyes do (`sensing.md`, section 4.1).
+    /// Stake's group sees it now (it may fire on a mark it cannot see itself,
+    /// ruled; M7's `sense1b` narrows the seat's eyes to the group's, until
+    /// `sense1b2` aims it at the place the group knows), any other gun while
+    /// its own eyes do (`sensing.md`, section 4.1).
     fn sees_marked(&self, gun: &Gun, machine: Mount, target: Target) -> bool {
         if machine.machine == crate::rote::Machine::Structure(StructureKind::Mortar) {
-            self.seen_by(SeatId::new(gun.seat), target)
+            (gun.asset.tag() == AssetId::TAG_STRUCTURE)
+                .then(|| StructureId::new(gun.asset.index()))
+                .and_then(|structure| self.structures.row_of(structure).ok())
+                .and_then(|row| self.holder_of_structure_row(row.index()))
+                .is_some_and(|eyes| self.holder_sees(eyes, target))
         } else {
             self.gun_sees(gun, target)
         }

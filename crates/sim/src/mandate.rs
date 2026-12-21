@@ -226,12 +226,13 @@ impl Mandate for Defend {
         let seat = seat_of(world, beacon)?;
         let row = world.beacons().row_of(beacon).ok()?;
         let centre = world.beacons().positions().get(row.index()).copied()?;
-        // Guards on work in hand (decision 13): the armed threats the seat
+        // Guards on work in hand (decision 13): the armed threats its group
         // sees inside the sphere, against the raiders the beacon has, in the
         // band spec section 7's ladder puts first ("defend under attack"),
         // so it is asked for before the repair band below it.
+        let eyes = world.picture_of_beacon(beacon)?;
         let threats =
-            crate::defend::threats_in_sphere(world, seat, centre, world.sphere_radius_of(beacon));
+            crate::defend::threats_in_sphere(world, eyes, centre, world.sphere_radius_of(beacon));
         let guards = drones_homed(world, beacon, UnitKind::Raider);
         if backlogged(world, threats, guards) {
             return Some(unit_request(

@@ -549,6 +549,10 @@ const GROWS: &[&str] = &[
     "sim:world/combat.rs::on_ground_of",
     // Defend's engagement radius, picket ring and the threat it guards against.
     "sim:defend.rs::post_of",
+    // M7's `sense1b` (`sensing.md`, section 3.2): a unit inside a Stake's
+    // sphere or its pickets' ring stands at that Stake, and so reports to its
+    // group, as far as the Defend pickets stand.
+    "sim:world/picture.rs::fill_reach",
     "sim:mandate.rs::request",
     "sim:programs.rs::flees",
     "sim:interpreter/cond.rs::live_row_threat",

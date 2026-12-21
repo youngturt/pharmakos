@@ -1,0 +1,1125 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The pictures a seat's knowledge is split into away from its core (M7's
+//! `sense1b`; `docs/design/sensing.md`, section 3).
+//!
+//! A seat's picture, the one its player is shown, is the
+//! [`crate::tables::SightingTable`], held by the group of Stakes that speaks
+//! for the seat. Everything else a seat's machines know lives here, in
+//! [`Blocks`]: one block a holder, each of a fixed room, so a write inside a
+//! tick moves at most one block's rows and never grows a column.
+//!
+//! - **A group's picture** (section 3.1): the Stakes of one seat joined by
+//!   whole cable that do not speak for the seat, named by the Stake among them
+//!   placed first. Its block is that Stake's beacon row.
+//! - **A unit's list** (section 3.2): what a unit away from its seat's Stakes
+//!   has seen and not yet told. Its block is the unit's row.
+//!
+//! Each block is kept for one holder, by its id ([`Blocks::key`]): a unit's
+//! id, or the naming Stake's beacon id. A row reused by another unit or
+//! Stake starts empty ([`Blocks::reset`]), so a list never outlives its
+//! holder: a unit that falls before it reports reports nothing (ruled,
+//! section 3.2).
+//!
+//! Every block keeps, beside its looks, the contacts it has **struck off**
+//! (section 3.3, "Seen gone"): the tick a machine saw an old contact's place
+//! empty. A look taken at or before that tick does not bring the contact
+//! back, so a report that arrives late never undoes a newer word.
+
+use crate::encoding::Enc;
+use crate::math::fixed::Fx;
+use crate::reserved::Reserved;
+
+/// One look a holder keeps: what was seen, whose, where, and the two ticks
+/// (section 7: when it was seen, and when this holder was told).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Look {
+    /// The asset seen, as [`crate::knowledge::AssetId::raw`].
+    pub asset: u32,
+    /// The seat that owns it.
+    pub owner: u8,
+    /// Its [`crate::knowledge::AssetKind::id`].
+    pub kind: u8,
+    /// The blueprint a structure was seen as, or
+    /// [`crate::tables::NO_BLUEPRINT`].
+    pub blueprint: u8,
+    /// Where it stood when it was seen.
+    pub at: [Fx; 3],
+    /// The tick it was seen on.
+    pub seen: u32,
+    /// The tick this holder was told it: the tick it was seen, for a holder
+    /// that saw it itself.
+    pub told: u32,
+}
+
+/// A contact a holder has struck off: its place was seen empty on `tick`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Struck {
+    /// The asset, as [`crate::knowledge::AssetId::raw`].
+    pub asset: u32,
+    /// The tick its place was seen empty.
+    pub tick: u32,
+}
+
+/// What [`Blocks::write`] did with a look.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wrote {
+    /// The holder knew the contact: the fresher look is kept.
+    Again,
+    /// A new look, in room the holder had.
+    New,
+    /// A new look, after the holder's own oldest made way for it.
+    NewOverOldest,
+    /// The holder holds a look at least as fresh, and kept it.
+    Older,
+    /// The holder struck the contact off at or after the tick it was seen.
+    Struck,
+    /// Nothing was written: the holder's room is nothing, or the block is
+    /// past the table.
+    Refused,
+}
+
+/// What [`Blocks::restore`] refused.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BlocksRefused {
+    /// A block's looks or struck rows are not strictly ascending by asset,
+    /// or a column is not the length its counts give.
+    Ragged,
+    /// More blocks than the table holds.
+    TooMany {
+        /// How many the columns give.
+        blocks: u32,
+        /// How many the table holds.
+        room: u32,
+    },
+    /// A block holds more than its room.
+    OverRoom {
+        /// The block.
+        block: u32,
+        /// How many rows the columns give it.
+        rows: u32,
+        /// Its room.
+        room: u32,
+    },
+}
+
+/// One holder's block as the snapshot carries it: its key, its looks and its
+/// struck rows, each ascending by asset.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct BlockColumns {
+    /// Each block's key, or [`NO_KEY`].
+    pub key: Vec<u32>,
+    /// How many looks each block holds.
+    pub looks: Vec<u32>,
+    /// How many struck rows each block holds.
+    pub struck: Vec<u32>,
+    /// Every look, block by block.
+    pub look_rows: Vec<Look>,
+    /// Every struck row, block by block.
+    pub struck_rows: Vec<Struck>,
+}
+
+/// A block kept for nobody.
+pub const NO_KEY: u32 = u32::MAX;
+
+/// Fixed blocks of looks (see the module docs): block `b` holds up to
+/// [`Blocks::room`] looks and as many struck rows, each sorted by asset.
+///
+/// Hashed and saved whole. Its room is set at construction and at every
+/// restore (`World::reserve_table_rooms`), and nothing grows inside a tick:
+/// every column is the blocks times the room long from the start.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Blocks {
+    /// Rows a block holds at most.
+    room: u32,
+    /// Each block's key: the id of the holder it is kept for.
+    key: Reserved<u32>,
+    /// How many looks each block holds.
+    len: Reserved<u32>,
+    /// How many struck rows each block holds.
+    struck_len: Reserved<u32>,
+    /// `room` looks a block, the first `len` of each in use.
+    looks: Reserved<Look>,
+    /// `room` struck rows a block, the first `struck_len` in use.
+    struck: Reserved<Struck>,
+}
+
+/// An unused look, filling a block's room past its length. Never read: every
+/// reader takes a block's first `len`.
+const BLANK: Look = Look {
+    asset: 0,
+    owner: 0,
+    kind: 0,
+    blueprint: 0,
+    at: [Fx::ZERO; 3],
+    seen: 0,
+    told: 0,
+};
+
+/// An unused struck row, as [`BLANK`].
+const BLANK_STRUCK: Struck = Struck { asset: 0, tick: 0 };
+
+impl Blocks {
+    /// The hash tags of the two kinds of block, after the tags the world's
+    /// other blocks hold.
+    pub const GROUP_HASH_TAG: u8 = 21;
+    /// See [`Blocks::GROUP_HASH_TAG`].
+    pub const UNIT_HASH_TAG: u8 = 22;
+
+    /// `blocks` blocks of `room` rows each, every one kept for nobody.
+    #[must_use]
+    pub fn new(blocks: u32, room: u32) -> Blocks {
+        let mut table = Blocks {
+            room,
+            key: Reserved::default(),
+            len: Reserved::default(),
+            struck_len: Reserved::default(),
+            looks: Reserved::default(),
+            struck: Reserved::default(),
+        };
+        table.reserve(blocks, room);
+        table
+    }
+
+    /// Room for `blocks` blocks of `room` rows, keeping what the blocks that
+    /// stay hold. What the world's one statement of its tables' rooms calls
+    /// at construction and at a restore.
+    pub fn reserve(&mut self, blocks: u32, room: u32) {
+        let n = crate::math::index::row(blocks);
+        let rows = crate::math::index::row(blocks.saturating_mul(room));
+        if room != self.room {
+            // A new room re-lays every block: none is kept.
+            self.key.clear();
+            self.len.clear();
+            self.struck_len.clear();
+            self.looks.clear();
+            self.struck.clear();
+            self.room = room;
+        }
+        self.key.reserve_total(n);
+        self.len.reserve_total(n);
+        self.struck_len.reserve_total(n);
+        self.looks.reserve_total(rows);
+        self.struck.reserve_total(rows);
+        self.key.resize(n, NO_KEY);
+        self.len.resize(n, 0);
+        self.struck_len.resize(n, 0);
+        self.looks.resize(rows, BLANK);
+        self.struck.resize(rows, BLANK_STRUCK);
+    }
+
+    /// Rows a block holds at most.
+    #[must_use]
+    pub const fn room(&self) -> u32 {
+        self.room
+    }
+
+    /// How many blocks the table holds.
+    #[must_use]
+    pub fn blocks(&self) -> usize {
+        self.key.len()
+    }
+
+    /// The id block `b` is kept for, or `None` for a block past the table.
+    #[must_use]
+    pub fn key(&self, b: usize) -> Option<u32> {
+        self.key.get(b).copied()
+    }
+
+    /// Whether block `b` is kept for the holder of id `key`.
+    #[must_use]
+    pub fn is_for(&self, b: usize, key: u32) -> bool {
+        self.key(b) == Some(key)
+    }
+
+    /// Empty block `b` and keep it for `key`.
+    pub fn reset(&mut self, b: usize, key: u32) {
+        if let (Some(k), Some(n), Some(s)) = (
+            self.key.get_mut(b),
+            self.len.get_mut(b),
+            self.struck_len.get_mut(b),
+        ) {
+            *k = key;
+            *n = 0;
+            *s = 0;
+        }
+    }
+
+    /// Keep block `b` for `key`, emptying it first if it was kept for anyone
+    /// else.
+    pub fn claim(&mut self, b: usize, key: u32) {
+        if !self.is_for(b, key) {
+            self.reset(b, key);
+        }
+    }
+
+    /// The span of block `b`'s rows in the row columns.
+    fn span(&self, b: usize) -> Option<core::ops::Range<usize>> {
+        let room = crate::math::index::row(self.room);
+        let start = b.checked_mul(room)?;
+        let end = start.checked_add(room)?;
+        (end <= self.looks.len()).then_some(start..end)
+    }
+
+    /// Block `b`'s looks, ascending by asset: empty for a block past the
+    /// table.
+    #[must_use]
+    pub fn looks(&self, b: usize) -> &[Look] {
+        let (Some(span), Some(len)) = (self.span(b), self.len.get(b)) else {
+            return &[];
+        };
+        let len = crate::math::index::row(*len);
+        self.looks
+            .get(span.start..span.start.saturating_add(len))
+            // E7: cannot miss: every block's span lies inside its columns, laid whole at `reserve`; a block past the table holds nothing
+            .unwrap_or(&[])
+    }
+
+    /// Block `b`'s struck rows, ascending by asset.
+    #[must_use]
+    pub fn struck(&self, b: usize) -> &[Struck] {
+        let (Some(span), Some(len)) = (self.span(b), self.struck_len.get(b)) else {
+            return &[];
+        };
+        let len = crate::math::index::row(*len);
+        self.struck
+            .get(span.start..span.start.saturating_add(len))
+            // E7: cannot miss: every block's span lies inside its columns, laid whole at `reserve`; a block past the table holds nothing
+            .unwrap_or(&[])
+    }
+
+    /// Whether block `b` holds nothing: no look and no struck row.
+    #[must_use]
+    pub fn is_empty_block(&self, b: usize) -> bool {
+        self.looks(b).is_empty() && self.struck(b).is_empty()
+    }
+
+    /// The look block `b` holds of `asset`.
+    #[must_use]
+    pub fn look_of(&self, b: usize, asset: u32) -> Option<Look> {
+        let looks = self.looks(b);
+        looks
+            .binary_search_by_key(&asset, |look| look.asset)
+            .ok()
+            .and_then(|at| looks.get(at).copied())
+    }
+
+    /// The tick block `b` struck `asset` off at.
+    #[must_use]
+    pub fn struck_at(&self, b: usize, asset: u32) -> Option<u32> {
+        let struck = self.struck(b);
+        struck
+            .binary_search_by_key(&asset, |row| row.asset)
+            .ok()
+            .and_then(|at| struck.get(at).map(|row| row.tick))
+    }
+
+    /// Write `look` into block `b`, holding it to at most `cap` looks (its
+    /// room or less: a group's room grows with its Stakes, section 3.3).
+    ///
+    /// The fresher look wins, by the tick it was seen: a look no fresher than
+    /// the one held is not written ([`Wrote::Older`]), and neither is one
+    /// taken at or before the tick the block struck its contact off
+    /// ([`Wrote::Struck`]). A fresher look takes the contact off the struck
+    /// rows. A new look in a full block takes the place of the block's own
+    /// oldest, by the tick it was seen, ties to the lowest asset.
+    pub fn write(&mut self, b: usize, look: Look, cap: u32) -> Wrote {
+        let cap = cap.min(self.room);
+        let Some(span) = self.span(b) else {
+            return Wrote::Refused;
+        };
+        if cap == 0 {
+            return Wrote::Refused;
+        }
+        if self
+            .struck_at(b, look.asset)
+            .is_some_and(|tick| look.seen <= tick)
+        {
+            return Wrote::Struck;
+        }
+        self.unstrike(b, look.asset);
+        // E7: cannot miss: a block past the table holds nothing
+        let len = self.len.get(b).copied().unwrap_or(0);
+        let rows = crate::math::index::row(len);
+        let Some(block) = self
+            .looks
+            .get_mut(span.start..span.start.saturating_add(rows))
+        else {
+            return Wrote::Refused;
+        };
+        match block.binary_search_by_key(&look.asset, |held| held.asset) {
+            Ok(at) => match block.get_mut(at) {
+                Some(held) if held.seen < look.seen => {
+                    *held = look;
+                    Wrote::Again
+                }
+                Some(held) if held.seen == look.seen && held.told > look.told => {
+                    // The same look, told sooner: keep the sooner telling.
+                    let told = look.told;
+                    *held = look;
+                    held.told = told;
+                    Wrote::Again
+                }
+                _ => Wrote::Older,
+            },
+            Err(at) => {
+                let outcome = if len >= cap {
+                    let Some(oldest) = oldest_of(block) else {
+                        return Wrote::Refused;
+                    };
+                    self.remove_look(b, oldest);
+                    Wrote::NewOverOldest
+                } else {
+                    Wrote::New
+                };
+                // A row taken out moves the place this one goes, so it is
+                // found again.
+                let at = match outcome {
+                    Wrote::NewOverOldest => self
+                        .looks(b)
+                        .partition_point(|held| held.asset < look.asset),
+                    _ => at,
+                };
+                self.insert_look(b, at, look);
+                outcome
+            }
+        }
+    }
+
+    /// Insert `look` at place `at` of block `b`, which has room for it.
+    fn insert_look(&mut self, b: usize, at: usize, look: Look) {
+        let (Some(span), Some(len)) = (self.span(b), self.len.get(b).copied()) else {
+            return;
+        };
+        let rows = crate::math::index::row(len);
+        if rows >= span.len() || at > rows {
+            return;
+        }
+        let Some(block) = self
+            .looks
+            .get_mut(span.start..span.start.saturating_add(rows).saturating_add(1))
+        else {
+            return;
+        };
+        if let Some(tail) = block.get_mut(at..) {
+            tail.rotate_right(1);
+        }
+        if let Some(slot) = block.get_mut(at) {
+            *slot = look;
+        }
+        if let Some(n) = self.len.get_mut(b) {
+            *n = n.saturating_add(1);
+        }
+    }
+
+    /// Take the look at place `at` out of block `b`.
+    fn remove_look(&mut self, b: usize, at: usize) {
+        let (Some(span), Some(len)) = (self.span(b), self.len.get(b).copied()) else {
+            return;
+        };
+        let rows = crate::math::index::row(len);
+        if at >= rows {
+            return;
+        }
+        if let Some(tail) = self
+            .looks
+            .get_mut(span.start.saturating_add(at)..span.start.saturating_add(rows))
+        {
+            tail.rotate_left(1);
+        }
+        if let Some(n) = self.len.get_mut(b) {
+            *n = n.saturating_sub(1);
+        }
+    }
+
+    /// Take `asset` off block `b`'s struck rows.
+    pub(crate) fn unstrike(&mut self, b: usize, asset: u32) {
+        let (Some(span), Some(len)) = (self.span(b), self.struck_len.get(b).copied()) else {
+            return;
+        };
+        let rows = crate::math::index::row(len);
+        let Some(block) = self
+            .struck
+            .get_mut(span.start..span.start.saturating_add(rows))
+        else {
+            return;
+        };
+        let Ok(at) = block.binary_search_by_key(&asset, |row| row.asset) else {
+            return;
+        };
+        if let Some(tail) = block.get_mut(at..) {
+            tail.rotate_left(1);
+        }
+        if let Some(n) = self.struck_len.get_mut(b) {
+            *n = n.saturating_sub(1);
+        }
+    }
+
+    /// Strike `asset` off block `b` as of `tick`: its look goes, unless it
+    /// was taken on `tick` or later, and the block remembers the tick, so an
+    /// older look does not bring it back. A full block's struck rows lose
+    /// their own oldest first.
+    pub fn strike(&mut self, b: usize, asset: u32, tick: u32) {
+        let Some(span) = self.span(b) else {
+            return;
+        };
+        if let Some(look) = self.look_of(b, asset) {
+            if look.seen >= tick {
+                return;
+            }
+            let at = self.looks(b).partition_point(|held| held.asset < asset);
+            self.remove_look(b, at);
+        }
+        // E7: cannot miss: a block past the table holds nothing
+        let len = self.struck_len.get(b).copied().unwrap_or(0);
+        let rows = crate::math::index::row(len);
+        let Some(block) = self
+            .struck
+            .get_mut(span.start..span.start.saturating_add(rows))
+        else {
+            return;
+        };
+        match block.binary_search_by_key(&asset, |row| row.asset) {
+            Ok(at) => {
+                if let Some(row) = block.get_mut(at) {
+                    row.tick = row.tick.max(tick);
+                }
+            }
+            Err(mut at) => {
+                if rows >= span.len() {
+                    // The oldest struck row makes way, ties to the lowest asset.
+                    let Some(oldest) = block
+                        .iter()
+                        .enumerate()
+                        // item 62: the key ends in the asset, unique within a block.
+                        .min_by_key(|(_, row)| (row.tick, row.asset))
+                        .map(|(at, _)| at)
+                    else {
+                        return;
+                    };
+                    if let Some(tail) = block.get_mut(oldest..) {
+                        tail.rotate_left(1);
+                    }
+                    if let Some(n) = self.struck_len.get_mut(b) {
+                        *n = n.saturating_sub(1);
+                    }
+                    if oldest < at {
+                        at = at.saturating_sub(1);
+                    }
+                }
+                // E7: cannot miss: a block past the table holds nothing
+                let len = self.struck_len.get(b).copied().unwrap_or(0);
+                let rows = crate::math::index::row(len);
+                let Some(block) = self
+                    .struck
+                    .get_mut(span.start..span.start.saturating_add(rows).saturating_add(1))
+                else {
+                    return;
+                };
+                if let Some(tail) = block.get_mut(at..) {
+                    tail.rotate_right(1);
+                }
+                if let Some(row) = block.get_mut(at) {
+                    *row = Struck { asset, tick };
+                }
+                if let Some(n) = self.struck_len.get_mut(b) {
+                    *n = n.saturating_add(1);
+                }
+            }
+        }
+    }
+
+    /// Hold block `b` to at most `cap` looks, its own oldest making way.
+    pub fn shrink_to(&mut self, b: usize, cap: u32) {
+        while self.looks(b).len() > crate::math::index::row(cap) {
+            let Some(oldest) = oldest_of(self.looks(b)) else {
+                return;
+            };
+            self.remove_look(b, oldest);
+        }
+    }
+
+    /// The hash block for these blocks under `tag`: nothing while every block
+    /// is empty, and otherwise the tag, how many blocks hold anything, and
+    /// for each in block order its index, its key, its looks and its struck
+    /// rows.
+    pub fn encode(&self, enc: &mut Enc, tag: u8) {
+        let held = (0..self.blocks())
+            .filter(|b| !self.is_empty_block(*b))
+            .count();
+        if held == 0 {
+            return;
+        }
+        enc.u8(tag);
+        // E7: cannot miss: a count of blocks, which the table holds in a `u32` (`reserve`)
+        enc.len(u32::try_from(held).unwrap_or(u32::MAX));
+        for b in 0..self.blocks() {
+            if self.is_empty_block(b) {
+                continue;
+            }
+            // E7: cannot miss: a block index, which the table holds in a `u32` (`reserve`)
+            enc.u32(u32::try_from(b).unwrap_or(u32::MAX));
+            enc.u32(self.key(b).unwrap_or(NO_KEY));
+            let looks = self.looks(b);
+            // E7: cannot miss: a block holds at most its `u32` room
+            enc.len(u32::try_from(looks.len()).unwrap_or(u32::MAX));
+            for look in looks {
+                enc.u32(look.asset);
+                enc.u8(look.owner);
+                enc.u8(look.kind);
+                enc.u8(look.blueprint);
+                for axis in look.at {
+                    enc.i32(axis.raw());
+                }
+                enc.u32(look.seen);
+                enc.u32(look.told);
+            }
+            let struck = self.struck(b);
+            // E7: cannot miss: a block holds at most its `u32` room
+            enc.len(u32::try_from(struck.len()).unwrap_or(u32::MAX));
+            for row in struck {
+                enc.u32(row.asset);
+                enc.u32(row.tick);
+            }
+        }
+    }
+
+    /// Every block as the snapshot carries it.
+    #[must_use]
+    pub fn columns(&self) -> BlockColumns {
+        let mut columns = BlockColumns::default();
+        // Up to the last block that holds anything: the rest are empty, so a
+        // save does not depend on how many blocks the world was built with.
+        let last = (0..self.blocks())
+            .rev()
+            .find(|b| !self.is_empty_block(*b))
+            .map_or(0, |b| b.saturating_add(1));
+        for b in 0..last {
+            columns.key.push(self.key(b).unwrap_or(NO_KEY));
+            let looks = self.looks(b);
+            let struck = self.struck(b);
+            columns
+                .looks
+                // E7: cannot miss: a block holds at most its `u32` room
+                .push(u32::try_from(looks.len()).unwrap_or(u32::MAX));
+            columns
+                .struck
+                // E7: cannot miss: a block holds at most its `u32` room
+                .push(u32::try_from(struck.len()).unwrap_or(u32::MAX));
+            columns.look_rows.extend_from_slice(looks);
+            columns.struck_rows.extend_from_slice(struck);
+        }
+        columns
+    }
+
+    /// Replace every block from a snapshot's columns, keeping the table's
+    /// blocks and room. A block the columns leave out is kept for nobody.
+    ///
+    /// # Errors
+    ///
+    /// [`BlocksRefused`], and the table is as it was.
+    pub fn restore(&mut self, columns: &BlockColumns) -> Result<(), BlocksRefused> {
+        let given = columns.key.len();
+        if columns.looks.len() != given || columns.struck.len() != given {
+            return Err(BlocksRefused::Ragged);
+        }
+        if given > self.blocks() {
+            return Err(BlocksRefused::TooMany {
+                // E7: cannot miss: a count told only once it is past the table's `u32` blocks
+                blocks: u32::try_from(given).unwrap_or(u32::MAX),
+                // E7: cannot miss: the table holds its blocks in a `u32` (`reserve`)
+                room: u32::try_from(self.blocks()).unwrap_or(u32::MAX),
+            });
+        }
+        // Check everything before writing anything.
+        let mut look_at: usize = 0;
+        let mut struck_at: usize = 0;
+        for b in 0..given {
+            let (Some(n), Some(s)) = (columns.looks.get(b), columns.struck.get(b)) else {
+                return Err(BlocksRefused::Ragged);
+            };
+            for rows in [*n, *s] {
+                if rows > self.room {
+                    return Err(BlocksRefused::OverRoom {
+                        // E7: cannot miss: a block index, which the table holds in a `u32` (`reserve`)
+                        block: u32::try_from(b).unwrap_or(u32::MAX),
+                        rows,
+                        room: self.room,
+                    });
+                }
+            }
+            let n = crate::math::index::row(*n);
+            let s = crate::math::index::row(*s);
+            let looks = columns
+                .look_rows
+                .get(look_at..look_at.saturating_add(n))
+                .ok_or(BlocksRefused::Ragged)?;
+            let struck = columns
+                .struck_rows
+                .get(struck_at..struck_at.saturating_add(s))
+                .ok_or(BlocksRefused::Ragged)?;
+            if looks.windows(2).any(|w| match w {
+                [a, b] => a.asset >= b.asset,
+                _ => false,
+            }) || struck.windows(2).any(|w| match w {
+                [a, b] => a.asset >= b.asset,
+                _ => false,
+            }) {
+                return Err(BlocksRefused::Ragged);
+            }
+            look_at = look_at.saturating_add(n);
+            struck_at = struck_at.saturating_add(s);
+        }
+        if look_at != columns.look_rows.len() || struck_at != columns.struck_rows.len() {
+            return Err(BlocksRefused::Ragged);
+        }
+        let mut look_at: usize = 0;
+        let mut struck_at: usize = 0;
+        for b in 0..self.blocks() {
+            // E7: rule: a block the columns leave out is kept for nobody, as this restore's doc says
+            let key = columns.key.get(b).copied().unwrap_or(NO_KEY);
+            self.reset(b, key);
+            // E7: rule: a block the columns leave out holds nothing
+            let n = crate::math::index::row(columns.looks.get(b).copied().unwrap_or(0));
+            // E7: rule: a block the columns leave out holds nothing
+            let s = crate::math::index::row(columns.struck.get(b).copied().unwrap_or(0));
+            let Some(span) = self.span(b) else {
+                continue;
+            };
+            if let (Some(to), Some(from)) = (
+                self.looks.get_mut(span.start..span.start.saturating_add(n)),
+                columns.look_rows.get(look_at..look_at.saturating_add(n)),
+            ) {
+                to.copy_from_slice(from);
+            }
+            if let (Some(to), Some(from)) = (
+                self.struck
+                    .get_mut(span.start..span.start.saturating_add(s)),
+                columns
+                    .struck_rows
+                    .get(struck_at..struck_at.saturating_add(s)),
+            ) {
+                to.copy_from_slice(from);
+            }
+            if let (Some(len), Some(slen)) = (self.len.get_mut(b), self.struck_len.get_mut(b)) {
+                // E7: cannot miss: `n` was checked against the `u32` room above
+                *len = u32::try_from(n).unwrap_or(0);
+                // E7: cannot miss: `s` was checked against the `u32` room above
+                *slen = u32::try_from(s).unwrap_or(0);
+            }
+            look_at = look_at.saturating_add(n);
+            struck_at = struck_at.saturating_add(s);
+        }
+        Ok(())
+    }
+}
+
+/// A beacon row or unit row that holds no picture: no Stake, or a unit at
+/// none.
+pub const NO_HOLDER: u32 = u32::MAX;
+
+/// A beacon row whose group speaks for its seat: its picture is the seat's,
+/// the [`crate::tables::SightingTable`].
+pub const HOLDER_SEAT: u32 = u32::MAX - 1;
+
+/// Who holds a look: the seat's own picture, a group's, or a unit's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Holder {
+    /// The seat's picture, held by the group that speaks for it.
+    Seat(crate::tables::SeatId),
+    /// A group that does not speak for its seat, by its naming Stake's row.
+    Group(usize),
+    /// A unit away from its seat's Stakes, by its row.
+    Unit(usize),
+}
+
+/// What a seat's machines know away from its core, beside the seat's own
+/// picture (M7's `sense1b`; see the module docs). Hashed and saved whole.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Pictures {
+    /// Each beacon row's holder as the last tick's end left it:
+    /// [`HOLDER_SEAT`], the naming Stake's row of its group, or [`NO_HOLDER`]
+    /// for a row that holds no standing Stake. State, because a cut copies
+    /// and a join merges by what each Stake held before (section 3.1).
+    pub(crate) group_of: Reserved<u32>,
+    /// Each unit row's Stake, by beacon row, as the last tick left it: the
+    /// standing Stake of its seat it stood at, or [`NO_HOLDER`]. State,
+    /// because a unit reports on coming to a Stake and is handed what its
+    /// group knows on leaving one (section 3.2).
+    pub(crate) at_stake: Reserved<u32>,
+    /// The groups' pictures, a block a naming Stake's row.
+    pub(crate) groups: Blocks,
+    /// The units' lists, a block a unit row.
+    pub(crate) units: Blocks,
+    /// The contacts each seat's picture has struck off, a block a seat (its
+    /// looks unused: the seat's looks are the sighting table's).
+    pub(crate) seat_struck: Blocks,
+    /// Scratch, empty between ticks: every standing Stake's reach this tick.
+    pub(crate) reach: Reserved<Reach>,
+    /// Scratch: the union-find parents over beacon rows.
+    pub(crate) parent: Reserved<u32>,
+    /// Scratch: each beacon row's holder as this pass works it out.
+    pub(crate) next: Reserved<u32>,
+    /// Scratch: the looks gathered for each holder a pass re-forms, by the
+    /// new holder's naming row (or [`HOLDER_SEAT`] with the seat beside it).
+    pub(crate) gather: Reserved<(u32, Look)>,
+    /// Scratch: the struck rows gathered as [`Pictures::gather`].
+    pub(crate) gather_struck: Reserved<(u32, Struck)>,
+    /// Scratch: the looks one report or one hand-off moves.
+    pub(crate) moved: Reserved<Look>,
+    /// Scratch: the struck rows one report moves.
+    pub(crate) moved_struck: Reserved<Struck>,
+}
+
+/// A standing Stake as a unit comes to it: its row, its seat, where it stands
+/// and the squared map distance a unit must be within (its holding and the
+/// pickets' ring past it; `docs/design/sensing.md`, section 3.2).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Reach {
+    pub(crate) row: u32,
+    pub(crate) seat: u8,
+    pub(crate) centre: [Fx; 3],
+    pub(crate) within: crate::math::fixed::Sq,
+}
+
+impl Pictures {
+    /// The holder-column block's tag in the state hash, after
+    /// [`Blocks::UNIT_HASH_TAG`].
+    pub const HOLDERS_HASH_TAG: u8 = 23;
+    /// The seat struck-off block's tag.
+    pub const SEAT_STRUCK_HASH_TAG: u8 = 24;
+
+    /// Pictures for `seats` seats of `seat_room` looks each, `beacon_rows`
+    /// beacon rows and `unit_rows` unit rows of `unit_room` looks each, every
+    /// holder empty.
+    #[must_use]
+    pub fn new(
+        seats: u32,
+        seat_room: u32,
+        beacon_rows: u32,
+        unit_rows: u32,
+        unit_room: u32,
+    ) -> Pictures {
+        let mut pictures = Pictures {
+            group_of: Reserved::default(),
+            at_stake: Reserved::default(),
+            groups: Blocks::new(0, seat_room),
+            units: Blocks::new(0, unit_room),
+            seat_struck: Blocks::new(0, seat_room),
+            reach: Reserved::default(),
+            parent: Reserved::default(),
+            next: Reserved::default(),
+            gather: Reserved::default(),
+            gather_struck: Reserved::default(),
+            moved: Reserved::default(),
+            moved_struck: Reserved::default(),
+        };
+        pictures.reserve(seats, seat_room, beacon_rows, unit_rows, unit_room);
+        pictures
+    }
+
+    /// The rooms [`Pictures::new`] gives, kept for what is held: the world's
+    /// one statement of its tables' rooms calls it at construction and at a
+    /// restore.
+    pub fn reserve(
+        &mut self,
+        seats: u32,
+        seat_room: u32,
+        beacon_rows: u32,
+        unit_rows: u32,
+        unit_room: u32,
+    ) {
+        let beacons = crate::math::index::row(beacon_rows);
+        let units = crate::math::index::row(unit_rows);
+        self.group_of.reserve_total(beacons);
+        self.at_stake.reserve_total(units);
+        let held = self.group_of.len();
+        self.group_of.resize(beacons.max(held), NO_HOLDER);
+        let held = self.at_stake.len();
+        self.at_stake.resize(units.max(held), NO_HOLDER);
+        self.groups.reserve(beacon_rows, seat_room);
+        self.units.reserve(unit_rows, unit_room);
+        self.seat_struck.reserve(seats, seat_room);
+        // A pass gathers at most every source's rows once for each holder a
+        // member of it joins, and the members are the beacon rows: so at
+        // most a beacon row's worth of whole pictures.
+        let gathered = crate::math::index::row(beacon_rows.saturating_mul(seat_room));
+        self.reach.reserve_total(beacons);
+        self.parent.reserve_total(beacons);
+        self.next.reserve_total(beacons);
+        self.gather.reserve_total(gathered);
+        self.gather_struck.reserve_total(gathered);
+        let moved = crate::math::index::row(seat_room.max(unit_room));
+        self.moved.reserve_total(moved);
+        self.moved_struck.reserve_total(moved);
+    }
+
+    /// The holder of beacon row `row` as the last tick's end left it.
+    #[must_use]
+    pub fn group_of(&self, row: usize) -> u32 {
+        // E7: rule: a row past the column holds no picture: a save carries each column up to its last held row (`held_part`)
+        self.group_of.get(row).copied().unwrap_or(NO_HOLDER)
+    }
+
+    /// The Stake unit row `row` stood at as the last tick left it.
+    #[must_use]
+    pub fn at_stake(&self, row: usize) -> u32 {
+        // E7: rule: a row past the column stands at no Stake: a save carries each column up to its last held row (`held_part`)
+        self.at_stake.get(row).copied().unwrap_or(NO_HOLDER)
+    }
+
+    /// Each beacon row's holder, the whole column.
+    #[must_use]
+    pub fn group_of_column(&self) -> &[u32] {
+        &self.group_of
+    }
+
+    /// Each unit row's Stake, the whole column.
+    #[must_use]
+    pub fn at_stake_column(&self) -> &[u32] {
+        &self.at_stake
+    }
+
+    /// `column` up to its last row that holds something: what a save
+    /// carries, so it does not depend on how many rows the world was built
+    /// with.
+    #[must_use]
+    pub fn held_part(column: &[u32]) -> &[u32] {
+        let end = column
+            .iter()
+            .rposition(|holder| *holder != NO_HOLDER)
+            .map_or(0, |at| at.saturating_add(1));
+        // E7: cannot miss: `end` is at most the column's length
+        column.get(..end).unwrap_or(&[])
+    }
+
+    /// Set both holder columns from a restored snapshot, whose lengths the
+    /// caller has checked are at most these columns' own; the rows past them
+    /// hold nothing.
+    pub fn restore_holders(&mut self, group_of: &[u32], at_stake: &[u32]) {
+        for (to, from) in self.group_of.iter_mut().zip(group_of) {
+            *to = *from;
+        }
+        for (to, from) in self.at_stake.iter_mut().zip(at_stake) {
+            *to = *from;
+        }
+    }
+
+    /// Restore the three kinds of block from a snapshot's columns.
+    ///
+    /// # Errors
+    ///
+    /// The kind refused, by its column name, and why. The blocks restored
+    /// before it keep their restored rows; the caller drops the whole value.
+    pub fn restore_blocks(
+        &mut self,
+        groups: &BlockColumns,
+        units: &BlockColumns,
+        seat_struck: &BlockColumns,
+    ) -> Result<(), (&'static str, BlocksRefused)> {
+        self.groups
+            .restore(groups)
+            .map_err(|why| ("picture_groups", why))?;
+        self.units
+            .restore(units)
+            .map_err(|why| ("picture_units", why))?;
+        self.seat_struck
+            .restore(seat_struck)
+            .map_err(|why| ("picture_seat_struck", why))
+    }
+
+    /// The groups' pictures.
+    #[must_use]
+    pub const fn groups(&self) -> &Blocks {
+        &self.groups
+    }
+
+    /// The units' lists.
+    #[must_use]
+    pub const fn units(&self) -> &Blocks {
+        &self.units
+    }
+
+    /// What each seat's picture has struck off.
+    #[must_use]
+    pub const fn seat_struck(&self) -> &Blocks {
+        &self.seat_struck
+    }
+
+    /// The state hash's blocks for the pictures: the holder columns (nothing
+    /// while every row holds [`NO_HOLDER`]), then each kind of block.
+    pub fn encode(&self, enc: &mut Enc) {
+        let held = |column: &[u32]| column.iter().filter(|h| **h != NO_HOLDER).count();
+        let (groups, units) = (held(&self.group_of), held(&self.at_stake));
+        if groups != 0 || units != 0 {
+            enc.u8(Self::HOLDERS_HASH_TAG);
+            for column in [&self.group_of, &self.at_stake] {
+                // E7: cannot miss: a count of rows of a table counted in `u32`
+                enc.len(u32::try_from(held(column)).unwrap_or(u32::MAX));
+                for (row, holder) in column.iter().enumerate() {
+                    if *holder != NO_HOLDER {
+                        // E7: cannot miss: a row of a table counted in `u32`
+                        enc.u32(u32::try_from(row).unwrap_or(u32::MAX));
+                        enc.u32(*holder);
+                    }
+                }
+            }
+        }
+        self.groups.encode(enc, Blocks::GROUP_HASH_TAG);
+        self.units.encode(enc, Blocks::UNIT_HASH_TAG);
+        self.seat_struck.encode(enc, Self::SEAT_STRUCK_HASH_TAG);
+    }
+}
+
+/// The place of the oldest look in `looks`, by the tick it was seen, ties to
+/// the lowest asset; `None` for no look.
+fn oldest_of(looks: &[Look]) -> Option<usize> {
+    looks
+        .iter()
+        .enumerate()
+        // item 62: the key ends in the asset, unique within a block.
+        .min_by_key(|(_, look)| (look.seen, look.asset))
+        .map(|(at, _)| at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn look(asset: u32, seen: u32) -> Look {
+        Look {
+            asset,
+            owner: 1,
+            kind: 2,
+            blueprint: 0,
+            at: [
+                Fx::from_voxels(i16::try_from(asset).unwrap_or(0)),
+                Fx::ZERO,
+                Fx::ZERO,
+            ],
+            seen,
+            told: seen,
+        }
+    }
+
+    fn assets(blocks: &Blocks, b: usize) -> Vec<(u32, u32)> {
+        blocks.looks(b).iter().map(|l| (l.asset, l.seen)).collect()
+    }
+
+    #[test]
+    fn a_block_keeps_its_looks_sorted_and_the_fresher_look_wins() {
+        let mut blocks = Blocks::new(2, 4);
+        blocks.claim(1, 7);
+        assert_eq!(blocks.write(1, look(5, 10), 4), Wrote::New);
+        assert_eq!(blocks.write(1, look(2, 10), 4), Wrote::New);
+        assert_eq!(blocks.write(1, look(9, 10), 4), Wrote::New);
+        assert_eq!(assets(&blocks, 1), [(2, 10), (5, 10), (9, 10)]);
+        assert_eq!(
+            blocks.write(1, look(5, 4), 4),
+            Wrote::Older,
+            "an older look is not kept"
+        );
+        assert_eq!(blocks.write(1, look(5, 12), 4), Wrote::Again);
+        assert_eq!(assets(&blocks, 1), [(2, 10), (5, 12), (9, 10)]);
+        assert!(blocks.looks(0).is_empty(), "another block is untouched");
+    }
+
+    #[test]
+    fn a_full_block_loses_its_own_oldest_look() {
+        let mut blocks = Blocks::new(1, 3);
+        blocks.claim(0, 1);
+        blocks.write(0, look(1, 30), 3);
+        blocks.write(0, look(2, 10), 3);
+        blocks.write(0, look(3, 20), 3);
+        assert_eq!(blocks.write(0, look(4, 40), 3), Wrote::NewOverOldest);
+        assert_eq!(assets(&blocks, 0), [(1, 30), (3, 20), (4, 40)]);
+        // A cap below the room is held too.
+        assert_eq!(blocks.write(0, look(0, 50), 2), Wrote::NewOverOldest);
+        assert_eq!(assets(&blocks, 0), [(0, 50), (1, 30), (4, 40)]);
+        blocks.shrink_to(0, 2);
+        assert_eq!(assets(&blocks, 0), [(0, 50), (4, 40)]);
+    }
+
+    #[test]
+    fn a_struck_contact_comes_back_only_by_a_fresher_look() {
+        let mut blocks = Blocks::new(1, 4);
+        blocks.claim(0, 1);
+        blocks.write(0, look(3, 10), 4);
+        blocks.strike(0, 3, 20);
+        assert!(blocks.looks(0).is_empty());
+        assert_eq!(blocks.struck_at(0, 3), Some(20));
+        assert_eq!(
+            blocks.write(0, look(3, 15), 4),
+            Wrote::Struck,
+            "a late report is no news"
+        );
+        assert_eq!(blocks.write(0, look(3, 20), 4), Wrote::Struck);
+        assert_eq!(blocks.write(0, look(3, 21), 4), Wrote::New);
+        assert_eq!(
+            blocks.struck_at(0, 3),
+            None,
+            "the fresher look ends the strike"
+        );
+        // A look newer than the strike is not struck.
+        blocks.strike(0, 3, 21);
+        assert_eq!(assets(&blocks, 0), [(3, 21)]);
+    }
+
+    #[test]
+    fn a_block_kept_for_another_holder_starts_empty() {
+        let mut blocks = Blocks::new(1, 4);
+        blocks.claim(0, 1);
+        blocks.write(0, look(3, 10), 4);
+        blocks.claim(0, 1);
+        assert_eq!(blocks.looks(0).len(), 1);
+        blocks.claim(0, 2);
+        assert!(blocks.is_empty_block(0));
+        assert!(blocks.is_for(0, 2));
+    }
+
+    #[test]
+    fn full_struck_rows_lose_their_oldest() {
+        let mut blocks = Blocks::new(1, 2);
+        blocks.claim(0, 1);
+        blocks.strike(0, 5, 10);
+        blocks.strike(0, 1, 20);
+        blocks.strike(0, 3, 30);
+        let struck: Vec<(u32, u32)> = blocks.struck(0).iter().map(|r| (r.asset, r.tick)).collect();
+        assert_eq!(struck, [(1, 20), (3, 30)]);
+    }
+
+    #[test]
+    fn blocks_restore_what_they_wrote_and_refuse_a_ragged_file() {
+        let mut blocks = Blocks::new(3, 4);
+        blocks.claim(0, 4);
+        blocks.write(0, look(1, 1), 4);
+        blocks.claim(2, 6);
+        blocks.write(2, look(8, 3), 4);
+        blocks.strike(2, 9, 5);
+        let columns = blocks.columns();
+        let mut other = Blocks::new(3, 4);
+        assert_eq!(other.restore(&columns), Ok(()));
+        assert_eq!(other, blocks);
+        let mut ragged = columns.clone();
+        if let Some(first) = ragged.looks.first_mut() {
+            *first = 2;
+        }
+        assert_eq!(other.restore(&ragged), Err(BlocksRefused::Ragged));
+        let mut over = columns;
+        over.key.push(NO_KEY);
+        over.looks.push(0);
+        over.struck.push(0);
+        over.key.push(NO_KEY);
+        over.looks.push(0);
+        over.struck.push(0);
+        assert_eq!(
+            other.restore(&over),
+            Err(BlocksRefused::TooMany { blocks: 5, room: 3 })
+        );
+        assert_eq!(
+            other, blocks,
+            "a refused restore leaves the table as it was"
+        );
+    }
+}

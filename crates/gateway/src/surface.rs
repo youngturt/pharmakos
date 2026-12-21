@@ -7190,6 +7190,7 @@ mod tests {
             snapshot.sighting_blueprint.push(blueprint);
             snapshot.sighting_at.extend(at.map(Fx::raw));
             snapshot.sighting_seen_at.push(seen_at);
+            snapshot.sighting_told.push(seen_at);
         }
         if left {
             let seat = snapshot
@@ -7546,6 +7547,7 @@ mod tests {
                 .sighting_at
                 .extend(at.map(pharmakos_sim::math::fixed::Fx::raw));
             snapshot.sighting_seen_at.push(0);
+            snapshot.sighting_told.push(0);
         }
         let bytes = snapshot.to_bytes().expect("it encodes");
         (bytes, core_at, commander_at)
@@ -8050,6 +8052,7 @@ mod tests {
                 snapshot.sighting_blueprint.push(blueprint);
                 snapshot.sighting_at.extend(at.map(Fx::raw));
                 snapshot.sighting_seen_at.push(0);
+                snapshot.sighting_told.push(0);
             }
         });
         let (core_at, sentry_at) = far.get().expect("the fixture ran");
@@ -8387,6 +8390,7 @@ mod tests {
                     snapshot.sighting_blueprint.push(blueprint);
                     snapshot.sighting_at.extend(at.map(Fx::raw));
                     snapshot.sighting_seen_at.push(seen_at);
+                    snapshot.sighting_told.push(seen_at);
                 }
                 if gone {
                     let seat = snapshot
@@ -11662,6 +11666,7 @@ mod tests {
         snapshot.sighting_blueprint = rows.iter().map(|row| row.2).collect();
         snapshot.sighting_at = rows.iter().flat_map(|row| row.3.map(Fx::raw)).collect();
         snapshot.sighting_seen_at = rows.iter().map(|row| row.4).collect();
+        snapshot.sighting_told = rows.iter().map(|row| row.4).collect();
         let seats = [SeatId::new(0), SeatId::new(1)];
         let fogged = FogPolicy::fogged();
         let mut surface = Surface::new("m-0001", 0x0000_0000_ca5c_aded, rules(), fogged, &seats)

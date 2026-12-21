@@ -65,10 +65,10 @@
 //! | one estimate per candidate | [`EASY_CANDIDATES`] `estimate_route`, a placement's to a `covering` waypoint naming its feature, the guard post's and the raids' among them (a raid's by way of its post's site to its target) |
 //! | the stepping stones ([`STONE_CALLS`]) | one `estimate_route` to a `toward` waypoint per placement whose `covering` was refused `NOT_FOUND`, at most [`STONE_TARGETS_MAX`]; a built-in seat's only |
 //! | one instantiate per template | [`EASY_TEMPLATES`] `instantiate_template`, each with its own values, to read what it declares |
-//! | the core's list ([`CORE_LIST_CALLS`]) | one `get_beacon` of the core, read at most once a round and shared ([`crate::reads`]) by the Sentry, for the Sentry targets a destroyed Sentry left on its list, the guns, for the autocannons and mortars it raises, and the network, for its mandate and its cables; a built-in seat's only |
+//! | the core's list ([`CORE_LIST_CALLS`]) | one `get_beacon` of the core, read at most once a round and shared ([`crate::reads`]) by the Sentry, for the Sentry targets a destroyed Sentry left on its list, the guns, for the autocannons and mortars it raises, the network, for its mandate and its cables, and the cables from the core to the Stakes beside it ([`crate::network::joins`]), for the same; a built-in seat's only |
 //! | the Sentry ([`SENTRY_CALLS`]) | when one is to be raised ([`crate::sentry`]), one `compose_build_target` (to recycle one hemmed in, none); one `get_vocabulary`, the library's rotes, read at most once a round and shared with the guns ([`KIN_CALLS`]), for the kin-mark rote's install row when the view says the core may be vouched or is; then either, when the qualifying plan carries an arc warning on its row or its report does not read, one `patch_plan` taking the warning's Fix, one `verify_plan` of the turned plan and one `patch_plan` taking the step out, or, when the plan with its step does not qualify, one `patch_plan` and one `verify_plan` of the plan composed again without it (its repairs are the verifies' own); a built-in seat's only |
 //! | the House ([`HOUSE_CALLS`]) | when a true `raise_house` card's House may be written ([`crate::house`]), one `compose_build_target`: at most one House a round, so one call; its offer is the last steps' own or the second seal, which the commit's unspent submits pay for; a built-in seat's only |
-//! | the last steps ([`NETWORK_CALLS`]) | when the guns have a rote to install ([`crate::guns`]) or the core's record holds a vouch and a partner Stake is found ([`crate::network`]), or the pledge has a step ([`crate::surety`]), one `patch_plan` appending the guns' step, the network's and the pledge's ([`crate::surety`]) to the qualifying plan, and one `submit_plan` of the plan with them, which the seal verifies at FULL depth; turned down, the plan without them is then the commit's own submission; sealed, and its report carries the Ledger's arc warning on a gun the guns' step left on a rote that may fire on the seat's own units, one `patch_plan` and one `submit_plan` of the plan with that gun's kind stood down ([`crate::site`]), which spend the commit's two `submit_plan`s' place, since a sealed plan leaves the commit only its `set_ready`; a built-in seat's only |
+//! | the last steps ([`NETWORK_CALLS`]) | when the guns have a rote to install ([`crate::guns`]) or the core's record holds a vouch and a partner Stake is found ([`crate::network`]), or the pledge has a step ([`crate::surety`]), one `patch_plan` appending the guns' step, the network's, the core's cables to the Stakes beside it and the pledge's ([`crate::surety`]) to the qualifying plan, and one `submit_plan` of the plan with them, which the seal verifies at FULL depth; turned down, the plan without them is then the commit's own submission; sealed, and its report carries the Ledger's arc warning on a gun the guns' step left on a rote that may fire on the seat's own units, one `patch_plan` and one `submit_plan` of the plan with that gun's kind stood down ([`crate::site`]), which spend the commit's two `submit_plan`s' place, since a sealed plan leaves the commit only its `set_ready`; a built-in seat's only |
 //! | the composition | [`COMPOSE_CALLS`]: one `patch_plan` filling the chosen template and inserting its goals |
 //! | the verifies | 1 `verify_plan`, then [`EASY_REPAIRS`] repairs of one `patch_plan` and one `verify_plan` each |
 //! | the safe playbook | [`SAFE_CALLS`]: at most [`SAFE_ESTIMATES`] `estimate_route`, one `instantiate_template` with the route, one `verify_plan` |
@@ -634,6 +634,9 @@ pub struct Played {
     /// What became of the round's network (S4's slice 3;
     /// [`crate::network`]).
     pub network: crate::NetworkRound,
+    /// What became of the round's cables from the core to the Stakes beside
+    /// it (M7's `sense1b`; [`crate::network::joins`]).
+    pub joins: crate::JoinRound,
     /// What became of the round's underwrite (M4's `sur3`;
     /// [`crate::surety`]).
     pub surety: crate::SuretyRound,
@@ -764,6 +767,7 @@ impl Played {
             kin_unread: None,
             rote_missing: None,
             network: crate::NetworkRound::NotWanted,
+            joins: crate::JoinRound::NotWanted,
             surety: crate::SuretyRound::NotWanted,
             guns: crate::GunsRound::NotWanted,
             unarmed: Vec::new(),
@@ -1698,15 +1702,9 @@ fn seal_with_the_rest(
         ),
         None => Err(crate::GunsRound::NotWanted),
     };
-    let network = if cards.network {
-        crate::network::network(wire, situation, cards.vouch, reads)
-    } else {
-        Err(crate::NetworkRound::NotWanted)
-    };
-    let surety = pledge_of(cards, situation, &network);
-    let scans = scans_of(cards, situation);
+    let steps = Rest::of(wire, situation, cards, reads);
     let tampering = Tampering::of(cards, situation, tuning, text);
-    let (rest, mut doubt) = tampering.around(last_ops(&guns, &network, &surety, &scans));
+    let (rest, mut doubt) = tampering.around(steps.ops(&guns));
     // The House is offered at a second seal, once the rest has sealed, so a
     // House the Ledger turns down never costs the round the rest: the guns'
     // stand-down above all (M5's `study3`, the review's finding). With no
@@ -1755,8 +1753,7 @@ fn seal_with_the_rest(
             (Some(again), no_stand_down) => {
                 let again = Ok(again);
                 resealed = true;
-                let (ops, doubt_again) =
-                    tampering.around(last_ops(&again, &network, &surety, &scans));
+                let (ops, doubt_again) = tampering.around(steps.ops(&again));
                 last_word = match offered_with(wire, door, text, ops) {
                     Ok(with) => {
                         sealed_with = Some(with);
@@ -1784,7 +1781,7 @@ fn seal_with_the_rest(
             last_word,
         },
     };
-    told_rest(round, (network, surety, scans), turned.as_ref());
+    told_rest(round, steps, turned.as_ref());
     tampering.told(round, doubt, turned.as_ref());
     round.house = house_sealed(
         wire,
@@ -1802,17 +1799,72 @@ fn seal_with_the_rest(
     }
 }
 
+/// The round's last steps but the guns' and the House's: each composed, or
+/// why it has none.
+struct Rest {
+    /// The cables from the core to the Stakes beside it (M7's `sense1b`).
+    joins: Result<crate::network::Joins, crate::JoinRound>,
+    /// The network card's roll and cable.
+    network: Result<crate::network::Network, crate::NetworkRound>,
+    /// The surety card's pledge.
+    surety: Result<crate::surety::Surety, crate::SuretyRound>,
+    /// The scans of Stakes in doubt.
+    scans: Result<crate::house::Scans, crate::ScanRound>,
+}
+
+impl Rest {
+    /// The round's network, joins, pledge and scans, composed.
+    fn of(
+        wire: &mut Wire<'_, '_>,
+        situation: &Situation,
+        cards: &crate::doctrine::Round,
+        reads: &mut crate::reads::Reads,
+    ) -> Rest {
+        let network = if cards.network {
+            crate::network::network(wire, situation, cards.vouch, reads)
+        } else {
+            Err(crate::NetworkRound::NotWanted)
+        };
+        Rest {
+            // The network's partner takes its cable from the network's own
+            // row.
+            joins: crate::network::joins(wire, situation, reads, network.as_ref()),
+            surety: pledge_of(cards, situation, &network),
+            network,
+            scans: scans_of(cards, situation),
+        }
+    }
+
+    /// The patch's operations for these steps with `guns`' ([`last_ops`]).
+    fn ops<G>(&self, guns: &Result<crate::guns::Guns, G>) -> Vec<Json> {
+        last_ops(
+            guns,
+            (&self.joins, &self.network),
+            &self.surety,
+            &self.scans,
+        )
+    }
+}
+
 /// What became of the round's network, pledge and scans, once the last steps
 /// were offered: written, or turned with the rest, or why they had no step.
 fn told_rest(
     round: &mut Played,
-    (network, surety, scans): (
-        Result<crate::network::Network, crate::NetworkRound>,
-        Result<crate::surety::Surety, crate::SuretyRound>,
-        Result<crate::house::Scans, crate::ScanRound>,
-    ),
+    Rest {
+        joins,
+        network,
+        surety,
+        scans,
+    }: Rest,
     turned: Option<&Turned>,
 ) {
+    round.joins = match (joins, turned) {
+        (Err(why), _) => why,
+        (Ok(joins), Some(turned)) => turned.joins(joins.stakes),
+        (Ok(joins), None) => crate::JoinRound::Written {
+            stakes: joins.stakes,
+        },
+    };
     round.network = match (network, turned) {
         (Err(why), _) => why,
         (Ok(network), Some(turned)) => turned.network(network.partner),
@@ -2004,6 +2056,15 @@ impl Turned {
         }
     }
 
+    /// What became of the cables to these Stakes.
+    fn joins(&self, stakes: Vec<String>) -> crate::JoinRound {
+        match self {
+            Turned::Withdrawn => crate::JoinRound::Withdrawn { stakes },
+            Turned::NotSealed => crate::JoinRound::NotSealed,
+            Turned::Refused(refused) => crate::JoinRound::Refused(refused.clone()),
+        }
+    }
+
     /// What became of the network with this partner.
     fn network(&self, partner: String) -> crate::NetworkRound {
         match self {
@@ -2160,12 +2221,16 @@ fn offer_read(wire: &mut Wire<'_, '_>, door: Door, text: &str) -> Result<Offered
 /// The operations adding the round's last steps but the House to the
 /// qualifying plan: the guns' step at the route's start when it stands a
 /// kind down, so the gun holds its fire from the commander's first visit,
-/// and otherwise at its end; then the network's steps, then the
-/// underwrite's, then the scans'. A side that has no step (its `Err`, which
+/// and otherwise at its end; then the cables from the core to the Stakes
+/// beside it, then the network's steps, then the underwrite's, then the
+/// scans'. A side that has no step (its `Err`, which
 /// says why, is the caller's to keep) adds none.
-fn last_ops<G, N, S, C>(
+fn last_ops<G, J, N, S, C>(
     guns: &Result<crate::guns::Guns, G>,
-    network: &Result<crate::network::Network, N>,
+    (joins, network): (
+        &Result<crate::network::Joins, J>,
+        &Result<crate::network::Network, N>,
+    ),
     surety: &Result<crate::surety::Surety, S>,
     scans: &Result<crate::house::Scans, C>,
 ) -> Vec<Json> {
@@ -2178,9 +2243,10 @@ fn last_ops<G, N, S, C>(
         };
         ops.push(crate::playbook::op("add", at, Some(guns.step.clone())));
     }
-    let steps = network
+    let steps = joins
         .iter()
-        .flat_map(|network| network.steps.iter())
+        .map(|joins| &joins.step)
+        .chain(network.iter().flat_map(|network| network.steps.iter()))
         .chain(surety.iter().map(|surety| &surety.step))
         .chain(scans.iter().flat_map(|scans| scans.steps.iter()));
     for step in steps {
@@ -2415,6 +2481,7 @@ fn sealed_why(situation: &Situation, composed: &str, round: &Played) -> String {
     let why = [
         crate::guns::guns_why(&round.guns),
         crate::house::house_why(&round.house),
+        crate::network::joins_why(&round.joins),
         crate::network::network_why(&round.network),
         crate::surety::surety_why(&round.surety),
         crate::house::scan_why(&round.scan),

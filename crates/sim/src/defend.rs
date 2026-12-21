@@ -82,6 +82,7 @@ use crate::arms::{Threat, WeaponRow};
 use crate::ids::Row;
 use crate::knowledge::AssetId;
 use crate::math::fixed::{Fx, Sq};
+use crate::picture::Holder;
 use crate::seams::MandateKind;
 use crate::sight::Target;
 use crate::tables::{
@@ -106,24 +107,26 @@ pub(crate) struct Known {
     pub(crate) weapon: WeaponRow,
 }
 
-/// Call `each` with every armed enemy asset `seat` sees this tick: units in
-/// ascending row, then finished structures, then cores. A pure read.
-pub(crate) fn for_each_known_threat<F: FnMut(Known)>(world: &World, seat: SeatId, each: F) {
-    for_each_known_threat_metered(world, seat, &(), each);
+/// Call `each` with every armed enemy asset the sensors of `eyes` see this
+/// tick (M7's `sense1b`: a Stake's group's, or a unit's own list's holder):
+/// units in ascending row, then finished structures, then cores. A pure
+/// read.
+pub(crate) fn for_each_known_threat<F: FnMut(Known)>(world: &World, eyes: Holder, each: F) {
+    for_each_known_threat_metered(world, eyes, &(), each);
 }
 
 /// [`for_each_known_threat`], reporting every row it reads to `meter`
 /// ([`crate::seams::Meter`]): each unit, structure and beacon row of its own
-/// walk, the sensor positions each [`World::seen_by`] it asks reads
-/// ([`World::seen_by_metered`]), and the beacon rows each
+/// walk, the sensor positions each [`World::holder_sees`] it asks reads
+/// ([`World::holder_sees_metered`]), and the beacon rows each
 /// [`crate::power::core_of`] it asks reads. What it hands `each` is
 /// [`for_each_known_threat`]'s.
-pub(crate) fn for_each_known_threat_metered<M, F>(world: &World, seat: SeatId, meter: &M, each: F)
+pub(crate) fn for_each_known_threat_metered<M, F>(world: &World, eyes: Holder, meter: &M, each: F)
 where
     M: crate::seams::Meter + ?Sized,
     F: FnMut(Known),
 {
-    walk_known_threats(world, seat, None, meter, each);
+    walk_known_threats(world, eyes, None, meter, each);
 }
 
 /// [`for_each_known_threat`] held to the sphere centred on `centre`, of radius
@@ -133,14 +136,14 @@ where
 /// [`for_each_known_threat`] hands inside the sphere.
 fn for_each_known_threat_near<F: FnMut(Known)>(
     world: &World,
-    seat: SeatId,
+    eyes: Holder,
     centre: [Fx; 3],
     radius: Fx,
     each: F,
 ) {
     walk_known_threats(
         world,
-        seat,
+        eyes,
         Some((centre, Sq::of_radius(radius))),
         &(),
         each,
@@ -152,7 +155,7 @@ fn for_each_known_threat_near<F: FnMut(Known)>(
 /// outside it before its line of sight is asked.
 fn walk_known_threats<M, F>(
     world: &World,
-    seat: SeatId,
+    eyes: Holder,
     near: Option<([Fx; 3], Sq)>,
     meter: &M,
     mut each: F,
@@ -160,6 +163,9 @@ fn walk_known_threats<M, F>(
     M: crate::seams::Meter + ?Sized,
     F: FnMut(Known),
 {
+    let Some(seat) = world.seat_of_holder(eyes) else {
+        return;
+    };
     let units = world.units();
     let rows = units
         .seats()
@@ -179,7 +185,7 @@ fn walk_known_threats<M, F>(
             continue;
         };
         let target = Target::unit(world.rules(), kind, *at);
-        report(world, seat, near, target, weapon, meter, &mut each);
+        report(world, eyes, near, target, weapon, meter, &mut each);
     }
     let structures = world.structures();
     let rows = structures
@@ -201,7 +207,7 @@ fn walk_known_threats<M, F>(
             continue;
         };
         let target = Target::structure(world.rules(), kind, *at);
-        report(world, seat, near, target, weapon, meter, &mut each);
+        report(world, eyes, near, target, weapon, meter, &mut each);
     }
     let beacons = world.beacons();
     let rows = beacons
@@ -223,7 +229,7 @@ fn walk_known_threats<M, F>(
         }
         report(
             world,
-            seat,
+            eyes,
             near,
             Target::beacon(world.rules(), *at),
             world.rules().core_weapon(),
@@ -238,11 +244,11 @@ pub(crate) fn enemy(seat: SeatId, owner: u8) -> bool {
     SeatId::new(owner).is_some() && owner != seat.raw()
 }
 
-/// Hand one armed enemy asset to `each` when `seat` sees it (and it stands
-/// inside `near`, when that is given).
+/// Hand one armed enemy asset to `each` when the sensors of `eyes` see it
+/// (and it stands inside `near`, when that is given).
 fn report<M: crate::seams::Meter + ?Sized, F: FnMut(Known)>(
     world: &World,
-    seat: SeatId,
+    eyes: Holder,
     near: Option<([Fx; 3], Sq)>,
     target: Target,
     weapon: WeaponRow,
@@ -250,7 +256,7 @@ fn report<M: crate::seams::Meter + ?Sized, F: FnMut(Known)>(
     each: &mut F,
 ) {
     if near.is_none_or(|(centre, limit)| Sq::between(target.at, centre) <= limit)
-        && world.seen_by_metered(seat, target, meter)
+        && world.holder_sees_metered(eyes, target, meter)
     {
         each(Known {
             at: target.at,
@@ -271,14 +277,14 @@ fn report<M: crate::seams::Meter + ?Sized, F: FnMut(Known)>(
 #[must_use]
 pub(crate) fn sphere_threat<M: crate::seams::Meter + ?Sized>(
     world: &World,
-    seat: SeatId,
+    eyes: Holder,
     centre: [Fx; 3],
     radius: Fx,
     meter: &M,
 ) -> u64 {
     let limit = Sq::of_radius(radius);
     let mut sum: u64 = 0;
-    for_each_known_threat_metered(world, seat, meter, |known| {
+    for_each_known_threat_metered(world, eyes, meter, |known| {
         if Sq::between(known.at, centre) <= limit {
             sum = sum.saturating_add(known.threat.milli_hp_per_second());
         }
@@ -289,9 +295,9 @@ pub(crate) fn sphere_threat<M: crate::seams::Meter + ?Sized>(
 /// How many armed enemy assets `seat` sees inside the sphere centred on
 /// `centre`, of radius `radius`: a Defend beacon's work in hand for its guards (decision 13).
 #[must_use]
-pub(crate) fn threats_in_sphere(world: &World, seat: SeatId, centre: [Fx; 3], radius: Fx) -> u32 {
+pub(crate) fn threats_in_sphere(world: &World, eyes: Holder, centre: [Fx; 3], radius: Fx) -> u32 {
     let mut count: u32 = 0;
-    for_each_known_threat_near(world, seat, centre, radius, |_| {
+    for_each_known_threat_near(world, eyes, centre, radius, |_| {
         count = count.saturating_add(1);
     });
     count
@@ -300,8 +306,8 @@ pub(crate) fn threats_in_sphere(world: &World, seat: SeatId, centre: [Fx; 3], ra
 /// Whether `seat` knows of a threat inside the sphere centred on `centre`
 /// (decision 12's `flee_on_threat`).
 #[must_use]
-pub(crate) fn threat_in_sphere(world: &World, seat: SeatId, centre: [Fx; 3], radius: Fx) -> bool {
-    threats_in_sphere(world, seat, centre, radius) > 0
+pub(crate) fn threat_in_sphere(world: &World, eyes: Holder, centre: [Fx; 3], radius: Fx) -> bool {
+    threats_in_sphere(world, eyes, centre, radius) > 0
 }
 
 /// Whether `seat` has a live repair drone inside the sphere centred on
@@ -409,6 +415,19 @@ pub(crate) fn update(world: &mut World) {
     world.put_attacker_scratch(attackers);
 }
 
+/// The quarry of Defend beacon `home`'s guards, while they have one: what a
+/// guard leaving its Stake is handed first (M7's `sense1b`;
+/// `docs/design/sensing.md`, section 3.2). `None` for no Defend beacon, or
+/// one with no quarry. Every guard of a beacon goes after its one quarry.
+#[must_use]
+pub fn quarry_asset(world: &World, home: BeaconId) -> Option<u32> {
+    world
+        .defend()
+        .row_of(home)
+        .map(|row| row.quarry)
+        .filter(|quarry| *quarry != crate::tables::NO_QUARRY)
+}
+
 /// A candidate quarry: an enemy unit, its threat and its squared distance
 /// from the tier's centre.
 #[derive(Clone, Copy, Debug)]
@@ -494,13 +513,15 @@ fn quarry_at(
 }
 
 /// Whether the guards of the Defend beacon `home` keep sight of `target`
-/// (M7's `sense1a`; `sensing.md`, section 4): inside its sphere, by the
-/// Stake's own picture (its seat's, until a group of Stakes holds one of its
-/// own, `sense1b`); past it, once they are out, only by what one of its
-/// guards or pickets itself sees ([`World::party_sees`]).
+/// (M7's `sense1a` and `sense1b`; `sensing.md`, section 4): inside its
+/// sphere, by what its group's sensors see now; past it, once they are out,
+/// only by what one of its guards or pickets itself sees
+/// ([`World::party_sees`]).
 fn guards_see(world: &World, home: BeaconId, post: &Post, target: Target) -> bool {
     if Sq::between(target.at, post.centre) <= Sq::of_radius(post.sphere) {
-        world.seen_by(post.seat, target)
+        world
+            .picture_of_beacon(home)
+            .is_some_and(|eyes| world.holder_sees(eyes, target))
     } else {
         world.party_sees(home, target)
     }
