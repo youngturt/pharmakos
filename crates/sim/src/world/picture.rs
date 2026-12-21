@@ -1959,8 +1959,8 @@ mod tests {
         assert!(world.look_in(Holder::Unit(row), known.asset).is_some());
     }
 
-    /// Both Stakes of one group fall in one tick of a Push, as the tick
-    /// itself runs it: the living unit there stands in the field with as
+    /// Both Stakes of one group fall in one tick of a Push, between decision
+    /// ticks, as the tick itself runs it: the living unit there stands in the field with as
     /// much of the group's picture as it carries, and the dead one beside
     /// it, freed in the same tick, leaves nothing in its row.
     #[test]
@@ -1983,7 +1983,12 @@ mod tests {
             crate::defend::live_beacon_at(&world, other).unwrap_or_else(|| panic!("it stands"));
         let (_, living) = scout_at(&mut world, at);
         let (_, dead) = scout_at(&mut world, at);
-        world.units_report(|_, _| false);
+        // The Push's first tick is a decision tick, on which the units
+        // report; the Stakes fall on the next, where only their fall can
+        // move the units at them.
+        let tick = world.tick;
+        world.open_push(tick);
+        steps(&mut world, 1);
         for unit in [living, dead] {
             assert_eq!(
                 world.holder_of_unit_row(unit),
@@ -1991,8 +1996,6 @@ mod tests {
                 "the recipe: at the group's Stake"
             );
         }
-        let tick = world.tick;
-        world.open_push(tick);
         for stake in [one, other] {
             let row = row_of_beacon(&world, stake);
             if let Some(hp) = world.beacons.hit_points_mut().get_mut(row) {
@@ -2003,6 +2006,7 @@ mod tests {
             *hp = Hp::ZERO;
         }
         steps(&mut world, 1);
+        assert!(!world.is_decision_tick(), "the recipe: no unit reported");
         assert_eq!(world.holder_of_unit_row(living), Some(Holder::Unit(living)));
         assert_eq!(
             world.picture_len(Holder::Unit(living)),

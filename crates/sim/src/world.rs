@@ -6963,10 +6963,15 @@ impl World {
     ///    A seat whose Keybearer died this tick has no beacon left by now,
     ///    so this is the one rule that defeats a seat. Nobody comes back.
     /// 5. **The one-tick match-end rule** (item 16), evaluated every tick.
-    /// 6. **The segment's end**, last, because a segment that ends must first
-    ///    let this tick's deaths settle.
+    /// 6. **The segment's end**, after them, because a segment that ends must
+    ///    first let this tick's deaths settle.
+    /// 7. **The settled rows are freed**, once nothing above reads them.
+    /// 8. **The cable pass**, over the rows that are left: the joins, the
+    ///    groups and their pictures hold until the next tick's end.
+    /// 9. **The commanders tell their seats**, on a tick that closed the
+    ///    segment, after the pass has rebuilt the seats' pictures.
     ///
-    /// Outside a Push, only step 1 runs: `World::step` is the tick and runs
+    /// Outside a Push, only steps 1 and 8 run: `World::step` is the tick and runs
     /// whatever phase it is in, and a world nobody opened a Push on is not
     /// playing a segment (see [`crate::runner`]).
     fn phase_match(&mut self) {

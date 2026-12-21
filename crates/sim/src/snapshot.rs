@@ -2631,7 +2631,9 @@ impl Snapshot {
     }
 
     /// The pictures' two holder columns hold what a run writes: every named
-    /// row is one the save has, of the seat that names it, and standing.
+    /// row is one the save has, of the seat that names it, and a unit's Stake
+    /// stands. A group's rows are not asked to stand: the next tick's
+    /// regroup writes that column whole.
     ///
     /// # Errors
     ///
@@ -2665,7 +2667,7 @@ impl Snapshot {
         }
         // A group is of one seat, and a unit stands only at a standing Stake
         // of its own (one that falls clears its units as it does): no run
-        // writes a holder that mixes seats, or names a fallen Stake.
+        // writes a holder that mixes seats, or a unit at a fallen Stake.
         let beacon_seat = |row: usize| self.beacon_seat.get(row).copied();
         let mixed_group = file.group_of.iter().enumerate().any(|(row, holder)| {
             *holder != NO_HOLDER
