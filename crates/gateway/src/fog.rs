@@ -26,7 +26,7 @@
 //! | [`Audience::Private`] to another seat | no | **no** | no | **no** |
 //! | [`Audience::Public`] | yes | yes | yes | yes |
 //! | [`Audience::World`] owned by `s` | yes | yes | no | no |
-//! | [`Audience::World`] elsewhere | only if seen | yes | no | no |
+//! | [`Audience::World`] elsewhere | only if seen, by a sensor that tells it | yes | no | no |
 //!
 //! The two bold columns are the ones worth arguing about, so here is the
 //! argument. A private event is a seat's own playbook, draft, notebook or
@@ -48,6 +48,23 @@
 //! arrives here through the [`Vision`] trait, which the host implements from the
 //! world (T10, T13). The gateway asks; it never computes a line of sight, and it
 //! certainly never steps the sim to find one (AGENTS.md section 3 rule 2).
+//!
+//! # Seen, and told
+//!
+//! What a seat's machines see is not yet what the seat knows: a scout's word
+//! waits for its report, and a cut-off Stake's for its cable
+//! (`docs/design/sensing.md`, sections 3 and 7). So "seen" in the table above
+//! is seen **by a sensor that tells the seat what it sees as it sees it**: one
+//! whose looks go to the seat's own picture, or the seat's own commander,
+//! wherever it stands (decisions-log items 337 (2), 351 (1) and 360 (4)). The
+//! rule is the sim's ([`pharmakos_sim::sight`], "The told rule"); both of the
+//! host's [`Vision`]s ask it, and nothing else in this crate tells a seat what
+//! one of its sensors sees. What the seat was told and no longer sees is its
+//! memory, read from the sim's sighting table and never from here.
+//!
+//! What a seat **owns** is still shown to it live wherever it stands, by the
+//! table's owner row: a field unit and a cut-off Stake are drawn as they stand
+//! until M7's `sense2-push` draws them at their last report.
 
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_sim::sight::rows::Height;
@@ -196,21 +213,22 @@ impl FogPolicy {
     }
 }
 
-/// What a seat can see, as the host knows it.
+/// What a seat sees that it is told as it is seen, as the host knows it (the
+/// module docs, "Seen, and told").
 ///
-/// The gateway asks and never computes. The production implementation is
-/// [`crate::host::LiveVision`], the sim's own sensor interface; [`KnownVoxels`]
-/// and [`Blind`] are the tests'.
+/// The gateway asks and never computes. The production implementations are
+/// [`crate::host::LiveVision`] and [`crate::host::WorldSight`], the sim's own
+/// told rule; [`KnownVoxels`] and [`Blind`] are the tests'.
 pub trait Vision {
     /// True when `seat` can see something `top` high standing at `at` right
-    /// now.
+    /// now, by a sensor that tells it so.
     fn sees(&self, seat: SeatId, at: &Voxel, top: Height) -> bool;
 
     /// The lowest voxel of the column at `(x, y)` that `seat` is shown right
     /// now, or `None` when it does not see the column's ground: what a
     /// changed column of the ground is shown by, from that voxel up (the
-    /// sim's `World::ground_shown_from`: a line to the column's top surface,
-    /// and the column's open face, `pharmakos_sim::sight::open_floor`).
+    /// sim's `World::told_ground_shown_from`: a line to the column's top
+    /// surface, and the column's open face, `pharmakos_sim::sight::open_floor`).
     fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32>;
 }
 

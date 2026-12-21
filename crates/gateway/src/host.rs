@@ -921,25 +921,36 @@ impl Host {
     }
 }
 
-/// The production [`Vision`]: a seat sees what its own sensors see, as the
-/// sim's one sensor interface draws the live view (S2's plan, E10;
-/// decisions-log item 138 (4) (c); the register's S1-34, the gateway's half).
+/// The production [`Vision`]: a seat sees what its sensors **tell it** as they
+/// see it (M7's `sense2-told`; `docs/design/sensing.md`, section 7;
+/// decisions-log items 337, 351, 359 (1) and 360 (4)).
+///
+/// **The told rule**, which is the sim's and is not restated here
+/// ([`pharmakos_sim::sight`], "The told rule"): a sensor counts where its
+/// looks go to the seat's own picture -- a Stake in the group that speaks for
+/// the seat, what is homed to one, a unit standing at one -- and so does the
+/// seat's own commander, wherever it stands. What a scout sees in the field,
+/// or a Stake no cable joins to that group, the seat is not shown until it is
+/// told: nothing the gateway draws, names, prices or puts in the feed may come
+/// from it before.
 ///
 /// **A call to the sim's own rule and no copy of it.** It holds the owned
 /// [`Sight`] the sim builds for exactly this ([`World::sight`]) -- a host asks
 /// "may this seat see that voxel" many times a call, from code that holds the
 /// surface mutably, so it cannot hold a borrow of the world -- and asks it
-/// through [`Sight::sees`]. Every source is there and nothing is restated
-/// here: each living beacon's sphere, dormant or not (a dormant beacon keeps
-/// its seal and its sphere, item 10), each living unit's own vision radius
-/// from its kind's rules row, the commander's included, and each finished
-/// structure's; a unit or a structure homed to a dormant beacon is powered
-/// down and sees nothing, while the commander keeps its own sight (the
-/// owner's ruling of 2026-10-19, decisions-log item 146). A sensor sees
+/// through [`Sight::told_sees`] and [`Sight::told_ground_shown_from`]. Every
+/// source is there and nothing is restated here: each living beacon's sphere,
+/// dormant or not (a dormant beacon keeps its seal and its sphere, item 10),
+/// each living unit's own vision radius from its kind's rules row, the
+/// commander's included, and each finished structure's; a unit or a structure
+/// homed to a dormant beacon is powered down and sees nothing, while the
+/// commander keeps its own sight (the owner's ruling of 2026-10-19,
+/// decisions-log item 146). A sensor sees
 /// what stands in its radius and in its line of sight over the ground (M7,
 /// decisions-log items 351 and 353), as the sim answers it: the snapshot
 /// carries the column tops it was built over.
-/// `the_view_uses_the_sims_own_sensor_rule` holds the two together.
+/// `the_view_uses_the_sims_own_sensor_rule` holds the two together, and
+/// `tests/told.rs` what a seat is told and is not.
 ///
 /// What a seat **remembers** -- the knowledge store's sightings, with their
 /// ages -- is not live vision and is not here: the beacon listing and the
@@ -968,7 +979,8 @@ impl LiveVision {
     }
 
     /// The sensors the snapshot holds, every seat's together, in the sim's
-    /// walk order.
+    /// walk order, whether they tell their seat what they see or not: for a
+    /// test that counts them. What a seat is shown is [`Vision`]'s to say.
     #[must_use]
     pub fn sensors(&self) -> &[Sensor] {
         self.sight.sensors()
@@ -983,9 +995,10 @@ impl LiveVision {
 }
 
 /// The world's own sensors as a [`Vision`], read where they stand and never
-/// copied: [`World::sensor_at`]'s walk, which allocates nothing. What the feed
-/// stamps a tick's world events with ([`crate::feed::Witnesses`]) on the tick
-/// path, where a [`LiveVision`] would build a sensor list every tick.
+/// copied: [`World::told_sensor_at`]'s walk, the told rule of [`LiveVision`],
+/// which allocates nothing. What the feed stamps a tick's world events with
+/// ([`crate::feed::Witnesses`]) on the tick path, where a [`LiveVision`] would
+/// build a sensor list every tick.
 #[derive(Clone, Copy, Debug)]
 pub struct WorldSight<'a> {
     world: &'a World,
@@ -1004,21 +1017,22 @@ impl Vision for WorldSight<'_> {
         // A coordinate outside the fixed-point range is off every map, and is
         // seen by nobody, as the sim's own `Sight::sees_at` answers it.
         pharmakos_sim::sight::point_of([at.x, at.y, at.z])
-            .is_some_and(|at| self.world.seen_by(seat, Target { at, top }))
+            .is_some_and(|at| self.world.told_by(seat, Target { at, top }))
     }
 
     fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
-        self.world.ground_shown_from(seat, x, y)
+        self.world.told_ground_shown_from(seat, x, y)
     }
 }
 
 impl Vision for LiveVision {
     fn sees(&self, seat: SeatId, at: &Voxel, top: Height) -> bool {
-        self.sight.sees_at(seat, [at.x, at.y, at.z], top)
+        pharmakos_sim::sight::point_of([at.x, at.y, at.z])
+            .is_some_and(|at| self.sight.told_sees(seat, Target { at, top }))
     }
 
     fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
-        self.sight.ground_shown_from(seat, x, y)
+        self.sight.told_ground_shown_from(seat, x, y)
     }
 }
 

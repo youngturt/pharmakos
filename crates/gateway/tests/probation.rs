@@ -1771,8 +1771,8 @@ fn a_licence_earned_at_a_settlement_reaches_the_recap_the_feed_the_briefing_and_
 /// Sentry's lines; its recap names the Sentry by where it stands, the card
 /// and the reading, with the counts its feed's lines add up to, while the
 /// other seat's recap says nothing of it; and a Lull resumed from its save
-/// tells the same recap. The other seat, whose raider stands in sight of the
-/// Sentry, and a spectator with no fog are shown the same facing.
+/// tells the same recap. The other seat, whose commander stands in sight of
+/// the Sentry, and a spectator with no fog are shown the same facing.
 #[test]
 fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
     let (mut surface, [x, y, z]) = a_match_with_the_persons_sentry();
@@ -1869,9 +1869,9 @@ fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
 /// A two-seat Probation match in its opening Lull, the person seat 1: in the
 /// field between the cores stands the person's Sentry, facing north, its
 /// Stake's rote the basic one, with the person's scout and seat 0's raider
-/// each sent walking across its arc. Every beacon holds its fire, so nothing
-/// but the Sentry shoots. Answers the match and the voxel the Sentry stands
-/// in.
+/// each sent walking across its arc, and seat 0's commander behind it. Every
+/// beacon holds its fire, so nothing but the Sentry shoots. Answers the match
+/// and the voxel the Sentry stands in.
 fn a_match_with_the_persons_sentry() -> (Surface, [i32; 3]) {
     use pharmakos_sim::seams::MandateKind;
     use pharmakos_sim::tables::{Common, PRIORITY_NORMAL, StructureKind, UnitKind};
@@ -1946,6 +1946,14 @@ fn a_match_with_the_persons_sentry() -> (Surface, [i32; 3]) {
         .field_unit(SeatId::new(0), their_home, UnitKind::Raider, raider_from)
         .expect("the other seat's raider");
     world.send_unit_directly(raider.raw(), raider_to);
+    // Seat 0's commander stands behind the Sentry, out of its arc: what it
+    // sees its seat is told, and what the raider sees is not until it reports
+    // (M7's `sense2-told`).
+    let commander = world
+        .commander_of(SeatId::new(0))
+        .expect("seat 0's commander");
+    let behind = ground(&world, 0, -8);
+    assert!(world.place_unit_directly(commander, behind));
 
     let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
         .expect("a world between ticks")

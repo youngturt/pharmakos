@@ -321,6 +321,10 @@ A diff here means one of six things, and the first is the only cheap one:
   The id is a digest of the match id, the match seed, the chunk count and how
   many times the feed has been attached — deterministic on purpose, which is
   what lets a rendered cursor sit in a golden.
+  A cursor also carries the view's stamp, which goes up when the sensors that
+  tell the viewer change. M7's `sense2-told` moved `view_study`'s second line
+  that way, its cursor alone: the core's drones speak for the seat from the
+  Push's first decision, not in the opening Lull.
 * **only the `_status` footer's `phase_remaining_ms` moved.** The footer is the
   opening Lull's, with the whole first Lull, 600 000 ms
   (`match.first_lull_ms`), reported left. Its history: S1's first contract pull

@@ -29,7 +29,7 @@ use pharmakos_gateway::token::Token;
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
 use pharmakos_sim::sight::SensorKind;
-use pharmakos_sim::tables::{SeatId, UnitKind};
+use pharmakos_sim::tables::{BeaconId, SeatId, UnitKind};
 use pharmakos_sim::voxels::Material;
 use std::collections::BTreeSet;
 use std::fs;
@@ -323,15 +323,40 @@ impl pharmakos_sim::sight::Columns for OpenGround {
     }
 }
 
-/// The view draws with the sim's own sensor rule and no copy of it (T17,
-/// decisions-log items 107 (6) and 110 (5), S2's E10, and M7's `sense1a`):
-/// the production vision, the sim's owned `Sight` and the world's own
-/// `seen_by` -- radius and line of sight, per sensor -- agree on every voxel
-/// of a square around the core's sphere boundary, for the seat that owns it
-/// and for the seat that does not, and a seat sees its own core's column.
+/// A match in its opening Lull with a scout of seat 0's as far out as the
+/// core's sphere reaches, on both axes: past the sphere, and away from every
+/// Stake.
+fn with_a_scout_afield() -> Surface {
+    support::edited(SEGMENT_MS, |world| {
+        let (home, at) = world
+            .beacons()
+            .ids()
+            .iter()
+            .zip(world.beacons().positions())
+            .zip(world.beacons().seats())
+            .find(|(_, seat)| **seat == 0)
+            .map(|((id, at), _)| (BeaconId::new(*id), *at))
+            .expect("seat 0's core");
+        let [x, y, z] = at.map(pharmakos_sim::math::fixed::Fx::floor_voxels);
+        let post = world.standing_point([x + 24, y + 24, z]);
+        world
+            .field_unit(SeatId::new(0), home, UnitKind::Scout, post)
+            .expect("room for a scout");
+    })
+}
+
+/// The view draws with the sim's own told rule and no copy of it (T17,
+/// decisions-log items 107 (6) and 110 (5), S2's E10, M7's `sense1a` and
+/// `sense2-told`): the production vision, the sim's owned `Sight` and the
+/// world's own `told_by` -- radius and line of sight, per sensor that tells its
+/// seat -- agree on every voxel of a square around the core's sphere boundary,
+/// for the seat that owns it and for the seat that does not, and a seat sees
+/// its own core's column. A scout of the seat's stands at the square's corner,
+/// so the square holds places one of the seat's sensors sees and the seat is
+/// not told of, and the vision answers no to every one.
 #[test]
 fn the_view_uses_the_sims_own_sensor_rule() {
-    let surface = hosted(2, SEGMENT_MS, 3);
+    let surface = with_a_scout_afield();
     let world = surface.host().expect("a match").world();
     let radius = sphere_radius(&surface);
     let (_, centre) = core_beacon(&surface, 0);
@@ -347,17 +372,22 @@ fn the_view_uses_the_sims_own_sensor_rule() {
     let mut compared = 0_u32;
     let mut seen = 0_u32;
     let mut grounds = 0_u32;
+    let mut untold = 0_u32;
+    let mut untold_ground = 0_u32;
     for dx in -(radius + 2)..=(radius + 2) {
         for dy in [-(radius + 1), -radius, -3, 0, 3, radius, radius + 1] {
             for seat in [SeatId::new(0), SeatId::new(1)] {
                 let (x, y) = (centre[0].saturating_add(dx), centre[1].saturating_add(dy));
                 let shown = sight.ground_shown_from(seat, x, y);
-                assert_eq!(shown, sim.ground_shown_from(seat, x, y), "({x}, {y})");
+                assert_eq!(shown, sim.told_ground_shown_from(seat, x, y), "({x}, {y})");
                 assert_eq!(
                     shown,
-                    world.ground_shown_from(seat, x, y),
+                    world.told_ground_shown_from(seat, x, y),
                     "the world's own ground, ({x}, {y})"
                 );
+                untold_ground = untold_ground.saturating_add(u32::from(
+                    shown.is_none() && world.ground_shown_from(seat, x, y).is_some(),
+                ));
                 grounds = grounds.saturating_add(u32::from(shown.is_some()));
             }
             for dz in [-2_i32, 0, 2] {
@@ -371,21 +401,26 @@ fn the_view_uses_the_sims_own_sensor_rule() {
                     y: at[1],
                     z: at[2],
                 };
-                let point = pharmakos_sim::sight::point_of(at).expect("on the map");
+                let place = pharmakos_sim::sight::Target::place(
+                    pharmakos_sim::sight::point_of(at).expect("on the map"),
+                );
                 for seat in [SeatId::new(0), SeatId::new(1)] {
                     let told = sight.sees(seat, &voxel, height);
                     assert_eq!(
                         told,
-                        sim.sees_at(seat, at, height),
+                        sim.told_sees(seat, place),
                         "seat {} at {at:?}",
                         seat.raw()
                     );
                     assert_eq!(
                         told,
-                        world.seen_by(seat, pharmakos_sim::sight::Target::place(point)),
+                        world.told_by(seat, place),
                         "the world's own answer, seat {} at {at:?}",
                         seat.raw()
                     );
+                    let some_sensor = world.seen_by(seat, place);
+                    assert!(some_sensor || !told, "nothing is told that is not seen");
+                    untold = untold.saturating_add(u32::from(some_sensor && !told));
                     compared = compared.saturating_add(1);
                     seen = seen.saturating_add(u32::from(told));
                 }
@@ -398,6 +433,10 @@ fn the_view_uses_the_sims_own_sensor_rule() {
         "and one over all-seen or all-unseen proves no rule: {seen} of {compared}"
     );
     assert!(grounds > 0, "some ground is seen");
+    assert!(
+        untold > 0 && untold_ground > 0,
+        "the scout sees places and ground the seat is not told of: {untold}, {untold_ground}"
+    );
 }
 // ---------------------------------------------------------------------------
 // Entities

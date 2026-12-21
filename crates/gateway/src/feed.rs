@@ -166,8 +166,10 @@ pub struct Event {
     /// a line of kind `ledger_memo` and no other ([`crate::probation`]).
     pub memo: Option<crate::probation::Memo>,
     /// Where a **private** line's event happened, told to its seat with the
-    /// line (decisions-log item 279). Set only where the seat could see that
-    /// place as the line was written, or its fog was lifted: a seat's own
+    /// line (decisions-log item 279). Set only where the seat saw that place,
+    /// by a sensor that tells it what it sees, as the line was written, where
+    /// the line is itself the word of a look at that place
+    /// (`crate::surface`'s `told_place`), or its fog was lifted: a seat's own
     /// line can be about a place fog hides from it (a charge lost out of
     /// sight, a raid's target, the fall of a victim its shot killed out of
     /// sight), and a place the line told would be a sighting fog never gave.
@@ -197,7 +199,8 @@ impl Event {
     }
 }
 
-/// The seats that could see a world event as it reached the bus.
+/// The seats that saw a world event as it reached the bus, each by a sensor
+/// that tells it what it sees ([`crate::fog`], "Seen, and told").
 ///
 /// **Taken when the event is published, never at a read** (S3's `gwp`; item
 /// 155 (3) 6). A seat's sight moves with its units, and a listing re-filtered
@@ -206,8 +209,11 @@ impl Event {
 /// earlier rows, out of time order, and sight that shrank lost later ones,
 /// the seat's own among them. Stamped once, the list a seat is shown under
 /// one fog policy never changes, so the cursor's count stays a place in it.
-/// It is also what fog means for an event: a seat is told of what it could
-/// see when it happened, not of what happened at a place it sees later.
+/// It is also what fog means for an event: a seat is told of what it saw when
+/// it happened, not of what happened at a place it sees later. What only a
+/// unit in the field or a cut-off Stake saw is witnessed by no seat, and its
+/// line is told to none: M7's `sense1b3` carries that news home as lines of
+/// its own.
 ///
 /// One bit per seat id, so it holds the eight a `u8` counts, past v1's three
 /// (decisions-log item 110 (5)); a seat past that is refused at publish.
@@ -219,8 +225,9 @@ impl Witnesses {
     /// alone decides who is shown them.
     pub const NONE: Witnesses = Witnesses(0);
 
-    /// The seats of `seats` that see where `audience` says the event
-    /// happened, by `vision` as it stands. Only a world event is witnessed: a
+    /// The seats of `seats` that are told, as it happens, of where `audience`
+    /// says the event happened, by `vision` as it stands. Only a world event
+    /// is witnessed: a
     /// private line and an announcement are decided by their audience alone.
     ///
     /// # Errors

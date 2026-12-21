@@ -487,8 +487,8 @@ pub fn sphere_radius(surface: &Surface) -> i32 {
 /// Both are chosen by walking the chunk the core stands in, so the pair is a
 /// fact of the generated map rather than an arithmetic guess about it. Since
 /// lines of sight (M7's `sense1a`), a changed column is shown from its open
-/// face up when the seat sees its ground (the sim's
-/// `World::ground_shown_from`): the shown voxel is the top solid voxel of a
+/// face up when the seat is told of its ground (the sim's
+/// `World::told_ground_shown_from`): the shown voxel is the top solid voxel of a
 /// column inside the core's sphere whose ground the seat sees, the nearest
 /// the core but its own, and the unshown one lies under that face, ground
 /// nobody opened.
@@ -527,9 +527,9 @@ pub fn seen_and_unseen_in_one_chunk(surface: &Surface, seat: u8) -> ([i32; 3], [
                     })
                     .sum::<i64>();
                 let r2 = i64::from(radius).saturating_mul(i64::from(radius));
-                let Some(floor) = host
-                    .world()
-                    .ground_shown_from(SeatId::new(seat), at[0], at[1])
+                let Some(floor) =
+                    host.world()
+                        .told_ground_shown_from(SeatId::new(seat), at[0], at[1])
                 else {
                     continue;
                 };
