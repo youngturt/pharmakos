@@ -43,7 +43,18 @@ impl World {
     pub(crate) fn holder_of_unit_row(&self, row: usize) -> Option<Holder> {
         match self.pictures.at_stake(row) {
             NO_HOLDER => Some(Holder::Unit(row)),
-            stake => self.holder_of_beacon_row(usize::try_from(stake).ok()?),
+            stake => {
+                let stake = usize::try_from(stake).ok()?;
+                // A unit writes only into a group of its own seat's. No run
+                // reaches the other arm: `stake_fell` clears every unit's
+                // Stake before the row can change seats.
+                let own = self.units.seats().get(row)? == self.beacons.seats().get(stake)?;
+                if own {
+                    self.holder_of_beacon_row(stake)
+                } else {
+                    Some(Holder::Unit(row))
+                }
+            }
         }
     }
 
@@ -582,6 +593,39 @@ impl World {
             }
         }
         self.pictures.reach.clear();
+    }
+
+    /// The Stake of beacon row `stake` fell this tick: every living unit at
+    /// it, in ascending unit row, is handed its group's picture and stands
+    /// in the field, as a unit that walks out does; a dead one empties its
+    /// list unreported. Called at the death's edge, before the tick's
+    /// regroup empties a group no Stake stands in and before the row can be
+    /// freed, so a core, whose row is never freed, and a Stake whose row a
+    /// credit holds back hand over as any other does, and no unit names a
+    /// freed row (which a restore refuses) or the next Stake to take it
+    /// (M7's `sense1b` review, second pass).
+    pub(crate) fn stake_fell(&mut self, stake: usize) {
+        let holder = self.holder_of_beacon_row(stake);
+        let now = self.tick.raw();
+        for row in 0..self.pictures.at_stake.len() {
+            if usize::try_from(self.pictures.at_stake(row)).ok() != Some(stake) {
+                continue;
+            }
+            let alive = self
+                .units
+                .hit_points()
+                .get(row)
+                .is_some_and(|hp| hp.is_alive());
+            match holder {
+                Some(holder) if alive => {
+                    self.hand_off(row, holder, now);
+                    if let Some(at) = self.pictures.at_stake.get_mut(row) {
+                        *at = NO_HOLDER;
+                    }
+                }
+                _ => self.forget_unit_row(row),
+            }
+        }
     }
 
     /// Unit row `row` is freed: it forgets the Stake it stood at and its
@@ -1849,6 +1893,109 @@ mod tests {
         assert_eq!(world.look_in(Holder::Seat(other), secret.asset), None);
     }
 
+    /// A unit's Stake falls (M7's `sense1b` review, second pass): the unit
+    /// stands in the field with what the group knew, before the tick's
+    /// regroup empties that group. The row is then held a while, as an owed
+    /// credit holds it, and freed: a save taken then restores, and another
+    /// seat's Stake taking the row is not the unit's holder. Until the fix
+    /// the unit named the row until the next decision tick.
+    #[test]
+    fn a_unit_at_a_fallen_stake_stands_in_the_field_with_its_picture() {
+        use crate::snapshot::Snapshot;
+        let mut world = world();
+        let (stake, stake_row) = lone_stake(&mut world, 40);
+        let at =
+            crate::defend::live_beacon_at(&world, stake).unwrap_or_else(|| panic!("it stands"));
+        let (row, known) = a_unit_that_knows(&mut world, stake_row, at);
+        fell(&mut world, stake_row);
+        assert_eq!(world.holder_of_unit_row(row), Some(Holder::Unit(row)));
+        assert!(
+            world.look_in(Holder::Unit(row), known.asset).is_some(),
+            "it walked out with what the group knew"
+        );
+        world.free_settled_rows();
+        assert!(world.beacons.row_of(stake).is_err(), "the recipe: freed");
+        let saved = Snapshot::capture(&world).unwrap_or_else(|error| panic!("{error:?}"));
+        let mut back = self::world();
+        saved
+            .restore_into(&mut back)
+            .unwrap_or_else(|error| panic!("a save taken then restores: {error:?}"));
+        let next = world
+            .place_beacon_directly(SeatId::new(1), at, MandateKind::Build, PRIORITY_NORMAL)
+            .unwrap_or_else(|| panic!("seat 1's Stake"));
+        assert_eq!(
+            row_of_beacon(&world, next),
+            stake_row,
+            "the recipe: the same row"
+        );
+        assert_eq!(world.holder_of_unit_row(row), Some(Holder::Unit(row)));
+    }
+
+    /// A fallen core hands over as any Stake does, though its row is never
+    /// freed (M7's `sense1b` review, second pass; until the fix its units
+    /// read its emptied group until the next decision tick, and were then
+    /// handed nothing).
+    #[test]
+    fn a_unit_at_a_fallen_core_keeps_what_its_seat_knew() {
+        let mut world = world();
+        let _ = lone_stake(&mut world, 40);
+        let home = core(&world);
+        let core_row = row_of_beacon(&world, home);
+        let at = core_at(&world);
+        let (row, known) = a_unit_that_knows(&mut world, core_row, at);
+        fell(&mut world, core_row);
+        assert_eq!(world.holder_of_unit_row(row), Some(Holder::Unit(row)));
+        world.units_report(|_, _| false);
+        assert!(world.look_in(Holder::Unit(row), known.asset).is_some());
+    }
+
+    /// A unit never writes into another seat's group, whatever its Stake
+    /// column names.
+    #[test]
+    fn a_unit_naming_another_seats_stake_writes_its_own_list() {
+        let mut world = world();
+        let far = east(&world, 90);
+        let (_, row) = scout_at(&mut world, far);
+        let theirs = crate::power::core_of(&world, SeatId::new(1))
+            .unwrap_or_else(|| panic!("seat 1 has a core"));
+        let named =
+            u32::try_from(row_of_beacon(&world, theirs)).unwrap_or_else(|_| panic!("a row"));
+        world.units_report(|_, _| false);
+        if let Some(at) = world.pictures.at_stake.get_mut(row) {
+            *at = named;
+        }
+        assert_eq!(world.pictures.at_stake(row), named, "the recipe");
+        assert_eq!(world.holder_of_unit_row(row), Some(Holder::Unit(row)));
+    }
+
+    /// A scout at `at`, the Stake of beacon row `stake`, whose group holds
+    /// one look: the scout's row and the look.
+    fn a_unit_that_knows(world: &mut World, stake: usize, at: [Fx; 3]) -> (usize, Look) {
+        let (_, row) = scout_at(world, at);
+        world.units_report(|_, _| false);
+        let holder = world
+            .holder_of_beacon_row(stake)
+            .unwrap_or_else(|| panic!("a holder"));
+        assert_eq!(
+            world.holder_of_unit_row(row),
+            Some(holder),
+            "the recipe: at the Stake"
+        );
+        let known = look(700, 1);
+        world.tell(holder, known);
+        (row, known)
+    }
+
+    /// The Stake of beacon row `stake` falls, its death settles and the
+    /// tick's regroup runs, its row still held.
+    fn fell(world: &mut World, stake: usize) {
+        if let Some(hp) = world.beacons.hit_points_mut().get_mut(stake) {
+            *hp = Hp::ZERO;
+        }
+        world.settle_beacon_deaths();
+        world.cable_pass();
+    }
+
     /// Decided (section 3.3, "room grows with its Stakes"): a group that
     /// loses a Stake and keeps its name forgets its oldest looks down to its
     /// smaller room (M7's `sense1b` review; until the fix it kept them all).
@@ -1892,11 +2039,11 @@ mod tests {
         if column.len() < need {
             column.resize(need, NO_HOLDER);
         }
-        let name = u32::try_from(their_row).unwrap_or_else(|_| panic!("a row"));
+        // Seat 1's core joins seat 0's pair, whose name still names
+        // itself, so only the check of a group's seats can refuse it.
+        let name = u32::try_from(named).unwrap_or_else(|_| panic!("a row"));
+        assert_eq!(own_row, named, "the recipe: the pair is named by `one`");
         if let Some(holder) = column.get_mut(their_row) {
-            *holder = name;
-        }
-        if let Some(holder) = column.get_mut(own_row) {
             *holder = name;
         }
         assert!(matches!(

@@ -3473,6 +3473,10 @@ fn a_pinned_raid_sends_no_wave_back_to_a_stake_its_force_found_gone() {
         .collect();
     let first = launches.first().expect("a first wave").at;
     assert!(
+        launches.len() >= 2,
+        "the recipe: a later wave launches: {launches:?}"
+    );
+    assert!(
         launches.iter().skip(1).all(|later| later.at != first),
         "no later wave is sent to the place the first found empty: {launches:?}"
     );

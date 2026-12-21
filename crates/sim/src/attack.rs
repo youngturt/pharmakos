@@ -1463,6 +1463,10 @@ fn force_member(world: &World, home: BeaconId, row: usize) -> bool {
 
 /// Whether a member of the force homed to `home` has struck `asset` off as of
 /// a look taken on `seen` or earlier: the force saw its place empty since.
+/// A strike of the look's own tick counts here, where the pictures keep
+/// such a look (`Blocks::strike`) and news reads it as no news: a wave is
+/// sent only where nothing the force saw says the place is empty, so on a
+/// tie the force's own eyes win.
 fn struck_by_force(world: &World, home: BeaconId, asset: u32, seen: u32) -> bool {
     (0..crate::math::index::row(world.units().len())).any(|row| {
         force_member(world, home, row)

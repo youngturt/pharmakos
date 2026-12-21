@@ -7160,6 +7160,10 @@ impl World {
                 ) else {
                     break;
                 };
+                // Every unit at the Stake stands in the field from here,
+                // with what its group knew: at the edge, while the group's
+                // picture is whole, and before the row can be freed.
+                self.stake_fell(index);
                 // X-08's "beacons lost", counted at the edge: the row will be
                 // freed once the death settles, so the count cannot be read
                 // off the table afterwards (S2's plan, E1).
