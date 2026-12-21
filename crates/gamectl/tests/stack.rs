@@ -3,7 +3,9 @@
 
 //! `gamectl verify` over the deepest text the grammar accepts, and the
 //! shallowest it refuses, on half the stack `gamectl`'s `main` gives its
-//! command (S3's `vfyq2`, fix pass 2, item E).
+//! command (S3's `vfyq2`, fix pass 2, item E); and the external seat's
+//! `match` commands, which open a whole match in each process, on the same
+//! half.
 //!
 //! `main` runs the whole command on a thread of
 //! [`pharmakos_plan_core::stack::PLAYER_TEXT_STACK`] bytes; this runs the
@@ -103,4 +105,81 @@ fn gamectl_verify_reads_the_deepest_text_on_half_the_stated_stack() {
         .expect("a thread")
         .join()
         .expect("gamectl verify answers on half the stated stack");
+}
+
+/// A two-round match of the external seat's, played to its end: `match new`,
+/// then a `match call set_ready` that resumes the match from its folder and
+/// plays round 1's Push, and one more that plays round 2's and ends it. Each
+/// command opens or resumes the hosted match from nothing, which is the
+/// deepest the `match` commands go; then `match tally` reads the ended
+/// match's folder.
+fn play_a_match(name: &str) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("gamectl-stack")
+        .join(format!("match-{name}-{}", std::process::id()));
+    match std::fs::remove_dir_all(&dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("a dead run's folder {} stays: {error}", dir.display()),
+    }
+    let root = root();
+    let at = dir.display().to_string();
+    let gamectl = |args: &[&str]| {
+        let mut all = vec![String::from("--root"), root.display().to_string()];
+        all.extend(args.iter().map(|arg| (*arg).to_owned()));
+        run(all, &root)
+    };
+    let started = gamectl(&[
+        "match", "new", "--dir", &at, "--seed", "0x234", "--rounds", "2",
+    ]);
+    assert!(
+        matches!(started.code, Exit::Ok),
+        "match new: {:?} {}",
+        started.code,
+        started.err
+    );
+    for round in 1..=2 {
+        let ready = gamectl(&["match", "call", "set_ready", "--dir", &at]);
+        assert!(
+            matches!(ready.code, Exit::Ok),
+            "set_ready in round {round}: {:?} {}",
+            ready.code,
+            ready.err
+        );
+    }
+    let tally = gamectl(&["match", "tally", "--dir", &at]);
+    assert!(
+        matches!(tally.code, Exit::Ok),
+        "match tally of the ended match: {:?} {}",
+        tally.code,
+        tally.err
+    );
+}
+
+#[test]
+fn gamectl_match_opens_and_plays_a_match_on_half_the_stated_stack() {
+    std::thread::Builder::new()
+        .name("half the stated stack".to_owned())
+        .stack_size(PLAYER_TEXT_STACK >> 1)
+        .spawn(|| play_a_match("half"))
+        .expect("a thread")
+        .join()
+        .expect("gamectl match answers on half the stated stack");
+}
+
+/// The same match on a quarter of the stated stack: the boxed opening path
+/// needs under 300 KiB in a debug build, and moving the runner or the surface
+/// by value through it again needed nearly 2 MiB, which this overflows. The
+/// half-stack test above is the standing margin; this one is the regression
+/// test for the boxing (`crates/gateway/src/host.rs`' `runner_on`,
+/// `serve.rs`' `open_surface` and `resume_surface`).
+#[test]
+fn gamectl_match_plays_a_match_on_a_quarter_of_the_stated_stack() {
+    std::thread::Builder::new()
+        .name("a quarter of the stated stack".to_owned())
+        .stack_size(PLAYER_TEXT_STACK >> 2)
+        .spawn(|| play_a_match("quarter"))
+        .expect("a thread")
+        .join()
+        .expect("gamectl match answers on a quarter of the stated stack");
 }
