@@ -1026,8 +1026,9 @@ fn structure_asset(
 /// Writes `ViewEntity.fired` on `listed`, the last field of an entity, for an armed asset
 /// (`asset`, `None` for one with no weapon) of seat `owner`: `true`, in a Push (`in_push`), when
 /// `viewer` may be told it fired since its last complete listing ([`ViewFeed::fired`]): at a
-/// tick when the viewer owned it, its sensors covered it, or its fog was lifted (decisions-log
-/// item 289, which replaced item 283's window). It goes out with the asset, under the fog that
+/// tick when the viewer owned it, a sensor that tells it what it sees covered it (M7's
+/// `sense2-told`), or its fog was lifted (decisions-log item 289, which replaced item 283's
+/// window). It goes out with the asset, under the fog that
 /// lets the asset out.
 ///
 /// # Errors

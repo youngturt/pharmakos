@@ -526,32 +526,45 @@ fn the_commander_and_what_it_sees_are_drawn_live_in_a_push() {
 
 /// Until `sense2-push`, the seat's own things are drawn live wherever they
 /// stand: a scout in the field, a Stake no cable joins and a wall beside it,
-/// with their state.
+/// with their state, in a Push and in the Lull after it (decisions-log item
+/// 351 (4)). The wall is built after the view is attached, where nothing that
+/// tells the seat sees its column, so only the owner rule draws it.
 #[test]
 fn the_seats_own_field_unit_and_cut_off_stake_are_drawn() {
-    let mut wall = None;
     let mut surface = edited(LONG_PUSH_MS, |world| {
         let at = out(world, FAR, 0);
         world
             .place_beacon_directly(ME, at, MandateKind::Build, PRIORITY_NORMAL)
             .expect("room for a Stake");
         scout(world, 0, -FAR);
-        let [x, y, z] = out(world, FAR + 4, 2).map(Fx::floor_voxels);
-        let whole = Material::wall(ME, false).expect("seat 0 builds walls");
-        world
-            .request_voxel_edit(VoxelEdit::Set {
-                at: [x, y, z],
-                material: whole,
-                by: Some(ME),
-            })
-            .expect("the wall is filed");
-        steps(world, 2);
-        wall = Some(([x, y, z], whole));
+        steps(world, 1);
     });
-    let (wall_at, wall) = wall.expect("the scene was made");
     let token = seat_token(&mut surface, 0);
     begin(&mut surface);
     step(&mut surface, 1);
+    let (wall_at, wall) = {
+        let world = surface.host().expect("a match").world();
+        let [x, y, _] = out(world, FAR + 4, 2).map(Fx::floor_voxels);
+        let z = world
+            .voxels()
+            .top_solid_z(x, y)
+            .expect("ground by the post")
+            + 1;
+        (
+            [x, y, z],
+            Material::wall(ME, false).expect("seat 0 builds walls"),
+        )
+    };
+    surface
+        .host_mut()
+        .expect("a hosted match")
+        .file_voxel_edit(VoxelEdit::Set {
+            at: wall_at,
+            material: wall,
+            by: Some(ME),
+        })
+        .expect("the wall is filed");
+    step(&mut surface, 2);
     {
         let world = surface.host().expect("a match").world();
         assert_eq!(
@@ -562,6 +575,11 @@ fn the_seats_own_field_unit_and_cut_off_stake_are_drawn() {
         assert!(
             !world.told_by(ME, Target::place(out(world, FAR, 0))),
             "nothing that tells the seat sees the post"
+        );
+        assert_eq!(
+            world.told_ground_shown_from(ME, wall_at[0], wall_at[1]),
+            None,
+            "nor the wall's column"
         );
     }
     let stakes = drawn(&mut surface, &token, "beacon", ME);
@@ -578,6 +596,22 @@ fn the_seats_own_field_unit_and_cut_off_stake_are_drawn() {
         voxel_shown(&mut surface, &token, wall_at),
         Some(wall.raw()),
         "its own wall is drawn as it stands"
+    );
+
+    next_lull(&mut surface);
+    {
+        let world = surface.host().expect("a match").world();
+        assert_eq!(world.voxels().get(wall_at), Some(wall), "it still stands");
+        assert_eq!(
+            world.told_ground_shown_from(ME, wall_at[0], wall_at[1]),
+            None,
+            "and nothing that tells the seat sees it"
+        );
+    }
+    assert_eq!(
+        voxel_shown(&mut surface, &token, wall_at),
+        Some(wall.raw()),
+        "in the Lull it is drawn as it stands"
     );
 }
 
@@ -649,11 +683,109 @@ fn a_lull_shows_what_the_commander_saw() {
     assert_remembered(&mut surface, &token, by_commander, column);
 }
 
+/// In a Lull the seat's commander still tells its seat what it sees, wherever
+/// it stands (decisions-log items 351 (3) and 360 (4)): a Stake it stands by
+/// out in the field at the Lull's opening is drawn as it stands, with its hit
+/// points, and not from memory. The rule fails here too if it counts only the
+/// sensors that write to the seat's own picture.
+#[test]
+fn a_lull_draws_what_the_commander_sees_there() {
+    /// Too short for the commander to walk out of sight of the Stake.
+    const PUSH_MS: i32 = 1_000;
+    let mut theirs = None;
+    let mut surface = edited(PUSH_MS, |world| {
+        theirs = Some(enemy_stake(world, FAR + 3, 0));
+        let commander = world.commander_of(ME).expect("a commander");
+        let at = out(world, FAR, 0);
+        assert!(world.place_unit_directly(commander, at));
+        steps(world, 1);
+    });
+    let theirs = theirs.expect("the scene was made");
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    next_lull(&mut surface);
+    assert!(told_now(&surface, theirs), "the commander still sees it");
+    let seen = drawn(&mut surface, &token, "beacon", THEM);
+    assert_eq!(seen.len(), 1, "it is drawn in the Lull: {seen:?}");
+    assert_eq!(
+        at_of(&seen[0]),
+        place_of(&surface, theirs),
+        "where it stands"
+    );
+    assert!(seen[0].get("hp").is_some(), "as it stands: {seen:?}");
+}
+
+/// Once the core falls, the oldest standing Stake's group speaks for the seat
+/// (decisions-log item 351 (1)), and the told rule follows it: what a Stake of
+/// that group sees, cabled to it and never to the core, is drawn at once and
+/// named at the next Lull, and what a Stake no cable joins to it sees is
+/// neither.
+#[test]
+fn the_group_that_speaks_once_the_core_falls_tells_the_seat() {
+    let mut ids = None;
+    let mut surface = edited(LONG_PUSH_MS, |world| {
+        let place = |world: &mut World, d: i32, aside: i32| {
+            let at = out(world, d, aside);
+            world
+                .place_beacon_directly(ME, at, MandateKind::Build, PRIORITY_NORMAL)
+                .expect("room for a Stake")
+        };
+        let oldest = place(world, POST, 0);
+        let far = place(world, FAR + 26, 0);
+        // A Stake no cable joins to anything.
+        place(world, FAR, -FAR);
+        assert!(world.lay_cable_directly(ME, oldest, far), "it is laid");
+        let by_far = enemy_stake(world, FAR + 36, 0);
+        let by_alone = enemy_stake(world, FAR + 8, -FAR);
+        steps(world, 2);
+        ids = Some((by_far, by_alone));
+    });
+    let (by_far, by_alone) = ids.expect("the scene was made");
+    let token = seat_token(&mut surface, 0);
+    for theirs in [by_far, by_alone] {
+        assert!(some_sensor_sees(&surface, theirs), "{theirs:?} is seen");
+    }
+    begin(&mut surface);
+    step(&mut surface, 1);
+    assert_untold(&mut surface, &token, "while the core stands");
+
+    let home = core(surface.host().expect("a match").world(), ME);
+    fell(&mut surface, home);
+    step(&mut surface, 2);
+    {
+        let world = surface.host().expect("a match").world();
+        let hp = world
+            .beacons()
+            .row_of(home)
+            .ok()
+            .and_then(|row| world.beacons().hit_points().get(row.index()).copied());
+        assert!(hp.is_none_or(|hp| hp.raw() == 0), "the core has fallen");
+    }
+    assert!(told_now(&surface, by_far), "the oldest Stake's group tells");
+    assert!(!told_now(&surface, by_alone), "a Stake on its own does not");
+    let column = place_of(&surface, by_far);
+    let seen = drawn(&mut surface, &token, "beacon", THEM);
+    assert_eq!(seen.len(), 1, "one of the two is drawn: {seen:?}");
+    assert_eq!(at_of(&seen[0]), column, "the one the group sees");
+    // A Stake first met in the Push is given its name in the next Lull.
+    next_lull(&mut surface);
+    assert!(!told_now(&surface, by_alone), "nor in the Lull");
+    let rows = enemy_rows(&mut surface, &token);
+    assert_eq!(rows.len(), 1, "one is named: {rows:?}");
+    assert_eq!(at_of(&rows[0]), column, "the one the group sees");
+    assert!(rows[0].get("hp").is_some(), "as it stands: {rows:?}");
+}
+
 /// The ground a Stake sees is the seat's while a cable joins it: a hole dug by
 /// a cut-off Stake is not drawn, a join sends it, and a cut takes it back to
-/// the ground the map was made with. `crates/gateway/src/surface.rs`'s
-/// `the_sight_key_walks_only_the_sensors_that_tell` holds the key itself, apart
-/// from the voxel the cable is mended with.
+/// the ground the map was made with. This holds what the key is for, end to
+/// end, and not the key: a cut or a join is a voxel write, the network reads
+/// it in the tick that lands it, and any write recomputes every modified chunk
+/// for the viewer (`ViewFeed::refresh`), so a key that walked every sensor of
+/// the seat passes here too. `crates/gateway/src/surface.rs`'s
+/// `the_sight_key_walks_only_the_sensors_that_tell` holds the key itself: a
+/// scout in the field and a cut-off Stake leave it as it was, a join moves it
+/// and a cut moves it back.
 #[test]
 fn sight_key_moves_on_a_cut_and_on_a_join() {
     let (mut surface, scene) = cut_off(LONG_PUSH_MS);

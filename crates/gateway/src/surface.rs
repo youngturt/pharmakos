@@ -6075,7 +6075,8 @@ fn private_place<V: crate::fog::Vision>(
 ///
 /// # Errors
 ///
-/// As [`knowledge::sightings_of`].
+/// [`crate::error::Code::Internal`] for a slot of the sighting table whose
+/// place or told tick its columns do not hold.
 fn told_place(
     world: &pharmakos_sim::world::World,
     event: &pharmakos_sim::events::Event,
@@ -6091,10 +6092,30 @@ fn told_place(
         return Ok(None);
     };
     let at = crate::view::voxel_of_position(at);
-    Ok(knowledge::sightings_of(world, seat)?
-        .iter()
-        .any(|held| held.asset == subject && held.at == at && held.told == event.tick)
-        .then_some(at))
+    // The one row of the seat's picture that holds the subject, looked up by
+    // its key rather than by listing every row of the seat's.
+    let table = world.sightings();
+    let Some(slot) = table.slot_of(seat, subject.raw()) else {
+        return Ok(None);
+    };
+    let short = |name: &str| {
+        Error::internal(said!(
+            "the sighting table has a slot {} and no {} in it",
+            slot,
+            pharmakos_proto::json::grammar::quoted(name)
+        ))
+    };
+    let place = table
+        .places()
+        .get(slot)
+        .copied()
+        .ok_or_else(|| short("place"))?;
+    let told = table
+        .told()
+        .get(slot)
+        .copied()
+        .ok_or_else(|| short("told tick"))?;
+    Ok((crate::view::voxel_of(place) == at && told == event.tick.raw()).then_some(at))
 }
 
 /// A feed line's words for `event` as its audience may be told them
