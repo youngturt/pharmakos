@@ -319,7 +319,14 @@ decided.*
 
 - **Every line keeps two times**: when a thing was seen and when the seat was told. The recap is
   ordered by the telling and says both where they differ ("reported at 5:10: a raid at B3 at 3:40").
-  This replaces items 279 and 289, under which a seat is told at once what any of its sensors covered.
+- **What the seat is shown now** is what a sensor that speaks for it sees (built in `sense2-told`): one
+  whose looks go straight to the seat's picture (section 3.1), and the seat's own commander wherever it
+  stands (item 360 (4)). One rule answers for the view, the feed, a line's place, a killing shot, the
+  names, the briefing, the lists and the recap, in a Push and in a Lull. It replaces items 279 and 289,
+  under which a seat was told at once what any of its sensors covered. What only another field unit or a
+  cut-off group sees is told when its report is, and shown from then as remembered, with its age. A
+  scout's find says where in its own line, since the line is the word of the look (item 357 (3)). Until
+  carried news is built (`sense1b3`), an event that only such a sensor saw gives the seat no line at all.
 - **Units and groups carry news as well as contacts**: a hand seen, a cut, a thing lost. The list of
   kinds is closed and its room stated. Each becomes a feed line when the seat is told.
 - **What was never told is not in the recap**, and the recap does not say that something is missing. The
@@ -331,7 +338,9 @@ decided.*
   The seat's own units out of touch, and its cut-off Stakes, are drawn at their last report, with its
   age; in the next Lull the seat knows all its own again (item 351 (4)). What a unit has seen and not
   reported is not shown. Raids and cut-off Stakes are the main session's reading of the owner's
-  answer (the owner can veto).
+  answer (the owner can veto). Built so far (`sense2-told`): the told rule above, so contacts and ground
+  are drawn as told and the commander's sight live. Until `sense2-push` builds the last reports, the
+  seat's own units, Stakes and walls are drawn as they stand, out of touch or not.
 - **The test switch** (item 359 (1); decided, the owner can veto) shows the other way, item 337's
   option A (what the seat's own units see as it happens, marked unreported), in the same match. A
   `gamectl host` command-line flag, fixed when the match starts and never passed by the lobby, makes
