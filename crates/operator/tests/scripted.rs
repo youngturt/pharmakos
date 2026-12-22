@@ -297,6 +297,18 @@ struct Script {
     sighting_ages: BTreeMap<String, i64>,
     /// Another seat's beacons answered with no sighting age, by id.
     ageless: BTreeSet<String>,
+    /// The told age `list_beacons` answers for another seat's beacon, by id;
+    /// left out for one not named here, as the gateway leaves it where the
+    /// look was told as it was seen (M7's `sense2-wire`).
+    told_ages: BTreeMap<String, i64>,
+    /// Another seat's beacons told by an unconfirmed look, by id.
+    unconfirmed: BTreeSet<String>,
+    /// The told age and the word the briefing gives every gun of
+    /// `known_guns`, each left out where it says nothing new.
+    guns_told: (Option<i64>, bool),
+    /// The briefing's `units_out`: each row's home Stake, kind, count and
+    /// time out; left out while empty, as the gateway leaves it.
+    units_out: Vec<(&'static str, &'static str, i64, i64)>,
     /// Where the seat's nearest Attack beacon stands, if one does.
     attack_post: Option<[i32; 3]>,
     /// Where the seat's nearest Survey beacon stands, if one does.
@@ -445,6 +457,10 @@ impl Script {
             defend_post: None,
             sighting_ages: BTreeMap::new(),
             ageless: BTreeSet::new(),
+            told_ages: BTreeMap::new(),
+            unconfirmed: BTreeSet::new(),
+            guns_told: (None, false),
+            units_out: Vec::new(),
             attack_post: None,
             survey_post: None,
             unreachable: BTreeSet::new(),
@@ -800,15 +816,38 @@ impl Script {
                 .known_guns
                 .iter()
                 .map(|(owner, machine, at)| {
-                    obj(vec![
+                    let mut gun = vec![
                         ("owner", Json::String(format!("seat.{owner}"))),
                         ("machine", Json::String((*machine).to_owned())),
                         ("at", voxel_json(*at)),
                         ("sighting_age_ms", num(1_000)),
-                    ])
+                    ];
+                    let (told, unconfirmed) = self.guns_told;
+                    if let Some(told) = told {
+                        gun.push(("told_age_ms", num(told)));
+                    }
+                    if unconfirmed {
+                        gun.push(("unconfirmed", Json::Bool(true)));
+                    }
+                    obj(gun)
                 })
                 .collect();
             briefing.push(("known_guns", Json::Array(guns)));
+        }
+        if !self.units_out.is_empty() {
+            let rows = self
+                .units_out
+                .iter()
+                .map(|(home, kind, count, longest_ms)| {
+                    obj(vec![
+                        ("beacon_id", Json::String((*home).to_owned())),
+                        ("subtype", Json::String((*kind).to_owned())),
+                        ("count", num(*count)),
+                        ("longest_out_ms", num(*longest_ms)),
+                    ])
+                })
+                .collect();
+            briefing.push(("units_out", Json::Array(rows)));
         }
         if !self.study.is_empty() {
             let rows = self
@@ -887,6 +926,12 @@ impl Script {
                     } else if !self.ageless.contains(&beacon.id) {
                         let age = self.sighting_ages.get(&beacon.id).copied().unwrap_or(0);
                         row.push(("sighting_age_ms", num(age)));
+                        if let Some(told) = self.told_ages.get(&beacon.id) {
+                            row.push(("told_age_ms", num(*told)));
+                        }
+                        if self.unconfirmed.contains(&beacon.id) {
+                            row.push(("unconfirmed", Json::Bool(true)));
+                        }
                     }
                     obj(row)
                 })
@@ -8471,6 +8516,179 @@ fn a_known_gun_that_is_no_machine_is_refused() {
     let refused = played.refused.expect("the round says why");
     assert_eq!(refused.method, "get_briefing");
     assert_eq!(refused.code, "MALFORMED");
+}
+
+// ---------------------------------------------------------------------------
+// A look's two ages and its word, and who is still out (M7's `sense3-picture`)
+// ---------------------------------------------------------------------------
+
+/// **Neither when the seat was told nor an unconfirmed word changes a play**
+/// (`docs/design/sensing.md`, sections 3.3 and 7): a round whose every look
+/// came home late, was unconfirmed, or both makes the same calls and seals the
+/// same playbook, with the same memo, as the round told the same looks as they
+/// were seen and trusted: a raid by name, a raid on a place last seen, the
+/// scouts a stale look sends out and a strip.
+#[test]
+fn a_look_told_late_or_unconfirmed_bars_no_play() {
+    let stale = |post: bool| {
+        let mut world = raid_world();
+        world.sighting_ages.insert(String::from("e_01"), 180_001);
+        world.survey_post = post.then_some([34, 34, GROUND]);
+        world
+    };
+    let mut strip = strippable(5);
+    strip.sighting_ages.insert(String::from("e_01"), 1_000);
+    for (what, world, steward, played_so) in [
+        ("a raid by name", raid_world(), Steward::easy(), "e_01"),
+        (
+            "a raid where it was",
+            stale(true),
+            Steward::easy(),
+            "last saw",
+        ),
+        (
+            "the scouts go out",
+            stale(false),
+            Steward::easy(),
+            "survey_post",
+        ),
+        ("a strip", strip, sapper(), "strip_sentry"),
+    ] {
+        let (as_seen, plain) = play_arm(world.clone(), steward.clone());
+        assert_eq!(plain.submitted, Submitted::Own, "{what}: {}", plain.why);
+        assert!(
+            as_seen
+                .transcript
+                .iter()
+                .any(|line| line.starts_with("patch_plan") && line.contains(played_so)),
+            "{what}: {:#?}",
+            as_seen.transcript
+        );
+        for (told, unconfirmed) in [(Some(0), false), (None, true), (Some(500), true)] {
+            let mut late = world.clone();
+            late.guns_told = (told, unconfirmed);
+            if let Some(told) = told {
+                late.told_ages.insert(String::from("e_01"), told);
+            }
+            if unconfirmed {
+                late.unconfirmed.insert(String::from("e_01"));
+            }
+            let (script, played) = play_arm(late, steward.clone());
+            assert_eq!(
+                script.transcript, as_seen.transcript,
+                "{what}, told {told:?}, unconfirmed {unconfirmed}"
+            );
+            assert_eq!(
+                played, plain,
+                "{what}, told {told:?}, unconfirmed {unconfirmed}"
+            );
+        }
+    }
+}
+
+/// **The reach window is held to when a Stake was seen, not to when the seat
+/// was told**: a look a millisecond past it that a scout brought home on this
+/// very tick is stale, so the scouts go out again and nothing is raided by
+/// name; one at its edge is fresh whenever it was told.
+#[test]
+fn the_window_reads_when_a_stake_was_seen_not_when_it_was_told() {
+    for (seen, fresh) in [(180_000, true), (180_001, false)] {
+        for told in [None, Some(0), Some(179_999)] {
+            let mut world = raid_world();
+            world.sighting_ages.insert(String::from("e_01"), seen);
+            if let Some(told) = told {
+                world.told_ages.insert(String::from("e_01"), told);
+            }
+            let (script, _) = play(world);
+            let raided = raid_ops(&script.transcript).0;
+            assert_eq!(
+                raided.as_deref(),
+                fresh.then_some(r#"{ "beacon": { "beacon_id": "e_01" } }"#),
+                "seen {seen}, told {told:?}"
+            );
+            assert_eq!(
+                survey_step(&script.transcript).is_some(),
+                !fresh,
+                "seen {seen}, told {told:?}"
+            );
+        }
+    }
+}
+
+/// **Easy's memo names its scouts out, and nothing more of them** (M7's
+/// `sense3-picture`; `docs/design/sensing.md`, section 3.2): how many and how
+/// long ago the first left, whole seconds rounded down as the briefing's own
+/// sentence rounds them, over every Stake they are homed to; no word while
+/// only other units are out or none is. The sentence is all that differs: the
+/// round makes the same calls and seals the same playbook.
+#[test]
+fn the_memo_names_the_scouts_still_out_and_changes_no_play() {
+    let mut safe = Script::new(0);
+    safe.treasury = 0;
+    for (what, world, submitted) in [
+        ("its own plan", Script::busy(0), Submitted::Own),
+        ("the safe playbook", safe, Submitted::Safe),
+    ] {
+        let (home, plain) = play(world.clone());
+        assert_eq!(plain.submitted, submitted, "{what}: {}", plain.why);
+        assert!(!plain.why.contains("scout is out"), "{what}: {}", plain.why);
+        for (units_out, said) in [
+            (vec![("b_01", "raider", 4, 90_000)], ""),
+            (
+                vec![("b_01", "scout", 1, 61_999)],
+                " 1 scout is out and has not reported, gone 61 s.",
+            ),
+            (
+                vec![
+                    ("b_01", "raider", 4, 90_000),
+                    ("b_01", "scout", 2, 61_000),
+                    ("b_02", "scout", 1, 312_000),
+                ],
+                " 3 scouts are out and have not reported, the first gone 312 s.",
+            ),
+        ] {
+            let mut out = world.clone();
+            out.units_out = units_out;
+            let (script, played) = play(out);
+            assert_eq!(played.why, format!("{}{said}", plain.why), "{what}");
+            assert_eq!(script.transcript, home.transcript, "{what}: {said}");
+            assert_eq!(played.playbook_jsonc, plain.playbook_jsonc, "{what}");
+        }
+    }
+}
+
+/// A look or a unit out that does not read is an answer the operator does not
+/// plan by, for a built-in seat and an advisor alike: the round is not read,
+/// and says which answer it was.
+#[test]
+fn a_look_or_a_unit_out_that_does_not_read_is_a_round_not_read() {
+    let mut told_first = raid_world();
+    told_first.told_ages.insert(String::from("e_01"), 20_000);
+    let mut gun = strippable(5);
+    gun.guns_told = (Some(-1), false);
+    let mut none_out = Script::busy(0);
+    none_out.units_out = vec![("b_01", "scout", 0, 61_000)];
+    for (what, world, method) in [
+        ("a Stake told as it was seen", told_first, "list_beacons"),
+        ("a gun told before now", gun, "get_briefing"),
+        ("no scouts out", none_out, "get_briefing"),
+    ] {
+        let (_, played) = play(world.clone());
+        let refused = played.refused.expect("the round says why");
+        assert_eq!(
+            (refused.method.as_str(), refused.code.as_str()),
+            (method, "MALFORMED"),
+            "{what}"
+        );
+        assert_eq!(played.submitted, Submitted::Nothing, "{what}");
+        assert!(played.ready, "{what}: ready is said whatever happened");
+        let (_, advice) = advise(world);
+        assert_eq!(
+            advice.refused.map(|refused| (refused.method, refused.code)),
+            Some((method.to_owned(), String::from("MALFORMED"))),
+            "{what}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -20,6 +20,22 @@
 //! proto3's default, and a member of the wrong shape refuses the round's read
 //! as `MALFORMED`, never as a default (decisions-log item 136 (5)).
 //!
+//! # A look's two ages and its word (M7's `sense3-picture`)
+//!
+//! What the seat holds of another seat's Stake or gun is a [`Look`]: how long
+//! ago the thing was seen, how long ago the seat was told, and whether the
+//! look is unconfirmed (`docs/design/sensing.md`, sections 3.3 and 7;
+//! decisions-log item 363). The wire leaves out what says nothing new, so an
+//! absent `told_age_ms` is a look told as it was seen, and an absent
+//! `unconfirmed` a trusted one. **Every window keys on the seen age**, never
+//! the told one: a look is as old as what it saw, however late it came home.
+//! **An unconfirmed look bars no play**: it bars no mandate (section 3.3), and
+//! an operator that would not plan by one could not plan at all from a Stake
+//! it has not vouched. An [`Enemy`] carries no look: `get_view` lists what is
+//! in live vision and nothing remembered, so it is seen now, and
+//! `ViewEntity.unconfirmed` is another word, said of the Stakes that marked a
+//! unit.
+//!
 //! # The features, by name
 //!
 //! Since S1's targeting (decisions-log item 127 (12); `docs/design/
@@ -42,8 +58,15 @@
 //!   the order it first saw the thing (decisions-log item 107 (5)). The
 //!   operator keys nothing on it; only a beacon's `b_NN` and a feature's
 //!   name, which are what a playbook names, are ever used as keys;
+//! * the briefing's `known_stakes`, the Stakes `list_beacons` tells already,
+//!   by the same rule and with the same look;
+//! * whose Stake a unit still out is homed to, and every kind of it but a
+//!   scout: read and checked with its row, and kept by nothing
+//!   ([`ScoutsOut`]);
 //! * the view's chunks: the ground is the gateway's to read now, through the
 //!   feature list and the estimates.
+
+use core::num::NonZeroU32;
 
 use pharmakos_proto::doctrine::{Licence, Line};
 use pharmakos_proto::json::Json;
@@ -74,10 +97,9 @@ pub(crate) struct Beacon {
     /// seat's beacon, which carries none on the wire, and for a value that
     /// does not read.
     pub(crate) priority: Option<Priority>,
-    /// Another seat's beacon only: game milliseconds since the seat last saw
-    /// it (`BeaconSummary.sighting_age_ms`, 0 in live vision); `None` on an
-    /// own beacon, which the seat never sights.
-    pub(crate) sighting_age_ms: Option<i64>,
+    /// Another seat's beacon only: the look the seat holds of it; `None` on
+    /// an own beacon, which the seat never sights.
+    pub(crate) look: Option<Look>,
     /// Own beacons only: its sphere's radius now, whole voxels, as the sim's
     /// one radius function answers it (`BeaconSummary.sphere_radius_voxels`,
     /// S3's plan, E3): the rules table's base, grown while a finished
@@ -87,6 +109,83 @@ pub(crate) struct Beacon {
     /// Own beacons only: its writ and its Build list's Houses (M5's
     /// `study3`); empty on another seat's beacon.
     pub(crate) works: Works,
+}
+
+/// How the seat holds what it has seen of another seat's thing (module docs,
+/// "A look's two ages and its word"), as a beacon row and a known gun tell it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Look {
+    /// Game milliseconds since it was last seen (`sighting_age_ms`), 0 in
+    /// live vision: the age every window is held to.
+    pub(crate) seen_age_ms: i64,
+    /// Game milliseconds since the seat was told that look (`told_age_ms`):
+    /// never more than `seen_age_ms`, and the same where the wire leaves it
+    /// out. No play keys on it.
+    pub(crate) told_age_ms: i64,
+    /// True where only a Stake below Vouched, or one in doubt, had the look
+    /// (`unconfirmed`). It bars no play.
+    pub(crate) unconfirmed: bool,
+}
+
+impl Look {
+    /// The members of a row that tell a look, which no row of the seat's own
+    /// carries.
+    const MEMBERS: [&'static str; 3] = ["sighting_age_ms", "told_age_ms", "unconfirmed"];
+
+    /// The look `row`, `what` in an answer to `method`, tells.
+    ///
+    /// # Errors
+    ///
+    /// `MALFORMED` for a row with no `sighting_age_ms`, which the gateway
+    /// writes wherever it tells another seat's thing, so the operator cannot
+    /// tell fresh from stale; for an age that is not a whole number from 0
+    /// that the wire's `int32` holds; for a told age no smaller than the seen
+    /// one, which the wire leaves out where the two agree and which is never
+    /// the older; and for a word that is not a boolean.
+    fn of(method: &str, what: &str, row: &Json) -> Result<Look, Refused> {
+        if row.get("sighting_age_ms").is_none() {
+            return Err(malformed(method, &format!("{what} with no sighting age")));
+        }
+        let age = |key: &str| {
+            let age = int_of(row, key).map_err(|misread| misread.refused(method))?;
+            if !(0..=i64::from(i32::MAX)).contains(&age) {
+                return Err(malformed(
+                    method,
+                    &format!("{what} whose `{key}` is below zero or past the wire's range"),
+                ));
+            }
+            Ok(age)
+        };
+        let seen_age_ms = age("sighting_age_ms")?;
+        let told_age_ms = if row.get("told_age_ms").is_none() {
+            seen_age_ms
+        } else {
+            let told = age("told_age_ms")?;
+            if told >= seen_age_ms {
+                return Err(malformed(
+                    method,
+                    &format!("{what} told no later than it was seen"),
+                ));
+            }
+            told
+        };
+        Ok(Look {
+            seen_age_ms,
+            told_age_ms,
+            unconfirmed: bool_of(row, "unconfirmed").map_err(|misread| misread.refused(method))?,
+        })
+    }
+}
+
+/// The seat's own scouts that have not reported, off the briefing's
+/// `units_out` (M7's `sense3-picture`; `docs/design/sensing.md`, section 3.2):
+/// how many and since when, which is all the briefing says of them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct ScoutsOut {
+    /// How many are out, over every Stake they are homed to.
+    pub(crate) count: NonZeroU32,
+    /// Game milliseconds since the first of them left.
+    pub(crate) longest_out_ms: NonZeroU32,
 }
 
 /// An own beacon's work, as `list_beacons` tells it (M5's `study3`).
@@ -254,6 +353,22 @@ pub(crate) enum UnitKind {
     Scout,
 }
 
+impl UnitKind {
+    /// The kind a wire subtype names; `None` for one the operator does not
+    /// read.
+    fn of_subtype(subtype: &str) -> Option<UnitKind> {
+        Some(match subtype {
+            "commander" => UnitKind::Commander,
+            "build_drone" => UnitKind::BuildDrone,
+            "mining_drone" => UnitKind::MiningDrone,
+            "repair_drone" => UnitKind::RepairDrone,
+            "raider" => UnitKind::Raider,
+            "scout" => UnitKind::Scout,
+            _ => return None,
+        })
+    }
+}
+
 /// A structure kind, as `gp.api.v1.ViewEntity.subtype` spells it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum StructureKind {
@@ -312,15 +427,7 @@ impl Asset {
             )
         };
         Ok(Some(match kind {
-            Some("UNIT") => Asset::Unit(match subtype {
-                "commander" => UnitKind::Commander,
-                "build_drone" => UnitKind::BuildDrone,
-                "mining_drone" => UnitKind::MiningDrone,
-                "repair_drone" => UnitKind::RepairDrone,
-                "raider" => UnitKind::Raider,
-                "scout" => UnitKind::Scout,
-                _ => return Err(unknown()),
-            }),
+            Some("UNIT") => Asset::Unit(UnitKind::of_subtype(subtype).ok_or_else(unknown)?),
             Some("STRUCTURE") => Asset::Structure(match subtype {
                 "generator" => StructureKind::Generator,
                 "autocannon" => StructureKind::Autocannon,
@@ -345,7 +452,9 @@ impl Asset {
     }
 }
 
-/// One asset of another seat that the view shows.
+/// One asset of another seat that the view shows: in live vision, so seen and
+/// told now, with no age on the wire to read (module docs, "A look's two ages
+/// and its word").
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) struct Enemy {
     /// Where it stands.
@@ -451,6 +560,8 @@ pub(crate) struct Situation {
     /// The enemy guns the briefing tells (`known_guns`, M6's `tamp3`), in
     /// sight or remembered, the freshest first.
     pub(crate) known_guns: Vec<KnownGun>,
+    /// The seat's scouts still out, `None` while none is.
+    pub(crate) scouts_out: Option<ScoutsOut>,
     /// The seat's lines of study as the briefing tells them, in the
     /// briefing's order; a line it does not list is open, with no bench.
     pub(crate) study: Vec<Study>,
@@ -622,6 +733,7 @@ impl Situation {
         let licences = read_licences(&briefing)?;
         let own_fire = read_own_fire(&briefing, round)?;
         let known_guns = read_known_guns(&briefing)?;
+        let scouts_out = read_scouts_out(&briefing)?;
         let study = read_study(&briefing)?;
 
         let beacons = read_beacons(wire, &own)?;
@@ -663,6 +775,7 @@ impl Situation {
             licences,
             own_fire,
             known_guns,
+            scouts_out,
             study,
         })
     }
@@ -831,6 +944,9 @@ pub(crate) struct KnownGun {
     pub(crate) machine: KnownMachine,
     /// Where it stands, or stood when it was last seen.
     pub(crate) at: [i32; 3],
+    /// The look the seat holds of it, which no play reads: a remembered gun
+    /// is as good a target as one in sight.
+    pub(crate) look: Look,
 }
 
 /// What a gun the briefing tells is, as far as a play reads it.
@@ -849,8 +965,8 @@ pub(crate) enum KnownMachine {
 ///
 /// # Errors
 ///
-/// `MALFORMED` for a gun with no place, an owner that is no seat or a machine
-/// this build does not name.
+/// `MALFORMED` for a gun with no place, an owner that is no seat, a machine
+/// this build does not name or a look that does not read ([`Look::of`]).
 fn read_known_guns(briefing: &Json) -> Result<Vec<KnownGun>, Refused> {
     let misread = |misread: Misread| misread.refused("get_briefing");
     array_of(briefing, "known_guns")
@@ -874,9 +990,74 @@ fn read_known_guns(briefing: &Json) -> Result<Vec<KnownGun>, Refused> {
                     }
                 },
                 at: location_voxel(at).map_err(misread)?,
+                look: Look::of("get_briefing", "a known gun", gun)?,
             })
         })
         .collect()
+}
+
+/// The seat's scouts still out as the briefing tells them (`units_out`, M7's
+/// `sense2-wire`): every row read and checked, and the scouts' added up over
+/// their Stakes. `None` where it lists none, which is how it says none is out.
+///
+/// # Errors
+///
+/// `MALFORMED` for a row with no Stake; a kind that is no unit the operator
+/// reads, or the commander, which is in no row; a count or a time that is not
+/// a whole number above 0 that fits the wire's; a Stake and kind told twice;
+/// or counts whose sum does not fit.
+fn read_scouts_out(briefing: &Json) -> Result<Option<ScoutsOut>, Refused> {
+    let misread = |misread: Misread| misread.refused("get_briefing");
+    let unread = |message: &str| malformed("get_briefing", message);
+    let above_zero = |row: &Json, key: &str, most: u32| {
+        let found = int_of(row, key).map_err(misread)?;
+        u32::try_from(found)
+            .map_err(|_| unread(&format!("units out whose `{key}` does not fit")))
+            .and_then(|found| {
+                NonZeroU32::new(found)
+                    .filter(|found| found.get() <= most)
+                    .ok_or_else(|| {
+                        unread(&format!(
+                            "units out whose `{key}` is zero or past the wire's range"
+                        ))
+                    })
+            })
+    };
+    let mut told: Vec<(&str, UnitKind)> = Vec::new();
+    let mut scouts: Option<ScoutsOut> = None;
+    for row in array_of(briefing, "units_out").map_err(misread)? {
+        let home = text_of(row, "beacon_id").map_err(misread)?;
+        if home.is_empty() {
+            return Err(unread("units out that are homed to no Stake"));
+        }
+        let kind = match UnitKind::of_subtype(text_of(row, "subtype").map_err(misread)?) {
+            Some(kind) if kind != UnitKind::Commander => kind,
+            _ => return Err(unread("units out of a kind that goes out for no Stake")),
+        };
+        if told.contains(&(home, kind)) {
+            return Err(unread("a Stake's units of one kind told out twice"));
+        }
+        told.push((home, kind));
+        let count = above_zero(row, "count", u32::MAX)?;
+        let longest_out_ms = above_zero(row, "longest_out_ms", i32::MAX.unsigned_abs())?;
+        if kind != UnitKind::Scout {
+            continue;
+        }
+        scouts = Some(match scouts {
+            None => ScoutsOut {
+                count,
+                longest_out_ms,
+            },
+            Some(so_far) => ScoutsOut {
+                count: so_far
+                    .count
+                    .checked_add(count.get())
+                    .ok_or_else(|| unread("more scouts out than a count holds"))?,
+                longest_out_ms: so_far.longest_out_ms.max(longest_out_ms),
+            },
+        });
+    }
+    Ok(scouts)
 }
 
 /// The seat's lines of study as the briefing tells them (`study`, M5's
@@ -934,6 +1115,24 @@ fn line_of(value: Option<&Json>) -> Option<Line> {
     }
 }
 
+/// The look a beacon row tells: another seat's always one, the seat's own
+/// (`mine`) none.
+///
+/// # Errors
+///
+/// `MALFORMED` for another seat's beacon whose look does not read
+/// ([`Look::of`]), and for an own one told as a look, which the gateway never
+/// tells: a seat knows its own as they stand.
+fn look_of(row: &Json, mine: bool) -> Result<Option<Look>, Refused> {
+    if !mine {
+        return Look::of("list_beacons", "another seat's beacon", row).map(Some);
+    }
+    if Look::MEMBERS.iter().any(|member| row.get(member).is_some()) {
+        return Err(malformed("list_beacons", "an own beacon told as a look"));
+    }
+    Ok(None)
+}
+
 /// Every beacon `list_beacons` shows, ascending by id, at most
 /// [`PAGES_MAX`] pages.
 ///
@@ -954,24 +1153,7 @@ fn read_beacons(wire: &mut Wire<'_, '_>, own: &str) -> Result<Vec<Beacon>, Refus
             let owner = text_of(row, "owner").map_err(misread)?;
             let mine = owner == own;
             let seat = seat_of("list_beacons", owner)?;
-            // Another seat's beacon carries its sighting's age, and one that
-            // does not is an answer the operator cannot tell fresh from
-            // stale: refused rather than read as seen now.
-            let sighting_age_ms = if mine {
-                None
-            } else {
-                if row.get("sighting_age_ms").is_none() {
-                    return Err(malformed(
-                        "list_beacons",
-                        "another seat's beacon with no sighting age",
-                    ));
-                }
-                let age = int_of(row, "sighting_age_ms").map_err(misread)?;
-                if age < 0 {
-                    return Err(malformed("list_beacons", "a sighting age below zero"));
-                }
-                Some(age)
-            };
+            let look = look_of(row, mine)?;
             // An own beacon's sphere radius, which the gateway always writes:
             // a radius of zero or less is no sphere, and an answer the
             // operator cannot plan a reach around.
@@ -1006,7 +1188,7 @@ fn read_beacons(wire: &mut Wire<'_, '_>, own: &str) -> Result<Vec<Beacon>, Refus
                 core: mine && bool_of(row, "core").map_err(misread)?,
                 powered: mine && bool_of(row, "powered").map_err(misread)?,
                 priority: if mine { priority } else { None },
-                sighting_age_ms,
+                look,
                 sphere_radius_voxels,
                 works,
             });
@@ -1086,6 +1268,7 @@ impl Situation {
             licences: Vec::new(),
             own_fire: None,
             known_guns,
+            scouts_out: None,
             study: Vec::new(),
         }
     }
@@ -1678,6 +1861,178 @@ mod tests {
                 Err(String::from("MALFORMED")),
                 "{refused}"
             );
+        }
+    }
+
+    /// **A look is read whole, by what is left out, or refused** (M7's
+    /// `sense3-picture`), on a beacon row and on a known gun alike: with no
+    /// told age it was told as it was seen, with no word it is trusted, and
+    /// an age or a word of the wrong shape or out of range is never read as
+    /// either.
+    #[test]
+    fn a_look_is_read_whole_absent_or_refused() {
+        let beacon = |members: &str| {
+            let row = pharmakos_proto::json::read(&format!("{{{members}}}")).expect("a row");
+            look_of(&row, false)
+                .map(|look| look.expect("another seat's beacon is told by a look"))
+                .map_err(|error| (error.method, error.code))
+        };
+        let gun = |members: &str| {
+            let briefing = pharmakos_proto::json::read(&format!(
+                r#"{{"known_guns":[{{"owner":"seat.1","machine":"sentry","at":{{"x":1,"y":2,"z":3}},{members}}}]}}"#
+            ))
+            .expect("a briefing");
+            read_known_guns(&briefing)
+                .map(|guns| guns.first().expect("the one gun").look)
+                .map_err(|error| (error.method, error.code))
+        };
+        let look = |seen_age_ms, told_age_ms, unconfirmed| Look {
+            seen_age_ms,
+            told_age_ms,
+            unconfirmed,
+        };
+        for (members, want) in [
+            (
+                r#""sighting_age_ms":9000,"told_age_ms":2000,"unconfirmed":true"#,
+                look(9_000, 2_000, true),
+            ),
+            // Told on the tick asked, of a look 9 s old.
+            (
+                r#""sighting_age_ms":9000,"told_age_ms":0"#,
+                look(9_000, 0, false),
+            ),
+            (r#""sighting_age_ms":9000"#, look(9_000, 9_000, false)),
+            (r#""sighting_age_ms":0"#, look(0, 0, false)),
+            (
+                r#""sighting_age_ms":0,"unconfirmed":true"#,
+                look(0, 0, true),
+            ),
+            (
+                r#""sighting_age_ms":2147483647,"unconfirmed":false"#,
+                look(2_147_483_647, 2_147_483_647, false),
+            ),
+        ] {
+            assert_eq!(beacon(members), Ok(want), "{members}");
+            assert_eq!(gun(members), Ok(want), "{members}");
+        }
+        for refused in [
+            // No seen age, which every such row carries.
+            r#""in_sight":false"#,
+            r#""told_age_ms":2000"#,
+            // Ages of the wrong shape or out of range.
+            r#""sighting_age_ms":-1"#,
+            r#""sighting_age_ms":"long""#,
+            r#""sighting_age_ms":null"#,
+            r#""sighting_age_ms":2147483648"#,
+            r#""sighting_age_ms":9000,"told_age_ms":-1"#,
+            r#""sighting_age_ms":9000,"told_age_ms":1.5"#,
+            r#""sighting_age_ms":9000,"told_age_ms":null"#,
+            r#""sighting_age_ms":9000,"told_age_ms":[2000]"#,
+            // Told as it was seen is left out, and told before it is no look.
+            r#""sighting_age_ms":9000,"told_age_ms":9000"#,
+            r#""sighting_age_ms":9000,"told_age_ms":9001"#,
+            r#""sighting_age_ms":0,"told_age_ms":0"#,
+            // A word that is no boolean.
+            r#""sighting_age_ms":9000,"unconfirmed":"yes""#,
+            r#""sighting_age_ms":9000,"unconfirmed":1"#,
+            r#""sighting_age_ms":9000,"unconfirmed":null"#,
+        ] {
+            let malformed = |method: &str| Err((method.to_owned(), String::from("MALFORMED")));
+            assert_eq!(beacon(refused), malformed("list_beacons"), "{refused}");
+            assert_eq!(gun(refused), malformed("get_briefing"), "{refused}");
+        }
+    }
+
+    /// The seat's own beacon is told as it stands: one with a look's age or
+    /// word is an answer refused, never one whose members are passed over.
+    #[test]
+    fn an_own_beacon_told_as_a_look_is_refused() {
+        let read = |members: &str| {
+            look_of(
+                &pharmakos_proto::json::read(&format!("{{{members}}}")).expect("a row"),
+                true,
+            )
+            .map_err(|error| error.code)
+        };
+        assert_eq!(read(r#""core":true"#), Ok(None));
+        for refused in [
+            r#""sighting_age_ms":0"#,
+            r#""told_age_ms":0"#,
+            r#""unconfirmed":true"#,
+        ] {
+            assert_eq!(read(refused), Err(String::from("MALFORMED")), "{refused}");
+        }
+    }
+
+    /// **The scouts out are counted whole, over their Stakes, or refused**
+    /// (M7's `sense3-picture`): none where the briefing lists none, or only
+    /// other kinds; and a row that does not read is refused whatever its
+    /// kind, never passed over.
+    #[test]
+    fn the_scouts_out_are_read_whole_absent_or_refused() {
+        let read = |rows: &str| {
+            read_scouts_out(
+                &pharmakos_proto::json::read(&format!("{{{rows}}}")).expect("a briefing"),
+            )
+            .map(|scouts| scouts.map(|out| (out.count.get(), out.longest_out_ms.get())))
+            .map_err(|error| error.code)
+        };
+        let rows = |rows: &[(&str, &str, &str, &str)]| {
+            let rows: Vec<String> = rows
+                .iter()
+                .map(|(stake, kind, count, out)| {
+                    format!(
+                        r#"{{"beacon_id":"{stake}","subtype":"{kind}","count":{count},"longest_out_ms":{out}}}"#
+                    )
+                })
+                .collect();
+            format!(r#""units_out":[{}]"#, rows.join(","))
+        };
+        assert_eq!(read(""), Ok(None), "left out while none is out");
+        assert_eq!(read(r#""units_out":[]"#), Ok(None));
+        assert_eq!(
+            read(&rows(&[("b_01", "scout", "2", "61000")])),
+            Ok(Some((2, 61_000)))
+        );
+        assert_eq!(
+            read(&rows(&[
+                ("b_01", "raider", "4", "90000"),
+                ("b_01", "scout", "2", "61000"),
+                ("b_02", "scout", "1", "75000"),
+            ])),
+            Ok(Some((3, 75_000))),
+            "over every Stake, since the first of them left, and no raider"
+        );
+        assert_eq!(read(&rows(&[("b_01", "raider", "4", "90000")])), Ok(None));
+        for refused in [
+            String::from(r#""units_out":2"#),
+            String::from(r#""units_out":null"#),
+            String::from(r#""units_out":[7]"#),
+            String::from(r#""units_out":[{}]"#),
+            rows(&[("", "scout", "2", "61000")]),
+            rows(&[("b_01", "balloon", "2", "61000")]),
+            rows(&[("b_01", "commander", "1", "61000")]),
+            rows(&[("b_01", "scout", "0", "61000")]),
+            rows(&[("b_01", "scout", "-1", "61000")]),
+            rows(&[("b_01", "scout", "4294967296", "61000")]),
+            rows(&[("b_01", "scout", "\"two\"", "61000")]),
+            rows(&[("b_01", "scout", "2", "0")]),
+            rows(&[("b_01", "scout", "2", "-1")]),
+            rows(&[("b_01", "scout", "2", "2147483648")]),
+            rows(&[("b_01", "scout", "2", "true")]),
+            // A row of another kind is held to the same shape.
+            rows(&[("b_01", "raider", "0", "61000")]),
+            // A Stake's scouts told twice, and more than a count holds.
+            rows(&[
+                ("b_01", "scout", "2", "61000"),
+                ("b_01", "scout", "1", "5000"),
+            ]),
+            rows(&[
+                ("b_01", "scout", "4294967295", "61000"),
+                ("b_02", "scout", "1", "5000"),
+            ]),
+        ] {
+            assert_eq!(read(&refused), Err(String::from("MALFORMED")), "{refused}");
         }
     }
 

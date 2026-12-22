@@ -654,7 +654,7 @@ mod tests {
     use super::{
         Clears, DoubtRound, StripRound, clear_label, clears, doubt_why, passes, strip, strip_why,
     };
-    use crate::situation::{Beacon, Feature, Kind, KnownGun, KnownMachine, Situation, Works};
+    use crate::situation::{Beacon, Feature, Kind, KnownGun, KnownMachine, Look, Situation, Works};
     use crate::tuning::{Richness, Tuning};
     use crate::wire::compact;
 
@@ -672,7 +672,7 @@ mod tests {
             core: id == "b_00",
             powered: true,
             priority: None,
-            sighting_age_ms: None,
+            look: None,
             sphere_radius_voxels: Some(24),
             works: Works {
                 in_doubt,
@@ -681,13 +681,20 @@ mod tests {
         }
     }
 
+    /// A look a second old, told as it was seen.
+    const SEEN: Look = Look {
+        seen_age_ms: 1_000,
+        told_age_ms: 1_000,
+        unconfirmed: false,
+    };
+
     /// A Stake of `seat`'s the seat lists.
     fn theirs(id: &str, seat: u8, at: [i32; 2]) -> Beacon {
         Beacon {
             own: false,
             seat,
             core: false,
-            sighting_age_ms: Some(1_000),
+            look: Some(SEEN),
             sphere_radius_voxels: None,
             ..own(id, at, false)
         }
@@ -698,6 +705,7 @@ mod tests {
             seat,
             machine,
             at: [at[0], at[1], 20],
+            look: SEEN,
         }
     }
 

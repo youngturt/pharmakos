@@ -5,8 +5,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Operator goldens
 
-Two kinds of case. What the built-in operator **seals**, and what it
-**suggests** to a human seat's wizard.
+Three kinds of case. What the built-in operator **seals**, what it
+**suggests** to a human seat's wizard, and the **memo** it keeps of a round.
 
 ## What it seals
 
@@ -81,6 +81,20 @@ report (which must qualify) and its `render_plan` prose. The gateway's own
 advisor; this is the one with the real operator. No `_status` footer is
 written: it carries the host clock, which is the lobby's.
 
+## What it notes: `memo/`
+
+| Case | Files | What it pins |
+| --- | --- | --- |
+| `memo/scouts-out/` | `expected.why.txt` | Easy's memo of round 2 (`Played::why`) on seat 1 of a two-seat match (seed `0x0102030405060708`, the rules table's own segment ladder, nothing sealed on seat 0), while the two scouts it sent in round 1 are still out |
+
+Produced by `easys_memo_names_its_scouts_still_out` in
+`crates/gamectl/tests/operator_host.rs` (M7's `sense3-picture`). The memo is
+one line: the seed line, what the round does and why, and last how many scouts
+have not reported and how long ago the first of them left, as the briefing's
+`units_out` tells it. It never says what they may have seen or that one fell
+(`docs/design/sensing.md`, section 3.2), and it is no part of the playbook, so
+no sealed file above moves with that sentence.
+
 ## What a diff means
 
 A diff here is a change in **what the built-in opponent does in its first
@@ -92,6 +106,8 @@ moves, and the pull request says which:
 * **the templates** (`library/`), which every playbook here is filled from;
 * **the rules text** (`rules/rules.v1.json`) rows it scores with -- costs, kW
   ratings, yields, interface times, the sphere radius;
+* for `memo/`, how long the scouts have been out, which the sim's Survey
+  program and the map decide;
 * **what the wire shows a seat**: the last Push's segment feed
   (`get_segment_feed`: whether the seat's commander died, which adds the
   Defend the Core guard post, S2's plan, decision 35), the map's named features
