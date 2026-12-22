@@ -372,13 +372,18 @@ decided.*
   - A thing of the seat's own that is out of touch, and that nothing speaking for the seat sees, is sent
     with its kind, its name, where its last report left it and that report's age, and nothing of how it is
     now: no hit points, heading, work or order. One such a sensor does see is drawn as it stands. A
-    structure goes by the Stake it is homed to. The seat's walls are always drawn, as item 361 (3) says.
+    structure goes by the Stake it is homed to, or by its own raising where that is later, and keeps the
+    way it faces, which only the seat's commander sets, by hand. The seat's walls are always drawn, as
+    item 361 (3) says.
   - A unit that fell out of touch is sent exactly as a living one until its death is told, by a feed line
     that such a sensor saw or by the next Lull, and the briefing's count of units keeps it until then
-    (item 361 (5)).
+    (item 361 (5)). A structure that fell so is kept the same way, by the gateway, since the sim frees its
+    row. It is told sooner where such a sensor sees its empty place, where its Stake reports again, or
+    where its Stake is told to have fallen.
   - What happens to a thing out of touch is a feed line only where such a sensor saw it. A gun out of
     touch is not told to have fired, nor its shells to be the seat's. The beacon list, a beacon's own page
-    and the briefing's lines of study go by the last report too. The recap is still the Push's picture.
+    and the briefing's lines of study go by the last report too. The recap is still the Push's picture:
+    its count of the seat's losses leaves out what the seat was not told, and the next Lull tells them.
   - Money and power stay live (items 111, 128 and 351), and a private line with no thing in it waits for
     carried news (`sense1b3`).
   - A Stake that falls while cut off is told at once until `sense1b2-marks` keeps its last report.

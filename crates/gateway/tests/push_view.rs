@@ -23,7 +23,8 @@ use pharmakos_gateway::surface::{InProcess, Surface};
 use pharmakos_gateway::token::{Handle, Subject, Token};
 use pharmakos_proto::gp::api::v1::view_entity::Kind;
 use pharmakos_proto::gp::api::v1::{
-    BeaconSummary, GetBriefingResponse, GetViewResponse, ListBeaconsResponse, ViewEntity,
+    BeaconSummary, GetBriefingResponse, GetRecapResponse, GetViewResponse, ListBeaconsResponse,
+    ViewEntity,
 };
 use pharmakos_proto::json::Json;
 use pharmakos_sim::encoding::Enc;
@@ -31,7 +32,9 @@ use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Damage;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::study::Line;
-use pharmakos_sim::tables::{BeaconId, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind};
+use pharmakos_sim::tables::{
+    BeaconId, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitId, UnitKind,
+};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{DamageOrder, DamageTarget, World};
 use support::{
@@ -405,6 +408,15 @@ fn an_own_unit_out_of_touch_is_drawn_live_while_the_commander_sees_it() {
     panic!("the commander never lost sight of the scout");
 }
 
+/// What `get_beacon` tells of a Stake of the caller's own beside its row.
+const DETAIL: [&str; 5] = [
+    "mandate",
+    "settings",
+    "build_targets",
+    "build_target_lines",
+    "lists",
+];
+
 /// A Stake no cable joins to the group that speaks for the seat is drawn at
 /// its last report, with the age, and so is what is homed to it; the core is
 /// drawn as it stands. The beacon reads say the same, in their fields and in
@@ -418,6 +430,10 @@ fn a_push_draws_a_cut_off_stake_with_its_age() {
         world
             .raise_structure(ME, ours, StructureKind::Sentry, at)
             .expect("room for a Sentry");
+        let house = out(world, FAR, 6);
+        world
+            .add_house_target_directly(ours, house, Line::Judgement)
+            .expect("room for a target");
         steps(world, 1);
         post = Some(ours);
     });
@@ -433,6 +449,18 @@ fn a_push_draws_a_cut_off_stake_with_its_age() {
         );
         rows[1].beacon_id.clone()
     };
+    let page = |surface: &mut Surface| {
+        let params = format!(r#"{{"beacon_id":"{name}"}}"#);
+        result(&call(surface, &token, "get_beacon", &params), "get_beacon")
+    };
+    let known = page(&mut surface);
+    let words = text_of(&known, "prose");
+    assert!(words.contains("HP") && words.contains("mandate"), "{words}");
+    let told: Vec<&str> = DETAIL
+        .into_iter()
+        .filter(|key| known.get(key).is_some())
+        .collect();
+    assert_eq!(told, DETAIL, "a Lull tells them all: {known:?}");
     begin(&mut surface);
     step(&mut surface, 20);
 
@@ -470,25 +498,15 @@ fn a_push_draws_a_cut_off_stake_with_its_age() {
         },
         "nothing of how it is now"
     );
-    let answer = result(
-        &call(
-            &mut surface,
-            &token,
-            "get_beacon",
-            &format!(r#"{{"beacon_id":"{name}"}}"#),
-        ),
-        "get_beacon",
-    );
+    let answer = page(&mut surface);
     let prose = text_of(&answer, "prose");
-    assert!(
-        prose.contains("out of touch") && !prose.contains("hit points"),
-        "{prose}"
-    );
-    assert_eq!(
-        answer.get("detail"),
-        None,
-        "its writ and settings are how it is now: {answer:?}"
-    );
+    assert!(prose.contains("out of touch"), "{prose}");
+    for word in ["HP", "mandate"] {
+        assert!(!prose.contains(word), "`{word}` is how it is now: {prose}");
+    }
+    for key in DETAIL {
+        assert_eq!(answer.get(key), None, "`{key}` is how it is now");
+    }
 
     next_lull(&mut surface);
     let rows = own_rows(&mut surface, &token);
@@ -724,6 +742,169 @@ fn a_death_the_commander_sees_is_told_at_once() {
     step(&mut surface, 300);
     assert!(owned(&seen(&mut surface, &token), Kind::Unit, "scout", ME).is_empty());
     assert_ne!(units_told(&mut surface, &token), fielded);
+}
+
+/// The reader's cut-off Stake [`FAR`] out with a Sentry homed to it, in a Push
+/// long enough to be cut off in.
+fn a_post_with_a_sentry(commander_by_it: bool) -> (Surface, BeaconId, StructureId) {
+    let mut ids = None;
+    let surface = edited(LONG_PUSH_MS, |world| {
+        let post = stake(world, ME, FAR, 0);
+        let at = out(world, FAR + 6, 0);
+        let gun = world
+            .raise_structure(ME, post, StructureKind::Sentry, at)
+            .expect("room for a Sentry");
+        if commander_by_it {
+            let commander = world.commander_of(ME).expect("a commander");
+            let beside = out(world, FAR + 3, 0);
+            assert!(world.place_unit_directly(commander, beside));
+        }
+        steps(world, 1);
+        ids = Some((post, gun));
+    });
+    let (post, gun) = ids.expect("the post");
+    (surface, post, gun)
+}
+
+/// The reader's Sentries, as `token` is drawn them.
+fn sentries(surface: &mut Surface, token: &Token) -> Vec<ViewEntity> {
+    owned(&seen(surface, token), Kind::Structure, "sentry", ME)
+}
+
+/// What the recap says the reader lost over the match, in its field and in its
+/// words.
+fn losses_told(surface: &mut Surface, token: &Token) -> (u32, String) {
+    let answer = result(&call(surface, token, "get_recap", "{}"), "get_recap");
+    let recap: GetRecapResponse = pharmakos_proto::json::decode_json(&support::canonical_answer(
+        "gp.api.v1.GetRecapResponse",
+        &answer,
+    ))
+    .expect("a GetRecapResponse");
+    (recap.tally.expect("the seat's tally").losses, recap.prose)
+}
+
+/// A structure that falls at a Stake out of touch stays drawn at that Stake's
+/// last report, exactly as a standing one is, until its loss is told: here by
+/// the next Lull. Until then the feed has no line of it, and the recap does not
+/// count it. Who sees everything is told at once.
+#[test]
+fn a_structure_that_falls_out_of_touch_stays_drawn_until_its_loss_is_told() {
+    let (mut surface, _, gun) = a_post_with_a_sentry(false);
+    let token = seat_token(&mut surface, 0);
+    let watcher = spectator_token(&mut surface, true);
+    begin(&mut surface);
+    step(&mut surface, 20);
+    let before = sentries(&mut surface, &token);
+    assert_eq!(before.len(), 1, "{before:?}");
+    assert!(before[0].last_report_age_ms.is_some(), "{before:?}");
+
+    damage(&mut surface, DamageTarget::Structure(gun));
+    step(&mut surface, 5);
+    assert!(sentries(&mut surface, &watcher).is_empty(), "it fell");
+    assert_eq!(
+        lines(&mut surface, &watcher, "structure_destroyed").len(),
+        1
+    );
+    let after = sentries(&mut surface, &token);
+    assert_eq!(after.len(), 1, "{after:?}");
+    assert_eq!(
+        after[0].last_report_age_ms,
+        before[0].last_report_age_ms.map(|age| age + 6 * 50),
+        "older by the ticks played"
+    );
+    assert_eq!(
+        ViewEntity {
+            last_report_age_ms: before[0].last_report_age_ms,
+            ..after[0].clone()
+        },
+        before[0],
+        "nothing but the age moved"
+    );
+    assert!(lines(&mut surface, &token, "structure_destroyed").is_empty());
+
+    to_the_recap(&mut surface);
+    assert_eq!(sentries(&mut surface, &token).len(), 1, "a recap draws it");
+    let (losses, prose) = losses_told(&mut surface, &token);
+    assert_eq!(losses, 0, "{prose}");
+    assert!(prose.contains("lost no assets"), "{prose}");
+
+    assert!(surface.end_recap().expect("the recap ends"));
+    surface.open_lull().expect("the next Lull");
+    assert!(
+        sentries(&mut surface, &token).is_empty(),
+        "the Lull tells it is gone"
+    );
+    let (losses, prose) = losses_told(&mut surface, &token);
+    assert_eq!(losses, 1, "{prose}");
+    assert!(prose.contains("lost 1 asset"), "{prose}");
+    // And it stays told: the Push that follows reads the same recap.
+    begin(&mut surface);
+    step(&mut surface, 5);
+    assert!(sentries(&mut surface, &token).is_empty());
+    assert_eq!(losses_told(&mut surface, &token).0, 1);
+}
+
+/// One that falls where the commander sees it is told at once, though its Stake
+/// is out of touch.
+#[test]
+fn a_structures_loss_the_commander_sees_is_told_at_once() {
+    let (mut surface, _, gun) = a_post_with_a_sentry(true);
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    step(&mut surface, 2);
+    let live = sentries(&mut surface, &token);
+    assert_live(&live[0], "the commander stands by it");
+    damage(&mut surface, DamageTarget::Structure(gun));
+    assert_eq!(lines(&mut surface, &token, "structure_destroyed").len(), 1);
+    assert!(sentries(&mut surface, &token).is_empty());
+    to_the_recap(&mut surface);
+    assert!(sentries(&mut surface, &token).is_empty(), "it stays told");
+    assert_eq!(losses_told(&mut surface, &token).0, 1);
+}
+
+/// A structure fallen untold is no longer drawn once its Stake is known to have
+/// fallen: what the seat knew it by is gone.
+#[test]
+fn a_fallen_structure_goes_with_its_stake() {
+    let (mut surface, post, gun) = a_post_with_a_sentry(false);
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    step(&mut surface, 5);
+    damage(&mut surface, DamageTarget::Structure(gun));
+    assert_eq!(sentries(&mut surface, &token).len(), 1);
+    damage(&mut surface, DamageTarget::Beacon(post));
+    assert!(sentries(&mut surface, &token).is_empty());
+    to_the_recap(&mut surface);
+    let (losses, prose) = losses_told(&mut surface, &token);
+    assert_eq!(losses, 2, "the Stake and its Sentry: {prose}");
+}
+
+/// The recap counts out a unit lost out of touch no sooner than the view beside
+/// it and the briefing do: the next Lull tells all three.
+#[test]
+fn a_recap_counts_no_loss_its_seat_was_not_told() {
+    let mut fielded = None;
+    let mut surface = edited(SHORT_PUSH_MS, |world| {
+        fielded = Some(scout(world, FAR + 20, 0));
+        steps(world, 1);
+    });
+    let unit = fielded.expect("the scout");
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    step(&mut surface, 5);
+    let counted = units_told(&mut surface, &token);
+    damage(&mut surface, DamageTarget::Unit(unit));
+    to_the_recap(&mut surface);
+    let drawn = the_scout(&mut surface, &token);
+    assert!(drawn.last_report_age_ms.is_some(), "{drawn:?}");
+    assert_eq!(units_told(&mut surface, &token), counted);
+    let (losses, prose) = losses_told(&mut surface, &token);
+    assert_eq!(losses, 0, "{prose}");
+    assert!(prose.contains("lost no assets"), "{prose}");
+    assert!(surface.end_recap().expect("the recap ends"));
+    surface.open_lull().expect("the next Lull");
+    let (losses, prose) = losses_told(&mut surface, &token);
+    assert_eq!(losses, 1, "{prose}");
 }
 
 /// **Until `sense1b2-marks`** (M7, run 5): the sim frees the row of a Stake
@@ -1062,7 +1243,8 @@ fn readers(surface: &mut Surface) -> Readers {
 }
 
 /// Everything each reader is answered now: its view, from its own last cursor,
-/// and every read of the world, the feed and the recap.
+/// and every read of the world, the feed and the recap. A seat is refused none
+/// of them, so that a misspelt call cannot pass for an answer that is equal.
 fn answers(surface: &mut Surface, readers: &mut Readers, mine: &Token) -> Vec<String> {
     let mut out = Vec::new();
     for ((who, token), cursor) in readers.all.iter().zip(readers.cursors.iter_mut()) {
@@ -1079,9 +1261,17 @@ fn answers(surface: &mut Surface, readers: &mut Readers, mine: &Token) -> Vec<St
             ("list_beacons", "{}"),
             ("get_map_summary", "{}"),
             ("get_segment_feed", r#"{"detail":"full","limit":256}"#),
-            ("get_segment_recap", "{}"),
+            ("get_recap", "{}"),
+            ("get_economy_forecast", "{}"),
+            ("get_beacon", r#"{"beacon_id":"b_00"}"#),
+            ("get_beacon", r#"{"beacon_id":"b_01"}"#),
+            ("wait_for", r#"{"trigger":"feed_digest","timeout_ms":0}"#),
+            ("wait_for", r#"{"trigger":"phase_change","timeout_ms":0}"#),
         ] {
             let answer = call(surface, token, method, params);
+            if !["a spectator with no fog", "a spectator", "the lobby"].contains(&who) {
+                let _told = result(&answer, &format!("{who} {method} {params}"));
+            }
             out.push(format!("{who} {method} {answer:?}"));
         }
     }
@@ -1107,6 +1297,9 @@ fn the_live_switch_reaches_no_other_reader() {
     }
     let play = |on: bool| -> Played {
         let mut surface = a_field_unreported();
+        // Each reader asks more in one tick than a socket may: a refusal for
+        // that would hide an answer.
+        surface.set_limits(IN_PROCESS_LIMITS);
         let (mine, handle) = client(&mut surface);
         surface.offer_unreported_view(handle);
         let readers = readers(&mut surface);

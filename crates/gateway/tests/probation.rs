@@ -1783,8 +1783,8 @@ fn a_licence_earned_at_a_settlement_reaches_the_recap_the_feed_the_briefing_and_
 /// friendly-fire memo, once, and the other seat's feed carries none of the
 /// Sentry's lines; its recap names the Sentry by where it stands, the card
 /// and the reading, with the counts its feed's lines add up to, while the
-/// other seat's recap says nothing of it; and a Lull resumed from its save
-/// tells the same recap. The other seat, whose commander stands in sight of
+/// other seat's recap says nothing of it; and the next Lull, resumed from its
+/// save too, tells the same recap and the scout's loss with it. The other seat, whose commander stands in sight of
 /// the Sentry, and a spectator with no fog are shown the same facing.
 #[test]
 fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
@@ -1867,8 +1867,13 @@ fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
         "another seat's Sentry is on no recap of this seat's: {theirs}"
     );
 
-    // The next Lull tells the same recap, and so does that Lull resumed.
+    // The next Lull tells the same recap but for the scout, which its own
+    // Sentry destroyed out of touch: the recap leaves out a loss its seat was
+    // not told, and the Lull tells it (M7's `sense2-push`). That Lull resumed
+    // tells what the Lull does.
     next_lull(&mut surface);
+    assert_eq!(prose.matches("and lost no assets.").count(), 1, "{prose}");
+    let prose = prose.replace("and lost no assets.", "and lost 1 asset.");
     assert_eq!(text_of(&recap_of(&mut surface, 1), "prose"), prose);
     let saved = surface.lull_save().expect("a Lull saves");
     let mut resumed = resume("m-sentry", &saved, Preset::Probation, 10_000, 3);

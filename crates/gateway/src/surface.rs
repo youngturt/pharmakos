@@ -531,13 +531,10 @@ pub struct Surface {
     /// The Push view's test switch (M7's `sense2-push`; `crate::unreported`),
     /// or `None` in a match whose host was not started with it.
     unreported: Option<UnreportedView>,
-    /// The seats' own units that fell out of touch in this Push and whose loss
-    /// their seat was then told, a sensor that tells it having seen them fall:
-    /// raw unit ids. The sim keeps the last report of each until the next Push
-    /// opens, and the seat is no longer told it. Emptied as each Push opens, and
-    /// never saved, since a sealed save's Push is played again from its first
-    /// tick.
-    told_losses: std::collections::BTreeSet<u32>,
+    /// What each seat was last told in this Push of its own things
+    /// ([`crate::own::LastTold`]). Opened with each Push, brought up to every
+    /// tick, and never saved.
+    last_told: crate::own::LastTold,
     /// What the host loop has still to write into the private match cache
     /// ([`Surface::take_persistence`]).
     pending: Persistence,
@@ -1167,7 +1164,7 @@ impl Surface {
             lull_offset: 0,
             views: ViewFeed::new(),
             unreported: None,
-            told_losses: std::collections::BTreeSet::new(),
+            last_told: crate::own::LastTold::default(),
             pending: Persistence::default(),
             chain: Vec::new(),
             recap: None,
@@ -2261,7 +2258,7 @@ impl Surface {
             self.views.open_push_shots(room);
             let stakes = self.host()?.world().beacons().ids().len();
             self.views.open_push_challenges(stakes);
-            self.told_losses.clear();
+            self.last_told = crate::own::LastTold::open(self.host()?.world());
             self.persist_push(round);
         }
         self.sync_time();
@@ -2562,6 +2559,12 @@ impl Surface {
         self.absorb_events()?;
         if report.is_some() {
             self.note_shots()?;
+            let Surface {
+                last_told, host, ..
+            } = self;
+            if let Some(host) = host.as_ref() {
+                last_told.note(host.world());
+            }
         }
 
         // Counted rather than collected, and read row by row rather than
@@ -2947,7 +2950,8 @@ impl Surface {
             let stamp = match &audience {
                 Ok(audience) => {
                     let seats = self.seats.iter().map(|slot| slot.seat);
-                    stamp_of(host, &self.fog, sight, seats, event, audience)?
+                    let of = (event, audience);
+                    stamp_of(host, &self.fog, &self.last_told, sight, seats, of)?
                 }
                 Err(_) => (Witnesses::NONE, false),
             };
@@ -2959,9 +2963,7 @@ impl Surface {
                 Err(_) => None,
             });
             shot_sights.push(shot_sight(event, &self.fog, &sight));
-            if let Some(unit) = told_loss(host.world(), event, stamp.0) {
-                self.told_losses.insert(unit);
-            }
+            self.last_told.note_loss(event, stamp);
             stamps.push(stamp);
         }
         let captions = crate::caption::of_batch(&drained, &shot_sights);
@@ -3048,6 +3050,7 @@ impl Surface {
             unreported,
             host,
             seats,
+            last_told,
             ..
         } = self;
         let Some(host) = host.as_ref() else {
@@ -3070,7 +3073,7 @@ impl Surface {
             };
             let theirs = || seats.iter().map(|slot| slot.seat);
             let mut witnesses = Witnesses::of(&sight, theirs(), &audience)?;
-            if !crate::own::asset_out(world, shot.asset) {
+            if !last_told.asset_out(world, shot.asset) {
                 witnesses = witnesses.with(shot.seat)?;
             }
             let slot = world
@@ -6265,9 +6268,10 @@ fn each_feed<'a>(
 }
 
 /// Whether `event`, told to `audience`, is about a unit, a structure or a Stake
-/// of a seat's own that is out of touch ([`crate::own::asset_out`]; M7's
-/// `sense2-push`; `docs/design/sensing.md`, sections 3.2 and 7): no news its
-/// seat has had, so it is told to who saw it, its seat among them, as any other
+/// of a seat's own that is out of touch, or fell so in the tick just run
+/// ([`crate::own::LastTold::asset_out`]; M7's `sense2-push`;
+/// `docs/design/sensing.md`, sections 3.2 and 7): no news its seat has had, so
+/// it is told to who saw it, its seat among them, as any other
 /// line of the world is. Never one about a thing in touch, one that names no
 /// thing (a shell landed, a charge went off, a crater refilled), one of a Lull,
 /// where a seat knows all its own, or a seat's private line, which waits for
@@ -6275,6 +6279,7 @@ fn each_feed<'a>(
 fn about_one_out_of_touch(
     host: &Host,
     fog: &FogPolicy,
+    last_told: &crate::own::LastTold,
     event: &pharmakos_sim::events::Event,
     audience: &Audience,
 ) -> bool {
@@ -6287,7 +6292,7 @@ fn about_one_out_of_touch(
     crate::own::told_by_report(Viewer::Seat(*owner), host.runner().phase(), fog)
         && event
             .subject
-            .is_some_and(|subject| crate::own::asset_out(host.world(), subject))
+            .is_some_and(|subject| last_told.asset_out(host.world(), subject))
 }
 
 /// Who of `seats` witnessed `event`, told to `audience`, by `sight`, and
@@ -6301,13 +6306,13 @@ fn about_one_out_of_touch(
 fn stamp_of(
     host: &Host,
     fog: &FogPolicy,
+    last_told: &crate::own::LastTold,
     sight: WorldSight<'_>,
     seats: impl IntoIterator<Item = SeatId>,
-    event: &pharmakos_sim::events::Event,
-    audience: &Audience,
+    (event, audience): (&pharmakos_sim::events::Event, &Audience),
 ) -> Result<(Witnesses, bool), Error> {
     let seen = Witnesses::of(&sight, seats, audience)?;
-    if !about_one_out_of_touch(host, fog, event, audience) {
+    if !about_one_out_of_touch(host, fog, last_told, event, audience) {
         return Ok((seen, false));
     }
     match audience {
@@ -6318,20 +6323,6 @@ fn stamp_of(
         } if sight.sees(*owner, at, *top) => Ok((seen.with(*owner)?, true)),
         _ => Ok((seen, true)),
     }
-}
-
-/// The raw id of the unit `event` says has fallen, when it fell out of touch
-/// and its own seat is among the line's witnesses: its seat has then been told.
-fn told_loss(
-    world: &pharmakos_sim::world::World,
-    event: &pharmakos_sim::events::Event,
-    witnesses: Witnesses,
-) -> Option<u32> {
-    if event.kind != pharmakos_sim::events::EventKind::UnitDestroyed {
-        return None;
-    }
-    let (seat, subject) = (event.seat?, event.subject?);
-    (witnesses.contains(seat) && crate::own::asset_out(world, subject)).then(|| subject.index())
 }
 
 /// Where a private line's event happened, as its seat may be told it
@@ -11272,7 +11263,7 @@ mod tests {
                 value: 0,
             };
             let audience = Surface::audience_of(&event).expect("a world line");
-            super::about_one_out_of_touch(host, fog, &event, &audience)
+            super::about_one_out_of_touch(host, fog, &surface.last_told, &event, &audience)
         };
         let fogged = FogPolicy::fogged();
         assert!(!out(&surface, &fogged, scout), "in a Lull");

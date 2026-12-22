@@ -164,7 +164,7 @@ impl Surface {
         let beacons = rows_of(world.beacons().seats(), seat);
         let by_report =
             crate::own::told_by_report(Viewer::Seat(seat), host.runner().phase(), &self.fog);
-        let units = units_fielded(world, seat, by_report.then_some(&self.told_losses))?;
+        let units = units_fielded(world, seat, by_report.then_some(&self.last_told))?;
         let living = u32::try_from(
             (0..world.seats().seats().len())
                 .filter(|row| world.seats().is_alive(*row))
@@ -345,7 +345,9 @@ impl Surface {
     ///   hashed per-seat counters stood when the segment ended
     ///   ([`RecapFacts::tallies`]), never added up from the feed, whose bus
     ///   drops past its capacity. Like the settlement it is this recap's, so
-    ///   it is the same in the recap, the Lull and the Push that follow.
+    ///   it is the same in the recap, the Lull and the Push that follow, but
+    ///   for one count: while the recap is open its losses leave out what fell
+    ///   out of touch untold, and the Lull tells them (M7's `sense2-push`).
     /// * **The licence line**, `licences_awarded` (spec section 8: "announced
     ///   in the recap"; decisions-log item 153 (3)), under the tally's fog
     ///   rule: between rounds, what the seat was awarded at this settlement
@@ -421,7 +423,12 @@ impl Surface {
             let ended = outcome.is_some();
             entries.push((
                 String::from("tally"),
-                own_tally(facts, seat, ended, &mut prose)?,
+                own_tally(
+                    facts,
+                    seat,
+                    (ended, self.untold_in_the_recap(seat)?),
+                    &mut prose,
+                )?,
             ));
             let margin = pharmakos_sim::power::PowerRules::of(host.world().rules()).revive_margin;
             let dark = facts.dark.iter().find(|dark| dark.seat == seat);
@@ -458,6 +465,30 @@ impl Surface {
         }
         entries.insert(0, (String::from("prose"), Json::String(prose)));
         Ok(Json::Object(entries))
+    }
+
+    /// How many of `seat`'s losses the open recap leaves out: what fell out of
+    /// touch in the Push just played and was not told, which the view and the
+    /// briefing beside it still show (M7's `sense2-push`; `docs/design/sensing.md`,
+    /// section 7). 0 in every other phase, where the last recap's losses are all
+    /// told, and for a seat whose fog is lifted.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::host`], and [`crate::error::Code::Internal`] for more
+    /// losses than a `u32` counts.
+    fn untold_in_the_recap(&self, seat: SeatId) -> Result<u32, Error> {
+        let host = self.host()?;
+        let phase = host.runner().phase();
+        if phase != pharmakos_sim::runner::MatchPhase::Recap
+            || !crate::own::told_by_report(Viewer::Seat(seat), phase, &self.fog)
+        {
+            return Ok(0);
+        }
+        let world = host.world();
+        let untold = self.last_told.untold_losses(world, seat);
+        u32::try_from(untold)
+            .map_err(|_| Error::internal("a seat has more untold losses than a count holds"))
     }
 
     /// The Ledger's memos issued to the calling seat up to the settlement of
@@ -3396,7 +3427,8 @@ enum Travel {
 }
 
 /// The calling seat's own tally for [`Surface::get_recap`], from the counters
-/// the recap's facts hold for it, with its sentence pushed onto `prose`.
+/// the recap's facts hold for it, less the `untold` losses it was not told of
+/// ([`Surface::untold_in_the_recap`]), with its sentence pushed onto `prose`.
 ///
 /// # Errors
 ///
@@ -3405,10 +3437,10 @@ enum Travel {
 fn own_tally(
     facts: &RecapFacts,
     seat: SeatId,
-    ended: bool,
+    (ended, untold): (bool, u32),
     prose: &mut String,
 ) -> Result<Json, Error> {
-    let tally = facts
+    let mut tally = facts
         .tallies
         .iter()
         .find(|(held, _)| *held == seat)
@@ -3416,6 +3448,14 @@ fn own_tally(
         .ok_or_else(|| {
             Error::internal(said!("the recap holds no tally for seat {}", seat.raw()))
         })?;
+    tally.losses = tally.losses.checked_sub(untold).ok_or_else(|| {
+        Error::internal(said!(
+            "seat {} has {} losses it was not told of and {} in all",
+            seat.raw(),
+            untold,
+            tally.losses
+        ))
+    })?;
     let (json, destroyed) = tally_json(tally)?;
     prose.push(' ');
     prose.push_str(&strings::recap_tally(
@@ -5116,7 +5156,7 @@ fn wire_number(value: i64, what: &str) -> Result<Json, Error> {
 
 /// How many units `seat` fields, as the briefing's prose says it.
 ///
-/// With `told_losses`, the seat is told its own things by their last reports
+/// With `last_told`, the seat is told its own things by their last reports
 /// (M7's `sense2-push`; decisions-log item 361 (5)): its living units count,
 /// and every one that fell out of touch whose fall it has not been told, so
 /// the count drops when the seat learns of a loss and not when it happens. It
@@ -5129,9 +5169,9 @@ fn wire_number(value: i64, what: &str) -> Result<Json, Error> {
 fn units_fielded(
     world: &pharmakos_sim::world::World,
     seat: SeatId,
-    told_losses: Option<&std::collections::BTreeSet<u32>>,
+    last_told: Option<&crate::own::LastTold>,
 ) -> Result<u32, Error> {
-    let Some(told_losses) = told_losses else {
+    let Some(last_told) = last_told else {
         return Ok(rows_of(world.units().seats(), seat));
     };
     let units = world.units();
@@ -5142,9 +5182,7 @@ fn units_fielded(
                 && units.hit_points().get(*row).is_some_and(|hp| hp.is_alive())
         })
         .count();
-    let unheard = crate::own::units_out_of(world, seat)
-        .filter(|report| !crate::own::stands(world, report) && !told_losses.contains(&report.unit))
-        .count();
+    let unheard = last_told.units_untold(world, seat);
     living
         .checked_add(unheard)
         .and_then(|units| u32::try_from(units).ok())

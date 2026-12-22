@@ -1219,6 +1219,9 @@ pub struct Tally {
     #[prost(uint32, tag="2")]
     pub shared_kills: u32,
     /// This seat's own assets destroyed, whatever destroyed them.
+    /// While a recap is open, GetRecapResponse.tally leaves out those the seat
+    /// was not told of (M7's `sense2-push`; docs/design/sensing.md, section 7);
+    /// the next Lull counts them.
     #[prost(uint32, tag="3")]
     pub losses: u32,
     /// The enemy value this seat destroyed, whole $: its settled shares of the
@@ -4547,10 +4550,12 @@ pub struct ViewEntity {
     /// thing it is, and carries nothing of how it is now: `hp`, a unit's
     /// `heading`, a Stake's sphere, study and surety, `building`, `stripped`,
     /// `in_doubt` and `fired` are all unset; a Stake's `grade` is the one its
-    /// pressed record holds, which only the seat's own commander writes; and a
-    /// structure's age is its Stake's. A unit that has fallen where its seat
-    /// cannot know is still listed so, and nothing here says that it fell. The
-    /// seat's commander never carries it. Unset on everything else.
+    /// pressed record holds, which only the seat's own commander writes, as is a
+    /// Sentry's `heading`; and a structure's age is its Stake's, or the time since
+    /// it was raised where that is less. A unit or a structure that has fallen
+    /// where its seat cannot know is still listed so, and nothing here says that
+    /// it fell. A Stake that has fallen is not listed. The seat's commander never
+    /// carries it. Unset on everything else.
     #[prost(int32, optional, tag="39")]
     pub last_report_age_ms: ::core::option::Option<i32>,
 }

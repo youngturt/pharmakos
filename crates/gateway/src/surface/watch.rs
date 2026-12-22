@@ -55,7 +55,7 @@
 //! which are voxels, are listed as structures ([`visible_walls`]).
 
 use pharmakos_sim::sight::rows::Height;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
@@ -180,7 +180,7 @@ impl Surface {
         let Surface {
             views,
             unreported,
-            told_losses,
+            last_told,
             host,
             fog,
             ..
@@ -200,7 +200,7 @@ impl Surface {
             now: host.runner().tick(),
             in_push: phase == MatchPhase::Push,
             by_report: own::told_by_report(viewer, phase, fog),
-            told_losses,
+            last_told,
             every: None,
         };
         let voxels = world.voxels();
@@ -394,9 +394,9 @@ struct Reading<'a, V: Vision> {
     /// Whether the viewer is told its own things by their last reports
     /// ([`own::told_by_report`]).
     by_report: bool,
-    /// The viewer's own units whose fall it was told
-    /// (`Surface::told_losses`).
-    told_losses: &'a BTreeSet<u32>,
+    /// What the seats were last told of their own structures and lost units
+    /// (`Surface::last_told`).
+    last_told: &'a own::LastTold,
     /// Every sensor of the viewer's own, in the test switch's view and in no
     /// other.
     every: Option<EverySensor<'a>>,
@@ -722,7 +722,8 @@ impl Titles {
 /// viewer's own cables in the order the sim named them (S4's slice 3). The first three
 /// are
 /// ascending by id. After the units that are shown as they stand come the
-/// viewer's own at their last reports, ascending by id ([`reported_units`]).
+/// viewer's own at their last reports, ascending by id ([`reported_units`]),
+/// and after the structures likewise ([`reported_structures`]).
 /// Built by inclusion: a row the filter refuses is simply not
 /// here, and nothing counts what was refused.
 ///
@@ -1133,7 +1134,7 @@ fn reported_units<V: Vision>(
         return Ok(());
     };
     for report in own::units_out_of(reading.world, seat) {
-        if drawn.contains(&report.unit) || reading.told_losses.contains(&report.unit) {
+        if drawn.contains(&report.unit) || reading.last_told.told_lost(report.unit) {
             continue;
         }
         let kind = unit_kind(report.kind)?;
@@ -1576,21 +1577,14 @@ struct Gun {
 /// and 307), standing or going up, the viewer's own or another seat's in
 /// live vision alike, as a heading is of a unit (S2's plan's decision 5).
 /// Each is the rules table's or the sim's own, and says nothing of the rote
-/// the gun runs. A ruin faces nowhere and fires on nothing.
+/// the gun runs. A ruin has none: it faces nowhere and fires on nothing.
 ///
 /// # Errors
 ///
 /// As [`visible_entities`].
-fn gun_of(world: &World, row: usize, kind: StructureKind, ruined: bool) -> Result<Gun, Error> {
-    if ruined {
-        return Ok(Gun::default());
-    }
+fn gun_of(world: &World, rotation: u8, kind: StructureKind) -> Result<Gun, Error> {
     if kind == StructureKind::Sentry {
-        let heading = view::facing_heading(column(
-            world.structures().rotations().get(row),
-            "structure",
-            "rotation",
-        )?)?;
+        let heading = view::facing_heading(rotation)?;
         return Ok(Gun {
             heading: Some(heading),
             arc_reach: Some(view::sentry_reach(world.rules())?),
@@ -1632,7 +1626,8 @@ fn is_ruined(world: &World, row: usize, owner: Option<u8>) -> Result<bool, Error
     Ok(ruined)
 }
 
-/// The structures of [`visible_entities`], in table order.
+/// The structures of [`visible_entities`], in table order, and after them the
+/// viewer's own at their last reports ([`reported_structures`]).
 ///
 /// # Errors
 ///
@@ -1645,6 +1640,7 @@ fn visible_structures<V: Vision>(
 ) -> Result<(), Error> {
     let Reading { world, viewer, .. } = *reading;
     let structures = world.structures();
+    let mut at_last_report: BTreeMap<u32, (own::ToldStructure, u32)> = BTreeMap::new();
     for row in 0..structures.ids().len() {
         let hp = column(structures.hit_points().get(row), "structure", "hit-point")?;
         if column(structures.frees().get(row), "structure", "free")? || !hp.is_alive() {
@@ -1659,26 +1655,20 @@ fn visible_structures<V: Vision>(
             "structure",
             "position",
         )?);
-        let raw_kind = column(structures.kinds().get(row), "structure", "kind")?;
-        let kind = StructureKind::from_id(raw_kind).ok_or_else(|| {
-            Error::internal(said!(
-                "a structure row holds kind {}, which this build does not name",
-                raw_kind
-            ))
-        })?;
+        let kind = structure_kind(column(structures.kinds().get(row), "structure", "kind")?)?;
         let top = pharmakos_sim::sight::structure_top(world.rules(), kind);
-        let shown = reading.shown(owner, at, top, own::structure_out(world, row));
+        let report = reading.last_told.structure_out(world, row);
+        let shown = reading.shown(owner, at, top, report.map(|(_, reported)| reported));
+        if let (Shown::LastReport(_), Some((told, reported))) = (shown, report) {
+            at_last_report.insert(told.id, (told, reported));
+            continue;
+        }
         if shown == Shown::Hidden {
             continue;
         }
-        // One whose Stake is out of touch is drawn at that Stake's last
-        // report, as the kind of thing it is and nothing of how it is now.
-        let last_report = matches!(shown, Shown::LastReport(_));
         let id = column(structures.ids().get(row), "structure", "id")?;
         let hp = match world.structure_max_hp(kind) {
-            Some(max) if owner.is_some() && !last_report => {
-                Some((view::hp_wire(hp)?, view::hp_wire(max)?))
-            }
+            Some(max) if owner.is_some() => Some((view::hp_wire(hp)?, view::hp_wire(max)?)),
             // A wall has no hit points of its own, and a ruin shows none.
             _ => None,
         };
@@ -1698,7 +1688,6 @@ fn visible_structures<V: Vision>(
         // Going up: the sim's own column, told where the viewer may be told it
         // (S3's `probw`, item 2), and never on a ruin, which is nobody's.
         let building = !ruined
-            && !last_report
             && private_to(viewer, owner)
             && column(structures.building().get(row), "structure", "building")?;
         let name = titles.structure(kind)?;
@@ -1713,7 +1702,12 @@ fn visible_structures<V: Vision>(
             heading,
             arc_reach,
             reach,
-        } = gun_of(world, row, kind, ruined)?;
+        } = if ruined {
+            Gun::default()
+        } else {
+            let rotation = column(structures.rotations().get(row), "structure", "rotation")?;
+            gun_of(world, rotation, kind)?
+        };
         let condition = Condition {
             hp,
             heading,
@@ -1734,10 +1728,6 @@ fn visible_structures<V: Vision>(
             at,
             condition,
         );
-        if let Shown::LastReport(tick) = shown {
-            out.push(reading.reported(listed, tick)?);
-            continue;
-        }
         if !ruined && private_to(viewer, owner) {
             extend(&mut listed, own_structure_fields(world, row, kind, id)?)?;
         }
@@ -1746,7 +1736,74 @@ fn visible_structures<V: Vision>(
         tell_fired(views, reading, fired, &mut listed)?;
         out.push(Reading::<V>::marked(listed, shown)?);
     }
+    reported_structures(views, reading, titles, at_last_report, out)
+}
+
+/// The viewer's own structures at their last reports: `standing`, those that
+/// stand out of touch and are not drawn as they stand, and every one that fell
+/// so and whose loss the viewer was not told ([`own::LastTold::fallen_of`]). In
+/// the order of their ids, the fallen among the standing, so that no order and
+/// no field says which is which. Each as the kind of thing it is, where it
+/// stood and how it faced then, and nothing of how it is now.
+///
+/// # Errors
+///
+/// As [`visible_entities`].
+fn reported_structures<V: Vision>(
+    views: &mut ViewFeed,
+    reading: &Reading<'_, V>,
+    titles: &Titles,
+    standing: BTreeMap<u32, (own::ToldStructure, u32)>,
+    out: &mut Vec<Json>,
+) -> Result<(), Error> {
+    let mut told = standing;
+    if let (true, None, Viewer::Seat(seat)) = (reading.by_report, reading.every, reading.viewer) {
+        for (held, reported) in reading.last_told.fallen_of(reading.world, seat) {
+            told.insert(held.id, (held, reported));
+        }
+    }
+    for (id, (held, reported)) in told {
+        let kind = structure_kind(held.kind)?;
+        let Gun {
+            heading,
+            arc_reach,
+            reach,
+        } = gun_of(reading.world, held.rotation, kind)?;
+        let handle = views.structure_handle(reading.viewer, id)?;
+        let listed = entity(
+            &handle,
+            "STRUCTURE",
+            (view::structure_subtype(kind), titles.structure(kind)?),
+            Some(held.seat),
+            view::voxel_of(held.at),
+            Condition {
+                heading,
+                arc_reach,
+                reach,
+                look: Some(Look {
+                    shape: view::structure_shape(kind),
+                    size: view::STRUCTURE_SIZE,
+                }),
+                ..Condition::default()
+            },
+        );
+        out.push(reading.reported(listed, reported)?);
+    }
     Ok(())
+}
+
+/// The structure kind a sim row holds as `raw`.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a kind this build does not name.
+fn structure_kind(raw: u8) -> Result<StructureKind, Error> {
+    StructureKind::from_id(raw).ok_or_else(|| {
+        Error::internal(said!(
+            "a structure row holds kind {}, which this build does not name",
+            raw
+        ))
+    })
 }
 
 /// What only a standing structure's own seat and a spectator with no fog are
@@ -2191,7 +2248,9 @@ fn visible_shells<V: Vision>(
             ))
         })?;
         let at = view::voxel_of(now);
-        let out_of_touch = own::asset_out(world, pharmakos_sim::knowledge::AssetId::new(firer));
+        let out_of_touch = reading
+            .last_told
+            .asset_out(world, pharmakos_sim::knowledge::AssetId::new(firer));
         let shown = reading.shown(
             Some(raw_owner),
             at,
