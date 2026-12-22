@@ -151,6 +151,10 @@ pub(crate) fn drafted(
 
 /// `text` with each part's line written as a comment above its step, the
 /// step named by its index in the route. `None` when a step is not found.
+///
+/// A step that shares its line with what stands before it (a route the
+/// operator wrote whole is one compact line) is moved to a line of its own
+/// first, so every comment has one too.
 fn with_comments(text: &str, parts: &[(usize, DraftPart)]) -> Option<String> {
     let starts = route_starts(text)?;
     let mut at: Vec<(usize, String)> = Vec::with_capacity(parts.len());
@@ -167,9 +171,15 @@ fn with_comments(text: &str, parts: &[(usize, DraftPart)]) -> Option<String> {
             .collect();
         // The text's own line ending, so a CRLF file stays one.
         let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let shares_its_line = !text.get(line_start..offset)?.trim().is_empty();
+        let own_line = if shares_its_line {
+            format!("{ending}{indent}")
+        } else {
+            String::new()
+        };
         at.push((
             offset,
-            format!("// {}: {}{ending}{indent}", part.card, part.line),
+            format!("{own_line}// {}: {}{ending}{indent}", part.card, part.line),
         ));
     }
     // From the end, so each offset still names the text it was read from.
@@ -331,10 +341,9 @@ mod tests {
             written("hold", "3"),
         ];
         let (commented, parts) = drafted(TEXT, &by).expect("the text drafts");
-        assert!(
-            commented
-                .contains("[// 1, \"the Spire\": Why deepen_core.\n    {\"label\":\"deepen_core\"")
-        );
+        assert!(commented.contains(
+            "[\n    // 1, \"the Spire\": Why deepen_core.\n    {\"label\":\"deepen_core\""
+        ));
         assert!(commented.contains("      // 3: Why hold.\n      {\"label\": \"hold\""));
         let read = |text: &str| pharmakos_proto::json::read(&strip_comments(text)).expect("reads");
         assert_eq!(read(&commented), read(TEXT));

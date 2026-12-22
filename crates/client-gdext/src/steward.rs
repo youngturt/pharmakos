@@ -323,16 +323,16 @@ mod tests {
         assert!(
             list.cards
                 .iter()
-                .any(|card| card.pointer == "/cards/3" && card.off)
+                .any(|card| card.pointer == "/cards/4" && card.off)
         );
         let chooser = list
             .cards
             .iter()
-            .find(|card| card.pointer == "/cards/6")
+            .find(|card| card.pointer == "/cards/7")
             .and_then(|card| card.chips.first())
             .and_then(|chip| list.chips.get(*chip))
             .expect("the lone card's chooser");
-        assert_eq!(chooser.pointer, "/cards/6/play/cover_seam/choose/kind");
+        assert_eq!(chooser.pointer, "/cards/7/play/cover_seam/choose/kind");
         assert_eq!(chooser.op, SlotOp::Replace);
     }
 

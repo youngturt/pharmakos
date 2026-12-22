@@ -379,8 +379,8 @@ fn the_wizards_live_suggestion_qualifies_and_is_goldened_for_every_template() {
         // as their whys say).
         let why_card = text_of(&answer, "why_card");
         let card = match template {
-            "defend_the_core" => "2.1, \"guard the core\"",
-            "hold_and_build" => "2.5, \"cover vents\"",
+            "defend_the_core" => "3.1, \"guard the core\"",
+            "hold_and_build" => "3.4, \"cover vents\"",
             _ => "",
         };
         assert_eq!(
@@ -642,12 +642,12 @@ fn the_human_seats_chosen_doctrine_names_the_card_behind_each_suggestion() {
     let mut chosen = lobby_advised(Preset::Custom, &[network]);
     assert_eq!(
         cards(&mut own),
-        ["2.1, \"guard the core\"", "2.5, \"cover vents\""],
+        ["3.1, \"guard the core\"", "3.4, \"cover vents\""],
         "Easy's own"
     );
     assert_eq!(
         cards(&mut chosen),
-        ["6.1, \"guard the core\"", "6.5, \"cover vents\""],
+        ["7.1, \"guard the core\"", "7.4, \"cover vents\""],
         "the chosen doctrine's cards"
     );
     assert_eq!(

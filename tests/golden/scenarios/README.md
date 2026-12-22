@@ -542,6 +542,27 @@ determinism chain did not move. Three things moved them:
   scout); `tune3`'s Q1b, held for the owner, is whether a scout should route
   round a seen gun.
 
+**M7's `sense3-scouts` moved the two `against-easy` chains, the nightly result
+and the arena result, and no other.** The rule: every shipped doctrine sends its
+scouts by a card of its own, before the cards that share the round's time, so a
+seat that holds no fresh sighting of an enemy beacon places a Survey beacon
+beside its core first. Seat 1 of both chains is played by Easy:
+
+* **`against-easy`, from line 1.** With one 80 s segment the scouts' post and
+  the Sentry are the whole round, so seat 1's route starts with the walk to
+  safety of the safe playbook it is written into. The post stands at tick 606,
+  its two scouts are fabricated at ticks 661 and 666, and the Build beacon on
+  seat 1's starting vent, tick 736 before, waits for a later round.
+* **`against-easy-three-rounds`, from line 76.** The post stands at tick 571, a
+  stepping stone at 1356. In round 2 seat 1 vouches for its core (3771) and
+  lays its cable; in round 3 it puts the core and the post on its roll, joined
+  (5556). It writes no pledge: the post is the only Stake in the core's
+  holding, and the network vouches for it by hand. So the file asserts
+  `stake_vouched` and `stake_joined` where it asserted `stake_underwritten` and
+  `ward_covered`.
+
+The determinism chain did not move: nobody plays Easy in it.
+
 `expand-east-segment` carries one more thing worth knowing before its chain is
 read. The playbook it seals **does not qualify against either seat's own frozen
 snapshot** on this map: `E0401` for `b_01`, which since S1 names each seat's own

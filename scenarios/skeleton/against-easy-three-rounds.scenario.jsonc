@@ -54,7 +54,7 @@
 {
   "format": "pharmakos.scenario.v1",
   "name": "against-easy-three-rounds",
-  "summary": "Three rounds against Easy: seat 0 seals Hold & Build as the built-in operator fills it in every Lull, places a Build beacon and completes a Generator on its vent in round 1; seat 1 is a builtin seat played by Easy, which is the first to deliver ore; round 1's recap settles; the chain pins all three rounds.",
+  "summary": "Three rounds against Easy: seat 0 seals Hold & Build as the built-in operator fills it in every Lull, places a Build beacon and completes a Generator on its vent in round 1; seat 1 is a builtin seat played by Easy, which sends its scouts in round 1 and joins its core and their post in round 3; round 1's recap settles; the chain pins all three rounds.",
 
   // The seed every committed scenario names, so the four are about one map.
   "map": {
@@ -86,16 +86,16 @@
       "note": "Seat 0's Build beacon, deployed at tick 721 on the site the covering rule read for vent_324_16, its first." },
     { "assert": "event_fired", "event": "structure_completed", "seat": 0, "by_tick": 1550,
       "note": "The Generator on the lean vent, completed at tick 1262 by the drone the new beacon fabricated: seat 0's first completed structure." },
-    { "assert": "event_fired", "event": "ore_delivered", "seat": 1, "by_tick": 2200,
-      "note": "Seat 1's first ore delivery, at tick 1680. Seat 0 delivers first in this run, at tick 1358. The player's own ore is on T22's run sheet." },
+    { "assert": "event_fired", "event": "ore_delivered", "seat": 1, "by_tick": 1800,
+      "note": "Seat 1's first ore delivery, at tick 1477. Seat 0 delivers first in this run, at tick 1358. The player's own ore is on T22's run sheet." },
     { "assert": "event_fired", "event": "step_failed", "seat": 0, "by_tick": 4100,
       "note": "Round 2: seat 0's carried deploy names vent_324_16, which its round-1 beacon covers and its Generator stands on, and the step fails as it starts, at tick 3601 -- seat 0's first failure of the match. Before S1 it stacked a second beacon on the same column (the demo's F4). The failure's reason is not pinned by the chain, which hashes no event (events are derived output: crates/sim/tests/runner.rs's `the_event_bus_is_not_in_the_state_encoding`); the chain pins the world the refusal leaves, with no second beacon on that column." },
     { "assert": "event_fired", "event": "settled", "by_tick": 3600,
       "note": "Round 1's recap settles on the tick its Push ends, the first settlement of the match." },
-    { "assert": "event_fired", "event": "stake_underwritten", "seat": 1, "by_tick": 6000,
-      "note": "M4's `ladder2` (decisions-log item 322): Easy at seat 1 underwrites its core once its hand vouch holds and the pledge would cover an entered Stake in its holding, first at tick 5986, when the press ends (M7's `sense1b`, decisions-log item 357, moved it: the walk toward it now waits on what the seat has been told). The deadline is that tick and a fifth, capped at the match's last tick." },
-    { "assert": "event_fired", "event": "ward_covered", "seat": 1, "by_tick": 6000,
-      "note": "The pledge covers a Stake of seat 1's: it becomes a ward, Vouched in force with no walk of its own, first at tick 5986, the pledge's own tick's end." },
+    { "assert": "event_fired", "event": "stake_vouched", "seat": 1, "by_tick": 4550,
+      "note": "Easy at seat 1 vouches for its core by hand in round 2, at tick 3771." },
+    { "assert": "event_fired", "event": "stake_joined", "seat": 1, "by_tick": 6000,
+      "note": "Easy's own network, played: in round 3 it puts its core and the Survey post beside it on its roll, joined by the cable it laid in round 2, first at tick 5556. The deadline is that tick and a fifth, capped at the match's last tick. Until M7's `sense3-scouts` this file asserted Easy's pledge at its core here (`stake_underwritten` and `ward_covered`, M4's `ladder2`, decisions-log item 322). On this map the only Stake in the core's holding is now that Survey post, which the network vouches for by hand, so a pledge would cover nothing and Easy writes none; `an_underwrite_card_pledges_once_and_the_sim_makes_wards` in crates/gamectl/tests/operator.rs plays the pledge on another seed." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/against-easy-three-rounds/expected.hashes.txt",
       "note": "All 6 000 ticks of the three rounds, byte-identical on Windows, Linux and macOS and compared across them by the cross-OS guard. This chain moves with the operator and the template library as well as with the seed, the playbooks and the rules; re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }
