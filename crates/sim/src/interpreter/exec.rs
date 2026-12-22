@@ -1856,7 +1856,9 @@ fn commit_row_resolved(
 ///
 /// [`StepFailure::NoTarget`] for an enemy beacon's handle the seal pinned to
 /// nothing ([`crate::interpreter::Plan::pin_foreign`]).
-fn attack_aim(target: crate::attack::TargetSpec) -> Result<crate::attack::Aim, StepFailure> {
+pub(crate) fn attack_aim(
+    target: crate::attack::TargetSpec,
+) -> Result<crate::attack::Aim, StepFailure> {
     Ok(match target {
         crate::attack::TargetSpec::Foreign { pinned, .. } => {
             crate::attack::Aim::Beacon(pinned.ok_or(StepFailure::NoTarget)?)

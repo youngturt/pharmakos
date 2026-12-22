@@ -2839,16 +2839,8 @@ impl World {
         aim: crate::attack::Aim,
         meter: &dyn crate::seams::Meter,
     ) {
-        use crate::attack::Aim;
-        let named = match aim {
-            Aim::Beacon(target) => AssetId::of_beacon(target).ok(),
-            Aim::Commander(Some(seat)) => self
-                .commander_of(SeatId::new(seat))
-                .and_then(|unit| AssetId::of_unit(unit).ok()),
-            Aim::Unset | Aim::Voxel(_) | Aim::Commander(None) | Aim::NearestKnownBeacon => None,
-        };
         let (Some(asset), Some(group), Some(seat)) = (
-            named,
+            picture::contact_named(aim, &self.commanders),
             self.picture_of_beacon(beacon),
             self.beacons
                 .row_of(beacon)
@@ -2858,7 +2850,7 @@ impl World {
             return;
         };
         crate::seams::Meter::rows(meter, 1);
-        let carried = self.look_in(self.commander_picture(SeatId::new(seat)), asset.raw());
+        let carried = self.look_in(self.commander_picture(SeatId::new(seat)), asset);
         if let Some(look) = carried {
             self.tell(group, look.told_at(self.tick.raw()));
         }
@@ -8207,12 +8199,14 @@ impl World {
         // (item 136's block rule).
         self.pictures.encode(enc);
         // M7's `sense1b2`: the unconfirmed looks of the seats' pictures, the
-        // groups' and the units', the units' last reports and the Stakes',
+        // groups' and the units', the units' last reports and the Stakes', and
+        // the strikes that answer one kind of look otherwise than the other,
         // each writing nothing while it holds nothing (item 136's block rule).
         self.encode_sighting_words(enc);
         self.pictures.encode_words(enc);
         self.last_reports.encode(enc);
         self.encode_stake_reports(enc);
+        self.pictures.encode_strikes(enc);
     }
 
     /// The seats' unconfirmed looks (M7's `sense1b2`;

@@ -179,7 +179,7 @@ use crate::math::quantity::Ms;
 use crate::pathing::estimate::{PastTicks, WalkError, ticks_of, walk_cost_in};
 use crate::pathing::surface::Node;
 use crate::pathing::{Speed, ticks_for_cost};
-use crate::picture::{Holder, Look, Word, Wrote};
+use crate::picture::{Glimpse, Holder, Look, Strike, Word, Wrote};
 use crate::reserved::Reserved;
 use crate::seams::MandateKind;
 use crate::sight::Sensor;
@@ -302,7 +302,7 @@ fn scout_at_walk(world: &World, walked: usize) -> bool {
 /// there, and the scout strikes it off (its own list while it is out, its
 /// Stake's group at home; `docs/design/sensing.md`, section 3.3). Scouts in
 /// ascending unit row, looks in asset order, so the strikes are a total
-/// order.
+/// order. Each strike removes the look it is of, so the loop ends.
 fn recheck(world: &mut World, tick: u32) {
     for row in 0..crate::math::index::row(world.units().len()) {
         let Some((sensor, _)) = world.survey_scout_sensor(row) else {
@@ -314,31 +314,38 @@ fn recheck(world: &mut World, tick: u32) {
         let Some(holder) = world.holder_of_unit_row(row) else {
             continue;
         };
-        while let Some(asset) = gone_from(world, &sensor, holder, tick) {
-            world.strike_off(holder, asset, tick);
+        while let Some((asset, strike)) = gone_from(world, &sensor, holder, tick) {
+            world.strike_off(holder, asset, strike);
         }
     }
 }
 
-/// The first look of `holder`'s, in asset order, that `sensor` disproves:
-/// due a re-check (at least [`REFRESH_INTERVAL`] old, so not renewed on
-/// `tick`), and with its place in the sensor's sight.
-fn gone_from(world: &World, sensor: &Sensor, holder: Holder, tick: u32) -> Option<u32> {
+/// The first look of `holder`'s, in asset order, that `sensor` disproves, and
+/// the strike that says so: due a re-check (at least [`REFRESH_INTERVAL`] old,
+/// so not renewed on `tick`), and with its place in the sensor's sight. Of a
+/// row that keeps a trusted look beside an unconfirmed one, each is judged by
+/// its own place and its own age ([`Look::disproved`]).
+fn gone_from(world: &World, sensor: &Sensor, holder: Holder, tick: u32) -> Option<(u32, Strike)> {
     let mut gone = None;
     world.for_each_look(holder, |look| {
-        if gone.is_none()
-            && due_at(look.seen, tick)
-            && look_target(world, &look).is_some_and(|target| world.sensor_sees(sensor, target))
-        {
-            gone = Some(look.asset);
+        if gone.is_none() {
+            let empty = |glimpse: &Glimpse| {
+                due_at(glimpse.seen, tick)
+                    && target_at(world, &look, glimpse.at)
+                        .is_some_and(|target| world.sensor_sees(sensor, target))
+            };
+            gone = look
+                .disproved(tick, empty)
+                .map(|strike| (look.asset, strike));
         }
     });
     gone
 }
 
-/// What `look` remembers, as a sight target at its place.
-pub(crate) fn look_target(world: &World, look: &Look) -> Option<Target> {
-    Target::of_sighting(world.rules(), look.kind, look.blueprint, look.at)
+/// The contact of `look` as a sight target at `at`, the place of one of the two
+/// looks its row keeps.
+fn target_at(world: &World, look: &Look, at: [Fx; 3]) -> Option<Target> {
+    Target::of_sighting(world.rules(), look.kind, look.blueprint, at)
 }
 
 /// Whether `seat` is a seat of the match still in it.
@@ -2760,7 +2767,7 @@ fn news_to_plan_by(world: &World, row: usize, carried: Holder, picture: Holder) 
         || matches!(carried, Holder::Unit(_))
             && world.struck_of(carried).iter().any(|gone| {
                 world.look_in(picture, gone.asset).is_some_and(|held| {
-                    held.seen < gone.tick
+                    held.struck(gone.strike) != Some(held)
                         && (held.kind == AssetKind::Beacon.id()
                             || held.kind == AssetKind::Structure.id())
                 })
@@ -3047,7 +3054,7 @@ mod tests {
     use crate::knowledge::{AssetId, AssetKind};
     use crate::math::fixed::Fx;
     use crate::math::fixed::Sq;
-    use crate::picture::{Holder, Look, Word};
+    use crate::picture::{Holder, Look, Strike, Word};
     use crate::seams::{MandateKind, UnitTally};
     use crate::tables::{
         AreaKind, BeaconId, ColumnBox, NO_BLUEPRINT, PRIORITY_NORMAL, SeatId, UnitKind,
@@ -5834,7 +5841,7 @@ mod tests {
             ..enemy_look(708, false, 4)
         };
         world.tell(picture, gone);
-        world.strike_off(carried, gone.asset, 9);
+        world.strike_off(carried, gone.asset, Strike::whole(9));
         assert!(!news_to_plan_by(&world, scout, carried, picture));
     }
 
@@ -5847,7 +5854,7 @@ mod tests {
         world.tell(picture, enemy_look(701, true, 3));
         let gone = enemy_look(709, true, 9);
         world.tell(picture, gone);
-        world.strike_off(carried, gone.asset, 9);
+        world.strike_off(carried, gone.asset, Strike::whole(9));
         assert!(!news_to_plan_by(&world, scout, carried, picture));
     }
 
@@ -5861,7 +5868,7 @@ mod tests {
         world.tell(picture, enemy_look(701, true, 3));
         let gone = enemy_look(707, false, 4);
         world.tell(picture, gone);
-        world.strike_off(carried, gone.asset, 9);
+        world.strike_off(carried, gone.asset, Strike::whole(9));
         assert!(
             !news_to_plan_by(&world, scout, carried, picture),
             "the group holds the unit's look of tick 4, the scout saw it gone at 9"
@@ -5878,7 +5885,7 @@ mod tests {
         let (carried, picture) = (Holder::Unit(scout), Holder::Group(post));
         let gone = enemy_look(703, true, 4);
         world.tell(picture, gone);
-        world.strike_off(carried, gone.asset, 9);
+        world.strike_off(carried, gone.asset, Strike::whole(9));
         assert!(
             news_to_plan_by(&world, scout, carried, picture),
             "the group holds the look of tick 4, the scout saw it gone at 9"

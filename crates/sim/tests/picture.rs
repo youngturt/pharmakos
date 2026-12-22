@@ -25,8 +25,10 @@ use pharmakos_sim::picture::{Glimpse, Look, Word};
 use pharmakos_sim::reports::LastReport;
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
-use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
-use pharmakos_sim::tables::{BeaconId, Common, PRIORITY_NORMAL, SeatId, UnitId, UnitKind};
+use pharmakos_sim::snapshot::{LastReportRow, Snapshot, SnapshotError, UnconfirmedRow};
+use pharmakos_sim::tables::{
+    BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind,
+};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{DamageOrder, DamageTarget, FileRefused, World, WorldConfig};
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
@@ -51,9 +53,14 @@ fn rules() -> RulesTable {
 
 /// A world of Pushes `segment_ms` long.
 fn world(segment_ms: i32) -> World {
+    world_of(2, segment_ms)
+}
+
+/// [`world`] for `seats` seats.
+fn world_of(seats: u32, segment_ms: i32) -> World {
     World::new(&WorldConfig {
         match_seed: SEED,
-        seats: 2,
+        seats,
         rules: rules(),
         match_settings: MatchSettings {
             segment_lengths_ms: vec![segment_ms],
@@ -135,10 +142,15 @@ fn next_push(runner: &mut Runner) {
 
 /// Seat 1 strikes `unit` down on the next tick.
 fn kill(runner: &mut Runner, unit: UnitId) {
+    strike(runner, DamageTarget::Unit(unit));
+}
+
+/// Seat 1 brings `target` down on the next tick.
+fn strike(runner: &mut Runner, target: DamageTarget) {
     runner
         .world_mut()
         .request_damage(DamageOrder {
-            target: DamageTarget::Unit(unit),
+            target,
             amount: Damage::new(1_000_000).expect("a positive amount"),
             by: THEIRS,
             source: None,
@@ -309,6 +321,49 @@ fn a_look_from_a_stake_below_vouched_reaches_the_seat_unconfirmed() {
     }
 }
 
+/// Ruled (item 337 (2)): what a Stake's guns see carries its word too. A Sentry
+/// of a raw post sees a raider past the post's own sphere, and the seat is told
+/// of it unconfirmed; the same gun's look is confirmed once the post is
+/// vouched.
+#[test]
+fn a_look_from_a_raw_stakes_gun_is_unconfirmed() {
+    for vouched in [false, true] {
+        let Field {
+            mut runner,
+            post,
+            raider,
+            middle: [x, y],
+        } = a_post(true, vouched);
+        // The cable read whole before the raider is in sight.
+        let away = on(runner.world(), x, y + 70);
+        held(&mut runner, (raider, away), A_DECISION, &mut Vec::new());
+        let (gun_at, far) = (on(runner.world(), x - 18, y), on(runner.world(), x - 30, y));
+        runner
+            .world_mut()
+            .raise_structure(OURS, post, StructureKind::Sentry, gun_at)
+            .expect("a gun");
+        held(&mut runner, (raider, far), A_DECISION, &mut Vec::new());
+        let target = pharmakos_sim::sight::Target::of_sighting(
+            runner.world().rules(),
+            pharmakos_sim::knowledge::AssetKind::Unit.id(),
+            pharmakos_sim::tables::NO_BLUEPRINT,
+            far,
+        )
+        .expect("a raider");
+        let mut seers = Vec::new();
+        let mut at = 0;
+        while let Some((sensor, next)) = runner.world().sensor_at(at) {
+            if sensor.seat == OURS && runner.world().sensor_sees(&sensor, target) {
+                seers.push(sensor.centre);
+            }
+            at = next;
+        }
+        assert_eq!(seers, [gun_at], "the gun alone has it in sight");
+        let look = told(runner.world(), asset_of(raider)).expect("the seat is told");
+        assert_eq!(look.is_unconfirmed(), !vouched);
+    }
+}
+
 /// Decided (section 3.3, and `study.md` section 3.7): a Vouched Stake in doubt
 /// tells its seat unconfirmed looks too.
 #[test]
@@ -392,6 +447,59 @@ fn a_doubtful_word_never_takes_away_a_trusted_look() {
     assert_eq!(look.word, Word::Confirmed, "trusted again");
 }
 
+/// Decided (section 3.3, "Seen gone"): of a row's two looks each is struck off
+/// by its own place. A raider is seen for sure at one place, then by a post in
+/// doubt at another, and leaves; a scout with only the doubtful place in sight
+/// strikes that look, and the trusted one is the row again; one with only the
+/// trusted place in sight strikes that one, and the doubtful look stands.
+#[test]
+fn a_scout_strikes_only_the_look_whose_place_it_sees_empty() {
+    // Past the refresh interval, a minute.
+    const DUE: u32 = 1_200 + A_DECISION;
+    let Field {
+        mut runner,
+        post,
+        raider,
+        middle: [x, y],
+    } = a_post(true, true);
+    let asset = asset_of(raider);
+    let (sure_at, raw_at) = (on(runner.world(), x - 20, y), on(runner.world(), x + 4, y));
+    held(&mut runner, (raider, sure_at), A_DECISION, &mut Vec::new());
+    let sure = told(runner.world(), asset).expect("told");
+    assert_eq!((sure.word, sure.at), (Word::Confirmed, sure_at));
+    let runner = with_doubt(&runner, post, true);
+    let save = Snapshot::capture(runner.world()).expect("between ticks");
+    for sees_the_doubtful in [true, false] {
+        let mut runner = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
+        held(&mut runner, (raider, raw_at), A_DECISION, &mut Vec::new());
+        let both = told(runner.world(), asset).expect("told");
+        assert_eq!(both.at, raw_at);
+        assert_eq!(both.trusted(), Some(sure.glimpse()));
+        let away = on(runner.world(), x, y + 70);
+        put(&mut runner, raider, away);
+        let stand = if sees_the_doubtful { x + 10 } else { x - 26 };
+        let by = on(runner.world(), stand, y);
+        let scout = unit(runner.world_mut(), OURS, post, UnitKind::Scout, by);
+        for _ in 0..DUE {
+            put(&mut runner, scout, by);
+            held(&mut runner, (raider, away), 1, &mut Vec::new());
+        }
+        let left = told(runner.world(), asset);
+        if sees_the_doubtful {
+            assert_eq!(left, Some(sure), "the trusted look is the row again");
+        } else {
+            assert_eq!(
+                left,
+                Some(Look {
+                    word: Word::Unconfirmed { trusted: None },
+                    ..both
+                }),
+                "the doubtful look stands alone"
+            );
+        }
+    }
+}
+
 /// Decided (section 3.2): what a unit is handed as it leaves keeps its word:
 /// a raw post's look, carried to the core, is told there unconfirmed.
 #[test]
@@ -443,7 +551,7 @@ fn a_handed_look_keeps_its_word() {
     assert!(look.told > look.seen, "told later than seen");
 }
 
-/// Decided (item 359 (3)): from the tick a unit leaves its seat's Stakes its
+/// Decided (item 359 (1)): from the tick a unit leaves its seat's Stakes its
 /// row keeps that tick, however long it is out; and coming home it reports
 /// again.
 #[test]
@@ -635,7 +743,7 @@ fn an_attack_order_hands_its_stake_the_target_it_names() {
     );
 }
 
-/// Decided (item 359 (3)): a unit's last report is the later of the tick it
+/// Decided (item 359 (1)): a unit's last report is the later of the tick it
 /// left its last Stake and the Push's first tick, each with where it stood
 /// then.
 #[test]
@@ -673,7 +781,7 @@ fn a_units_last_report_is_its_last_stake_or_the_push_start() {
     assert_eq!(last(runner.world(), scout), second, "and it is kept");
 }
 
-/// Decided (item 359 (3)): a unit that falls away from every Stake that speaks
+/// Decided (item 359 (1)): a unit that falls away from every Stake that speaks
 /// for its seat keeps its last report, marked lost, until the next Push opens;
 /// one that falls in touch is known to have fallen and keeps none.
 #[test]
@@ -705,7 +813,68 @@ fn a_unit_that_dies_out_of_touch_keeps_its_last_report_until_the_next_push() {
     assert_eq!(runner.world().last_reports_refused(), 0);
 }
 
-/// Decided (item 359 (3)): a Stake's last report is every tick its group
+/// Decided (item 359 (1)): a Stake that falls was in touch on the tick it fell,
+/// its sensors having told the seat during it: a unit there last reported on
+/// that tick, and is out from the next.
+#[test]
+fn a_unit_at_a_stake_that_falls_reports_on_that_tick_and_is_out_from_the_next() {
+    let Field {
+        mut runner,
+        post,
+        middle: [x, y],
+        ..
+    } = a_post(true, true);
+    let by = on(runner.world(), x, y);
+    let scout = unit(runner.world_mut(), OURS, post, UnitKind::Scout, by);
+    held(&mut runner, (scout, by), A_DECISION, &mut Vec::new());
+    assert_eq!(last(runner.world(), scout).left, now(&runner), "in touch");
+    strike(&mut runner, DamageTarget::Beacon(post));
+    held(&mut runner, (scout, by), 1, &mut Vec::new());
+    let fell = now(&runner);
+    let standing = runner
+        .world()
+        .beacons()
+        .row_of(post)
+        .is_ok_and(|row| runner.world().beacons().hit_points()[row.index()].is_alive());
+    assert!(!standing, "it fell on this tick");
+    let kept = last(runner.world(), scout);
+    assert_eq!((kept.left, kept.reported), (fell, fell));
+    held(&mut runner, (scout, by), 5, &mut Vec::new());
+    assert_eq!(last(runner.world(), scout), kept, "out from the next");
+}
+
+/// Decided: a seat out of the match has no last report, its units disbanded
+/// where they stood, and a save taken then restores.
+#[test]
+fn an_eliminated_seat_has_no_last_reports() {
+    let mut world = world_of(3, LONG);
+    let gone = SeatId::new(2);
+    let home = core(&world, gone);
+    let at = at_stake(&world, home);
+    let out = {
+        let [x, y] = field(&world);
+        on(&world, x, y)
+    };
+    for at in [at, out] {
+        unit(&mut world, gone, home, UnitKind::Scout, at);
+    }
+    let of_it = |runner: &Runner| {
+        let rows = runner.world().last_reports().rows();
+        rows.iter().filter(|row| row.seat == gone.raw()).count()
+    };
+    let mut runner = pushing(world);
+    play(&mut runner, 3, &mut Vec::new());
+    assert!(of_it(&runner) >= 2, "each has one");
+    strike(&mut runner, DamageTarget::Beacon(home));
+    play(&mut runner, 1, &mut Vec::new());
+    assert!(!runner.world().seats().is_alive(2), "out of the match");
+    assert_eq!(of_it(&runner), 0);
+    let save = Snapshot::capture(runner.world()).expect("between ticks");
+    let mut fresh = world_of(3, LONG);
+    assert_eq!(save.restore_into(&mut fresh), Ok(()));
+}
+
+/// Decided (item 359 (1)): a Stake's last report is every tick its group
 /// speaks for the seat, and the last of them once it does not.
 #[test]
 fn a_cut_off_stakes_last_report_is_the_tick_its_group_stopped_speaking() {
@@ -807,9 +976,13 @@ fn a_full_save() -> (Runner, Snapshot) {
     held(&mut runner, (raider, near), A_DECISION, &mut Vec::new());
     let mut runner = with_doubt(&runner, post, true);
     // A second post beside it that nothing joins, raw, in sight of the same
-    // raider; a scout of its own handed its looks and out; and one lost.
+    // raider; once the raider is gone from every eye, a scout of its own handed
+    // the post's looks and out; and one lost.
     let lone_at = on(runner.world(), x - 40, y);
     let lone = stake(runner.world_mut(), OURS, lone_at);
+    held(&mut runner, (raider, near), A_DECISION, &mut Vec::new());
+    let near = on(runner.world(), x, y + 70);
+    put(&mut runner, raider, near);
     let world = runner.world_mut();
     let scout = unit(world, OURS, lone, UnitKind::Scout, lone_at);
     let lost = unit(world, OURS, lone, UnitKind::Scout, lone_at);
@@ -827,16 +1000,23 @@ fn a_full_save() -> (Runner, Snapshot) {
     held(&mut runner, (raider, near), 5, &mut Vec::new());
     let save = Snapshot::capture(runner.world()).expect("between ticks");
     assert!(
-        save.sighting_unconfirmed
-            .iter()
-            .any(|(_, trusted)| trusted.is_some()),
+        save.sighting_unconfirmed.iter().any(|row| row.1 == 1),
         "a trusted look beside a doubtful one"
     );
-    assert!(save.last_reports.iter().any(|row| row.6), "a lost unit");
+    for (whose, blocks) in [
+        ("a group's", &save.pictures.groups),
+        ("a unit's", &save.pictures.units),
+    ] {
+        assert!(!blocks.unconfirmed.is_empty(), "{whose} doubtful look");
+    }
+    assert!(
+        save.last_reports.iter().any(|row| row.6 == 1),
+        "a lost unit"
+    );
     assert!(
         save.last_reports
             .iter()
-            .any(|row| !row.6 && row.4 < save.tick),
+            .any(|row| row.6 == 0 && row.4 < save.tick),
         "a unit out"
     );
     assert!(
@@ -865,17 +1045,19 @@ fn the_word_and_the_last_reports_round_trip_and_are_hashed() {
         save,
         "saved again as it was"
     );
-    let moved: [(&str, Change); 4] = [
+    let moved: [(&str, Change); 6] = [
         ("a seat's word", |s| {
-            let row = s
-                .sighting_unconfirmed
-                .iter_mut()
-                .find(|(_, trusted)| trusted.is_some())
-                .expect("a trusted look");
-            row.1 = None;
+            let row = trusted_of(s);
+            *row = (row.0, 0, [0; 3], 0, 0);
+        }),
+        ("a group's word", |s| {
+            s.pictures.groups.unconfirmed.pop().expect("a word");
+        }),
+        ("a unit's word", |s| {
+            s.pictures.units.unconfirmed.pop().expect("a word");
         }),
         ("a unit's last report", |s| {
-            let row = s.last_reports.iter_mut().find(|row| row.6).expect("lost");
+            let row = lost_of(s);
             row.5[0] += 1;
         }),
         ("when a unit left", |s| {
@@ -920,11 +1102,23 @@ fn range(error: &SnapshotError) -> bool {
 }
 
 /// Words no run writes.
-const BROKEN_WORDS: [Broken; 6] = [
+const BROKEN_WORDS: [Broken; 9] = [
     (
         "a word of a sighting the save lacks",
-        |s| s.sighting_unconfirmed.push((u32::MAX, None)),
+        |s| {
+            s.sighting_unconfirmed.push((u32::MAX, 0, [0; 3], 0, 0));
+        },
         ragged,
+    ),
+    (
+        "a word whose flag is no flag",
+        |s| trusted_of(s).1 = 2,
+        ragged,
+    ),
+    (
+        "a word that keeps no trusted look and holds one",
+        |s| trusted_of(s).1 = 0,
+        range,
     ),
     (
         "one sighting's word twice",
@@ -937,8 +1131,7 @@ const BROKEN_WORDS: [Broken; 6] = [
     (
         "a trusted look no older than the one it stands beside",
         |s| {
-            let row = trusted_of(s);
-            row.1 = u32::MAX;
+            trusted_of(s).3 = u32::MAX;
         },
         range,
     ),
@@ -946,7 +1139,7 @@ const BROKEN_WORDS: [Broken; 6] = [
         "a trusted look told before it was seen",
         |s| {
             let row = trusted_of(s);
-            row.2 = row.1 - 1;
+            row.4 = row.3 - 1;
         },
         range,
     ),
@@ -954,19 +1147,101 @@ const BROKEN_WORDS: [Broken; 6] = [
         "a trusted look told after the save",
         |s| {
             let tick = s.tick;
-            trusted_of(s).2 = tick + 1;
+            trusted_of(s).4 = tick + 1;
         },
         range,
     ),
     (
         "a group's word past its looks",
-        |s| s.pictures.groups.unconfirmed.push((u32::MAX, None)),
+        |s| {
+            let word = (u32::MAX, 0, [0; 3], 0, 0);
+            s.pictures.groups.unconfirmed.push(word);
+        },
+        ragged,
+    ),
+    (
+        "a unit's word past its looks",
+        |s| {
+            let word = (u32::MAX, 0, [0; 3], 0, 0);
+            s.pictures.units.unconfirmed.push(word);
+        },
+        ragged,
+    ),
+];
+
+/// One contact struck off seat 0's picture by a strike of `kinds`, its trusted
+/// looks up to `trusted` and its unconfirmed ones up to `doubtful`, as the file
+/// carries it.
+fn struck(s: &mut Snapshot, kinds: u8, trusted: u32, doubtful: u32) {
+    s.pictures.seat_struck = pharmakos_sim::snapshot::BlocksFile {
+        key: vec![u32::from(OURS.raw())],
+        looks: vec![0],
+        struck: vec![1],
+        struck_asset: vec![1],
+        struck_tick: vec![trusted],
+        struck_doubtful: vec![doubtful],
+        struck_kinds: vec![kinds],
+        ..pharmakos_sim::snapshot::BlocksFile::default()
+    };
+}
+
+/// Strikes no run writes.
+const BROKEN_STRIKES: [Broken; 6] = [
+    ("a strike of nothing", |s| struck(s, 0, 0, 0), range),
+    ("a strike of a third kind", |s| struck(s, 7, 5, 5), range),
+    (
+        "a tick of trusted looks it does not answer",
+        |s| struck(s, 2, 5, 5),
+        range,
+    ),
+    (
+        "a tick of doubtful looks it does not answer",
+        |s| struck(s, 1, 5, 5),
+        range,
+    ),
+    (
+        "a strike after the save",
+        |s| {
+            let tick = s.tick;
+            struck(s, 3, 5, tick + 1);
+        },
+        range,
+    ),
+    (
+        "a strike column a row short",
+        |s| {
+            struck(s, 3, 5, 5);
+            s.pictures.seat_struck.struck_kinds.pop();
+        },
         ragged,
     ),
 ];
 
 /// Last reports no run writes, a Stake's and a unit's.
-const BROKEN_REPORTS: [Broken; 10] = [
+const BROKEN_REPORTS: [Broken; 14] = [
+    (
+        "a living unit with no last report",
+        |s| {
+            let at = s.last_reports.iter().position(|row| row.6 == 0);
+            s.last_reports.remove(at.expect("alive"));
+        },
+        range,
+    ),
+    ("no last report at all", |s| s.last_reports.clear(), range),
+    (
+        "a last report of an id no unit has",
+        |s| {
+            let row = *lost_of(s);
+            s.last_reports
+                .push((u32::MAX, row.1, row.2, row.3, row.4, row.5, 1));
+        },
+        range,
+    ),
+    (
+        "a last report whose flag is no flag",
+        |s| lost_of(s).6 = 2,
+        ragged,
+    ),
     (
         "a Stake column a row short",
         |s| {
@@ -987,8 +1262,7 @@ const BROKEN_REPORTS: [Broken; 10] = [
     (
         "a last report of an absent seat",
         |s| {
-            let row = s.last_reports.iter_mut().find(|row| row.6).expect("lost");
-            row.1 = 9;
+            lost_of(s).1 = 9;
         },
         range,
     ),
@@ -1023,18 +1297,18 @@ const BROKEN_REPORTS: [Broken; 10] = [
     (
         "a unit alive marked lost",
         |s| {
-            let row = s.last_reports.iter_mut().find(|row| !row.6).expect("alive");
-            row.6 = true;
+            let mut rows = s.last_reports.iter_mut();
+            rows.find(|row| row.6 == 0).expect("alive").6 = 1;
         },
         range,
     ),
     (
         "more lost units than a seat's room",
         |s| {
-            let row = *s.last_reports.iter().find(|row| row.6).expect("lost");
-            let next = s.last_reports.last().expect("a row").0 + 1_000;
+            let row = *lost_of(s);
+            let next = s.last_reports.last().expect("a row").0 + 1;
             s.last_reports
-                .extend((0..5_000).map(|more| (next + more, row.1, row.2, 0, 0, row.5, true)));
+                .extend((0..400).map(|more| (next + more, row.1, row.2, 0, 0, row.5, 1)));
         },
         |error| matches!(error, SnapshotError::OverReportRoom { seat: 0, .. }),
     ),
@@ -1050,7 +1324,14 @@ fn a_restore_refuses_words_and_last_reports_no_run_writes() {
         save.restore_into(&mut fresh)
     };
     assert_eq!(restore(&save), Ok(()), "the save as written restores");
-    for (what, change, refused) in BROKEN_WORDS.into_iter().chain(BROKEN_REPORTS) {
+    let mut struck_off = save.clone();
+    struck(&mut struck_off, 1, 5, 0);
+    assert_eq!(restore(&struck_off), Ok(()), "one kind alone restores");
+    for (what, change, refused) in BROKEN_WORDS
+        .into_iter()
+        .chain(BROKEN_STRIKES)
+        .chain(BROKEN_REPORTS)
+    {
         let mut broken = save.clone();
         change(&mut broken);
         let error = restore(&broken).expect_err(what);
@@ -1060,10 +1341,14 @@ fn a_restore_refuses_words_and_last_reports_no_run_writes() {
     assert!(room > 0, "a seat has room for its losses");
 }
 
-/// The first trusted look kept beside an unconfirmed sighting.
-fn trusted_of(save: &mut Snapshot) -> &mut ([i32; 3], u32, u32) {
-    save.sighting_unconfirmed
-        .iter_mut()
-        .find_map(|(_, trusted)| trusted.as_mut())
-        .expect("a trusted look")
+/// The first unconfirmed sighting that keeps a trusted look.
+fn trusted_of(save: &mut Snapshot) -> &mut UnconfirmedRow {
+    let mut rows = save.sighting_unconfirmed.iter_mut();
+    rows.find(|row| row.1 == 1).expect("a trusted look")
+}
+
+/// The first lost unit's last report.
+fn lost_of(save: &mut Snapshot) -> &mut LastReportRow {
+    let mut rows = save.last_reports.iter_mut();
+    rows.find(|row| row.6 == 1).expect("lost")
 }
