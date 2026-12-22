@@ -38,6 +38,10 @@ section collects what lands, and the next tag's own pull request renames it to t
   Ledger when it is reported, and is shown from then as remembered, with its age. Two things are
   not built yet: your own machines and Stakes are still drawn as they stand, in touch or not, and
   a loss that only a scout or a cut-off Stake saw gets no line in the feed or the recap.
+- **An order brings what it names** (decisions-log item 362). When your commander orders a raid on a
+  Stake or a commander it knows of, the raid's own Stake learns where that was seen, and when. The
+  game also now keeps whether a report came from a Stake you have not vouched for, or one in doubt,
+  and when each of your machines last reported. The screen shows neither yet.
 
 ## 0.4.0-m6
 

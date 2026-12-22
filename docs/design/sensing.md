@@ -115,7 +115,8 @@ falls first reports nothing. The rest is decided.*
   what it sees itself (ruled). Their lists stay their own, so a party that loses its scout loses the
   scout's list.
 - **An order brings what it names.** When the commander sets a target at a Stake, the Stake learns that
-  contact, its place and its age, so a forward Attack Stake knows what it is to attack.
+  contact, its place and its age, so a forward Attack Stake knows what it is to attack. A commander is
+  handed the contacts its sealed orders name before any other, and forgets them last (item 362).
 - **Survey scouts bring their news home** (decided; built in `sense1b`). A scout out from its Stake
   walks home at once only with news that lets its Stake plan a raid at all: its group's first enemy
   Stake, while the group holds a look of none, or a contact the scout struck off itself that the
