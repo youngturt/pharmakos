@@ -72,8 +72,11 @@ impl Steward {
 
     /// Easy's own doctrine, as `library/doctrines/easy.jsonc` writes it (this
     /// module's `easy_is_the_librarys_doctrine` holds the file to this): the
-    /// Spire; one pool of the guard post, the Survey post, the raid, the
-    /// seams, the vents, the taps and the stepping stone, by worth over time;
+    /// Spire; the Survey post, a card of its own ahead of the pool, so a seat
+    /// that has been told of no enemy sends scouts out first (M7's
+    /// `sense3-scouts`; `docs/design/sensing.md`, section 7); one pool of the
+    /// guard post, the raid, the seams, the vents, the taps and the stepping
+    /// stone, by worth over time;
     /// the Sentry at the core on `sentry.basic`, and on `sentry.kin` once it
     /// is vouched; the core's vouch; the core's pledge (M4's `ladder2`;
     /// decisions-log item 322); the network; and the guns at the core, each
@@ -97,7 +100,7 @@ impl Steward {
         };
         let pooled = |member: usize, label: &str, goal: Goal| Member {
             place: Place {
-                card: 2,
+                card: 3,
                 member: Some(member),
             },
             label: label.to_owned(),
@@ -114,9 +117,10 @@ impl Steward {
             ),
             cards: vec![
                 Entry::Play(card(1, "the Spire", Play::Spire)),
+                Entry::Play(card(2, "send scouts", Play::Lone(Lone::Survey))),
                 Entry::Pool {
                     place: Place {
-                        card: 2,
+                        card: 3,
                         member: None,
                     },
                     label: String::from("what is worth the time"),
@@ -124,29 +128,28 @@ impl Steward {
                     order: PoolOrder::BestWorthForTime,
                     cards: vec![
                         pooled(1, "guard the core", Goal::Guard),
-                        pooled(2, "look again", Goal::Survey),
-                        pooled(3, "raid", Goal::Raid),
-                        pooled(4, "cover seams", Goal::CoverSeam),
-                        pooled(5, "cover vents", Goal::CoverVent),
-                        pooled(6, "tap vents", Goal::Tap),
-                        pooled(7, "step out", Goal::Stone),
+                        pooled(2, "raid", Goal::Raid),
+                        pooled(3, "cover seams", Goal::CoverSeam),
+                        pooled(4, "cover vents", Goal::CoverVent),
+                        pooled(5, "tap vents", Goal::Tap),
+                        pooled(6, "step out", Goal::Stone),
                     ],
                 },
                 Entry::Play(card(
-                    3,
+                    4,
                     "a home Sentry",
                     Play::Sentry(vec![
                         (Grade::Unkeyed, String::from("sentry.basic")),
                         (Grade::Vouched, String::from("sentry.kin")),
                     ]),
                 )),
-                Entry::Play(card(4, "trust the core", Play::Vouch)),
-                Entry::Play(card(5, "pledge the core", Play::Underwrite)),
-                Entry::Play(card(6, "the network", Play::Network)),
-                Entry::Play(card(7, "arm the guns", Play::Guns(easys_guns()))),
+                Entry::Play(card(5, "trust the core", Play::Vouch)),
+                Entry::Play(card(6, "pledge the core", Play::Underwrite)),
+                Entry::Play(card(7, "the network", Play::Network)),
+                Entry::Play(card(8, "arm the guns", Play::Guns(easys_guns()))),
                 Entry::Play(Card {
                     place: Place {
-                        card: 8,
+                        card: 9,
                         member: None,
                     },
                     label: String::from("prove after own fire"),
@@ -159,10 +162,10 @@ impl Steward {
                         line: Line::Judgement,
                     },
                 }),
-                Entry::Play(card(9, "countersign", Play::Scan(ScanSite::Benches))),
+                Entry::Play(card(10, "countersign", Play::Scan(ScanSite::Benches))),
                 Entry::Play(Card {
                     place: Place {
-                        card: 10,
+                        card: 11,
                         member: None,
                     },
                     label: String::from("clear doubt"),
@@ -689,10 +692,10 @@ mod tests {
         );
     }
 
-    /// Easy's round is the fixed order Easy played before doctrines: the
-    /// Spire, one walk over every kind by worth over time, the Sentry; with
-    /// the vouch, the pledge and the network; then, from M5's `study3`, a
-    /// Proving House on the judgement line and the scans.
+    /// Easy's round: the Spire; the Survey post on its own (M7's
+    /// `sense3-scouts`); one walk over every other kind by worth over time;
+    /// the Sentry; with the vouch, the pledge and the network; then, from
+    /// M5's `study3`, a Proving House on the judgement line and the scans.
     #[test]
     fn easys_round_is_easy_as_built() {
         let round = Steward::easy().round(|_| true);
@@ -700,11 +703,19 @@ mod tests {
             round.claims,
             vec![
                 Claim::Spire,
-                Claim::Walk(Walk {
-                    kinds: Kinds::all(),
-                    order: Order::BestWorthForTime,
-                    one: false,
-                }),
+                walk(&[Kind::Survey], Order::BestWorthForTime, true),
+                walk(
+                    &[
+                        Kind::Guard,
+                        Kind::Raid,
+                        Kind::Mine,
+                        Kind::Generator,
+                        Kind::Tap,
+                        Kind::Stone,
+                    ],
+                    Order::BestWorthForTime,
+                    false,
+                ),
                 Claim::Sentry,
                 Claim::House(pharmakos_proto::doctrine::Line::Judgement),
             ]
@@ -767,11 +778,11 @@ mod tests {
         let always = |_: Reading| true;
         assert_eq!(
             easy.card_for(Kind::Generator, always).as_deref(),
-            Some("2.5, \"cover vents\"")
+            Some("3.4, \"cover vents\"")
         );
         assert_eq!(
             easy.card_for(Kind::Guard, always).as_deref(),
-            Some("2.1, \"guard the core\"")
+            Some("3.1, \"guard the core\"")
         );
         assert_eq!(easy.card_for(Kind::Mine, |_| false), None, "no card holds");
         let lone_first = doctrine(

@@ -13,13 +13,16 @@
 //! the Survey post -- is scored in the same terms ([`crate::candidates`]) and
 //! funded in score order from **one** budget: the share, the treasury and the
 //! kW headroom (the forecast's supply less its draw; S3's `opr3`, fix pass 2,
-//! item 2). One thing is funded ahead of the ranking, as ruled: the
-//! Resonance Spire once the licence is held (S3's plan, decisions 6 and 13).
+//! item 2). Two things are funded ahead of that ranking. The Resonance Spire
+//! is, as ruled, once the licence is held (S3's plan, decisions 6 and 13).
+//! And a doctrine's card outside a pool is funded where the card stands, so
+//! the Survey post, which every shipped doctrine plays as a card of its own
+//! before its pool, comes before the pool's goals (M7's `sense3-scouts`).
 //! The guard post was funded ahead too, in the round after a Push in which
 //! the commander died (S2's plan, decision 35), until the defeat rule: a seat
 //! whose Keybearer dies plans no further round (decisions-log items 235 and
 //! 236), so the guard is ranked on its threat like every other candidate.
-//! The top-k of what the Spire leaves -- every candidate worth something
+//! The top-k of what those leave -- every candidate worth something
 //! whose time fits the share and that the walk would not refuse for good, by
 //! utility per second, ties to the lowest id -- is walked in rank order.
 //! Whatever the walk funds, a post or a goal, takes its time out of the
@@ -400,7 +403,7 @@ pub(crate) fn fundable(
                 tuning,
                 declared,
                 std::slice::from_ref(*candidate),
-                &[Claim::Walk(EASY_WALK)],
+                &[Claim::Walk(EVERY_KIND)],
                 (None, None, None),
                 fill,
             )
@@ -417,8 +420,9 @@ pub(crate) type Additions<'a> = (
     Option<&'a crate::house::House>,
 );
 
-/// Easy's one walk: every kind of goal, worth over time, as many as fit.
-pub(crate) const EASY_WALK: Walk = Walk {
+/// A walk over every kind of goal, worth over time, as many as fit: what
+/// [`fundable`] funds each candidate alone by.
+pub(crate) const EVERY_KIND: Walk = Walk {
     kinds: crate::doctrine::Kinds::all(),
     order: crate::doctrine::Order::BestWorthForTime,
     one: false,
@@ -429,10 +433,9 @@ pub(crate) const EASY_WALK: Walk = Walk {
 /// where its card stands, each walk's top-k in rank order, its unwalked
 /// places cut again once it funds something, and the Sentry where its card
 /// stands, and the round's House where the card on its line stands (M5's
-/// `study3`). Easy's doctrine claims the Spire, one walk over every kind and
-/// the Sentry, in that order, which is the order this function funded in
-/// before doctrines, and its House after them. `None` when the headroom does
-/// not fit the arithmetic.
+/// `study3`). Easy's doctrine claims the Spire, the Survey post, one walk
+/// over every other kind, the Sentry and its House, in that order. `None`
+/// when the headroom does not fit the arithmetic.
 fn fund<'a>(
     situation: &Situation,
     tuning: &Tuning,

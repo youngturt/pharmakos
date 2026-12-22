@@ -1627,7 +1627,7 @@ fn a_seats_doctrine_is_read_and_checked_when_its_scenario_is() {
         ("stray.jsonc", "is not one doctrine this build reads"),
         (
             "twice.jsonc",
-            "is refused: card 9 plays what an earlier card already plays",
+            "is refused: card 10 plays what an earlier card already plays",
         ),
         (
             "marked.jsonc",

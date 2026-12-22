@@ -15,11 +15,11 @@
   "note": "The play harness arm that proves from the start and runs the target-choice starter once held.",
   "cards": [
     {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "send scouts", "when": {"always": {}}, "play": {"survey_post": {}}},
     {"label": "what is worth the time", "when": {"always": {}}, "pool": {
       "order": "BEST_WORTH_FOR_TIME",
       "cards": [
         {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
-        {"label": "look again", "when": {"always": {}}, "play": {"survey_post": {}}},
         {"label": "raid", "when": {"always": {}}, "play": {"raid": {"target": "FRESH_OR_LAST_SEEN"}}},
         {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
         {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},

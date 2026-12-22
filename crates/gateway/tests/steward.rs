@@ -194,7 +194,7 @@ fn a_steward_is_read_by_its_own_seat_alone() {
     assert_eq!(
         places,
         [
-            "1", "2", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "3", "4", "5", "6"
+            "1", "2", "3", "3.1", "3.2", "3.3", "3.4", "3.5", "4", "5", "6", "7"
         ],
         "every card in list order, a pool's members under it"
     );
@@ -271,7 +271,8 @@ fn a_patch_the_check_refuses_changes_nothing() {
         {"op":"add","path":"/cards/2/off","value":true},
         {"op":"add","path":"/cards/3/off","value":true},
         {"op":"add","path":"/cards/4/off","value":true},
-        {"op":"add","path":"/cards/5/off","value":true}
+        {"op":"add","path":"/cards/5/off","value":true},
+        {"op":"add","path":"/cards/6/off","value":true}
     ]"#;
     for (why, refused) in [
         ("not a patch", "not a patch"),
@@ -283,7 +284,7 @@ fn a_patch_the_check_refuses_changes_nothing() {
         ("nothing plays", every_card_off),
         (
             "a chooser in a pool",
-            r#"[{"op":"add","path":"/cards/1/pool/cards/2/play/cover_seam/choose","value":{"kind":"NEAREST"}}]"#,
+            r#"[{"op":"add","path":"/cards/2/pool/cards/1/play/cover_seam/choose","value":{"kind":"NEAREST"}}]"#,
         ),
         (
             "a play this build lacks",
@@ -314,20 +315,20 @@ fn a_chooser_chip_changes_what_a_lone_card_chooses() {
         ),
         "patch_doctrine",
     );
-    let seventh = array_of(&added, "cards")
+    let eighth = array_of(&added, "cards")
         .into_iter()
-        .find(|card| text_of(card, "place") == "7")
-        .expect("card 7");
-    let chips = array_of(&seventh, "chips");
+        .find(|card| text_of(card, "place") == "8")
+        .expect("card 8");
+    let chips = array_of(&eighth, "chips");
     let [chip] = chips.as_slice() else {
         panic!("one chooser chip, and there are {chips:?}");
     };
     assert_eq!(
         text_of(chip, "pointer"),
-        "/cards/6/play/cover_seam/choose/kind"
+        "/cards/7/play/cover_seam/choose/kind"
     );
     assert_eq!(text_of(chip, "value_json"), "\"NEAREST\"");
-    let line = usize::try_from(number(&seventh, "line")).expect("a line");
+    let line = usize::try_from(number(&eighth, "line")).expect("a line");
     let sentence = match array_of(&added, "prose").get(line) {
         Some(Json::String(text)) => text.clone(),
         other => panic!("a sentence, and it is {other:?}"),
@@ -343,17 +344,17 @@ fn a_chooser_chip_changes_what_a_lone_card_chooses() {
         &patch(
             &mut surface,
             0,
-            r#"[{"op":"replace","path":"/cards/6/play/cover_seam/choose/kind","value":"RICHEST"}]"#,
+            r#"[{"op":"replace","path":"/cards/7/play/cover_seam/choose/kind","value":"RICHEST"}]"#,
         ),
         "patch_doctrine",
     );
-    let seventh = array_of(&rechosen, "cards")
+    let eighth = array_of(&rechosen, "cards")
         .into_iter()
-        .find(|card| text_of(card, "place") == "7")
-        .expect("card 7");
+        .find(|card| text_of(card, "place") == "8")
+        .expect("card 8");
     assert_eq!(
         text_of(
-            array_of(&seventh, "chips").first().expect("a chip"),
+            array_of(&eighth, "chips").first().expect("a chip"),
             "value_json"
         ),
         "\"RICHEST\""
@@ -747,7 +748,7 @@ fn the_stewards_answer_is_the_clients_fixture() {
     patched(
         &mut surface,
         0,
-        r#"[{"op":"add","path":"/cards/3/off","value":true}]"#,
+        r#"[{"op":"add","path":"/cards/4/off","value":true}]"#,
     );
     let response = get(&mut surface, 0);
     let rendered = rpc::render(&response);
