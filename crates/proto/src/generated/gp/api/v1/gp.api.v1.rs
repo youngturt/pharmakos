@@ -614,11 +614,45 @@ pub struct GetBriefingResponse {
     /// Stake's grade, doubt or rotes. Left out while the seat knows of none.
     #[prost(message, repeated, tag="19")]
     pub known_stakes: ::prost::alloc::vec::Vec<KnownStake>,
+    /// In a Lull only: how many of the seat's OWN units are out, and since when
+    /// (M7's `sense2`; docs/design/sensing.md, sections 3.2 and 7): one row for
+    /// each home Stake and kind of unit, by the Stake's name and then the kind.
+    /// A unit is out from the tick it last stood at a Stake that speaks for its
+    /// seat, whatever list or orders it was given since, and across rounds until
+    /// it is back at one. The seat's commander is in no row: what it has seen is
+    /// known in a Lull. It counts the units that stand, as every number of the
+    /// seat's own in a Lull does (decisions-log item 351 (4)), and never says
+    /// what one of them has seen. Left out while none is out, and before the
+    /// first Push.
+    #[prost(message, repeated, tag="20")]
+    pub units_out: ::prost::alloc::vec::Vec<UnitsOut>,
 }
 impl ::prost::Name for GetBriefingResponse {
 const NAME: &'static str = "GetBriefingResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetBriefingResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetBriefingResponse".into() }}
+/// The calling seat's units of one kind, homed at one Stake, that are out
+/// (`GetBriefingResponse.units_out`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UnitsOut {
+    /// The Stake they are homed to, by the seat's own name for it: "b_02".
+    #[prost(string, tag="1")]
+    pub beacon_id: ::prost::alloc::string::String,
+    /// Their kind, spelt as ViewEntity.subtype spells a unit's: "scout".
+    #[prost(string, tag="2")]
+    pub subtype: ::prost::alloc::string::String,
+    /// How many of them are out, at least one.
+    #[prost(uint32, tag="3")]
+    pub count: u32,
+    /// Game milliseconds since the first of them left, on match game time across
+    /// Pushes, always above 0.
+    #[prost(int32, tag="4")]
+    pub longest_out_ms: i32,
+}
+impl ::prost::Name for UnitsOut {
+const NAME: &'static str = "UnitsOut";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.UnitsOut".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.UnitsOut".into() }}
 /// An enemy gun as the calling seat last saw it
 /// (`GetBriefingResponse.known_guns`).
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -643,6 +677,18 @@ pub struct KnownGun {
     /// item 350). False for one told from memory, whatever its age.
     #[prost(bool, tag="5")]
     pub in_sight: bool,
+    /// Game milliseconds since the seat was told the look `sighting_age_ms` dates
+    /// (docs/design/sensing.md, section 7), always the smaller of the two: what a
+    /// scout or a cut-off group saw is told when its report is. Unset while the
+    /// two are the same, so also for one in sight now.
+    #[prost(int32, optional, tag="6")]
+    pub told_age_ms: ::core::option::Option<i32>,
+    /// True while the look told here is unconfirmed: only a Stake below Vouched,
+    /// or one in doubt, had it (docs/design/sensing.md, section 3.3). An older
+    /// look the seat trusts may be kept beside it, of the same place, since this
+    /// stands still: this row is the newer look, and says nothing of the older.
+    #[prost(bool, tag="7")]
+    pub unconfirmed: bool,
 }
 impl ::prost::Name for KnownGun {
 const NAME: &'static str = "KnownGun";
@@ -670,6 +716,18 @@ pub struct KnownStake {
     /// item 350). False for one told from memory, whatever its age.
     #[prost(bool, tag="5")]
     pub in_sight: bool,
+    /// Game milliseconds since the seat was told the look `sighting_age_ms` dates
+    /// (docs/design/sensing.md, section 7), always the smaller of the two: what a
+    /// scout or a cut-off group saw is told when its report is. Unset while the
+    /// two are the same, so also for one in sight now.
+    #[prost(int32, optional, tag="6")]
+    pub told_age_ms: ::core::option::Option<i32>,
+    /// True while the look told here is unconfirmed: only a Stake below Vouched,
+    /// or one in doubt, had it (docs/design/sensing.md, section 3.3). An older
+    /// look the seat trusts may be kept beside it, of the same place, since this
+    /// stands still: this row is the newer look, and says nothing of the older.
+    #[prost(bool, tag="7")]
+    pub unconfirmed: bool,
 }
 impl ::prost::Name for KnownStake {
 const NAME: &'static str = "KnownStake";
@@ -980,7 +1038,11 @@ pub struct GetRecapResponse {
     /// each Stake, and each bench that went. From M6's `tamp4a` it tells the
     /// seat's own side of tampering (`study.md` section 4): its commander's work
     /// at an enemy's, done or broken and why; each mark against its own Stakes
-    /// and each scan, with what it found; and its Stakes still in doubt.
+    /// and each scan, with what it found; and its Stakes still in doubt. From
+    /// M7's `sense2` it lists, in the order the seat was told them, the reports
+    /// it was told later than they were seen, each with both times
+    /// (`Event.seen_ms`; docs/design/sensing.md, section 7). What the seat was
+    /// never told is not here, and nothing says that something is missing.
     #[prost(string, tag="1")]
     pub prose: ::prost::alloc::string::String,
     /// The Ledger's settlement for the calling seat at this recap (spec section
@@ -1327,6 +1389,22 @@ pub struct BeaconSummary {
     /// whatever the truth there: a seat is never told another's doubt.
     #[prost(bool, tag="18")]
     pub in_doubt: bool,
+    /// ANOTHER seat's beacon only: game milliseconds since the seat was told the
+    /// look `sighting_age_ms` dates (docs/design/sensing.md, section 7), always
+    /// the smaller of the two: what a scout or a cut-off group saw is told when
+    /// its report is. Unset while the two are the same, so also in live vision,
+    /// and on the seat's own beacons.
+    #[prost(int32, optional, tag="19")]
+    pub told_age_ms: ::core::option::Option<i32>,
+    /// ANOTHER seat's beacon only: true while the look told here is unconfirmed:
+    /// only a Stake below Vouched, or one in doubt, had it
+    /// (docs/design/sensing.md, section 3.3). False while the seat's commander
+    /// has it in sight: what a unit saw itself is confirmed, and the commander's
+    /// sight is the seat's as it happens. An older look the seat trusts may be
+    /// kept beside an unconfirmed one, of the same place: this is the newer look,
+    /// and says nothing of the older.
+    #[prost(bool, tag="20")]
+    pub unconfirmed: bool,
 }
 impl ::prost::Name for BeaconSummary {
 const NAME: &'static str = "BeaconSummary";
@@ -3899,6 +3977,14 @@ pub struct Event {
     /// restored. `text` stays as it is.
     #[prost(string, optional, tag="16")]
     pub caption: ::core::option::Option<::prost::alloc::string::String>,
+    /// When it was seen, on `at_ms`'s clock, on a line the seat was told later
+    /// than it was seen (docs/design/sensing.md, section 7): `at_ms` is then the
+    /// telling, and this is always before it. Negative for a look taken before
+    /// this segment began, by a scout that was out across rounds. On a line that
+    /// stands for several looks, the first of them. Unset where the two are one
+    /// time, and on a line restored from a save that did not keep it.
+    #[prost(int32, optional, tag="17")]
+    pub seen_ms: ::core::option::Option<i32>,
     /// The one payload an event of a kind that has one carries. A oneof, so that
     /// the types refuse an event with two; each later kind joins it with a number
     /// from the range held below.
