@@ -50,3 +50,4 @@ end_lull                 admin
 advance_push             admin
 end_recap                admin
 report_host_clock        admin
+set_unreported_view      admin

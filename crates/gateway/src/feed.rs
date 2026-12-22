@@ -188,9 +188,30 @@ pub struct Event {
     /// seat that reads it ([`crate::caption`]; the watch pass's W4). `None`
     /// for a kind that has none, and on a line a resume restored.
     pub caption: Option<crate::caption::Caption>,
+    /// Whether what a **world** line happened to was out of touch, outside a
+    /// Lull (M7's `sense2-push`; `docs/design/sensing.md`, section 7): owning
+    /// the thing then tells its seat nothing, and the line is told to who saw
+    /// it, its own seat among them ([`Event::told_to`]). The audience still
+    /// names whose the thing is. Only ever true on a world line that has an
+    /// owner; [`SegmentFeed::publish`] refuses it on any other.
+    pub out_of_touch: bool,
 }
 
 impl Event {
+    /// The audience the fog filter reads this line by: its own, or, for a line
+    /// about a thing out of touch, the same one with nobody's thing in it.
+    #[must_use]
+    pub fn told_to(&self) -> Audience {
+        match &self.audience {
+            Audience::World { at, top, .. } if self.out_of_touch => Audience::World {
+                owner: None,
+                at: *at,
+                top: *top,
+            },
+            audience => audience.clone(),
+        }
+    }
+
     /// The place told with this line (`gp.api.v1.Event.at`): a world line's
     /// own place, which fog shows only to a seat that owns the thing, saw the
     /// place or has its fog lifted, so telling it reveals nothing the line
@@ -252,15 +273,19 @@ impl Witnesses {
         let mut bits = 0_u8;
         for seat in seats {
             if *owner != Some(seat) && vision.sees(seat, at, *top) {
-                bits |= Witnesses::bit(seat).ok_or_else(|| {
-                    Error::internal(said!(
-                        "seat {} is past the eight seats a feed's witness set holds",
-                        seat.raw()
-                    ))
-                })?;
+                bits |= Witnesses::bit_of(seat)?;
             }
         }
         Ok(Witnesses(bits))
+    }
+
+    /// This set and `seat`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Witnesses::of`].
+    pub fn with(self, seat: SeatId) -> Result<Witnesses, Error> {
+        Ok(Witnesses(self.0 | Witnesses::bit_of(seat)?))
     }
 
     /// True when `seat` saw it.
@@ -302,6 +327,20 @@ impl Witnesses {
             bits |= bit;
         }
         Ok(Witnesses(bits))
+    }
+
+    /// A seat's bit.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for a seat past the eighth.
+    fn bit_of(seat: SeatId) -> Result<u8, Error> {
+        Witnesses::bit(seat).ok_or_else(|| {
+            Error::internal(said!(
+                "seat {} is past the eight seats a feed's witness set holds",
+                seat.raw()
+            ))
+        })
     }
 
     /// A seat's bit, or `None` past the eighth.
@@ -922,6 +961,11 @@ impl SegmentFeed {
                  its seat was told",
             ));
         }
+        if event.out_of_touch && !matches!(event.audience, Audience::World { owner: Some(_), .. }) {
+            return Err(Error::invalid(
+                "only a world line about a thing of a seat's own is about one out of touch",
+            ));
+        }
         if let Some(last) = self.events.last()
             && event.at_ms < last.at_ms
         {
@@ -1080,7 +1124,7 @@ impl SegmentFeed {
             .zip(&self.witnesses)
             .enumerate()
             .filter(move |(_, (event, witnesses))| {
-                FogFilter::new(policy, &Witnessed(**witnesses)).visible(viewer, &event.audience)
+                FogFilter::new(policy, &Witnessed(**witnesses)).visible(viewer, &event.told_to())
             })
             .map(|(place, _)| place)
     }
@@ -1200,6 +1244,7 @@ mod tests {
             place: None,
             seen_ms: None,
             caption: None,
+            out_of_touch: false,
         }
     }
 
@@ -1256,6 +1301,61 @@ mod tests {
             let mut placed = event(0, "beacon_placed", audience);
             placed.place = Some(here);
             let refused = put(&mut feed, placed).expect_err("a place of its own");
+            assert_eq!(refused.code(), Code::InvalidArgument);
+        }
+    }
+
+    /// A world line about a thing out of touch is told to its witnesses and to
+    /// nobody for owning the thing, its owner told as a witness like any other;
+    /// the line still names whose it is (M7's `sense2-push`). No other line is
+    /// about one.
+    #[test]
+    fn a_line_about_a_thing_out_of_touch_is_told_by_its_witnesses() {
+        let policy = FogPolicy::fogged();
+        let owner = SeatId::new(0);
+        let shown = |out_of_touch: bool, witnesses: super::Witnesses| -> Vec<bool> {
+            let mut feed = SegmentFeed::new(SNAPSHOT_SEED, 1, 0);
+            let mut line = event(0, "unit_destroyed", world(0));
+            line.out_of_touch = out_of_touch;
+            feed.publish(line.clone(), witnesses).expect("published");
+            assert!(
+                matches!(
+                    feed.events().first().map(|event| &event.audience),
+                    Some(Audience::World { owner: Some(named), .. }) if *named == owner
+                ),
+                "it names whose it is"
+            );
+            [
+                Viewer::Seat(owner),
+                Viewer::Seat(SeatId::new(1)),
+                Viewer::Spectator { nofog: true },
+            ]
+            .into_iter()
+            .map(|viewer| {
+                let page = feed.page(viewer, &policy, None, 8).expect("a page");
+                !page.events.is_empty()
+            })
+            .collect()
+        };
+        let none = super::Witnesses::NONE;
+        let its_own = none.with(owner).expect("a seat");
+        let theirs = none.with(SeatId::new(1)).expect("a seat");
+        assert_eq!(shown(false, none), [true, false, true], "in touch");
+        assert_eq!(shown(true, none), [false, false, true], "nobody saw it");
+        assert_eq!(shown(true, its_own), [true, false, true]);
+        assert_eq!(shown(true, theirs), [false, true, true]);
+
+        let nobodys = Audience::World {
+            owner: None,
+            at: Voxel { x: 1, y: 2, z: 3 },
+            top: pharmakos_sim::sight::rows::Height::PLACE,
+        };
+        for audience in [nobodys, Audience::Public, Audience::Private(owner)] {
+            let mut line = event(0, "unit_destroyed", audience);
+            line.out_of_touch = true;
+            let refused = SegmentFeed::new(SNAPSHOT_SEED, 1, 0)
+                .publish(line, none)
+                .expect_err("nobody's thing is out of touch");
             assert_eq!(refused.code(), Code::InvalidArgument);
         }
     }

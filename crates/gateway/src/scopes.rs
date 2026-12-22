@@ -25,17 +25,19 @@
 //! seat token can never hold `spectate.nofog`" literally true while every
 //! method stays callable by an ordinary seat.
 //!
-//! **`admin` gated nothing until T16a, and now gates exactly four methods.**
+//! **`admin` gated nothing until T16a, and now gates exactly five methods.**
 //! Spec section 12 gives `admin` "lobby and match control", and until this
 //! lane match control was a set of Rust calls with no caller outside a test
 //! (decisions-log item 106 (1)): nothing moved a Push. The four control
 //! methods -- `end_lull`, `advance_push`, `end_recap`, `report_host_clock` --
-//! are that sentence on the wire, and [`ADMIN_METHODS`] is the list.
+//! are that sentence on the wire. The fifth, `set_unreported_view` (M7's
+//! `sense2-push`), turns the Push view's test switch in a match whose host was
+//! started with one, and drives nothing. [`ADMIN_METHODS`] is the list.
 //!
 //! The reason `admin` was kept off methods is still honoured and is worth
 //! restating, because it is what the list has to keep true: an admin-gated
 //! *read* would be a way for the lobby to reach a seat's private state. None
-//! of the four reads anything of a seat's; the one thing they report about
+//! of the five reads anything of a seat's; the one thing they report about
 //! seats at all is `report_host_clock`'s aggregate `all_ready` bit. The gate
 //! that actually holds secrecy is [`crate::surface::Surface::seat_state`],
 //! which takes the subject asking and refuses anybody but that seat -- the
@@ -119,17 +121,19 @@ pub const ALL: &[Scope] = &[
     Scope::Admin,
 ];
 
-/// The methods `admin` gates: match control, and nothing else.
+/// The methods `admin` gates: match control, the Push view's test switch among
+/// it, and nothing else.
 ///
 /// Written out so the test below can assert the list rather than the absence
 /// of one -- a method that quietly gained `admin` would otherwise be indis-
-/// tinguishable from these four. Adding to it is a `proto/**` change and needs
+/// tinguishable from these five. Adding to it is a `proto/**` change and needs
 /// the owner's approval like any other (AGENTS.md section 5).
 pub const ADMIN_METHODS: &[Method] = &[
     Method::EndLull,
     Method::AdvancePush,
     Method::EndRecap,
     Method::ReportHostClock,
+    Method::SetUnreportedView,
 ];
 
 /// Scopes a **seat** token may never hold.

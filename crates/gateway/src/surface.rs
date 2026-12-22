@@ -52,11 +52,11 @@
 //! | [`knowledge`] | `get_briefing`, `get_recap`, `list_beacons`, `get_beacon`, `get_map_summary`, `get_economy_forecast`, `estimate_route` |
 //! | [`planning`] | `get_schema`, `list_templates`, `instantiate_template`, `verify_plan`, `render_plan`, `patch_plan`, `save_draft`, `list_drafts`, `get_draft`, `get_safe_plan`, `resolve_refs`, `set_value_text`, `new_rule`, `compose_wall_box`, `compose_build_target`, `compose_recycle_structure`, `compose_turn_sentry`, `compose_tamper`, `submit_plan` |
 //! | [`watch`] | `get_view` |
-//! | [`control`] | `end_lull`, `advance_push`, `end_recap`, `report_host_clock` |
+//! | [`control`] | `end_lull`, `advance_push`, `end_recap`, `report_host_clock`, `set_unreported_view` |
 //!
 //! [`control`] is the **one** exception to the paragraph above, and T16a
 //! changed the rule to say so rather than working around it (decisions-log
-//! item 107 (4)): the four `admin` methods it serves drive the live match,
+//! item 107 (4)): four of the five `admin` methods it serves drive the live match,
 //! because the gateway reads no clock and something has to. They may reach the
 //! match only through this module's own three driving methods, and
 //! `tests/confinement.rs` holds that line.
@@ -156,7 +156,7 @@ use crate::audit::{AuditLog, Outcome};
 use crate::error::Error;
 use crate::feed::{Event, Kind, SegmentFeed, Witnesses};
 use crate::fog::{Audience, FogPolicy, Viewer, Vision};
-use crate::host::{Host, LiveVision, WorldSight};
+use crate::host::{EverySensor, Host, LiveVision, WorldSight};
 use crate::limit::{Limits, RateLimiter};
 use crate::probation::{Memo, Preset};
 use crate::rpc::{self, Request};
@@ -166,6 +166,7 @@ use crate::save::{
 use crate::scopes::{self, Scope};
 use crate::time::{LullLengths, MatchTime};
 use crate::token::{Grant, Handle, Subject, Token, TokenStore};
+use crate::unreported::UnreportedView;
 use crate::viewfeed::ViewFeed;
 use pharmakos_proto::gp::api::v1::status::Phase;
 use pharmakos_proto::gp::api::v1::verify_plan::Depth;
@@ -453,6 +454,18 @@ impl SeatState {
     }
 }
 
+/// The token a call was made with, as its handler reads it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Caller {
+    /// Who the token speaks for.
+    subject: Subject,
+    /// The token, by its handle.
+    handle: Handle,
+    /// Whether the host minted it for itself: a built-in seat, an advisor or
+    /// the external seat.
+    host_minted: bool,
+}
+
 /// The gateway surface for one match.
 #[derive(Debug)]
 pub struct Surface {
@@ -515,6 +528,16 @@ pub struct Surface {
     lull_offset: u32,
     /// The view feed's derived, unhashed state ([`crate::viewfeed`]).
     views: ViewFeed,
+    /// The Push view's test switch (M7's `sense2-push`; `crate::unreported`),
+    /// or `None` in a match whose host was not started with it.
+    unreported: Option<UnreportedView>,
+    /// The seats' own units that fell out of touch in this Push and whose loss
+    /// their seat was then told, a sensor that tells it having seen them fall:
+    /// raw unit ids. The sim keeps the last report of each until the next Push
+    /// opens, and the seat is no longer told it. Emptied as each Push opens, and
+    /// never saved, since a sealed save's Push is played again from its first
+    /// tick.
+    told_losses: std::collections::BTreeSet<u32>,
     /// What the host loop has still to write into the private match cache
     /// ([`Surface::take_persistence`]).
     pending: Persistence,
@@ -1143,6 +1166,8 @@ impl Surface {
             phase_elapsed: 0,
             lull_offset: 0,
             views: ViewFeed::new(),
+            unreported: None,
+            told_losses: std::collections::BTreeSet::new(),
             pending: Persistence::default(),
             chain: Vec::new(),
             recap: None,
@@ -1201,6 +1226,43 @@ impl Surface {
     #[must_use]
     pub const fn human_seat(&self) -> Option<SeatId> {
         self.human_seat
+    }
+
+    /// Give this match the Push view's test switch, off, for the client
+    /// `client` is the token of (M7's `sense2-push`; `crate::unreported`).
+    /// **Host-side**, as [`Surface::with_preset`] is: only a host started with
+    /// it calls this ([`crate::serve::run_with_unreported_view`]), with the seat
+    /// token it minted for its own client, before the surface serves anything.
+    /// No handler and no in-process seat reaches it.
+    pub fn offer_unreported_view(&mut self, client: Handle) {
+        self.unreported = Some(UnreportedView::offered_to(client));
+    }
+
+    /// Turn the Push view's test switch on or off, and say so in the audit log,
+    /// beside the call's own line, which carries no params.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::NotFound`] in a match that has none.
+    fn turn_unreported_view(&mut self, caller: Caller, on: bool) -> Result<(), Error> {
+        let switch = self.unreported.as_mut().ok_or_else(|| {
+            Error::not_found(
+                "this match has no unreported view: its host was not started with the test switch",
+            )
+        })?;
+        switch.turn(on);
+        self.audit.record(
+            self.time.tick,
+            Some(caller.subject),
+            Some(caller.handle),
+            String::from(if on {
+                "turn unreported view on"
+            } else {
+                "turn unreported view off"
+            }),
+            Outcome::Ok,
+        );
+        Ok(())
     }
 
     /// Keep the player's own library at `folder` (decisions-log item 263):
@@ -2199,6 +2261,7 @@ impl Surface {
             self.views.open_push_shots(room);
             let stakes = self.host()?.world().beacons().ids().len();
             self.views.open_push_challenges(stakes);
+            self.told_losses.clear();
             self.persist_push(round);
         }
         self.sync_time();
@@ -2273,6 +2336,7 @@ impl Surface {
                     place: None,
                     seen_ms: None,
                     caption: None,
+                    out_of_touch: false,
                 },
                 Witnesses::NONE,
             )?;
@@ -2527,13 +2591,26 @@ impl Surface {
         let policy_moved =
             self.fog.unlocked_count() != unlocked_before || self.fog.ended() != ended_before;
 
-        if report.is_some() || policy_moved {
-            self.views.bump();
+        // The Push is over, and with it what the test switch shows.
+        if report.is_some_and(|report| report.segment_ended)
+            && let Some(switch) = self.unreported.as_mut()
+        {
+            switch.close();
         }
         {
-            let Surface { views, host, .. } = self;
-            if let Some(host) = host.as_ref() {
-                views.stamp(host.world().voxels().settled());
+            let Surface {
+                views,
+                unreported,
+                host,
+                ..
+            } = self;
+            for feed in each_feed(views, unreported) {
+                if report.is_some() || policy_moved {
+                    feed.bump();
+                }
+                if let Some(host) = host.as_ref() {
+                    feed.stamp(host.world().voxels().settled());
+                }
             }
         }
         // The match's end, where the sim reports it: the `ended` save that
@@ -2849,7 +2926,10 @@ impl Surface {
         // copied ([`WorldSight`], [`crate::feed::Witnesses`]). Private lines
         // and announcements need no sight.
         let sight = WorldSight::of(host.world());
-        let mut witnesses: Vec<Witnesses> = Vec::with_capacity(drained.len());
+        // Beside each, whether the line is about a thing of its owner's that is
+        // out of touch, which its owner too is told only as a witness
+        // ([`stamp_of`]).
+        let mut stamps: Vec<(Witnesses, bool)> = Vec::with_capacity(drained.len());
         // What a killing shot's firer saw (item 258): its line names another
         // seat's victim only where its seat sees the place it fell, as that
         // victim's own world line is fogged there.
@@ -2865,12 +2945,12 @@ impl Surface {
         for event in &drained {
             let audience = Self::audience_of(event);
             let stamp = match &audience {
-                Ok(audience @ Audience::World { .. }) => {
-                    Witnesses::of(&sight, self.seats.iter().map(|slot| slot.seat), audience)?
+                Ok(audience) => {
+                    let seats = self.seats.iter().map(|slot| slot.seat);
+                    stamp_of(host, &self.fog, sight, seats, event, audience)?
                 }
-                _ => Witnesses::NONE,
+                Err(_) => (Witnesses::NONE, false),
             };
-            witnesses.push(stamp);
             places.push(match &audience {
                 Ok(audience) => match private_place(audience, event.at, &self.fog, &sight) {
                     Some(at) => Some(at),
@@ -2879,6 +2959,10 @@ impl Surface {
                 Err(_) => None,
             });
             shot_sights.push(shot_sight(event, &self.fog, &sight));
+            if let Some(unit) = told_loss(host.world(), event, stamp.0) {
+                self.told_losses.insert(unit);
+            }
+            stamps.push(stamp);
         }
         let captions = crate::caption::of_batch(&drained, &shot_sights);
         let anchor = self.feed_anchor;
@@ -2892,9 +2976,9 @@ impl Surface {
             .filter(|event| event.kind == pharmakos_sim::events::EventKind::SeatEliminated)
             .filter_map(|event| event.seat)
             .collect();
-        for ((((event, stamp), shot_sight), place), caption) in drained
+        for ((((event, (stamp, out_of_touch)), shot_sight), place), caption) in drained
             .into_iter()
-            .zip(witnesses)
+            .zip(stamps)
             .zip(shot_sights)
             .zip(places)
             .zip(captions)
@@ -2935,6 +3019,7 @@ impl Surface {
                     place,
                     seen_ms: times.map(|times| times.seen),
                     caption,
+                    out_of_touch,
                 },
                 stamp,
             )?;
@@ -2946,7 +3031,9 @@ impl Surface {
     /// Remember who saw each shot the tick just run fired (decisions-log item
     /// 289): the seats a sensor told of the gun's place as it fired, by
     /// the same sight that stamps a world line's witnesses
-    /// ([`Witnesses::of`]), the gun's own seat apart, which is always told.
+    /// ([`Witnesses::of`]), and the gun's own seat while the gun is in touch
+    /// (M7's `sense2-push`). The test switch's feed, while there is one, is
+    /// told by every sensor of a seat's own, and of every shot of its own.
     /// Read as the tick settles, as a world line's witnesses are. Nothing is
     /// read or written on a tick that fired nothing, the tick path's common
     /// case; only a tick that played is read, never a step outside a Push.
@@ -2957,11 +3044,16 @@ impl Surface {
     /// of an asset with no slot, or a slot past the Push's.
     fn note_shots(&mut self) -> Result<(), Error> {
         let Surface {
-            views, host, seats, ..
+            views,
+            unreported,
+            host,
+            seats,
+            ..
         } = self;
         let Some(host) = host.as_ref() else {
             return Ok(());
         };
+        let mut unreported = unreported.as_mut().and_then(UnreportedView::feed_mut);
         let world = host.world();
         if world.shots().is_empty() {
             return Ok(());
@@ -2969,17 +3061,26 @@ impl Surface {
         let sight = WorldSight::of(world);
         let tick = world.tick();
         for shot in world.shots() {
-            // A shot is told at its place, as every world event is.
+            // A shot is told at its place, as every world event is, and to its
+            // own seat as any other is told it unless the gun is in touch.
             let audience = Audience::World {
-                owner: Some(shot.seat),
+                owner: None,
                 at: crate::view::voxel_of(shot.at),
                 top: pharmakos_sim::sight::rows::Height::PLACE,
             };
-            let witnesses = Witnesses::of(&sight, seats.iter().map(|slot| slot.seat), &audience)?;
+            let theirs = || seats.iter().map(|slot| slot.seat);
+            let mut witnesses = Witnesses::of(&sight, theirs(), &audience)?;
+            if !crate::own::asset_out(world, shot.asset) {
+                witnesses = witnesses.with(shot.seat)?;
+            }
             let slot = world
                 .shot_slot(shot.asset)
                 .ok_or_else(|| Error::internal("the sim listed a shot of an asset with no slot"))?;
             views.note_shot((slot, shot.asset.raw()), tick, witnesses)?;
+            if let Some(feed) = unreported.as_deref_mut() {
+                let seen = Witnesses::of(&EverySensor::of(world), theirs(), &audience)?;
+                feed.note_shot((slot, shot.asset.raw()), tick, seen.with(shot.seat)?)?;
+            }
         }
         Ok(())
     }
@@ -3058,6 +3159,7 @@ impl Surface {
                 place: None,
                 seen_ms: None,
                 caption: None,
+                out_of_touch: false,
             },
             Witnesses::NONE,
         )
@@ -3374,7 +3476,9 @@ impl Surface {
                 let stake = stake_at(world, seat, crate::view::voxel_of_position(at));
                 let kept = u32::from((event.value >> 32) & 1 == 1);
                 if let Some((raw, _)) = stake {
-                    self.views.note_challenge(raw)?;
+                    for feed in each_feed(&mut self.views, &mut self.unreported) {
+                        feed.note_challenge(raw)?;
+                    }
                 }
                 let stake = stake.map(|(_, ordinal)| ordinal);
                 let rows = match self.recap.as_mut() {
@@ -4603,7 +4707,7 @@ impl Surface {
         let witnesses = Witnesses::of(
             &sight,
             self.seats.iter().map(|slot| slot.seat),
-            &event.audience,
+            &event.told_to(),
         )?;
         self.feed.publish(event, witnesses)
     }
@@ -4895,21 +4999,25 @@ impl Surface {
         // A token the host minted for itself (a built-in seat, an advisor):
         // the player's own library is never its to read (decisions-log item
         // 263 (4)).
-        let host_minted = self.in_process_of(handle).is_some();
+        let caller = Caller {
+            subject,
+            handle,
+            host_minted: self.in_process_of(handle).is_some(),
+        };
         let mut result = if scratch {
             // See [`InProcess::scratch_view`]. The view feed is derived,
             // unhashed state, so a copy answers exactly what the real one
             // would, and putting the real one back leaves every viewer's state
             // and the feed's stamp as they were.
             let mut kept = self.views.clone();
-            let answered = self.dispatch(method, subject, held, request, vision, host_minted);
+            let answered = self.dispatch(method, caller, held, request, vision);
             // Keep the entity lists the scratch call holds for its listings
             // (S3's `outcap`), so an advisor pages its entities as a socket does.
             kept.keep_held_of(&mut self.views);
             self.views = kept;
             answered?
         } else {
-            self.dispatch(method, subject, held, request, vision, host_minted)?
+            self.dispatch(method, caller, held, request, vision)?
         };
         if let Json::Object(entries) = &mut result {
             entries.push((String::from("_status"), self.time.footer()));
@@ -4925,12 +5033,16 @@ impl Surface {
     fn dispatch<V: Vision>(
         &mut self,
         method: Method,
-        subject: Subject,
+        caller: Caller,
         held: scopes::ScopeSet,
         request: &Request,
         vision: &V,
-        host_minted: bool,
     ) -> Result<Json, Error> {
+        let Caller {
+            subject,
+            host_minted,
+            ..
+        } = caller;
         match method {
             Method::GetStatus => Ok(self.get_status(subject)),
             Method::WaitFor => self.wait_for(subject, held, request),
@@ -4978,15 +5090,18 @@ impl Surface {
             Method::SubmitPlan => self.submit_plan(subject, request),
 
             // The view.
-            Method::GetView => self.get_view(subject, held, request, vision),
+            Method::GetView => self.get_view(caller, held, request, vision),
 
-            // Match control. Four `admin` methods, and the only handlers of
-            // this crate that may drive the match -- `surface/control.rs` says
-            // why, and `tests/confinement.rs` holds the rule.
+            // Match control. Four of the five `admin` methods, and the only
+            // handlers of this crate that may drive the match --
+            // `surface/control.rs` says why, and `tests/confinement.rs` holds
+            // the rule. The fifth turns the view's test switch, and drives
+            // nothing.
             Method::EndLull => self.serve_end_lull(),
             Method::AdvancePush => self.serve_advance_push(request),
             Method::EndRecap => self.serve_end_recap(),
             Method::ReportHostClock => self.serve_report_host_clock(request),
+            Method::SetUnreportedView => self.serve_set_unreported_view(caller, request),
 
             // The four `gateway.proto` gives no request/response pair at all
             // (`query_area`, `list_known_enemies`, `get_reports`,
@@ -6140,6 +6255,85 @@ impl SurfaceTick<'_> {
     }
 }
 
+/// The match's view feed, and the test switch's while there is one: what the
+/// world did reaches both.
+fn each_feed<'a>(
+    views: &'a mut ViewFeed,
+    unreported: &'a mut Option<UnreportedView>,
+) -> impl Iterator<Item = &'a mut ViewFeed> {
+    std::iter::once(views).chain(unreported.as_mut().and_then(UnreportedView::feed_mut))
+}
+
+/// Whether `event`, told to `audience`, is about a unit, a structure or a Stake
+/// of a seat's own that is out of touch ([`crate::own::asset_out`]; M7's
+/// `sense2-push`; `docs/design/sensing.md`, sections 3.2 and 7): no news its
+/// seat has had, so it is told to who saw it, its seat among them, as any other
+/// line of the world is. Never one about a thing in touch, one that names no
+/// thing (a shell landed, a charge went off, a crater refilled), one of a Lull,
+/// where a seat knows all its own, or a seat's private line, which waits for
+/// `sense1b3` to carry it home.
+fn about_one_out_of_touch(
+    host: &Host,
+    fog: &FogPolicy,
+    event: &pharmakos_sim::events::Event,
+    audience: &Audience,
+) -> bool {
+    let Audience::World {
+        owner: Some(owner), ..
+    } = audience
+    else {
+        return false;
+    };
+    crate::own::told_by_report(Viewer::Seat(*owner), host.runner().phase(), fog)
+        && event
+            .subject
+            .is_some_and(|subject| crate::own::asset_out(host.world(), subject))
+}
+
+/// Who of `seats` witnessed `event`, told to `audience`, by `sight`, and
+/// whether it is about a thing of its owner's that is out of touch
+/// ([`about_one_out_of_touch`]): its owner is then among the witnesses where it
+/// saw it, since owning the thing tells it nothing.
+///
+/// # Errors
+///
+/// As [`Witnesses::of`].
+fn stamp_of(
+    host: &Host,
+    fog: &FogPolicy,
+    sight: WorldSight<'_>,
+    seats: impl IntoIterator<Item = SeatId>,
+    event: &pharmakos_sim::events::Event,
+    audience: &Audience,
+) -> Result<(Witnesses, bool), Error> {
+    let seen = Witnesses::of(&sight, seats, audience)?;
+    if !about_one_out_of_touch(host, fog, event, audience) {
+        return Ok((seen, false));
+    }
+    match audience {
+        Audience::World {
+            owner: Some(owner),
+            at,
+            top,
+        } if sight.sees(*owner, at, *top) => Ok((seen.with(*owner)?, true)),
+        _ => Ok((seen, true)),
+    }
+}
+
+/// The raw id of the unit `event` says has fallen, when it fell out of touch
+/// and its own seat is among the line's witnesses: its seat has then been told.
+fn told_loss(
+    world: &pharmakos_sim::world::World,
+    event: &pharmakos_sim::events::Event,
+    witnesses: Witnesses,
+) -> Option<u32> {
+    if event.kind != pharmakos_sim::events::EventKind::UnitDestroyed {
+        return None;
+    }
+    let (seat, subject) = (event.seat?, event.subject?);
+    (witnesses.contains(seat) && crate::own::asset_out(world, subject)).then(|| subject.index())
+}
+
 /// Where a private line's event happened, as its seat may be told it
 /// (decisions-log item 279; [`Event::place`]): the sim's place, where the seat
 /// sees it by `sight`, which holds only the sensors that tell their seat what
@@ -6710,6 +6904,7 @@ mod tests {
                     place: None,
                     seen_ms: None,
                     caption: None,
+                    out_of_touch: false,
                 })
                 .expect("published");
         }
@@ -11027,6 +11222,76 @@ mod tests {
             alone,
             "and a cut moves it back"
         );
+    }
+
+    /// A world line about a thing of a seat's own is told as the thing itself
+    /// is (M7's `sense2-push`): in a Push, one about a scout out of touch is
+    /// told to who saw it; one about the commander, or in a Lull, is its seat's
+    /// wherever it happened, and so is one of a match whose fog is lifted.
+    #[test]
+    fn a_world_line_about_a_unit_out_of_touch_is_told_by_sight() {
+        use pharmakos_sim::events::{Event as SimEvent, EventKind};
+        let mut scout = None;
+        let mut surface = resumed_with(FogPolicy::fogged(), |snapshot, world| {
+            let mut world = world.clone();
+            let (_, _, far) = seat_one_core(&world);
+            let home = pharmakos_sim::tables::BeaconId::new(
+                world
+                    .beacons()
+                    .ids()
+                    .iter()
+                    .zip(world.beacons().seats())
+                    .find(|(_, seat)| **seat == 0)
+                    .map(|(id, _)| *id)
+                    .expect("seat 0's core"),
+            );
+            scout = world.field_unit(
+                SeatId::new(0),
+                home,
+                pharmakos_sim::tables::UnitKind::Scout,
+                far,
+            );
+            *snapshot =
+                pharmakos_sim::snapshot::Snapshot::capture(&world).expect("a world between ticks");
+        });
+        let scout = scout.expect("room for a scout");
+        let out = |surface: &Surface, fog: &FogPolicy, unit: pharmakos_sim::tables::UnitId| {
+            let host = surface.host().expect("hosted");
+            let units = host.world().units();
+            let row = units.row_of(unit).expect("it lives").index();
+            let event = SimEvent {
+                tick: host.world().tick(),
+                seq: 0,
+                kind: EventKind::UnitSealedIn,
+                seat: Some(SeatId::new(0)),
+                subject: pharmakos_sim::knowledge::AssetId::of_unit(unit).ok(),
+                at: units
+                    .positions()
+                    .get(row)
+                    .map(|at| pharmakos_sim::knowledge::Position::from_array(*at)),
+                value: 0,
+            };
+            let audience = Surface::audience_of(&event).expect("a world line");
+            super::about_one_out_of_touch(host, fog, &event, &audience)
+        };
+        let fogged = FogPolicy::fogged();
+        assert!(!out(&surface, &fogged, scout), "in a Lull");
+        assert!(surface.begin_push().expect("hosted"));
+        for _ in 0..2 {
+            let _report = surface.step().expect("a tick");
+        }
+        assert!(out(&surface, &fogged, scout), "out of touch");
+        assert!(
+            !out(&surface, &FogPolicy::casual(), scout),
+            "a match with no fog"
+        );
+        let commander = surface
+            .host()
+            .expect("hosted")
+            .world()
+            .commander_of(SeatId::new(0))
+            .expect("a commander");
+        assert!(!out(&surface, &fogged, commander), "it has no last report");
     }
 
     /// Item 155 (3) 6's flood: a seat's Survey refreshes of one drained

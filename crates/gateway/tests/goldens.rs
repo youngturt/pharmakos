@@ -250,6 +250,7 @@ fn the_segment_digest_golden() {
         place: None,
         seen_ms: None,
         caption: None,
+        out_of_touch: false,
     };
     // Three minutes of a segment: a busy first minute, a quiet second, a
     // closing third. The quiet minute is the case worth having a golden for --

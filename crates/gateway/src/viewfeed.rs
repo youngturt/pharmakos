@@ -963,6 +963,27 @@ impl ViewFeed {
         self.held_serials = std::mem::take(&mut scratch.held_serials);
     }
 
+    /// A feed of its own for `viewer`, copied from this one: the `serial`th the
+    /// Push view's test switch makes (`crate::unreported`).
+    ///
+    /// It holds what this feed holds of the world and of that viewer, so the
+    /// viewer's names for things carry over, and nothing of any other viewer.
+    /// Its view id is its own, made from this one's and the serial, so a cursor
+    /// of either is stale to the other; the held entity lists stay with the
+    /// view whose cursors page them.
+    #[must_use]
+    pub fn copy_for(&self, viewer: Viewer, serial: u64) -> ViewFeed {
+        let mut copy = self.clone();
+        copy.viewers.retain(|state| state.viewer == viewer);
+        copy.held = Vec::new();
+        copy.held_serials = Vec::new();
+        let mut identity: Vec<u8> = b"unreported".to_vec();
+        identity.extend_from_slice(&self.view_id.to_le_bytes());
+        identity.extend_from_slice(&serial.to_le_bytes());
+        copy.view_id = pharmakos_sim::digest(&identity) | 1;
+        copy
+    }
+
     /// How many entity lists the feed holds.
     #[must_use]
     pub const fn held_count(&self) -> usize {
@@ -1046,9 +1067,10 @@ impl ViewFeed {
         }
     }
 
-    /// The gun `asset`, in its row's `slot`, fired on `tick`, seen by the
+    /// The gun `asset`, in its row's `slot`, fired on `tick`, told to the
     /// seats in `witnesses` (decisions-log item 289): its last shot, and each
-    /// witness's. A gun of a new generation in the row takes the slot.
+    /// witness's. The gun's own seat is among them while the gun is in touch
+    /// (M7's `sense2-push`). A gun of a new generation in the row takes the slot.
     ///
     /// # Errors
     ///
@@ -1085,13 +1107,13 @@ impl ViewFeed {
         Ok(())
     }
 
-    /// Whether `viewer` is told that the gun `asset`, in its row's `slot` and
-    /// of seat `owner`, fired since its last complete listing
-    /// (`ViewEntity.fired`; decisions-log item 289): a shot after that
-    /// listing, at a tick when a sensor that tells the viewer covered the
-    /// gun's place as the tick settled (a world line's witness test), or for a
-    /// viewer that owns the gun or whose fog is lifted when it is told, as a world
-    /// line is read; every shot for a spectator with no fog; none for a
+    /// Whether `viewer` is told that the gun `asset`, in its row's `slot`,
+    /// fired since its last complete listing (`ViewEntity.fired`;
+    /// decisions-log item 289): a shot after that listing, at a tick when a
+    /// sensor that tells the viewer covered the gun's place as the tick settled
+    /// (a world line's witness test) or when the gun was the viewer's own and
+    /// in touch, or for a viewer whose fog is lifted when it is told, as a
+    /// world line is read; every shot for a spectator with no fog; none for a
     /// spectator with fog or the admin, and none at a viewer's first listing.
     ///
     /// # Errors
@@ -1101,7 +1123,6 @@ impl ViewFeed {
         &mut self,
         viewer: Viewer,
         (slot, asset): (usize, u32),
-        owner: Option<u8>,
         fog: &crate::fog::FogPolicy,
     ) -> Result<bool, Error> {
         let Some(since) = self.slot(viewer)?.listed_at else {
@@ -1114,7 +1135,7 @@ impl ViewFeed {
             return Ok(false);
         }
         let told = match viewer {
-            Viewer::Seat(seat) if owner == Some(seat.raw()) || fog.unfogged(seat) => Some(last.any),
+            Viewer::Seat(seat) if fog.unfogged(seat) => Some(last.any),
             Viewer::Seat(seat) => last.seen.get(usize::from(seat.raw())).copied().flatten(),
             Viewer::Spectator { nofog: true } => Some(last.any),
             Viewer::Spectator { nofog: false } | Viewer::Admin => None,
@@ -1826,12 +1847,12 @@ fn entitled_bytes<V: Vision>(
             continue;
         }
         // A seat's own wall is its own, drawn to it wherever it stands, as its
-        // cable below and every other thing of its own is (the fog table's
-        // owner row): a wall beside a Stake no cable joins to the seat's group
-        // is still listed among its things, and would otherwise be drawn as
-        // the ground it was built on (M7's `sense2-told`, until `sense2-push`
-        // draws such a Stake at its last report). Only the wall's own voxels:
-        // what happened to the ground round it is told by sight, as ever.
+        // cable below is (the fog table's owner row; decisions-log item 361
+        // (3)): a wall beside a Stake no cable joins to the seat's group is
+        // still listed among its things, as that Stake is at its last report,
+        // and would otherwise be drawn as the ground it was built on. Only the
+        // wall's own voxels: what happened to the ground round it is told by
+        // sight, as ever.
         if pharmakos_sim::voxels::Material::from_raw(current)
             .wall_of()
             .is_some_and(|(owner, _)| owner == seat)
@@ -2603,11 +2624,13 @@ mod shots {
     use crate::fog::Viewer;
     use pharmakos_sim::tables::SeatId;
 
-    /// Who is told a gun fired (decisions-log item 289): its own seat and a
-    /// seat whose fog is lifted, every shot after their last listing; a seat
-    /// that saw the shot, that shot; a seat that did not, nothing; a
-    /// spectator with no fog, every shot; one with fog and the admin, none;
-    /// and nobody at a first listing, or of a shot before their last one.
+    /// Who is told a gun fired (decisions-log item 289): a seat among the
+    /// shot's witnesses, its own among them while the gun is in touch, that
+    /// shot; a seat that is not, its own among them while the gun is out of
+    /// touch (M7's `sense2-push`), nothing; a seat whose fog is lifted and a
+    /// spectator with no fog, every shot after their last listing; a spectator
+    /// with fog and the admin, none; and nobody at a first listing, or of a
+    /// shot before their last one.
     #[test]
     fn a_shot_is_told_to_who_may_see_it_after_their_last_listing() {
         use crate::fog::{Audience, FogPolicy, KnownVoxels};
@@ -2621,11 +2644,12 @@ mod shots {
         let blind = Viewer::Seat(SeatId::new(2));
         let all = Viewer::Spectator { nofog: true };
         let fogged = Viewer::Spectator { nofog: false };
+        let other = (3, 8);
         let viewers = [owner, witness, blind, all, fogged, Viewer::Admin];
         let fog = FogPolicy::fogged();
         for viewer in viewers {
             assert_eq!(
-                feed.fired(viewer, gun, Some(0), &fog).ok(),
+                feed.fired(viewer, gun, &fog).ok(),
                 Some(false),
                 "a first listing"
             );
@@ -2638,17 +2662,25 @@ mod shots {
             &sight,
             [0, 1, 2].map(SeatId::new),
             &Audience::World {
-                owner: Some(SeatId::new(0)),
+                owner: None,
                 at,
                 top: pharmakos_sim::sight::rows::Height::PLACE,
             },
         )
         .expect("three seats");
+        // Out of touch, its own seat is told it as any other is.
+        feed.note_shot(other, Tick::new(12), witnesses)
+            .expect("a slot");
+        assert!(
+            !feed.fired(owner, other, &fog).expect("a slot"),
+            "its own seat, which did not see it"
+        );
+        // In touch, its own seat is a witness.
+        let witnesses = witnesses.with(SeatId::new(0)).expect("a seat");
         feed.note_shot(gun, Tick::new(12), witnesses)
             .expect("a slot");
-        let told =
-            |feed: &mut ViewFeed, viewer| feed.fired(viewer, gun, Some(0), &fog).expect("a slot");
-        assert!(told(&mut feed, owner), "its own seat");
+        let told = |feed: &mut ViewFeed, viewer| feed.fired(viewer, gun, &fog).expect("a slot");
+        assert!(told(&mut feed, owner), "its own seat, in touch");
         assert!(told(&mut feed, witness), "a seat that saw it");
         assert!(!told(&mut feed, blind), "not a seat that did not");
         assert!(told(&mut feed, all), "a spectator with no fog");
@@ -2657,7 +2689,7 @@ mod shots {
         let mut lifted = FogPolicy::fogged();
         lifted.eliminate(SeatId::new(2));
         assert_eq!(
-            feed.fired(blind, gun, Some(0), &lifted).ok(),
+            feed.fired(blind, gun, &lifted).ok(),
             Some(true),
             "a seat whose fog is lifted when it is told, as a world line is read"
         );
@@ -2681,21 +2713,24 @@ mod shots {
         feed.open_push_shots(2);
         let owner = Viewer::Seat(SeatId::new(0));
         let fog = FogPolicy::fogged();
+        let owners = crate::feed::Witnesses::NONE
+            .with(SeatId::new(0))
+            .expect("a seat");
         feed.end_listing(owner, Tick::new(1)).expect("listed");
-        feed.note_shot((1, 70), Tick::new(2), crate::feed::Witnesses::NONE)
+        feed.note_shot((1, 70), Tick::new(2), owners)
             .expect("a slot");
         assert!(
-            !feed.fired(owner, (1, 71), Some(0), &fog).expect("a slot"),
+            !feed.fired(owner, (1, 71), &fog).expect("a slot"),
             "not the new gun"
         );
-        feed.note_shot((1, 71), Tick::new(3), crate::feed::Witnesses::NONE)
+        feed.note_shot((1, 71), Tick::new(3), owners)
             .expect("a slot");
         assert!(
-            feed.fired(owner, (1, 71), Some(0), &fog).expect("a slot"),
+            feed.fired(owner, (1, 71), &fog).expect("a slot"),
             "its own shot"
         );
         assert!(
-            !feed.fired(owner, (1, 70), Some(0), &fog).expect("a slot"),
+            !feed.fired(owner, (1, 70), &fog).expect("a slot"),
             "not the old gun"
         );
         assert!(

@@ -24,6 +24,21 @@
 //!    inclusion**: what a viewer may not see is absent, and nothing says how
 //!    much was left out.
 //!
+//! # What a seat is told of its own things outside a Lull
+//!
+//! In a Lull a seat knows all its own. In a Push and its recap it is told how a
+//! thing of its own stands only while that thing is in touch, or while a sensor
+//! that tells the seat sees it (M7's `sense2-push`; [`crate::own`],
+//! `docs/design/sensing.md`, section 7). Any other is listed at its **last
+//! report**: where it was, what it is, and how long ago
+//! (`last_report_age_ms`), with nothing of how it is now. A unit that fell out
+//! of touch is listed so beside the ones that stand, and nothing in the answer
+//! tells the two apart. [`Reading::shown`] is the one place that decides.
+//!
+//! The test switch (`crate::unreported`) draws the same Push from every
+//! sensor of the seat's own instead, and marks what the seat was not told
+//! (`unreported`), for one token and from a feed of its own.
+//!
 //! # Never on the wire
 //!
 //! A destination, a route, a step or a rule index, a mandate, a treasury, a
@@ -46,16 +61,20 @@ use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
 use pharmakos_proto::said;
 use pharmakos_sim::math::quantity::Tick;
-use pharmakos_sim::sight::SensorKind;
-use pharmakos_sim::tables::{BeaconId, NOT_RUINED, SeatId, StructureKind, UnitKind};
+use pharmakos_sim::runner::MatchPhase;
+use pharmakos_sim::sight::{Sensor, SensorKind};
+use pharmakos_sim::tables::{BeaconId, NOT_RUINED, SeatId, StructureKind, UnitId, UnitKind};
 use pharmakos_sim::world::World;
 
 use crate::error::Error;
 use crate::feed::ViewCursor;
-use crate::fog::{Audience, FogFilter, FogPolicy, Viewer, Vision};
+use crate::fog::{Audience, FogFilter, Viewer, Vision};
+use crate::host::EverySensor;
+use crate::own;
 use crate::rpc::Request;
 use crate::strings;
-use crate::surface::Surface;
+use crate::surface::knowledge::{age_ms, wire_age};
+use crate::surface::{Caller, Surface};
 use crate::view;
 use crate::viewfeed::{ShellKey, Sight, VIEW_PAGE_BYTES, ViewFeed, WallKey};
 
@@ -67,7 +86,9 @@ const KIND_ENUM: &str = "gp.api.v1.ViewEntity.Kind";
 pub(super) const GRADE_ENUM: &str = "gp.api.v1.ViewEntity.Grade";
 
 impl Surface {
-    /// `get_view`: terrain and entities, as this viewer may see them.
+    /// `get_view`: terrain and entities, as this viewer may see them, and, to
+    /// the one token the test switch is offered to, whether it is on
+    /// (`crate::unreported`).
     ///
     /// # Errors
     ///
@@ -78,12 +99,42 @@ impl Surface {
     /// answer is to ask for a keyframe.
     pub(super) fn get_view<V: Vision>(
         &mut self,
-        subject: crate::token::Subject,
+        caller: Caller,
         held: crate::scopes::ScopeSet,
         request: &Request,
         vision: &V,
     ) -> Result<Json, Error> {
-        let viewer = self.viewer_of(subject, held);
+        let viewer = self.viewer_of(caller.subject, held);
+        let switch = self
+            .unreported
+            .as_ref()
+            .and_then(|switch| switch.told_to(caller.handle));
+        let mut answer = self.view_page(viewer, request, vision, switch == Some(true))?;
+        if let Some(on) = switch {
+            // Written only where they are true, as proto3 JSON writes a bool.
+            let mut fields = vec![(String::from("unreported_view_available"), Json::Bool(true))];
+            if on {
+                fields.push((String::from("unreported_view_on"), Json::Bool(true)));
+            }
+            extend(&mut answer, fields)?;
+        }
+        Ok(answer)
+    }
+
+    /// One page of `viewer`'s view: the match's own feed, or, with
+    /// `unreported` in a Push whose fog hides something from the viewer, the
+    /// test switch's.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::get_view`].
+    fn view_page<V: Vision>(
+        &mut self,
+        viewer: Viewer,
+        request: &Request,
+        vision: &V,
+        unreported: bool,
+    ) -> Result<Json, Error> {
         // An absent cursor and an empty one are the same request, a
         // keyframe: proto3 JSON writes no default string at all.
         let asked = request.string_param("cursor")?.map(str::to_owned);
@@ -93,14 +144,13 @@ impl Surface {
             ));
         }
         let at_ms = self.segment_elapsed_ms().raw();
-        let view_id = self.views.view_id();
 
         if !watches_the_world(viewer) {
             // Built by inclusion: an empty view rather than a refusal, because
             // there is nothing wrong with the call -- there is simply nothing
             // in the world this token may be told about.
             let caught_up = ViewCursor {
-                view_id,
+                view_id: self.views.view_id(),
                 from_seq: self.views.seq(),
                 to_seq: self.views.seq(),
                 index: 0,
@@ -109,83 +159,79 @@ impl Surface {
             return Ok(render(at_ms, &[], &[], caught_up, true));
         }
 
-        let cursor = match asked.as_deref() {
-            None | Some("") => None,
-            Some(text) => Some(ViewCursor::parse(text, view_id)?),
-        };
-
         let unfogged = match viewer {
             Viewer::Seat(seat) => self.fog_policy().unfogged(seat),
             Viewer::Spectator { nofog } => nofog,
             Viewer::Admin => false,
         };
         let key = self.sight_key(viewer)?;
+        // The key of the test switch's view, and with it whether this page is
+        // one of them. Fog lifted leaves nothing unreported to show.
+        let every_key =
+            if unreported && !unfogged && self.host()?.runner().phase() == MatchPhase::Push {
+                Some(self.every_sight_key(viewer)?)
+            } else {
+                None
+            };
 
-        // Three disjoint fields, borrowed field by field: the feed is written,
-        // the world and the policy are read, and no accessor of `Surface`
-        // could hold all three at once.
+        // Disjoint fields, borrowed field by field: the feeds are written, the
+        // world and the policy are read, and no accessor of `Surface` could
+        // hold them all at once.
         let Surface {
-            views, host, fog, ..
+            views,
+            unreported,
+            told_losses,
+            host,
+            fog,
+            ..
         } = self;
         let host = host
             .as_ref()
             .ok_or_else(|| Error::internal("this gateway is not hosting a match"))?;
         let world = host.world();
-        // `ViewEntity.fired` is told in a Push only, and compares listings by the world's tick.
-        let now = host.runner().tick();
-        let in_push = host.runner().phase() == pharmakos_sim::runner::MatchPhase::Push;
-        let voxels = world.voxels();
-        views.refresh(viewer, Sight { unfogged, key }, voxels, vision)?;
-        let page = views.page(viewer, cursor, voxels)?;
-        if !page.complete {
-            return Ok(render(at_ms, &page.chunks, &[], page.next, false));
-        }
-        // The chunks are all sent: the entities follow, on this page and as
-        // many more as they need (S3's `outcap`), each page cut from one list.
-        // A fresh list is taken when the chunks end; a cursor into the
-        // entities pages the list held for its listing.
-        let (list, offset, held) = match cursor {
-            Some(asked) => match asked.entities {
-                Some(place) => (
-                    views.held_entities(viewer, asked)?,
-                    place.offset,
-                    Some(place.list),
-                ),
-                None => (
-                    std::sync::Arc::from(visible_entities(
-                        views, world, fog, vision, viewer, now, in_push,
-                    )?),
-                    0,
-                    None,
-                ),
-            },
-            None => (
-                std::sync::Arc::from(visible_entities(
-                    views, world, fog, vision, viewer, now, in_push,
-                )?),
-                0,
-                None,
-            ),
-        };
-        // The listing's own stamps: what it is measured against (a keyframe
-        // is measured against nothing, stamp zero), and the stamp it was
-        // started at, which its last page hands back.
-        let listing = Listing {
-            view_id,
-            from_seq: match cursor {
-                Some(asked) => asked.from_seq,
-                None => 0,
-            },
-            to_seq: page.next.to_seq,
-        };
-        entity_page(
-            views,
+        let every = EverySensor::of(world);
+        let phase = host.runner().phase();
+        let told = Reading {
+            world,
+            filter: FogFilter::new(fog, vision),
             viewer,
-            listing,
-            &page,
-            at_ms,
-            Entities { list, offset, held },
-        )
+            // `ViewEntity.fired` is told in a Push only, and compares listings
+            // by the world's tick.
+            now: host.runner().tick(),
+            in_push: phase == MatchPhase::Push,
+            by_report: own::told_by_report(viewer, phase, fog),
+            told_losses,
+            every: None,
+        };
+        let voxels = world.voxels();
+        let told_sight = Sight { unfogged, key };
+        let Some(key) = every_key else {
+            let view_id = views.view_id();
+            let cursor = cursor_of(asked.as_deref(), view_id)?;
+            views.refresh(viewer, told_sight, voxels, vision)?;
+            return view_page_of(views, &told, cursor, voxels, at_ms, |views| {
+                visible_entities(views, &told)
+            });
+        };
+        let feed = unreported
+            .as_mut()
+            .ok_or_else(|| Error::internal("a view of the test switch in a match that has none"))?
+            .feed_for(views, viewer)?;
+        let cursor = cursor_of(asked.as_deref(), feed.view_id())?;
+        // The match's own feed is brought up to date exactly as it is with the
+        // switch off, and what it lists is thrown away: every other reader is
+        // answered from it, and none may tell that the switch is on.
+        views.refresh(viewer, told_sight, voxels, vision)?;
+        feed.refresh(viewer, Sight { unfogged, key }, voxels, &every)?;
+        let shown = Reading {
+            filter: FogFilter::new(fog, vision),
+            every: Some(every),
+            ..told
+        };
+        view_page_of(feed, &shown, cursor, voxels, at_ms, |feed| {
+            visible_entities(views, &told)?;
+            visible_entities(feed, &shown)
+        })
     }
 
     /// A digest of the sensors that tell the viewer what they see, as the sim
@@ -230,18 +276,219 @@ impl Surface {
             return Ok(0);
         };
         let world = self.host()?.world();
-        let mut bytes: Vec<u8> = Vec::new();
-        let mut at: usize = 0;
-        while let Some((sensor, next)) = world.told_sensor_at(seat, at) {
-            at = next;
-            bytes.push(sensor_tag(sensor.kind));
-            for axis in sensor.centre {
-                bytes.extend_from_slice(&axis.raw().to_le_bytes());
+        Ok(digest_of_sensors(|at| world.told_sensor_at(seat, at)))
+    }
+
+    /// [`Surface::sight_key`] over **every** sensor of the viewer's own, told
+    /// or not: the test switch's view is drawn from them all, and only that
+    /// view reads this.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::host`].
+    fn every_sight_key(&self, viewer: Viewer) -> Result<u64, Error> {
+        let Viewer::Seat(seat) = viewer else {
+            return Ok(0);
+        };
+        let world = self.host()?.world();
+        Ok(digest_of_sensors(|at| {
+            let mut at = at;
+            while let Some((sensor, next)) = world.sensor_at(at) {
+                if sensor.seat == seat {
+                    return Some((sensor, next));
+                }
+                at = next;
             }
-            bytes.extend_from_slice(&sensor.radius.raw().to_le_bytes());
-            bytes.extend_from_slice(&sensor.eye.voxels().to_le_bytes());
+            None
+        }))
+    }
+}
+
+/// A digest of the sensors a walk gives, from its position 0: `next_at` is the
+/// walk, the sensor at or after a position and the position after it.
+fn digest_of_sensors(next_at: impl Fn(usize) -> Option<(Sensor, usize)>) -> u64 {
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut at: usize = 0;
+    while let Some((sensor, next)) = next_at(at) {
+        at = next;
+        bytes.push(sensor_tag(sensor.kind));
+        for axis in sensor.centre {
+            bytes.extend_from_slice(&axis.raw().to_le_bytes());
         }
-        Ok(pharmakos_sim::digest(&bytes))
+        bytes.extend_from_slice(&sensor.radius.raw().to_le_bytes());
+        bytes.extend_from_slice(&sensor.eye.voxels().to_le_bytes());
+    }
+    pharmakos_sim::digest(&bytes)
+}
+
+/// The cursor a call asked with, of the view `view_id`: an absent one and an
+/// empty one are a keyframe.
+///
+/// # Errors
+///
+/// As [`ViewCursor::parse`].
+fn cursor_of(asked: Option<&str>, view_id: u64) -> Result<Option<ViewCursor>, Error> {
+    match asked {
+        None | Some("") => Ok(None),
+        Some(text) => ViewCursor::parse(text, view_id).map(Some),
+    }
+}
+
+/// One page of `views` for the viewer of `reading`, which has been refreshed:
+/// its chunks, and, once they are all sent, its entities. A fresh list of them,
+/// `list`'s, is taken when the chunks end; a cursor into the entities pages the
+/// list held for its listing (S3's `outcap`), each page cut from one list.
+///
+/// # Errors
+///
+/// As [`Surface::get_view`].
+fn view_page_of<V: Vision>(
+    views: &mut ViewFeed,
+    reading: &Reading<'_, V>,
+    cursor: Option<ViewCursor>,
+    voxels: &pharmakos_sim::voxels::VoxelStore,
+    at_ms: i32,
+    list: impl FnOnce(&mut ViewFeed) -> Result<Vec<Json>, Error>,
+) -> Result<Json, Error> {
+    let viewer = reading.viewer;
+    let page = views.page(viewer, cursor, voxels)?;
+    if !page.complete {
+        return Ok(render(at_ms, &page.chunks, &[], page.next, false));
+    }
+    let entities = match cursor.and_then(|asked| asked.entities.map(|place| (asked, place))) {
+        Some((asked, place)) => Entities {
+            list: views.held_entities(viewer, asked)?,
+            offset: place.offset,
+            held: Some(place.list),
+        },
+        None => Entities {
+            list: std::sync::Arc::from(list(views)?),
+            offset: 0,
+            held: None,
+        },
+    };
+    // The listing's own stamps: what it is measured against (a keyframe is
+    // measured against nothing, stamp zero), and the stamp it was started at,
+    // which its last page hands back.
+    let listing = Listing {
+        view_id: views.view_id(),
+        from_seq: match cursor {
+            Some(asked) => asked.from_seq,
+            None => 0,
+        },
+        to_seq: page.next.to_seq,
+    };
+    entity_page(views, viewer, listing, &page, at_ms, entities)
+}
+
+/// What one listing is read from: the world, what the viewer is told of it,
+/// and, for the test switch's view, what every sensor of the viewer's sees.
+struct Reading<'a, V: Vision> {
+    world: &'a World,
+    /// What the viewer is told, in every view: what the test switch adds is
+    /// measured against it.
+    filter: FogFilter<'a, V>,
+    viewer: Viewer,
+    now: Tick,
+    in_push: bool,
+    /// Whether the viewer is told its own things by their last reports
+    /// ([`own::told_by_report`]).
+    by_report: bool,
+    /// The viewer's own units whose fall it was told
+    /// (`Surface::told_losses`).
+    told_losses: &'a BTreeSet<u32>,
+    /// Every sensor of the viewer's own, in the test switch's view and in no
+    /// other.
+    every: Option<EverySensor<'a>>,
+}
+
+/// How a listing shows one thing of the world.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Shown {
+    /// Not at all.
+    Hidden,
+    /// As it stands.
+    Live,
+    /// As it stands, marked as not reported: the test switch's view only.
+    Unreported,
+    /// At its last report, on this tick.
+    LastReport(u32),
+}
+
+impl<V: Vision> Reading<'_, V> {
+    /// Whether `owner` is the viewer's own seat.
+    fn is_own(&self, owner: Option<u8>) -> bool {
+        matches!((self.viewer, owner), (Viewer::Seat(seat), Some(owner)) if seat.raw() == owner)
+    }
+
+    /// How the listing shows a thing of `owner`'s, `top` high, standing at
+    /// `at`, whose last report was on tick `out` when it is out of touch
+    /// ([`crate::own`]).
+    ///
+    /// A thing of the viewer's own is shown as it stands while it is in touch,
+    /// and one out of touch exactly as anybody's thing is, where the viewer is
+    /// told what a sensor sees; failing that, at its last report. Everybody
+    /// else's is the fog filter's.
+    fn shown(&self, owner: Option<u8>, at: Voxel, top: Height, out: Option<u32>) -> Shown {
+        let own = self.is_own(owner);
+        let out = if own && self.by_report { out } else { None };
+        // A thing out of touch is asked as nobody's own.
+        let asked = if out.is_some() { None } else { owner };
+        if self.filter.visible(self.viewer, &world_at(asked, at, top)) {
+            return Shown::Live;
+        }
+        match (out, self.every, self.viewer) {
+            (Some(_), Some(_), _) => Shown::Unreported,
+            (Some(tick), None, _) => Shown::LastReport(tick),
+            (None, Some(every), Viewer::Seat(seat)) if every.sees(seat, &at, top) => {
+                Shown::Unreported
+            }
+            (None, _, _) => Shown::Hidden,
+        }
+    }
+
+    /// [`Reading::shown`] for one voxel of a wall of `owner`'s, by the column
+    /// rule the ground is drawn by ([`FogFilter::ground_visible`]).
+    fn ground_shown(&self, owner: SeatId, at: Voxel) -> Shown {
+        if self.filter.ground_visible(self.viewer, Some(owner), &at) {
+            return Shown::Live;
+        }
+        match (self.every, self.viewer) {
+            (Some(every), Viewer::Seat(seat))
+                if every
+                    .ground_shown_from(seat, at.x, at.y)
+                    .is_some_and(|floor| at.z >= floor) =>
+            {
+                Shown::Unreported
+            }
+            _ => Shown::Hidden,
+        }
+    }
+
+    /// `listed`, given its last field, `unreported`, where `shown` says so.
+    ///
+    /// # Errors
+    ///
+    /// As [`extend`].
+    fn marked(mut listed: Json, shown: Shown) -> Result<Json, Error> {
+        if shown == Shown::Unreported {
+            extend(
+                &mut listed,
+                vec![(String::from("unreported"), Json::Bool(true))],
+            )?;
+        }
+        Ok(listed)
+    }
+
+    /// `listed`, a thing drawn at its last report, on `tick`, given its age.
+    ///
+    /// # Errors
+    ///
+    /// As [`extend`] and [`age_ms`].
+    fn reported(&self, mut listed: Json, tick: u32) -> Result<Json, Error> {
+        let age = wire_age(age_ms(self.now.raw(), tick)?)?;
+        extend(&mut listed, vec![(String::from("last_report_age_ms"), age)])?;
+        Ok(listed)
     }
 }
 
@@ -474,7 +721,9 @@ impl Titles {
 /// row, which is ascending by id, then shells in firing order, then the
 /// viewer's own cables in the order the sim named them (S4's slice 3). The first three
 /// are
-/// ascending by id. Built by inclusion: a row the filter refuses is simply not
+/// ascending by id. After the units that are shown as they stand come the
+/// viewer's own at their last reports, ascending by id ([`reported_units`]).
+/// Built by inclusion: a row the filter refuses is simply not
 /// here, and nothing counts what was refused.
 ///
 /// A destroyed asset is not listed: a thing with no hit points left is gone.
@@ -493,25 +742,19 @@ impl Titles {
 /// the wire's `uint32`.
 fn visible_entities<V: Vision>(
     views: &mut ViewFeed,
-    world: &World,
-    fog: &FogPolicy,
-    vision: &V,
-    viewer: Viewer,
-    now: Tick,
-    in_push: bool,
+    reading: &Reading<'_, V>,
 ) -> Result<Vec<Json>, Error> {
-    let filter = FogFilter::new(fog, vision);
     let titles = Titles::new();
     let mut out: Vec<Json> = Vec::new();
-    views.begin_listing(viewer)?;
-    visible_beacons(views, world, &filter, viewer, in_push, &mut out)?;
-    visible_units(views, world, &filter, viewer, in_push, &mut out)?;
-    visible_structures(views, world, &filter, viewer, &titles, in_push, &mut out)?;
-    visible_walls(views, world, &filter, viewer, &titles, &mut out)?;
-    visible_wrecks(views, world, &filter, viewer, &mut out)?;
-    visible_shells(views, world, &filter, viewer, &mut out)?;
-    visible_cables(views, world, &filter, viewer, &titles, &mut out)?;
-    views.end_listing(viewer, now)?;
+    views.begin_listing(reading.viewer)?;
+    visible_beacons(views, reading, &mut out)?;
+    visible_units(views, reading, &mut out)?;
+    visible_structures(views, reading, &titles, &mut out)?;
+    visible_walls(views, reading, &titles, &mut out)?;
+    visible_wrecks(views, reading, &mut out)?;
+    visible_shells(views, reading, &mut out)?;
+    visible_cables(views, reading, &titles, &mut out)?;
+    views.end_listing(reading.viewer, reading.now)?;
     Ok(out)
 }
 
@@ -705,12 +948,10 @@ fn house_line_field(world: &World, id: u32) -> Result<(String, Json), Error> {
 /// As [`visible_entities`].
 fn visible_beacons<V: Vision>(
     views: &mut ViewFeed,
-    world: &World,
-    filter: &FogFilter<'_, V>,
-    viewer: Viewer,
-    in_push: bool,
+    reading: &Reading<'_, V>,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
+    let Reading { world, viewer, .. } = *reading;
     let beacons = world.beacons();
     for row in 0..beacons.ids().len() {
         let hp = column(beacons.hit_points().get(row), "beacon", "hit-point")?;
@@ -720,10 +961,16 @@ fn visible_beacons<V: Vision>(
         let owner = column(beacons.seats().get(row), "beacon", "seat")?;
         let at = view::voxel_of(column(beacons.positions().get(row), "beacon", "position")?);
         let top = world.rules().beacon_row().heights.top;
-        if !filter.visible(viewer, &world_at(Some(owner), at, top)) {
+        let shown = reading.shown(Some(owner), at, top, own::stake_out(world, row));
+        if shown == Shown::Hidden {
             continue;
         }
         let id = column(beacons.ids().get(row), "beacon", "id")?;
+        if let Shown::LastReport(tick) = shown {
+            let listed = reported_beacon(views, reading, row, (owner, id), at)?;
+            out.push(reading.reported(listed, tick)?);
+            continue;
+        }
         let max = world.beacon_max_hp(BeaconId::new(id));
         // The sim's one radius, as `list_beacons` reads it, on the viewer's own
         // beacons only (S3's `probw`, item 1).
@@ -786,7 +1033,7 @@ fn visible_beacons<V: Vision>(
             let surety = surety_fields(views, world, viewer, beacon)?;
             // Study (M5's `study4`): a Stake's run, witnesses and proof are
             // its own seat's alone, as its surety is.
-            let study = study_field(views, world, owner, beacon, in_push)?;
+            let study = study_field(views, world, owner, beacon, reading.in_push)?;
             // Doubt, and a core's own gun stripped (M6's `tamp4a`): told to
             // the Stake's own seat alone, and never written false.
             let told = [
@@ -817,33 +1064,121 @@ fn visible_beacons<V: Vision>(
             None
         };
         let fired = fire_slot(world, asset)?;
-        tell_fired(
-            views,
-            filter,
-            viewer,
-            (fired, Some(owner)),
-            &mut listed,
-            in_push,
-        )?;
-        out.push(listed);
+        tell_fired(views, reading, fired, &mut listed)?;
+        out.push(Reading::<V>::marked(listed, shown)?);
     }
     Ok(())
 }
 
-/// The units of [`visible_entities`], in table order.
+/// The viewer's own Stake `id`, in `row`, at its last report: its name, that it
+/// is a Stake and whose, where it stands, and what its pressed record holds,
+/// which only the seat's own commander writes, by hand (`ViewEntity.grade`).
+/// The grade in force, which the seat's roll moves, is not told.
+///
+/// # Errors
+///
+/// As [`visible_entities`].
+fn reported_beacon<V: Vision>(
+    views: &mut ViewFeed,
+    reading: &Reading<'_, V>,
+    row: usize,
+    (owner, id): (u8, u32),
+    at: Voxel,
+) -> Result<Json, Error> {
+    let Reading { world, viewer, .. } = *reading;
+    let pressed = world
+        .pressed_grade(BeaconId::new(id))
+        .ok_or_else(|| Error::internal("a beacon the view lists has no pressed record"))?;
+    let armed = crate::surface::knowledge::core_beacon_of(world, SeatId::new(owner)) == Some(id);
+    let condition = Condition {
+        reach: if armed {
+            Some(view::core_reach(world.rules())?)
+        } else {
+            None
+        },
+        holdfast: Some(Holdfast {
+            in_force: pressed,
+            pressed: None,
+            entered: None,
+        }),
+        ..Condition::default()
+    };
+    let name = views.beacon_name(viewer, world, row)?;
+    Ok(entity(
+        &name,
+        "BEACON",
+        ("", strings::VIEW_BEACON),
+        Some(owner),
+        at,
+        condition,
+    ))
+}
+
+/// The viewer's own units at their last reports: every one out of touch, less
+/// those `drawn` as they stand, which a sensor that tells the viewer sees, and
+/// those whose fall it was told. In the order of their ids, the fallen among
+/// the standing, so that no order and no field says which is which.
+///
+/// # Errors
+///
+/// As [`visible_entities`].
+fn reported_units<V: Vision>(
+    views: &mut ViewFeed,
+    reading: &Reading<'_, V>,
+    drawn: &BTreeSet<u32>,
+    out: &mut Vec<Json>,
+) -> Result<(), Error> {
+    let (true, None, Viewer::Seat(seat)) = (reading.by_report, reading.every, reading.viewer)
+    else {
+        return Ok(());
+    };
+    for report in own::units_out_of(reading.world, seat) {
+        if drawn.contains(&report.unit) || reading.told_losses.contains(&report.unit) {
+            continue;
+        }
+        let kind = unit_kind(report.kind)?;
+        let handle = views.unit_handle(reading.viewer, report.unit)?;
+        let listed = entity(
+            &handle,
+            "UNIT",
+            (view::unit_subtype(kind), strings::unit_title(kind)),
+            Some(report.seat),
+            view::voxel_of(report.at),
+            Condition::default(),
+        );
+        out.push(reading.reported(listed, report.reported)?);
+    }
+    Ok(())
+}
+
+/// The unit kind a sim row holds as `raw`.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a kind this build does not name.
+fn unit_kind(raw: u8) -> Result<UnitKind, Error> {
+    UnitKind::from_id(raw).ok_or_else(|| {
+        Error::internal(said!(
+            "a unit row holds kind {}, which this build does not name",
+            raw
+        ))
+    })
+}
+
+/// The units of [`visible_entities`], in table order, and after them the
+/// viewer's own at their last reports ([`reported_units`]).
 ///
 /// # Errors
 ///
 /// As [`visible_entities`].
 fn visible_units<V: Vision>(
     views: &mut ViewFeed,
-    world: &World,
-    filter: &FogFilter<'_, V>,
-    viewer: Viewer,
-    in_push: bool,
+    reading: &Reading<'_, V>,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
+    let Reading { world, viewer, .. } = *reading;
     let units = world.units();
+    let mut drawn: BTreeSet<u32> = BTreeSet::new();
     for row in 0..units.ids().len() {
         let hp = column(units.hit_points().get(row), "unit", "hit-point")?;
         if column(units.frees().get(row), "unit", "free")? || !hp.is_alive() {
@@ -851,18 +1186,17 @@ fn visible_units<V: Vision>(
         }
         let owner = column(units.seats().get(row), "unit", "seat")?;
         let at = view::voxel_of(column(units.positions().get(row), "unit", "position")?);
-        let raw_kind = column(units.kinds().get(row), "unit", "kind")?;
-        let kind = UnitKind::from_id(raw_kind).ok_or_else(|| {
-            Error::internal(said!(
-                "a unit row holds kind {}, which this build does not name",
-                raw_kind
-            ))
-        })?;
+        let kind = unit_kind(column(units.kinds().get(row), "unit", "kind")?)?;
         let top = world.rules().unit(kind).heights.top;
-        if !filter.visible(viewer, &world_at(Some(owner), at, top)) {
+        let id = column(units.ids().get(row), "unit", "id")?;
+        let report = own::unit_out(world, UnitId::new(id)).map(|report| report.reported);
+        let shown = reading.shown(Some(owner), at, top, report);
+        if matches!(shown, Shown::Hidden | Shown::LastReport(_)) {
             continue;
         }
-        let id = column(units.ids().get(row), "unit", "id")?;
+        if report.is_some() {
+            drawn.insert(id);
+        }
         let heading = column(units.headings().get(row), "unit", "heading")?;
         let condition = Condition {
             hp: Some((
@@ -881,7 +1215,7 @@ fn visible_units<V: Vision>(
             at,
             condition,
         );
-        let (marked_by, confirmed) = marks_of(views, world, viewer, id)?;
+        let (marked_by, confirmed) = marks_of(views, reading, id)?;
         if !marked_by.is_empty() {
             let mut fields = vec![(
                 String::from("marked_by"),
@@ -900,23 +1234,16 @@ fn visible_units<V: Vision>(
         }
         let asset = if world.rules().unit(kind).weapon.is_some() {
             Some(asset_of(pharmakos_sim::knowledge::AssetId::of_unit(
-                pharmakos_sim::tables::UnitId::new(id),
+                UnitId::new(id),
             ))?)
         } else {
             None
         };
         let fired = fire_slot(world, asset)?;
-        tell_fired(
-            views,
-            filter,
-            viewer,
-            (fired, Some(owner)),
-            &mut listed,
-            in_push,
-        )?;
-        out.push(listed);
+        tell_fired(views, reading, fired, &mut listed)?;
+        out.push(Reading::<V>::marked(listed, shown)?);
     }
-    Ok(())
+    reported_units(views, reading, &drawn, out)
 }
 
 /// The work `owner`'s commander has under way at an enemy's gun or key-core
@@ -1023,29 +1350,26 @@ fn structure_asset(
     .map(Some)
 }
 
-/// Writes `ViewEntity.fired` on `listed`, the last field of an entity, for an armed asset
-/// (`asset`, `None` for one with no weapon) of seat `owner`: `true`, in a Push (`in_push`), when
-/// `viewer` may be told it fired since its last complete listing ([`ViewFeed::fired`]): at a
-/// tick when the viewer owned it, a sensor that tells it what it sees covered it (M7's
-/// `sense2-told`), or its fog was lifted (decisions-log item 289, which replaced item 283's
-/// window). It goes out with the asset, under the fog that
-/// lets the asset out.
+/// Writes `ViewEntity.fired` on `listed` for an armed asset (`fired`, its slot and id, `None`
+/// for one with no weapon): `true`, in a Push, when the viewer may be told it fired since its
+/// last complete listing ([`ViewFeed::fired`]): at a tick when the gun was its own and in touch,
+/// or a sensor that tells it what it sees covered the gun (M7's `sense2-told` and
+/// `sense2-push`), or its fog was lifted (decisions-log item 289, which replaced item 283's
+/// window). It goes out with the asset, under the fog that lets the asset out.
 ///
 /// # Errors
 ///
 /// [`crate::error::Code::Internal`] when the feed loses the viewer's slot.
 fn tell_fired<V: Vision>(
     views: &mut ViewFeed,
-    filter: &FogFilter<'_, V>,
-    viewer: Viewer,
-    (fired, owner): (Option<(usize, u32)>, Option<u8>),
+    reading: &Reading<'_, V>,
+    fired: Option<(usize, u32)>,
     listed: &mut Json,
-    in_push: bool,
 ) -> Result<(), Error> {
     let Some(gun) = fired else {
         return Ok(());
     };
-    if in_push && views.fired(viewer, gun, owner, filter.policy())? {
+    if reading.in_push && views.fired(reading.viewer, gun, reading.filter.policy())? {
         extend(listed, vec![(String::from("fired"), Json::Bool(true))])?;
     }
     Ok(())
@@ -1089,19 +1413,21 @@ fn extend(listed: &mut Json, fields: Vec<(String, Json)>) -> Result<(), Error> {
 /// unit `unit` now, in the order the marks were posted, each once: told only
 /// to the seat whose marks they are, and to a spectator with no fog (S4's
 /// slice 3; `ViewEntity.marked_by`). A mark whose Stake is gone names
-/// nothing: the sim drops it at its next beat. And whether one of them is not
+/// nothing: the sim drops it at its next beat. One whose Stake is out of touch
+/// is no news its seat has had, and is left out of every view but the test
+/// switch's (M7's `sense2-push`). And whether one of them is not
 /// in doubt, so that the contact counts for a card (`ViewEntity.unconfirmed`;
 /// M6's `tamp4a`).
 ///
 /// # Errors
 ///
 /// As [`visible_entities`].
-fn marks_of(
+fn marks_of<V: Vision>(
     views: &mut ViewFeed,
-    world: &World,
-    viewer: Viewer,
+    reading: &Reading<'_, V>,
     unit: u32,
 ) -> Result<(Vec<String>, bool), Error> {
+    let Reading { world, viewer, .. } = *reading;
     let mut names: Vec<String> = Vec::new();
     let mut confirmed = false;
     for mark in world.marks().rows() {
@@ -1119,6 +1445,12 @@ fn marks_of(
                 mark.seat,
                 mark.poster.raw()
             )));
+        }
+        if reading.by_report
+            && reading.every.is_none()
+            && own::stake_out(world, row.index()).is_some()
+        {
+            continue;
         }
         confirmed |= !world.beacons().is_in_doubt(mark.poster);
         let name = views.beacon_name(viewer, world, row.index())?;
@@ -1148,12 +1480,11 @@ fn marks_of(
 /// As [`visible_entities`].
 fn visible_cables<V: Vision>(
     views: &mut ViewFeed,
-    world: &World,
-    filter: &FogFilter<'_, V>,
-    viewer: Viewer,
+    reading: &Reading<'_, V>,
     titles: &Titles,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
+    let Reading { world, viewer, .. } = *reading;
     let kind = pharmakos_sim::tables::StructureKind::Cable;
     for (at, cable) in world.cables().rows().iter().enumerate() {
         if !private_to(viewer, Some(cable.seat)) {
@@ -1190,19 +1521,13 @@ fn visible_cables<V: Vision>(
         // The network is read from the voxels at a tick's end, and nothing
         // edits them between ticks, so the two always agree.
         let first = view::voxel_of(*from);
-        let cut_at = match (whole, gap) {
-            (true, None) => None,
+        let (cut_at, shown) = match (whole, gap) {
+            (true, None) => (None, Shown::Live),
             (false, Some([x, y])) => {
                 let ground = view::voxel_of(world.standing_point([x, y, 0]));
-                let seen = filter.visible(
-                    viewer,
-                    &Audience::World {
-                        owner: None,
-                        at: ground,
-                        top: pharmakos_sim::sight::rows::Height::PLACE,
-                    },
-                );
-                seen.then_some(Voxel { x, y, z: first.z })
+                let shown = reading.shown(None, ground, Height::PLACE, None);
+                let seen = shown != Shown::Hidden;
+                (seen.then_some(Voxel { x, y, z: first.z }), shown)
             }
             (true, Some(_)) | (false, None) => {
                 return Err(Error::internal(said!(
@@ -1232,7 +1557,7 @@ fn visible_cables<V: Vision>(
             fields.push((String::from("cut_at"), voxel(cut)));
         }
         extend(&mut listed, fields)?;
-        out.push(listed);
+        out.push(Reading::<V>::marked(listed, shown)?);
     }
     Ok(())
 }
@@ -1278,6 +1603,35 @@ fn gun_of(world: &World, row: usize, kind: StructureKind, ruined: bool) -> Resul
     })
 }
 
+/// Whether the structure in `row`, of seat `owner`, is a ruin. The sim marks a
+/// ruin twice -- its tick in `ruined_at`, and a no-seat owner -- and the two
+/// must agree.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] where they do not.
+fn is_ruined(world: &World, row: usize, owner: Option<u8>) -> Result<bool, Error> {
+    let ruined_at = column(
+        world.structures().ruined_at().get(row),
+        "structure",
+        "ruined-at",
+    )?;
+    let ruined = ruined_at != NOT_RUINED;
+    if ruined == owner.is_some() {
+        return Err(Error::internal(said!(
+            "structure row {} is {} by its ruined-at tick and {} by its seat",
+            row,
+            if ruined { "a ruin" } else { "standing" },
+            if owner.is_some() {
+                "a seat's"
+            } else {
+                "nobody's"
+            }
+        )));
+    }
+    Ok(ruined)
+}
+
 /// The structures of [`visible_entities`], in table order.
 ///
 /// # Errors
@@ -1285,13 +1639,11 @@ fn gun_of(world: &World, row: usize, kind: StructureKind, ruined: bool) -> Resul
 /// As [`visible_entities`].
 fn visible_structures<V: Vision>(
     views: &mut ViewFeed,
-    world: &World,
-    filter: &FogFilter<'_, V>,
-    viewer: Viewer,
+    reading: &Reading<'_, V>,
     titles: &Titles,
-    in_push: bool,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
+    let Reading { world, viewer, .. } = *reading;
     let structures = world.structures();
     for row in 0..structures.ids().len() {
         let hp = column(structures.hit_points().get(row), "structure", "hit-point")?;
@@ -1315,12 +1667,18 @@ fn visible_structures<V: Vision>(
             ))
         })?;
         let top = pharmakos_sim::sight::structure_top(world.rules(), kind);
-        if !filter.visible(viewer, &world_at(owner, at, top)) {
+        let shown = reading.shown(owner, at, top, own::structure_out(world, row));
+        if shown == Shown::Hidden {
             continue;
         }
+        // One whose Stake is out of touch is drawn at that Stake's last
+        // report, as the kind of thing it is and nothing of how it is now.
+        let last_report = matches!(shown, Shown::LastReport(_));
         let id = column(structures.ids().get(row), "structure", "id")?;
         let hp = match world.structure_max_hp(kind) {
-            Some(max) if owner.is_some() => Some((view::hp_wire(hp)?, view::hp_wire(max)?)),
+            Some(max) if owner.is_some() && !last_report => {
+                Some((view::hp_wire(hp)?, view::hp_wire(max)?))
+            }
             // A wall has no hit points of its own, and a ruin shows none.
             _ => None,
         };
@@ -1335,26 +1693,12 @@ fn visible_structures<V: Vision>(
         }
         let handle = views.structure_handle(viewer, id)?;
         // A ruin is listed as one (`ViewEntity.Kind.RUIN`), keeping the
-        // subtype of the structure it was and the handle it had. The sim
-        // marks a ruin twice -- its tick in `ruined_at`, and a no-seat owner --
-        // and the two must agree.
-        let ruined =
-            column(structures.ruined_at().get(row), "structure", "ruined-at")? != NOT_RUINED;
-        if ruined == owner.is_some() {
-            return Err(Error::internal(said!(
-                "structure row {} is {} by its ruined-at tick and {} by its seat",
-                row,
-                if ruined { "a ruin" } else { "standing" },
-                if owner.is_some() {
-                    "a seat's"
-                } else {
-                    "nobody's"
-                }
-            )));
-        }
+        // subtype of the structure it was and the handle it had.
+        let ruined = is_ruined(world, row, owner)?;
         // Going up: the sim's own column, told where the viewer may be told it
         // (S3's `probw`, item 2), and never on a ruin, which is nobody's.
         let building = !ruined
+            && !last_report
             && private_to(viewer, owner)
             && column(structures.building().get(row), "structure", "building")?;
         let name = titles.structure(kind)?;
@@ -1390,13 +1734,17 @@ fn visible_structures<V: Vision>(
             at,
             condition,
         );
+        if let Shown::LastReport(tick) = shown {
+            out.push(reading.reported(listed, tick)?);
+            continue;
+        }
         if !ruined && private_to(viewer, owner) {
             extend(&mut listed, own_structure_fields(world, row, kind, id)?)?;
         }
         let asset = structure_asset(world, kind, ruined, id)?;
         let fired = fire_slot(world, asset)?;
-        tell_fired(views, filter, viewer, (fired, owner), &mut listed, in_push)?;
-        out.push(listed);
+        tell_fired(views, reading, fired, &mut listed)?;
+        out.push(Reading::<V>::marked(listed, shown)?);
     }
     Ok(())
 }
@@ -1464,16 +1812,17 @@ fn own_structure_fields(
 /// whose size does not fit the wire's `uint32`.
 fn visible_walls<V: Vision>(
     views: &mut ViewFeed,
-    world: &World,
-    filter: &FogFilter<'_, V>,
-    viewer: Viewer,
+    reading: &Reading<'_, V>,
     titles: &Titles,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
+    let Reading { world, viewer, .. } = *reading;
     let title = titles.structure(StructureKind::Wall)?;
     let standing = views.standing_walls(world)?;
     let mut targets_of: Vec<(u8, Vec<WallTarget>)> = Vec::new();
     let mut groups: Vec<(u8, BTreeSet<[i32; 3]>)> = Vec::new();
+    // The voxels only the test switch's view shows, each of one seat's wall.
+    let mut untold: BTreeSet<[i32; 3]> = BTreeSet::new();
     for seat in seats_of(&standing) {
         let theirs = of_seat(&standing, seat).into_iter();
         if private_to(viewer, Some(seat)) {
@@ -1484,15 +1833,16 @@ fn visible_walls<V: Vision>(
         } else {
             let seen: BTreeSet<[i32; 3]> = theirs
                 .filter(|[x, y, z]| {
-                    filter.ground_visible(
-                        viewer,
-                        Some(SeatId::new(seat)),
-                        &Voxel {
-                            x: *x,
-                            y: *y,
-                            z: *z,
-                        },
-                    )
+                    let at = Voxel {
+                        x: *x,
+                        y: *y,
+                        z: *z,
+                    };
+                    let shown = reading.ground_shown(SeatId::new(seat), at);
+                    if shown == Shown::Unreported {
+                        untold.insert([*x, *y, *z]);
+                    }
+                    shown != Shown::Hidden
                 })
                 .collect();
             groups.extend(wall_groups(&seen).into_iter().map(|group| (seat, group)));
@@ -1513,7 +1863,13 @@ fn visible_walls<V: Vision>(
             })?;
             let (low, high) =
                 bounds(&group).ok_or_else(|| Error::internal("a wall group holds no voxel"))?;
-            out.push(wall_entity(&handle, title, seat, low, high)?);
+            let shown = if group.is_disjoint(&untold) {
+                Shown::Live
+            } else {
+                Shown::Unreported
+            };
+            let listed = wall_entity(&handle, title, seat, low, high)?;
+            out.push(Reading::<V>::marked(listed, shown)?);
         }
     }
     Ok(())
@@ -1734,30 +2090,31 @@ fn bounds(voxels: &BTreeSet<[i32; 3]>) -> Option<([i32; 3], [i32; 3])> {
 /// As [`visible_entities`].
 fn visible_wrecks<V: Vision>(
     views: &mut ViewFeed,
-    world: &World,
-    filter: &FogFilter<'_, V>,
-    viewer: Viewer,
+    reading: &Reading<'_, V>,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
+    let Reading { world, viewer, .. } = *reading;
     let wrecks = world.wrecks();
     for row in 0..wrecks.ids().len() {
         if column(wrecks.frees().get(row), "wreck", "free")? {
             continue;
         }
         let at = view::voxel_of(column(wrecks.positions().get(row), "wreck", "position")?);
-        if !filter.visible(viewer, &world_at(None, at, Height::PLACE)) {
+        let shown = reading.shown(None, at, Height::PLACE, None);
+        if shown == Shown::Hidden {
             continue;
         }
         let id = column(wrecks.ids().get(row), "wreck", "id")?;
         let handle = views.wreck_handle(viewer, id)?;
-        out.push(entity(
+        let listed = entity(
             &handle,
             "WRECK",
             ("", strings::VIEW_WRECK),
             None,
             at,
             Condition::default(),
-        ));
+        );
+        out.push(Reading::<V>::marked(listed, shown)?);
     }
     Ok(())
 }
@@ -1769,7 +2126,9 @@ fn visible_wrecks<V: Vision>(
 /// works out (S2's plan, `wgw`, amended by decisions-log item 148 (3) (h)).
 ///
 /// The fog filter decides who is sent it, as for every other thing in the
-/// world: the firing seat always (it is that seat's), a seat or spectator the
+/// world: the firing seat while the gun is in touch (it is that seat's; a shell
+/// from a gun out of touch is no news it has had, and has no last report, so
+/// it is told that one as anybody else's, M7's `sense2-push`), a seat or spectator the
 /// fog hides nothing from always, and any other seat only while its live
 /// vision covers the shell's **current** point. So an enemy sees a shell
 /// crossing its sight and is never handed its aim (the main session's ruling,
@@ -1787,11 +2146,10 @@ fn visible_wrecks<V: Vision>(
 /// held row the sim gives no position for.
 fn visible_shells<V: Vision>(
     views: &mut ViewFeed,
-    world: &World,
-    filter: &FogFilter<'_, V>,
-    viewer: Viewer,
+    reading: &Reading<'_, V>,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
+    let Reading { world, viewer, .. } = *reading;
     let tick = world.tick().raw();
     let shells = world.shells();
     let mut live: Vec<ShellKey> = Vec::new();
@@ -1833,18 +2191,26 @@ fn visible_shells<V: Vision>(
             ))
         })?;
         let at = view::voxel_of(now);
-        if !filter.visible(viewer, &world_at(Some(raw_owner), at, Height::PLACE)) {
+        let out_of_touch = own::asset_out(world, pharmakos_sim::knowledge::AssetId::new(firer));
+        let shown = reading.shown(
+            Some(raw_owner),
+            at,
+            Height::PLACE,
+            out_of_touch.then_some(tick),
+        );
+        if matches!(shown, Shown::Hidden | Shown::LastReport(_)) {
             continue;
         }
         let handle = views.shell_handle(viewer, key)?;
-        out.push(entity(
+        let listed = entity(
             &handle,
             "SHELL",
             ("", strings::VIEW_SHELL),
             Some(raw_owner),
             at,
             Condition::default(),
-        ));
+        );
+        out.push(Reading::<V>::marked(listed, shown)?);
     }
     views.forget_landed_shells(viewer, &live);
     Ok(())

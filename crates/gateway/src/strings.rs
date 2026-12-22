@@ -2549,6 +2549,21 @@ pub fn own_beacon(id: &str, mandate: &str, hit_points: u32) -> String {
     format!("Yours. Beacon {id} carries the {mandate} mandate and has {hit_points} HP.")
 }
 
+/// `get_beacon`'s prose for one of the seat's own beacons told at its last
+/// report (M7's `sense2-push`): where it stands and how long ago it last
+/// reported, and nothing of how it is now.
+#[must_use]
+pub fn own_beacon_reported(id: &str, at: Voxel, age_ms: u32) -> String {
+    format!(
+        "Yours. Beacon {id} is out of touch at ({}, {}, {}). Its last report was {} ago, and how \
+         it is now is not known.",
+        at.x,
+        at.y,
+        at.z,
+        whole_seconds_ago(age_ms),
+    )
+}
+
 /// `get_beacon`'s prose for another seat's beacon in sight now: whose it is and
 /// its hit points, as its summary carries them, and never its mandate (S2's
 /// plan, E9 and decision 5).
