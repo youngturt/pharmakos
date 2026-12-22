@@ -19,7 +19,7 @@ doctrines                   print the library's shipped doctrines in words, as o
 scenario run <file>         play a scenario headless and check its assertions on events and hashes; with --seeds, play an arm over a seed set and write a result instead
 arena <file> --seeds <file> play a scenario's seats against each other as contestants over the seed file --seeds names, every seed once from every seat, each match to its end, and write who won how often
 seat doctor                 check this installation and report what is wrong
-host                        serve one match to the game client over this process's stdio pipe; the lobby starts it, and it refuses a terminal
+host [--unreported-view]    serve one match to the game client over this process's stdio pipe; the lobby starts it, and it refuses a terminal
 match new --dir <dir>       experimental: start a headless match in a new folder, one seat played from outside through the commands below and every other seat built in
 match call <method>         experimental: make one gp.api.v1 call as that seat and print the answer; `set_ready` is what lets the Push play
 match submit <playbook>     experimental: submit a playbook file as that seat's orders for the round and print the verifier's report
@@ -44,6 +44,7 @@ match serve                 experimental: answer that seat's calls on this proce
     --seeds <file>          arena only: the seed file, which the arena needs: every seed is played once per rotation of the contestants over the seats, each seed replacing the scenario's map seed
     --format <text|json>    arena only: how the arena writes its result (default: text)
     --out <path>            arena only: the file the arena writes its result to (default: standard output)
+    --unreported-view       host only: for testing: let the game client switch its Push view between what its seat has been told and everything its seat's own sensors see; off until the client turns it on
     --dir <dir>             match only: the match's own folder: `new` makes it, and every other match command names it; one folder, one match
     --seed <seed>           match only: `new`: the match seed, `0x` and hex digits or decimal (default: 1)
     --seats <n>             match only: `new`: how many seats the match has (default: 2)

@@ -9,10 +9,12 @@
 //! [`Exit::ALL`] is produced by a case below, so the table, the help text, the
 //! generated reference and the behaviour are one thing rather than four.
 //!
-//! Everything runs **in process**: `pharmakos_gamectl::run` takes an argument
-//! list and gives back what would have been printed and what would have been
-//! exited with. No subprocess, no captured pipe, and therefore nothing to be
-//! flaky about.
+//! Everything but one test runs **in process**: `pharmakos_gamectl::run` takes
+//! an argument list and gives back what would have been printed and what would
+//! have been exited with. No subprocess, no captured pipe, and therefore
+//! nothing to be flaky about. The one is
+//! `only_a_host_started_with_the_flag_has_the_test_switch`: what it asks is what
+//! the process it starts will serve.
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -153,6 +155,9 @@ fn an_option_given_to_the_wrong_command_is_a_usage_error() {
         &["docs", "--operator", "easy"],
         &["schema", "--format", "json"],
         &["seat", "--out", "r.json", "doctor"],
+        // The Push view's test switch is the lobby's host's alone.
+        &["docs", "--unreported-view"],
+        &["match", "--unreported-view", "serve"],
     ] {
         let outcome = gamectl(args);
         assert_eq!(outcome.code, Exit::Usage, "{args:?}: {}", outcome.out);
@@ -174,6 +179,111 @@ fn an_option_given_to_the_wrong_command_is_a_usage_error() {
         .code,
         Exit::Ok
     );
+}
+
+/// `gamectl host` has the Push view's test switch only when it is started with
+/// `--unreported-view` (M7's `sense2-push`), asked of the process itself: the
+/// lobby's call that turns it is served by one started with the flag, and
+/// refused `NOT_FOUND` by one started without. Neither writes a token to its
+/// standard error.
+#[test]
+fn only_a_host_started_with_the_flag_has_the_test_switch() {
+    use pharmakos_gateway::serve::{Announce, Config, ConfigLine};
+    use std::io::{BufRead as _, Read as _, Write as _};
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("cli-test-switch-{}", std::process::id()));
+    let variable = if cfg!(target_os = "windows") {
+        "LOCALAPPDATA"
+    } else if cfg!(target_os = "macos") {
+        "HOME"
+    } else {
+        "XDG_DATA_HOME"
+    };
+    std::fs::create_dir_all(&home).expect("a scratch folder");
+    for flag in [None, Some("--unreported-view")] {
+        let line = ConfigLine {
+            config: Config {
+                match_id: format!("m-sense2-switch-{}", u8::from(flag.is_some())),
+                seed: 7,
+                seats: 2,
+                human_seat: Some(0),
+                segment_lengths_ms: vec![1_000],
+                round_limit: 1,
+                preset: pharmakos_gateway::probation::Preset::Custom,
+                first_round: None,
+                doctrines: Vec::new(),
+            },
+            resume: false,
+        }
+        .render();
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_gamectl"))
+            .arg("host")
+            .args(flag)
+            .current_dir(root())
+            .env(variable, &home)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("gamectl starts");
+        let mut stdin = child.stdin.take().expect("its standard input");
+        stdin.write_all(line.as_bytes()).expect("the config line");
+        stdin.flush().expect("sent");
+        let mut announced = String::new();
+        std::io::BufReader::new(child.stdout.take().expect("its standard output"))
+            .read_line(&mut announced)
+            .expect("an announce line");
+        let announce = Announce::parse(&announced).expect("an announce line");
+
+        // One call as the lobby, by hand: the upgrade, then one masked frame
+        // (a mask of zeros is one) short enough for a one-byte length.
+        let mut stream =
+            std::net::TcpStream::connect(("127.0.0.1", announce.port)).expect("a connection");
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(20)))
+            .expect("a read timeout");
+        let upgrade = format!(
+            "GET /seat HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUpgrade: websocket\r\n\
+             Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+             Sec-WebSocket-Version: 13\r\nAuthorization: Bearer {}\r\n\r\n",
+            announce.port, announce.admin_token
+        );
+        stream.write_all(upgrade.as_bytes()).expect("the upgrade");
+        let call =
+            r#"{"jsonrpc":"2.0","id":1,"method":"set_unreported_view","params":{"on":true}}"#;
+        let mut frame = vec![0x81, 0x80 | u8::try_from(call.len()).expect("a short call")];
+        assert!(call.len() < 126);
+        frame.extend_from_slice(&[0; 4]);
+        frame.extend_from_slice(call.as_bytes());
+        stream.write_all(&frame).expect("the call");
+        // Read until the answer says which of the two it is.
+        let mut read = Vec::new();
+        let answer = loop {
+            let mut chunk = [0_u8; 4096];
+            let got = stream.read(&mut chunk).expect("an answer");
+            assert!(got > 0, "the host closed the connection");
+            read.extend_from_slice(chunk.get(..got).expect("what was read"));
+            let text = String::from_utf8_lossy(&read).into_owned();
+            if text.contains("\"result\"") || text.contains("\"data\"") {
+                break text;
+            }
+        };
+        drop(stream);
+        drop(stdin);
+        let output = child.wait_with_output().expect("gamectl ends");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if flag.is_some() {
+            assert!(answer.contains("\"result\""), "{answer}");
+        } else {
+            assert!(answer.contains("NOT_FOUND"), "{answer}");
+        }
+        for token in [Some(&announce.admin_token), announce.seat_token.as_ref()] {
+            let token = token.expect("both tokens are announced");
+            assert!(!stderr.contains(token.as_str()), "a token on the console");
+            assert!(!answer.contains(token.as_str()), "a token in an answer");
+        }
+    }
+    std::fs::remove_dir_all(&home).expect("the scratch folder is removed");
 }
 
 #[test]
