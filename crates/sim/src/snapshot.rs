@@ -4128,8 +4128,9 @@ impl Snapshot {
             }
             let card = crate::rote::Card { when, act };
             // M6: a card that marks what the network marked, or fires at an
-            // unconfirmed contact, which no install stores (`E0531`).
-            if card.misuses_a_mark() {
+            // unconfirmed contact, which no install stores (`E0531`); M7: nor
+            // one that does more than mark a structure in sight (`E0532`).
+            if card.misuses_a_mark() || card.acts_on_a_structure() {
                 return Err(SnapshotError::OutOfRange("rote_act"));
             }
             rows.push(crate::rote::RoteRow {

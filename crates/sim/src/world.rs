@@ -5967,6 +5967,9 @@ impl World {
         if cards.iter().any(|card| card.misuses_a_mark()) {
             return Err(crate::rote::RoteRefusal::MisusesAMark);
         }
+        if cards.iter().any(|card| card.acts_on_a_structure()) {
+            return Err(crate::rote::RoteRefusal::ActsOnAStructure);
+        }
         self.rotes.install(beacon, machine, cards)?;
         self.mend(beacon, machine, &());
         Ok(())

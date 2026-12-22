@@ -202,10 +202,11 @@ pub const READING_ANSWERED: &str = "a contact it challenged has answered";
 /// `gp.v1.Reading.unanswered_in_arc` (S4's slice 2).
 pub const READING_UNANSWERED_IN_ARC: &str =
     "something moves in its arc that has not answered its challenge";
-/// `gp.v1.Reading.marked_in_range` (S4's slice 3; from M7's `sense1a`, the
-/// machine's own sight, decisions-log item 354).
+/// `gp.v1.Reading.marked_in_range` (S4's slice 3; from M7 the machine's own
+/// sight, decisions-log item 354, and for a mortar the place the mark names,
+/// `sense1b2-marks`).
 pub const READING_MARKED_IN_RANGE: &str = "a contact a Stake not in doubt marked is within its \
-     reach and its own sight, or a mortar's reach and your sight, in any direction";
+     reach and its own sight, or was marked within a mortar's reach, in any direction";
 /// `gp.v1.Reading.motion_in_reach` (M3; decisions-log item 299).
 pub const READING_MOTION_IN_REACH: &str = "something moves within its reach";
 /// `gp.v1.Reading.unanswered_in_reach` (M3; decisions-log item 299).
@@ -214,10 +215,13 @@ pub const READING_UNANSWERED_IN_REACH: &str =
 /// `gp.v1.Reading.stranger_in_holding` (M5, the arming alg).
 pub const READING_STRANGER_IN_HOLDING: &str =
     "a contact that has not answered its challenge stands in its Stake's holding";
-/// `gp.v1.Reading.unconfirmed_in_range` (M6; from M7's `sense1a`, the
-/// machine's own sight, decisions-log item 354).
+/// `gp.v1.Reading.unconfirmed_in_range` (M6; read as [`READING_MARKED_IN_RANGE`]
+/// is from M7).
 pub const READING_UNCONFIRMED_IN_RANGE: &str = "a contact only Stakes in doubt marked is within \
-     its reach and its own sight, or a mortar's reach and your sight, in any direction";
+     its reach and its own sight, or was marked within a mortar's reach, in any direction";
+/// `gp.v1.Reading.structure_in_sight` (M7's `sense1b2-marks`).
+pub const READING_STRUCTURE_IN_SIGHT: &str =
+    "an enemy building or Stake stands within its own sight, in any direction";
 /// A card whose reading is absent or unset.
 pub const READING_NOTHING: &str = "nothing the file names happens";
 /// Before the cards a rote may act on at a Commissioned Stake (S4's slice 3).

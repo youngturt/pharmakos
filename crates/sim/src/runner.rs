@@ -1545,6 +1545,9 @@ pub enum LayoutMachine {
     /// A card of the rote marks what the network marked, or fires at an
     /// unconfirmed contact (M6; `E0531`).
     MisusesAMark,
+    /// A card of the rote does anything but mark an enemy structure in its
+    /// machine's sight (M7; `E0532`).
+    ActsOnAStructure,
 }
 
 impl LayoutMachine {
@@ -1567,6 +1570,9 @@ impl LayoutMachine {
             }
             LayoutMachine::MisusesAMark => {
                 "a card marks what the network marked, or fires at an unconfirmed contact"
+            }
+            LayoutMachine::ActsOnAStructure => {
+                "a card does more than mark an enemy structure in sight"
             }
         }
     }

@@ -1298,22 +1298,22 @@ fn a_hold_on_an_unconfirmed_contact_holds_only_while_it_is_one() {
 }
 
 #[test]
-fn a_card_that_misuses_a_mark_is_never_stored() {
+fn a_card_that_misuses_a_mark_or_acts_on_a_structure_is_never_stored() {
+    use pharmakos_sim::rote::RoteRefusal::{ActsOnAStructure, MisusesAMark};
     let (runner, _, a, _) = marking_pair(true);
     let home = home_of(runner.world(), a);
     let machine = pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry);
     let raw = Act::Fire(pharmakos_sim::rote::Shot::RAW);
-    for (when, act) in [
-        (Reading::UnconfirmedInRange, raw),
-        (Reading::UnconfirmedInRange, Act::Mark),
-        (Reading::MarkedInRange, Act::Mark),
+    for (when, act, refusal) in [
+        (Reading::UnconfirmedInRange, raw, MisusesAMark),
+        (Reading::UnconfirmedInRange, Act::Mark, MisusesAMark),
+        (Reading::MarkedInRange, Act::Mark, MisusesAMark),
+        (Reading::StructureInSight, raw, ActsOnAStructure),
+        (Reading::StructureInSight, Act::HoldFire, ActsOnAStructure),
     ] {
         let card = Card { when, act };
         let mut world = runner.world().clone();
-        assert_eq!(
-            world.install_rote(home, machine, &[card]),
-            Err(pharmakos_sim::rote::RoteRefusal::MisusesAMark)
-        );
+        assert_eq!(world.install_rote(home, machine, &[card]), Err(refusal));
         assert_eq!(
             world.state_hash(),
             runner.world().state_hash(),
@@ -1324,7 +1324,11 @@ fn a_card_that_misuses_a_mark_is_never_stored() {
         save.rote_reading[0] = when.id();
         save.rote_act[0] = act.id();
         assert!(resumed(&save).is_err(), "{when:?} {act:?}");
-        save.rote_act[0] = Act::HoldFire.id();
+        let allowed = match refusal {
+            ActsOnAStructure => Act::Mark,
+            _ => Act::HoldFire,
+        };
+        save.rote_act[0] = allowed.id();
         assert!(resumed(&save).is_ok());
     }
 }

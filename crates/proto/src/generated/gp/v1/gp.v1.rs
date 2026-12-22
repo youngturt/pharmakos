@@ -1074,7 +1074,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.Card".into() }fn type_
 /// slice 3, the marks sent to it). One oneof, extended at the end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Reading {
-    #[prost(oneof="reading::Reading", tags="1, 2, 3, 4, 5, 6, 7, 8")]
+    #[prost(oneof="reading::Reading", tags="1, 2, 3, 4, 5, 6, 7, 8, 9")]
     pub reading: ::core::option::Option<reading::Reading>,
 }
 /// Nested message and enum types in `Reading`.
@@ -1135,6 +1135,11 @@ pub mod reading {
         /// Commissioned.
         #[prost(message, tag="8")]
         UnconfirmedInRange(super::UnconfirmedInRange),
+        /// A standing structure or Stake of another seat lies inside the machine's
+        /// own eyes, all round (M7; docs/design/sensing.md, section 4.1). A card
+        /// that reads it may only `mark` it (E0532). Needs Commissioned.
+        #[prost(message, tag="9")]
+        StructureInSight(super::StructureInSight),
     }
 }
 impl ::prost::Name for Reading {
@@ -1230,18 +1235,25 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.UnansweredInReach".int
 /// and it reaches every Stake the seat's network joins to that Stake, by
 /// buried cable, while the network joins them. It is read only from a later
 /// beat than the one it was posted on, and it lapses once the contact has
-/// gone unmarked for the rules table's `structures.mark_ms`, or once the
-/// contact is gone.
+/// gone unmarked for the rules table's `structures.mark_ms`, or, for a
+/// structure or a Stake, at once when the machine that marked it sees it gone
+/// from its place.
 ///
 /// A mark names a contact of another seat: a `mark` card whose reading finds
 /// one of the machine's own seat's units marks nothing.
 ///
-/// True while a marked contact lies inside the machine's weapon range, in
-/// any direction, its arc or not, and the machine itself sees it, or, for a
-/// mortar, its seat does: a mortar may fire on a mark it cannot see itself
-/// (M7; sensing.md, section 4.1). This is how a Sentry fires outside its own
-/// arc (holdfast.md, section 18). `fire` then
-/// takes the nearest such contact. A mark counts here only while a Stake that
+/// A mark names a place (M7; sensing.md, section 4.1): where the machine that
+/// marked the contact last saw it. The place moves with the contact while that
+/// machine sees it, and stands still from then on. Nobody is told where the
+/// contact went after, nor whether it still stands.
+///
+/// True while a marked contact lies inside the machine's weapon range, in any
+/// direction, its arc or not: for a mortar, by the place its mark names,
+/// whether it sees that place or not; for every other gun, while it sees the
+/// contact itself, a unit. This is how a Sentry fires outside its own arc
+/// (holdfast.md, section 18). `fire` then takes the nearest, and a mortar
+/// shells the mark's place. Only a mortar fires on a marked structure or
+/// Stake. A mark counts here only while a Stake that
 /// is not in doubt posted one of the contact, as `UnconfirmedInRange` says.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct MarkedInRange {
@@ -1259,8 +1271,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MarkedInRange".into() 
 /// marks and still fires on what its own sensors find.
 ///
 /// True while such a contact lies inside the machine's weapon range, in any
-/// direction, and the machine itself sees it, or, for a mortar, its seat does
-/// (M7; sensing.md, section 4.1). The one action a card may take on it is
+/// direction, read as `MarkedInRange` reads one: by the mark's place for a
+/// mortar, and by its own sight for every other gun. The one action a card may take on it is
 /// `hold_fire`. `fire` is refused, since no gun fires on a doubtful Stake's
 /// word alone, and `mark` is refused, since a machine marks only what its own
 /// sensor finds (E0531).
@@ -1271,6 +1283,20 @@ impl ::prost::Name for UnconfirmedInRange {
 const NAME: &'static str = "UnconfirmedInRange";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.UnconfirmedInRange".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.UnconfirmedInRange".into() }}
+/// True while a structure or a Stake of another seat stands inside the
+/// machine's own eyes: its vision radius and its line of sight, all round, its
+/// arc and its weapon's range or not (M7; sensing.md, section 4.1). A structure
+/// still going up counts; a ruin, which is nobody's, does not. `mark` then
+/// takes the nearest, ties to the lowest id, and is the one action a card may
+/// take on it (E0532): no gun fires on a structure by a card that sees it, and
+/// a mortar shells the place a mark of one names, through `marked_in_range`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StructureInSight {
+}
+impl ::prost::Name for StructureInSight {
+const NAME: &'static str = "StructureInSight";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StructureInSight".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StructureInSight".into() }}
 /// What a card does: only what its machine has. One oneof, extended at the
 /// end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

@@ -13,7 +13,7 @@
     reason = "clippy.toml sets allow-expect-in-tests and allow-unwrap-in-tests, but that configuration only recognises #[test] functions and #[cfg(test)] modules, not an integration test's helpers. A panic is this file's failure report, an out-of-bounds index in an assertion among them: these are panic lints, not determinism lints (AGENTS.md section 5)."
 )]
 
-use pharmakos_sim::events::{Event, EventKind};
+use pharmakos_sim::events::{ChallengeRead, ContactKind, Event, EventKind};
 use pharmakos_sim::holdfast::{Grade, Press};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::marks::MarkRow;
@@ -612,6 +612,196 @@ fn a_mark_follows_its_contact_while_its_marker_sees_it() {
         assert_eq!(now.at, last, "seen: {seen}");
         assert_eq!(now.seen, marked.seen, "no card marked it again");
     }
+}
+
+/// A Sentry that marks the structures and Stakes it sees.
+const MARKS_BUILDINGS: [Card; 1] = [Card {
+    when: Reading::StructureInSight,
+    act: Act::Mark,
+}];
+
+/// How many beats until a Sentry at a Stake cabled before the Push marks what
+/// it sees: the first ends with the network joined, and the second marks.
+const UNTIL_MARKED: u32 = 2;
+
+/// Seat 0's Sentry on the strip, marking the buildings it sees, on a Stake
+/// cabled to a second Stake whose gun, of `kind` at the strip's western end,
+/// runs `cards`; and a Generator and a Stake of seat 1's, both west of the
+/// Sentry, out of the quarter it faces and inside its eyes, the Generator the
+/// nearer.
+struct Buildings {
+    world: World,
+    sentry: AssetId,
+    gun: AssetId,
+    generator: StructureId,
+    stake: BeaconId,
+}
+
+fn buildings(kind: StructureKind, cards: &[Card]) -> Buildings {
+    let (mut world, [x, y], _) = strip();
+    let (sentry_at, sentry_stake) = (on(&world, x + 6, y), on(&world, x + 8, y - 6));
+    let (sentry_home, sentry) = gun_stake(
+        &mut world,
+        sentry_stake,
+        StructureKind::Sentry,
+        sentry_at,
+        &MARKS_BUILDINGS,
+    );
+    let (gun_at, gun_stake_at) = (on(&world, x - 13, y), on(&world, x - 8, y - 6));
+    let (gun_home, gun) = gun_stake(&mut world, gun_stake_at, kind, gun_at, cards);
+    assert!(world.lay_cable_directly(seat(0), sentry_home, gun_home));
+    let (stake_at, generator_at) = (on(&world, x - 4, y), on(&world, x + 1, y));
+    let stake = holding_fire(&mut world, seat(1), stake_at);
+    quiet(&mut world, stake);
+    let generator = world
+        .raise_structure(seat(1), stake, StructureKind::Generator, generator_at)
+        .expect("seat 1's Generator");
+    Buildings {
+        world,
+        sentry,
+        gun,
+        generator,
+        stake,
+    }
+}
+
+/// A Commissioned Sentry marks the nearest building it sees, behind it as
+/// well as before it, and a mortar the mark reaches shells its place. No other
+/// gun fires on a marked building, seeing it or not (M7's `sense1b2-marks`;
+/// `sensing.md`, section 4.1).
+#[test]
+fn a_commissioned_sentry_marks_a_structure_and_a_mortar_shells_it() {
+    for (kind, fires) in [
+        (StructureKind::Mortar, true),
+        (StructureKind::Autocannon, false),
+    ] {
+        let set = buildings(kind, &ON_A_MARK);
+        let generator = AssetId::of_structure(set.generator).expect("an asset");
+        let row = set.world.structures().row_of(set.generator).expect("it");
+        let place = set.world.structures().positions()[row.index()];
+        let target = Target::structure(set.world.rules(), StructureKind::Generator, place);
+        assert!(own_eyes_see(&set.world, set.sentry, target));
+        // The mortar does not see the building, and the autocannon does.
+        assert_eq!(own_eyes_see(&set.world, set.gun, target), !fires);
+        let mut runner = running(set.world);
+        let mut feed = Vec::new();
+        step(&mut runner, UNTIL_MARKED, &mut feed);
+        let mark = the_mark(runner.world());
+        assert_eq!(
+            (mark.contact, mark.contact_seat, mark.kind, mark.at),
+            (
+                generator.raw(),
+                1,
+                ContactKind::Structure(StructureKind::Generator),
+                place
+            )
+        );
+        step(&mut runner, 100, &mut feed);
+        let shot = fired_on_seat_1(&feed, set.gun);
+        assert_eq!(!shot.is_empty(), fires, "{kind:?}: {feed:?}");
+        assert!(fired_on_seat_1(&feed, set.sentry).is_empty(), "it marks");
+        if let Some(shot) = shot.first() {
+            assert_eq!(
+                ContactKind::at(
+                    shot.value,
+                    pharmakos_sim::events::FIRED_ON_CARD_KIND_SHIFT,
+                    pharmakos_sim::events::FIRED_ON_CARD_CLASS_SHIFT
+                ),
+                Some(ContactKind::Structure(StructureKind::Generator)),
+                "the line says a building, never the unit its kind's id names"
+            );
+            assert_eq!(runner.world().shells().aims().first(), Some(&place));
+        }
+    }
+}
+
+/// Raze `target`, by a hit nobody is credited with.
+fn raze(world: &mut World, target: DamageTarget) {
+    world
+        .request_damage(DamageOrder {
+            target,
+            amount: Damage::new(100_000).expect("a positive amount"),
+            by: seat(0),
+            source: None,
+        })
+        .expect("the order files");
+}
+
+/// A building stands still, so a mark of one lapses at once when the machine
+/// that marked it sees its place empty (item 351 (6), read of marks), and the
+/// next nearest is marked, a Stake among them. A building that falls where its
+/// marker no longer looks is told to nobody, and its mark runs its time.
+#[test]
+fn a_marked_structure_seen_gone_lapses_at_once() {
+    let resting = [Card {
+        when: Reading::MotionInReach,
+        act: Act::HoldFire,
+    }];
+    let set = buildings(StructureKind::Autocannon, &resting);
+    let generator = AssetId::of_structure(set.generator).expect("an asset");
+    let mut runner = running(set.world);
+    let mut feed = Vec::new();
+    step(&mut runner, UNTIL_MARKED, &mut feed);
+    let marked = the_mark(runner.world());
+    assert_eq!(marked.contact, generator.raw(), "the nearer of the two");
+
+    // The Sentry falls first, so nobody sees the Generator go.
+    let mut blind = running(runner.world().clone());
+    let sentry = StructureId::new(set.sentry.index());
+    raze(blind.world_mut(), DamageTarget::Structure(sentry));
+    step(&mut blind, 1, &mut feed);
+    raze(blind.world_mut(), DamageTarget::Structure(set.generator));
+    step(&mut blind, 10, &mut feed);
+    assert!(
+        blind.world().structures().row_of(set.generator).is_err(),
+        "the Generator is gone"
+    );
+    let held = the_mark(blind.world());
+    assert_eq!((held.contact, held.at), (marked.contact, marked.at));
+
+    raze(runner.world_mut(), DamageTarget::Structure(set.generator));
+    // The hit lands at the end of its tick; on the next beat the Sentry sees
+    // the place empty.
+    step(&mut runner, 2, &mut feed);
+    let next = the_mark(runner.world());
+    assert_eq!(
+        (next.contact, next.kind),
+        (
+            AssetId::of_beacon(set.stake).expect("an asset").raw(),
+            ContactKind::Stake
+        ),
+        "the Generator's mark is gone, and the Stake is marked in its place"
+    );
+}
+
+/// A `mark_posted` line says a structure or a Stake by two bits every line
+/// before M7 holds zero, so an older line still reads as the unit's it was.
+#[test]
+fn a_structure_marks_value_says_a_structure_and_an_older_value_reads_as_a_unit() {
+    let set = buildings(StructureKind::Mortar, &ON_A_MARK);
+    let mut runner = running(set.world);
+    let mut feed = Vec::new();
+    step(&mut runner, UNTIL_MARKED, &mut feed);
+    let posted = feed
+        .iter()
+        .find(|event| event.kind == EventKind::MarkPosted)
+        .expect("the mark is told");
+    let read = ChallengeRead::of_value(posted.value).expect("this build's own line");
+    assert_eq!(
+        (read.contact, read.contact_seat, read.answered),
+        (
+            ContactKind::Structure(StructureKind::Generator),
+            seat(1),
+            false
+        )
+    );
+    assert_eq!(posted.value & 0b110, 0b010, "the structure's bit");
+    // What a build before M7 wrote for a raider of seat 1's a Sentry marked.
+    let older = (i64::from(UnitKind::Raider.id()) << 8) | (1 << 16);
+    assert_eq!(
+        ChallengeRead::of_value(older).map(|read| read.contact),
+        Some(ContactKind::Unit(UnitKind::Raider))
+    );
 }
 
 /// The columns one mark takes in a save, changed one at a time.

@@ -87,6 +87,11 @@ pub enum Reading {
     /// informs and never commands: no card fires at what it finds or marks it
     /// ([`Card::misuses_a_mark`]). Every sensor reads it.
     UnconfirmedInRange,
+    /// A standing structure or Stake of another seat lies inside the machine's
+    /// own eyes, in any direction, its weapon's reach or not (needs
+    /// Commissioned; M7, `sensing.md` section 4.1). A card may only mark it
+    /// ([`Card::acts_on_a_structure`]). Every sensor reads it.
+    StructureInSight,
 }
 
 impl Reading {
@@ -102,6 +107,7 @@ impl Reading {
             Reading::UnansweredInReach => 6,
             Reading::StrangerInHolding => 7,
             Reading::UnconfirmedInRange => 8,
+            Reading::StructureInSight => 9,
         }
     }
 
@@ -114,7 +120,7 @@ impl Reading {
             | Reading::UnansweredInArc
             | Reading::UnansweredInReach
             | Reading::StrangerInHolding => crate::holdfast::Grade::Vouched,
-            Reading::MarkedInRange | Reading::UnconfirmedInRange => {
+            Reading::MarkedInRange | Reading::UnconfirmedInRange | Reading::StructureInSight => {
                 crate::holdfast::Grade::Commissioned
             }
         }
@@ -136,12 +142,15 @@ impl Reading {
     /// Whether the reading reads the motion sensor's cover: its arc on a
     /// machine with one, its reach on a gun with none. `answered`,
     /// `marked_in_range` and `unconfirmed_in_range` read every machine's
-    /// sensor.
+    /// sensor, and `structure_in_sight` its eyes, all round.
     #[must_use]
     pub const fn reads_the_cover(self) -> bool {
         !matches!(
             self,
-            Reading::Answered | Reading::MarkedInRange | Reading::UnconfirmedInRange
+            Reading::Answered
+                | Reading::MarkedInRange
+                | Reading::UnconfirmedInRange
+                | Reading::StructureInSight
         )
     }
 
@@ -157,6 +166,7 @@ impl Reading {
             Reading::UnansweredInReach => "unanswered_in_reach",
             Reading::StrangerInHolding => "stranger_in_holding",
             Reading::UnconfirmedInRange => "unconfirmed_in_range",
+            Reading::StructureInSight => "structure_in_sight",
         }
     }
 
@@ -174,6 +184,7 @@ impl Reading {
             Reading::MarkedInRange => Reading::MarkedInRange,
             Reading::StrangerInHolding => Reading::StrangerInHolding,
             Reading::UnconfirmedInRange => Reading::UnconfirmedInRange,
+            Reading::StructureInSight => Reading::StructureInSight,
         }
     }
 
@@ -202,6 +213,7 @@ impl Reading {
             6 => Some(Reading::UnansweredInReach),
             7 => Some(Reading::StrangerInHolding),
             8 => Some(Reading::UnconfirmedInRange),
+            9 => Some(Reading::StructureInSight),
             _ => None,
         }
     }
@@ -218,7 +230,8 @@ impl Reading {
             | Reading::MarkedInRange
             | Reading::MotionInReach
             | Reading::UnansweredInReach
-            | Reading::UnconfirmedInRange => None,
+            | Reading::UnconfirmedInRange
+            | Reading::StructureInSight => None,
         }
     }
 }
@@ -895,7 +908,33 @@ impl Card {
             | Reading::UnansweredInArc
             | Reading::MotionInReach
             | Reading::UnansweredInReach
-            | Reading::StrangerInHolding => false,
+            | Reading::StrangerInHolding
+            | Reading::StructureInSight => false,
+        }
+    }
+
+    /// Whether the card acts on an enemy structure or Stake in its machine's
+    /// sight as no card may (M7, `sensing.md` section 4.1): it does anything
+    /// but mark it. No direct-fire card fires on a structure, and a mortar
+    /// fires on one only where a mark names its place, so a card that would
+    /// fire, or that would hold a gun for a building that never leaves, is
+    /// refused wherever a rote is taken: at the seal (`E0532`), in a layout
+    /// and in a save.
+    #[must_use]
+    pub const fn acts_on_a_structure(self) -> bool {
+        match self.when {
+            Reading::StructureInSight => match self.act {
+                Act::Fire(_) | Act::HoldFire => true,
+                Act::Mark => false,
+            },
+            Reading::MotionInArc
+            | Reading::Answered
+            | Reading::UnansweredInArc
+            | Reading::MarkedInRange
+            | Reading::MotionInReach
+            | Reading::UnansweredInReach
+            | Reading::StrangerInHolding
+            | Reading::UnconfirmedInRange => false,
         }
     }
 
@@ -999,6 +1038,7 @@ pub const fn reading_of(reading: pharmakos_proto::gp::v1::reading::Reading) -> R
         Wire::UnansweredInReach(_) => Reading::UnansweredInReach,
         Wire::StrangerInHolding(_) => Reading::StrangerInHolding,
         Wire::UnconfirmedInRange(_) => Reading::UnconfirmedInRange,
+        Wire::StructureInSight(_) => Reading::StructureInSight,
     }
 }
 
@@ -1134,6 +1174,10 @@ pub enum RoteRefusal {
     /// contact ([`Card::misuses_a_mark`]; `E0531`), which the compile refuses
     /// too.
     MisusesAMark,
+    /// A card does anything but mark an enemy structure in its machine's
+    /// sight ([`Card::acts_on_a_structure`]; `E0532`), which the compile
+    /// refuses too.
+    ActsOnAStructure,
     /// The table has no room left, which its reservation rules out.
     NoRoom,
 }
@@ -1568,6 +1612,7 @@ mod tests {
             Reading::MotionInReach,
             Reading::UnansweredInReach,
             Reading::UnconfirmedInRange,
+            Reading::StructureInSight,
         ] {
             for act in [Act::Fire(Shot::RAW), Act::HoldFire, Act::Mark] {
                 assert_eq!(Card { when, act }.algs(), Algs::NONE);
@@ -1590,6 +1635,12 @@ mod tests {
                         Reading::MarkedInRange => act == Act::Mark,
                         _ => false,
                     },
+                    "{when:?} {act:?}"
+                );
+                // And only a mark acts on a structure in sight (M7).
+                assert_eq!(
+                    Card { when, act }.acts_on_a_structure(),
+                    when == Reading::StructureInSight && act != Act::Mark,
                     "{when:?} {act:?}"
                 );
             }

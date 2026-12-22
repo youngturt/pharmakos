@@ -1078,6 +1078,12 @@ impl World {
                 }
                 self.nearest_marked(gun, machine, aim, Word::Unconfirmed)
             }
+            crate::rote::Reading::StructureInSight => {
+                if in_force < crate::holdfast::Grade::Commissioned {
+                    return None;
+                }
+                self.nearest_structure_in_sight(gun)
+            }
         }
     }
 
@@ -1173,6 +1179,28 @@ impl World {
             let rank = self.rank(gun, machine, aim, &mark);
             best = Some(first(best, (rank, found)));
         }
+        best.map(|(_, found)| found)
+    }
+
+    /// The nearest standing structure or Stake of another seat inside the
+    /// machine's own eyes, in any direction (M7's
+    /// [`crate::rote::Reading::StructureInSight`]; `sensing.md`, section 4.1):
+    /// one still going up among them, and a ruin, which is nobody's, not. Its
+    /// weapon's range bounds nothing here, since the one card that reads it
+    /// marks. Ties as every gun's ([`Mark::key`]): the lowest id.
+    fn nearest_structure_in_sight(&self, gun: &Gun) -> Option<Found> {
+        let mut best: Option<(i64, Found)> = None;
+        self.for_each_enemy_site(gun.seat, |target, (kind, owner), asset, seen| {
+            if self.gun_sees(gun, seen) {
+                let mark = Mark {
+                    target,
+                    asset,
+                    at: seen.at,
+                    d2: Sq::between(gun.at, seen.at),
+                };
+                best = Some(first(best, (0, (mark, kind, owner))));
+            }
+        });
         best.map(|(_, found)| found)
     }
 
@@ -2497,7 +2525,7 @@ impl World {
     fn nearest_site(&self, gun: &Gun, range: Fx, only: Option<&[(u8, u32)]>) -> Option<Mark> {
         let limit = Sq::of_radius(range);
         let mut best: Option<Mark> = None;
-        self.for_each_enemy_site(gun.seat, |mark_target, asset, seen| {
+        self.for_each_enemy_site(gun.seat, |mark_target, _, asset, seen| {
             let at = seen.at;
             let d2 = Sq::between(gun.at, at);
             if d2 <= limit && Self::may_target(gun.seat, asset, only) && self.gun_sees(gun, seen) {
@@ -2516,8 +2544,13 @@ impl World {
     }
 
     /// Call `f` with every live enemy structure and beacon of `seat`'s, in
-    /// table and row order, with what a line of sight is drawn to for each.
-    fn for_each_enemy_site(&self, seat: u8, mut f: impl FnMut(DamageTarget, AssetId, Target)) {
+    /// table and row order, with what each is and its seat, and what a line of
+    /// sight is drawn to for each.
+    fn for_each_enemy_site(
+        &self,
+        seat: u8,
+        mut f: impl FnMut(DamageTarget, (ContactKind, u8), AssetId, Target),
+    ) {
         let structures = self
             .structures
             .ids()
@@ -2538,6 +2571,7 @@ impl World {
             if let Ok(asset) = AssetId::of_structure(id) {
                 f(
                     DamageTarget::Structure(id),
+                    (ContactKind::Structure(kind), *owner),
                     asset,
                     Target::structure(&self.rules, kind, *at),
                 );
@@ -2559,6 +2593,7 @@ impl World {
             if let Ok(asset) = AssetId::of_beacon(id) {
                 f(
                     DamageTarget::Beacon(id),
+                    (ContactKind::Stake, *owner),
                     asset,
                     Target::beacon(&self.rules, *at),
                 );

@@ -1733,7 +1733,8 @@ fn may_fire_on_its_own(card: pharmakos_sim::rote::Card) -> bool {
         | Reading::UnansweredInReach
         | Reading::MarkedInRange
         | Reading::StrangerInHolding
-        | Reading::UnconfirmedInRange => false,
+        | Reading::UnconfirmedInRange
+        | Reading::StructureInSight => false,
     };
     fires && finds_its_own
 }

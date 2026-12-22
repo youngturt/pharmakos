@@ -251,7 +251,8 @@ fn budget(playbook: &Playbook, limits: &Limits, out: &mut Builder) {
 /// machine's sensor does not read (`E0522`, by the sim's own
 /// `rote::off_the_sensor`, as `PlanError::OffTheSensor`), a card that marks
 /// what the network marked or fires at an unconfirmed contact (`E0531`,
-/// [`misuses_a_mark`]), and a turn that
+/// [`misuses_a_mark`]), a card that does anything but mark an enemy structure
+/// in sight (`E0532`, [`acts_on_a_structure`]), and a turn that
 /// names no tower (`E0101`), and a reline that names no House (`E0101`) or
 /// no line (`E0524`; M5). The turn's rotation and its tower's place on the
 /// map, and the House's, are the semantic stage's (`E0505`, `E0402`).
@@ -331,7 +332,10 @@ fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out:
                 }
                 Some(act) if act.action.is_none() => out
                     .emit(Diag::new("E0111", pointer::child(&here, "act")).arg("field", "action")),
-                Some(_) => misuses_a_mark(&here, (machine, &rote.machine), card, out),
+                Some(_) => {
+                    misuses_a_mark(&here, (machine, &rote.machine), card, out);
+                    acts_on_a_structure(&here, &rote.machine, card, out);
+                }
             }
         }
     }
@@ -346,6 +350,40 @@ fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out:
             .arg("what", "`tower`"),
         );
     }
+}
+
+/// `E0532`: a card that does anything but mark an enemy structure in its
+/// machine's sight (M7; `sensing.md`, section 4.1), by the sim's own
+/// `rote::Card::acts_on_a_structure`, as `PlanError::ActsOnAStructure`. A card
+/// the sim cannot map is another code's. The Fix keeps the reading the player
+/// picked and makes the card a mark card.
+fn acts_on_a_structure(
+    here: &str,
+    spelt: &str,
+    card: &pharmakos_proto::gp::v1::Card,
+    out: &mut Builder,
+) {
+    let Ok(card) = pharmakos_sim::rote::card_of(card) else {
+        return;
+    };
+    if !card.acts_on_a_structure() {
+        return;
+    }
+    let act_at = pointer::child(here, "act");
+    let mark = Json::Object(vec![(
+        pharmakos_sim::rote::Act::Mark.wire_name().to_owned(),
+        Json::Object(Vec::new()),
+    )]);
+    out.emit(
+        Diag::new("E0532", act_at.clone())
+            .arg_text("id", spelt)
+            .arg("act", card.act.wire_name())
+            .fix(
+                strings::FIX_MARK_THE_STRUCTURE,
+                patch_replace(&act_at, &mark),
+                Applicability::MaybeIncorrect,
+            ),
+    );
 }
 
 /// `E0531`: a card that marks what the network marked, or fires at an

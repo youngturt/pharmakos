@@ -1111,6 +1111,15 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),
     },
+    // M7's `sense1b2-marks` (`sensing.md` section 4.1): a card that does
+    // anything but mark an enemy structure in sight
+    // (`PlanError::ActsOnAStructure`). A question about the file alone.
+    Entry {
+        code: "E0532",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
     // A warning in the settings family, spelt with the `W` the spec gives a
     // family's warnings, as `W06xx` beside `E06xx`. Decisions-log item 127 (9)
     // and S1's plan's decision 6: `seam_choice: SAFEST` read as NEAREST until

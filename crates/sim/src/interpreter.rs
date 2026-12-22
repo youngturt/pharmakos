@@ -1694,6 +1694,68 @@ fn compile_row(
     }
 }
 
+/// One card of a rote for `machine`, which the playbook spells `spelt`, held
+/// to what [`compile_install`] refuses of a card.
+fn compile_card(
+    card: &gp::v1::Card,
+    machine: crate::rote::Machine,
+    spelt: &str,
+    names: &Names<'_>,
+) -> Result<crate::rote::Card, PlanError> {
+    // The machine's sensor first, so a card written for the other
+    // sensor is said to be that, whatever else it lacks.
+    if let Some(reading) = card.when.as_ref().and_then(|when| when.reading)
+        && let Some(unread) = crate::rote::off_the_sensor(machine, reading)
+    {
+        return Err(PlanError::OffTheSensor {
+            machine: spelt.to_owned(),
+            reading: unread.reading,
+        });
+    }
+    let card = crate::rote::card_of(card).map_err(|fault| match fault {
+        crate::rote::CardFault::WhenMissing => PlanError::MissingBlock("card.when"),
+        crate::rote::CardFault::ReadingUnset => PlanError::UnsetEnum("card.when"),
+        crate::rote::CardFault::ActMissing => PlanError::MissingBlock("card.act"),
+        crate::rote::CardFault::ActionUnset => PlanError::UnsetEnum("card.act"),
+        crate::rote::CardFault::CheckUnknown(value) => PlanError::UnknownEnum {
+            field: "fire.check",
+            value,
+        },
+        crate::rote::CardFault::ChooserUnknown(value) => PlanError::UnknownEnum {
+            field: "fire.choose",
+            value,
+        },
+    })?;
+    // A shot's check must fit the gun: clear line on one whose shot
+    // does not burst, clear blast on one whose shell does (M5).
+    if let crate::rote::Act::Fire(shot) = card.act
+        && !shot.check.fits(machine.bursts(names.rules))
+        && let Some(check) = shot.check.wire_name()
+    {
+        return Err(PlanError::CheckOffTheGun {
+            machine: spelt.to_owned(),
+            check,
+        });
+    }
+    // A machine marks only what its own sensor finds, and an
+    // unconfirmed contact informs and never commands (M6).
+    if card.misuses_a_mark() {
+        return Err(PlanError::MisusesAMark {
+            machine: spelt.to_owned(),
+            act: card.act.wire_name(),
+            reading: card.when.wire_name(),
+        });
+    }
+    // An enemy structure in sight may only be marked (M7).
+    if card.acts_on_a_structure() {
+        return Err(PlanError::ActsOnAStructure {
+            machine: spelt.to_owned(),
+            act: card.act.wire_name(),
+        });
+    }
+    Ok(card)
+}
+
 /// An `install_rote` row (S4's slice 1; `gp.v1.InstallRoteRow`): the rote to
 /// store at the visited beacon, the Sentry to turn, or both.
 ///
@@ -1703,8 +1765,8 @@ fn compile_row(
 /// action; a card whose reading its machine's sensor does not read (a
 /// reading of the reach on a machine with an arc; decisions-log item 299); a
 /// card that marks what the network marked, or fires at an unconfirmed
-/// contact (item 342);
-/// a turn without its tower, with a tower off the map or with a rotation
+/// contact (item 342); a card that does anything but mark an enemy structure
+/// in sight (M7); a turn without its tower, with a tower off the map or with a rotation
 /// past three quarter turns.
 fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Result<Row, PlanError> {
     if install.rote.is_none() && install.turn.is_none() && install.reline.is_none() {
@@ -1726,51 +1788,7 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
         }
         cards.reserve_exact(rote.cards.len());
         for card in &rote.cards {
-            // The machine's sensor first, so a card written for the other
-            // sensor is said to be that, whatever else it lacks.
-            if let Some(reading) = card.when.as_ref().and_then(|when| when.reading)
-                && let Some(unread) = crate::rote::off_the_sensor(machine, reading)
-            {
-                return Err(PlanError::OffTheSensor {
-                    machine: rote.machine.clone(),
-                    reading: unread.reading,
-                });
-            }
-            let card = crate::rote::card_of(card).map_err(|fault| match fault {
-                crate::rote::CardFault::WhenMissing => PlanError::MissingBlock("card.when"),
-                crate::rote::CardFault::ReadingUnset => PlanError::UnsetEnum("card.when"),
-                crate::rote::CardFault::ActMissing => PlanError::MissingBlock("card.act"),
-                crate::rote::CardFault::ActionUnset => PlanError::UnsetEnum("card.act"),
-                crate::rote::CardFault::CheckUnknown(value) => PlanError::UnknownEnum {
-                    field: "fire.check",
-                    value,
-                },
-                crate::rote::CardFault::ChooserUnknown(value) => PlanError::UnknownEnum {
-                    field: "fire.choose",
-                    value,
-                },
-            })?;
-            // A shot's check must fit the gun: clear line on one whose shot
-            // does not burst, clear blast on one whose shell does (M5).
-            if let crate::rote::Act::Fire(shot) = card.act
-                && !shot.check.fits(machine.bursts(names.rules))
-                && let Some(check) = shot.check.wire_name()
-            {
-                return Err(PlanError::CheckOffTheGun {
-                    machine: rote.machine.clone(),
-                    check,
-                });
-            }
-            // A machine marks only what its own sensor finds, and an
-            // unconfirmed contact informs and never commands (M6).
-            if card.misuses_a_mark() {
-                return Err(PlanError::MisusesAMark {
-                    machine: rote.machine.clone(),
-                    act: card.act.wire_name(),
-                    reading: card.when.wire_name(),
-                });
-            }
-            cards.push(card);
+            cards.push(compile_card(card, machine, &rote.machine, names)?);
         }
     }
     let turn = match install.turn.as_ref() {
@@ -3660,6 +3678,14 @@ pub enum PlanError {
         /// The reading, as the playbook's JSON names it.
         reading: &'static str,
     },
+    /// A card of a rote does anything but mark an enemy structure in its
+    /// machine's sight (M7; [`crate::rote::Card::acts_on_a_structure`]).
+    ActsOnAStructure {
+        /// The rote's machine, as the playbook spells it.
+        machine: String,
+        /// The act, as the playbook's JSON names it.
+        act: &'static str,
+    },
     /// A rote holds more cards than a rote may ([`crate::rote::MAX_ROTE_CARDS`]).
     TooManyCards {
         /// What the rote holds.
@@ -4020,6 +4046,11 @@ impl core::fmt::Display for PlanError {
                 "a card of a rote for `{machine}` acts with `{act}` on `{reading}`: a machine \
                  marks only what its own sensor finds, and fires at nothing that only Stakes in \
                  doubt marked"
+            ),
+            PlanError::ActsOnAStructure { machine, act } => write!(
+                f,
+                "a card of a rote for `{machine}` acts with `{act}` on `structure_in_sight`: an \
+                 enemy structure in sight may only be marked"
             ),
             PlanError::TooManyCards { found, limit } => {
                 write!(f, "a rote holds {found} cards; the ceiling is {limit}")

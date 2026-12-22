@@ -597,6 +597,10 @@ pub const READING_STRANGER_IN_HOLDING: &str = "a stranger in the holding";
 /// fires on one, so no fire line says it.
 pub const READING_UNCONFIRMED_IN_RANGE: &str = "an unconfirmed contact in range";
 
+/// The reading `structure_in_sight`, in the player's words (M7): no gun fires
+/// on one by a card that sees it, so no fire line says it.
+pub const READING_STRUCTURE_IN_SIGHT: &str = "an enemy building or Stake in sight";
+
 /// A card's reading, from the id a `fired_on_card` value carries in bits
 /// 24-31 (`pharmakos_sim::rote::Reading::id`), which the sim writes on every
 /// line; an id this build does not name, 0 among them, is said as the code
@@ -617,6 +621,7 @@ pub fn reading_words(reading: i64) -> String {
         Some(Reading::UnansweredInReach) => String::from(READING_UNANSWERED_IN_REACH),
         Some(Reading::StrangerInHolding) => String::from(READING_STRANGER_IN_HOLDING),
         Some(Reading::UnconfirmedInRange) => String::from(READING_UNCONFIRMED_IN_RANGE),
+        Some(Reading::StructureInSight) => String::from(READING_STRUCTURE_IN_SIGHT),
         None => format!("a reading this build does not name (code {reading})"),
     }
 }
@@ -3876,7 +3881,8 @@ mod tests {
         assert!(super::reading_words(0).contains("code 0"));
         assert_eq!(super::reading_words(1), super::READING_MOTION_IN_ARC);
         assert_eq!(super::reading_words(3), super::READING_UNANSWERED_IN_ARC);
-        assert!(super::reading_words(9).contains("code 9"));
+        assert_eq!(super::reading_words(9), super::READING_STRUCTURE_IN_SIGHT);
+        assert!(super::reading_words(10).contains("code 10"));
     }
 
     /// S3's `gwr` (decision 4's copy): the first-licence memo says the rules
