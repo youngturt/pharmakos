@@ -734,38 +734,69 @@ fn by_kind(rounds: u32) -> Vec<(&'static str, usize)> {
     counts
 }
 
-/// Easy builds what it built before its stones and its Survey post (fix pass
-/// 2, item 2): on the five committed matches over the rules ladder, every
-/// seat's round-1 seal places a Generator on its start vent, and the Push
-/// places it. The seals over three and five rounds, counted by kind, are
-/// printed for the pull request.
+/// Every seat sends its scouts in round 1, and its start vent's Generator
+/// follows when the treasury carries one (M7's `sense3-scouts`): on the five
+/// committed matches over the rules ladder, every seat's round-1 seal places a
+/// Survey post beside its core and the Push places it. Until then this test
+/// held every round-1 seal to a Generator on the seat's start vent (S3's
+/// `opr3`, fix pass 2, item 2); the starting treasury carries the post or the
+/// Generator, and the scouts' card stands before the pool that holds the
+/// vents. The round each seat's start vent gets its Generator, as found, is a
+/// named expectation, and the seals over three and five rounds, counted by
+/// kind, are printed for the pull request.
 #[test]
-fn round_one_places_a_generator_on_the_start_vent_on_every_seat() {
+fn round_one_sends_scouts_and_the_start_vents_generator_follows() {
     let mut missing: Vec<String> = Vec::new();
     for row in five_rounds().iter().filter(|row| row.round == 1) {
-        let vent = row.start_vent.clone().unwrap_or_default();
-        let placed = row
-            .coverings()
-            .iter()
-            .any(|(index, feature)| *feature == vent && *row.outcome(*index) == Outcome::Completed);
-        eprintln!(
-            "{} seat {}: start vent {vent}, kinds {:?}, placed {placed}",
-            row.game,
-            row.seat,
-            kinds_of(row)
-        );
-        if !placed {
+        let sent = row.steps.iter().enumerate().any(|(index, step)| {
+            matches!(step.get("label"), Some(Json::String(label)) if label == "survey_post")
+                && *row.outcome(index) == Outcome::Completed
+        });
+        if !sent {
             missing.push(format!("{} seat {}: {}", row.game, row.seat, row.text));
         }
     }
     eprintln!("seals by kind over three rounds: {:?}", by_kind(3));
     eprintln!("seals by kind over five rounds: {:?}", by_kind(5));
     assert!(missing.is_empty(), "{missing:#?}");
-    assert_eq!(
-        five_rounds().iter().filter(|row| row.round == 1).count(),
-        12
-    );
+    let seats: Vec<&SeatRound> = five_rounds().iter().filter(|row| row.round == 1).collect();
+    assert_eq!(seats.len(), 12);
+    let powered: Vec<(&str, u8, Option<u32>)> = seats
+        .iter()
+        .map(|first| {
+            let vent = first.start_vent.clone().unwrap_or_default();
+            let round = five_rounds()
+                .iter()
+                .filter(|row| row.game == first.game && row.seat == first.seat)
+                .find(|row| {
+                    row.coverings().iter().any(|(index, feature)| {
+                        *feature == vent && *row.outcome(*index) == Outcome::Completed
+                    })
+                })
+                .map(|row| row.round);
+            (first.game.as_str(), first.seat, round)
+        })
+        .collect();
+    assert_eq!(powered, START_VENT_ROUNDS, "the named expectation moved");
 }
+
+/// `(match, seat, the round its start vent's Generator is placed)`, `None`
+/// where no round of the five places one: round 2 on eight seats, round 5 on
+/// one, and none on three, which walk stones toward richer ground instead.
+const START_VENT_ROUNDS: [(&str, u8, Option<u32>); 12] = [
+    ("14/2", 0, None),
+    ("14/2", 1, Some(2)),
+    ("102030405060708/2", 0, Some(5)),
+    ("102030405060708/2", 1, Some(2)),
+    ("102030405060708/3", 0, None),
+    ("102030405060708/3", 1, Some(2)),
+    ("102030405060708/3", 2, None),
+    ("ca5caded/2", 0, Some(2)),
+    ("ca5caded/2", 1, Some(2)),
+    ("ca5caded/3", 0, Some(2)),
+    ("ca5caded/3", 1, Some(2)),
+    ("ca5caded/3", 2, Some(2)),
+];
 
 /// The safe seals, by match, seat and round, over the five rounds, with the
 /// treasury each held.

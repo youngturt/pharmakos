@@ -54,7 +54,10 @@ core; a round with nothing else fills the Safe Playbook template's route with
 them and is still Easy's own seal. Since S3's `opr3` fix pass 1 every case
 here is that: in round 1 no seat holds a sighting, the Survey post is
 weighed before the goals, and what it leaves of the treasury carries no
-placement. A seat with nothing
+placement. (From S3's `opr3` fix pass 2, where Easy's first Generator ranked
+ahead of the post again, until M7's `sense3-scouts` these files were Hold &
+Build with that Generator; since then the scouts have a card of their own,
+before the cards that share the round's time, and go first.) A seat with nothing
 inside its route share seals its own **safe playbook** instead: the Safe
 Playbook template instantiated with its route -- the walk to safety, any
 priority raise, and the same `deepen_core`, last -- whose `meta.note` is the

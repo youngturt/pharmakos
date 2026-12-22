@@ -58,10 +58,11 @@
 //! Spec section 14's chatter and target spread are not built at Easy
 //! (decisions-log item 111, section A6). Its Survey post is, from S3 (S3's
 //! plan, decision 3): when it holds no sighting of an enemy beacon inside the
-//! reach window, the trigger as the spec words it, it weighs a Survey beacon
+//! reach window, the trigger as the spec words it, it places a Survey beacon
 //! beside its core whose scouts look over the half of the ground away from
-//! it, ranked with its goals and worth the raid it buys (S3's `opr3`, fix pass
-//! 2), so a raid has a fresh target in a later Lull. Its Defend guard is: S2's plan,
+//! it, worth the raid it buys (S3's `opr3`, fix pass 2) and, from M7's
+//! `sense3-scouts`, funded before its pool of goals, so a raid has a target in
+//! a later Lull. Its Defend guard is: S2's plan,
 //! decision 35, moved it from S5 to S2, and `oprd` built it (a guard post
 //! scored by decision 12's threat estimate; [`easy`]'s Defend the Core; its
 //! other half, a post in the round after a Push in which the commander died,

@@ -7,20 +7,22 @@
 // starts from (S4's plan, section 8.6).
 //
 // Card 1 queues the Resonance Spire at the core once the licence is held.
-// Card 2 is the pool: a guard post beside the core, a Survey post when what it
-// knows of its enemy has gone stale, the seams and vents it does not cover,
-// the vents it can tap, and a stepping stone, ranked by worth over time. Card
-// 3 raises a Sentry beside the core on the basic rote, and on the kin-mark
-// rote once the core is vouched. Card 4 vouches for the core by hand. Card 5
-// underwrites the core once that vouch holds, so the entered Stakes in its
-// holding have Vouched in force while the core stands: one walk to the core
-// vouches the cluster. Card 6 arms the guns at the core: the core's gun,
-// which starts stood down, on the kin-mark rote once the core is vouched,
-// and any autocannon or mortar the core raises on its basic rote, then on the
-// kin-mark rote once vouched. A card's place orders only what the round
-// funds: the guns' and the pledge's steps always come last, in that order,
-// and the pledge is written only in a round after the vouch is on the core's
-// record.
+// Card 2 sends scouts out: a Survey post beside the core while it knows of no
+// enemy beacon seen lately and no Survey post of its own stands there; a
+// round raises one post beside the core, so a round that sends scouts raises
+// no guard post there. Card 3 is the pool: a guard post beside the core, the
+// seams and vents it does not cover, the vents it can tap, and a stepping
+// stone, ranked by worth over time. Card 4 raises a Sentry beside the core on
+// the basic rote, and on the kin-mark rote once the core is vouched. Card 5
+// vouches for the core by hand. Card 6 underwrites the core once that vouch
+// holds, so the entered Stakes in its holding have Vouched in force while the
+// core stands: one walk to the core vouches the cluster. Card 7 arms the guns
+// at the core: the core's gun, which starts stood down, on the kin-mark rote
+// once the core is vouched, and any autocannon or mortar the core raises on
+// its basic rote, then on the kin-mark rote once vouched. A card's place
+// orders only what the round funds: the guns' and the pledge's steps always
+// come last, in that order, and the pledge is written only in a round after
+// the vouch is on the core's record.
 //
 // It raids nobody and lays no network, and it has no House card: a player
 // whose own Steward starts from it meets the Proving House in their draft
@@ -34,11 +36,11 @@
   "note": "Builds, guards its core, vouches for it and pledges it for the Stakes around it, and raids nobody. Weakness: an opponent that builds faster is never set back.",
   "cards": [
     {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "send scouts", "when": {"always": {}}, "play": {"survey_post": {}}},
     {"label": "what is worth the time", "when": {"always": {}}, "pool": {
       "order": "BEST_WORTH_FOR_TIME",
       "cards": [
         {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
-        {"label": "look again", "when": {"always": {}}, "play": {"survey_post": {}}},
         {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
         {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},
         {"label": "tap vents", "when": {"always": {}}, "play": {"tap_vent": {}}},

@@ -4,14 +4,15 @@
 // sapper.jsonc: Sapper, the doctrine that sends its commander to strip an
 // enemy Sentry (M6's `tamp3`; `docs/design/study.md`, section 6.4).
 //
-// Card 1 is the pool of what it builds: a Survey post when what it knows of
-// its enemy has gone stale, so its scouts find a Sentry to go for, then the
+// Card 1 sends scouts out, so they find a Sentry to go for: a Survey post
+// beside the core while it knows of no enemy beacon seen lately and no Survey
+// post of its own stands there. Card 2 is the pool of what it builds: the
 // seams and vents it does not cover, the vents it can tap, and a stepping
-// stone, ranked by worth over time. Card 2 is the strip, in round 5 alone, so
+// stone, ranked by worth over time. Card 3 is the strip, in round 5 alone, so
 // it strips once a match at most: of the enemy Sentries it has seen and could
 // strip within the Push, an outpost's before a core's, then the one nearest
 // its own core, before any other errand it must walk to, since the walk takes
-// most of a Push. Where it has seen none by round 5 it strips nothing. Card 3
+// most of a Push. Where it has seen none by round 5 it strips nothing. Card 4
 // queues the Resonance Spire once the licence is held.
 //
 // It raises no guard post and no Sentry, arms no gun and never vouches. Its
@@ -23,10 +24,10 @@
   "title": "Sapper",
   "note": "Builds and scouts for four rounds, then sends its commander to strip an enemy Sentry it has seen, once a match at most. Weakness: it guards nothing, so while its commander is away its own home is unwatched.",
   "cards": [
-    {"label": "find them and build", "when": {"always": {}}, "pool": {
+    {"label": "send scouts", "when": {"always": {}}, "play": {"survey_post": {}}},
+    {"label": "build with the rest", "when": {"always": {}}, "pool": {
       "order": "BEST_WORTH_FOR_TIME",
       "cards": [
-        {"label": "look again", "when": {"always": {}}, "play": {"survey_post": {}}},
         {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
         {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},
         {"label": "tap vents", "when": {"always": {}}, "play": {"tap_vent": {}}},

@@ -33,10 +33,20 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pharmakos_gamectl::host::{EasyOperators, LIBRARY_PATH};
+use pharmakos_gateway::fog::FogPolicy;
 use pharmakos_gateway::frame::Opcode;
+use pharmakos_gateway::host::{Host, Settings, SphereVision};
+use pharmakos_gateway::limit::IN_PROCESS_LIMITS;
 use pharmakos_gateway::rpc::Request;
-use pharmakos_gateway::serve::{self, Advisor, Announce, BuiltInSeat, Config, Operators, Setup};
+use pharmakos_gateway::scopes::{Scope, ScopeSet};
+use pharmakos_gateway::serve::{
+    self, Advisor, Announce, BuiltInSeat, Config, InProcessSeats, Operators, Setup,
+};
+use pharmakos_gateway::surface::{InProcess, Surface};
+use pharmakos_gateway::token::{Subject, Token};
 use pharmakos_proto::json::{Json, read, write};
+use pharmakos_sim::rules::RulesTable;
+use pharmakos_sim::tables::SeatId;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -597,4 +607,238 @@ fn the_operator_reads_every_subtype_the_view_writes() {
             "{subtype}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// The round Easy is first told of an enemy Stake (M7's `sense3-scouts`)
+// ---------------------------------------------------------------------------
+
+/// What one hosted match of Easy against a sealed playbook told Easy's seat.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct Told {
+    /// Easy's live scouts as each Lull opens, round 1's first.
+    scouts: Vec<u32>,
+    /// The first round whose recap lists an enemy Stake to Easy's seat, or
+    /// `None` when the match ends first.
+    first_stake: Option<u32>,
+    /// The rounds played.
+    rounds: u32,
+}
+
+/// Easy's live scouts, off the hosted world.
+fn live_scouts(surface: &Surface, seat: u8) -> u32 {
+    let units = surface.host().expect("hosted").world().units();
+    let count = units
+        .kinds()
+        .iter()
+        .zip(units.seats())
+        .zip(units.hit_points())
+        .filter(|((kind, owner), hp)| {
+            **kind == pharmakos_sim::tables::UnitKind::Scout.id() && **owner == seat && hp.raw() > 0
+        })
+        .count();
+    u32::try_from(count).expect("a count of scouts")
+}
+
+/// A seat's own token, minted as a program at that seat holds one.
+fn seat_token(surface: &mut Surface, seat: u8) -> Token {
+    let tick = surface.time().tick;
+    let held = surface.match_id().to_owned();
+    let (token, handle) = surface
+        .tokens()
+        .mint(
+            Subject::Seat(SeatId::new(seat)),
+            &held,
+            ScopeSet::of(&[Scope::Observe, Scope::Plan, Scope::PlanSubmit]),
+            tick,
+        )
+        .expect("minted");
+    surface.register_in_process(
+        handle,
+        InProcess {
+            limits: IN_PROCESS_LIMITS,
+            scratch_view: false,
+        },
+    );
+    token
+}
+
+/// One answered call through a seat's token, with the production vision.
+fn answered(surface: &mut Surface, token: &Token, method: &str, asked: Json) -> Json {
+    let vision = SphereVision::of(surface.host().expect("hosted").world());
+    let response = surface.call(
+        Some(token),
+        &Request {
+            id: Json::Number(String::from("1")),
+            method: method.to_owned(),
+            params: asked,
+        },
+        &vision,
+    );
+    result(&response, method)
+}
+
+/// Whether `list_beacons` names a Stake of another seat to `seat`: what Easy
+/// itself reads.
+fn lists_an_enemy_stake(surface: &mut Surface, token: &Token, seat: u8) -> bool {
+    let mut cursor = String::new();
+    loop {
+        let page = answered(
+            surface,
+            token,
+            "list_beacons",
+            Json::Object(vec![(String::from("cursor"), Json::String(cursor))]),
+        );
+        let Some(Json::Array(rows)) = page.get("beacons") else {
+            panic!("a page of beacons: {page:?}");
+        };
+        if rows
+            .iter()
+            .any(|row| text_of(row, "owner") != format!("seat.{seat}"))
+        {
+            return true;
+        }
+        cursor = match page.get("next_cursor") {
+            Some(Json::String(next)) if !next.is_empty() => next.clone(),
+            _ => return false,
+        };
+    }
+}
+
+/// Play `playbook`, sealed again every round on `arm_seat`, against Easy on
+/// the other seat of a two-seat match on `seed`, under the rules table's own
+/// 3 / 5 / 8 ladder to the default six rounds: a match as the nightly plays
+/// it.
+fn told_by_round(playbook: &str, seed: u64, arm_seat: u8) -> Told {
+    let easy_seat = 1_u8.checked_sub(arm_seat).expect("two seats");
+    let rules = rules_json();
+    let host = Host::open_from(
+        &rules,
+        seed,
+        2,
+        &Settings {
+            segment_lengths_ms: Vec::new(),
+            round_limit: 6,
+            first_round: None,
+        },
+        Some(root().join(LIBRARY_PATH)),
+    )
+    .expect("a match");
+    let seats = [SeatId::new(0), SeatId::new(1)];
+    let mut surface = Surface::new(
+        &format!("told-{seed:x}-{arm_seat}"),
+        seed,
+        RulesTable::from_canonical_json(&rules).expect("a rules table"),
+        FogPolicy::fogged(),
+        &seats,
+    )
+    .expect("a surface");
+    surface.attach(host).expect("attached");
+    surface.open_lull().expect("the opening Lull");
+    let mut factory = EasyOperators::new(&rules).expect("the operator reads the rules text");
+    let mut built_in =
+        InProcessSeats::open(&mut surface, &seats, Some(arm_seat), &mut factory).expect("Easy");
+    let arm = seat_token(&mut surface, arm_seat);
+    let easy = seat_token(&mut surface, easy_seat);
+    let mut told = Told {
+        scouts: Vec::new(),
+        first_stake: None,
+        rounds: 0,
+    };
+    for round in 1..=6_u32 {
+        told.scouts.push(live_scouts(&surface, easy_seat));
+        built_in.plan(&mut surface);
+        let submitted = answered(
+            &mut surface,
+            &arm,
+            "submit_plan",
+            Json::Object(vec![(
+                String::from("playbook_jsonc"),
+                Json::String(playbook.to_owned()),
+            )]),
+        );
+        assert_eq!(submitted.get("accepted"), Some(&Json::Bool(true)));
+        assert!(surface.begin_push().expect("the Push opens"));
+        while let Some(report) = surface.step().expect("a tick") {
+            if report.segment_ended {
+                break;
+            }
+        }
+        told.rounds = round;
+        if told.first_stake.is_none() && lists_an_enemy_stake(&mut surface, &easy, easy_seat) {
+            told.first_stake = Some(round);
+        }
+        surface.end_recap().expect("the recap closes");
+        if surface.host().expect("hosted").runner().outcome().is_some() {
+            break;
+        }
+        surface.open_lull().expect("the next Lull");
+    }
+    told
+}
+
+/// The round in which Easy's seat is first told of an enemy Stake, pinned as
+/// found on the nightly fixture's two seeds (`docs/design/m7-plan.md`, section
+/// 3, `sense3-scouts`): Easy against the fixture's playbook, seated as the
+/// nightly seats them, over the ladder's six rounds in place of the fixture's
+/// two short ones, so there is a round to be told in. A scout's news is told
+/// only when the scout is home with it, so the round is the walk's, and a
+/// change to the scouts, the map or Easy's order of play moves it. A named
+/// expectation, never a floor: the pull request that moves it says why.
+#[test]
+fn easy_is_first_told_of_an_enemy_stake_in_the_round_pinned() {
+    let playbook =
+        std::fs::read_to_string(root().join("scenarios/nightly/placeholder.playbook.jsonc"))
+            .expect("the fixture's playbook");
+    let first = told_by_round(&playbook, 0x0102_0304_0506_0708, 0);
+    let second = told_by_round(&playbook, 0xca5c_aded, 1);
+    eprintln!("0x0102030405060708, Easy on seat 1: {first:?}");
+    eprintln!("0x00000000ca5caded, Easy on seat 0: {second:?}");
+    assert_eq!((first.first_stake, second.first_stake), TOLD);
+    for told in [&first, &second] {
+        assert!(
+            told.scouts.get(1).is_some_and(|out| *out > 0),
+            "the scouts sent in round 1 stand as round 2 opens: {told:?}"
+        );
+    }
+}
+
+/// [`easy_is_first_told_of_an_enemy_stake_in_the_round_pinned`]'s rounds, by
+/// seed: round 4 on `0x0102030405060708`, and on `0x00000000ca5caded`, the
+/// fixture file's own seed, no round of the six. Easy's two scouts live to
+/// the last Lull on both.
+const TOLD: (Option<u32>, Option<u32>) = (Some(4), None);
+
+/// The nightly's twenty seeds, each arm against Easy: Easy's scouts out as
+/// each Lull opens and the round it is first told of an enemy Stake, printed
+/// for a pull request that measures them. A check run by hand, development
+/// evidence and never a gate: `cargo xtask checked-test --package
+/// pharmakos-gamectl --test operator_host --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement over the nightly's seeds: sixty matches, run by hand"]
+fn the_nightly_seeds_told_rounds() {
+    let seeds: Vec<u64> = std::fs::read_to_string(root().join("scenarios/nightly/seeds.txt"))
+        .expect("the nightly's seeds")
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("0x"))
+        .map(|hex| u64::from_str_radix(hex, 16).expect("a seed"))
+        .collect();
+    std::thread::scope(|scope| {
+        for arm in ["rusher", "turtle", "hunter"] {
+            let seeds = &seeds;
+            scope.spawn(move || {
+                let playbook = std::fs::read_to_string(
+                    root().join(format!("scenarios/nightly/{arm}.playbook.jsonc")),
+                )
+                .expect("the arm's playbook");
+                for (at, seed) in seeds.iter().enumerate() {
+                    // The nightly's own seating: the arm on seat 0 for the
+                    // first seed, on seat 1 for the next, and so on.
+                    let arm_seat = u8::from(at % 2 == 1);
+                    let told = told_by_round(&playbook, *seed, arm_seat);
+                    eprintln!("{arm}\t{seed:#018x}\t{told:?}");
+                }
+            });
+        }
+    });
 }

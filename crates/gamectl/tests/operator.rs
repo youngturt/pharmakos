@@ -775,18 +775,25 @@ fn easy_passes_the_verifier_on_every_snapshot_of_the_corpus() {
         assert!(row.advisor_calls <= EASY_ADVISOR_CALL_BUDGET, "{row:#?}");
     }
     // What it chose, said so a reader of a red build can see it: on the
-    // determinism seed each seat's round one places a Build beacon on its
-    // start vent with a Generator on it, by the vent's name, ranked above a
-    // Survey post, which is worth the raid it buys (S3's `opr3`, fix pass 2,
-    // item 2).
-    assert!(
-        rows.iter()
-            .filter(|row| row.snapshot == "three-rounds/round-1")
-            .all(|row| row
-                .note
-                .contains("A Build beacon covering the lean heat vent vent_")),
-        "{rows:#?}"
-    );
+    // determinism seed each seat's round one places a Survey post beside its
+    // core, and round two the Build beacon on its start vent with a Generator
+    // on it, by the vent's name. Until M7's `sense3-scouts` the vent came
+    // first and the post after it: the starting treasury carries one of the
+    // two, and the scouts' card stands before the pool that holds the vents.
+    for (snapshot, chose) in [
+        ("three-rounds/round-1", "A Survey beacon beside the core"),
+        (
+            "three-rounds/round-2",
+            "A Build beacon covering the lean heat vent vent_",
+        ),
+    ] {
+        assert!(
+            rows.iter()
+                .filter(|row| row.snapshot == snapshot)
+                .all(|row| row.note.contains(chose)),
+            "{snapshot}: {rows:#?}"
+        );
+    }
 }
 
 /// Spec section 14: the safe playbook "always qualifies". On every fixture
@@ -948,17 +955,13 @@ fn the_safe_playbook_raises_only_what_is_at_risk_unforced() {
 }
 
 /// The corpus rows on the committed rules whose seat's supply shows a
-/// Generator: every seat of the three-round match from round 2 on, each the
-/// Generator its round-1 seal put on its lean start vent (S3's `opr3`, fix
-/// pass 2, item 2: one ranking, a stone discounted by the stones and rounds
-/// its chain still needs and a Survey post worth the raid it buys, so the
-/// seat's first Generator ranks first, as it did before the stones). The
+/// Generator: every seat of the three-round match in round 3, each the
+/// Generator its round-2 seal put on its lean start vent. From round 2 until
+/// M7's `sense3-scouts`, when the Generator was round 1's: the Survey post
+/// now goes first, and the starting treasury does not carry both. The
 /// scenario's own Generator is
 /// `the_scenario_generator_raises_supply_by_exactly_the_lean_vent`'s.
 const GENERATOR_ROWS: &[(&str, u8)] = &[
-    ("three-rounds/round-2", 0),
-    ("three-rounds/round-2", 1),
-    ("three-rounds/round-2", 2),
     ("three-rounds/round-3", 0),
     ("three-rounds/round-3", 1),
     ("three-rounds/round-3", 2),
@@ -1792,16 +1795,19 @@ fn easy_reaches_past_its_first_sphere_with_a_stone_on_probations_seed() {
     eprintln!("Probation's seed, the stones (round, seat, toward): {stones:?}");
     // A named expectation, each round of each seat's stone chain (fix pass
     // 3, items 1 and 2: a stone charged its own price, rates compared
-    // exactly). Both seats place the Generator on their start vent in round
-    // 1. Seat 0 walks one stone toward the rich seam `seam_190_124` in round
-    // 2, and in round 3 the stone's sphere brings two vents into reach, which
-    // it covers, the standard `vent_212_109` and one more; the seam is not yet
-    // in reach. Seat 1, which sealed its safe playbook here before item 1,
-    // walks stones toward the rich seam `seam_163_202` in rounds 2 and 3.
+    // exactly). Moved by M7's `sense3-scouts`: both seats sent their scouts
+    // and walked a stone in round 1, where until then they placed the
+    // Generator on their start vent and walked the first stone in round 2.
+    // Seat 0 walks two stones toward the rich seam `seam_190_124`, in rounds 1
+    // and 2, and in round 3 places a Mine on the seam itself, which one stone
+    // had not reached. Seat 1 walks one toward the rich seam `seam_163_202`,
+    // turns back in round 2 for its start vent's Generator, and in round 3
+    // walks toward the standard vent `vent_135_217`.
     let wanted: Vec<(String, u8, String)> = [
+        ("probation/round-1", 0, "seam_190_124"),
+        ("probation/round-1", 1, "seam_163_202"),
         ("probation/round-2", 0, "seam_190_124"),
-        ("probation/round-2", 1, "seam_163_202"),
-        ("probation/round-3", 1, "seam_163_202"),
+        ("probation/round-3", 1, "vent_135_217"),
     ]
     .into_iter()
     .map(|(round, seat, feature)| (round.to_owned(), seat, feature.to_owned()))
@@ -1812,8 +1818,8 @@ fn easy_reaches_past_its_first_sphere_with_a_stone_on_probations_seed() {
             && row.seat == 0
             && row
                 .note
-                .contains("A Build beacon covering the standard heat vent vent_212_109")),
-        "seat 0's stone opens the ground its round 3 builds on: {rows:#?}"
+                .contains("A Mine beacon covering the rich scrap seam seam_190_124")),
+        "seat 0's stones open the ground its round 3 builds on: {rows:#?}"
     );
     assert!(
         rows.iter().all(|row| row.seal != Seal::NotEasy),
@@ -1954,29 +1960,35 @@ const SURVEY_MATCHES: [(u64, u32); 5] = [
 /// five of the twelve do: a raid now launches on an old look of a Stake, so
 /// raids that did not launch before walk out, and what they see comes home
 /// with them as a scout's news does.
-const SURVEY_POSTS: (usize, usize) = (12, 5);
+///
+/// Moved from `(12, 5)` by M7's `sense3-scouts`, which gives the post a card
+/// of its own before the pool. Every seat posts in round 1, a round sooner,
+/// and none has found an enemy beacon by the end of round 2's Push: the walk
+/// is what the news waits for, and eleven of the twelve are told in round 3
+/// (ten) or 4 (one), where before five were told in round 3. The twelfth,
+/// seed `0xca5caded`'s seat 0 at two seats, is not told in the five.
+const SURVEY_POSTS: (usize, usize) = (12, 0);
 
 /// Spec section 14's Survey post through the real gateway (S3's plan,
 /// decision 3), looking over the half of the ground away from the seat's core
-/// and **ranked** with every other candidate, worth the raid it buys (fix pass
-/// 2, item 2): so it goes up once the seat's first Generator is placed and the
-/// treasury carries it, not ahead of it, and since fix pass 3 a stone charged
-/// its own price outranks it while far features are left to reach; since
-/// item 252 the stones the walk would refuse no longer crowd it out, so the
-/// posts go up beside the first stone, in round 2, 12 of 12 seats. On the
-/// committed seeds, every seat Easy, over five rounds: how many seats seal a
-/// post in rounds 1 to 4, and how many of those have their scouts find an
-/// enemy beacon by the end of the next round's Push. A named expectation with
-/// its counts; a change says which seat and seed moved.
+/// and funded ahead of the pool by a card of its own (M7's `sense3-scouts`;
+/// it was ranked with every other candidate until then, and went up in round
+/// 2 beside the first stone): so it goes up in round 1, 12 of 12 seats, before
+/// the seat's first Generator. On the committed seeds, every seat Easy, over
+/// five rounds: how many seats seal a post in rounds 1 to 4, and how many of
+/// those have their scouts find an enemy beacon by the end of the next round's
+/// Push. A named expectation with its counts; a change says which seat and
+/// seed moved.
 ///
 /// The owner's reading of the spec's "refresh those sightings before the next
 /// Lull" (2026-11-22, "Refresh only (Recommended)"): it covers sightings
 /// already held, and a first discovery may take longer, so this test pins
 /// what a first discovery takes and does not require it inside one Push.
 #[test]
-fn survey_posts_go_up_once_the_first_generator_stands() {
+fn survey_posts_go_up_in_the_first_round() {
     let mut posted = 0_usize;
     let mut found = 0_usize;
+    let mut late: Vec<(u64, u8, u32)> = Vec::new();
     for (seed, seats) in SURVEY_MATCHES {
         let surveyed = survey_match(seed, seats, 5);
         eprintln!(
@@ -1984,6 +1996,9 @@ fn survey_posts_go_up_once_the_first_generator_stands() {
             surveyed.posts, surveyed.first_found
         );
         for &(round, seat) in surveyed.posts.iter().filter(|(round, _)| *round <= 4) {
+            if round != 1 {
+                late.push((seed, seat, round));
+            }
             posted = posted.checked_add(1).expect("a count");
             if surveyed
                 .first_found
@@ -1997,6 +2012,7 @@ fn survey_posts_go_up_once_the_first_generator_stands() {
     eprintln!(
         "Survey posts in rounds 1 to 4: {posted}, finding the enemy by the next round: {found}"
     );
+    assert!(late.is_empty(), "every post is round 1's: {late:?}");
     assert_eq!((posted, found), SURVEY_POSTS, "the named expectation moved");
 }
 
@@ -2389,12 +2405,12 @@ fn easy_seals_a_stone(stone_ms: Option<i64>) -> (String, Vec<String>, pharmakos_
     let (mut surface, mut seats) = failed_stone_surface(&name, &rules);
     let mut easy = Easy::new(&rules).expect("the rules text");
     let as_composed = |text: &str| text.to_owned();
-    // Round 1: the start vent's Generator.
+    // Round 1: the Survey post, and the first stone toward the seam.
     seats.plan(&mut surface);
     let (_, first) = easy_plays_seat_zero(&mut surface, &mut easy, &as_composed);
     assert_eq!(first.submitted, Submitted::Own, "{}", first.why);
     play_to_next_lull(&mut surface);
-    // Round 2: the stone, its timeout cut when asked.
+    // Round 2: the second stone toward it, its timeout cut when asked.
     seats.plan(&mut surface);
     let cut = |text: &str| stone_ms.map_or_else(|| text.to_owned(), |ms| stones_timed_to(text, ms));
     let (_, second) = easy_plays_seat_zero(&mut surface, &mut easy, &cut);
@@ -2433,7 +2449,8 @@ fn easy_seals_a_stone(stone_ms: Option<i64>) -> (String, Vec<String>, pharmakos_
 /// (fix pass 4, item 1): round 3 reads the failed step from its feed and the
 /// stone from the gateway's carried draft, and makes no `toward` estimate for
 /// `seam_190_124`. Its control, with the timeout Easy composed, places the
-/// stone, and round 3 says no stone failed and weighs the seam's chain.
+/// stone, and round 3 says no stone failed and places a Mine on the seam the
+/// stone brought into reach.
 #[test]
 fn a_stone_easy_sealed_that_failed_is_not_weighed_again() {
     let (sealed, toward, played) = easy_seals_a_stone(Some(1_000));
@@ -2452,8 +2469,11 @@ fn a_stone_easy_sealed_that_failed_is_not_weighed_again() {
     let (_, toward, played) = easy_seals_a_stone(None);
     eprintln!("placed: toward {toward:?}; {}", played.why);
     assert!(
-        toward.iter().any(|feature| feature == "seam_190_124"),
-        "{toward:?}"
+        played
+            .why
+            .contains("A Mine beacon covering the rich scrap seam seam_190_124"),
+        "{}",
+        played.why
     );
     assert!(
         played.failed_stones.known().is_empty()

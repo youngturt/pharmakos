@@ -386,7 +386,8 @@ decided.*
   as now, and change nothing a machine knows.
 - **Easy and the doctrines** read the seat's picture through the same calls as a player. In the first
   rounds it may be empty, so each shipped doctrine holds a card that sends scouts out early and
-  brings them home. They need this to play at all; it is not tuning. Easy also cables its core, each
+  brings them home. They need this to play at all; it is not tuning. Built in `sense3-scouts`: the
+  card is one of its own, before the pool, so the scouts go in round 1. Easy also cables its core, each
   round, to every Stake of its own inside the core's sphere that no cable joins (built in `sense1b`),
   so what those Stakes' scouts bring home reaches the seat; it is engine behaviour, not a doctrine
   card.

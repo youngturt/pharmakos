@@ -13,9 +13,12 @@
 // kin line at home. Card 4 funds a guard post beside the core when a threat
 // inside the core's sphere makes one worth its price, as every guard post is
 // weighed. Card 5 queues the Resonance Spire once the licence is held. Card 6
-// is the pool of what it builds with what is left: the seams and vents it
-// does not cover, the vents it can tap, and a stepping stone, ranked by worth
-// over time.
+// sends scouts out: a Survey post beside the core while it knows of no enemy
+// beacon seen lately and no Survey post of its own stands there; a round that
+// funds the guard post sends none, since a round raises one post beside the
+// core. Card 7 is the pool of what it builds with what is left: the seams and
+// vents it does not cover, the vents it can tap, and a stepping stone, ranked
+// by worth over time.
 //
 // It raids nobody, pledges nothing and lays no network. Its weakness, said
 // in its note, is its outposts (`docs/design/study.md`, section 6.4): it
@@ -41,6 +44,7 @@
     }}},
     {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
     {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "send scouts", "when": {"always": {}}, "play": {"survey_post": {}}},
     {"label": "build with the rest", "when": {"always": {}}, "pool": {
       "order": "BEST_WORTH_FOR_TIME",
       "cards": [
