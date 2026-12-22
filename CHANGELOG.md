@@ -31,9 +31,13 @@ section collects what lands, and the next tag's own pull request renames it to t
   you; a Stake not joined keeps its news to itself, and the machines working from it act on it. A
   scout brings what it saw home: it walks back at once with the first enemy Stake its post has
   seen, and otherwise just before the Lull. As the Push closes, your commander tells you what it
-  saw and what any Stake it stands by knows. Easy cables its posts to its core. What the screen
-  and the Ledger show is not narrowed yet: they still include what your machines see at the
-  moment, until the next M7 build.
+  saw and what any Stake it stands by knows. Easy cables its posts to its core.
+- **With fog on, you are shown what you have been told** (decisions-log item 361): what the Stakes
+  that speak for you see, with everything cabled to them, and what your commander sees wherever it
+  stands. What a scout or a cut-off Stake sees reaches the map, the feed, the briefing and the
+  Ledger when it is reported, and is shown from then as remembered, with its age. Two things are
+  not built yet: your own machines and Stakes are still drawn as they stand, in touch or not, and
+  a loss that only a scout or a cut-off Stake saw gets no line in the feed or the recap.
 
 ## 0.4.0-m6
 
