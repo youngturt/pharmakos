@@ -53,7 +53,8 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    `crates/gateway/src/surface/control.rs`, which drive only the live match through `Surface`'s
    driving methods and may name none of `Runner`, `Host`, `World`, `host_mut`, `seal_plans`,
    `seal_playbook`, `snapshot` or `.clone()`; `crates/gateway/tests/confinement.rs` is the guard
-   (decisions-log item 107), and its
+   (decisions-log item 107; its `only_the_test_switch_reads_what_a_seat_was_not_told` holds the view
+   of a seat's untold sensors to its one caller, item 366), and its
    `a_handler_may_compile_a_playbook_and_may_never_seal_or_step_one` holds the compile to one call
    in the handler modules. The in-process seats are host-side the same way:
    `Surface::register_in_process` and `Surface::file_advice` are reached only from `serve.rs`,
