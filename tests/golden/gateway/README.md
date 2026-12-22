@@ -40,7 +40,7 @@ slice 1's (decisions-log item 243), `compose_recycle_structure` the map menu's R
 `fpstream`'s: a save's bytes, the format a match leaves on a player's disk (AGENTS.md
 section 5), produced by `crates/gateway/tests/save.rs`.
 
-## The forty-six cases
+## The cases
 
 | Case | File | What it pins |
 | --- | --- | --- |
@@ -72,6 +72,7 @@ section 5), produced by `crates/gateway/tests/save.rs`.
 | `briefing/` | `expected.response.json` | Seat 0's `get_briefing` in the opening Lull on the golden seed: its own standing (score and displayed rank on the final audit's terms) and the prose |
 | `economy_forecast/` | `expected.response.json` | Seat 0's `get_economy_forecast` in the same Lull once it has sealed `scenarios/s1/cover-nearest-vent.playbook.jsonc`: the four present-state figures and the committed spend |
 | `recap/` | `expected.response.json` | Seat 0's `get_recap` in round 1's recap of the same match: the round's tick count and the seat's own settlement line |
+| `recap_late_report/` | `expected.response.json` | Seat 0's `get_recap` in round 1's recap of a match resumed from an edited world (`tests/told.rs`), whose Survey scout carried an enemy beacon's sighting home: the round's prose with that one report, told later than it was seen, by both its times (M7's `sense2-wire`) |
 | `sighting_verify/` | `expected.response.json` | Seat 0's `verify_plan{depth: "full"}` in round 2's Lull of `tests/handles.rs`' match, its scout having sighted seat 1's outpost (`e_01`): a playbook naming `e_01` three ways (a `move` to its anchor, an interface step, an Attack target), its verdicts as they stand in S3's `gwr` (the register's S3-04), the walk refused since S3's `vfy6` (`E0421`) -- its `report_hash` moves with the scope's content |
 | `get_vocabulary/` | `expected.response.json` | Seat 0's `get_vocabulary` as its first call in the opening Lull of `tests/methods.rs`' golden match: every family, predicate, step, mandate and blueprint with its locks, the Resonance Spire locked — **the fixture `ed3b` part 2's picker copies** |
 | `get_beacon_core/` | `expected.response.json` | Seat 0's `get_beacon` of its opening core, `b_00`, in the same Lull: its summary, prose, writ and settings rows |
@@ -603,6 +604,16 @@ after the client frames the test reported before each call, counted from the
 first Lull's 600 000 ms (`rules.match.first_lull_ms`); the recap's carries
 `"untimed": true`, which a recap always does, since it has no countdown.
 
+### `recap_late_report/`
+
+M7's `sense2-wire`, produced by `crates/gateway/tests/told.rs` on the golden seed: a two-seat
+match resumed from an edited world, seat 0's core given a Survey writ and a scout out by a
+Stake of seat 1's, then one Push of 60 s played with nothing sealed. The last sentence is the
+report: when the seat was told, when it was seen and the Stake's place. A moved time or place
+is the scout's walk, what it sees or the map moving, as for the chains; a moved word is
+`crates/gateway/src/strings.rs`'s (`reported_times`, `recap_found_late`), which the feed's
+line shares. The rest is `recap/`'s.
+
 ### `get_vocabulary/`, `get_beacon_core/` and `get_beacon_build/`
 
 S3's `gwu`, produced by `crates/gateway/tests/methods.rs` on its own golden
@@ -662,7 +673,12 @@ M5's `study4a` (decisions-log item 328) made it version 13, moving the stamp's
 `format_version` and nothing else: the new member is the recap's list of each seat's study,
 and round 1's files hold no recap. The lane `darkfix` (decisions-log item 333) made it version
 14, moving the stamp's `format_version` and nothing else: the new member is each dark beacon
-row's headroom in the recap's record, and round 1's files hold no recap.
+row's headroom in the recap's record, and round 1's files hold no recap. M6's `tamp4a`
+(decisions-log item 345) made it version 15, moving the stamp's `format_version` and nothing
+else: the new member is the recap's record of tampering, and round 1's files hold no recap.
+M7's `sense2-wire` made it version 16, moving the stamp's `format_version` and adding each
+saved feed line's `seen_ms`, `null` on every line of round 1's `lull` file, which are all
+public.
 
 A save file, whole: the stamp, the config line, the boundary, the snapshot and
 each seat's seal with the `plan_fingerprint` stamped beside it. A save is a format

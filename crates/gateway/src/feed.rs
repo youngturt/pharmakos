@@ -177,6 +177,13 @@ pub struct Event {
     /// whose place is its audience's and is told to whoever fog lets see the
     /// line ([`Event::told_at`]); [`SegmentFeed::publish`] refuses one there.
     pub place: Option<Voxel>,
+    /// When what a **private** line tells was seen, on [`Event::at_ms`]'s
+    /// clock, where its seat was told it later (`gp.api.v1.Event.seen_ms`;
+    /// `docs/design/sensing.md`, section 7): always before `at_ms`, which is
+    /// the telling, and negative for a look taken before this segment began,
+    /// by a scout out across rounds. On a line that stands for several looks,
+    /// the first of them. `None` where the two are one time.
+    pub seen_ms: Option<Ms>,
     /// The facts of this line's caption, a narrator's line written for the
     /// seat that reads it ([`crate::caption`]; the watch pass's W4). `None`
     /// for a kind that has none, and on a line a resume restored.
@@ -907,6 +914,14 @@ impl SegmentFeed {
                  audience's, and a public line is told no place",
             ));
         }
+        if let Some(seen) = event.seen_ms
+            && (seen >= event.at_ms || !matches!(event.audience, Audience::Private(_)))
+        {
+            return Err(Error::invalid(
+                "only a private line carries a seen time of its own, and only one before the time \
+                 its seat was told",
+            ));
+        }
         if let Some(last) = self.events.last()
             && event.at_ms < last.at_ms
         {
@@ -1183,6 +1198,7 @@ mod tests {
             audience,
             memo: None,
             place: None,
+            seen_ms: None,
             caption: None,
         }
     }
@@ -2048,6 +2064,15 @@ mod tests {
             usize::MAX,
             i64::MIN,
         ));
+        // The Survey's three lines told later than seen, at the widest times.
+        let widest = crate::strings::ReportTimes {
+            told: Ms::new(i32::MAX),
+            seen: Ms::new(i32::MIN),
+            several: true,
+        };
+        for line in lines.clone() {
+            lines.push(crate::strings::with_times(&line, widest));
+        }
         // A cut its seat saw, for every value shape (item 288).
         for value in [i64::MIN, -1, 0, 1, 6_i64 << 32, i64::MAX] {
             for seat in [None, Some(SeatId::new(u8::MAX))] {

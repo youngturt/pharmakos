@@ -22,6 +22,9 @@ mod support;
 
 use pharmakos_gateway::surface::Surface;
 use pharmakos_gateway::token::Token;
+use pharmakos_proto::gp::api::v1::{
+    BeaconSummary, GetBriefingResponse, GetSegmentFeedResponse, ListBeaconsResponse, UnitsOut,
+};
 use pharmakos_proto::json::Json;
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::knowledge::AssetId;
@@ -29,7 +32,9 @@ use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Damage;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::sight::Target;
-use pharmakos_sim::tables::{BeaconId, PRIORITY_NORMAL, SeatId, UnitId, UnitKind};
+use pharmakos_sim::tables::{
+    BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind,
+};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{DamageOrder, DamageTarget, World};
 use support::{array_of, call, edited, result, seat_token, step, text_of, view, view_pages};
@@ -39,6 +44,12 @@ const THEM: SeatId = SeatId::new(1);
 
 /// A Push long enough for a scout to walk home from [`FAR`]: 1 200 ticks.
 const LONG_PUSH_MS: i32 = 60_000;
+
+/// A Push that closes while a scout sent out is still out: 400 ticks.
+const PUSH_MS: i32 = 20_000;
+
+/// `MandateSettings.Roe`'s hold fire.
+const HOLD_FIRE: u8 = 1;
 
 // ---------------------------------------------------------------------------
 // The scene
@@ -373,6 +384,11 @@ const POST: i32 = 34;
 const HALF_WAY: i32 = 17;
 
 fn cut_off(surface_ms: i32) -> (Surface, CutOff) {
+    cut_off_with(surface_ms, |_, _| {})
+}
+
+/// [`cut_off`], with whatever else `also` adds to its opening world.
+fn cut_off_with(surface_ms: i32, also: impl FnOnce(&mut World, &CutOff)) -> (Surface, CutOff) {
     let mut scene = None;
     let surface = edited(surface_ms, |world| {
         let home = core(world, ME);
@@ -404,12 +420,14 @@ fn cut_off(surface_ms: i32) -> (Surface, CutOff) {
         let theirs = enemy_stake(world, POST + 16, 0);
         steps(world, 1);
         let their_column = column_of_beacon(world, theirs);
-        scene = Some(CutOff {
+        let made = CutOff {
             ours,
             theirs,
             their_column,
             gap,
-        });
+        };
+        also(world, &made);
+        scene = Some(made);
     });
     (surface, scene.expect("the scene was made"))
 }
@@ -838,4 +856,500 @@ fn sight_key_moves_on_a_cut_and_on_a_join() {
         );
         cursor = text_of(pages.last().expect("a page"), "next_cursor");
     }
+}
+
+// ---------------------------------------------------------------------------
+// The two times, the word, and what is still out (`sense2-wire`)
+// ---------------------------------------------------------------------------
+
+fn briefing(surface: &mut Surface, token: &Token) -> GetBriefingResponse {
+    let answer = result(&call(surface, token, "get_briefing", "{}"), "get_briefing");
+    pharmakos_proto::json::decode_json(&support::canonical_answer(
+        "gp.api.v1.GetBriefingResponse",
+        &answer,
+    ))
+    .expect("the schema's own message")
+}
+
+/// The seat's one row of another seat's Stake.
+fn enemy_row(surface: &mut Surface, token: &Token) -> BeaconSummary {
+    let answer = result(&call(surface, token, "list_beacons", "{}"), "list_beacons");
+    let listed: ListBeaconsResponse = pharmakos_proto::json::decode_json(
+        &support::canonical_answer("gp.api.v1.ListBeaconsResponse", &answer),
+    )
+    .expect("the schema's own message");
+    let mut rows = listed
+        .beacons
+        .into_iter()
+        .filter(|row| row.beacon_id.starts_with("e_"));
+    let row = rows.next().expect("one Stake is known");
+    assert_eq!(rows.next(), None, "and one alone");
+    row
+}
+
+/// What the seat is told in words of its one known Stake.
+fn stake_words(surface: &mut Surface, token: &Token) -> String {
+    let row = enemy_row(surface, token);
+    let answer = call(
+        surface,
+        token,
+        "get_beacon",
+        &format!("{{\"beacon_id\":\"{}\"}}", row.beacon_id),
+    );
+    text_of(&result(&answer, "get_beacon"), "prose")
+}
+
+/// The seat's own look at an asset, and the tick it is asked on.
+fn look_at(surface: &Surface, asset: AssetId) -> (pharmakos_sim::picture::Look, u32) {
+    let world = surface.host().expect("a match").world();
+    let table = world.sightings();
+    let slot = table.slot_of(ME, asset.raw()).expect("in the picture");
+    (table.look(slot).expect("its look"), world.tick().raw())
+}
+
+/// Game milliseconds between two ticks, as the wire holds them.
+fn ms_between(now: u32, then: u32) -> i32 {
+    i32::try_from((now - then) * 50).expect("an age")
+}
+
+/// Item 337 (2) and `sensing.md`, section 7: what a scout carried home is told
+/// with two ages wherever the seat reads it, how long ago it was seen and how
+/// long ago the seat was told, by the Stake's row, the briefing's Stakes and
+/// its guns alike; and nothing the scout saw itself is unconfirmed.
+#[test]
+fn what_a_scout_carried_home_is_told_with_both_its_ages() {
+    let mut ids = None;
+    let mut surface = edited(LONG_PUSH_MS, |world| {
+        let theirs = enemy_stake(world, FAR, 0);
+        world.set_common(
+            theirs,
+            Common {
+                roe: HOLD_FIRE,
+                retreat_hp_pct: 0,
+            },
+        );
+        let at = out(world, FAR, 4);
+        let gun = world
+            .raise_structure(THEM, theirs, StructureKind::Sentry, at)
+            .expect("room for a gun");
+        let ours = scout(world, FAR - 3, 0);
+        steps(world, 1);
+        let home = out(world, 0, 0);
+        world.send_unit_directly(ours.raw(), home);
+        ids = Some((theirs, gun));
+    });
+    let (theirs, gun) = ids.expect("the scene was made");
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    while !in_the_picture(&surface, theirs) {
+        assert_eq!(step(&mut surface, 5), 5, "the scout tells before the end");
+    }
+    next_lull(&mut surface);
+
+    let stake = AssetId::of_beacon(theirs).expect("an id");
+    let (look, now) = look_at(&surface, stake);
+    assert!(look.told > look.seen, "told later than it was seen");
+    let (seen, told) = (ms_between(now, look.seen), ms_between(now, look.told));
+    let row = enemy_row(&mut surface, &token);
+    assert_eq!(
+        (row.sighting_age_ms, row.told_age_ms, row.unconfirmed),
+        (Some(seen), Some(told), false)
+    );
+    let words = stake_words(&mut surface, &token);
+    assert!(
+        words.contains(" ago, reported ") && !words.contains("unconfirmed"),
+        "{words}"
+    );
+    let told_all = briefing(&mut surface, &token);
+    let [known] = told_all.known_stakes.as_slice() else {
+        panic!("one Stake: {:?}", told_all.known_stakes);
+    };
+    assert_eq!(
+        (known.sighting_age_ms, known.told_age_ms, known.unconfirmed),
+        (seen, Some(told), false)
+    );
+    let [sentry] = told_all.known_guns.as_slice() else {
+        panic!("one gun: {:?}", told_all.known_guns);
+    };
+    let (look, now) = look_at(&surface, AssetId::of_structure(gun).expect("an id"));
+    assert_eq!(
+        (
+            sentry.sighting_age_ms,
+            sentry.told_age_ms,
+            sentry.unconfirmed
+        ),
+        (
+            ms_between(now, look.seen),
+            Some(ms_between(now, look.told)),
+            false
+        )
+    );
+}
+
+/// Item 337 (2) and `sensing.md`, section 3.3: what a Stake below Vouched sees
+/// is told as unconfirmed, while it sees it and from memory after; and a look
+/// told as it was seen is told one age, not two.
+#[test]
+fn what_a_raw_stake_sees_is_told_as_unconfirmed() {
+    let (mut surface, scene) = cut_off(LONG_PUSH_MS);
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    set_gap(&mut surface, &scene, true);
+    next_lull(&mut surface);
+    let live = enemy_row(&mut surface, &token);
+    assert_eq!(
+        (live.sighting_age_ms, live.told_age_ms, live.unconfirmed),
+        (Some(0), None, true),
+        "in sight, by a raw Stake alone"
+    );
+    let words = stake_words(&mut surface, &token);
+    assert!(words.contains("That look is unconfirmed"), "{words}");
+
+    begin(&mut surface);
+    set_gap(&mut surface, &scene, false);
+    next_lull(&mut surface);
+    let asset = AssetId::of_beacon(scene.theirs).expect("an id");
+    let (look, now) = look_at(&surface, asset);
+    assert_eq!((look.seen, look.trusted()), (look.told, None));
+    let row = enemy_row(&mut surface, &token);
+    assert_eq!(
+        (row.sighting_age_ms, row.told_age_ms, row.unconfirmed),
+        (Some(ms_between(now, look.seen)), None, true),
+        "from memory"
+    );
+    let words = stake_words(&mut surface, &token);
+    assert!(
+        words.contains("That look is unconfirmed") && !words.contains("reported"),
+        "{words}"
+    );
+    let stakes = briefing(&mut surface, &token).known_stakes;
+    let [known] = stakes.as_slice() else {
+        panic!("one Stake: {stakes:?}");
+    };
+    assert_eq!((known.told_age_ms, known.unconfirmed), (None, true));
+}
+
+/// Decided here (`sensing.md`, section 3.3 keeps a trusted look beside a newer
+/// unconfirmed one): a row tells the newer look, by its own ages and as
+/// unconfirmed, and says nothing of the trusted one under it.
+#[test]
+fn a_trusted_look_under_a_newer_unconfirmed_one_is_not_what_the_row_tells() {
+    let (mut surface, scene) = cut_off_with(LONG_PUSH_MS, |world, scene| {
+        // Homed to the core, so it walks out of sight of the Stake once it
+        // has told.
+        let ours = scout(world, POST + 13, 0);
+        let post = out(world, POST, 1);
+        world.send_unit_directly(ours.raw(), post);
+        assert_eq!(column_of_beacon(world, scene.theirs), scene.their_column);
+    });
+    let token = seat_token(&mut surface, 0);
+    let asset = AssetId::of_beacon(scene.theirs).expect("an id");
+    begin(&mut surface);
+    set_gap(&mut surface, &scene, true);
+    let mut played = 0;
+    let look = loop {
+        assert_eq!(step(&mut surface, 1), 1, "within the Push");
+        played += 1;
+        assert!(played < 1_000, "the scout has told and gone");
+        let (look, _) = look_at(&surface, asset);
+        if look.is_unconfirmed() && look.trusted().is_some() {
+            break look;
+        }
+    };
+    let trusted = look.trusted().expect("kept");
+    assert!(trusted.seen < look.seen, "older than the look above it");
+    next_lull(&mut surface);
+    let row = enemy_row(&mut surface, &token);
+    assert_eq!((row.sighting_age_ms, row.unconfirmed), (Some(0), true));
+
+    begin(&mut surface);
+    set_gap(&mut surface, &scene, false);
+    next_lull(&mut surface);
+    let (look, now) = look_at(&surface, asset);
+    assert!(look.is_unconfirmed() && look.trusted().is_some());
+    let row = enemy_row(&mut surface, &token);
+    assert_eq!(
+        (row.sighting_age_ms, row.unconfirmed),
+        (Some(ms_between(now, look.seen)), true),
+        "the newer look's age, not the trusted one's"
+    );
+}
+
+/// Item 360 (4) and `sensing.md`, section 3.3: what the commander sees is
+/// shown as it sees it, and what a unit saw itself is confirmed; so a Stake it
+/// has in sight is not told as unconfirmed, though all the seat's picture yet
+/// holds of it is a raw Stake's look.
+#[test]
+fn what_the_commander_has_in_sight_is_not_told_as_unconfirmed() {
+    // Joined for a while in a Push, the raw post tells its look; then it is
+    // cut off, and the next Push finds the commander by the enemy's Stake.
+    let (mut before, scene) = cut_off(PUSH_MS);
+    begin(&mut before);
+    set_gap(&mut before, &scene, true);
+    set_gap(&mut before, &scene, false);
+    next_lull(&mut before);
+    let mut surface = support::edited_from(&before, PUSH_MS, |world| {
+        let commander = world.commander_of(ME).expect("a commander");
+        let at = out(world, POST + 13, 0);
+        assert!(world.place_unit_directly(commander, at));
+    });
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    step(&mut surface, 1);
+    let asset = AssetId::of_beacon(scene.theirs).expect("an id");
+    let (look, now) = look_at(&surface, asset);
+    assert!(
+        look.is_unconfirmed() && look.seen < now,
+        "the picture holds the raw post's look: {look:?}"
+    );
+    let row = enemy_row(&mut surface, &token);
+    assert_eq!((row.sighting_age_ms, row.unconfirmed), (Some(0), false));
+}
+
+/// Item 359 (1) and `sensing.md`, sections 3.2 and 7: a find carried home is
+/// one feed line with both its times, and the recap tells it by the telling,
+/// in the one wording both use.
+#[test]
+fn a_late_find_is_told_with_both_its_times_in_the_feed_and_the_recap() {
+    let mut surface = edited(LONG_PUSH_MS, |world| {
+        let home = core(world, ME);
+        let row = world.beacons().row_of(home).expect("a core").index();
+        world.switch_mandate_directly(row, MandateKind::Survey);
+        enemy_stake(world, FAR, 0);
+        scout(world, FAR - 3, 0);
+        steps(world, 1);
+    });
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    while let Some(report) = surface.step().expect("a tick") {
+        if report.segment_ended {
+            break;
+        }
+    }
+    let answer = result(
+        &call(
+            &mut surface,
+            &token,
+            "get_segment_feed",
+            r#"{"detail":"full","limit":256}"#,
+        ),
+        "get_segment_feed",
+    );
+    let feed: GetSegmentFeedResponse = pharmakos_proto::json::decode_json(
+        &support::canonical_answer("gp.api.v1.GetSegmentFeedResponse", &answer),
+    )
+    .expect("the schema's own message");
+    let found: Vec<_> = feed
+        .events
+        .iter()
+        .filter(|event| event.kind == "enemy_beacon_found")
+        .collect();
+    let [line] = found.as_slice() else {
+        panic!("one find: {found:?}");
+    };
+    let seen = line.seen_ms.expect("told later than it was seen");
+    assert!(seen < line.at_ms, "{line:?}");
+    assert!(
+        feed.events
+            .iter()
+            .all(|event| event.seen_ms.is_none_or(|seen| seen < event.at_ms)),
+        "a line told as it was seen has no second time"
+    );
+    let times =
+        pharmakos_gateway::strings::reported_times(pharmakos_gateway::strings::ReportTimes {
+            told: pharmakos_sim::math::quantity::Ms::new(line.at_ms),
+            seen: pharmakos_sim::math::quantity::Ms::new(seen),
+            several: false,
+        });
+    assert!(line.text.ends_with(&format!("{times}.")), "{line:?}");
+
+    let recap = call(&mut surface, &token, "get_recap", "{}");
+    let prose = text_of(&result(&recap, "get_recap"), "prose");
+    let at = line.at.as_ref().expect("a find says where");
+    assert!(
+        prose.contains(&format!(
+            "{times}: an enemy beacon at ({}, {}, {}).",
+            at.x, at.y, at.z
+        )),
+        "{prose}"
+    );
+    // The other seat is told nothing of it.
+    let theirs = seat_token(&mut surface, 1);
+    let other = call(&mut surface, &theirs, "get_recap", "{}");
+    assert!(!text_of(&result(&other, "get_recap"), "prose").contains("Reported at"));
+    support::write_golden("recap_late_report", &pharmakos_gateway::rpc::render(&recap));
+}
+
+/// The seat's last report of a unit.
+fn last_report(surface: &Surface, unit: UnitId) -> pharmakos_sim::reports::LastReport {
+    let world = surface.host().expect("a match").world();
+    *world.last_reports().of(unit).expect("a row")
+}
+
+/// A scout of the reader's homed to its cut-off Stake, `d` out.
+fn scout_of_the_post(world: &mut World, scene: &CutOff, d: i32) -> UnitId {
+    let at = out(world, d, 0);
+    world
+        .field_unit(ME, scene.ours, UnitKind::Scout, at)
+        .expect("room for a scout")
+}
+
+/// Item 359 (1): a scout is out from the tick it left its seat's Stakes, and
+/// not from when it was last given a list. This one leaves the core for its
+/// home, a Stake no cable joins, and stands there, where the two hand each
+/// other what they hold; its trip goes on, and the briefing says so. The cable
+/// joined, it is in touch and is not told as out.
+#[test]
+fn units_out_counts_a_scout_by_its_trip_not_its_list() {
+    let mut ours = None;
+    let (mut surface, scene) = cut_off_with(PUSH_MS, |world, scene| {
+        ours = Some(scout_of_the_post(world, scene, 1));
+    });
+    let ours = ours.expect("the scene was made");
+    let token = seat_token(&mut surface, 0);
+    assert!(
+        briefing(&mut surface, &token).units_out.is_empty(),
+        "none is out before the first Push"
+    );
+    begin(&mut surface);
+    let (mut left, mut arrived) = (None, None);
+    loop {
+        let report = surface.step().expect("a tick").expect("within the Push");
+        let world = surface.host().expect("a match").world();
+        let now = world.tick().raw();
+        if last_report(&surface, ours).left == now {
+            left = Some(now);
+        }
+        let row = world.units().row_of(ours).expect("it lives").index();
+        let [x, y, _] = world.units().positions()[row].map(Fx::floor_voxels);
+        let [px, py] = column_of_beacon(world, scene.ours);
+        if arrived.is_none() && (x - px).abs().max((y - py).abs()) <= 4 {
+            arrived = Some(now);
+        }
+        if report.segment_ended {
+            break;
+        }
+        assert!(
+            briefing_words(&mut surface, &token)
+                .get("units_out")
+                .is_none(),
+            "told in a Lull only"
+        );
+    }
+    let left = left.expect("it was in touch at the core");
+    let arrived = arrived.expect("it came to its home");
+    assert!(left + 20 < arrived, "it left {left} and came {arrived}");
+    assert!(surface.end_recap().expect("the recap ends"));
+    surface.open_lull().expect("the next Lull");
+
+    let now = surface.host().expect("a match").world().tick().raw();
+    let told = briefing(&mut surface, &token);
+    let gone = ms_between(now, left);
+    assert_eq!(
+        told.units_out,
+        vec![UnitsOut {
+            beacon_id: "b_01".to_owned(),
+            subtype: "scout".to_owned(),
+            count: 1,
+            longest_out_ms: gone,
+        }]
+    );
+    assert!(
+        gone > ms_between(now, arrived),
+        "since it left the core, not since it came to its home"
+    );
+    assert!(
+        told.prose
+            .contains("Still out, their news not in yet: 1 scout of b_01, gone "),
+        "{}",
+        told.prose
+    );
+    let theirs = seat_token(&mut surface, 1);
+    assert!(
+        briefing(&mut surface, &theirs).units_out.is_empty(),
+        "the other seat is told nothing of it"
+    );
+
+    begin(&mut surface);
+    set_gap(&mut surface, &scene, true);
+    next_lull(&mut surface);
+    let told = briefing(&mut surface, &token);
+    assert_eq!(told.units_out, Vec::new(), "its Stake speaks for the seat");
+    assert!(!told.prose.contains("Still out"), "{}", told.prose);
+}
+
+/// The briefing as the wire writes it.
+fn briefing_words(surface: &mut Surface, token: &Token) -> Json {
+    result(&call(surface, token, "get_briefing", "{}"), "get_briefing")
+}
+
+/// Units of one home and kind are one row, by the first of them to leave; and a
+/// unit that fell out of touch is told as nothing: no row in the Push it fell
+/// in, and in the Lull, where a seat knows its own units (item 351 (4)), only
+/// the ones that live are counted.
+#[test]
+fn a_unit_lost_out_of_touch_is_never_told_by_what_is_out() {
+    let mut units = None;
+    let (mut surface, _) = cut_off_with(PUSH_MS, |world, scene| {
+        // One out at the post as the Push opens, and one that leaves the core
+        // for it in the Push.
+        units = Some((
+            scout_of_the_post(world, scene, POST),
+            scout_of_the_post(world, scene, 1),
+        ));
+    });
+    let (first, second) = units.expect("the scene was made");
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    next_lull(&mut surface);
+    let (older, younger) = (
+        last_report(&surface, first).left,
+        last_report(&surface, second).left,
+    );
+    assert!(older < younger, "the first left first");
+    let now = surface.host().expect("a match").world().tick().raw();
+    let row = |count: u32, longest_out_ms: i32| UnitsOut {
+        beacon_id: "b_01".to_owned(),
+        subtype: "scout".to_owned(),
+        count,
+        longest_out_ms,
+    };
+    // The post's own drones are out too, and are rows of their own.
+    let scouts = |told: GetBriefingResponse| -> Vec<UnitsOut> {
+        let mut rows = told.units_out;
+        rows.retain(|row| row.subtype == "scout");
+        rows
+    };
+    assert_eq!(
+        scouts(briefing(&mut surface, &token)),
+        vec![row(2, ms_between(now, older))]
+    );
+
+    begin(&mut surface);
+    step(&mut surface, 1);
+    surface
+        .host_mut()
+        .expect("a hosted match")
+        .file_damage(DamageOrder {
+            target: DamageTarget::Unit(first),
+            amount: Damage::new(i64::from(i32::MAX)).expect("a positive amount"),
+            by: SeatId::NEUTRAL,
+            source: None,
+        })
+        .expect("the damage queue took the order");
+    step(&mut surface, 1);
+    assert!(last_report(&surface, first).lost, "it fell, out of touch");
+    let words = briefing_words(&mut surface, &token);
+    assert!(words.get("units_out").is_none(), "nothing in the Push");
+    assert!(!text_of(&words, "prose").contains("Still out"));
+    next_lull(&mut surface);
+    assert!(last_report(&surface, first).lost, "its row is still held");
+    let now = surface.host().expect("a match").world().tick().raw();
+    let told = briefing(&mut surface, &token);
+    assert!(
+        told.prose.contains("1 scout of b_01, gone ") && !told.prose.contains("lost"),
+        "{}",
+        told.prose
+    );
+    assert_eq!(scouts(told), vec![row(1, ms_between(now, younger))]);
 }

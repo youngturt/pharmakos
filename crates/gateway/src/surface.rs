@@ -553,6 +553,9 @@ pub struct Surface {
     /// The segment's tampering, each seat's own side (M6's `tamp4a`),
     /// gathered as [`Surface::segment_sentry_fire`] is.
     segment_tampering: Vec<TamperNote>,
+    /// The segment's reports told later than they were seen (M7's `sense2`),
+    /// gathered as [`Surface::segment_sentry_fire`] is.
+    segment_reports: Vec<LateReport>,
     /// Each guarantor's own name, its ordinal, by its raw asset id: a
     /// guarantor's row is freed once its death settles, before the tick's
     /// surety pass tells its wards dropped ([`pharmakos_sim::world`]'s
@@ -683,6 +686,35 @@ pub(crate) struct RecapFacts {
     /// format version 14 or earlier ([`crate::save::TAMPERING_ABSENT`]),
     /// which kept none, and the recap says so.
     pub(crate) tampering: Option<Tampering>,
+    /// What each seat was told in the segment later than it was seen (M7's
+    /// `sense2`; `docs/design/sensing.md`, section 7), in the order it was
+    /// told. `None` when the record was read from a save of format version 15
+    /// or earlier ([`crate::save::SEEN_ABSENT`]), which kept none, and the
+    /// recap says so.
+    pub(crate) reports: Option<Vec<LateReport>>,
+}
+
+/// One feed line's worth of what a seat was told later than it was seen
+/// ([`RecapFacts::reports`]), its two times the line's own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct LateReport {
+    /// The seat it was told to.
+    pub(crate) seat: SeatId,
+    /// When the seat was told, on the segment's clock ([`Event::at_ms`]).
+    pub(crate) told_ms: Ms,
+    /// When it was seen, on the same clock ([`Event::seen_ms`]).
+    pub(crate) seen_ms: Ms,
+    /// What was reported.
+    pub(crate) what: Reported,
+}
+
+/// What a [`LateReport`] tells.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Reported {
+    /// An enemy beacon, and its voxel where the line told it.
+    Found(Option<[i32; 3]>),
+    /// Older sightings refreshed, and how many the line stands for.
+    Refreshed(core::num::NonZeroU32),
 }
 
 /// The tampering of one segment, each row one seat's own to know
@@ -1120,6 +1152,7 @@ impl Surface {
             segment_ward_drops: Vec::new(),
             segment_study: Vec::new(),
             segment_tampering: Vec::new(),
+            segment_reports: Vec::new(),
             guarantor_names: std::collections::BTreeMap::new(),
             recap_tick: None,
             kept_events: None,
@@ -1710,6 +1743,7 @@ impl Surface {
         self.segment_ward_drops.clear();
         self.segment_study.clear();
         self.segment_tampering.clear();
+        self.segment_reports.clear();
         self.guarantor_names.clear();
         if let Some(host) = self.host.as_ref() {
             name_guarantors(host.world(), &mut self.guarantor_names);
@@ -2237,6 +2271,7 @@ impl Surface {
                     audience: Audience::Private(seat),
                     memo: None,
                     place: None,
+                    seen_ms: None,
                     caption: None,
                 },
                 Witnesses::NONE,
@@ -2876,15 +2911,20 @@ impl Surface {
             let at_ms = Ms::from_ticks(event.tick.since(anchor));
             // A Survey's refreshes of one tick are one line a seat, not one a
             // sighting (item 155 (3) 6's flood): the first stands for the rest.
+            let times = report_times(&event, &refreshed, at_ms)?;
             let Some(text) = line_text(
                 &event,
                 &refreshed,
                 &mut refresh_said,
                 shot_sight,
                 place.is_some(),
+                times,
             ) else {
                 continue;
             };
+            if let Some(times) = times {
+                self.note_late_report(&event, times, place, &refreshed)?;
+            }
             self.feed.publish(
                 Event {
                     at_ms,
@@ -2893,6 +2933,7 @@ impl Surface {
                     audience,
                     memo: None,
                     place,
+                    seen_ms: times.map(|times| times.seen),
                     caption,
                 },
                 stamp,
@@ -3015,6 +3056,7 @@ impl Surface {
                 audience: Audience::Private(seat),
                 memo: Some(memo),
                 place: None,
+                seen_ms: None,
                 caption: None,
             },
             Witnesses::NONE,
@@ -3097,6 +3139,7 @@ impl Surface {
                         doubt,
                         notes: std::mem::take(&mut self.segment_tampering),
                     }),
+                    reports: Some(std::mem::take(&mut self.segment_reports)),
                 };
                 self.recap = Some(facts);
                 self.recap_tick = Some(event.tick);
@@ -3402,6 +3445,56 @@ impl Surface {
                 .notes
                 .push(note),
             _ => self.segment_tampering.push(note),
+        }
+        Ok(())
+    }
+
+    /// Note one line told later than what it tells was seen for the recap's
+    /// record (M7's `sense2`), with the line's own times and place. One told
+    /// in the segment's closing tick after its end joins the closed segment's
+    /// record, as [`Surface::note_tampering`]'s rows do.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for a line told to no seat, or of a
+    /// kind no report is told by.
+    fn note_late_report(
+        &mut self,
+        event: &pharmakos_sim::events::Event,
+        times: crate::strings::ReportTimes,
+        place: Option<pharmakos_proto::gp::v1::Voxel>,
+        refreshed: &[Refreshes],
+    ) -> Result<(), Error> {
+        use pharmakos_sim::events::EventKind;
+        let refused = || {
+            Error::internal(said!(
+                "a late report is told as `{}`, which names no seat or no report",
+                pharmakos_proto::json::grammar::quoted(event.kind.name())
+            ))
+        };
+        let seat = event.seat.ok_or_else(refused)?;
+        let what = match event.kind {
+            EventKind::EnemyBeaconFound => Reported::Found(place.map(|at| [at.x, at.y, at.z])),
+            EventKind::SightingRefreshed => refreshed
+                .iter()
+                .find(|held| held.seat == seat)
+                .and_then(|held| u32::try_from(held.count).ok())
+                .and_then(core::num::NonZeroU32::new)
+                .map(Reported::Refreshed)
+                .ok_or_else(refused)?,
+            _ => return Err(refused()),
+        };
+        let report = LateReport {
+            seat,
+            told_ms: times.told,
+            seen_ms: times.seen,
+            what,
+        };
+        match self.recap.as_mut() {
+            Some(facts) if self.recap_tick == Some(event.tick) => {
+                facts.reports.get_or_insert_with(Vec::new).push(report);
+            }
+            _ => self.segment_reports.push(report),
         }
         Ok(())
     }
@@ -5122,6 +5215,14 @@ impl Surface {
                         ]),
                     ));
                 }
+                // `Event.seen_ms`, on a line its seat was told later than what
+                // it tells was seen ([`Event::seen_ms`]).
+                if let Some(seen) = event.seen_ms {
+                    entries.push((
+                        String::from("seen_ms"),
+                        Json::Number(seen.raw().to_string()),
+                    ));
+                }
                 // `Event.ledger_memo`, on a memo's line and no other: the
                 // same text as `text`, and which memo (S3's plan, E5).
                 if let Some(memo) = event.memo {
@@ -6123,24 +6224,26 @@ fn told_place(
 /// its tick already stands for (item 155 (3) 6's flood): the first refresh of a
 /// seat's tick carries the count and the oldest age. A killing shot is said as
 /// its firer saw it (`shot_sight`, item 258), and a cable's cut as its seat saw
-/// it (`place_seen`, item 288).
+/// it (`place_seen`, item 288). One told later than what it tells was seen says
+/// both `times` ([`report_times`]).
 fn line_text(
     event: &pharmakos_sim::events::Event,
-    refreshed: &[(SeatId, usize, i64)],
+    refreshed: &[Refreshes],
     refresh_said: &mut Vec<SeatId>,
     shot_sight: crate::strings::ShotSight,
     place_seen: bool,
+    times: Option<crate::strings::ReportTimes>,
 ) -> Option<String> {
     use pharmakos_sim::events::EventKind;
-    Some(match (event.kind, event.seat) {
+    let line = match (event.kind, event.seat) {
         (EventKind::SightingRefreshed, Some(seat)) => {
             if refresh_said.contains(&seat) {
                 return None;
             }
             refresh_said.push(seat);
-            match refreshed.iter().find(|(held, ..)| *held == seat) {
-                Some((_, count, oldest)) if *count > 1 => {
-                    crate::strings::sightings_refreshed(seat, *count, *oldest)
+            match refreshed.iter().find(|held| held.seat == seat) {
+                Some(held) if held.count > 1 => {
+                    crate::strings::sightings_refreshed(seat, held.count, held.oldest_ms)
                 }
                 _ => crate::strings::event_text(event),
             }
@@ -6150,7 +6253,78 @@ fn line_text(
             crate::strings::cable_cut_line(event, crate::strings::CutSight::of_seen(place_seen))
         }
         _ => crate::strings::event_text(event),
+    };
+    Some(match times {
+        Some(times) => crate::strings::with_times(&line, times),
+        None => line,
     })
+}
+
+/// Both times of the report `event`'s line tells, on the segment's clock, where
+/// its seat was told at `at_ms`, later than what it tells was seen
+/// (`docs/design/sensing.md`, section 7): a Survey scout's find or refresh it
+/// carried home ([`pharmakos_sim::events::SightingLine`]). A seat's refreshes
+/// of one tick are one line, whose seen time is the first of theirs. `None`
+/// where the two are one time, and for every other kind.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a value no such line writes, or a time
+/// past an `i32` of milliseconds, which no match reaches.
+fn report_times(
+    event: &pharmakos_sim::events::Event,
+    refreshed: &[Refreshes],
+    at_ms: Ms,
+) -> Result<Option<crate::strings::ReportTimes>, Error> {
+    use pharmakos_sim::events::{EventKind, SightingLine};
+    if !matches!(
+        event.kind,
+        EventKind::EnemyBeaconFound | EventKind::SightingRefreshed
+    ) {
+        return Ok(None);
+    }
+    let unread = || {
+        Error::internal(said!(
+            "the sim told `{}` with the value {}, which this build does not read",
+            pharmakos_proto::json::grammar::quoted(event.kind.name()),
+            event.value
+        ))
+    };
+    let own = SightingLine::of_value(event.value).ok_or_else(unread)?;
+    let group = refreshed
+        .iter()
+        .find(|held| event.kind == EventKind::SightingRefreshed && Some(held.seat) == event.seat);
+    let (carried, several) = match group {
+        Some(held) => (held.longest_carried_ms, held.count > 1),
+        None => (own.carried_ms, false),
+    };
+    if carried == 0 {
+        return Ok(None);
+    }
+    let seen = i32::try_from(carried)
+        .ok()
+        .and_then(|carried| at_ms.raw().checked_sub(carried))
+        .map(Ms::new)
+        .ok_or_else(unread)?;
+    Ok(Some(crate::strings::ReportTimes {
+        told: at_ms,
+        seen,
+        several,
+    }))
+}
+
+/// One seat's Survey refreshes in one drained batch ([`refreshes_by_seat`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Refreshes {
+    /// Whose they are.
+    seat: SeatId,
+    /// How many there were.
+    count: usize,
+    /// The oldest memory one replaced, in game milliseconds.
+    oldest_ms: i64,
+    /// The longest one was carried before its seat was told, in game
+    /// milliseconds: the first of them seen, since all are told at once.
+    longest_carried_ms: u32,
 }
 
 /// What a killing shot's firer saw (decisions-log item 258), by the same test
@@ -6175,10 +6349,9 @@ fn shot_sight<V: crate::fog::Vision>(
 }
 
 /// Each seat's Survey refreshes in one drained batch, in the order each seat
-/// first refreshed: how many there were, and the oldest memory one replaced,
-/// in game milliseconds -- what the one line that stands for them says
+/// first refreshed: what the one line that stands for them says
 /// ([`Surface::absorb_events`]).
-fn refreshes_by_seat(events: &[pharmakos_sim::events::Event]) -> Vec<(SeatId, usize, i64)> {
+fn refreshes_by_seat(events: &[pharmakos_sim::events::Event]) -> Vec<Refreshes> {
     let refreshes = || {
         events
             .iter()
@@ -6193,15 +6366,17 @@ fn refreshes_by_seat(events: &[pharmakos_sim::events::Event]) -> Vec<(SeatId, us
     seats
         .into_iter()
         .filter_map(|seat| {
-            let ages = || {
+            let lines = || {
                 refreshes()
                     .filter(move |event| event.seat == Some(seat))
-                    .filter_map(|event| {
-                        pharmakos_sim::events::SightingLine::of_value(event.value)
-                            .map(|line| i64::from(line.replaced_ms))
-                    })
+                    .filter_map(|event| pharmakos_sim::events::SightingLine::of_value(event.value))
             };
-            ages().max().map(|oldest| (seat, ages().count(), oldest))
+            Some(Refreshes {
+                seat,
+                count: lines().count(),
+                oldest_ms: lines().map(|line| i64::from(line.replaced_ms)).max()?,
+                longest_carried_ms: lines().map(|line| line.carried_ms).max()?,
+            })
         })
         .collect()
 }
@@ -6387,6 +6562,7 @@ mod tests {
             ward_drops: Some(Vec::new()),
             study: Some(Vec::new()),
             tampering: Some(super::Tampering::default()),
+            reports: Some(Vec::new()),
         }
     }
 
@@ -6531,6 +6707,7 @@ mod tests {
                     audience: crate::fog::Audience::Public,
                     memo: None,
                     place: None,
+                    seen_ms: None,
                     caption: None,
                 })
                 .expect("published");
@@ -9377,26 +9554,38 @@ mod tests {
         let mut said = Vec::new();
         let unseen = crate::strings::ShotSight::Unseen;
         assert_eq!(
-            super::line_text(&cut, &[], &mut said, unseen, true).as_deref(),
+            super::line_text(&cut, &[], &mut said, unseen, true, None).as_deref(),
             Some("A cable of seat 0 was cut by its own seat's drones digging.")
         );
         assert_eq!(
-            super::line_text(&cut, &[], &mut said, unseen, false).as_deref(),
+            super::line_text(&cut, &[], &mut said, unseen, false, None).as_deref(),
             Some(
                 "A cable of seat 0 no longer joins its two Stakes: that link of its network is down."
             )
         );
         let refresh = event(EventKind::SightingRefreshed, 300);
-        let refreshed = [(SeatId::new(0), 2, 300)];
-        assert!(super::line_text(&refresh, &refreshed, &mut said, unseen, false).is_some());
+        let refreshed = [super::Refreshes {
+            seat: SeatId::new(0),
+            count: 2,
+            oldest_ms: 300,
+            longest_carried_ms: 90_000,
+        }];
+        let times = super::report_times(&refresh, &refreshed, Ms::new(310_000)).expect("a report");
         assert_eq!(
-            super::line_text(&refresh, &refreshed, &mut said, unseen, false),
+            super::line_text(&refresh, &refreshed, &mut said, unseen, false, times).as_deref(),
+            Some(
+                "Survey scouts of seat 0 refreshed 2 sightings, the oldest 300 ms old. Reported \
+                 at 5:10, the first seen at 3:40."
+            )
+        );
+        assert_eq!(
+            super::line_text(&refresh, &refreshed, &mut said, unseen, false, times),
             None,
             "the first refresh stands for the rest"
         );
         let shot = event(EventKind::KillingShot, 0);
         assert_eq!(
-            super::line_text(&shot, &[], &mut said, unseen, true),
+            super::line_text(&shot, &[], &mut said, unseen, true, None),
             Some(crate::strings::killing_shot_line(&shot, unseen))
         );
     }
@@ -10859,6 +11048,12 @@ mod tests {
             kind: EventKind::OreDelivered,
             ..refresh(0, 7_000)
         };
+        let group = |seat: u8, count, oldest_ms, longest_carried_ms| super::Refreshes {
+            seat: SeatId::new(seat),
+            count,
+            oldest_ms,
+            longest_carried_ms,
+        };
         let grouped = super::refreshes_by_seat(&[
             refresh(1, 300),
             refresh(0, 100),
@@ -10866,10 +11061,7 @@ mod tests {
             refresh(1, 900),
             refresh(0, 50),
         ]);
-        assert_eq!(
-            grouped,
-            vec![(SeatId::new(1), 2, 900), (SeatId::new(0), 2, 100)]
-        );
+        assert_eq!(grouped, vec![group(1, 2, 900, 0), group(0, 2, 100, 0)]);
         assert!(super::refreshes_by_seat(&[]).is_empty());
         // The time a look was carried home is no part of the age it says.
         let carried = pharmakos_sim::events::SightingLine {
@@ -10878,7 +11070,7 @@ mod tests {
         };
         assert_eq!(
             super::refreshes_by_seat(&[refresh(0, 300), refresh(0, carried.value())]),
-            vec![(SeatId::new(0), 2, 61_500)]
+            vec![group(0, 2, 61_500, 5_000)]
         );
         assert_eq!(
             crate::strings::sightings_refreshed(SeatId::new(1), 2, 900),
