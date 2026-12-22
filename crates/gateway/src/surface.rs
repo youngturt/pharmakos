@@ -2985,6 +2985,9 @@ impl Surface {
             .zip(places)
             .zip(captions)
         {
+            // The fall of a thing out of touch its seat did not see is no news to
+            // it, and a memo would tell it.
+            let untold = out_of_touch && event.seat.is_some_and(|seat| !stamp.contains(seat));
             self.note_for_the_recap(&event)?;
             let kind = Kind::new(event.kind.name()).map_err(|error| {
                 Error::internal(said!(
@@ -3025,7 +3028,9 @@ impl Surface {
                 },
                 stamp,
             )?;
-            self.issue_memo(&event, at_ms, &eliminated)?;
+            if !untold {
+                self.issue_memo(&event, at_ms, &eliminated)?;
+            }
         }
         Ok(())
     }

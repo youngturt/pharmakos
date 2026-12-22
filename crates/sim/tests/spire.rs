@@ -632,6 +632,8 @@ const GROWS: &[&str] = &[
     // `BeaconSummary.sphere_radius_voxels`, the ring the client draws (E3).
     "gateway:surface/knowledge.rs::beacon_summary",
     "gateway:surface/watch.rs::visible_beacons",
+    // A Stake's sphere as its seat was last told of it, in a Push.
+    "gateway:own.rs::note_stakes",
 ];
 
 /// The readers decision 6 says keep the base row, by name.
