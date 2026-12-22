@@ -18,6 +18,7 @@
 mod support;
 
 use pharmakos_gateway::limit::IN_PROCESS_LIMITS;
+use pharmakos_gateway::probation::Preset;
 use pharmakos_gateway::scopes::{Scope, ScopeSet};
 use pharmakos_gateway::surface::{InProcess, Surface};
 use pharmakos_gateway::token::{Handle, Subject, Token};
@@ -868,7 +869,7 @@ fn a_structures_loss_the_commander_sees_is_told_at_once() {
 #[test]
 fn a_fallen_structure_goes_with_its_stake() {
     let mut ids = None;
-    let mut surface = edited(LONG_PUSH_MS, |world| {
+    let surface = edited(LONG_PUSH_MS, |world| {
         let post = stake(world, ME, FAR, 0);
         let guns = [-5, 5].map(|aside| {
             let at = out(world, FAR - 5, aside);
@@ -883,6 +884,7 @@ fn a_fallen_structure_goes_with_its_stake() {
         ids = Some((post, guns));
     });
     let (post, guns) = ids.expect("the post");
+    let mut surface = surface.with_preset(Preset::Probation, Some(ME));
     let token = seat_token(&mut surface, 0);
     begin(&mut surface);
     step(&mut surface, 5);
@@ -890,7 +892,9 @@ fn a_fallen_structure_goes_with_its_stake() {
     damage(&mut surface, DamageTarget::Beacon(post));
     assert_eq!(sentries(&mut surface, &token).len(), 2, "both untold");
     assert_eq!(own_rows(&mut surface, &token).len(), 2, "and the Stake");
-    assert!(lines(&mut surface, &token, "beacon_destroyed").is_empty());
+    for untold in ["beacon_destroyed", "ledger_memo"] {
+        assert!(lines(&mut surface, &token, untold).is_empty(), "{untold}");
+    }
     let mut walked = 0;
     while own_rows(&mut surface, &token).len() == 2 {
         assert_eq!(step(&mut surface, 10), 10, "the commander passes it");
@@ -898,6 +902,7 @@ fn a_fallen_structure_goes_with_its_stake() {
     }
     assert!(walked > 2, "it had to walk there: {walked}");
     assert!(sentries(&mut surface, &token).is_empty(), "told with it");
+    assert_eq!(lines(&mut surface, &token, "ledger_memo").len(), 1);
     let stakes = owned(&seen(&mut surface, &token), Kind::Beacon, "", ME);
     assert_eq!(stakes.len(), 1, "{stakes:?}");
     to_the_recap(&mut surface);
@@ -1173,11 +1178,11 @@ fn a_fallen_stake_covers_what_it_did_until_its_fall_is_told() {
     assert!(many(&after) < many(&before), "{before:?} {after:?}");
 }
 
-/// The Ledger's memo on a dark Stake is told where the fall is: none for one
-/// whose fall its seat was not told.
+/// The Ledger's memo on a dark Stake comes when the fall is told: at once where
+/// the commander saw it, when it comes to see the empty place, and otherwise as
+/// the next Lull opens; and once.
 #[test]
 fn no_memo_tells_a_fall_its_seat_was_not_told() {
-    use pharmakos_gateway::probation::Preset;
     for beside in [false, true] {
         let (surface, post, _) = a_post_with_a_sentry(beside);
         let mut surface = surface.with_preset(Preset::Probation, Some(ME));
@@ -1187,6 +1192,9 @@ fn no_memo_tells_a_fall_its_seat_was_not_told() {
         damage(&mut surface, DamageTarget::Beacon(post));
         let memos = lines(&mut surface, &token, "ledger_memo");
         assert_eq!(memos.len(), usize::from(beside), "{memos:?}");
+        next_lull(&mut surface);
+        let memos = lines(&mut surface, &token, "ledger_memo");
+        assert_eq!(memos.len(), 1, "{memos:?}");
     }
 }
 

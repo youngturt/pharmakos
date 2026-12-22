@@ -13,9 +13,9 @@
 //! ([`pharmakos_sim::world::World::last_reports`],
 //! [`pharmakos_sim::tables::BeaconTable::reported_at`], and
 //! [`pharmakos_sim::world::World::fallen_stakes`] for a Stake that fell out of
-//! touch); this module is the one
-//! place the gateway reads them, so the view, the feed, the briefing and the
-//! beacon reads agree on which of a seat's things it is told of as they stand.
+//! touch); this module is the one place the gateway reads them, so the view,
+//! the feed, the briefing and the beacon reads agree on which of a seat's
+//! things it is told of as they stand.
 //!
 //! A thing in touch reports on every tick of a Push, so it is in touch exactly
 //! when its last report is this tick's. No tick runs in a recap, which reads
@@ -41,8 +41,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use pharmakos_sim::events::{Event, EventKind};
 use pharmakos_sim::holdfast::Grade;
 use pharmakos_sim::knowledge::AssetId;
-use pharmakos_sim::math::fixed::Fx;
-use pharmakos_sim::math::fixed::Sq;
+use pharmakos_sim::math::fixed::{Fx, Sq};
 use pharmakos_sim::reports::LastReport;
 use pharmakos_sim::runner::MatchPhase;
 use pharmakos_sim::sight::Target;
@@ -513,6 +512,12 @@ impl LastTold {
                 let fallen = world.fallen_stakes().of(BeaconId::new(held.id))?;
                 Some((*held, fallen.reported))
             })
+    }
+
+    /// Whether `stake` is a Stake that fell out of touch and whose loss its seat
+    /// was not told.
+    pub(crate) fn fell_untold(&self, stake: AssetId) -> bool {
+        stake.tag() == AssetId::TAG_BEACON && self.fallen_stakes.contains_key(&stake.index())
     }
 
     /// Whether the sphere of one of `seat`'s own Stakes holds `point`, each as
