@@ -4218,6 +4218,9 @@
         },
         "unconfirmed_in_range": {
           "$ref": "#/$defs/UnconfirmedInRange"
+        },
+        "structure_in_sight": {
+          "$ref": "#/$defs/StructureInSight"
         }
       },
       "allOf": [
@@ -4280,6 +4283,14 @@
         {
           "not": {
             "required": [
+              "motion_in_arc",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "answered",
               "unanswered_in_arc"
             ]
@@ -4328,6 +4339,14 @@
         {
           "not": {
             "required": [
+              "answered",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "unanswered_in_arc",
               "marked_in_range"
             ]
@@ -4368,6 +4387,14 @@
         {
           "not": {
             "required": [
+              "unanswered_in_arc",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "marked_in_range",
               "motion_in_reach"
             ]
@@ -4400,6 +4427,14 @@
         {
           "not": {
             "required": [
+              "marked_in_range",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "motion_in_reach",
               "unanswered_in_reach"
             ]
@@ -4424,6 +4459,14 @@
         {
           "not": {
             "required": [
+              "motion_in_reach",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "unanswered_in_reach",
               "stranger_in_holding"
             ]
@@ -4440,8 +4483,32 @@
         {
           "not": {
             "required": [
+              "unanswered_in_reach",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "stranger_in_holding",
               "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "stranger_in_holding",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "unconfirmed_in_range",
+              "structure_in_sight"
             ]
           }
         }
@@ -4722,6 +4789,12 @@
     "StrangerInHolding": {
       "type": "object",
       "description": "gp.v1.StrangerInHolding",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "StructureInSight": {
+      "type": "object",
+      "description": "gp.v1.StructureInSight",
       "additionalProperties": false,
       "properties": {}
     },

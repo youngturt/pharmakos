@@ -3,7 +3,7 @@
   "scenario": "arena-result",
   "source": "scenarios/arena/three-way.scenario.jsonc",
   "seed_file": "scenarios/nightly/fixture/two.seeds.txt",
-  "rules_hash": "695bd673477b143f",
+  "rules_hash": "7b0e7304a3399da7",
   "contestants": [
     {"contestant": 0, "kind": "builtin", "operator": "easy"},
     {"contestant": 1, "kind": "playbook", "playbook": "scenarios/nightly/placeholder.playbook.jsonc", "plan_fingerprint": "40cdf194d711d2cc"},

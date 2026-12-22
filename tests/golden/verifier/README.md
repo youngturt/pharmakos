@@ -638,3 +638,11 @@ gun's words, as does the docs reference. The gateway's `demo_*_verify`, `sightin
 `save_round_one` goldens and the wizard's five reports moved by the version and the hash alone,
 and `get_vocabulary` gains each library rote's `spares` and the autocannon's and the mortar's
 reach and blast. A save stamped by `0.1.0-s4.9` does not resume, its verifier stamp refused.
+
+**An enemy structure may be marked (`VERIFIER_VERSION` 0.1.0-s4.18, `SNAPSHOT_VERSION` 30; M7's
+`sense1b2-marks`).** Every `report_hash` moved, by three of its inputs: the version, the rules
+hash (revision 22, the kin line's second step) and the snapshot's encoding (the mark columns and
+the fallen Stakes' last reports). No other line of a report that was here moved. Two cases are new:
+`a_rote_that_marks_a_structure_in_sight`, a `structure_in_sight` card that marks, which qualifies,
+and `e0532_a_card_that_fires_on_a_structure_in_sight`, the same card with `fire`, refused. The
+catalogue gains `E0532`.

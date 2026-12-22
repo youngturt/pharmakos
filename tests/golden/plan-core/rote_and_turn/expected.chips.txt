@@ -9,7 +9,7 @@
     = "anything that moves" (typed anything that moves), replace
   4:140-166 "something moves in its arc"
     /declarative/route/0/interface/rows/0/install_rote/rote/cards/0/when
-    choice {"motion_in_arc":{}} (something moves in its arc) | {"answered":{}} (a contact it challenged has answered) | {"unanswered_in_arc":{}} (something moves in its arc that has not answered its challenge) | {"marked_in_range":{}} (a contact a Stake not in doubt marked is within its reach and its own sight, or a mortar's reach and your sight, in any direction) | {"stranger_in_holding":{}} (a contact that has not answered its challenge stands in its Stake's holding) | {"unconfirmed_in_range":{}} (a contact only Stakes in doubt marked is within its reach and its own sight, or a mortar's reach and your sight, in any direction)
+    choice {"motion_in_arc":{}} (something moves in its arc) | {"answered":{}} (a contact it challenged has answered) | {"unanswered_in_arc":{}} (something moves in its arc that has not answered its challenge) | {"marked_in_range":{}} (a contact a Stake not in doubt marked is within its reach and its own sight, or was marked within a mortar's reach, in any direction) | {"stranger_in_holding":{}} (a contact that has not answered its challenge stands in its Stake's holding) | {"unconfirmed_in_range":{}} (a contact only Stakes in doubt marked is within its reach and its own sight, or was marked within a mortar's reach, in any direction) | {"structure_in_sight":{}} (an enemy building or Stake stands within its own sight, in any direction)
     = {"motion_in_arc":{}}, replace
   4:168-172 "fire"
     /declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act
@@ -37,7 +37,7 @@
     = "", add
   4:380-406 "something moves in its arc"
     /declarative/route/0/interface/rows/2/install_rote/rote/cards/0/when
-    choice {"motion_in_arc":{}} (something moves in its arc) | {"answered":{}} (a contact it challenged has answered) | {"unanswered_in_arc":{}} (something moves in its arc that has not answered its challenge) | {"marked_in_range":{}} (a contact a Stake not in doubt marked is within its reach and its own sight, or a mortar's reach and your sight, in any direction) | {"stranger_in_holding":{}} (a contact that has not answered its challenge stands in its Stake's holding) | {"unconfirmed_in_range":{}} (a contact only Stakes in doubt marked is within its reach and its own sight, or a mortar's reach and your sight, in any direction)
+    choice {"motion_in_arc":{}} (something moves in its arc) | {"answered":{}} (a contact it challenged has answered) | {"unanswered_in_arc":{}} (something moves in its arc that has not answered its challenge) | {"marked_in_range":{}} (a contact a Stake not in doubt marked is within its reach and its own sight, or was marked within a mortar's reach, in any direction) | {"stranger_in_holding":{}} (a contact that has not answered its challenge stands in its Stake's holding) | {"unconfirmed_in_range":{}} (a contact only Stakes in doubt marked is within its reach and its own sight, or was marked within a mortar's reach, in any direction) | {"structure_in_sight":{}} (an enemy building or Stake stands within its own sight, in any direction)
     = {"motion_in_arc":{}}, replace
   4:408-412 "fire"
     /declarative/route/0/interface/rows/2/install_rote/rote/cards/0/act
@@ -57,7 +57,7 @@
     = "and again" (typed and again), replace
   4:467-493 "something moves in its arc"
     /declarative/route/0/interface/rows/2/install_rote/rote/cards/1/when
-    choice {"motion_in_arc":{}} (something moves in its arc) | {"answered":{}} (a contact it challenged has answered) | {"unanswered_in_arc":{}} (something moves in its arc that has not answered its challenge) | {"marked_in_range":{}} (a contact a Stake not in doubt marked is within its reach and its own sight, or a mortar's reach and your sight, in any direction) | {"stranger_in_holding":{}} (a contact that has not answered its challenge stands in its Stake's holding) | {"unconfirmed_in_range":{}} (a contact only Stakes in doubt marked is within its reach and its own sight, or a mortar's reach and your sight, in any direction)
+    choice {"motion_in_arc":{}} (something moves in its arc) | {"answered":{}} (a contact it challenged has answered) | {"unanswered_in_arc":{}} (something moves in its arc that has not answered its challenge) | {"marked_in_range":{}} (a contact a Stake not in doubt marked is within its reach and its own sight, or was marked within a mortar's reach, in any direction) | {"stranger_in_holding":{}} (a contact that has not answered its challenge stands in its Stake's holding) | {"unconfirmed_in_range":{}} (a contact only Stakes in doubt marked is within its reach and its own sight, or was marked within a mortar's reach, in any direction) | {"structure_in_sight":{}} (an enemy building or Stake stands within its own sight, in any direction)
     = {"motion_in_arc":{}}, replace
   4:495-499 "fire"
     /declarative/route/0/interface/rows/2/install_rote/rote/cards/1/act
@@ -85,7 +85,7 @@
     = "says nothing" (typed says nothing), replace
   5:184-214 "nothing the file names happens"
     /declarative/route/1/interface/rows/1/install_rote/rote/cards/0/when
-    choice {"motion_in_arc":{}} (something moves in its arc) | {"answered":{}} (a contact it challenged has answered) | {"unanswered_in_arc":{}} (something moves in its arc that has not answered its challenge) | {"marked_in_range":{}} (a contact a Stake not in doubt marked is within its reach and its own sight, or a mortar's reach and your sight, in any direction) | {"motion_in_reach":{}} (something moves within its reach) | {"unanswered_in_reach":{}} (something moves within its reach that has not answered its challenge) | {"stranger_in_holding":{}} (a contact that has not answered its challenge stands in its Stake's holding) | {"unconfirmed_in_range":{}} (a contact only Stakes in doubt marked is within its reach and its own sight, or a mortar's reach and your sight, in any direction)
+    choice {"motion_in_arc":{}} (something moves in its arc) | {"answered":{}} (a contact it challenged has answered) | {"unanswered_in_arc":{}} (something moves in its arc that has not answered its challenge) | {"marked_in_range":{}} (a contact a Stake not in doubt marked is within its reach and its own sight, or was marked within a mortar's reach, in any direction) | {"motion_in_reach":{}} (something moves within its reach) | {"unanswered_in_reach":{}} (something moves within its reach that has not answered its challenge) | {"stranger_in_holding":{}} (a contact that has not answered its challenge stands in its Stake's holding) | {"unconfirmed_in_range":{}} (a contact only Stakes in doubt marked is within its reach and its own sight, or was marked within a mortar's reach, in any direction) | {"structure_in_sight":{}} (an enemy building or Stake stands within its own sight, in any direction)
     = {}, outside, add
   5:216-241 "do nothing the file names"
     /declarative/route/1/interface/rows/1/install_rote/rote/cards/0/act
