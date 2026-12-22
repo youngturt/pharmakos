@@ -1369,6 +1369,11 @@ fn push_reports(members: &mut Vec<(&str, Json)>, facts: &RecapFacts, format_vers
     }
 }
 
+/// The most bytes one late report takes in a save, its indentation and its
+/// comma counted: five members at their widest and a place's three numbers,
+/// for [`crate::save::Save::max_bytes`].
+pub(crate) const LATE_REPORT_BYTES: usize = 512;
+
 /// The record's late reports (format version 16), a row a line, each with its
 /// `kind`: `found`, with its place or `null`, or `refreshed`, with how many
 /// looks.
@@ -2657,6 +2662,40 @@ mod tests {
         );
         refused(parse_feed(&old, now).map(drop), "version 16 needs it");
         refused(parse_feed(&rendered, before).map(drop), "15 never wrote it");
+    }
+
+    /// The widest late report, as a save holds it, fits the room
+    /// `Save::max_bytes` counts for one.
+    #[test]
+    fn a_late_report_fits_its_room_in_a_save() {
+        use super::{LateReport, Reported, render_reports};
+        use pharmakos_proto::json::{Json, write};
+        use pharmakos_sim::math::quantity::Ms;
+        // As deep as a save holds it: in the save, its last Push, the record
+        // and the record's list.
+        let size = |rows: &[LateReport]| {
+            let mut nested = render_reports(rows);
+            for name in ["reports", "recap", "last_push"] {
+                nested = Json::Object(vec![(String::from(name), nested)]);
+            }
+            write(&nested).len()
+        };
+        for what in [
+            Reported::Found(Some([i32::MIN; 3])),
+            Reported::Refreshed(core::num::NonZeroU32::MAX),
+        ] {
+            let row = LateReport {
+                seat: SeatId::new(u8::MAX),
+                told_ms: Ms::new(i32::MIN),
+                seen_ms: Ms::new(i32::MIN),
+                what,
+            };
+            let took = size(&[row, row]).checked_sub(size(&[row])).expect("a row");
+            assert!(
+                took <= super::LATE_REPORT_BYTES,
+                "{took} bytes for {what:?}"
+            );
+        }
     }
 
     /// And its record keeps each report told late, in the text this test pins;

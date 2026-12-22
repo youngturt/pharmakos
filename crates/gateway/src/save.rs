@@ -1493,7 +1493,8 @@ impl Save {
     ///   this match's **own** ladder over the rounds it plays
     ///   ([`longest_segment_ticks`]), each line at most `MAX_LINE_CHARS`, and
     ///   the recap's record beside it, whose failed steps, rows of Sentry
-    ///   fire and rows of tampering are each no more than those lines;
+    ///   fire, rows of tampering and late reports are each no more than those
+    ///   lines;
     /// * the planning snapshot, at [`SNAPSHOT_BYTES_PER_VOXEL`] a voxel of
     ///   the rules' map.
     ///
@@ -1548,15 +1549,18 @@ impl Save {
         )?;
         let line = add(
             mul(count(crate::feed::MAX_LINE_CHARS)?, BYTES_PER_CHAR)?,
-            512,
+            512 + 64,
         )?;
-        // The feed's lines, and in the record beside it as many failed steps
+        // The feed's lines (their members beside the text, the last 64 bytes
+        // each line's `seen_ms`), and in the record beside it as many failed steps
         // (64 bytes each), as many rows of Sentry fire (each row counts an
         // opening, which was a line; 512 bytes each, its five numbers at
         // their widest with the text's indentation) and as many dropped
         // wards (each was a `ward_dropped` line; 256 bytes each, its four
-        // numbers and a word at their widest, indented).
-        let feed = mul(lines, add(line, 64 + 512 + 256)?)?;
+        // numbers and a word at their widest, indented), and as many late
+        // reports (each was a line; `LATE_REPORT_BYTES` each).
+        let reports = count(crate::surface::last_push::LATE_REPORT_BYTES)?;
+        let feed = mul(lines, add(line, add(64 + 512 + 256, reports)?)?)?;
 
         let [x, y, z] = rules.map_size_voxels();
         let mut voxels: u64 = 1;
