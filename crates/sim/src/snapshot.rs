@@ -340,8 +340,10 @@ use serde::{Deserialize, Serialize};
 /// `docs/design/sensing.md`, sections 4.1 and 7). A mark names its contact by
 /// asset id with its seat and kind, the machine that marked it last and the
 /// place it was last seen at (`mark_contact`, which replaces `mark_unit`,
-/// `mark_contact_seat`, `mark_contact_kind`, `mark_marker` and `mark_at`). A
-/// version-29 file is refused rather than read, by the same rule.
+/// `mark_contact_seat`, `mark_contact_kind`, `mark_marker` and `mark_at`). It
+/// adds the last report of each Stake that fell out of touch
+/// (`fallen_stakes`). A version-29 file is refused rather than read, by the
+/// same rule.
 pub const SNAPSHOT_VERSION: u32 = 30;
 
 /// One unconfirmed look as the snapshot carries it: its row; whether a trusted
@@ -360,6 +362,11 @@ const STRUCK_DOUBTFUL: u8 = 2;
 /// (three raw Q16.16 coordinates), and whether it is lost, a byte
 /// ([`crate::reports::LastReport`]).
 pub type LastReportRow = (u32, u8, u8, u32, u32, [i32; 3], u8);
+
+/// The last report of a Stake that fell out of touch as the snapshot carries
+/// it: the Stake, its seat, the tick it last reported, and where it stood
+/// (three raw Q16.16 coordinates; [`crate::reports::FallenStake`]).
+pub type FallenStakeRow = (u32, u8, u32, [i32; 3]);
 
 /// Whether the mark `row` is one a run could have written, against the tables
 /// it names things of.
@@ -1204,6 +1211,9 @@ pub struct Snapshot {
     /// When each unit left and its last report, ascending by unit (M7's
     /// `sense1b2`).
     pub last_reports: Vec<LastReportRow>,
+    /// The last report of each Stake that fell out of touch since the Push
+    /// opened, ascending by Stake (M7's `sense1b2-marks`).
+    pub fallen_stakes: Vec<FallenStakeRow>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -1445,6 +1455,7 @@ impl Default for Snapshot {
             sighting_unconfirmed: Vec::new(),
             beacon_reported_at: Vec::new(),
             last_reports: Vec::new(),
+            fallen_stakes: Vec::new(),
         }
     }
 }
@@ -1717,6 +1728,17 @@ pub enum SnapshotError {
         /// The most a seat keeps.
         room: u32,
     },
+    /// A seat holds the last reports of more fallen Stakes than its room of
+    /// them ([`crate::reports::FallenStakes`]; M7's `sense1b2-marks`): no run
+    /// keeps so many, since the world refuses the one past it.
+    OverFallenRoom {
+        /// The seat: one of the match's.
+        seat: u8,
+        /// How many fallen Stakes' last reports the snapshot gives it.
+        rows: u32,
+        /// The most a seat keeps.
+        room: u32,
+    },
 }
 
 impl core::fmt::Display for SnapshotError {
@@ -1826,6 +1848,11 @@ impl core::fmt::Display for SnapshotError {
                 f,
                 "the snapshot gives seat {seat} the last reports of {rows} lost units, past its \
                  room: a seat of a match of its seat count keeps at most {room}"
+            ),
+            SnapshotError::OverFallenRoom { seat, rows, room } => write!(
+                f,
+                "the snapshot holds the last reports of {rows} of seat {seat}'s fallen Stakes, \
+                 and a seat of a match of its seat count keeps at most {room}"
             ),
         }
     }
@@ -2333,6 +2360,12 @@ impl Snapshot {
                     )
                 })
                 .collect(),
+            fallen_stakes: world
+                .fallen_stakes()
+                .rows()
+                .iter()
+                .map(|row| (row.beacon, row.seat, row.reported, row.at.map(Fx::raw)))
+                .collect(),
         }
     }
 
@@ -2701,6 +2734,7 @@ impl Snapshot {
         }
         let pictures = self.restore_pictures(world, seat_count, &sightings)?;
         let last_reports = self.restore_last_reports(world, seat_count, &units)?;
+        let fallen_stakes = self.restore_fallen_stakes(seat_count, &beacons)?;
         let study = self.restore_study(seat_count, &beacons, &licences)?;
         let router = self.restore_router()?;
         let plan = self.restore_plan();
@@ -2719,6 +2753,7 @@ impl Snapshot {
             sightings,
             pictures,
             last_reports,
+            fallen_stakes,
             credit,
             shells,
             defend,
@@ -3159,6 +3194,57 @@ impl Snapshot {
                 LastReportsRefused::Unseated { .. } => SnapshotError::OutOfRange(WHAT),
                 LastReportsRefused::OverLostRoom { seat, rows, room } => {
                     SnapshotError::OverReportRoom { seat, rows, room }
+                }
+            }
+        })?;
+        Ok(table)
+    }
+
+    /// The last report of each Stake that fell out of touch (M7's
+    /// `sense1b2-marks`), refused where no run could have written it: rows not
+    /// ascending by Stake or past their seat's room, a Stake id outside the id
+    /// layout, one that stands, one still in the beacon table under another
+    /// seat, a seat the match has not got, or a last report not before the tick
+    /// the save was made on, since the Stake fell on a later tick than it.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`], [`SnapshotError::OutOfRange`] and
+    /// [`SnapshotError::OverFallenRoom`].
+    fn restore_fallen_stakes(
+        &self,
+        seat_count: u32,
+        beacons: &BeaconTable,
+    ) -> Result<crate::reports::FallenStakes, SnapshotError> {
+        const WHAT: &str = "fallen_stakes";
+        let mut rows = Vec::with_capacity(self.fallen_stakes.len());
+        for (beacon, seat, reported, at) in &self.fallen_stakes {
+            let fell = match beacons.row_of(crate::tables::BeaconId::new(*beacon)) {
+                // Its row is freed once its fall has settled, and until then
+                // it is its seat's.
+                Ok(row) => {
+                    !beacons.stands(row.index()) && beacons.seats().get(row.index()) == Some(seat)
+                }
+                Err(_) => crate::ids::unpack(*beacon).is_ok(),
+            };
+            if !fell || *reported >= self.tick {
+                return Err(SnapshotError::OutOfRange(WHAT));
+            }
+            rows.push(crate::reports::FallenStake {
+                beacon: *beacon,
+                seat: *seat,
+                reported: *reported,
+                at: at.map(Fx::from_raw),
+            });
+        }
+        let mut table = crate::world::fallen_stakes_of(seat_count);
+        table.restore(rows).map_err(|refused| {
+            use crate::reports::FallenStakesRefused;
+            match refused {
+                FallenStakesRefused::Ragged => SnapshotError::Ragged(WHAT),
+                FallenStakesRefused::Unseated { .. } => SnapshotError::OutOfRange(WHAT),
+                FallenStakesRefused::OverRoom { seat, rows, room } => {
+                    SnapshotError::OverFallenRoom { seat, rows, room }
                 }
             }
         })?;

@@ -22,10 +22,12 @@ use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Money};
 use pharmakos_sim::picture::{Glimpse, Look, Word};
-use pharmakos_sim::reports::LastReport;
+use pharmakos_sim::reports::{FallenStake, LastReport};
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
-use pharmakos_sim::snapshot::{LastReportRow, Snapshot, SnapshotError, UnconfirmedRow};
+use pharmakos_sim::snapshot::{
+    FallenStakeRow, LastReportRow, Snapshot, SnapshotError, UnconfirmedRow,
+};
 use pharmakos_sim::tables::{
     BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind,
 };
@@ -862,13 +864,18 @@ fn an_eliminated_seat_has_no_last_reports() {
         let rows = runner.world().last_reports().rows();
         rows.iter().filter(|row| row.seat == gone.raw()).count()
     };
+    let post = stake(&mut world, gone, out);
     let mut runner = pushing(world);
     play(&mut runner, 3, &mut Vec::new());
+    strike(&mut runner, DamageTarget::Beacon(post));
+    play(&mut runner, 1, &mut Vec::new());
     assert!(of_it(&runner) >= 2, "each has one");
+    assert!(runner.world().fallen_stakes().of(post).is_some());
     strike(&mut runner, DamageTarget::Beacon(home));
     play(&mut runner, 1, &mut Vec::new());
     assert!(!runner.world().seats().is_alive(2), "out of the match");
     assert_eq!(of_it(&runner), 0);
+    assert_eq!(runner.world().fallen_stakes().rows(), []);
     let save = Snapshot::capture(runner.world()).expect("between ticks");
     let mut fresh = world_of(3, LONG);
     assert_eq!(save.restore_into(&mut fresh), Ok(()));
@@ -961,6 +968,167 @@ fn a_stake_raised_and_never_joined_reports_as_of_its_raising() {
     play(&mut runner, 10, &mut Vec::new());
     assert_eq!(stake_reported(runner.world(), lone), opened);
 }
+
+/// Ruled (item 362 (8)): a Stake that falls while its group does not speak for
+/// the seat keeps its last report, where it stood and when, once its row is
+/// gone, through the recap and the Lull, until the next Push opens. One that
+/// falls in touch is told, and keeps none.
+#[test]
+fn a_stake_that_falls_cut_off_keeps_its_last_report() {
+    for cabled in [false, true] {
+        let mut world = world(10_000);
+        let [x, y] = field(&world);
+        let at = on(&world, x, y);
+        let home = core(&world, OURS);
+        let post = stake(&mut world, OURS, at);
+        assert!(!cabled || world.lay_cable_directly(OURS, home, post));
+        let mut runner = pushing(world);
+        play(&mut runner, 30, &mut Vec::new());
+        let reported = stake_reported(runner.world(), post);
+        assert_eq!(reported == now(&runner), cabled, "in touch when cabled");
+        strike(&mut runner, DamageTarget::Beacon(post));
+        play(&mut runner, 30, &mut Vec::new());
+        assert!(
+            runner.world().beacons().row_of(post).is_err(),
+            "its row is gone"
+        );
+        let kept = FallenStake {
+            beacon: post.raw(),
+            seat: OURS.raw(),
+            reported,
+            at,
+        };
+        let held = |runner: &Runner| runner.world().fallen_stakes().rows().to_vec();
+        let expected = if cabled { Vec::new() } else { vec![kept] };
+        assert_eq!(held(&runner), expected);
+        while runner.step().expect("the tick runs").is_some() {}
+        assert_eq!(held(&runner), expected, "in the recap");
+        assert!(runner.end_recap().unwrap(), "the recap closes");
+        assert_eq!(held(&runner), expected, "in the Lull");
+        assert_eq!(runner.begin_push(), Ok(true), "the next Push begins");
+        assert_eq!(held(&runner), [], "known fallen");
+        assert_eq!(runner.world().fallen_stakes_refused(), 0);
+    }
+}
+
+/// Decided: a seat keeps as many fallen Stakes' reports as its share of the
+/// beacon table. It may raise and lose more in one Push, and the one past its
+/// room keeps none, counted.
+#[test]
+fn a_fallen_stake_past_its_seats_room_is_refused_and_counted() {
+    let mut runner = pushing(world(LONG));
+    let [x, y] = field(runner.world());
+    let room = runner.world().fallen_stakes().per_seat();
+    assert!(room > 1);
+    let raised: Vec<BeaconId> = (0..=room)
+        .map(|_| {
+            let at = on(runner.world(), x, y);
+            let post = stake(runner.world_mut(), OURS, at);
+            play(&mut runner, 2, &mut Vec::new());
+            strike(&mut runner, DamageTarget::Beacon(post));
+            play(&mut runner, 3, &mut Vec::new());
+            post
+        })
+        .collect();
+    let (last, first) = raised.split_last().expect("some");
+    let fallen = runner.world().fallen_stakes();
+    assert!(first.iter().all(|post| fallen.of(*post).is_some()));
+    assert_eq!(fallen.of(*last), None, "past the room");
+    assert_eq!(runner.world().fallen_stakes_refused(), 1);
+}
+
+/// A match with a cut-off Stake fallen in this Push, its save and that row.
+fn a_fallen_stake_saved() -> (Runner, Snapshot) {
+    let Field {
+        mut runner, post, ..
+    } = a_post(false, false);
+    play(&mut runner, 5, &mut Vec::new());
+    strike(&mut runner, DamageTarget::Beacon(post));
+    play(&mut runner, 5, &mut Vec::new());
+    let save = Snapshot::capture(runner.world()).expect("between ticks");
+    assert_eq!(save.fallen_stakes.len(), 1);
+    (runner, save)
+}
+
+/// The fallen Stakes' last reports are saved and hashed (AGENTS.md section
+/// 4.8), and a save no run wrote is refused with the typed refusal.
+#[test]
+fn a_fallen_stakes_report_round_trips_is_hashed_and_refused_when_malformed() {
+    let (mut runner, save) = a_fallen_stake_saved();
+    let mut back = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
+    let hash = runner.world().state_hash();
+    assert_eq!(back.world().state_hash(), hash);
+    assert_eq!(
+        Snapshot::capture(back.world()).expect("between ticks"),
+        save
+    );
+    let moved: [(&str, MoveFallen); 4] = [
+        ("which Stake", |row| row.0 += 1 << 16),
+        ("whose", |row| row.1 = THEIRS.raw()),
+        ("when", |row| row.2 -= 1),
+        ("where", |row| row.3[2] += 1),
+    ];
+    for (what, change) in moved {
+        let mut other = save.clone();
+        change(&mut other.fallen_stakes[0]);
+        let other = resumed(&other).unwrap_or_else(|error| panic!("{what}: {error}"));
+        assert_ne!(other.world().state_hash(), hash, "{what} is hashed");
+    }
+    let mut none = save.clone();
+    none.fallen_stakes.clear();
+    let none = resumed(&none).unwrap_or_else(|error| panic!("{error}"));
+    assert_ne!(none.world().state_hash(), hash, "that there is one");
+
+    for (what, change, refused) in BROKEN_FALLEN {
+        let mut broken = save.clone();
+        change(&mut broken);
+        let error = broken.restore_into(&mut world(LONG)).expect_err(what);
+        assert!(refused(&error), "{what}: {error}");
+    }
+    for _ in 0..60 {
+        play(&mut runner, 1, &mut Vec::new());
+        play(&mut back, 1, &mut Vec::new());
+        assert_eq!(runner.world().state_hash(), back.world().state_hash());
+    }
+}
+
+/// One change to a fallen Stake's row.
+type MoveFallen = fn(&mut FallenStakeRow);
+
+/// Fallen Stakes' last reports no run writes.
+const BROKEN_FALLEN: [Broken; 6] = [
+    (
+        "one Stake twice",
+        |s| s.fallen_stakes.push(s.fallen_stakes[0]),
+        ragged,
+    ),
+    (
+        "a Stake that stands",
+        |s| s.fallen_stakes[0].0 = s.beacon_id[0],
+        range,
+    ),
+    (
+        "an id no Stake has",
+        |s| s.fallen_stakes[0].0 = u32::MAX,
+        range,
+    ),
+    ("an absent seat", |s| s.fallen_stakes[0].1 = 9, range),
+    (
+        "a report no earlier than the save",
+        |s| s.fallen_stakes[0].2 = s.tick,
+        range,
+    ),
+    (
+        "more than a seat's room",
+        |s| {
+            let row = s.fallen_stakes[0];
+            s.fallen_stakes = (1..=60)
+                .map(|issue| (row.0 + (issue << 16), row.1, row.2, row.3))
+                .collect();
+        },
+        |error| matches!(error, SnapshotError::OverFallenRoom { seat: 0, .. }),
+    ),
+];
 
 /// A match holding one of everything this lane saves: an unconfirmed look with
 /// a trusted one beside it in the seat's picture, unconfirmed looks in a

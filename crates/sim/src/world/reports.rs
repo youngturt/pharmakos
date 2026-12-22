@@ -3,12 +3,15 @@
 
 //! The pass that keeps each of a seat's own things' last report (M7's
 //! `sense1b2`; `docs/design/sensing.md`, sections 3.2 and 7): its units'
-//! ([`crate::reports`]) and its Stakes'
-//! ([`crate::tables::BeaconTable::reported_at`]).
+//! ([`crate::reports`]) and its Stakes', standing
+//! ([`crate::tables::BeaconTable::reported_at`]) and fallen
+//! ([`crate::reports::FallenStakes`]).
 
 use super::World;
 use crate::math::fixed::Fx;
-use crate::reports::{LastReport, LastReports, LoseRefused};
+use crate::reports::{
+    FallenRefused, FallenStake, FallenStakes, LastReport, LastReports, LoseRefused,
+};
 use crate::tables::{SeatId, UnitKind};
 
 /// One unit row as the pass reads it.
@@ -33,6 +36,37 @@ impl World {
     #[must_use]
     pub const fn last_reports_refused(&self) -> u64 {
         self.last_reports_refused
+    }
+
+    /// The last reports of the Stakes that fell out of touch since the Push
+    /// opened (M7's `sense1b2-marks`; item 362 (8)).
+    #[must_use]
+    pub const fn fallen_stakes(&self) -> &FallenStakes {
+        &self.fallen_stakes
+    }
+
+    /// How many fallen Stakes' last reports the table refused for room since
+    /// the world was built or last restored ([`FallenRefused`]). Diagnostic,
+    /// never hashed, never snapshotted.
+    #[must_use]
+    pub const fn fallen_stakes_refused(&self) -> u64 {
+        self.fallen_stakes_refused
+    }
+
+    /// The Stake in `row` as the pass finds it on the tick it fell: standing
+    /// as the tick before ended, and no longer. `None` for every other row, one
+    /// raised this tick among them.
+    fn fallen_now(&self, row: usize) -> Option<FallenStake> {
+        let beacons = &self.beacons;
+        if self.beacon_alive.get(row) != Some(&true) || beacons.hit_points().get(row)?.is_alive() {
+            return None;
+        }
+        Some(FallenStake {
+            beacon: *beacons.ids().get(row)?,
+            seat: *beacons.seats().get(row)?,
+            reported: *beacons.reported_at().get(row)?,
+            at: *beacons.positions().get(row)?,
+        })
     }
 
     /// Unit row `row` as the pass counts it: a seat's unit other than its
@@ -61,7 +95,8 @@ impl World {
     /// sensors were ([`World::holder_at_walk`]): a unit or a Stake cut off as
     /// the tick ends told its seat this tick, and its last report is this
     /// tick's. A unit found fallen is told if it fell in touch, and its row
-    /// goes; out of touch, its row stays, lost.
+    /// goes; out of touch, its row stays, lost. A Stake found fallen out of
+    /// touch keeps its last report ([`World::fallen_stakes`]).
     pub(super) fn keep_reports(&mut self) {
         let now = self.tick.raw();
         let mut reports = core::mem::take(&mut self.last_reports);
@@ -92,11 +127,17 @@ impl World {
         }
         self.last_reports = reports;
         for row in 0..crate::math::index::row(self.beacons.len()) {
-            let told = self.beacons.stands(row)
-                && self.beacons.seats().get(row).is_some_and(|seat| {
-                    crate::sight::speaks_for(self.holder_of_beacon_row(row), SeatId::new(*seat))
-                });
-            if told && let Some(at) = self.beacons.reported_at_mut().get_mut(row) {
+            let told = self.beacons.seats().get(row).is_some_and(|seat| {
+                crate::sight::speaks_for(self.holder_of_beacon_row(row), SeatId::new(*seat))
+            });
+            if let Some(fallen) = self.fallen_now(row) {
+                if !told && let Err(FallenRefused { .. }) = self.fallen_stakes.keep(fallen) {
+                    self.fallen_stakes_refused = self.fallen_stakes_refused.saturating_add(1);
+                }
+            } else if told
+                && self.beacons.stands(row)
+                && let Some(at) = self.beacons.reported_at_mut().get_mut(row)
+            {
                 *at = now;
             }
         }
@@ -104,7 +145,8 @@ impl World {
 
     /// A Push opens on `tick`: the Lull before it told every seat all its own
     /// (item 351 (4)), so each unit and each standing Stake reports as of now,
-    /// and a unit lost in the Push before is known lost and has no row. When a
+    /// and a unit or a Stake lost in the Push before is known lost and has no
+    /// row. When a
     /// unit left stays as it was.
     pub(super) fn open_reports(&mut self, tick: u32) {
         let mut reports = core::mem::take(&mut self.last_reports);
@@ -131,6 +173,7 @@ impl World {
             reports.write(LastReport { left, ..now });
         }
         self.last_reports = reports;
+        self.fallen_stakes.retain(|_| false);
         for row in 0..crate::math::index::row(self.beacons.len()) {
             if self.beacons.stands(row)
                 && let Some(at) = self.beacons.reported_at_mut().get_mut(row)
@@ -141,9 +184,12 @@ impl World {
     }
 
     /// `seat` is out of the match: its units were disbanded where they stood,
-    /// which it knows, so none of them has a last report.
+    /// which it knows, so none of them has a last report, nor has any Stake it
+    /// lost.
     pub(super) fn forget_reports(&mut self, seat: SeatId) {
         self.last_reports.retain(|report| report.seat != seat.raw());
+        self.fallen_stakes
+            .retain(|fallen| fallen.seat != seat.raw());
     }
 }
 

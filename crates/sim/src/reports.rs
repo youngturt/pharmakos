@@ -22,12 +22,19 @@
 //! next Push opens, since its seat has not heard: a unit that dies tells
 //! nothing (item 337 (2)). One that falls in touch is told, and its row goes.
 //!
-//! Hashed and saved whole.
+//! **A Stake that falls out of touch** is the same (item 362 (8)). A standing
+//! Stake's last report is a column of the beacon table
+//! ([`crate::tables::BeaconTable::reported_at`]), whose row goes once the
+//! Stake's fall has settled, so the fallen one's is kept here
+//! ([`FallenStakes`]) until the next Push opens. Whether its seat has heard is
+//! the gateway's to say: the world keeps what it would be told until then.
+//!
+//! Both are hashed and saved whole.
 
 use crate::encoding::Enc;
 use crate::math::fixed::Fx;
 use crate::reserved::Reserved;
-use crate::tables::UnitId;
+use crate::tables::{BeaconId, UnitId};
 
 /// One unit's last report.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -273,6 +280,199 @@ impl LastReports {
     }
 }
 
+/// The last report of one Stake that fell out of touch.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct FallenStake {
+    /// The Stake, as [`crate::tables::BeaconId::raw`].
+    pub beacon: u32,
+    /// Its seat.
+    pub seat: u8,
+    /// The tick of its last report, before the one it fell on.
+    pub reported: u32,
+    /// Where it stood, from its raising to its fall.
+    pub at: [Fx; 3],
+}
+
+/// A seat holds as many fallen Stakes' last reports as its room allows, and
+/// the newest was not kept ([`FallenStakes::keep`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct FallenRefused {
+    /// The room.
+    pub room: u32,
+}
+
+/// Why [`FallenStakes::restore`] refused a set of rows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FallenStakesRefused {
+    /// The rows are not strictly ascending by Stake.
+    Ragged,
+    /// A row is of a seat the table keeps no room for.
+    Unseated {
+        /// The seat.
+        seat: u8,
+    },
+    /// A seat holds more rows than its room.
+    OverRoom {
+        /// The seat.
+        seat: u8,
+        /// How many it holds.
+        rows: u32,
+        /// Its room.
+        room: u32,
+    },
+}
+
+/// The last report of every Stake that fell out of touch since the Push
+/// opened, in ascending id (see the module docs).
+///
+/// **Its room** is, for each seat, as many as its share of the beacon table: a
+/// seat may raise and lose more than that in one Push, and one past its room
+/// keeps the reports it has, the newest refused ([`FallenRefused`]) and counted
+/// by the world, so one seat's losses never take another's rows. A Stake whose
+/// report was refused has none, as one that falls in touch.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct FallenStakes {
+    /// How many seats the table keeps room for: seat ids below this.
+    seats: u32,
+    /// How many rows each seat holds at most.
+    per_seat: u32,
+    rows: Reserved<FallenStake>,
+}
+
+impl FallenStakes {
+    /// The table's tag in the state hash, after the marks' and the picture's
+    /// 29 to 32.
+    pub const HASH_TAG: u8 = 33;
+
+    /// An empty table for `seats` seats, with room for `per_seat` rows a seat.
+    #[must_use]
+    pub fn with_room(seats: u32, per_seat: u32) -> FallenStakes {
+        let mut table = FallenStakes {
+            seats,
+            per_seat,
+            rows: Reserved::default(),
+        };
+        table.reserve_rows();
+        table
+    }
+
+    /// The table's whole room, reserved whatever it holds now: what the
+    /// world's one statement of its tables' rooms calls at construction and
+    /// at a restore.
+    pub fn reserve_rows(&mut self) {
+        self.rows.reserve_total(crate::math::index::row(
+            self.seats.saturating_mul(self.per_seat),
+        ));
+    }
+
+    /// Every row, in ascending id.
+    #[must_use]
+    pub fn rows(&self) -> &[FallenStake] {
+        &self.rows
+    }
+
+    /// How many rows each seat holds at most.
+    #[must_use]
+    pub const fn per_seat(&self) -> u32 {
+        self.per_seat
+    }
+
+    /// The last report of `beacon`, which fell out of touch; `None` for one
+    /// that stands, one that fell in touch, and one whose report was refused.
+    #[must_use]
+    pub fn of(&self, beacon: BeaconId) -> Option<&FallenStake> {
+        let at = self
+            .rows
+            .binary_search_by_key(&beacon.raw(), |row| row.beacon)
+            .ok()?;
+        self.rows.get(at)
+    }
+
+    /// How many of `rows` are `seat`'s.
+    fn count(rows: &[FallenStake], seat: u8) -> u32 {
+        let held = rows.iter().filter(|row| row.seat == seat).count();
+        // E7: cannot miss: a count of rows of a table whose room is a `u32`
+        u32::try_from(held).unwrap_or(u32::MAX)
+    }
+
+    /// Keep `fallen`'s last report. An id is issued once, so a Stake falls
+    /// once, and a row already kept stays as it was.
+    ///
+    /// # Errors
+    ///
+    /// [`FallenRefused`] when its seat's room is full, and nothing is kept.
+    pub(crate) fn keep(&mut self, fallen: FallenStake) -> Result<(), FallenRefused> {
+        let Err(at) = self
+            .rows
+            .binary_search_by_key(&fallen.beacon, |row| row.beacon)
+        else {
+            return Ok(());
+        };
+        if Self::count(&self.rows, fallen.seat) >= self.per_seat {
+            return Err(FallenRefused {
+                room: self.per_seat,
+            });
+        }
+        self.rows.insert(at, fallen);
+        Ok(())
+    }
+
+    /// Keep only the rows `keep` answers `true` for.
+    pub(crate) fn retain(&mut self, keep: impl FnMut(&FallenStake) -> bool) {
+        self.rows.retain(keep);
+    }
+
+    /// The hash block (item 136's block rule): nothing while the table is
+    /// empty, and otherwise the tag, the count and every row.
+    pub fn encode(&self, enc: &mut Enc) {
+        if self.rows.is_empty() {
+            return;
+        }
+        enc.u8(Self::HASH_TAG);
+        // E7: cannot miss: a count of rows of a table whose room is a `u32`
+        enc.len(u32::try_from(self.rows.len()).unwrap_or(u32::MAX));
+        for row in &self.rows {
+            enc.u32(row.beacon);
+            enc.u8(row.seat);
+            enc.u32(row.reported);
+            for axis in row.at {
+                enc.i32(axis.raw());
+            }
+        }
+    }
+
+    /// Replace every row from a snapshot's, keeping the table's room.
+    ///
+    /// # Errors
+    ///
+    /// [`FallenStakesRefused`], and the table is as it was.
+    pub fn restore(&mut self, rows: Vec<FallenStake>) -> Result<(), FallenStakesRefused> {
+        if rows
+            .iter()
+            .zip(rows.iter().skip(1))
+            .any(|(row, next)| row.beacon >= next.beacon)
+        {
+            return Err(FallenStakesRefused::Ragged);
+        }
+        if let Some(row) = rows.iter().find(|row| u32::from(row.seat) >= self.seats) {
+            return Err(FallenStakesRefused::Unseated { seat: row.seat });
+        }
+        for seat in (0..=u8::MAX).take(crate::math::index::row(self.seats)) {
+            let held = Self::count(&rows, seat);
+            if held > self.per_seat {
+                return Err(FallenStakesRefused::OverRoom {
+                    seat,
+                    rows: held,
+                    room: self.per_seat,
+                });
+            }
+        }
+        self.rows = rows.into();
+        self.reserve_rows();
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +487,56 @@ mod tests {
             at: [Fx::ZERO; 3],
             lost: false,
         }
+    }
+
+    fn fallen(beacon: u32, seat: u8) -> FallenStake {
+        FallenStake {
+            beacon,
+            seat,
+            reported: 9,
+            at: [Fx::ZERO; 3],
+        }
+    }
+
+    #[test]
+    fn a_seats_fallen_stakes_past_its_room_are_refused_and_take_nobody_elses() {
+        let mut table = FallenStakes::with_room(2, 2);
+        for beacon in [7, 2] {
+            assert_eq!(table.keep(fallen(beacon, 0)), Ok(()));
+        }
+        assert_eq!(table.keep(fallen(7, 0)), Ok(()), "kept already");
+        assert_eq!(table.keep(fallen(5, 0)), Err(FallenRefused { room: 2 }));
+        assert_eq!(table.of(BeaconId::new(5)), None, "the refused row goes");
+        assert_eq!(table.keep(fallen(3, 1)), Ok(()), "the other seat's room");
+        let ids: Vec<u32> = table.rows().iter().map(|row| row.beacon).collect();
+        assert_eq!(ids, [2, 3, 7]);
+        assert_eq!(table.of(BeaconId::new(3)), Some(&fallen(3, 1)));
+    }
+
+    #[test]
+    fn a_restore_refuses_fallen_stakes_no_table_holds() {
+        let mut table = FallenStakes::with_room(2, 2);
+        assert_eq!(table.keep(fallen(1, 1)), Ok(()));
+        let held = table.clone();
+        assert_eq!(
+            table.restore(vec![fallen(4, 0), fallen(4, 0)]),
+            Err(FallenStakesRefused::Ragged)
+        );
+        assert_eq!(
+            table.restore(vec![fallen(4, 2)]),
+            Err(FallenStakesRefused::Unseated { seat: 2 })
+        );
+        assert_eq!(
+            table.restore((1..=3).map(|beacon| fallen(beacon, 1)).collect()),
+            Err(FallenStakesRefused::OverRoom {
+                seat: 1,
+                rows: 3,
+                room: 2
+            })
+        );
+        assert_eq!(table, held, "a refused restore changes nothing");
+        assert_eq!(table.restore(vec![fallen(4, 0), fallen(6, 1)]), Ok(()));
+        assert_eq!(table.rows().len(), 2);
     }
 
     #[test]
