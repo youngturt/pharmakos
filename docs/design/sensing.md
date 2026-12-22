@@ -167,8 +167,14 @@ seen, the tick this holder was told, and whether it is unconfirmed.
   contact's place empty strikes it off, a Stake or a building at once and a unit after a minute.
   Forgetting keeps the tick the place was seen clear, so an older look that arrives later does not
   bring the contact back. A strike is always a machine's own eyes, so it is a trusted word (decided;
-  built in `sense1b2`): it takes away the looks older than itself, a newer unconfirmed look
-  stands beside it, and only a newer trusted look ends it.
+  built in `sense1b2`): a newer unconfirmed look stands beside it, and only a newer trusted look ends
+  it. Each of a row's two looks is struck off by its own place: a scout that sees the doubtful place
+  empty takes away the doubtful look and leaves the trusted one, which may still be true, and one that
+  sees the trusted place empty takes away that one alone. The strike says which look it answers
+  wherever it is told. Where the shown look is a trusted one, where both places are seen empty, and for
+  a Stake or a building, which has one place, it answers every older look of the contact, whenever that
+  look arrives. An unconfirmed look of the strike's own tick is answered by it, whichever is told
+  first.
 - **Room.** Each holder has a room of its own, and only its own oldest rows make way in it: the core's
   group today's full room; any other group 160 rows for each Stake in it, up to the same; a unit 32.
   Every room is hashed, saved, and counted when it makes way. One pool a seat would throw out a
@@ -350,7 +356,7 @@ decided.*
   are drawn as told and the commander's sight live. The sim keeps the last reports (`sense1b2`, below);
   until `sense2-push` draws them, the seat's own units, Stakes and walls are drawn as they stand, out of
   touch or not.
-- **A last report** (item 359 (3); built in the sim in `sense1b2`, and told to no seat yet). A thing is
+- **A last report** (item 359 (1); built in the sim in `sense1b2`, and told to no seat yet). A thing is
   in touch on a tick when what it sees goes straight to the seat's picture (section 3.1), the same test
   that says which sensors speak for the seat. For each of a seat's units but its commander, which has no
   last report, the sim keeps two ticks: when the unit left, the last tick it was in touch; and its last
