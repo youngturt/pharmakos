@@ -423,7 +423,7 @@ fn the_alarms_load_holds_every_alg() {
     let p = &report.provenance;
     let seats = usize::try_from(BENCH_SEATS).expect("seats");
     let per_seat = usize::try_from(SENTRIES_PER_SEAT).expect("Sentries");
-    assert_eq!(p.licences, 5 * seats, "every seat holds every alg: {p:?}");
+    assert_eq!(p.licences, 6 * seats, "every seat holds every alg: {p:?}");
     assert_eq!(p.sentries, per_seat * seats, "{p:?}");
     assert_eq!(p.armed_cores, seats, "every core's gun is armed: {p:?}");
     assert_eq!(p.settings_rows, 6, "the raids are aimed: {p:?}");
@@ -438,7 +438,7 @@ fn the_alarms_load_holds_every_alg() {
     );
     let provenance = pharmakos_bench::g3::provenance_notice(&report, "linux");
     assert!(
-        provenance.contains("every gun on algs: every seat holds every alg (15 licences in all)"),
+        provenance.contains("every gun on algs: every seat holds every alg (18 licences in all)"),
         "{provenance}"
     );
 }
