@@ -55,16 +55,21 @@ impl World {
 
     /// The Stake in `row` as the pass finds it on the tick it fell: standing
     /// as the tick before ended, and no longer. `None` for every other row, one
-    /// raised this tick among them.
+    /// raised this tick among them, and for one its seat recycled, which
+    /// reported as it went ([`World::recycle_beacon`]).
     fn fallen_now(&self, row: usize) -> Option<FallenStake> {
         let beacons = &self.beacons;
         if self.beacon_alive.get(row) != Some(&true) || beacons.hit_points().get(row)?.is_alive() {
             return None;
         }
+        let reported = *beacons.reported_at().get(row)?;
+        if reported >= self.tick.raw() {
+            return None;
+        }
         Some(FallenStake {
             beacon: *beacons.ids().get(row)?,
             seat: *beacons.seats().get(row)?,
-            reported: *beacons.reported_at().get(row)?,
+            reported,
             at: *beacons.positions().get(row)?,
         })
     }

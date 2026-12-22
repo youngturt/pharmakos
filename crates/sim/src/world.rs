@@ -5301,9 +5301,14 @@ impl World {
         if let Some(slot) = self.beacons.hit_points_mut().get_mut(row) {
             *slot = Hp::ZERO;
         }
+        let tick = self.tick;
+        // Its seat's own hand took it down, so its seat knows: it reports as it
+        // goes, and leaves no last report behind (`World::keep_reports`).
+        if let Some(slot) = self.beacons.reported_at_mut().get_mut(row) {
+            *slot = tick.raw();
+        }
         self.credit_treasury(seat, refund);
         let at = self.beacons.positions().get(row).copied();
-        let tick = self.tick;
         let mut emission = Emission::of(EventKind::BeaconRecycled)
             .seat(seat)
             .subject_of(AssetId::of_beacon(beacon))

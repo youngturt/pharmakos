@@ -1037,6 +1037,40 @@ fn a_fallen_stake_past_its_seats_room_is_refused_and_counted() {
     assert_eq!(runner.world().fallen_stakes_refused(), 1);
 }
 
+/// Decided: a Stake its own seat recycles, out of touch as it is, leaves no
+/// last report: the seat's commander took it down by hand.
+#[test]
+fn a_stake_its_seat_recycles_leaves_no_last_report() {
+    let mut world = world(LONG);
+    let [x, y] = field(&world);
+    let at = on(&world, x, y);
+    let post = stake(&mut world, OURS, at);
+    let commander = world.commander_of(OURS).expect("a commander");
+    assert!(world.place_unit_directly(commander, on(&world, x - 2, y)));
+    let text = r#"{"schema_version":{"major":1},"meta":{"title":"t","author_kind":"HUMAN"},
+        "kind":"PLAYBOOK","declarative":{"route":[{"label":"r","interface":{
+        "beacon":{"beacon_id":"b_01"},"rows":[{"recycle":{}}]}}]},
+        "fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}}"#;
+    let playbook = pharmakos_proto::json::decode(text).expect("a playbook");
+    let plan = Plan::compile(&playbook, &rules()).expect("it compiles");
+    let mut runner = Runner::new(world).expect("a runner");
+    runner.seal_playbook(OURS, plan).expect("a Lull takes it");
+    runner.begin_push().expect("the Push begins");
+    let mut reported = None;
+    for _ in 0..1_200 {
+        play(&mut runner, 1, &mut Vec::new());
+        let beacons = runner.world().beacons();
+        let Ok(row) = beacons.row_of(post) else {
+            break;
+        };
+        reported = Some((beacons.reported_at()[row.index()], now(&runner)));
+    }
+    assert!(runner.world().beacons().row_of(post).is_err(), "it went");
+    let (reported, before) = reported.expect("it stood");
+    assert!(reported < before, "it was cut off");
+    assert!(runner.world().fallen_stakes().rows().is_empty());
+}
+
 /// A match with a cut-off Stake fallen in this Push, its save and that row.
 fn a_fallen_stake_saved() -> (Runner, Snapshot) {
     let Field {

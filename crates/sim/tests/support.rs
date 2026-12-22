@@ -1737,7 +1737,9 @@ fn collapse_credits_the_blast() {
     // cut; the hash moved and the run did not.
     // Re-blessed by M7's `sense1b2`: the units' and the Stakes' last reports
     // are hashed; the hash moved and the run did not (with their blocks
-    // written out, the old values hold).
+    // written out, the old values hold). And by its `sense1b2-marks`: the
+    // ruin's Stake fell cut off, and its last report is kept and hashed; the
+    // hash moved and the run did not, shown the same way.
     let pinned: Vec<(u32, u64)> = first
         .iter()
         .copied()
@@ -1746,9 +1748,9 @@ fn collapse_credits_the_blast() {
     assert_eq!(
         pinned,
         vec![
-            (CUT_TICK - 1, 0x71c7_0432_280e_ed37),
-            (CUT_TICK, 0x3fe1_48ad_bd82_29f0),
-            (CUT_TICK + 1, 0x737c_2075_10b6_c480),
+            (CUT_TICK - 1, 0x714d_3317_2e56_dc87),
+            (CUT_TICK, 0x6eac_4958_fed6_baab),
+            (CUT_TICK + 1, 0x5c1e_3841_3a10_57f3),
         ],
         "the staged blast's chain at the cut"
     );
