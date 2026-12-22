@@ -47,6 +47,9 @@ section collects what lands, and the next tag's own pull request renames it to t
   the recap and what you ask of an enemy Stake. A look only a Stake you have not vouched for, or one
   in doubt, had is told as unconfirmed. In a Lull the briefing says how many of your units are still
   out and since when. Older saves still load.
+- **Every built-in opponent sends scouts in its first round** (decisions-log item 364), before it
+  builds outward, so it looks for you from the start. Your own Steward's draft does the same. The
+  price is that Easy's first Generator usually comes a round later.
 
 ## 0.4.0-m6
 
