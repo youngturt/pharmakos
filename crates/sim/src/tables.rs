@@ -2237,11 +2237,13 @@ pub struct TargetColumns {
 /// What [`SightingTable::see`] did with one sighting.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sighted {
-    /// The seat already remembered the asset: that memory was replaced by
-    /// the fresher look.
+    /// The seat already remembered the asset, and its row changed: that
+    /// memory was replaced by the fresher look, or a fresher trusted look was
+    /// kept beside a newer unconfirmed one ([`crate::picture::Look::merged`]).
     Again,
-    /// The seat holds a look at least as fresh, and kept it (M7's
-    /// `sense1b`: a report that arrives late never replaces a newer look).
+    /// The seat holds a look at least as fresh, and as trusted, and kept it
+    /// (M7's `sense1b`: a report that arrives late never replaces a newer
+    /// look).
     Older,
     /// A new memory, in room the seat had.
     New,
@@ -2302,6 +2304,9 @@ pub struct SightingTable {
     /// `docs/design/sensing.md`, section 7): the tick it was seen, for a look
     /// a sensor of the group that speaks for the seat took itself.
     told: Reserved<u32>,
+    /// Whether each look is confirmed, and the last trusted look kept beside
+    /// one that is not (M7's `sense1b2`; `sensing.md`, section 3.3).
+    word: Reserved<crate::picture::Word>,
     capacity: u32,
     per_seat: u32,
     /// How many seats the table holds rows for: seat ids below this.
@@ -2327,7 +2332,12 @@ impl SightingTable {
         self.at.reserve_total(n);
         self.seen_at.reserve_total(n);
         self.told.reserve_total(n);
+        self.word.reserve_total(n);
     }
+
+    /// The unconfirmed looks' tag in the state hash, after the pictures'
+    /// blocks' 24 (M7's `sense1b2`).
+    pub const WORD_HASH_TAG: u8 = 25;
 
     /// The blueprint block's tag in the state hash, after the explore-tick
     /// block's 8 (S3's `pred`).
@@ -2355,6 +2365,7 @@ impl SightingTable {
             at: Reserved::with_capacity(n),
             seen_at: Reserved::with_capacity(n),
             told: Reserved::with_capacity(n),
+            word: Reserved::with_capacity(n),
             capacity,
             per_seat,
             seats,
@@ -2461,6 +2472,71 @@ impl SightingTable {
         &self.told
     }
 
+    /// Each sighting's word: whether it is confirmed, and the last trusted
+    /// look kept beside one that is not (M7's `sense1b2`).
+    #[must_use]
+    pub fn words(&self) -> &[crate::picture::Word] {
+        &self.word
+    }
+
+    /// Whether each sighting is unconfirmed, a row at a time (M7's
+    /// `sense1b2`): a look only a Stake below Vouched, or one in doubt, had.
+    #[must_use]
+    pub fn unconfirmed(&self) -> impl ExactSizeIterator<Item = bool> + '_ {
+        self.word
+            .iter()
+            .map(|word| matches!(word, crate::picture::Word::Unconfirmed { .. }))
+    }
+
+    /// The last trusted look of row `slot`'s contact: the look itself when it
+    /// is confirmed, what is kept beside it when it is not, and `None` for an
+    /// unconfirmed look with none and for a row the table does not hold.
+    #[must_use]
+    pub fn trusted(&self, slot: usize) -> Option<crate::picture::Glimpse> {
+        self.look(slot)?.trusted()
+    }
+
+    /// Row `slot` as a look; `None` for a row the table does not hold.
+    #[must_use]
+    pub fn look(&self, slot: usize) -> Option<crate::picture::Look> {
+        Some(crate::picture::Look {
+            asset: *self.asset.get(slot)?,
+            owner: *self.owner.get(slot)?,
+            kind: *self.kind.get(slot)?,
+            blueprint: *self.blueprint.get(slot)?,
+            at: *self.at.get(slot)?,
+            seen: *self.seen_at.get(slot)?,
+            told: *self.told.get(slot)?,
+            word: *self.word.get(slot)?,
+        })
+    }
+
+    /// Write `look` over row `slot`, which holds a look of the same contact:
+    /// every column but the key, which the table is sorted by.
+    pub(crate) fn set_look(&mut self, slot: usize, look: crate::picture::Look) {
+        if let Some(who) = self.owner.get_mut(slot) {
+            *who = look.owner;
+        }
+        if let Some(what) = self.kind.get_mut(slot) {
+            *what = look.kind;
+        }
+        if let Some(what) = self.blueprint.get_mut(slot) {
+            *what = look.blueprint;
+        }
+        if let Some(place) = self.at.get_mut(slot) {
+            *place = look.at;
+        }
+        if let Some(when) = self.seen_at.get_mut(slot) {
+            *when = look.seen;
+        }
+        if let Some(when) = self.told.get_mut(slot) {
+            *when = look.told;
+        }
+        if let Some(word) = self.word.get_mut(slot) {
+            *word = look.word;
+        }
+    }
+
     /// The row holding `seat`'s look at `asset`, if it holds one.
     #[must_use]
     pub fn slot_of(&self, seat: SeatId, asset: u32) -> Option<usize> {
@@ -2492,13 +2568,14 @@ impl SightingTable {
         Err(lo)
     }
 
-    /// Record that `seat` saw `asset` at `at` on `tick`, and was told it on
-    /// `told`.
+    /// Record that `seat` was told `look`.
     ///
     /// A second sighting of the same asset **replaces** the memory of it rather
     /// than joining it, which is what keeps the `(seat, asset)` key unique,
     /// when it is the fresher look, by the tick it was seen; one no fresher is
-    /// not kept ([`Sighted::Older`]; M7's `sense1b`). A
+    /// not kept ([`Sighted::Older`]; M7's `sense1b`). An unconfirmed look
+    /// keeps the last trusted one beside it in the same row
+    /// ([`crate::picture::Look::merged`]; M7's `sense1b2`). A
     /// seat that is holding its [`SightingTable::per_seat`] allowance forgets
     /// its **own** stalest sighting first, ties to the lowest asset id — the
     /// same order the Survey mandate refreshes in, so what falls out is what
@@ -2510,54 +2587,21 @@ impl SightingTable {
     /// unseen. A sighting for a seat the table holds no rows for
     /// ([`SightingTable::seat_count`]) is refused before anything is forgotten:
     /// the table's room is the seats' allowances and nobody else's.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "one argument per column of the row being written, as the SoA `push`es above"
-    )]
-    pub fn see(
-        &mut self,
-        seat: SeatId,
-        asset: u32,
-        owner: SeatId,
-        kind: u8,
-        blueprint: u8,
-        at: [Fx; 3],
-        tick: u32,
-        told: u32,
-    ) -> Sighted {
+    pub fn see(&mut self, seat: SeatId, look: crate::picture::Look) -> Sighted {
         if u32::from(seat.raw()) >= self.seats {
             return Sighted::Refused;
         }
-        match self.seek(seat.raw(), asset) {
+        match self.seek(seat.raw(), look.asset) {
             Ok(slot) => {
-                let (Some(seen), Some(heard)) = (
-                    self.seen_at.get(slot).copied(),
-                    self.told.get(slot).copied(),
-                ) else {
+                let Some(held) = self.look(slot) else {
                     return Sighted::Refused;
                 };
                 // The fresher look wins; of two of one tick, the sooner told.
-                if seen > tick || (seen == tick && heard <= told) {
+                let merged = held.merged(look);
+                if merged == held {
                     return Sighted::Older;
                 }
-                if let Some(when) = self.told.get_mut(slot) {
-                    *when = if seen == tick { heard.min(told) } else { told };
-                }
-                if let Some(place) = self.at.get_mut(slot) {
-                    *place = at;
-                }
-                if let Some(when) = self.seen_at.get_mut(slot) {
-                    *when = tick;
-                }
-                if let Some(who) = self.owner.get_mut(slot) {
-                    *who = owner.raw();
-                }
-                if let Some(what) = self.kind.get_mut(slot) {
-                    *what = kind;
-                }
-                if let Some(what) = self.blueprint.get_mut(slot) {
-                    *what = blueprint;
-                }
+                self.set_look(slot, merged);
                 Sighted::Again
             }
             Err(found) => {
@@ -2583,13 +2627,14 @@ impl SightingTable {
                     (found, Sighted::New)
                 };
                 self.seat.insert(slot, seat.raw());
-                self.asset.insert(slot, asset);
-                self.owner.insert(slot, owner.raw());
-                self.kind.insert(slot, kind);
-                self.blueprint.insert(slot, blueprint);
-                self.at.insert(slot, at);
-                self.seen_at.insert(slot, tick);
-                self.told.insert(slot, told);
+                self.asset.insert(slot, look.asset);
+                self.owner.insert(slot, look.owner);
+                self.kind.insert(slot, look.kind);
+                self.blueprint.insert(slot, look.blueprint);
+                self.at.insert(slot, look.at);
+                self.seen_at.insert(slot, look.seen);
+                self.told.insert(slot, look.told);
+                self.word.insert(slot, look.word);
                 self.count = self.count.saturating_add(1);
                 outcome
             }
@@ -2629,6 +2674,7 @@ impl SightingTable {
         self.at.remove(slot);
         self.seen_at.remove(slot);
         self.told.remove(slot);
+        self.word.remove(slot);
         self.count = self.count.saturating_sub(1);
     }
 
@@ -2651,6 +2697,7 @@ impl SightingTable {
             || columns.at.len() != n
             || columns.seen_at.len() != n
             || columns.told.len() != n
+            || columns.word.len() != n
         {
             return Err(SightingsRefused::Ragged);
         }
@@ -2702,6 +2749,7 @@ impl SightingTable {
         self.at = columns.at.into();
         self.seen_at = columns.seen_at.into();
         self.told = columns.told.into();
+        self.word = columns.word.into();
         Ok(())
     }
 }
@@ -2726,6 +2774,9 @@ pub struct SightingColumns {
     pub seen_at: Vec<u32>,
     /// The tick the seat was told it (M7's `sense1b`).
     pub told: Vec<u32>,
+    /// Whether it is confirmed, and the last trusted look kept beside one that
+    /// is not (M7's `sense1b2`).
+    pub word: Vec<crate::picture::Word>,
 }
 
 /// The Quartermaster priority a beacon carries when nobody has set one:
@@ -3687,6 +3738,9 @@ pub struct BeaconColumns {
     pub grown: Vec<bool>,
     /// Each beacon's pressed record ([`BeaconTable::pressed`]; S4's slice 2).
     pub pressed: Vec<u8>,
+    /// Each Stake's last report ([`BeaconTable::reported_at`]; M7's
+    /// `sense1b2`).
+    pub reported_at: Vec<u32>,
 }
 
 /// Every column of a restored [`StructureTable`]. Same reasoning as
@@ -3754,9 +3808,16 @@ pub struct BeaconTable {
     free: Reserved<bool>,
     grown: Reserved<bool>,
     pressed: Reserved<u8>,
+    /// The last tick each Stake reported to its seat (M7's `sense1b2`;
+    /// [`BeaconTable::reported_at`]).
+    reported_at: Reserved<u32>,
 }
 
 impl BeaconTable {
+    /// The last-report column's tag in the state hash, after the unconfirmed
+    /// looks' 25 to 27 and the units' last reports' 28 (M7's `sense1b2`).
+    pub const REPORTED_HASH_TAG: u8 = 29;
+
     /// Whether row `row` holds a beacon that stands: the row held and its hit
     /// points above nothing. A beacon that has fallen keeps its row while
     /// kill credit is owed on it, and a seat's founding Stake keeps its row
@@ -3798,6 +3859,7 @@ impl BeaconTable {
             free: Reserved::with_capacity(n),
             grown: Reserved::with_capacity(n),
             pressed: Reserved::with_capacity(n),
+            reported_at: Reserved::with_capacity(n),
         }
     }
 
@@ -3832,6 +3894,7 @@ impl BeaconTable {
                 dormant,
                 ordinal,
                 ready_at: 0,
+                placed_at: 0,
             },
         )
         .map(|placed| placed.id)
@@ -3922,6 +3985,7 @@ impl BeaconTable {
         put(&mut self.free, row, false);
         put(&mut self.grown, row, false);
         put(&mut self.pressed, row, 0);
+        put(&mut self.reported_at, row, start.placed_at);
         if !at.reused {
             // An appended row is the table's last, at most `Row::MAX`.
             self.count = row.raw().saturating_add(1);
@@ -3991,6 +4055,9 @@ impl BeaconTable {
             *slot = false;
         }
         if let Some(slot) = self.pressed.get_mut(index) {
+            *slot = 0;
+        }
+        if let Some(slot) = self.reported_at.get_mut(index) {
             *slot = 0;
         }
         self.id
@@ -4109,6 +4176,7 @@ impl BeaconTable {
         self.common.reserve(n);
         self.grown.reserve(n);
         self.pressed.reserve(n);
+        self.reported_at.reserve(n);
         self.site.reserve(n);
         self.free.reserve(n);
     }
@@ -4437,6 +4505,23 @@ impl BeaconTable {
         &mut self.pressed
     }
 
+    /// Each Stake's last report to its seat (M7's `sense1b2`;
+    /// `docs/design/sensing.md`, section 7): the last tick its group spoke for
+    /// the seat, the first tick of this Push if that is later, or the tick it
+    /// was raised for one raised in this Push that never joined. A Stake whose
+    /// group speaks for the seat now is in touch and reports as it stands. A
+    /// freed row is cleared.
+    #[must_use]
+    pub fn reported_at(&self) -> &[u32] {
+        &self.reported_at
+    }
+
+    /// The last-report column, to write into: the pass at a tick's end and
+    /// the Push's opening (`crates/sim/src/world/reports.rs`).
+    pub(crate) fn reported_at_mut(&mut self) -> &mut [u32] {
+        &mut self.reported_at
+    }
+
     /// The Common settings column, to write into: a committed settings row
     /// and a mandate switch.
     pub fn commons_mut(&mut self) -> &mut [Common] {
@@ -4480,6 +4565,7 @@ impl BeaconTable {
             || columns.common.len() != n
             || columns.grown.len() != n
             || columns.pressed.len() != n
+            || columns.reported_at.len() != n
             || columns.site.len() != n
             || columns.free.len() != n
             || !ids_name_their_rows(&columns.id)
@@ -4550,6 +4636,7 @@ impl BeaconTable {
         self.free = columns.free.into();
         self.grown = columns.grown.into();
         self.pressed = columns.pressed.into();
+        self.reported_at = columns.reported_at.into();
         true
     }
 }
@@ -4567,6 +4654,9 @@ pub struct BeaconStart {
     /// The first tick its weapon may fire on ([`Arms::ready_at`]): only a
     /// core is armed, and the generator places a core ready at tick zero.
     pub ready_at: u32,
+    /// The tick it is placed on, its first report to its seat
+    /// ([`BeaconTable::reported_at`]).
+    pub placed_at: u32,
 }
 
 /// What a seat's `b_NN` names ([`BeaconTable::ordinal`]).

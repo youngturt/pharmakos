@@ -469,8 +469,9 @@ const RENEWAL_TICK: u32 = 3_961;
 /// the match state, and the settlement enters each seat's Stakes; the tick
 /// did not move. Re-blessed by M7's `sense1b` (decisions-log item 357):
 /// the groups and the holders a founding world forms (its core speaks for its seat from the first Lull), each sighting's told tick and the pictures are hashed; the tick did not
-/// move.
-const RENEWAL_HASH: u64 = 0x7106_6be2_50ae_06bd;
+/// move. Re-blessed by M7's `sense1b2`: the units' and the Stakes' last
+/// reports are hashed; the tick did not move.
+const RENEWAL_HASH: u64 = 0xdf80_22e4_aa6e_3d56;
 
 /// Fix pass 1, C1 (AGENTS.md section 4.8, the second place): a save and a
 /// restore with both of snapshot 16's columns filled. A Survey scout has

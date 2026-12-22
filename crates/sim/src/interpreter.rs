@@ -1133,10 +1133,9 @@ impl Plan {
         }
     }
 
-    /// Every seat an Attack target's `enemy_commander.seat` names, in plan
-    /// order: what the seal checks against the sealing seat and the match's
-    /// seats ([`crate::runner::SealRefused::CommanderSeat`]).
-    pub fn commander_seats(&self) -> impl Iterator<Item = u8> + '_ {
+    /// Every target an Attack settings row names, in plan order, the
+    /// handlers' after the route's.
+    pub fn attack_targets(&self) -> impl Iterator<Item = crate::attack::TargetSpec> + '_ {
         self.route
             .iter()
             .chain(self.handlers.iter().flat_map(|rule| rule.body.iter()))
@@ -1161,13 +1160,20 @@ impl Plan {
                 match settings {
                     Row::Settings {
                         attack: Some(edit), ..
-                    } => match edit.target {
-                        Some(crate::attack::TargetSpec::Commander(Some(seat))) => Some(seat),
-                        _ => None,
-                    },
+                    } => edit.target,
                     _ => None,
                 }
             })
+    }
+
+    /// Every seat an Attack target's `enemy_commander.seat` names, in plan
+    /// order: what the seal checks against the sealing seat and the match's
+    /// seats ([`crate::runner::SealRefused::CommanderSeat`]).
+    pub fn commander_seats(&self) -> impl Iterator<Item = u8> + '_ {
+        self.attack_targets().filter_map(|target| match target {
+            crate::attack::TargetSpec::Commander(seat) => seat,
+            _ => None,
+        })
     }
 
     /// The guaranteed tail.

@@ -171,7 +171,7 @@
 //!
 //! With nothing to scan and nothing due, the scout idles at its beacon.
 
-use crate::events::{Emission, EventKind};
+use crate::events::{Emission, EventKind, SightingLine};
 use crate::ids::Row;
 use crate::knowledge::{AssetId, AssetKind, Position};
 use crate::math::fixed::{Fx, Sq};
@@ -179,7 +179,7 @@ use crate::math::quantity::Ms;
 use crate::pathing::estimate::{PastTicks, WalkError, ticks_of, walk_cost_in};
 use crate::pathing::surface::Node;
 use crate::pathing::{Speed, ticks_for_cost};
-use crate::picture::{Holder, Look, Wrote};
+use crate::picture::{Glimpse, Holder, Look, Strike, Word, Wrote};
 use crate::reserved::Reserved;
 use crate::seams::MandateKind;
 use crate::sight::Sensor;
@@ -278,7 +278,8 @@ pub(crate) fn record_sightings(world: &mut World) {
             continue;
         };
         let scout = scout_at_walk(world, walked);
-        look_around(world, &sensor, holder, tick, &mut found, scout);
+        let trust = world.word_at_walk(walked);
+        look_around(world, &sensor, (holder, trust), tick, &mut found, scout);
     }
     found.clear();
     *world.sight_rows_mut() = found;
@@ -301,7 +302,7 @@ fn scout_at_walk(world: &World, walked: usize) -> bool {
 /// there, and the scout strikes it off (its own list while it is out, its
 /// Stake's group at home; `docs/design/sensing.md`, section 3.3). Scouts in
 /// ascending unit row, looks in asset order, so the strikes are a total
-/// order.
+/// order. Each strike removes the look it is of, so the loop ends.
 fn recheck(world: &mut World, tick: u32) {
     for row in 0..crate::math::index::row(world.units().len()) {
         let Some((sensor, _)) = world.survey_scout_sensor(row) else {
@@ -313,31 +314,38 @@ fn recheck(world: &mut World, tick: u32) {
         let Some(holder) = world.holder_of_unit_row(row) else {
             continue;
         };
-        while let Some(asset) = gone_from(world, &sensor, holder, tick) {
-            world.strike_off(holder, asset, tick);
+        while let Some((asset, strike)) = gone_from(world, &sensor, holder, tick) {
+            world.strike_off(holder, asset, strike);
         }
     }
 }
 
-/// The first look of `holder`'s, in asset order, that `sensor` disproves:
-/// due a re-check (at least [`REFRESH_INTERVAL`] old, so not renewed on
-/// `tick`), and with its place in the sensor's sight.
-fn gone_from(world: &World, sensor: &Sensor, holder: Holder, tick: u32) -> Option<u32> {
+/// The first look of `holder`'s, in asset order, that `sensor` disproves, and
+/// the strike that says so: due a re-check (at least [`REFRESH_INTERVAL`] old,
+/// so not renewed on `tick`), and with its place in the sensor's sight. Of a
+/// row that keeps a trusted look beside an unconfirmed one, each is judged by
+/// its own place and its own age ([`Look::disproved`]).
+fn gone_from(world: &World, sensor: &Sensor, holder: Holder, tick: u32) -> Option<(u32, Strike)> {
     let mut gone = None;
     world.for_each_look(holder, |look| {
-        if gone.is_none()
-            && due_at(look.seen, tick)
-            && look_target(world, &look).is_some_and(|target| world.sensor_sees(sensor, target))
-        {
-            gone = Some(look.asset);
+        if gone.is_none() {
+            let empty = |glimpse: &Glimpse| {
+                due_at(glimpse.seen, tick)
+                    && target_at(world, &look, glimpse.at)
+                        .is_some_and(|target| world.sensor_sees(sensor, target))
+            };
+            gone = look
+                .disproved(tick, empty)
+                .map(|strike| (look.asset, strike));
         }
     });
     gone
 }
 
-/// What `look` remembers, as a sight target at its place.
-pub(crate) fn look_target(world: &World, look: &Look) -> Option<Target> {
-    Target::of_sighting(world.rules(), look.kind, look.blueprint, look.at)
+/// The contact of `look` as a sight target at `at`, the place of one of the two
+/// looks its row keeps.
+fn target_at(world: &World, look: &Look, at: [Fx; 3]) -> Option<Target> {
+    Target::of_sighting(world.rules(), look.kind, look.blueprint, at)
 }
 
 /// Whether `seat` is a seat of the match still in it.
@@ -350,9 +358,10 @@ fn seat_alive(world: &World, seat: SeatId) -> bool {
         .is_some_and(|index| world.seats().is_alive(index))
 }
 
-/// Everything of another seat's that `sensor` sees is told to `holder`; and,
-/// for a Survey scout's sensor (`report`), what it brought in is reported
-/// when the holder is its seat ([`reported`]).
+/// Everything of another seat's that `sensor` sees is told to `holder`, with
+/// the word its looks carry ([`World::word_at_walk`]); and, for a Survey
+/// scout's sensor (`report`), what it brought in is reported when the holder
+/// is its seat ([`reported`]).
 ///
 /// Only **another** seat's: a seat does not remember seeing its own things,
 /// because it knows where they are. That is not an optimisation — it is what
@@ -361,14 +370,14 @@ fn seat_alive(world: &World, seat: SeatId) -> bool {
 fn look_around(
     world: &mut World,
     sensor: &Sensor,
-    holder: Holder,
+    (holder, trust): (Holder, Word),
     tick: u32,
     found: &mut Vec<Row>,
     report: bool,
 ) {
     let seat = sensor.seat;
     let limit = Sq::of_radius(sensor.radius);
-    look_at_units(world, sensor, holder, tick, found, report);
+    look_at_units(world, sensor, (holder, trust), tick, found, report);
 
     for at in 0..crate::math::index::row(world.beacons().len()) {
         let b = world.beacons();
@@ -394,6 +403,7 @@ fn look_around(
                 blueprint: NO_BLUEPRINT,
                 place,
                 tick,
+                trust,
             };
             note(world, holder, report, seen);
         }
@@ -426,6 +436,7 @@ fn look_around(
                 blueprint,
                 place,
                 tick,
+                trust,
             };
             note(world, holder, report, seen);
         }
@@ -436,7 +447,7 @@ fn look_around(
 fn look_at_units(
     world: &mut World,
     sensor: &Sensor,
-    holder: Holder,
+    (holder, trust): (Holder, Word),
     tick: u32,
     found: &mut Vec<Row>,
     report: bool,
@@ -477,6 +488,7 @@ fn look_at_units(
                 blueprint: NO_BLUEPRINT,
                 place,
                 tick,
+                trust,
             };
             note(world, holder, report, seen);
         }
@@ -494,6 +506,8 @@ struct Seen {
     blueprint: u8,
     place: [Fx; 3],
     tick: u32,
+    /// The word its sensor's looks carry.
+    trust: Word,
 }
 
 /// Tell `holder` of one look, and when a Survey scout took it (`report`)
@@ -507,6 +521,7 @@ fn note(world: &mut World, holder: Holder, report: bool, seen: Seen) {
         at: seen.place,
         seen: seen.tick,
         told: seen.tick,
+        word: seen.trust,
     };
     let before = world.look_in(holder, look.asset);
     let wrote = world.tell(holder, look);
@@ -535,16 +550,19 @@ pub(crate) fn reported(
         return;
     }
     let subject = AssetId::new(look.asset);
+    // E7: rule: a look is told on the tick it was taken or later, so its telling is never before it
+    let carried = look.told.saturating_sub(look.seen);
     let line = match before {
-        None if look.kind == AssetKind::Beacon.id() => Emission::of(EventKind::EnemyBeaconFound),
+        None if look.kind == AssetKind::Beacon.id() => Emission::of(EventKind::EnemyBeaconFound)
+            .value(SightingLine::of_ticks(0, carried).value()),
         Some(then) if then.seen < look.seen => {
             // E7: rule: a look is taken on a tick already played, so it is never later than now
             let age = look.seen.saturating_sub(then.seen);
             if !due_at(then.seen, look.seen) {
                 return;
             }
-            // E7: rule: `Ms::from_ticks` saturates at `i32::MAX` ms, past any reach window a rules table holds
-            Emission::of(EventKind::SightingRefreshed).value(i64::from(Ms::from_ticks(age).raw()))
+            Emission::of(EventKind::SightingRefreshed)
+                .value(SightingLine::of_ticks(age, carried).value())
         }
         _ => return,
     };
@@ -2749,7 +2767,7 @@ fn news_to_plan_by(world: &World, row: usize, carried: Holder, picture: Holder) 
         || matches!(carried, Holder::Unit(_))
             && world.struck_of(carried).iter().any(|gone| {
                 world.look_in(picture, gone.asset).is_some_and(|held| {
-                    held.seen < gone.tick
+                    held.struck(gone.strike) != Some(held)
                         && (held.kind == AssetKind::Beacon.id()
                             || held.kind == AssetKind::Structure.id())
                 })
@@ -2766,11 +2784,7 @@ fn news_to_plan_by(world: &World, row: usize, carried: Holder, picture: Holder) 
 fn carries_news(world: &World, row: usize, carried: Holder, picture: Holder) -> bool {
     match carried {
         Holder::Unit(_) => world.news_for(carried, picture),
-        _ => world.any_handed(row, carried, |look| {
-            world
-                .look_in(picture, look.asset)
-                .is_none_or(|held| held.seen < look.seen)
-        }),
+        _ => world.any_handed(row, carried, |look| world.is_news_to(look, picture)),
     }
 }
 
@@ -3040,7 +3054,7 @@ mod tests {
     use crate::knowledge::{AssetId, AssetKind};
     use crate::math::fixed::Fx;
     use crate::math::fixed::Sq;
-    use crate::picture::Holder;
+    use crate::picture::{Holder, Look, Strike, Word};
     use crate::seams::{MandateKind, UnitTally};
     use crate::tables::{
         AreaKind, BeaconId, ColumnBox, NO_BLUEPRINT, PRIORITY_NORMAL, SeatId, UnitKind,
@@ -3048,6 +3062,20 @@ mod tests {
     use crate::{MatchSettings, RulesTable, Runner, World, WorldConfig};
 
     const SEED: u64 = 0x00F1_2E00_C0DE_0001;
+
+    /// A confirmed look at a unit of seat 1's, told as it was seen.
+    fn unit_look(asset: u32, tick: u32) -> Look {
+        Look {
+            asset,
+            owner: 1,
+            kind: AssetKind::Unit.id(),
+            blueprint: NO_BLUEPRINT,
+            at: [Fx::ZERO; 3],
+            seen: tick,
+            told: tick,
+            word: Word::Confirmed,
+        }
+    }
 
     /// A Push past its first minute: seat 0's Survey post at the map's
     /// centre with `scouts` scouts and a probe strip along the south edge, and
@@ -3861,16 +3889,7 @@ mod tests {
                         model.insert((seat, asset), tick);
                         Sighted::NewOverStalest
                     };
-                    let answer = table.see(
-                        SeatId::new(seat),
-                        asset,
-                        SeatId::new(1),
-                        AssetKind::Unit.id(),
-                        NO_BLUEPRINT,
-                        [Fx::ZERO; 3],
-                        tick,
-                        tick,
-                    );
+                    let answer = table.see(SeatId::new(seat), unit_look(asset, tick));
                     assert_eq!(
                         answer, expected,
                         "seed {seed}, room {per_seat}, step {step}"
@@ -4614,16 +4633,7 @@ mod tests {
         use crate::tables::{Sighted, SightingTable};
         let mut table = SightingTable::with_room(3, 200);
         let see = |table: &mut SightingTable, seat: u8, asset: u32, tick: u32| {
-            table.see(
-                SeatId::new(seat),
-                asset,
-                SeatId::new(1),
-                AssetKind::Unit.id(),
-                NO_BLUEPRINT,
-                [Fx::ZERO; 3],
-                tick,
-                tick,
-            )
+            table.see(SeatId::new(seat), unit_look(asset, tick))
         };
         // More than sixty-four in one tick, the seats and the assets out of order.
         for seat in [2_u8, 0, 1] {
@@ -4724,6 +4734,7 @@ mod tests {
             at: vec![[Fx::ZERO; 3]; rows.len()],
             seen_at: vec![1; rows.len()],
             told: vec![1; rows.len()],
+            word: vec![Word::Confirmed; rows.len()],
         };
         let mut table = SightingTable::with_room(2, 2);
         assert_eq!(
@@ -5786,6 +5797,7 @@ mod tests {
             at: [Fx::ZERO; 3],
             seen,
             told: seen,
+            word: Word::Confirmed,
         }
     }
 
@@ -5829,7 +5841,7 @@ mod tests {
             ..enemy_look(708, false, 4)
         };
         world.tell(picture, gone);
-        world.strike_off(carried, gone.asset, 9);
+        world.strike_off(carried, gone.asset, Strike::whole(9));
         assert!(!news_to_plan_by(&world, scout, carried, picture));
     }
 
@@ -5842,7 +5854,7 @@ mod tests {
         world.tell(picture, enemy_look(701, true, 3));
         let gone = enemy_look(709, true, 9);
         world.tell(picture, gone);
-        world.strike_off(carried, gone.asset, 9);
+        world.strike_off(carried, gone.asset, Strike::whole(9));
         assert!(!news_to_plan_by(&world, scout, carried, picture));
     }
 
@@ -5856,7 +5868,7 @@ mod tests {
         world.tell(picture, enemy_look(701, true, 3));
         let gone = enemy_look(707, false, 4);
         world.tell(picture, gone);
-        world.strike_off(carried, gone.asset, 9);
+        world.strike_off(carried, gone.asset, Strike::whole(9));
         assert!(
             !news_to_plan_by(&world, scout, carried, picture),
             "the group holds the unit's look of tick 4, the scout saw it gone at 9"
@@ -5873,7 +5885,7 @@ mod tests {
         let (carried, picture) = (Holder::Unit(scout), Holder::Group(post));
         let gone = enemy_look(703, true, 4);
         world.tell(picture, gone);
-        world.strike_off(carried, gone.asset, 9);
+        world.strike_off(carried, gone.asset, Strike::whole(9));
         assert!(
             news_to_plan_by(&world, scout, carried, picture),
             "the group holds the look of tick 4, the scout saw it gone at 9"

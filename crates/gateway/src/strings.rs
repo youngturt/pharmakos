@@ -21,7 +21,7 @@
 //! [`crate::fog`]; what this module decides is what the line says.
 
 use pharmakos_proto::gp::v1::Voxel;
-use pharmakos_sim::events::{Event, EventKind};
+use pharmakos_sim::events::{Event, EventKind, SightingLine};
 use pharmakos_sim::math::quantity::Ms;
 use pharmakos_sim::runner::{MatchEndReason, MatchPhase};
 use pharmakos_sim::tables::SeatId;
@@ -203,10 +203,15 @@ pub fn event_text(event: &Event) -> String {
             format!("A Survey beacon of {seat} has scanned all of its probe areas.")
         }
         EventKind::EnemyBeaconFound => format!("A Survey scout of {seat} found an enemy beacon."),
-        EventKind::SightingRefreshed => format!(
-            "A Survey scout of {seat} refreshed a sighting {} ms old.",
-            event.value
-        ),
+        // The value holds the replaced memory's age and, from M7's `sense1b2`,
+        // how long the look was carried home, which `sense2-wire` says.
+        EventKind::SightingRefreshed => match SightingLine::of_value(event.value) {
+            Some(line) => format!(
+                "A Survey scout of {seat} refreshed a sighting {} ms old.",
+                line.replaced_ms
+            ),
+            None => format!("A Survey scout of {seat} refreshed a sighting."),
+        },
         EventKind::AttackLaunched => format!(
             "An Attack beacon of {seat} launched its force of {}.",
             event.value
@@ -3253,6 +3258,20 @@ mod tests {
         assert_eq!(
             text,
             "A Survey scout of seat 0 refreshed a sighting 61500 ms old."
+        );
+        // One a scout carried home says the same: the time it was carried is
+        // in the value and not yet in the words.
+        let carried = pharmakos_sim::events::SightingLine {
+            replaced_ms: 61_500,
+            carried_ms: 5_000,
+        };
+        assert_eq!(
+            event_text(&event(
+                EventKind::SightingRefreshed,
+                Some(0),
+                carried.value()
+            )),
+            text
         );
     }
 

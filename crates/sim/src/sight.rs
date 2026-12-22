@@ -322,8 +322,15 @@ pub fn open_face<C: Columns + ?Sized>(columns: &C, x: i32, y: i32) -> Option<Fac
 /// `holder`, tells `seat` what it sees as it sees it.
 fn tells(sensor: &Sensor, holder: Option<Holder>, seat: SeatId) -> bool {
     sensor.seat == seat
-        && (holder == Some(Holder::Seat(seat))
-            || sensor.kind == SensorKind::Unit(UnitKind::Commander))
+        && (speaks_for(holder, seat) || sensor.kind == SensorKind::Unit(UnitKind::Commander))
+}
+
+/// Whether what `holder` is told, `seat` is told: `holder` is the seat's own
+/// picture, held by the group that speaks for it. The one test of what is in
+/// touch: of the told rule ([`tells`]), and of the last reports
+/// (`crates/sim/src/world/reports.rs`).
+pub(crate) fn speaks_for(holder: Option<Holder>, seat: SeatId) -> bool {
+    holder == Some(Holder::Seat(seat))
 }
 
 /// One end of a line at `at`, `over` voxels above where it stands: the column

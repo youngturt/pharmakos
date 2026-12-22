@@ -135,7 +135,7 @@ use crate::knowledge::{AssetId, AssetKind, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Damage, Hp, Money, Ms};
 use crate::pathing::surface::{Node, Surface};
-use crate::picture::Holder;
+use crate::picture::{Holder, Strike};
 use crate::reserved::Reserved;
 use crate::rules::RulesError;
 use crate::seams::MandateKind;
@@ -1448,7 +1448,7 @@ fn forget_disproved(world: &mut World, home: BeaconId, target: u32) {
             continue;
         }
         if let Some(holder) = world.holder_of_unit_row(row) {
-            world.strike_off(holder, target, now);
+            world.strike_off(holder, target, Strike::whole(now));
         }
     }
 }
@@ -1474,7 +1474,7 @@ fn struck_by_force(world: &World, home: BeaconId, asset: u32, seen: u32) -> bool
                 world
                     .struck_of(holder)
                     .iter()
-                    .any(|gone| gone.asset == asset && gone.tick >= seen)
+                    .any(|gone| gone.asset == asset && gone.strike.latest() >= seen)
             })
     })
 }

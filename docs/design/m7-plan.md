@@ -598,7 +598,10 @@ Each is edited by a later lane only after the earlier one has merged.
       force, whole cable).
     - The friend test is asked only inside the shot and stored nowhere (item 342 (1)).
     - The Keybearer is still spared by its true place (items 300 and 301).
-  - `SNAPSHOT_VERSION` 29 to 30, for the mark columns.
+  - **A cut-off Stake's loss waits to be told** (item 362 (8)). A Stake that falls while its group does
+    not speak for the seat keeps its last report until the next Push opens, as a lost unit does, and the
+    view draws it there until its loss is told (`a_stake_that_falls_cut_off_keeps_its_last_report`).
+  - `SNAPSHOT_VERSION` 29 to 30, for the mark columns and the fallen Stakes' last reports.
 - **Implements:** items 337 (3), 342 (1) and (4), 351 (6), 353 (6), 354 (2) and (5); `sensing.md` 4.1;
   `study.md` 3.1 and 3.9; `holdfast.md` 8.
 - **Needs:** `sense1b2-word` (its part one), `sense2-wire` (the gateway's `strings.rs`), `sense2-push`

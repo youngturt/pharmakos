@@ -16,8 +16,11 @@
 //! ([`World::regroup`]).
 
 use super::World;
+use crate::holdfast::Grade;
 use crate::math::fixed::{Fx, Sq};
-use crate::picture::{HOLDER_SEAT, Holder, Look, NO_HOLDER, NO_KEY, Reach, Struck, Wrote};
+use crate::picture::{
+    HOLDER_SEAT, Holder, Look, NO_HOLDER, NO_KEY, Reach, Strike, Struck, Word, Wrote,
+};
 use crate::tables::{SeatId, Sighted, UnitKind};
 
 impl World {
@@ -82,6 +85,41 @@ impl World {
         }
     }
 
+    /// The word a look taken now carries from the sensor at position `at` of
+    /// the sensor walk (`docs/design/sensing.md`, section 3.3, "Unconfirmed"):
+    /// unconfirmed from a Stake's sphere, gun or building where that Stake's
+    /// grade in force is below Vouched or it is in doubt (item 337 (2);
+    /// `study.md`, section 3.7), and confirmed from a unit, which saw it
+    /// itself, whatever Stake it stands at.
+    #[must_use]
+    pub(crate) fn word_at_walk(&self, at: usize) -> Word {
+        let beacons = crate::math::index::row(self.beacons.len());
+        let units = crate::math::index::row(self.units.len());
+        let stake = if at < beacons {
+            self.beacons
+                .ids()
+                .get(at)
+                .map(|id| crate::tables::BeaconId::new(*id))
+        } else if at < beacons.saturating_add(units) {
+            return Word::Confirmed;
+        } else {
+            self.structures
+                .homes()
+                .get(at.saturating_sub(beacons.saturating_add(units)))
+                .copied()
+        };
+        let trusted = stake.is_some_and(|stake| {
+            self.grade_in_force(stake)
+                .is_some_and(|grade| grade >= Grade::Vouched)
+                && !self.beacons.is_in_doubt(stake)
+        });
+        if trusted {
+            Word::Confirmed
+        } else {
+            Word::Unconfirmed { trusted: None }
+        }
+    }
+
     /// The seat whose holder `holder` is.
     #[must_use]
     pub(crate) fn seat_of_holder(&self, holder: Holder) -> Option<SeatId> {
@@ -136,86 +174,95 @@ impl World {
         }
     }
 
-    /// Tell `holder` of `look`: the fresher look wins, and a look taken at or
-    /// before the tick the holder struck its contact off is no news
-    /// ([`crate::picture::Blocks::write`]).
+    /// Tell `holder` of `look`: the fresher look wins, a trusted look and an
+    /// unconfirmed one each among its own, and a look taken at or before the
+    /// tick the holder struck its contact off is no news
+    /// ([`crate::picture::Blocks::write`]). A commander whose list is full
+    /// keeps the contacts its orders name before any other
+    /// ([`orders_name`]), since an order brings what it names.
     pub(crate) fn tell(&mut self, holder: Holder, look: Look) -> Wrote {
         let cap = self.picture_cap(holder);
         match holder {
             Holder::Seat(seat) => {
                 let b = usize::from(seat.raw());
-                if self
-                    .pictures
-                    .seat_struck
-                    .struck_at(b, look.asset)
-                    .is_some_and(|tick| look.seen <= tick)
-                {
+                let since = match self.pictures.seat_struck.struck_at(b, look.asset) {
+                    Some(strike) => look.since_strike(strike),
+                    None => Some(look),
+                };
+                let Some(look) = since else {
                     return Wrote::Struck;
-                }
-                let outcome = self.sightings.see(
-                    seat,
-                    look.asset,
-                    SeatId::new(look.owner),
-                    look.kind,
-                    look.blueprint,
-                    look.at,
-                    look.seen,
-                    look.told,
-                );
+                };
+                let outcome = self.sightings.see(seat, look);
                 self.sighting_drops.count(seat, outcome);
-                match outcome {
-                    Sighted::Again => {
-                        self.pictures.seat_struck.unstrike(b, look.asset);
-                        Wrote::Again
-                    }
-                    Sighted::New => {
-                        self.pictures.seat_struck.unstrike(b, look.asset);
-                        Wrote::New
-                    }
-                    Sighted::NewOverStalest => {
-                        self.pictures.seat_struck.unstrike(b, look.asset);
-                        Wrote::NewOverOldest
-                    }
-                    Sighted::Older => Wrote::Older,
-                    Sighted::Refused => Wrote::Refused,
-                }
+                let wrote = match outcome {
+                    Sighted::Again => Wrote::Again,
+                    Sighted::New => Wrote::New,
+                    Sighted::NewOverStalest => Wrote::NewOverOldest,
+                    Sighted::Older => return Wrote::Older,
+                    Sighted::Refused => return Wrote::Refused,
+                };
+                // A trusted look ends the strike; an unconfirmed one stands
+                // beside it.
+                self.pictures.seat_struck.settle_strike(b, &look);
+                wrote
             }
-            Holder::Group(row) | Holder::Unit(row) => {
+            Holder::Group(row) => {
                 let Some(key) = self.block_key(holder) else {
                     return Wrote::Refused;
                 };
-                let blocks = match holder {
-                    Holder::Group(_) => &mut self.pictures.groups,
-                    _ => &mut self.pictures.units,
+                self.pictures.groups.claim(row, key);
+                self.pictures.groups.write(row, look, cap)
+            }
+            Holder::Unit(row) => {
+                let Some(key) = self.block_key(holder) else {
+                    return Wrote::Refused;
                 };
-                blocks.claim(row, key);
-                blocks.write(row, look, cap)
+                let orders = self.commanded_by_row(row);
+                let plan = orders.and_then(|seat| self.interpreter.plan(seat));
+                let commanders = &self.commanders;
+                self.pictures.units.claim(row, key);
+                self.pictures
+                    .units
+                    .write_sparing(row, look, cap, |asset| orders_name(plan, commanders, asset))
             }
         }
     }
 
-    /// Strike `asset` off `holder` as of `tick`: its place was seen empty
-    /// (section 3.3, "Seen gone").
-    pub(crate) fn strike_off(&mut self, holder: Holder, asset: u32, tick: u32) {
+    /// The seat, by its index, whose commander unit row `row` holds; `None`
+    /// for any other unit.
+    fn commanded_by_row(&self, row: usize) -> Option<usize> {
+        let id = self.units.ids().get(row)?;
+        let seat = SeatId::new(*self.units.seats().get(row)?);
+        self.commander_of(seat)
+            .is_some_and(|commander| commander.raw() == *id)
+            .then(|| usize::from(seat.raw()))
+    }
+
+    /// Strike `asset` off `holder` by `strike`: the place of each look it
+    /// answers was seen empty (section 3.3, "Seen gone";
+    /// [`crate::picture::Blocks::strike`]).
+    pub(crate) fn strike_off(&mut self, holder: Holder, asset: u32, strike: Strike) {
         match holder {
             Holder::Seat(seat) => {
-                if let Some(slot) = self.sightings.slot_of(seat, asset) {
-                    if self
-                        .sightings
-                        .seen_at()
-                        .get(slot)
-                        .is_some_and(|seen| *seen >= tick)
-                    {
-                        return;
+                let mut left = None;
+                if let Some(slot) = self.sightings.slot_of(seat, asset)
+                    && let Some(look) = self.sightings.look(slot)
+                {
+                    left = look.struck(strike);
+                    match left {
+                        Some(rest) => self.sightings.set_look(slot, rest),
+                        None => self.sightings.forget(slot),
                     }
-                    self.sightings.forget(slot);
                 }
+                let Some(strike) = strike.beside(left.as_ref()) else {
+                    return;
+                };
                 self.pictures
                     .seat_struck
                     .claim(usize::from(seat.raw()), u32::from(seat.raw()));
                 self.pictures
                     .seat_struck
-                    .strike(usize::from(seat.raw()), asset, tick);
+                    .strike(usize::from(seat.raw()), asset, strike);
             }
             Holder::Group(row) | Holder::Unit(row) => {
                 let Some(key) = self.block_key(holder) else {
@@ -226,7 +273,7 @@ impl World {
                     _ => &mut self.pictures.units,
                 };
                 blocks.claim(row, key);
-                blocks.strike(row, asset, tick);
+                blocks.strike(row, asset, strike);
             }
         }
     }
@@ -237,7 +284,7 @@ impl World {
         match holder {
             Holder::Seat(seat) => {
                 let slot = self.sightings.slot_of(seat, asset)?;
-                self.sighting_look(slot)
+                self.sightings.look(slot)
             }
             Holder::Group(row) => self
                 .block_key(holder)
@@ -251,38 +298,40 @@ impl World {
     }
 
     /// Whether `from` holds anything `to` does not know: a look `to` holds
-    /// no look of, or an older one, or a contact struck off that `to` holds
-    /// a look of taken no later than the strike.
+    /// no look of, or an older one, or only a doubtful one where `from`'s is
+    /// trusted ([`World::is_news_to`]), or a contact struck off that `to`
+    /// holds a look of which the strike answers.
     #[must_use]
     pub(crate) fn news_for(&self, from: Holder, to: Holder) -> bool {
         let mut news = false;
         self.for_each_look(from, |look| {
-            news = news
-                || self
-                    .look_in(to, look.asset)
-                    .is_none_or(|held| held.seen < look.seen);
+            news = news || self.is_news_to(&look, to);
         });
         news || self.struck_of(from).iter().any(|gone| {
-            // A look taken on the strike's own tick outlives it
-            // (`Blocks::strike`), so only an older one is news.
             self.look_in(to, gone.asset)
-                .is_some_and(|held| held.seen < gone.tick)
+                .is_some_and(|held| held.struck(gone.strike) != Some(held))
         })
     }
 
-    /// The seat picture's row `slot` as a look.
+    /// Whether `look` tells `to` something: `to` holds no look of its
+    /// contact, or an older one, or one with no trusted look as fresh as
+    /// `look`'s (`docs/design/sensing.md`, section 3.3: a doubtful word never
+    /// stands in for a trusted one), less what `to` has struck off since.
     #[must_use]
-    pub(crate) fn sighting_look(&self, slot: usize) -> Option<Look> {
-        let t = &self.sightings;
-        Some(Look {
-            asset: *t.assets().get(slot)?,
-            owner: *t.owners().get(slot)?,
-            kind: *t.kinds().get(slot)?,
-            blueprint: *t.blueprints().get(slot)?,
-            at: *t.places().get(slot)?,
-            seen: *t.seen_at().get(slot)?,
-            told: *t.told().get(slot)?,
-        })
+    pub(crate) fn is_news_to(&self, look: &Look, to: Holder) -> bool {
+        let Some(held) = self.look_in(to, look.asset) else {
+            return true;
+        };
+        let strike = self
+            .struck_of(to)
+            .iter()
+            .find(|gone| gone.asset == look.asset)
+            .map(|gone| gone.strike);
+        let fresh = match strike {
+            Some(strike) => look.since_strike(strike),
+            None => Some(*look),
+        };
+        fresh.is_some_and(|look| held.seen < look.seen || look.trusted_over(&held))
     }
 
     /// Every look `holder` keeps, in asset order, to `each`. Allocates
@@ -291,7 +340,7 @@ impl World {
         match holder {
             Holder::Seat(seat) => {
                 for slot in self.sightings.rows_of(seat) {
-                    if let Some(look) = self.sighting_look(slot) {
+                    if let Some(look) = self.sightings.look(slot) {
                         each(look);
                     }
                 }
@@ -355,7 +404,7 @@ impl World {
             Holder::Seat(seat) => {
                 let rows = self.sightings.rows_of(seat);
                 let slot = rows.start.checked_add(i).filter(|slot| *slot < rows.end)?;
-                self.sighting_look(slot)
+                self.sightings.look(slot)
             }
             Holder::Group(row) => self
                 .block_key(holder)
@@ -704,10 +753,10 @@ impl World {
         scout: bool,
     ) {
         for gone in struck {
-            self.strike_off(holder, gone.asset, gone.tick);
+            self.strike_off(holder, gone.asset, gone.strike);
         }
         for look in moved {
-            let told = Look { told: now, ..*look };
+            let told = look.told_at(now);
             let before = self.look_in(holder, look.asset);
             let wrote = self.tell(holder, told);
             if scout && matches!(holder, Holder::Seat(_)) {
@@ -722,17 +771,40 @@ impl World {
     /// buildings, wrecks) freshest first, then what moves. A unit's look is
     /// worth least to carry, since units move, and the fresh ones would
     /// otherwise crowd out of the room the standing contacts a raid, a strip
-    /// or a re-check plans by.
+    /// or a re-check plans by. A commander is handed before all of them the
+    /// contacts its sealed plan's Attack orders name, in the plan's order: an
+    /// order brings what it names (section 3.2;
+    /// [`World::set_attack_settings`]).
     fn hand_off(&mut self, row: usize, holder: Holder, now: u32) {
         let room = crate::math::index::row(self.picture_cap(Holder::Unit(row)));
         let target = self.unit_target_asset(row);
         let mut moved = core::mem::take(&mut self.pictures.moved);
         moved.clear();
-        // The `room` first by rank, kept sorted, by insertion into a list of
-        // at most `room`.
+        let plan = self
+            .commanded_by_row(row)
+            .and_then(|seat| self.interpreter.plan(seat));
+        for named in plan
+            .into_iter()
+            .flat_map(|plan| contacts_named(plan, &self.commanders))
+        {
+            if moved.len() < room
+                && !moved.iter().any(|look| look.asset == named)
+                && let Some(look) = self.look_in(holder, named)
+            {
+                moved.push(look);
+            }
+        }
+        // Then the first by rank, as many as the room left holds, kept sorted
+        // by insertion after the named ones.
+        let named = moved.len();
         self.for_each_look(holder, |look| {
+            let (first, rest) = moved.split_at(named);
+            if first.iter().any(|held| held.asset == look.asset) {
+                return;
+            }
             let key = hand_rank(target, &look);
-            let at = moved.partition_point(|held| hand_rank(target, held) < key);
+            let at =
+                named.saturating_add(rest.partition_point(|held| hand_rank(target, held) < key));
             if at < room {
                 if moved.len() >= room {
                     moved.pop();
@@ -745,9 +817,7 @@ impl World {
         }
         let cap = self.picture_cap(Holder::Unit(row));
         for look in &moved {
-            self.pictures
-                .units
-                .write(row, Look { told: now, ..*look }, cap);
+            self.pictures.units.write(row, look.told_at(now), cap);
         }
         moved.clear();
         self.pictures.moved = moved;
@@ -878,10 +948,10 @@ impl World {
         self.for_each_look(holder, |look| moved.push(look));
         struck.extend_from_slice(self.struck_of(holder));
         for gone in &struck {
-            self.strike_off(Holder::Seat(seat), gone.asset, gone.tick);
+            self.strike_off(Holder::Seat(seat), gone.asset, gone.strike);
         }
         for look in &moved {
-            let told = Look { told: now, ..*look };
+            let told = look.told_at(now);
             let before = self.look_in(Holder::Seat(seat), look.asset);
             let wrote = self.tell(Holder::Seat(seat), told);
             if lines {
@@ -1126,7 +1196,7 @@ impl World {
             };
             self.empty_holder(holder);
             for (_, gone) in gather_struck.iter().filter(|(k, _)| *k == key) {
-                self.strike_off(holder, gone.asset, gone.tick);
+                self.strike_off(holder, gone.asset, gone.strike);
             }
             for (_, look) in gather.iter().filter(|(k, _)| *k == key) {
                 self.tell(holder, *look);
@@ -1168,6 +1238,46 @@ impl World {
             _ => Some(Holder::Group(usize::try_from(key).ok()?)),
         }
     }
+}
+
+/// The contact an Attack order of aim `aim` names: a Stake by its handle, or
+/// a seat's commander, where `commanders` holds each seat's. `None` for an
+/// order that names none (a voxel, the nearest known, any commander).
+pub(super) fn contact_named(
+    aim: crate::attack::Aim,
+    commanders: &[crate::tables::UnitId],
+) -> Option<u32> {
+    use crate::attack::Aim;
+    use crate::knowledge::AssetId;
+    match aim {
+        Aim::Beacon(target) => AssetId::of_beacon(target).ok(),
+        Aim::Commander(Some(seat)) => commanders
+            .get(usize::from(seat))
+            .filter(|commander| commander.is_some())
+            .and_then(|commander| AssetId::of_unit(*commander).ok()),
+        Aim::Unset | Aim::Voxel(_) | Aim::Commander(None) | Aim::NearestKnownBeacon => None,
+    }
+    .map(AssetId::raw)
+}
+
+/// Every contact `plan`'s Attack orders name, in the plan's order.
+fn contacts_named<'a>(
+    plan: &'a crate::interpreter::Plan,
+    commanders: &'a [crate::tables::UnitId],
+) -> impl Iterator<Item = u32> + 'a {
+    plan.attack_targets()
+        .filter_map(|target| crate::interpreter::exec::attack_aim(target).ok())
+        .filter_map(|aim| contact_named(aim, commanders))
+}
+
+/// Whether an Attack order of `plan`, a commander's, names `asset`: such a
+/// look is the last to make way in the commander's list ([`World::tell`]).
+fn orders_name(
+    plan: Option<&crate::interpreter::Plan>,
+    commanders: &[crate::tables::UnitId],
+    asset: u32,
+) -> bool {
+    plan.is_some_and(|plan| contacts_named(plan, commanders).any(|named| named == asset))
 }
 
 /// The root of `row` in the union-find `parent`, halving the path.
@@ -1234,7 +1344,7 @@ mod tests {
     use crate::knowledge::{AssetId, AssetKind};
     use crate::math::fixed::Fx;
     use crate::math::quantity::Hp;
-    use crate::picture::{HOLDER_SEAT, Holder, Look, NO_HOLDER, Wrote};
+    use crate::picture::{HOLDER_SEAT, Holder, Look, NO_HOLDER, Strike, Word, Wrote};
     use crate::rules::RulesTable;
     use crate::runner::MatchSettings;
     use crate::seams::MandateKind;
@@ -1301,6 +1411,7 @@ mod tests {
             at: [Fx::ZERO; 3],
             seen,
             told: seen,
+            word: Word::Confirmed,
         }
     }
 
@@ -1429,7 +1540,7 @@ mod tests {
         assert_eq!(world.tell(seat, newer), Wrote::New);
         assert_eq!(world.tell(seat, look(700, 10)), Wrote::Older);
         assert_eq!(world.look_in(seat, newer.asset).map(|l| l.seen), Some(20));
-        world.strike_off(seat, newer.asset, 30);
+        world.strike_off(seat, newer.asset, Strike::whole(30));
         assert_eq!(world.look_in(seat, newer.asset), None, "struck off");
         assert_eq!(
             world.tell(seat, look(700, 25)),
@@ -1705,6 +1816,54 @@ mod tests {
         assert_eq!(found_lines(&world), 0, "and no line said");
     }
 
+    /// Decided (section 3.2): an order brings what it names, whichever way it
+    /// names it, a Stake or a seat's commander, and nothing for an order that
+    /// names no contact; the look keeps the word it had.
+    #[test]
+    fn an_order_brings_the_contact_it_names_and_no_other() {
+        use crate::attack::{Aim, AttackEdit};
+        let mut world = world();
+        let (lone, _) = lone_stake(&mut world, 12);
+        world.set_writ(lone, MandateKind::Attack);
+        // The commander counts as at its core.
+        world.units_report(|_, _| false);
+        let theirs = world
+            .commander_of(SeatId::new(1))
+            .unwrap_or_else(|| panic!("a commander"));
+        let hunted = Look {
+            kind: AssetKind::Commander.id(),
+            word: Word::Unconfirmed { trusted: None },
+            ..look(theirs.raw(), 1)
+        };
+        let named = stake_look(1500, 1);
+        let other = stake_look(1501, 1);
+        for held in [hunted, named, other] {
+            world.tell(Holder::Seat(SEAT), held);
+        }
+        let holder = world
+            .picture_of_beacon(lone)
+            .unwrap_or_else(|| panic!("it stands"));
+        let order = |world: &mut World, aim: Aim| {
+            world.set_attack_settings(lone, &AttackEdit::default(), Some(aim), &());
+        };
+        order(&mut world, Aim::NearestKnownBeacon);
+        order(&mut world, Aim::Commander(None));
+        assert_eq!(world.picture_len(holder), 0, "neither names a contact");
+        let now = world.tick.raw();
+        for (aim, held) in [
+            (Aim::Beacon(BeaconId::new(1500)), named),
+            (Aim::Commander(Some(1)), hunted),
+        ] {
+            order(&mut world, aim);
+            assert_eq!(
+                world.look_in(holder, held.asset),
+                Some(Look { told: now, ..held }),
+                "brought, its word with it"
+            );
+        }
+        assert_eq!(world.look_in(holder, other.asset), None);
+    }
+
     /// How many `enemy_beacon_found` lines the world holds for [`SEAT`].
     fn found_lines(world: &World) -> usize {
         world
@@ -1751,6 +1910,316 @@ mod tests {
         );
     }
 
+    /// `sure`, a trusted look, with a doubtful one of its contact, seen on
+    /// `seen` ten voxels off, told beside it.
+    fn doubted(sure: Look, seen: u32) -> Look {
+        let [x, y, z] = sure.at;
+        let off = Fx::from_voxels(10);
+        Look {
+            at: [
+                x.checked_add(off).unwrap_or_else(|| panic!("on the map")),
+                y,
+                z,
+            ],
+            seen,
+            told: seen,
+            word: Word::Unconfirmed {
+                trusted: Some(sure.glimpse()),
+            },
+            ..sure
+        }
+    }
+
+    /// Decided (section 3.3): a join of two groups and a commander's telling
+    /// keep both looks of a row, each with its word.
+    #[test]
+    fn a_join_and_the_commanders_telling_keep_both_looks_and_their_words() {
+        let mut world = world();
+        let (lone, lone_row) = lone_stake(&mut world, 12);
+        let held = doubted(look(1300, 1), 2);
+        assert_eq!(world.tell(Holder::Group(lone_row), held), Wrote::New);
+        let seat = Holder::Seat(SEAT);
+        // Told by the commander standing by the post as the Push closes.
+        let mut by = world.clone();
+        let commander = by
+            .commander_of(SEAT)
+            .unwrap_or_else(|| panic!("a commander"));
+        let at = crate::defend::live_beacon_at(&by, lone).unwrap_or_else(|| panic!("it stands"));
+        assert!(by.place_unit_directly(commander, at), "by the post");
+        by.units_report(|_, _| false);
+        assert_eq!(by.look_in(seat, held.asset), None);
+        by.commanders_tell_their_seats();
+        let now = by.tick.raw();
+        assert_eq!(by.look_in(seat, held.asset), Some(held.told_at(now)));
+        // Merged by a cable.
+        let core = core(&world);
+        assert!(world.lay_cable_directly(SEAT, core, lone), "a cable");
+        steps(&mut world, 2);
+        assert_eq!(world.holder_of_beacon_row(lone_row), Some(seat), "joined");
+        assert_eq!(world.look_in(seat, held.asset), Some(held));
+    }
+
+    /// A strike of one look of two is told as that wherever it goes: a scout's
+    /// report takes away the look whose place it saw empty and no other, from
+    /// a holder of both and from one that is told the other later; and a pass
+    /// that rebuilds the picture changes nothing.
+    #[test]
+    fn a_strike_of_one_look_leaves_the_other_wherever_it_is_told() {
+        let (sure, held) = (look(1310, 3), doubted(look(1310, 3), 5));
+        let raw = Look {
+            word: Word::Unconfirmed { trusted: None },
+            ..held
+        };
+        for (strike, left) in [(Strike::Doubtful(8), sure), (Strike::Trusted(8), raw)] {
+            let mut world = world();
+            let (lone, lone_row) = lone_stake(&mut world, 12);
+            steps(&mut world, 10);
+            let far = east(&world, 90);
+            let (unit, row) = scout_at(&mut world, far);
+            world.units_report(|_, _| false);
+            let own = Holder::Unit(row);
+            world.tell(own, held);
+            world.strike_off(own, held.asset, strike);
+            assert_eq!(world.look_in(own, held.asset), Some(left));
+            let (seat, group) = (Holder::Seat(SEAT), Holder::Group(lone_row));
+            world.tell(seat, held);
+            assert!(world.news_for(own, seat), "the strike is news");
+            let home = core_at(&world);
+            assert!(world.place_unit_directly(unit, home), "home");
+            world.units_report(|_, _| false);
+            assert_eq!(world.look_in(seat, held.asset), Some(left), "{strike:?}");
+            // The post, which still holds both, is joined: the strike the seat
+            // keeps answers the one look and not the other.
+            world.tell(group, held);
+            let core = core(&world);
+            assert!(world.lay_cable_directly(SEAT, core, lone), "a cable");
+            steps(&mut world, 2);
+            assert_eq!(world.look_in(group, held.asset), None, "the seat's now");
+            assert_eq!(world.look_in(seat, held.asset), Some(left), "{strike:?}");
+        }
+    }
+
+    /// A doubtful look of a strike's own tick is answered whichever comes
+    /// first, and so is not brought back or lost by a later join.
+    #[test]
+    fn a_doubtful_look_of_the_strikes_own_tick_is_answered_in_either_order() {
+        for strike_first in [true, false] {
+            let mut world = world();
+            let (_, lone_row) = lone_stake(&mut world, 12);
+            let doubtful = Look {
+                word: Word::Unconfirmed { trusted: None },
+                ..look(1320, 1)
+            };
+            for holder in [Holder::Seat(SEAT), Holder::Group(lone_row)] {
+                if strike_first {
+                    world.strike_off(holder, doubtful.asset, Strike::whole(1));
+                }
+                world.tell(holder, doubtful);
+                if !strike_first {
+                    world.strike_off(holder, doubtful.asset, Strike::whole(1));
+                }
+                assert_eq!(world.look_in(holder, doubtful.asset), None);
+            }
+        }
+    }
+
+    /// Decided (section 3.3): a trusted look its group lacks is news beside a
+    /// newer doubtful one, unless the group has seen its place empty since;
+    /// and a strike is news where it answers either look the group keeps.
+    #[test]
+    fn a_trusted_look_beside_a_newer_doubtful_one_is_news() {
+        let mut world = world();
+        let (_, lone_row) = lone_stake(&mut world, 12);
+        let far = east(&world, 90);
+        let (_, row) = scout_at(&mut world, far);
+        world.units_report(|_, _| false);
+        let (own, group) = (Holder::Unit(row), Holder::Group(lone_row));
+        let sure = look(1330, 10);
+        let raw = Look {
+            word: Word::Unconfirmed { trusted: None },
+            ..doubted(sure, 20)
+        };
+        world.tell(group, raw);
+        world.tell(own, sure);
+        assert!(world.news_for(own, group), "the group has no trusted look");
+        world.strike_off(group, sure.asset, Strike::whole(15));
+        assert_eq!(world.look_in(group, sure.asset), Some(raw), "the newer");
+        assert!(!world.news_for(own, group), "it saw the place empty since");
+
+        let other = look(1331, 10);
+        world.tell(group, doubted(other, 20));
+        assert!(!world.news_for(own, group), "nothing of it to tell");
+        world.strike_off(own, other.asset, Strike::whole(15));
+        assert!(world.news_for(own, group), "it answers the trusted look");
+        world.strike_off(group, other.asset, Strike::whole(15));
+        assert!(!world.news_for(own, group), "and is told once");
+    }
+
+    /// Decided (section 3.2): an order brings what it names, however much else
+    /// the commander knows: it is handed the contacts its sealed plan's Attack
+    /// orders name before any other, they make way last in its full list, and
+    /// the order still tells the Stake.
+    #[test]
+    fn an_order_brings_its_target_past_a_full_room() {
+        use crate::attack::{Aim, AttackEdit};
+        let mut world = world();
+        let (lone, _) = lone_stake(&mut world, 40);
+        world.set_writ(lone, MandateKind::Attack);
+        let text = r#"{"schema_version":{"major":1},"meta":{"title":"t","author_kind":"HUMAN"},
+            "kind":"PLAYBOOK","declarative":{"route":[
+            {"label":"a","interface":{"beacon":{"beacon_id":"b_01"},"rows":[
+            {"set_mandate":{"attack":{"target":{"beacon":{"beacon_id":"e_01"}},
+            "retarget":"NONE","launch":{"segment_ms":0},"after_action":"RETURN_HOME",
+            "waves":1}}}]}},
+            {"label":"b","interface":{"beacon":{"beacon_id":"b_01"},"rows":[
+            {"set_mandate":{"attack":{"target":{"enemy_commander":{"seat":1}},
+            "retarget":"NONE","launch":{"segment_ms":0},"after_action":"RETURN_HOME",
+            "waves":1}}}]}}]},
+            "fallback":{"hold":{"at":{"safest":{}}}}}"#;
+        let playbook: pharmakos_proto::gp::v1::Playbook = pharmakos_proto::json::decode(text)
+            .unwrap_or_else(|error| panic!("a playbook: {error}"));
+        let mut plan = crate::interpreter::Plan::compile(&playbook, world.rules())
+            .unwrap_or_else(|error| panic!("it compiles: {error:?}"));
+        let target = BeaconId::new(1500);
+        plan.pin_foreign(|_| Some(target));
+        assert!(world.seal_playbook(SEAT, plan));
+
+        let theirs = world
+            .commander_of(SeatId::new(1))
+            .unwrap_or_else(|| panic!("a commander"));
+        let hunted = Look {
+            kind: AssetKind::Commander.id(),
+            ..look(theirs.raw(), 1)
+        };
+        let named = stake_look(1500, 1);
+        let room = world.rules.sensing().unit_room.get();
+        // The commander at its core, whose seat knows more fresher Stakes than
+        // a unit's room.
+        world.units_report(|_, _| false);
+        for id in 0..room.saturating_add(8) {
+            world.tell(Holder::Seat(SEAT), stake_look(1600 + id, 10 + id));
+        }
+        world.tell(Holder::Seat(SEAT), named);
+        world.tell(Holder::Seat(SEAT), hunted);
+        let commander = world
+            .commander_of(SEAT)
+            .unwrap_or_else(|| panic!("a commander"));
+        let far = east(&world, 90);
+        assert!(world.place_unit_directly(commander, far), "out");
+        world.units_report(|_, _| false);
+        let own = world.commander_picture(SEAT);
+        assert!(matches!(own, Holder::Unit(_)), "{own:?}");
+        let len = |world: &World| u32::try_from(world.picture_len(own)).unwrap_or(u32::MAX);
+        assert_eq!(len(&world), room, "a full room");
+        // What it sees on its way makes no room of them either.
+        for id in 0..room {
+            assert_eq!(
+                world.tell(own, stake_look(1700 + id, 100 + id)),
+                Wrote::NewOverOldest
+            );
+        }
+        assert_eq!(len(&world), room);
+        let holder = world
+            .picture_of_beacon(lone)
+            .unwrap_or_else(|| panic!("it stands"));
+        for (aim, asset) in [
+            (Aim::Beacon(target), named.asset),
+            (Aim::Commander(Some(1)), hunted.asset),
+        ] {
+            assert_eq!(world.look_in(holder, asset), None);
+            world.set_attack_settings(lone, &AttackEdit::default(), Some(aim), &());
+            assert_eq!(
+                world.look_in(holder, asset).map(|look| look.seen),
+                Some(1),
+                "{aim:?} is brought"
+            );
+        }
+    }
+
+    /// The words of the looks and what each strike answers are saved and
+    /// hashed for every kind of holder: two worlds that differ in one alone
+    /// hash apart, and each restores as itself.
+    #[test]
+    fn every_holders_words_and_strikes_round_trip_and_are_hashed() {
+        use crate::snapshot::Snapshot;
+        let mut base = world();
+        let (_, lone_row) = lone_stake(&mut base, 12);
+        let far = east(&base, 90);
+        let (_, row) = scout_at(&mut base, far);
+        steps(&mut base, 20);
+        base.units_report(|_, _| false);
+        let holders = [
+            Holder::Seat(SEAT),
+            Holder::Group(lone_row),
+            Holder::Unit(row),
+        ];
+        let sure = look(1340, 1);
+        let mut elsewhere = sure;
+        elsewhere.at = [Fx::from_voxels(3), Fx::ZERO, Fx::ZERO];
+        for holder in holders {
+            // One row, told four ways: the shown look is the same in the last
+            // three, so only its word tells them apart.
+            let rows = [
+                Look {
+                    word: Word::Confirmed,
+                    ..doubted(sure, 5)
+                },
+                doubted(sure, 5),
+                Look {
+                    at: doubted(sure, 5).at,
+                    ..doubted(elsewhere, 5)
+                },
+                Look {
+                    word: Word::Unconfirmed { trusted: None },
+                    ..doubted(sure, 5)
+                },
+            ];
+            let looks = rows.map(|row| {
+                let mut world = base.clone();
+                assert_eq!(world.tell(holder, row), Wrote::New);
+                world
+            });
+            let strikes = [
+                Strike::whole(9),
+                Strike::Trusted(9),
+                Strike::Doubtful(9),
+                Strike::Both {
+                    trusted: 9,
+                    doubtful: 7,
+                },
+                Strike::Both {
+                    trusted: 7,
+                    doubtful: 9,
+                },
+            ]
+            .map(|strike| {
+                let mut world = base.clone();
+                world.strike_off(holder, 77, strike);
+                world
+            });
+            let worlds: Vec<World> = looks.into_iter().chain(strikes).collect();
+            let hashes: Vec<u64> = worlds.iter().map(World::state_hash).collect();
+            for (at, hash) in hashes.iter().enumerate() {
+                assert!(
+                    !hashes.iter().take(at).any(|other| other == hash),
+                    "{holder:?}: world {at} hashes as an earlier one"
+                );
+            }
+            for (world, hash) in worlds.iter().zip(&hashes) {
+                let saved = Snapshot::capture(world).unwrap_or_else(|error| panic!("{error:?}"));
+                let mut back = self::world();
+                saved
+                    .restore_into(&mut back)
+                    .unwrap_or_else(|error| panic!("a restore: {error:?}"));
+                assert_eq!(back.state_hash(), *hash);
+                for asset in [sure.asset, 77] {
+                    assert_eq!(back.look_in(holder, asset), world.look_in(holder, asset));
+                }
+                assert_eq!(back.struck_of(holder), world.struck_of(holder));
+            }
+        }
+    }
+
     /// The pictures are saved and hashed (AGENTS.md §4.8): a world holding a
     /// group, a unit's list and a strike restores to the same state hash and
     /// the same pictures.
@@ -1767,7 +2236,7 @@ mod tests {
         let row = row_of_beacon(&world, lone);
         world.tell(Holder::Group(row), look(990, 1));
         world.tell(Holder::Unit(unit_row), look(991, 1));
-        world.strike_off(Holder::Seat(SEAT), look(992, 0).asset, 1);
+        world.strike_off(Holder::Seat(SEAT), look(992, 0).asset, Strike::whole(1));
         let saved = crate::snapshot::Snapshot::capture(&world)
             .unwrap_or_else(|error| panic!("a capture: {error:?}"));
         let mut back = self::world();

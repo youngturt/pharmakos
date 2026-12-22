@@ -115,7 +115,8 @@ falls first reports nothing. The rest is decided.*
   what it sees itself (ruled). Their lists stay their own, so a party that loses its scout loses the
   scout's list.
 - **An order brings what it names.** When the commander sets a target at a Stake, the Stake learns that
-  contact, its place and its age, so a forward Attack Stake knows what it is to attack.
+  contact, its place and its age, so a forward Attack Stake knows what it is to attack. A commander is
+  handed the contacts its sealed orders name before any other, and forgets them last (item 362).
 - **Survey scouts bring their news home** (decided; built in `sense1b`). A scout out from its Stake
   walks home at once only with news that lets its Stake plan a raid at all: its group's first enemy
   Stake, while the group holds a look of none, or a contact the scout struck off itself that the
@@ -155,13 +156,26 @@ seen, the tick this holder was told, and whether it is unconfirmed.
   still look again, a raid may still be sent, or a raw Stake could not defend itself. What a unit saw
   itself is confirmed, whatever the grade of the Stake it comes to. The last trusted look at a
   contact is kept beside a newer unconfirmed one, so a doubtful word never takes away a trusted one
-  (as item 342 (4) decided for marks).
+  (as item 342 (4) decided for marks). Built in `sense1b2` (decided there): a look's word is set as it
+  is taken, by the Stake its sensor belongs to (its grade in force and its doubt on that tick), and
+  goes with it wherever it is told, reported or handed; it never changes afterwards, so a Stake vouched
+  later is trusted for its later looks alone. The trusted look keeps its place and both its ticks. Each
+  of the two is kept by the fresher-wins rule on its own, whatever order they come in; a trusted look
+  no older than the unconfirmed one stands alone, and two of one tick are one trusted look.
 - **Seen gone.** Today a Survey scout forgets a contact a minute or more after it was seen (kept at
   S2's demo, item 152 (1), point 6), and an Attack force that comes to its Stake and finds it gone
   strikes it off at once (`reach1`, item 356 (2a)). *Ruled (question 6; item 351):* any machine that sees an old
   contact's place empty strikes it off, a Stake or a building at once and a unit after a minute.
   Forgetting keeps the tick the place was seen clear, so an older look that arrives later does not
-  bring the contact back.
+  bring the contact back. A strike is always a machine's own eyes, so it is a trusted word (decided;
+  built in `sense1b2`): a newer unconfirmed look stands beside it, and only a newer trusted look ends
+  it. Each of a row's two looks is struck off by its own place: a scout that sees the doubtful place
+  empty takes away the doubtful look and leaves the trusted one, which may still be true, and one that
+  sees the trusted place empty takes away that one alone. The strike says which look it answers
+  wherever it is told. Where the shown look is a trusted one, where both places are seen empty, and for
+  a Stake or a building, which has one place, it answers every older look of the contact, whenever that
+  look arrives. An unconfirmed look of the strike's own tick is answered by it, whichever is told
+  first.
 - **Room.** Each holder has a room of its own, and only its own oldest rows make way in it: the core's
   group today's full room; any other group 160 rows for each Stake in it, up to the same; a unit 32.
   Every room is hashed, saved, and counted when it makes way. One pool a seat would throw out a
@@ -340,8 +354,22 @@ decided.*
   age; in the next Lull the seat knows all its own again (item 351 (4)). What a unit has seen and not
   reported is not shown. Raids and cut-off Stakes are the main session's reading of the owner's
   answer (the owner can veto). Built so far (`sense2-told`): the told rule above, so contacts and ground
-  are drawn as told and the commander's sight live. Until `sense2-push` builds the last reports, the
-  seat's own units, Stakes and walls are drawn as they stand, out of touch or not.
+  are drawn as told and the commander's sight live. The sim keeps the last reports (`sense1b2`, below);
+  until `sense2-push` draws them, the seat's own units, Stakes and walls are drawn as they stand, out of
+  touch or not.
+- **A last report** (item 359 (1); built in the sim in `sense1b2`, and told to no seat yet). A thing is
+  in touch on a tick when what it sees goes straight to the seat's picture (section 3.1), the same test
+  that says which sensors speak for the seat. For each of a seat's units but its commander, which has no
+  last report, the sim keeps two ticks: when the unit left, the last tick it was in touch; and its last
+  report, the later of that tick and the Push's first, with where it stood then. A unit made away from
+  every Stake in touch left as it was made. One that falls in touch is known to have fallen; one
+  that falls out of touch keeps its row, marked lost, until the next Push opens. A Stake keeps one
+  tick, the last on which its group spoke for the seat, or the Push's first if that is later; one raised
+  and never joined reports as of its raising. The rooms are stated and refuse with a typed error: a row
+  for every unit, and for each seat as many lost ones as its share of the unit table.
+- **A homecoming line's value** keeps, beside the age of the look it replaced, how long the look was
+  carried before the seat was told (`SightingLine`, `sense1b2`). The feed's words do not say it yet
+  (`sense2-wire`).
 - **The test switch** (item 359 (1); decided, the owner can veto) shows the other way, item 337's
   option A (what the seat's own units see as it happens, marked unreported), in the same match. A
   `gamectl host` command-line flag, fixed when the match starts and never passed by the lobby, makes
@@ -373,7 +401,7 @@ decided.*
 | `sense0` (built as `sense0a`, item 352) | the contract: eye and top heights and the sensing rows. The rest of it, `sense0b`, is dissolved into the lanes that first write or read each piece (item 353 (6)) | the rules hash | two |
 | `sense1a` (built, items 353 and 354) | the sim: line of sight, in every place section 2 names (part one), and every machine on its own eyes or its party's (part two) | yes | two each |
 | `reach1` (item 355 (1)) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`) | yes | two |
-| `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries, carried news and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`), a report's two times and its unconfirmed flag | yes | two each |
+| `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries, carried news and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then marks as places and on structures (`structure_in_sight`) and kin on the network (`KIN_NETWORK`). A report's word, the last reports, a homecoming line's age and an order bringing its target: `sense1b2` (built; it moves the chains because the last reports are hashed, no gun reads the word and it bars no mandate) | yes | two each |
 | `sense1c` | the sim: a seat's ground and its graph, walking by it, and rule A | yes | two |
 | `sense1d` | the sim: the Sensor Spire, its pulse and its licence | yes | two |
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |

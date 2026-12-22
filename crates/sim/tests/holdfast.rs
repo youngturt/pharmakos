@@ -1153,12 +1153,14 @@ fn a_trusted_mark_is_held_though_a_stake_in_doubt_filled_the_room() {
     for doubt in [true, false] {
         let (runner, raider, a, b) = marking_pair(true);
         let (trusted, other) = (home_of(runner.world(), a), home_of(runner.world(), b));
-        let mut world = runner.world().clone();
-        let here = field(&world);
+        let save = Snapshot::capture(runner.world()).expect("between ticks");
+        let mut runner = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
+        let world = runner.world_mut();
+        let here = field(world);
         let contacts: Vec<u32> = (0..4)
             .flat_map(|north| (0..4).map(move |east| (14 + east, -14 - north)))
             .map(|(dx, dy)| {
-                let spot = ground(&world, here, dx, dy);
+                let spot = ground(world, here, dx, dy);
                 world
                     .field_unit(SEAT, other, UnitKind::Scout, spot)
                     .expect("a unit that stands")
@@ -1173,8 +1175,6 @@ fn a_trusted_mark_is_held_though_a_stake_in_doubt_filled_the_room() {
         if doubt {
             assert!(world.doubt_directly(other));
         }
-        let save = Snapshot::capture(&world).expect("between ticks");
-        let mut runner = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
         let mut feed = Vec::new();
         for _ in 0..120 {
             let held = runner.world().marks().rows().to_vec();

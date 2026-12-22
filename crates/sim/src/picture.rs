@@ -26,13 +26,154 @@
 //! (section 3.3, "Seen gone"): the tick a machine saw an old contact's place
 //! empty. A look taken at or before that tick does not bring the contact
 //! back, so a report that arrives late never undoes a newer word.
+//!
+//! # A look's word
+//!
+//! A look taken by a sensor of a Stake below Vouched, or of one in doubt, is
+//! **unconfirmed** wherever it is told ([`Word`]; section 3.3, "Unconfirmed").
+//! A doubtful word never takes away a trusted one: the last trusted look of the
+//! contact is kept in the same row beside a newer unconfirmed one, each by the
+//! fresher look, so no room changes and the order looks arrive in changes
+//! nothing ([`Look::merged`]). Only a machine's own eyes strike a contact off,
+//! which is a trusted word too: an unconfirmed look taken after the strike is
+//! kept, and the strike stands beside it until a trusted look ends it.
+//!
+//! The two looks a row keeps may be of two places, so each is struck by its
+//! own ([`Look::disproved`]): a machine that sees the unconfirmed look's place
+//! empty strikes that look alone, and the trusted one is the row again; one
+//! that sees the trusted look's place empty strikes that one, and the
+//! unconfirmed look stands. A [`Strike`] says which it answers wherever it is
+//! told.
 
 use crate::encoding::Enc;
 use crate::math::fixed::Fx;
 use crate::reserved::Reserved;
 
-/// One look a holder keeps: what was seen, whose, where, and the two ticks
-/// (section 7: when it was seen, and when this holder was told).
+/// Where a contact stood in one look at it, and that look's two ticks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Glimpse {
+    /// Where the contact stood when it was seen.
+    pub at: [Fx; 3],
+    /// The tick it was seen on.
+    pub seen: u32,
+    /// The tick the holder was told it.
+    pub told: u32,
+}
+
+/// Whether a look is trusted (`docs/design/sensing.md`, section 3.3,
+/// "Unconfirmed"), and, where it is not, the last trusted look of the same
+/// contact, older than it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Word {
+    /// A sensor of a Stake at Vouched or above and not in doubt took it, or a
+    /// unit did.
+    #[default]
+    Confirmed,
+    /// A sensor of a Stake below Vouched, or of one in doubt, took it.
+    Unconfirmed {
+        /// The last trusted look of the contact, seen before this one;
+        /// `None` when the holder knows of none.
+        trusted: Option<Glimpse>,
+    },
+}
+
+/// Which looks of a contact a strike answers, each up to the tick a machine
+/// saw their place empty (`docs/design/sensing.md`, section 3.3, "Seen gone").
+///
+/// A trusted look and an unconfirmed one may be of two places, so a strike
+/// says which it is about ([`Look::disproved`]). Two strikes of one contact
+/// are one ([`Strike::and`]), whatever order they come in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Strike {
+    /// Its trusted looks alone.
+    Trusted(u32),
+    /// Its unconfirmed looks alone.
+    Doubtful(u32),
+    /// Both, each up to its own tick.
+    Both {
+        /// The tick the trusted looks are answered up to.
+        trusted: u32,
+        /// The tick the unconfirmed looks are answered up to.
+        doubtful: u32,
+    },
+}
+
+impl Strike {
+    /// The whole contact, as of `tick`: every look of it up to then.
+    #[must_use]
+    pub const fn whole(tick: u32) -> Strike {
+        Strike::Both {
+            trusted: tick,
+            doubtful: tick,
+        }
+    }
+
+    /// The strike that answers the trusted looks up to `trusted` and the
+    /// unconfirmed ones up to `doubtful`; `None` for neither.
+    #[must_use]
+    pub const fn of(trusted: Option<u32>, doubtful: Option<u32>) -> Option<Strike> {
+        Some(match (trusted, doubtful) {
+            (Some(trusted), Some(doubtful)) => Strike::Both { trusted, doubtful },
+            (Some(trusted), None) => Strike::Trusted(trusted),
+            (None, Some(doubtful)) => Strike::Doubtful(doubtful),
+            (None, None) => return None,
+        })
+    }
+
+    /// The tick the trusted looks are answered up to, if they are.
+    #[must_use]
+    pub const fn trusted(self) -> Option<u32> {
+        match self {
+            Strike::Trusted(tick) | Strike::Both { trusted: tick, .. } => Some(tick),
+            Strike::Doubtful(_) => None,
+        }
+    }
+
+    /// The tick the unconfirmed looks are answered up to, if they are.
+    #[must_use]
+    pub const fn doubtful(self) -> Option<u32> {
+        match self {
+            Strike::Doubtful(tick) | Strike::Both { doubtful: tick, .. } => Some(tick),
+            Strike::Trusted(_) => None,
+        }
+    }
+
+    /// The last tick a place of the contact was seen empty.
+    #[must_use]
+    pub fn latest(self) -> u32 {
+        match self {
+            Strike::Trusted(tick) | Strike::Doubtful(tick) => tick,
+            Strike::Both { trusted, doubtful } => trusted.max(doubtful),
+        }
+    }
+
+    /// This strike and `other`, of one contact, as one.
+    #[must_use]
+    pub fn and(self, other: Strike) -> Strike {
+        // `None` is below every tick.
+        Strike::of(
+            self.trusted().max(other.trusted()),
+            self.doubtful().max(other.doubtful()),
+        )
+        // E7: cannot miss: each of the two answers something, so the two do
+        .unwrap_or(self)
+    }
+
+    /// What of this strike still stands beside `held`, the look its holder
+    /// keeps of the contact: a trusted look ends the strike of the trusted
+    /// ones, and answers by itself every unconfirmed look no newer than it.
+    #[must_use]
+    pub(crate) fn beside(self, held: Option<&Look>) -> Option<Strike> {
+        let Some(sure) = held.and_then(Look::trusted) else {
+            return Some(self);
+        };
+        Strike::of(None, self.doubtful().filter(|tick| *tick > sure.seen))
+    }
+}
+
+/// One look a holder keeps: what was seen, whose, where, the two ticks
+/// (section 7: when it was seen, and when this holder was told), and whether
+/// it is confirmed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Look {
     /// The asset seen, as [`crate::knowledge::AssetId::raw`].
@@ -51,21 +192,199 @@ pub struct Look {
     /// The tick this holder was told it: the tick it was seen, for a holder
     /// that saw it itself.
     pub told: u32,
+    /// Whether it is confirmed, and the last trusted look where it is not.
+    pub word: Word,
 }
 
-/// A contact a holder has struck off: its place was seen empty on `tick`.
+impl Look {
+    /// Whether the look is unconfirmed ([`Word::Unconfirmed`]).
+    #[must_use]
+    pub const fn is_unconfirmed(&self) -> bool {
+        matches!(self.word, Word::Unconfirmed { .. })
+    }
+
+    /// This look's own place and ticks, whatever its word.
+    #[must_use]
+    pub const fn glimpse(&self) -> Glimpse {
+        Glimpse {
+            at: self.at,
+            seen: self.seen,
+            told: self.told,
+        }
+    }
+
+    /// The last trusted look of the contact: this look itself when it is
+    /// confirmed, and what it keeps beside it when it is not.
+    #[must_use]
+    pub const fn trusted(&self) -> Option<Glimpse> {
+        match self.word {
+            Word::Confirmed => Some(self.glimpse()),
+            Word::Unconfirmed { trusted } => trusted,
+        }
+    }
+
+    /// This look's own place and ticks, when it is unconfirmed.
+    const fn doubtful(&self) -> Option<Glimpse> {
+        match self.word {
+            Word::Confirmed => None,
+            Word::Unconfirmed { .. } => Some(self.glimpse()),
+        }
+    }
+
+    /// This look, told to another holder on `now`: both what it says and the
+    /// trusted look beside it.
+    #[must_use]
+    pub const fn told_at(self, now: u32) -> Look {
+        let word = match self.word {
+            Word::Unconfirmed {
+                trusted: Some(Glimpse { at, seen, told: _ }),
+            } => Word::Unconfirmed {
+                trusted: Some(Glimpse {
+                    at,
+                    seen,
+                    told: now,
+                }),
+            },
+            word => word,
+        };
+        Look {
+            told: now,
+            word,
+            ..self
+        }
+    }
+
+    /// `base` with these two looks of its contact: the unconfirmed one kept
+    /// only where it is the newer, and the trusted one beside it. `None` for
+    /// neither.
+    fn of_glimpses(
+        base: Look,
+        trusted: Option<Glimpse>,
+        doubtful: Option<Glimpse>,
+    ) -> Option<Look> {
+        let (shown, word) = match (trusted, doubtful) {
+            (None, None) => return None,
+            (Some(sure), None) => (sure, Word::Confirmed),
+            (Some(sure), Some(raw)) if raw.seen <= sure.seen => (sure, Word::Confirmed),
+            (trusted, Some(raw)) => (raw, Word::Unconfirmed { trusted }),
+        };
+        Some(Look {
+            at: shown.at,
+            seen: shown.seen,
+            told: shown.told,
+            word,
+            ..base
+        })
+    }
+
+    /// This look and `other`, two looks of one contact, as one row: of the
+    /// trusted looks the fresher, of the unconfirmed ones the fresher, by the
+    /// tick each was seen, of two of one tick the sooner told; and an
+    /// unconfirmed look no newer than the trusted one not at all. The order
+    /// looks are merged in changes nothing.
+    #[must_use]
+    pub(crate) fn merged(self, other: Look) -> Look {
+        let trusted = fresher(self.trusted(), other.trusted());
+        let doubtful = fresher(self.doubtful(), other.doubtful());
+        // Whose look is shown says whose the contact is and what it was seen
+        // as.
+        let shown_by = |look: Look| {
+            Look::of_glimpses(look, trusted, doubtful).filter(|row| row.glimpse() == look.glimpse())
+        };
+        shown_by(self)
+            .or_else(|| shown_by(other))
+            // E7: cannot miss: the look shown is one of the two rows' own, since a trusted look kept beside an unconfirmed one is older than it
+            .unwrap_or(self)
+    }
+
+    /// This look less what `strike`, which its holder keeps, already answers:
+    /// each of its looks taken on the tick of a strike of its kind or before.
+    /// `None` when nothing is left.
+    #[must_use]
+    pub(crate) fn since_strike(self, strike: Strike) -> Option<Look> {
+        let after = |glimpse: &Glimpse, tick: Option<u32>| tick.is_none_or(|t| glimpse.seen > t);
+        Look::of_glimpses(
+            self,
+            self.trusted().filter(|g| after(g, strike.trusted())),
+            self.doubtful().filter(|g| after(g, strike.doubtful())),
+        )
+    }
+
+    /// What is left of this look when `strike` reaches its holder, or `None`
+    /// for nothing: a trusted look taken on the strike's own tick outlives it,
+    /// and an unconfirmed one does not, since the strike is the trusted word
+    /// of the two. So whether an unconfirmed look or a strike of its tick
+    /// comes first changes nothing ([`Look::since_strike`]).
+    #[must_use]
+    pub(crate) fn struck(self, strike: Strike) -> Option<Look> {
+        Look::of_glimpses(
+            self,
+            self.trusted()
+                .filter(|g| strike.trusted().is_none_or(|t| g.seen >= t)),
+            self.doubtful()
+                .filter(|g| strike.doubtful().is_none_or(|t| g.seen > t)),
+        )
+    }
+
+    /// The strike a machine makes on `tick` that saw empty the places `empty`
+    /// answers `true` for, each look this row keeps judged by its own place;
+    /// `None` when it disproved neither.
+    ///
+    /// A contact whose last look is gone is struck off whole: with its trusted
+    /// look and no unconfirmed one left, or both. An unconfirmed look alone is
+    /// struck alone, since another holder may keep a trusted one of another
+    /// place, unless the contact stands still (a Stake or a building), whose
+    /// one place is every look's.
+    #[must_use]
+    pub(crate) fn disproved(&self, tick: u32, empty: impl Fn(&Glimpse) -> bool) -> Option<Strike> {
+        let gone = |glimpse: Option<Glimpse>| glimpse.map(|glimpse| empty(&glimpse));
+        let still = self.kind == crate::knowledge::AssetKind::Beacon.id()
+            || self.kind == crate::knowledge::AssetKind::Structure.id();
+        match (gone(self.trusted()), gone(self.doubtful())) {
+            (Some(true), None | Some(true)) => Some(Strike::whole(tick)),
+            (None, Some(true)) if still => Some(Strike::whole(tick)),
+            (Some(true), Some(false)) => Some(Strike::Trusted(tick)),
+            (None | Some(false), Some(true)) => Some(Strike::Doubtful(tick)),
+            (None | Some(false), None | Some(false)) => None,
+        }
+    }
+
+    /// Whether this look holds a trusted look of its contact fresher than any
+    /// `held` keeps: what a doubtful word held there does not answer.
+    #[must_use]
+    pub(crate) fn trusted_over(&self, held: &Look) -> bool {
+        self.trusted()
+            .is_some_and(|sure| held.trusted().is_none_or(|kept| kept.seen < sure.seen))
+    }
+}
+
+/// The fresher of two looks of one contact, by the tick each was seen; of two
+/// of one tick, the sooner told; `a` where they tie.
+fn fresher(a: Option<Glimpse>, b: Option<Glimpse>) -> Option<Glimpse> {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            let newer = b.seen > a.seen || (b.seen == a.seen && b.told < a.told);
+            Some(if newer { b } else { a })
+        }
+        (a, b) => a.or(b),
+    }
+}
+
+/// A contact a holder has struck off, or one look of it: its place was seen
+/// empty.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Struck {
     /// The asset, as [`crate::knowledge::AssetId::raw`].
     pub asset: u32,
-    /// The tick its place was seen empty.
-    pub tick: u32,
+    /// Which looks of it are answered, and up to when.
+    pub strike: Strike,
 }
 
 /// What [`Blocks::write`] did with a look.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Wrote {
-    /// The holder knew the contact: the fresher look is kept.
+    /// The holder knew the contact, and its row changed: the fresher look is
+    /// kept, or a fresher trusted look beside a newer unconfirmed one.
     Again,
     /// A new look, in room the holder had.
     New,
@@ -155,10 +474,14 @@ const BLANK: Look = Look {
     at: [Fx::ZERO; 3],
     seen: 0,
     told: 0,
+    word: Word::Confirmed,
 };
 
 /// An unused struck row, as [`BLANK`].
-const BLANK_STRUCK: Struck = Struck { asset: 0, tick: 0 };
+const BLANK_STRUCK: Struck = Struck {
+    asset: 0,
+    strike: Strike::whole(0),
+};
 
 impl Blocks {
     /// The hash tags of the two kinds of block, after the tags the world's
@@ -166,6 +489,17 @@ impl Blocks {
     pub const GROUP_HASH_TAG: u8 = 21;
     /// See [`Blocks::GROUP_HASH_TAG`].
     pub const UNIT_HASH_TAG: u8 = 22;
+    /// The hash tags of the two kinds of block's unconfirmed looks, after the
+    /// seats' own ([`crate::tables::SightingTable::WORD_HASH_TAG`]).
+    pub const GROUP_WORD_HASH_TAG: u8 = 26;
+    /// See [`Blocks::GROUP_WORD_HASH_TAG`].
+    pub const UNIT_WORD_HASH_TAG: u8 = 27;
+    /// The hash tags of the two kinds of block's strikes that answer one kind
+    /// of look otherwise than the other, after the Stakes' last reports' 29
+    /// ([`Blocks::encode_strikes`]).
+    pub const GROUP_STRIKE_HASH_TAG: u8 = 30;
+    /// See [`Blocks::GROUP_STRIKE_HASH_TAG`].
+    pub const UNIT_STRIKE_HASH_TAG: u8 = 31;
 
     /// `blocks` blocks of `room` rows each, every one kept for nobody.
     #[must_use]
@@ -305,26 +639,40 @@ impl Blocks {
             .and_then(|at| looks.get(at).copied())
     }
 
-    /// The tick block `b` struck `asset` off at.
+    /// What block `b` struck `asset` off by.
     #[must_use]
-    pub fn struck_at(&self, b: usize, asset: u32) -> Option<u32> {
+    pub fn struck_at(&self, b: usize, asset: u32) -> Option<Strike> {
         let struck = self.struck(b);
         struck
             .binary_search_by_key(&asset, |row| row.asset)
             .ok()
-            .and_then(|at| struck.get(at).map(|row| row.tick))
+            .and_then(|at| struck.get(at).map(|row| row.strike))
     }
 
     /// Write `look` into block `b`, holding it to at most `cap` looks (its
     /// room or less: a group's room grows with its Stakes, section 3.3).
     ///
-    /// The fresher look wins, by the tick it was seen: a look no fresher than
-    /// the one held is not written ([`Wrote::Older`]), and neither is one
-    /// taken at or before the tick the block struck its contact off
-    /// ([`Wrote::Struck`]). A fresher look takes the contact off the struck
-    /// rows. A new look in a full block takes the place of the block's own
-    /// oldest, by the tick it was seen, ties to the lowest asset.
+    /// The fresher look wins, by the tick it was seen, a trusted look and an
+    /// unconfirmed one each among its own ([`Look::merged`]): a look no
+    /// fresher than the one held is not written ([`Wrote::Older`]), and
+    /// neither is one taken at or before the tick the block struck its contact
+    /// off ([`Wrote::Struck`]). A fresher trusted look takes the contact off
+    /// the struck rows ([`Strike::beside`]); an unconfirmed one is kept beside
+    /// the strike. A new look in a full block takes the place of the block's
+    /// own oldest, by the tick it was seen, ties to the lowest asset.
     pub fn write(&mut self, b: usize, look: Look, cap: u32) -> Wrote {
+        self.write_sparing(b, look, cap, |_| false)
+    }
+
+    /// [`Blocks::write`], a look of a contact `spared` answers `true` for
+    /// making way only once every look the block holds is one.
+    pub(crate) fn write_sparing(
+        &mut self,
+        b: usize,
+        look: Look,
+        cap: u32,
+        spared: impl Fn(u32) -> bool,
+    ) -> Wrote {
         let cap = cap.min(self.room);
         let Some(span) = self.span(b) else {
             return Wrote::Refused;
@@ -332,13 +680,14 @@ impl Blocks {
         if cap == 0 {
             return Wrote::Refused;
         }
-        if self
-            .struck_at(b, look.asset)
-            .is_some_and(|tick| look.seen <= tick)
-        {
+        let since = match self.struck_at(b, look.asset) {
+            Some(strike) => look.since_strike(strike),
+            None => Some(look),
+        };
+        let Some(look) = since else {
             return Wrote::Struck;
-        }
-        self.unstrike(b, look.asset);
+        };
+        self.settle_strike(b, &look);
         // E7: cannot miss: a block past the table holds nothing
         let len = self.len.get(b).copied().unwrap_or(0);
         let rows = crate::math::index::row(len);
@@ -350,22 +699,20 @@ impl Blocks {
         };
         match block.binary_search_by_key(&look.asset, |held| held.asset) {
             Ok(at) => match block.get_mut(at) {
-                Some(held) if held.seen < look.seen => {
-                    *held = look;
-                    Wrote::Again
+                Some(held) => {
+                    let merged = held.merged(look);
+                    if merged == *held {
+                        Wrote::Older
+                    } else {
+                        *held = merged;
+                        Wrote::Again
+                    }
                 }
-                Some(held) if held.seen == look.seen && held.told > look.told => {
-                    // The same look, told sooner: keep the sooner telling.
-                    let told = look.told;
-                    *held = look;
-                    held.told = told;
-                    Wrote::Again
-                }
-                _ => Wrote::Older,
+                None => Wrote::Older,
             },
             Err(at) => {
                 let outcome = if len >= cap {
-                    let Some(oldest) = oldest_of(block) else {
+                    let Some(oldest) = oldest_of(block, spared) else {
                         return Wrote::Refused;
                     };
                     self.remove_look(b, oldest);
@@ -433,8 +780,15 @@ impl Blocks {
         }
     }
 
-    /// Take `asset` off block `b`'s struck rows.
-    pub(crate) fn unstrike(&mut self, b: usize, asset: u32) {
+    /// Block `b`'s holder now keeps `held`, a look its strikes do not answer:
+    /// of the strike of its contact, only what stands beside it stays
+    /// ([`Strike::beside`]).
+    pub(crate) fn settle_strike(&mut self, b: usize, held: &Look) {
+        let asset = held.asset;
+        let Some(strike) = self.struck_at(b, asset) else {
+            return;
+        };
+        let left = strike.beside(Some(held));
         let (Some(span), Some(len)) = (self.span(b), self.struck_len.get(b).copied()) else {
             return;
         };
@@ -448,6 +802,12 @@ impl Blocks {
         let Ok(at) = block.binary_search_by_key(&asset, |row| row.asset) else {
             return;
         };
+        if let Some(strike) = left {
+            if let Some(row) = block.get_mut(at) {
+                row.strike = strike;
+            }
+            return;
+        }
         if let Some(tail) = block.get_mut(at..) {
             tail.rotate_left(1);
         }
@@ -456,21 +816,32 @@ impl Blocks {
         }
     }
 
-    /// Strike `asset` off block `b` as of `tick`: its look goes, unless it
-    /// was taken on `tick` or later, and the block remembers the tick, so an
-    /// older look does not bring it back. A full block's struck rows lose
-    /// their own oldest first.
-    pub fn strike(&mut self, b: usize, asset: u32, tick: u32) {
+    /// Strike `asset` off block `b` by `strike`: each look it answers goes
+    /// ([`Look::struck`]), and the block remembers the strike, so an older
+    /// look of the kind it answers does not come back. What of the strike a
+    /// trusted look the block still keeps answers is not remembered
+    /// ([`Strike::beside`]). A full block's struck rows lose their own oldest
+    /// first.
+    pub fn strike(&mut self, b: usize, asset: u32, strike: Strike) {
         let Some(span) = self.span(b) else {
             return;
         };
+        let mut left = None;
         if let Some(look) = self.look_of(b, asset) {
-            if look.seen >= tick {
-                return;
-            }
             let at = self.looks(b).partition_point(|held| held.asset < asset);
-            self.remove_look(b, at);
+            left = look.struck(strike);
+            match left {
+                Some(rest) => {
+                    if let Some(slot) = self.looks.get_mut(span.start.saturating_add(at)) {
+                        *slot = rest;
+                    }
+                }
+                None => self.remove_look(b, at),
+            }
         }
+        let Some(strike) = strike.beside(left.as_ref()) else {
+            return;
+        };
         // E7: cannot miss: a block past the table holds nothing
         let len = self.struck_len.get(b).copied().unwrap_or(0);
         let rows = crate::math::index::row(len);
@@ -483,7 +854,7 @@ impl Blocks {
         match block.binary_search_by_key(&asset, |row| row.asset) {
             Ok(at) => {
                 if let Some(row) = block.get_mut(at) {
-                    row.tick = row.tick.max(tick);
+                    row.strike = row.strike.and(strike);
                 }
             }
             Err(mut at) => {
@@ -493,7 +864,7 @@ impl Blocks {
                         .iter()
                         .enumerate()
                         // item 62: the key ends in the asset, unique within a block.
-                        .min_by_key(|(_, row)| (row.tick, row.asset))
+                        .min_by_key(|(_, row)| (row.strike.latest(), row.asset))
                         .map(|(at, _)| at)
                     else {
                         return;
@@ -521,7 +892,7 @@ impl Blocks {
                     tail.rotate_right(1);
                 }
                 if let Some(row) = block.get_mut(at) {
-                    *row = Struck { asset, tick };
+                    *row = Struck { asset, strike };
                 }
                 if let Some(n) = self.struck_len.get_mut(b) {
                     *n = n.saturating_add(1);
@@ -533,7 +904,7 @@ impl Blocks {
     /// Hold block `b` to at most `cap` looks, its own oldest making way.
     pub fn shrink_to(&mut self, b: usize, cap: u32) {
         while self.looks(b).len() > crate::math::index::row(cap) {
-            let Some(oldest) = oldest_of(self.looks(b)) else {
+            let Some(oldest) = oldest_of(self.looks(b), |_| false) else {
                 return;
             };
             self.remove_look(b, oldest);
@@ -580,7 +951,54 @@ impl Blocks {
             enc.len(u32::try_from(struck.len()).unwrap_or(u32::MAX));
             for row in struck {
                 enc.u32(row.asset);
-                enc.u32(row.tick);
+                enc.u32(row.strike.latest());
+            }
+        }
+    }
+
+    /// The hash block for these blocks' unconfirmed looks under `tag` (M7's
+    /// `sense1b2`): nothing while every look is confirmed, and otherwise the
+    /// tag, how many looks are not, and for each in block and asset order its
+    /// block, its asset and the trusted look kept beside it.
+    pub fn encode_words(&self, enc: &mut Enc, tag: u8) {
+        let rows = (0..self.blocks()).flat_map(|b| {
+            // E7: cannot miss: a block index, which the table holds in a `u32` (`reserve`)
+            let block = u32::try_from(b).unwrap_or(u32::MAX);
+            self.looks(b).iter().map(move |look| (block, look))
+        });
+        encode_words(enc, tag, rows);
+    }
+
+    /// The hash block for these blocks' strikes that answer trusted looks and
+    /// unconfirmed ones up to two ticks, or one kind alone, under `tag` (M7's
+    /// `sense1b2`): nothing while every strike answers both up to the one tick
+    /// [`Blocks::encode`] writes, and otherwise the tag, how many do not, and
+    /// for each in block and asset order its block, its asset and what it
+    /// answers.
+    pub fn encode_strikes(&self, enc: &mut Enc, tag: u8) {
+        let rows = (0..self.blocks()).flat_map(|b| {
+            // E7: cannot miss: a block index, which the table holds in a `u32` (`reserve`)
+            let block = u32::try_from(b).unwrap_or(u32::MAX);
+            self.struck(b)
+                .iter()
+                .filter(|row| row.strike != Strike::whole(row.strike.latest()))
+                .map(move |row| (block, row))
+        });
+        let held = rows.clone().count();
+        if held == 0 {
+            return;
+        }
+        enc.u8(tag);
+        // E7: cannot miss: a count of rows of a table counted in `u32`
+        enc.len(u32::try_from(held).unwrap_or(u32::MAX));
+        for (block, row) in rows {
+            enc.u32(block);
+            enc.u32(row.asset);
+            for answered in [row.strike.trusted(), row.strike.doubtful()] {
+                enc.bool(answered.is_some());
+                if let Some(tick) = answered {
+                    enc.u32(tick);
+                }
             }
         }
     }
@@ -789,6 +1207,9 @@ impl Pictures {
     pub const HOLDERS_HASH_TAG: u8 = 23;
     /// The seat struck-off block's tag.
     pub const SEAT_STRUCK_HASH_TAG: u8 = 24;
+    /// The tag of the seats' strikes that answer one kind of look otherwise
+    /// than the other, after [`Blocks::UNIT_STRIKE_HASH_TAG`].
+    pub const SEAT_STRIKE_HASH_TAG: u8 = 32;
 
     /// Pictures for `seats` seats of `seat_room` looks each, `beacon_rows`
     /// beacon rows and `unit_rows` unit rows of `unit_room` looks each, every
@@ -970,16 +1391,72 @@ impl Pictures {
         self.units.encode(enc, Blocks::UNIT_HASH_TAG);
         self.seat_struck.encode(enc, Self::SEAT_STRUCK_HASH_TAG);
     }
+
+    /// The state hash's blocks for the pictures' unconfirmed looks (M7's
+    /// `sense1b2`; [`Blocks::encode_words`]), the groups' and then the units'.
+    pub fn encode_words(&self, enc: &mut Enc) {
+        self.groups.encode_words(enc, Blocks::GROUP_WORD_HASH_TAG);
+        self.units.encode_words(enc, Blocks::UNIT_WORD_HASH_TAG);
+    }
+
+    /// The state hash's blocks for the strikes that answer trusted looks and
+    /// unconfirmed ones differently (M7's `sense1b2`;
+    /// [`Blocks::encode_strikes`]): the groups', the units' and the seats'.
+    pub fn encode_strikes(&self, enc: &mut Enc) {
+        self.groups
+            .encode_strikes(enc, Blocks::GROUP_STRIKE_HASH_TAG);
+        self.units.encode_strikes(enc, Blocks::UNIT_STRIKE_HASH_TAG);
+        self.seat_struck
+            .encode_strikes(enc, Self::SEAT_STRIKE_HASH_TAG);
+    }
+}
+
+/// The hash block for the unconfirmed looks among `rows`, each with who holds
+/// it: nothing while every one is confirmed, and otherwise `tag`, their count,
+/// and for each its holder, its asset, whether a trusted look is kept beside it
+/// and that look's place and ticks.
+pub(crate) fn encode_words<L: core::borrow::Borrow<Look>>(
+    enc: &mut Enc,
+    tag: u8,
+    rows: impl Iterator<Item = (u32, L)> + Clone,
+) {
+    let held = rows
+        .clone()
+        .filter(|(_, look)| look.borrow().is_unconfirmed())
+        .count();
+    if held == 0 {
+        return;
+    }
+    enc.u8(tag);
+    // E7: cannot miss: a count of rows of a table counted in `u32`
+    enc.len(u32::try_from(held).unwrap_or(u32::MAX));
+    for (holder, look) in rows {
+        let look = look.borrow();
+        let Word::Unconfirmed { trusted } = look.word else {
+            continue;
+        };
+        enc.u32(holder);
+        enc.u32(look.asset);
+        enc.bool(trusted.is_some());
+        if let Some(sure) = trusted {
+            for axis in sure.at {
+                enc.i32(axis.raw());
+            }
+            enc.u32(sure.seen);
+            enc.u32(sure.told);
+        }
+    }
 }
 
 /// The place of the oldest look in `looks`, by the tick it was seen, ties to
-/// the lowest asset; `None` for no look.
-fn oldest_of(looks: &[Look]) -> Option<usize> {
+/// the lowest asset, one `spared` answers `true` for only where every one is;
+/// `None` for no look.
+fn oldest_of(looks: &[Look], spared: impl Fn(u32) -> bool) -> Option<usize> {
     looks
         .iter()
         .enumerate()
         // item 62: the key ends in the asset, unique within a block.
-        .min_by_key(|(_, look)| (look.seen, look.asset))
+        .min_by_key(|(_, look)| (spared(look.asset), look.seen, look.asset))
         .map(|(at, _)| at)
 }
 
@@ -1000,7 +1477,240 @@ mod tests {
             ],
             seen,
             told: seen,
+            word: Word::Confirmed,
         }
+    }
+
+    /// As [`look`], from a Stake below Vouched, with no trusted look beside it.
+    fn doubtful(asset: u32, seen: u32) -> Look {
+        Look {
+            at: [Fx::ZERO; 3],
+            word: Word::Unconfirmed { trusted: None },
+            ..look(asset, seen)
+        }
+    }
+
+    /// Every order of `looks` written into a block of their own, and the row
+    /// each leaves.
+    fn every_order(looks: [Look; 3]) -> Vec<Option<Look>> {
+        const ORDERS: [[usize; 3]; 6] = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
+        ORDERS
+            .iter()
+            .map(|order| {
+                let mut blocks = Blocks::new(1, 4);
+                blocks.claim(0, 1);
+                for at in order {
+                    if let Some(look) = looks.get(*at) {
+                        blocks.write(0, *look, 4);
+                    }
+                }
+                blocks.look_of(0, 3)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_trusted_look_and_a_doubtful_one_are_each_kept_by_the_fresher() {
+        let kept = Look {
+            word: Word::Unconfirmed {
+                trusted: Some(look(3, 10).glimpse()),
+            },
+            ..doubtful(3, 20)
+        };
+        for row in every_order([look(3, 5), look(3, 10), doubtful(3, 20)]) {
+            assert_eq!(
+                row,
+                Some(kept),
+                "the newer doubtful look, the last trusted one"
+            );
+        }
+        for row in every_order([doubtful(3, 5), doubtful(3, 10), look(3, 10)]) {
+            assert_eq!(
+                row,
+                Some(look(3, 10)),
+                "a doubtful look no newer than a trusted one is not kept"
+            );
+        }
+    }
+
+    #[test]
+    fn a_trusted_look_older_than_the_doubtful_one_held_still_joins_it() {
+        let mut blocks = Blocks::new(1, 4);
+        blocks.claim(0, 1);
+        assert_eq!(blocks.write(0, doubtful(3, 20), 4), Wrote::New);
+        assert_eq!(blocks.write(0, look(3, 10), 4), Wrote::Again);
+        assert_eq!(blocks.write(0, look(3, 8), 4), Wrote::Older);
+        let row = blocks.look_of(0, 3).unwrap_or_else(|| panic!("held"));
+        assert_eq!((row.seen, row.is_unconfirmed()), (20, true));
+        assert_eq!(row.trusted(), Some(look(3, 10).glimpse()));
+        // Told on, both looks are told then, and neither changes its word.
+        let told = row.told_at(30);
+        assert_eq!((told.seen, told.told), (20, 30));
+        assert_eq!(
+            told.trusted(),
+            Some(Glimpse {
+                told: 30,
+                ..look(3, 10).glimpse()
+            })
+        );
+    }
+
+    #[test]
+    fn a_doubtful_look_after_a_strike_stands_beside_it() {
+        let mut blocks = Blocks::new(1, 4);
+        blocks.claim(0, 1);
+        blocks.write(0, look(3, 10), 4);
+        blocks.write(0, doubtful(3, 25), 4);
+        blocks.strike(0, 3, Strike::whole(20));
+        assert_eq!(
+            blocks.look_of(0, 3),
+            Some(doubtful(3, 25)),
+            "the strike took the older trusted look and left the newer doubtful one"
+        );
+        assert_eq!(blocks.struck_at(0, 3), Some(Strike::whole(20)));
+        assert_eq!(
+            blocks.write(0, look(3, 15), 4),
+            Wrote::Struck,
+            "the strike still answers a late trusted look"
+        );
+        assert_eq!(blocks.write(0, doubtful(3, 18), 4), Wrote::Struck);
+        // The strike came first here, and the doubtful look after it.
+        blocks.strike(0, 4, Strike::whole(20));
+        assert_eq!(blocks.write(0, doubtful(4, 21), 4), Wrote::New);
+        assert_eq!(
+            blocks.struck_at(0, 4),
+            Some(Strike::whole(20)),
+            "it lifts no strike"
+        );
+        assert_eq!(blocks.write(0, look(4, 22), 4), Wrote::Again);
+        assert_eq!(blocks.struck_at(0, 4), None, "a trusted look does");
+    }
+
+    /// Each of the two looks a row keeps is struck by its own place, and the
+    /// strike says which it answers, in whatever order it and the looks come.
+    #[test]
+    fn a_strike_answers_the_look_whose_place_was_seen_empty() {
+        let row = look(3, 10).merged(doubtful(3, 20));
+        let (sure, raw) = (look(3, 10).glimpse(), doubtful(3, 20).glimpse());
+        for (gone, strike, left) in [
+            (vec![raw], Some(Strike::Doubtful(40)), Some(look(3, 10))),
+            (vec![sure], Some(Strike::Trusted(40)), Some(doubtful(3, 20))),
+            (vec![sure, raw], Some(Strike::whole(40)), None),
+            (vec![], None, Some(row)),
+        ] {
+            assert_eq!(row.disproved(40, |place| gone.contains(place)), strike);
+            let Some(strike) = strike else { continue };
+            assert_eq!(row.struck(strike), left);
+            // Told a holder before the looks, between them and after.
+            for at in 0..3 {
+                let mut blocks = Blocks::new(1, 4);
+                blocks.claim(0, 1);
+                for (order, held) in [look(3, 10), doubtful(3, 20)].into_iter().enumerate() {
+                    if order == at {
+                        blocks.strike(0, 3, strike);
+                    }
+                    blocks.write(0, held, 4);
+                }
+                if at == 2 {
+                    blocks.strike(0, 3, strike);
+                }
+                assert_eq!(blocks.look_of(0, 3), left, "{strike:?} at place {at}");
+                assert_eq!(blocks.struck_at(0, 3), Some(strike), "remembered");
+            }
+        }
+    }
+
+    /// An unconfirmed look alone is struck alone where its contact moves, as
+    /// its trusted look elsewhere may stand; a Stake has one place.
+    #[test]
+    fn a_strike_of_a_doubtful_look_alone_is_whole_only_for_what_stands_still() {
+        for (kind, strike) in [
+            (crate::knowledge::AssetKind::Unit, Strike::Doubtful(40)),
+            (crate::knowledge::AssetKind::Commander, Strike::Doubtful(40)),
+            (crate::knowledge::AssetKind::Beacon, Strike::whole(40)),
+            (crate::knowledge::AssetKind::Structure, Strike::whole(40)),
+        ] {
+            let seen = Look {
+                kind: kind.id(),
+                ..doubtful(3, 20)
+            };
+            assert_eq!(seen.disproved(40, |_| true), Some(strike), "{kind:?}");
+            let sure = Look {
+                kind: kind.id(),
+                ..look(3, 20)
+            };
+            assert_eq!(sure.disproved(40, |_| true), Some(Strike::whole(40)));
+        }
+    }
+
+    /// A strike and an unconfirmed look of one tick leave the strike alone,
+    /// whichever comes first; a trusted look of that tick, held, outlives it.
+    #[test]
+    fn a_strike_answers_a_doubtful_look_of_its_own_tick_in_either_order() {
+        for first in [true, false] {
+            let mut blocks = Blocks::new(1, 4);
+            blocks.claim(0, 1);
+            if first {
+                blocks.strike(0, 3, Strike::whole(20));
+            }
+            blocks.write(0, doubtful(3, 20), 4);
+            if !first {
+                blocks.strike(0, 3, Strike::whole(20));
+            }
+            assert_eq!(blocks.look_of(0, 3), None, "strike first: {first}");
+            assert_eq!(blocks.struck_at(0, 3), Some(Strike::whole(20)));
+        }
+        let mut blocks = Blocks::new(1, 4);
+        blocks.claim(0, 1);
+        blocks.write(0, look(3, 20), 4);
+        blocks.strike(0, 3, Strike::whole(20));
+        assert_eq!(blocks.look_of(0, 3), Some(look(3, 20)));
+        assert_eq!(blocks.struck_at(0, 3), None);
+    }
+
+    /// A trusted look ends the strike of the trusted ones, and leaves a later
+    /// strike of the unconfirmed ones standing.
+    #[test]
+    fn a_trusted_look_ends_only_the_strikes_it_answers() {
+        let mut blocks = Blocks::new(1, 4);
+        blocks.claim(0, 1);
+        blocks.strike(0, 3, Strike::Trusted(10));
+        blocks.strike(0, 3, Strike::Doubtful(40));
+        assert_eq!(
+            blocks.struck_at(0, 3),
+            Some(Strike::Both {
+                trusted: 10,
+                doubtful: 40
+            })
+        );
+        assert_eq!(blocks.write(0, look(3, 30), 4), Wrote::New);
+        assert_eq!(blocks.struck_at(0, 3), Some(Strike::Doubtful(40)));
+        assert_eq!(blocks.write(0, doubtful(3, 35), 4), Wrote::Struck);
+        assert_eq!(blocks.write(0, look(3, 40), 4), Wrote::Again);
+        assert_eq!(blocks.struck_at(0, 3), None);
+    }
+
+    /// A full block's spared look makes way only when every look is spared.
+    #[test]
+    fn a_spared_look_makes_way_last() {
+        let mut blocks = Blocks::new(1, 2);
+        blocks.claim(0, 1);
+        blocks.write(0, look(1, 10), 2);
+        blocks.write(0, look(2, 20), 2);
+        assert_eq!(
+            blocks.write_sparing(0, look(3, 30), 2, |asset| asset == 1),
+            Wrote::NewOverOldest
+        );
+        assert_eq!(assets(&blocks, 0), [(1, 10), (3, 30)]);
+        blocks.write_sparing(0, look(4, 40), 2, |_| true);
+        assert_eq!(assets(&blocks, 0), [(3, 30), (4, 40)]);
     }
 
     fn assets(blocks: &Blocks, b: usize) -> Vec<(u32, u32)> {
@@ -1046,9 +1756,9 @@ mod tests {
         let mut blocks = Blocks::new(1, 4);
         blocks.claim(0, 1);
         blocks.write(0, look(3, 10), 4);
-        blocks.strike(0, 3, 20);
+        blocks.strike(0, 3, Strike::whole(20));
         assert!(blocks.looks(0).is_empty());
-        assert_eq!(blocks.struck_at(0, 3), Some(20));
+        assert_eq!(blocks.struck_at(0, 3), Some(Strike::whole(20)));
         assert_eq!(
             blocks.write(0, look(3, 15), 4),
             Wrote::Struck,
@@ -1062,7 +1772,7 @@ mod tests {
             "the fresher look ends the strike"
         );
         // A look newer than the strike is not struck.
-        blocks.strike(0, 3, 21);
+        blocks.strike(0, 3, Strike::whole(21));
         assert_eq!(assets(&blocks, 0), [(3, 21)]);
     }
 
@@ -1082,10 +1792,14 @@ mod tests {
     fn full_struck_rows_lose_their_oldest() {
         let mut blocks = Blocks::new(1, 2);
         blocks.claim(0, 1);
-        blocks.strike(0, 5, 10);
-        blocks.strike(0, 1, 20);
-        blocks.strike(0, 3, 30);
-        let struck: Vec<(u32, u32)> = blocks.struck(0).iter().map(|r| (r.asset, r.tick)).collect();
+        blocks.strike(0, 5, Strike::whole(10));
+        blocks.strike(0, 1, Strike::whole(20));
+        blocks.strike(0, 3, Strike::whole(30));
+        let struck: Vec<(u32, u32)> = blocks
+            .struck(0)
+            .iter()
+            .map(|r| (r.asset, r.strike.latest()))
+            .collect();
         assert_eq!(struck, [(1, 20), (3, 30)]);
     }
 
@@ -1096,7 +1810,7 @@ mod tests {
         blocks.write(0, look(1, 1), 4);
         blocks.claim(2, 6);
         blocks.write(2, look(8, 3), 4);
-        blocks.strike(2, 9, 5);
+        blocks.strike(2, 9, Strike::whole(5));
         let columns = blocks.columns();
         let mut other = Blocks::new(3, 4);
         assert_eq!(other.restore(&columns), Ok(()));

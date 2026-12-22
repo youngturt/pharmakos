@@ -1735,6 +1735,9 @@ fn collapse_credits_the_blast() {
     // the run did not. Again by its review's fix pass: a freed unit row now
     // forgets its Stake as it is freed, and the drone's row is freed at the
     // cut; the hash moved and the run did not.
+    // Re-blessed by M7's `sense1b2`: the units' and the Stakes' last reports
+    // are hashed; the hash moved and the run did not (with their blocks
+    // written out, the old values hold).
     let pinned: Vec<(u32, u64)> = first
         .iter()
         .copied()
@@ -1743,9 +1746,9 @@ fn collapse_credits_the_blast() {
     assert_eq!(
         pinned,
         vec![
-            (CUT_TICK - 1, 0xbcee_b388_d090_935a),
-            (CUT_TICK, 0x8dca_1dc8_4b4d_cad0),
-            (CUT_TICK + 1, 0x2279_c9d5_d7c3_543a),
+            (CUT_TICK - 1, 0x71c7_0432_280e_ed37),
+            (CUT_TICK, 0x3fe1_48ad_bd82_29f0),
+            (CUT_TICK + 1, 0x737c_2075_10b6_c480),
         ],
         "the staged blast's chain at the cut"
     );
