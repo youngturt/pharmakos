@@ -1007,12 +1007,24 @@ fn a_brownout_issues_the_shortfall_memo_and_a_recycle_is_no_dark_stake() {
     }
 }
 
-/// `text` without version 10's gun fire members (M3), which no older
-/// version wrote: the record's own blasts (`blast_own`), and each Sentry
-/// fire row's machine, since every row an older version wrote was a
-/// Sentry's.
+/// `text` without version 10's gun fire members (M3), nor any a later version
+/// added, which no older version wrote: the record's own blasts (`blast_own`),
+/// each Sentry fire row's machine, since every row an older version wrote was
+/// a Sentry's, and from version 16 each line's seen time and the late reports.
 fn without_gun_names(text: &str) -> String {
     let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
+    if let Json::Object(save) = &mut root
+        && let Some((_, Json::Object(last_push))) =
+            save.iter_mut().find(|(key, _)| key == "last_push")
+        && let Some((_, Json::Object(feed))) = last_push.iter_mut().find(|(key, _)| key == "feed")
+        && let Some((_, Json::Array(lines))) = feed.iter_mut().find(|(key, _)| key == "lines")
+    {
+        for line in lines {
+            if let Json::Object(members) = line {
+                members.retain(|(key, _)| key != "seen_ms");
+            }
+        }
+    }
     if let Json::Object(save) = &mut root
         && let Some((_, Json::Object(last_push))) =
             save.iter_mut().find(|(key, _)| key == "last_push")
@@ -1023,13 +1035,14 @@ fn without_gun_names(text: &str) -> String {
         facts.retain(|(key, _)| {
             !matches!(
                 key.as_str(),
-                "blast_own" | "ward_drops" | "study" | "tampering"
+                "blast_own" | "ward_drops" | "study" | "tampering" | "reports"
             )
         });
         assert_eq!(
-            facts.len().saturating_add(4),
+            facts.len().saturating_add(5),
             had,
-            "the record's own blasts, dropped wards, study and tampering were there to leave out"
+            "the record's own blasts, dropped wards, study, tampering and late reports were there \
+             to leave out"
         );
         if let Some((_, Json::Array(rows))) = facts.iter_mut().find(|(key, _)| key == "sentry_fire")
         {

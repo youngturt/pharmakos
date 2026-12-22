@@ -24,7 +24,7 @@ use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_sim::events::{Event, EventKind, SightingLine};
 use pharmakos_sim::math::quantity::Ms;
 use pharmakos_sim::runner::{MatchEndReason, MatchPhase};
-use pharmakos_sim::tables::SeatId;
+use pharmakos_sim::tables::{SeatId, UnitKind};
 
 /// One feed line, from a sim event.
 ///
@@ -204,7 +204,7 @@ pub fn event_text(event: &Event) -> String {
         }
         EventKind::EnemyBeaconFound => format!("A Survey scout of {seat} found an enemy beacon."),
         // The value holds the replaced memory's age and, from M7's `sense1b2`,
-        // how long the look was carried home, which `sense2-wire` says.
+        // how long the look was carried home, which [`with_times`] says.
         EventKind::SightingRefreshed => match SightingLine::of_value(event.value) {
             Some(line) => format!(
                 "A Survey scout of {seat} refreshed a sighting {} ms old.",
@@ -1571,6 +1571,127 @@ pub fn sightings_refreshed(seat: SeatId, count: usize, oldest_ms: i64) -> String
     )
 }
 
+/// When a seat was told a report and when what it tells was seen, both on the
+/// segment's clock, where the two differ (`docs/design/sensing.md`, section
+/// 7).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ReportTimes {
+    /// When the seat was told.
+    pub told: Ms,
+    /// When it was seen: before `told`, and below zero for a look taken before
+    /// the Push began, by a scout out across rounds or a cut-off group.
+    pub seen: Ms,
+    /// Whether the report is of several looks, `seen` then being the first's.
+    pub several: bool,
+}
+
+/// When a report was seen, in words, where they read apart from when it was
+/// told: "seen at 3:40". Both are said in whole seconds, so two times of one
+/// second read the same, and `None` says there is no second time to give; the
+/// wire keeps both to the tick (`Event.seen_ms`). A look from before the Push
+/// is always apart from a telling in it.
+fn seen_apart(times: ReportTimes) -> Option<String> {
+    let ReportTimes {
+        told,
+        seen,
+        several,
+    } = times;
+    let word = if several { "the first seen" } else { "seen" };
+    if seen < Ms::ZERO {
+        let before = seen.raw().unsigned_abs();
+        return Some(if before < 1000 {
+            format!("{word} just before the Push began")
+        } else {
+            format!("{word} {} before the Push began", whole_seconds_ago(before))
+        });
+    }
+    let at = clock(seen);
+    (at != clock(told)).then(|| format!("{word} at {at}"))
+}
+
+/// Both times of a report, the one entry the feed and the recap say them by:
+/// "Reported at 5:10, seen at 3:40", or the telling alone where the two read
+/// the same, "Reported at 5:10" ([`seen_apart`]).
+#[must_use]
+pub fn reported_times(times: ReportTimes) -> String {
+    let told = clock(times.told);
+    match seen_apart(times) {
+        Some(seen) => format!("Reported at {told}, {seen}"),
+        None => format!("Reported at {told}"),
+    }
+}
+
+/// A feed line whose seat was told it later than it was seen: `line`, a whole
+/// sentence, and then both times ([`reported_times`]). Where the two read the
+/// same the line is left as it is, since the feed dates every line.
+#[must_use]
+pub fn with_times(line: &str, times: ReportTimes) -> String {
+    if seen_apart(times).is_none() {
+        return line.to_owned();
+    }
+    format!("{line} {}.", reported_times(times))
+}
+
+/// The recap's line for an enemy beacon its seat was told of later than it was
+/// seen, and where, where the seat was told the place.
+#[must_use]
+pub fn recap_found_late(times: ReportTimes, at: Option<[i32; 3]>) -> String {
+    let place = match at {
+        Some([x, y, z]) => format!(" at ({x}, {y}, {z})"),
+        None => String::new(),
+    };
+    format!("{}: an enemy beacon{place}.", reported_times(times))
+}
+
+/// The recap's line for the sightings one tick's reports refreshed, `looks` of
+/// them, told later than they were seen.
+#[must_use]
+pub fn recap_refreshed_late(times: ReportTimes, looks: u32) -> String {
+    format!(
+        "{}: {} refreshed.",
+        reported_times(times),
+        count(looks, "sighting", "sightings")
+    )
+}
+
+/// The recap's sentence after its late reports when there are more than it
+/// lists, as [`recap_sentry_fire_unlisted`] is for the guns.
+#[must_use]
+pub fn recap_reports_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
+    format!("Those are the first {listed} late reports; {more} more are not listed here.")
+}
+
+/// The briefing's sentence for the seat's own units that are out, each row its
+/// home Stake's name, its kind, how many and how long ago the first of them
+/// left, and `more` rows not listed (`docs/design/sensing.md`, sections 3.2 and
+/// 7). It never says what they have seen; `None` while none is out.
+#[must_use]
+pub fn units_out(rows: &[(String, UnitKind, u32, u32)], more: usize) -> Option<String> {
+    if rows.is_empty() {
+        return None;
+    }
+    let listed = rows
+        .iter()
+        .map(|(stake, kind, out, longest_ms)| {
+            let one = unit_noun(*kind);
+            let gone = whole_seconds_ago(*longest_ms);
+            let units = count(*out, one, &format!("{one}s"));
+            if *out == 1 {
+                format!("{units} of {stake}, gone {gone}")
+            } else {
+                format!("{units} of {stake}, the first gone {gone}")
+            }
+        })
+        .collect::<Vec<String>>()
+        .join("; ");
+    let rest = match more {
+        0 => String::new(),
+        1 => String::from("; and 1 more group"),
+        many => format!("; and {many} more groups"),
+    };
+    Some(format!("Still out, their news not in yet: {listed}{rest}."))
+}
+
 /// A step's or a rule's number as the playbook's own prose gives it: the sim's
 /// index, from 0, plus one. An index past `i64` less one is said as the index
 /// it is, counted from 0, rather than wrapped or clamped.
@@ -2136,6 +2257,9 @@ pub enum Unkept {
     /// The seat's side of tampering: a save of format version 14 or earlier
     /// (`crate::save::TAMPERING_ABSENT`).
     Tampering,
+    /// The reports the seat was told late: a save of format version 15 or
+    /// earlier (`crate::save::SEEN_ABSENT`).
+    Reports,
 }
 
 impl Unkept {
@@ -2147,6 +2271,7 @@ impl Unkept {
             Self::BlastOwn => "no count of the blasts that hit your own",
             Self::Study => "no record of your study",
             Self::Tampering => "no record of tampering",
+            Self::Reports => "no record of the reports that came late",
         }
     }
 }
@@ -2436,19 +2561,36 @@ pub fn foreign_beacon_in_sight(id: &str, owner: SeatId, (hp, max_hp): (u32, u32)
 }
 
 /// `get_beacon`'s prose for another seat's beacon the seat remembers: whose it
-/// was, where and how long ago it was last seen, and nothing it could not
-/// have seen then (S2's plan, E9 and decision 5).
+/// was, where and how long ago it was last seen, how long ago the seat was
+/// told where that is later (`told_ms`) and the two read apart in whole
+/// seconds, and nothing it could not have seen then (S2's plan, E9 and
+/// decision 5).
 #[must_use]
-pub fn foreign_beacon_remembered(id: &str, owner: SeatId, at: Voxel, age_ms: u32) -> String {
+pub fn foreign_beacon_remembered(
+    id: &str,
+    owner: SeatId,
+    at: Voxel,
+    age_ms: u32,
+    told_ms: Option<u32>,
+) -> String {
+    let seen = whole_seconds_ago(age_ms);
+    let told = match told_ms.map(whole_seconds_ago) {
+        Some(told) if told != seen => format!(", reported {told} ago"),
+        _ => String::new(),
+    };
     format!(
-        "Not yours. Beacon {id} is seat {}'s, last seen at ({}, {}, {}) {} ago.",
+        "Not yours. Beacon {id} is seat {}'s, last seen at ({}, {}, {}) {seen} ago{told}.",
         owner.raw(),
         at.x,
         at.y,
         at.z,
-        whole_seconds_ago(age_ms)
     )
 }
+
+/// `get_beacon`'s sentence after another seat's beacon's, where the look it is
+/// told by is unconfirmed (`docs/design/sensing.md`, section 3.3).
+pub const UNCONFIRMED_LOOK: &str = "That look is unconfirmed: only a Stake below Vouched, or one in \
+     doubt, had it.";
 
 /// An age in game milliseconds as `45 s` or `3:00`, rounded down, as
 /// [`clock`] renders a fact.
@@ -3259,8 +3401,8 @@ mod tests {
             text,
             "A Survey scout of seat 0 refreshed a sighting 61500 ms old."
         );
-        // One a scout carried home says the same: the time it was carried is
-        // in the value and not yet in the words.
+        // One a scout carried home says the same; both its times are the
+        // line's own, which only the feed's clock can say ([`with_times`]).
         let carried = pharmakos_sim::events::SightingLine {
             replaced_ms: 61_500,
             carried_ms: 5_000,
@@ -3272,6 +3414,82 @@ mod tests {
                 carried.value()
             )),
             text
+        );
+    }
+
+    /// M7's `sense2`: a second time is said only where it reads apart from the
+    /// first. A look carried a quarter of a second may cross a whole second or
+    /// not; one from before the Push is always said, however short before.
+    #[test]
+    fn a_second_time_is_said_only_where_it_reads_apart() {
+        let times = |told: i32, seen: i32| super::ReportTimes {
+            told: Ms::new(told),
+            seen: Ms::new(seen),
+            several: false,
+        };
+        let line = "A Survey scout of seat 0 found an enemy beacon.";
+        for (both, said, on_the_line) in [
+            // 250 ms inside one second, and 250 ms across one.
+            (times(11_800, 11_550), "Reported at 11 s", false),
+            (
+                times(12_100, 11_850),
+                "Reported at 12 s, seen at 11 s",
+                true,
+            ),
+            (times(50, 0), "Reported at 0 s", false),
+            (
+                times(310_000, 220_000),
+                "Reported at 5:10, seen at 3:40",
+                true,
+            ),
+            (
+                times(100, -50),
+                "Reported at 0 s, seen just before the Push began",
+                true,
+            ),
+            (
+                times(100, -1_000),
+                "Reported at 0 s, seen 1 s before the Push began",
+                true,
+            ),
+        ] {
+            assert_eq!(super::reported_times(both), said, "{both:?}");
+            let expected = if on_the_line {
+                format!("{line} {said}.")
+            } else {
+                line.to_owned()
+            };
+            assert_eq!(super::with_times(line, both), expected, "{both:?}");
+        }
+        assert_eq!(
+            super::recap_found_late(times(11_800, 11_550), Some([4, 5, 6])),
+            "Reported at 11 s: an enemy beacon at (4, 5, 6)."
+        );
+        let several = super::ReportTimes {
+            several: true,
+            ..times(100, -50)
+        };
+        assert_eq!(
+            super::recap_refreshed_late(several, 2),
+            "Reported at 0 s, the first seen just before the Push began: 2 sightings refreshed."
+        );
+    }
+
+    /// And so for a beacon the seat remembers: how long ago it was told is said
+    /// only where it reads apart from how long ago it was seen.
+    #[test]
+    fn a_remembered_beacon_says_when_it_was_told_only_where_that_reads_apart() {
+        let at = pharmakos_proto::gp::v1::Voxel { x: 4, y: 5, z: 6 };
+        let said = |age_ms, told_ms| {
+            super::foreign_beacon_remembered("e_01", SeatId::new(1), at, age_ms, told_ms)
+        };
+        let once = "Not yours. Beacon e_01 is seat 1's, last seen at (4, 5, 6) 54 s ago.";
+        assert_eq!(said(54_950, None), once);
+        assert_eq!(said(54_950, Some(54_700)), once);
+        assert_eq!(
+            said(54_950, Some(53_950)),
+            "Not yours. Beacon e_01 is seat 1's, last seen at (4, 5, 6) 54 s ago, reported 53 s \
+             ago."
         );
     }
 

@@ -135,7 +135,9 @@ falls first reports nothing. The rest is decided.*
   is dropped as out of reach, never silently stale. So a far contact is fresh at the Lull only through
   a Stake nearer to it whose cable runs home.
 - **The settlement empties nothing.** A unit still out at the Lull has not reported. The briefing says
-  how many have not and since when, never what they saw. In a Lull, two things are known at once,
+  how many have not and since when, never what they saw (built in `sense2-wire`: `units_out`, a row for
+  each home Stake and kind of unit, by the tick the first of them left; the units that stand are
+  counted, so no row tells of one that fell). In a Lull, two things are known at once,
   ruled (questions 3 and 4; item 351): what the commander has seen, still in the field or not, and
   the seat's own Stakes, machines and units, where they stand and in what state. Only enemies and
   ground are as reported. A commander standing by a Stake that no cable joins to the core also tells
@@ -333,6 +335,17 @@ decided.*
 
 - **Every line keeps two times**: when a thing was seen and when the seat was told. The recap is
   ordered by the telling and says both where they differ ("reported at 5:10: a raid at B3 at 3:40").
+  Built in `sense2-wire` for what is told late today: a find, or a fresher look at an old one, that a
+  scout brings home, or that a cut-off group had and the commander standing by it tells as the Push
+  closes (section 3.2). The feed's line carries both times, and the recap lists those reports in the
+  order they were told, both in one wording ("Reported at 5:10, seen at 3:40"). The words are in whole
+  seconds, so where the two read the same the second is left out, and the line's data keeps it
+  (decided). Carried news joins them with `sense1b3`.
+- **What the seat knows of another seat's thing has two ages** (built in `sense2-wire`): how long ago it
+  was seen and, where that differs, how long ago the seat was told. A look only a Stake below Vouched or
+  one in doubt had is told as unconfirmed. Where a trusted look is kept beside it (section 3.3) the row
+  tells the unconfirmed one, which is the newer, and not the other: what is told so stands still, so
+  both are of one place (decided). What the seat's commander has in sight is not unconfirmed.
 - **What the seat is shown now** is what a sensor that speaks for it sees (built in `sense2-told`): one
   whose looks go straight to the seat's picture (section 3.1), and the seat's own commander wherever it
   stands (item 360 (4)). One rule answers for the view, the feed, a line's place, how a killing shot
@@ -357,7 +370,8 @@ decided.*
   are drawn as told and the commander's sight live. The sim keeps the last reports (`sense1b2`, below);
   until `sense2-push` draws them, the seat's own units, Stakes and walls are drawn as they stand, out of
   touch or not.
-- **A last report** (item 359 (1); built in the sim in `sense1b2`, and told to no seat yet). A thing is
+- **A last report** (item 359 (1); built in the sim in `sense1b2`; `sense2-wire` tells how long a unit has
+  been out, in a Lull, and nothing else of it yet). A thing is
   in touch on a tick when what it sees goes straight to the seat's picture (section 3.1), the same test
   that says which sensors speak for the seat. For each of a seat's units but its commander, which has no
   last report, the sim keeps two ticks: when the unit left, the last tick it was in touch; and its last
@@ -368,8 +382,8 @@ decided.*
   and never joined reports as of its raising. The rooms are stated and refuse with a typed error: a row
   for every unit, and for each seat as many lost ones as its share of the unit table.
 - **A homecoming line's value** keeps, beside the age of the look it replaced, how long the look was
-  carried before the seat was told (`SightingLine`, `sense1b2`). The feed's words do not say it yet
-  (`sense2-wire`).
+  carried before the seat was told (`SightingLine`, `sense1b2`); the feed's and the recap's words say
+  it (`sense2-wire`).
 - **The test switch** (item 359 (1); decided, the owner can veto) shows the other way, item 337's
   option A (what the seat's own units see as it happens, marked unreported), in the same match. A
   `gamectl host` command-line flag, fixed when the match starts and never passed by the lobby, makes

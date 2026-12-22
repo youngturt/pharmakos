@@ -90,6 +90,14 @@
 //!   reads, and no more of them than the segment's lines; and the Stakes in
 //!   doubt as it ended, each once, ascending by seat and Stake, no more than
 //!   the world's beacon rows;
+//! * a line's seen time (format version 16; older saves hold none, read as
+//!   `None`) is on a line a report is told by (`tells_a_report`), a whole tick of game
+//!   time, before the line's own time, which is the telling and is never past
+//!   the world's tick, and not before the match began (`check_seen`);
+//! * the reports told late (format version 16; older saves hold none, read as
+//!   `None`) are rows in the order they were told, each of a seat of this
+//!   match, told within the segment, their seen times held as a line's, and no
+//!   more of them than the segment's lines;
 //! * the feed's anchor is the tick its Push began, which the world fixes:
 //!   its round's whole length before the world's tick (`check_anchor`);
 //! * a count of dropped events is any `u64`: the live gateway counts a
@@ -97,8 +105,8 @@
 //!   reads is one it could have held, and none is refused past it.
 
 use super::{
-    BlastOwn, DarkAtEnd, RecapFacts, SAFE_PLAYBOOK_FILED_KIND, SentryFire, StudyNote, Surface,
-    TamperNote, TamperTold, Tampering, WardDrop,
+    BlastOwn, DarkAtEnd, LateReport, RecapFacts, Reported, SAFE_PLAYBOOK_FILED_KIND, SentryFire,
+    StudyNote, Surface, TamperNote, TamperTold, Tampering, WardDrop,
 };
 use crate::error::Error;
 use crate::feed::{Event, Kind, Witnesses};
@@ -338,8 +346,8 @@ impl Surface {
                 check_facts(
                     facts,
                     round,
-                    feed.map(|feed| feed.round),
-                    feed.map(|feed| now.since(feed.anchor)),
+                    feed,
+                    now,
                     host_ticks_of(self, facts.round)?,
                     &world_seats,
                     beacon_rows,
@@ -409,6 +417,9 @@ impl Surface {
                     latest.raw()
                 )));
             }
+            if let Some(seen) = event.seen_ms {
+                check_seen(event.at_ms, seen, feed.anchor)?;
+            }
             let named = match event.audience {
                 Audience::Public => None,
                 Audience::Private(seat) => Some(seat),
@@ -452,6 +463,9 @@ impl Surface {
             if event.place.is_some() {
                 return Err(damaged("a memo line of its feed is told a place"));
             }
+            if event.seen_ms.is_some() {
+                return Err(damaged("a memo line of its feed is told a seen time"));
+            }
             let to = match event.audience {
                 Audience::Private(seat) => seat,
                 Audience::Public | Audience::World { .. } => {
@@ -488,6 +502,11 @@ impl Surface {
             if event.place.is_some() {
                 return Err(damaged("a safe-playbook line of its feed is told a place"));
             }
+            if event.seen_ms.is_some() {
+                return Err(damaged(
+                    "a safe-playbook line of its feed is told a seen time",
+                ));
+            }
             let words = [
                 crate::strings::SAFE_PLAYBOOK_FILED,
                 crate::strings::SAFE_PLAYBOOK_FILED_ON_READY,
@@ -502,14 +521,55 @@ impl Surface {
             }
             return Ok(());
         }
-        if EventKind::from_name(kind).is_none() {
+        let Some(told) = EventKind::from_name(kind) else {
             return Err(damaged(said!(
                 "its feed holds a `{}` line, a kind neither the sim nor the gateway writes",
+                pharmakos_proto::json::grammar::quoted(kind)
+            )));
+        };
+        if event.seen_ms.is_some()
+            && !(tells_a_report(told) && matches!(event.audience, Audience::Private(_)))
+        {
+            return Err(damaged(said!(
+                "its feed tells a `{}` line a seen time, which only a report to its own seat has",
                 pharmakos_proto::json::grammar::quoted(kind)
             )));
         }
         Ok(())
     }
+}
+
+/// Whether a line of `kind` is a report, a scout's or a cut-off group's, the
+/// only lines told later than what they tell was seen (`super::report_times`).
+const fn tells_a_report(kind: EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::EnemyBeaconFound | EventKind::SightingRefreshed
+    )
+}
+
+/// A seen time against the telling it goes with, both on the clock of a
+/// segment that began at tick `began` (the module doc's bounds). The telling is
+/// held to the segment by its own check, so a seen time before it is never past
+/// the tick the saved world stands at.
+///
+/// # Errors
+///
+/// [`crate::error::Code::InvalidArgument`] for a seen time that is not a whole
+/// tick, not before its telling, or before the match began.
+fn check_seen(told: Ms, seen: Ms, began: Tick) -> Result<(), Error> {
+    let match_ms = i64::from(began.raw())
+        .checked_mul(i64::from(MS_PER_TICK))
+        .and_then(|began| began.checked_add(i64::from(seen.raw())));
+    if seen >= told || seen.raw().rem_euclid(MS_PER_TICK) != 0 || match_ms.is_none_or(|at| at < 0) {
+        return Err(damaged(said!(
+            "a report told at {} ms was seen at {} ms, which is not a tick of the match before \
+             its telling",
+            told.raw(),
+            seen.raw()
+        )));
+    }
+    Ok(())
 }
 
 /// The feed's round, segment and anchor against the world the save restores,
@@ -588,13 +648,13 @@ fn host_ticks_of(surface: &Surface, round: u32) -> Result<u32, Error> {
 fn check_facts(
     facts: &RecapFacts,
     round: u32,
-    feed_round: Option<u32>,
-    elapsed: Option<u32>,
+    feed: Option<&SavedFeed>,
+    now: Tick,
     longest: u32,
     world_seats: &[SeatId],
     beacon_rows: usize,
 ) -> Result<(), Error> {
-    if facts.round >= round || feed_round.is_some_and(|feed| feed != facts.round) {
+    if facts.round >= round || feed.is_some_and(|feed| feed.round != facts.round) {
         return Err(damaged(said!(
             "its recap tells round {}, which is not the round before round {} or not its feed's",
             facts.round,
@@ -641,8 +701,8 @@ fn check_facts(
     check_dark(&facts.dark, beacon_rows)?;
     // The segment's own length, as the feed saw it or, with no feed (a
     // `sealed` save), as the record says it ran.
-    let ticks = match elapsed {
-        Some(elapsed) => elapsed,
+    let ticks = match feed {
+        Some(feed) => now.since(feed.anchor),
         None => facts.ticks,
     };
     let most = most_lines(ticks, 0)?;
@@ -668,10 +728,59 @@ fn check_facts(
     if let Some(rows) = &facts.study {
         check_study(rows, world_seats, most)?;
     }
-    match &facts.tampering {
-        Some(tampering) => check_tampering(tampering, world_seats, most, ticks, beacon_rows),
+    if let Some(tampering) = &facts.tampering {
+        check_tampering(tampering, world_seats, most, ticks, beacon_rows)?;
+    }
+    match &facts.reports {
+        // The world stands where the record's segment ended: a `lull` save's
+        // Lull and a `sealed` one's opening Push consume no tick after it.
+        Some(rows) => check_reports(rows, world_seats, most, ticks, now),
         None => Ok(()),
     }
+}
+
+/// The reports told late in the recap's record (M7's `sense2`; the module
+/// doc's bounds), as the gateway writes them, of a segment of `ticks` that ended
+/// at `now`.
+fn check_reports(
+    rows: &[LateReport],
+    world_seats: &[SeatId],
+    most: u64,
+    ticks: u32,
+    now: Tick,
+) -> Result<(), Error> {
+    let began = now
+        .raw()
+        .checked_sub(ticks)
+        .map(Tick::new)
+        .ok_or_else(|| damaged("its recap's segment ran longer than the match"))?;
+    let latest = Ms::from_ticks(ticks);
+    let told = rows.iter().all(|row| {
+        world_seats.contains(&row.seat)
+            && row.told_ms >= Ms::ZERO
+            && row.told_ms <= latest
+            && row.told_ms.raw().rem_euclid(MS_PER_TICK) == 0
+    }) && rows.is_sorted_by_key(|row| row.told_ms);
+    if !told {
+        return Err(damaged(
+            "its recap's late reports are not rows of a seat of this match each, in the order \
+             they were told within the segment",
+        ));
+    }
+    for row in rows {
+        check_seen(row.told_ms, row.seen_ms, began)?;
+    }
+    let count = u64::try_from(rows.len())
+        .map_err(|_| Error::internal("more late reports than a count holds"))?;
+    if count > most {
+        return Err(damaged(said!(
+            "its recap holds {} late reports, past the {} a segment of {} ticks can report",
+            count,
+            most,
+            ticks
+        )));
+    }
+    Ok(())
 }
 
 /// The seats' tampering in the recap's record (M6's `tamp4a`; the module
@@ -936,6 +1045,12 @@ const fn names_places(format_version: u32) -> bool {
     format_version > crate::save::PLACE_ABSENT
 }
 
+/// Whether a record of `format_version` keeps when what a line tells was seen,
+/// and the reports told late: from version 16 (M7's `sense2`).
+const fn keeps_seen(format_version: u32) -> bool {
+    format_version > crate::save::SEEN_ABSENT
+}
+
 fn render_feed(feed: &SavedFeed, format_version: u32) -> Json {
     let with_place = names_places(format_version);
     let lines: Vec<Json> = feed
@@ -978,6 +1093,13 @@ fn render_feed(feed: &SavedFeed, format_version: u32) -> Json {
                     }),
                 ));
             }
+            // As the place above: never left out where the line holds one.
+            if keeps_seen(format_version) || event.seen_ms.is_some() {
+                members.push((
+                    "seen_ms",
+                    nullable(event.seen_ms, |seen| signed(seen.raw())),
+                ));
+            }
             object(members)
         })
         .collect();
@@ -990,26 +1112,39 @@ fn render_feed(feed: &SavedFeed, format_version: u32) -> Json {
     ])
 }
 
-/// A saved line's place (`place`, decisions-log item 279), and the check
-/// that the line holds no member its version does not write: in a record
-/// that names places, three coordinates or `null`, required; in an older one,
-/// none, so every line's place is `None`.
-fn parse_place(line: &Json, with_place: bool) -> Result<Option<Voxel>, Error> {
-    const LINE_KEYS: [&str; 6] = ["at_ms", "kind", "text", "audience", "witnesses", "memo"];
-    const PLACED_LINE_KEYS: [&str; 7] = [
-        "at_ms",
-        "kind",
-        "text",
-        "audience",
-        "witnesses",
-        "memo",
-        "place",
-    ];
-    if !with_place {
-        only_keys(line, &LINE_KEYS)?;
+/// The members a line of a record of `format_version` holds, each version's
+/// own.
+fn line_keys(format_version: u32) -> Vec<&'static str> {
+    let mut keys = vec!["at_ms", "kind", "text", "audience", "witnesses", "memo"];
+    if names_places(format_version) {
+        keys.push("place");
+    }
+    if keeps_seen(format_version) {
+        keys.push("seen_ms");
+    }
+    keys
+}
+
+/// A saved line's seen time (M7's `sense2`): in a record that keeps them, game
+/// milliseconds or `null`, required; in an older one none, so every line reads
+/// as told when it was seen.
+fn parse_seen(line: &Json, format_version: u32) -> Result<Option<Ms>, Error> {
+    if !keeps_seen(format_version) {
         return Ok(None);
     }
-    only_keys(line, &PLACED_LINE_KEYS)?;
+    match member(line, "seen_ms")? {
+        Json::Null => Ok(None),
+        seen => Ok(Some(Ms::new(i32_of(seen, "seen_ms")?))),
+    }
+}
+
+/// A saved line's place (`place`, decisions-log item 279): in a record that
+/// names places, three coordinates or `null`, required; in an older one,
+/// none, so every line's place is `None`.
+fn parse_place(line: &Json, format_version: u32) -> Result<Option<Voxel>, Error> {
+    if !names_places(format_version) {
+        return Ok(None);
+    }
     match member(line, "place")? {
         Json::Null => Ok(None),
         Json::Array(coordinates) => match coordinates.as_slice() {
@@ -1025,9 +1160,10 @@ fn parse_place(line: &Json, with_place: bool) -> Result<Option<Voxel>, Error> {
 }
 
 fn parse_feed(value: &Json, format_version: u32) -> Result<SavedFeed, Error> {
-    let with_place = names_places(format_version);
+    let keys = line_keys(format_version);
     let mut lines: Vec<(Event, Witnesses)> = Vec::new();
     for line in array_at(value, "lines")? {
+        only_keys(line, &keys)?;
         let at_ms = Ms::new(i32_of(member(line, "at_ms")?, "at_ms")?);
         let kind = Kind::new(string_at(line, "kind")?)
             .map_err(|refused| damaged(said!("a line's kind: {}", refused.said())))?;
@@ -1090,7 +1226,8 @@ fn parse_feed(value: &Json, format_version: u32) -> Result<SavedFeed, Error> {
             }
             _ => return Err(damaged("a line's memo is not a memo's name")),
         };
-        let place = parse_place(line, with_place)?;
+        let place = parse_place(line, format_version)?;
+        let seen_ms = parse_seen(line, format_version)?;
         lines.push((
             Event {
                 at_ms,
@@ -1099,6 +1236,7 @@ fn parse_feed(value: &Json, format_version: u32) -> Result<SavedFeed, Error> {
                 audience,
                 memo,
                 place,
+                seen_ms,
                 caption: None,
             },
             witnesses,
@@ -1216,7 +1354,52 @@ fn render_facts(facts: &RecapFacts, format_version: u32) -> Json {
     push_ward_drops(&mut members, facts, format_version);
     push_study(&mut members, facts, format_version);
     push_tampering(&mut members, facts, format_version);
+    push_reports(&mut members, facts, format_version);
     object(members)
+}
+
+/// Format version 16's member (M7's `sense2`), as version 13's.
+fn push_reports(members: &mut Vec<(&str, Json)>, facts: &RecapFacts, format_version: u32) {
+    if keeps_seen(format_version) || facts.reports.is_some() {
+        members.push((
+            "reports",
+            nullable(facts.reports.as_deref(), render_reports),
+        ));
+    }
+}
+
+/// The most bytes one late report takes in a save, its indentation and its
+/// comma counted: five members at their widest and a place's three numbers,
+/// for [`crate::save::Save::max_bytes`].
+pub(crate) const LATE_REPORT_BYTES: usize = 512;
+
+/// The record's late reports (format version 16), a row a line, each with its
+/// `kind`: `found`, with its place or `null`, or `refreshed`, with how many
+/// looks.
+fn render_reports(rows: &[LateReport]) -> Json {
+    Json::Array(
+        rows.iter()
+            .map(|row| {
+                let (kind, what) = match row.what {
+                    Reported::Found(at) => (
+                        "found",
+                        (
+                            "at",
+                            nullable(at, |at| Json::Array(at.into_iter().map(signed).collect())),
+                        ),
+                    ),
+                    Reported::Refreshed(looks) => ("refreshed", ("looks", unsigned(looks.get()))),
+                };
+                object(vec![
+                    ("kind", text(kind)),
+                    ("seat", seat_json(row.seat)),
+                    ("told_ms", signed(row.told_ms.raw())),
+                    ("seen_ms", signed(row.seen_ms.raw())),
+                    what,
+                ])
+            })
+            .collect(),
+    )
 }
 
 /// Format version 13's member (M5's `study4`), as version 12's: the rows,
@@ -1638,6 +1821,9 @@ fn facts_keys(format_version: u32) -> Vec<&'static str> {
     if lists_tampering(format_version) {
         keys.push("tampering");
     }
+    if keeps_seen(format_version) {
+        keys.push("reports");
+    }
     keys
 }
 
@@ -1702,6 +1888,7 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
     let ward_drops = parse_ward_drops_member(value, format_version)?;
     let study = parse_study_member(value, format_version)?;
     let tampering = parse_tampering_member(value, format_version)?;
+    let reports = parse_reports_member(value, format_version)?;
     Ok(RecapFacts {
         round: u32_of(member(value, "round")?, "round")?,
         ticks: u32_of(member(value, "ticks")?, "ticks")?,
@@ -1716,6 +1903,63 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
         ward_drops,
         study,
         tampering,
+        reports,
+    })
+}
+
+/// The record's late reports: format version 16's list, or `None` for a record
+/// that holds none (`null`) or an older one, which wrote none.
+fn parse_reports_member(
+    value: &Json,
+    format_version: u32,
+) -> Result<Option<Vec<LateReport>>, Error> {
+    if !keeps_seen(format_version) || matches!(member(value, "reports")?, Json::Null) {
+        return Ok(None);
+    }
+    array_at(value, "reports")?
+        .iter()
+        .map(parse_report)
+        .collect::<Result<Vec<LateReport>, Error>>()
+        .map(Some)
+}
+
+/// Read one late report's shape by its `kind`: the save's own size cap bounds
+/// the list, and its bounds are [`check_reports`]'s.
+fn parse_report(row: &Json) -> Result<LateReport, Error> {
+    let what = match string_at(row, "kind")? {
+        "found" => {
+            only_keys(row, &["kind", "seat", "told_ms", "seen_ms", "at"])?;
+            Reported::Found(match member(row, "at")? {
+                Json::Null => None,
+                Json::Array(coordinates) => match coordinates.as_slice() {
+                    [x, y, z] => Some([i32_of(x, "at")?, i32_of(y, "at")?, i32_of(z, "at")?]),
+                    _ => return Err(damaged("a late report's place is not three coordinates")),
+                },
+                _ => {
+                    return Err(damaged(
+                        "a late report's place is not three coordinates or null",
+                    ));
+                }
+            })
+        }
+        "refreshed" => {
+            only_keys(row, &["kind", "seat", "told_ms", "seen_ms", "looks"])?;
+            Reported::Refreshed(
+                core::num::NonZeroU32::new(u32_of(member(row, "looks")?, "looks")?)
+                    .ok_or_else(|| damaged("a late report refreshes no sighting"))?,
+            )
+        }
+        _ => {
+            return Err(damaged(
+                "its recap holds a late report of a kind this build does not read",
+            ));
+        }
+    };
+    Ok(LateReport {
+        seat: seat_of(member(row, "seat")?)?,
+        told_ms: Ms::new(i32_of(member(row, "told_ms")?, "told_ms")?),
+        seen_ms: Ms::new(i32_of(member(row, "seen_ms")?, "seen_ms")?),
+        what,
     })
 }
 
@@ -2277,6 +2521,7 @@ mod tests {
                     audience,
                     memo: None,
                     place,
+                    seen_ms: None,
                     caption: None,
                 },
                 Witnesses::NONE,
@@ -2359,6 +2604,202 @@ mod tests {
         );
     }
 
+    /// M7's `sense2`: under format version 16 each line of the feed keeps when
+    /// what it tells was seen, or `null`; a version-15 line holds none, read as
+    /// `None`, and neither version reads the other's shape.
+    #[test]
+    fn a_lines_seen_time_is_kept_from_version_16() {
+        use super::{SavedFeed, parse_feed, render_feed};
+        use crate::feed::{Event, Kind, Witnesses};
+        use crate::fog::Audience;
+        use pharmakos_proto::json::Json;
+        use pharmakos_sim::math::quantity::Ms;
+        let now = crate::save::SAVE_FORMAT_VERSION;
+        let before = crate::save::SEEN_ABSENT;
+
+        let feed = |seen: Option<i32>| SavedFeed {
+            round: 1,
+            segment: 1,
+            anchor: pharmakos_sim::math::quantity::Tick::new(40),
+            lines: [seen, None]
+                .into_iter()
+                .map(|seen| {
+                    let line = Event {
+                        at_ms: Ms::new(50),
+                        kind: Kind::new("enemy_beacon_found").expect("a kind"),
+                        text: String::from("t"),
+                        audience: Audience::Private(SeatId::new(0)),
+                        memo: None,
+                        place: None,
+                        seen_ms: seen.map(Ms::new),
+                        caption: None,
+                    };
+                    (line, Witnesses::NONE)
+                })
+                .collect(),
+            dropped_since: 0,
+        };
+        let rendered = render_feed(&feed(Some(-100)), now);
+        let Some(Json::Array(lines)) = rendered.get("lines") else {
+            panic!("lines");
+        };
+        assert_eq!(
+            lines
+                .iter()
+                .map(|line| line.get("seen_ms").cloned())
+                .collect::<Vec<_>>(),
+            [Some(super::signed(-100)), Some(Json::Null)]
+        );
+        assert_eq!(
+            parse_feed(&rendered, now).expect("it reads back"),
+            feed(Some(-100))
+        );
+        let old = render_feed(&feed(None), before);
+        assert_eq!(
+            parse_feed(&old, before).expect("version 15 reads"),
+            feed(None)
+        );
+        refused(parse_feed(&old, now).map(drop), "version 16 needs it");
+        refused(parse_feed(&rendered, before).map(drop), "15 never wrote it");
+    }
+
+    /// The widest late report, as a save holds it, fits the room
+    /// `Save::max_bytes` counts for one.
+    #[test]
+    fn a_late_report_fits_its_room_in_a_save() {
+        use super::{LateReport, Reported, render_reports};
+        use pharmakos_proto::json::{Json, write};
+        use pharmakos_sim::math::quantity::Ms;
+        // As deep as a save holds it: in the save, its last Push, the record
+        // and the record's list.
+        let size = |rows: &[LateReport]| {
+            let mut nested = render_reports(rows);
+            for name in ["reports", "recap", "last_push"] {
+                nested = Json::Object(vec![(String::from(name), nested)]);
+            }
+            write(&nested).len()
+        };
+        for what in [
+            Reported::Found(Some([i32::MIN; 3])),
+            Reported::Refreshed(core::num::NonZeroU32::MAX),
+        ] {
+            let row = LateReport {
+                seat: SeatId::new(u8::MAX),
+                told_ms: Ms::new(i32::MIN),
+                seen_ms: Ms::new(i32::MIN),
+                what,
+            };
+            let took = size(&[row, row]).checked_sub(size(&[row])).expect("a row");
+            assert!(
+                took <= super::LATE_REPORT_BYTES,
+                "{took} bytes for {what:?}"
+            );
+        }
+    }
+
+    /// And its record keeps each report told late, in the text this test pins;
+    /// a version-15 record holds none, read as `None`, and neither version
+    /// reads the other's shape; a row of an unknown kind, with a stray member,
+    /// with no seen time or a refresh of nothing is damaged.
+    #[test]
+    fn the_late_reports_are_kept_from_version_16() {
+        use super::{LateReport, Reported, parse_facts, render_facts};
+        use pharmakos_proto::json::Json;
+        use pharmakos_sim::math::quantity::Ms;
+        let now = crate::save::SAVE_FORMAT_VERSION;
+        let before = crate::save::SEEN_ABSENT;
+        let (_, base) = facts_with_sentry_fire();
+        let base = super::RecapFacts {
+            blast_own: Some(Vec::new()),
+            ..base
+        };
+        let report = |told: i32, seen: i32, what: Reported| LateReport {
+            seat: SeatId::new(0),
+            told_ms: Ms::new(told),
+            seen_ms: Ms::new(seen),
+            what,
+        };
+        let looks = core::num::NonZeroU32::new(3).expect("three");
+        let facts = super::RecapFacts {
+            reports: Some(vec![
+                report(50, -100, Reported::Found(Some([4, -5, 6]))),
+                report(50, 0, Reported::Found(None)),
+                report(100, 50, Reported::Refreshed(looks)),
+            ]),
+            ..base.clone()
+        };
+        let rendered = render_facts(&facts, now);
+        assert_eq!(parse_facts(&rendered, now).expect("it reads back"), facts);
+        let compact = pharmakos_proto::json::write(rendered.get("reports").expect("a member"))
+            .split_whitespace()
+            .collect::<String>();
+        assert_eq!(
+            compact,
+            concat!(
+                r#"[{"kind":"found","seat":0,"told_ms":50,"seen_ms":-100,"at":[4,-5,6]},"#,
+                r#"{"kind":"found","seat":0,"told_ms":50,"seen_ms":0,"at":null},"#,
+                r#"{"kind":"refreshed","seat":0,"told_ms":100,"seen_ms":50,"looks":3}]"#,
+            )
+        );
+        let none = render_facts(&base, now);
+        assert_eq!(none.get("reports"), Some(&Json::Null));
+        assert_eq!(parse_facts(&none, now).expect("null reads"), base);
+        let fifteenth = render_facts(&base, before);
+        assert!(fifteenth.get("reports").is_none());
+        assert_eq!(parse_facts(&fifteenth, before).expect("15 reads"), base);
+        refused(parse_facts(&fifteenth, now).map(drop), "16 requires it");
+        refused(parse_facts(&rendered, before).map(drop), "15 wrote none");
+        for (from, to, why) in [
+            ("\"kind\": \"found\"", "\"kind\": \"spare\"", "a kind"),
+            ("\"looks\": 3", "\"looks\": 0", "a refresh of nothing"),
+            (
+                "\"looks\": 3",
+                "\"looks\": 3, \"at\": null",
+                "a stray member",
+            ),
+            ("\"seen_ms\": -100", "\"seen_ms\": null", "no seen time"),
+        ] {
+            let text = pharmakos_proto::json::write(&rendered);
+            assert!(text.contains(from), "{why}: the text holds {from}");
+            let damaged =
+                pharmakos_proto::json::read(&text.replacen(from, to, 1)).expect("still JSON");
+            refused(parse_facts(&damaged, now).map(drop), why);
+        }
+    }
+
+    /// A record with no feed beside it says itself how long its segment ran,
+    /// and one longer than the world has stood is damaged: when its reports
+    /// were seen could not be held to a match that began after them.
+    #[test]
+    fn a_record_of_a_segment_longer_than_the_match_is_refused() {
+        use super::{LateReport, Reported, Tick, check_reports};
+        use pharmakos_sim::math::quantity::Ms;
+        let row = LateReport {
+            seat: SeatId::new(0),
+            told_ms: Ms::new(100),
+            seen_ms: Ms::new(50),
+            what: Reported::Found(None),
+        };
+        let held = |ticks| check_reports(&[row], &[SeatId::new(0)], 10, ticks, Tick::new(200));
+        held(200).expect("a segment as long as the match");
+        let error = held(201).expect_err("a tick longer");
+        assert_eq!(error.code(), Code::InvalidArgument);
+        assert!(
+            error.message().contains("ran longer than the match"),
+            "{}",
+            error.message()
+        );
+    }
+
+    /// A shape refused as a damaged file.
+    fn refused(outcome: Result<(), crate::error::Error>, why: &str) {
+        assert_eq!(
+            outcome.expect_err(why).code(),
+            Code::InvalidArgument,
+            "{why}"
+        );
+    }
+
     /// A row of the recap's Sentry fire.
     fn fire(seat: u8, at: [i32; 3], card: u8, own: u32, other: u32) -> super::SentryFire {
         super::SentryFire {
@@ -2395,6 +2836,7 @@ mod tests {
             ward_drops: None,
             study: None,
             tampering: None,
+            reports: None,
         };
         (rows, facts)
     }
@@ -2405,7 +2847,7 @@ mod tests {
     /// the other's shape; a seat listed dark with no dark beacon is refused.
     #[test]
     fn the_dark_beacons_headroom_is_kept_from_version_14() {
-        use super::{check_facts, parse_facts, render_facts};
+        use super::{Tick, check_facts, parse_facts, render_facts};
         use crate::surface::DarkAtEnd;
         use pharmakos_proto::json::Json;
         use pharmakos_sim::math::quantity::Kw;
@@ -2481,8 +2923,8 @@ mod tests {
             tallies: vec![(SeatId::new(0), pharmakos_sim::tables::Tally::default())],
             ..base.clone()
         };
-        assert!(check_facts(&with(vec![5]), 2, None, None, 200, &seats, 16).is_ok());
-        let refused = check_facts(&with(Vec::new()), 2, None, None, 200, &seats, 16)
+        assert!(check_facts(&with(vec![5]), 2, None, Tick::new(200), 200, &seats, 16).is_ok());
+        let refused = check_facts(&with(Vec::new()), 2, None, Tick::new(200), 200, &seats, 16)
             .expect_err("an empty list of dark beacons");
         assert_eq!(refused.code(), Code::InvalidArgument);
         assert!(

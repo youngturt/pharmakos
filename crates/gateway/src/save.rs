@@ -241,11 +241,25 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// loads ([`TAMPERING_ABSENT`]) with the list absent, `None`, which the recap
 /// says was not kept.
 ///
+/// **16 is M7's `sense2`** (`docs/design/sensing.md`, section 7): each line of
+/// the last Push's feed carries when what it tells was seen, where its seat
+/// was told later (`seen_ms`, or `null`), and the record lists each such
+/// report (`reports`, a row a line, or `null` for a record that holds none),
+/// both required in a version-16 save. It is **additive**: a version-15 or
+/// older save still loads ([`SEEN_ABSENT`]) with each line read as told when
+/// it was seen and the list absent, `None`, which the recap says was not kept.
+/// A seen time not before its telling, or before the match began, is refused.
+///
 /// Every version from [`LAST_PUSH_ABSENT`] to this one is read, so a member
 /// a version added is read and written by every later one: the checks below
 /// compare a version with the last one written before its member, never
 /// against a list.
-pub const SAVE_FORMAT_VERSION: u32 = 15;
+pub const SAVE_FORMAT_VERSION: u32 = 16;
+
+/// The last format version written before a line of the last Push's feed kept
+/// when what it tells was seen, and its record the reports told late: still
+/// read, each line as told when it was seen and the list absent.
+pub const SEEN_ABSENT: u32 = 15;
 
 /// The last format version written before the last Push's record listed the
 /// seats' sides of tampering: still read, with the list absent.
@@ -1479,7 +1493,8 @@ impl Save {
     ///   this match's **own** ladder over the rounds it plays
     ///   ([`longest_segment_ticks`]), each line at most `MAX_LINE_CHARS`, and
     ///   the recap's record beside it, whose failed steps, rows of Sentry
-    ///   fire and rows of tampering are each no more than those lines;
+    ///   fire, rows of tampering and late reports are each no more than those
+    ///   lines;
     /// * the planning snapshot, at [`SNAPSHOT_BYTES_PER_VOXEL`] a voxel of
     ///   the rules' map.
     ///
@@ -1534,15 +1549,18 @@ impl Save {
         )?;
         let line = add(
             mul(count(crate::feed::MAX_LINE_CHARS)?, BYTES_PER_CHAR)?,
-            512,
+            512 + 64,
         )?;
-        // The feed's lines, and in the record beside it as many failed steps
+        // The feed's lines (their members beside the text, the last 64 bytes
+        // each line's `seen_ms`), and in the record beside it as many failed steps
         // (64 bytes each), as many rows of Sentry fire (each row counts an
         // opening, which was a line; 512 bytes each, its five numbers at
         // their widest with the text's indentation) and as many dropped
         // wards (each was a `ward_dropped` line; 256 bytes each, its four
-        // numbers and a word at their widest, indented).
-        let feed = mul(lines, add(line, 64 + 512 + 256)?)?;
+        // numbers and a word at their widest, indented), and as many late
+        // reports (each was a line; `LATE_REPORT_BYTES` each).
+        let reports = count(crate::surface::last_push::LATE_REPORT_BYTES)?;
+        let feed = mul(lines, add(line, add(64 + 512 + 256, reports)?)?)?;
 
         let [x, y, z] = rules.map_size_voxels();
         let mut voxels: u64 = 1;
@@ -1700,8 +1718,8 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 15);
-        for other in [2_u32, 16] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 16);
+        for other in [2_u32, 17] {
             let text = save().render().replace(
                 &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
                 &format!("\"format_version\": {other}"),

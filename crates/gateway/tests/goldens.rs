@@ -248,6 +248,7 @@ fn the_segment_digest_golden() {
         audience: Audience::Public,
         memo: None,
         place: None,
+        seen_ms: None,
         caption: None,
     };
     // Three minutes of a segment: a busy first minute, a quiet second, a

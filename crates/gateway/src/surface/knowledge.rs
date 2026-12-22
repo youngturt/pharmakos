@@ -54,14 +54,18 @@
 //! of what it can see.
 
 use core::num::{NonZeroU32, NonZeroUsize};
+use std::collections::BTreeMap;
+
 use pharmakos_proto::json::grammar::Said;
 use pharmakos_proto::said;
 
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
+use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::quantity::{Money, Ms};
 use pharmakos_sim::runner::MatchEndReason;
-use pharmakos_sim::tables::SeatId;
+use pharmakos_sim::tables::{SeatId, UnitId, UnitKind};
+use pharmakos_sim::world::World;
 
 use crate::detail::{self, Detail};
 use crate::error::Error;
@@ -189,6 +193,21 @@ impl Surface {
             None
         };
 
+        // M7's `sense2`: the seat's own units still out, in a Lull only, in
+        // the prose and as rows below.
+        let out = if host.runner().phase() == pharmakos_sim::runner::MatchPhase::Lull {
+            units_out(world, seat)?
+        } else {
+            Vec::new()
+        };
+        let prose = [
+            Some(briefing),
+            Some(standing),
+            units_out_sentence(&out),
+            this_round,
+        ];
+        let prose: Vec<String> = prose.into_iter().flatten().collect();
+
         // The licences this seat holds, ascending (decisions-log item 153 (3);
         // S3's plan, E2): its own, and left out while it holds none.
         let held: Vec<Json> = licence_rows(world)?
@@ -213,13 +232,7 @@ impl Surface {
                 String::from("segment_length_ms"),
                 Json::Number(segment_ms.raw().to_string()),
             ),
-            (
-                String::from("prose"),
-                Json::String(match this_round {
-                    Some(this_round) => format!("{briefing} {standing} {this_round}"),
-                    None => format!("{briefing} {standing}"),
-                }),
-            ),
+            (String::from("prose"), Json::String(prose.join(" "))),
         ];
         if !held.is_empty() {
             entries.push((String::from("licences_held"), Json::Array(held)));
@@ -251,6 +264,12 @@ impl Surface {
             let stakes = self.told_stakes(seat)?;
             if !stakes.is_empty() {
                 entries.push((String::from("known_stakes"), Json::Array(stakes)));
+            }
+            if !out.is_empty() {
+                entries.push((
+                    String::from("units_out"),
+                    Json::Array(told_units_out(&out)?),
+                ));
             }
         }
         Ok(Json::Object(entries))
@@ -312,6 +331,12 @@ impl Surface {
     ///   record resumed from a save of format version 4 holds no count, and
     ///   the prose says that in place of the lines
     ///   ([`strings::recap_unkept`]).
+    /// * **What it was told late** (M7's `sense2`; `docs/design/sensing.md`,
+    ///   section 7): one sentence a report its scouts carried home, or its
+    ///   commander told of a cut-off group's as the Push closed, in the order
+    ///   it was told, with when it was told and, where the two read apart, when
+    ///   it was seen ([`strings::reported_times`]). What was never told is not
+    ///   here, and the recap does not say that something is missing.
     /// * **The tally** (S2's plan, E15): the seat's own kills, shared kills,
     ///   losses and enemy value destroyed for the match so far, as the sim's
     ///   hashed per-seat counters stood when the segment ended
@@ -407,6 +432,7 @@ impl Surface {
             blast_lines(facts, seat, &mut prose, &mut unkept);
             study_recap_lines(facts, seat, &mut prose, &mut unkept);
             tamper_recap_lines(facts, seat, &mut prose, &mut unkept);
+            late_report_lines(facts, seat, &mut prose, &mut unkept);
             if let Some(sentence) = strings::recap_unkept(&unkept) {
                 prose.push(' ');
                 prose.push_str(&sentence);
@@ -636,13 +662,23 @@ impl Surface {
                 let hp = self.beacon_hit_points(row, id)?;
                 strings::own_beacon(&known.name, view::mandate_name(mandate), hp.0)
             }
-            Seen::Live { row } => {
+            Seen::Live { row, told } => {
                 let hp = self.beacon_hit_points(row, id)?;
-                strings::foreign_beacon_in_sight(&known.name, known.owner, hp)
+                with_word(
+                    strings::foreign_beacon_in_sight(&known.name, known.owner, hp),
+                    told,
+                )
             }
-            Seen::Remembered { age_ms } => {
-                strings::foreign_beacon_remembered(&known.name, known.owner, known.at, age_ms)
-            }
+            Seen::Remembered { told } => with_word(
+                strings::foreign_beacon_remembered(
+                    &known.name,
+                    known.owner,
+                    known.at,
+                    told.seen_ms,
+                    told.told_later(),
+                ),
+                told,
+            ),
         };
         let mut entries = vec![
             (String::from("summary"), summary),
@@ -1852,24 +1888,14 @@ impl Surface {
                     &mut entries,
                 )?;
             }
-            Seen::Live { row } => {
+            Seen::Live { row, told } => {
                 hit_points(&mut entries, self.beacon_hit_points(row, known.id)?);
-                entries.push((
-                    String::from("sighting_age_ms"),
-                    Json::Number(String::from("0")),
-                ));
+                told.push_seen(&mut entries)?;
+                told.push_told(&mut entries)?;
             }
-            Seen::Remembered { age_ms } => {
-                let age = i32::try_from(age_ms).map_err(|_| {
-                    Error::internal(said!(
-                        "a sighting {} ms old does not fit the wire's int32 age",
-                        age_ms
-                    ))
-                })?;
-                entries.push((
-                    String::from("sighting_age_ms"),
-                    Json::Number(age.to_string()),
-                ));
+            Seen::Remembered { told } => {
+                told.push_seen(&mut entries)?;
+                told.push_told(&mut entries)?;
             }
         }
         Ok(Json::Object(entries))
@@ -1938,18 +1964,11 @@ impl Surface {
                 }
             }
             if let Viewer::Seat(seat) = viewer {
-                for (id, at, owner, age_ms) in self.remembered_stakes(seat, vision)? {
+                for (id, at, owner, told) in self.remembered_stakes(seat, vision)? {
                     if found.iter().any(|(_, _, held, ..)| *held == id) {
                         continue;
                     }
-                    found.push((
-                        true,
-                        row_key(id)?,
-                        id,
-                        at,
-                        owner,
-                        Seen::Remembered { age_ms },
-                    ));
+                    found.push((true, row_key(id)?, id, at, owner, Seen::Remembered { told }));
                 }
             }
         }
@@ -2056,7 +2075,7 @@ impl Surface {
         let Viewer::Seat(seat) = viewer else {
             return Ok(None);
         };
-        let Some((id, at, owner, age_ms)) = self
+        let Some((id, at, owner, told)) = self
             .remembered_stakes(seat, vision)?
             .into_iter()
             .find(|(held, ..)| *held == id)
@@ -2071,7 +2090,7 @@ impl Surface {
             id,
             at,
             owner,
-            seen: Seen::Remembered { age_ms },
+            seen: Seen::Remembered { told },
         }))
     }
 
@@ -2190,12 +2209,34 @@ impl Surface {
         if !filter.visible(viewer, &audience) {
             return Ok(None);
         }
-        let seen = if viewer == Viewer::Seat(owner) {
-            Seen::Own { row }
-        } else {
-            Seen::Live { row }
+        let seen = match viewer {
+            Viewer::Seat(seat) if seat == owner => Seen::Own { row },
+            Viewer::Seat(seat) => {
+                let asset = AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(id))
+                    .map_err(|_| missing("asset id"))?;
+                Seen::Live {
+                    row,
+                    told: HeldLook::live(self, seat, asset)?,
+                }
+            }
+            // Memory and its word are a seat's; what these are shown is what
+            // stands.
+            Viewer::Spectator { .. } | Viewer::Admin => Seen::Live {
+                row,
+                told: HeldLook::NOW,
+            },
         };
         Ok(Some((id, at, owner, seen)))
+    }
+}
+
+/// `prose` of another seat's beacon, and that the look it is told by is
+/// unconfirmed, where it is.
+fn with_word(prose: String, told: HeldLook) -> String {
+    if told.unconfirmed {
+        format!("{prose} {}", strings::UNCONFIRMED_LOOK)
+    } else {
+        prose
     }
 }
 
@@ -2211,12 +2252,14 @@ enum Seen {
     Live {
         /// Its row of the beacon table.
         row: usize,
+        /// The word the seat's picture holds of it.
+        told: HeldLook,
     },
-    /// Another seat's, from the viewer's memory, last seen `age_ms` ago on
-    /// match game time.
+    /// Another seat's, from the viewer's memory.
     Remembered {
-        /// Game milliseconds since the seat last saw it.
-        age_ms: u32,
+        /// How long ago it was seen and told, on match game time, and whether
+        /// that look is unconfirmed.
+        told: HeldLook,
     },
 }
 
@@ -2361,6 +2404,23 @@ pub(crate) struct Remembered {
     /// for a sensor that tells the seat as it sees, and the tick of the report
     /// or the join that brought it otherwise, so never sooner than the look.
     pub told: pharmakos_sim::math::quantity::Tick,
+    /// Game milliseconds since the seat was told it, as [`Remembered::age_ms`]
+    /// counts since it was seen.
+    pub told_age_ms: u32,
+    /// Whether the look is unconfirmed (M7's `sense1b2`): only a Stake below
+    /// Vouched, or one in doubt, had it.
+    pub unconfirmed: bool,
+}
+
+impl Remembered {
+    /// How the seat holds it.
+    pub(crate) const fn held(&self) -> HeldLook {
+        HeldLook {
+            seen_ms: self.age_ms,
+            told_ms: self.told_age_ms,
+            unconfirmed: self.unconfirmed,
+        }
+    }
 }
 
 /// Every sighting `seat` holds, in the table's own `(seat, asset)` order: only
@@ -2428,6 +2488,7 @@ pub(crate) fn sightings_of(
             .get(row)
             .copied()
             .ok_or_else(|| short("told ticks"))?;
+        let confidence = table.words().get(row).ok_or_else(|| short("words"))?;
         let raw_blueprint = table
             .blueprints()
             .get(row)
@@ -2453,6 +2514,8 @@ pub(crate) fn sightings_of(
             at: view::voxel_of(place),
             age_ms: age_ms(now, seen_at)?,
             told: pharmakos_sim::math::quantity::Tick::new(told),
+            told_age_ms: age_ms(now, told)?,
+            unconfirmed: matches!(confidence, pharmakos_sim::picture::Word::Unconfirmed { .. }),
         });
     }
     Ok(out)
@@ -2959,6 +3022,237 @@ fn tamper_recap_lines(
     if !doubt.is_empty() {
         prose.push(' ');
         prose.push_str(&strings::recap_in_doubt(doubt, more));
+    }
+}
+
+/// What the calling seat was told in the segment later than it was seen (M7's
+/// `sense2`; `docs/design/sensing.md`, section 7), for [`Surface::get_recap`]: a
+/// sentence a report in the order it was told, at most
+/// [`RECAP_LINES_OF_A_KIND`] and then how many more; or, for a record that
+/// holds no list (one read from a save of format version 15 or earlier),
+/// [`strings::Unkept::Reports`] pushed onto `unkept`.
+fn late_report_lines(
+    facts: &RecapFacts,
+    seat: SeatId,
+    prose: &mut String,
+    unkept: &mut Vec<strings::Unkept>,
+) {
+    use crate::surface::Reported;
+    let Some(reports) = &facts.reports else {
+        unkept.push(strings::Unkept::Reports);
+        return;
+    };
+    let mut own = reports.iter().filter(|report| report.seat == seat);
+    for report in own.by_ref().take(RECAP_LINES_OF_A_KIND) {
+        let times = |several| strings::ReportTimes {
+            told: report.told_ms,
+            seen: report.seen_ms,
+            several,
+        };
+        prose.push(' ');
+        prose.push_str(&match report.what {
+            Reported::Found(at) => strings::recap_found_late(times(false), at),
+            Reported::Refreshed(looks) => {
+                strings::recap_refreshed_late(times(looks.get() > 1), looks.get())
+            }
+        });
+    }
+    if let Some(more) = NonZeroUsize::new(own.count()) {
+        prose.push(' ');
+        prose.push_str(&strings::recap_reports_unlisted(
+            RECAP_LINES_OF_A_KIND,
+            more,
+        ));
+    }
+}
+
+/// The calling seat's own units that are out in a Lull (M7's `sense2`;
+/// `docs/design/sensing.md`, sections 3.2 and 7): a row a home Stake and kind,
+/// by the Stake's ordinal and then the kind, with how many and how long ago
+/// the first of them left, in game milliseconds.
+///
+/// A unit is out when it was not in touch on the match's last tick: the sim
+/// keeps the tick each last was ([`pharmakos_sim::reports::LastReport::left`]),
+/// whatever list it was given since. A commander has no row there. **A unit
+/// that has fallen is not counted**, and nothing here says that one has: in a
+/// Lull a seat knows its own units and in what state they are (decisions-log
+/// item 351 (4)), so its other reads already show it the ones that stand, and
+/// a fallen one counted as out would be told apart by not being among them.
+/// Asked in a Lull only, so a loss its seat has not been told in a Push is
+/// told by no answer of this.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a living unit with no row, kind or
+/// standing home, which no tick leaves a seat still in the match.
+fn units_out(world: &World, seat: SeatId) -> Result<Vec<(u32, UnitKind, u32, u32)>, Error> {
+    let now = world.tick().raw();
+    let units = world.units();
+    let mut out: BTreeMap<(u32, u8), (UnitKind, u32, u32)> = BTreeMap::new();
+    for report in world.last_reports().rows() {
+        if report.seat != seat.raw() || report.lost || report.left >= now {
+            continue;
+        }
+        let missing = || {
+            Error::internal(said!(
+                "unit {} is out and has no row, kind or home that stands",
+                report.unit
+            ))
+        };
+        let row = units
+            .row_of(UnitId::new(report.unit))
+            .map_err(|_| missing())?;
+        let kind = UnitKind::from_id(report.kind).ok_or_else(missing)?;
+        let home = units
+            .home(row)
+            .and_then(|home| AssetId::of_beacon(home).ok())
+            .and_then(|home| crate::surface::standing_ordinal(world, home.raw()))
+            .ok_or_else(missing)?;
+        let (_, count, earliest) = out
+            .entry((home, report.kind))
+            .or_insert((kind, 0, report.left));
+        *count = count
+            .checked_add(1)
+            .ok_or_else(|| Error::internal("more units are out than a count holds"))?;
+        *earliest = report.left.min(*earliest);
+    }
+    out.into_iter()
+        .map(|((home, _), (kind, count, earliest))| Ok((home, kind, count, age_ms(now, earliest)?)))
+        .collect()
+}
+
+/// [`units_out`]'s rows as the briefing's prose says them, a page of them.
+fn units_out_sentence(rows: &[(u32, UnitKind, u32, u32)]) -> Option<String> {
+    let named = rows
+        .iter()
+        .map(|(home, kind, count, longest)| {
+            let home = pharmakos_sim::tables::own_beacon_name(*home);
+            (home, *kind, *count, *longest)
+        })
+        .collect::<Vec<(String, UnitKind, u32, u32)>>();
+    let (listed, more) = study_page(named);
+    strings::units_out(&listed, more)
+}
+
+/// [`units_out`]'s rows as the wire tells them (`GetBriefingResponse.units_out`).
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a time past the wire's `int32`.
+fn told_units_out(rows: &[(u32, UnitKind, u32, u32)]) -> Result<Vec<Json>, Error> {
+    rows.iter()
+        .map(|(home, kind, count, longest)| {
+            Ok(Json::Object(vec![
+                (
+                    String::from("beacon_id"),
+                    Json::String(pharmakos_sim::tables::own_beacon_name(*home)),
+                ),
+                (
+                    String::from("subtype"),
+                    Json::String(view::unit_subtype(*kind).to_owned()),
+                ),
+                (String::from("count"), Json::Number(count.to_string())),
+                (String::from("longest_out_ms"), wire_age(*longest)?),
+            ]))
+        })
+        .collect()
+}
+
+/// An age in game milliseconds as the wire's `int32` holds one.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for one past it, never clamped.
+fn wire_age(age_ms: u32) -> Result<Json, Error> {
+    let age = i32::try_from(age_ms).map_err(|_| {
+        Error::internal(said!(
+            "a sighting {} ms old does not fit the wire's int32 age",
+            age_ms
+        ))
+    })?;
+    Ok(Json::Number(age.to_string()))
+}
+
+/// How a seat holds one look of another seat's thing: how long ago it was
+/// seen, how long ago the seat was told it, and whether it is unconfirmed
+/// (`docs/design/sensing.md`, sections 3.3 and 7). Where an unconfirmed look
+/// has a trusted, older one kept beside it, this is the unconfirmed one, which
+/// is the newer; what stands still has one place, so the two agree on where.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct HeldLook {
+    /// Game milliseconds since it was last seen; 0 in live vision.
+    pub(crate) seen_ms: u32,
+    /// Game milliseconds since the seat was told that look, never more than
+    /// `seen_ms`; the same in live vision.
+    pub(crate) told_ms: u32,
+    /// Whether the look is unconfirmed.
+    pub(crate) unconfirmed: bool,
+}
+
+impl HeldLook {
+    /// A look taken now, and trusted.
+    pub(crate) const NOW: HeldLook = HeldLook {
+        seen_ms: 0,
+        told_ms: 0,
+        unconfirmed: false,
+    };
+
+    /// How `seat` holds the thing `asset` in its live vision now: at no age,
+    /// and with the word its picture holds of it, the last a sensor that tells
+    /// the seat had. Two sights are the seat's own and need no word of a
+    /// Stake's: its commander's, which is drawn as it happens and joins the
+    /// picture later (decisions-log item 360 (4)), and a seat's whose fog is
+    /// lifted.
+    pub(crate) fn live(surface: &Surface, seat: SeatId, asset: AssetId) -> Result<HeldLook, Error> {
+        let world = surface.host()?.world();
+        let table = world.sightings();
+        let by_a_stake = table
+            .slot_of(seat, asset.raw())
+            .and_then(|slot| table.look(slot))
+            .is_some_and(|look| look.is_unconfirmed());
+        let by_the_commander = || {
+            world
+                .commander_of(seat)
+                .and_then(|commander| AssetId::of_unit(commander).ok())
+                .and_then(|commander| world.sensor_of(commander))
+                .zip(world.asset_target(asset.raw()))
+                .is_some_and(|(eyes, target)| world.sensor_sees(&eyes, target))
+        };
+        Ok(HeldLook {
+            unconfirmed: by_a_stake && !surface.fog.unfogged(seat) && !by_the_commander(),
+            ..HeldLook::NOW
+        })
+    }
+
+    /// How long ago the seat was told, where that is later than it was seen.
+    pub(crate) fn told_later(self) -> Option<u32> {
+        (self.told_ms != self.seen_ms).then_some(self.told_ms)
+    }
+
+    /// `sighting_age_ms`, written wherever another seat's thing is told.
+    ///
+    /// # Errors
+    ///
+    /// As [`wire_age`].
+    pub(crate) fn push_seen(self, entries: &mut Vec<(String, Json)>) -> Result<(), Error> {
+        entries.push((String::from("sighting_age_ms"), wire_age(self.seen_ms)?));
+        Ok(())
+    }
+
+    /// `told_age_ms`, written only where it differs from the seen age, and
+    /// `unconfirmed`, written only where true.
+    ///
+    /// # Errors
+    ///
+    /// As [`wire_age`].
+    pub(crate) fn push_told(self, entries: &mut Vec<(String, Json)>) -> Result<(), Error> {
+        if let Some(told) = self.told_later() {
+            entries.push((String::from("told_age_ms"), wire_age(told)?));
+        }
+        if self.unconfirmed {
+            entries.push((String::from("unconfirmed"), Json::Bool(true)));
+        }
+        Ok(())
     }
 }
 
@@ -5067,6 +5361,7 @@ mod tests {
             ward_drops: Some(Vec::new()),
             study: Some(Vec::new()),
             tampering: Some(crate::surface::Tampering::default()),
+            reports: Some(Vec::new()),
         };
         let counted = facts(
             Some(vec![fire(0, 2), fire(1, 5), fire(0, 1)]),
@@ -5129,6 +5424,7 @@ mod tests {
             ward_drops: Some(Vec::new()),
             study: Some(Vec::new()),
             tampering: Some(crate::surface::Tampering::default()),
+            reports: Some(Vec::new()),
         };
         let lines = |facts: &super::RecapFacts, seat: u8| {
             let (mut prose, mut unkept) = (String::new(), Vec::new());
@@ -5183,6 +5479,7 @@ mod tests {
             ward_drops: Some(Vec::new()),
             study,
             tampering: Some(crate::surface::Tampering::default()),
+            reports: Some(Vec::new()),
         };
         let lines = |facts: &super::RecapFacts, seat: u8| {
             let (mut prose, mut unkept) = (String::new(), Vec::new());
@@ -5266,6 +5563,82 @@ mod tests {
         );
     }
 
+    /// M7's `sense2`: the recap lists a seat's own late reports alone, in the
+    /// order they were told, each with both its times, at most a page and then
+    /// how many more; a record that holds no list says so, and one that holds
+    /// none of the seat's says nothing, not that something is missing.
+    #[test]
+    fn the_recap_lists_a_seats_late_reports_in_the_order_told() {
+        use crate::surface::{LateReport, Reported};
+        use pharmakos_sim::math::quantity::Ms;
+        let report = |seat: u8, told: i32, seen: i32, what: Reported| LateReport {
+            seat: SeatId::new(seat),
+            told_ms: Ms::new(told),
+            seen_ms: Ms::new(seen),
+            what,
+        };
+        let facts = |reports: Option<Vec<LateReport>>| crate::surface::RecapFacts {
+            round: 2,
+            ticks: 100,
+            settled: Vec::new(),
+            dark: Vec::new(),
+            held: Vec::new(),
+            failures: Vec::new(),
+            dropped: 0,
+            tallies: Vec::new(),
+            sentry_fire: None,
+            blast_own: None,
+            ward_drops: None,
+            study: None,
+            tampering: None,
+            reports,
+        };
+        let told = |facts: &crate::surface::RecapFacts, seat: u8| {
+            let (mut prose, mut unkept) = (String::new(), Vec::new());
+            super::late_report_lines(facts, SeatId::new(seat), &mut prose, &mut unkept);
+            (prose, unkept)
+        };
+        let two = core::num::NonZeroU32::new(2).expect("two");
+        let one = core::num::NonZeroU32::MIN;
+        let held = facts(Some(vec![
+            report(0, 60_000, -90_000, Reported::Refreshed(two)),
+            report(1, 61_000, 30_000, Reported::Found(None)),
+            report(0, 310_000, 220_000, Reported::Found(Some([4, 5, 6]))),
+            report(0, 311_000, 300_000, Reported::Refreshed(one)),
+        ]));
+        assert_eq!(
+            told(&held, 0),
+            (
+                String::from(
+                    " Reported at 1:00, the first seen 1:30 before the Push began: 2 sightings \
+                     refreshed. Reported at 5:10, seen at 3:40: an enemy beacon at (4, 5, 6). \
+                     Reported at 5:11, seen at 5:00: 1 sighting refreshed."
+                ),
+                Vec::new()
+            )
+        );
+        assert_eq!(
+            told(&held, 1).0,
+            " Reported at 1:01, seen at 30 s: an enemy beacon."
+        );
+        assert_eq!(told(&held, 2), (String::new(), Vec::new()));
+        assert_eq!(
+            told(&facts(None), 0),
+            (String::new(), vec![crate::strings::Unkept::Reports])
+        );
+        let many =
+            vec![report(0, 100, 50, Reported::Found(None)); super::RECAP_LINES_OF_A_KIND + 3];
+        let (prose, _) = told(&facts(Some(many)), 0);
+        assert_eq!(
+            prose.matches("an enemy beacon.").count(),
+            super::RECAP_LINES_OF_A_KIND
+        );
+        assert!(
+            prose.ends_with("late reports; 3 more are not listed here."),
+            "{prose}"
+        );
+    }
+
     /// The recap's study lines name a page of each kind and count the rest,
     /// so one answer stays a page however large a record a save holds; and a
     /// bench closed once is told as one (M5's `study4`).
@@ -5289,6 +5662,7 @@ mod tests {
             ward_drops: Some(Vec::new()),
             study,
             tampering: Some(crate::surface::Tampering::default()),
+            reports: Some(Vec::new()),
         };
         let lines = |facts: &super::RecapFacts, seat: SeatId| {
             let (mut prose, mut unkept) = (String::new(), Vec::new());
@@ -5387,6 +5761,7 @@ mod tests {
             ward_drops: Some(Vec::new()),
             study: Some(Vec::new()),
             tampering,
+            reports: Some(Vec::new()),
         };
         let (mut prose, mut unkept) = (String::new(), Vec::new());
         super::tamper_recap_lines(&facts, seat, &mut prose, &mut unkept);
@@ -5551,6 +5926,7 @@ mod tests {
             ward_drops,
             study: Some(Vec::new()),
             tampering: Some(crate::surface::Tampering::default()),
+            reports: Some(Vec::new()),
         };
         let lines = |facts: &super::RecapFacts, seat: u8| {
             let (mut prose, mut unkept) = (String::new(), Vec::new());
@@ -5704,6 +6080,7 @@ mod tests {
             ward_drops: Some(Vec::new()),
             study: Some(Vec::new()),
             tampering: Some(crate::surface::Tampering::default()),
+            reports: Some(Vec::new()),
         };
         let row = |seat: &str, round: u32| {
             Json::Object(vec![
