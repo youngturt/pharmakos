@@ -772,7 +772,7 @@ fn a_challenge_is_told_read_once_on_the_tick_it_has_run_its_time() {
             .expect("the contact was challenged");
         let wanted = ChallengeRead {
             answered,
-            contact_kind: kind.id(),
+            contact: pharmakos_sim::events::ContactKind::Unit(kind),
             contact_seat: seat,
             machine: pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
         };
@@ -1131,8 +1131,13 @@ fn a_mark_by_a_stake_not_in_doubt_confirms_the_contact() {
     let mut save = Snapshot::capture(runner.world()).expect("between ticks");
     let beat = save.mark_posted[0];
     save.mark_seat.push(SEAT.raw());
-    save.mark_unit.push(raider.raw());
+    save.mark_contact.push(raider.raw());
+    save.mark_contact_seat.push(save.mark_contact_seat[0]);
+    save.mark_contact_kind.push(save.mark_contact_kind[0]);
     save.mark_poster.push(home_of(runner.world(), b).raw());
+    save.mark_marker
+        .push(AssetId::of_structure(b).expect("an asset").raw());
+    save.mark_at.push(save.mark_at[0]);
     save.mark_posted.push(beat);
     save.mark_seen.push(save.mark_seen[0]);
     let mut runner = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
@@ -1157,12 +1162,16 @@ fn a_trusted_mark_is_held_though_a_stake_in_doubt_filled_the_room() {
         let mut runner = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
         let world = runner.world_mut();
         let here = field(world);
+        // A Stake of their own, so what they draw darkens no Stake the
+        // raider is homed to.
+        let far = ground(world, here, 14, 40);
+        let theirs = beacon(world, SeatId::new(1), far);
         let contacts: Vec<u32> = (0..4)
             .flat_map(|north| (0..4).map(move |east| (14 + east, -14 - north)))
             .map(|(dx, dy)| {
                 let spot = ground(world, here, dx, dy);
                 world
-                    .field_unit(SEAT, other, UnitKind::Scout, spot)
+                    .field_unit(SeatId::new(1), theirs, UnitKind::Scout, spot)
                     .expect("a unit that stands")
                     .raw()
             })
@@ -1190,12 +1199,12 @@ fn a_trusted_mark_is_held_though_a_stake_in_doubt_filled_the_room() {
         assert_eq!(held.len(), contacts.len(), "the room is full");
         assert_eq!(
             held.iter()
-                .any(|row| row.poster == trusted && row.unit == raider.raw()),
+                .any(|row| row.poster == trusted && row.contact == raider.raw()),
             doubt,
             "in doubt: {doubt}: {feed:?}"
         );
         assert_eq!(
-            held.iter().any(|row| row.unit == contacts[0]),
+            held.iter().any(|row| row.contact == contacts[0]),
             !doubt,
             "the oldest gives its room"
         );

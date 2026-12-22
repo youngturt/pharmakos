@@ -653,7 +653,7 @@ mod tests {
         let read = |answered| {
             ChallengeRead {
                 answered,
-                contact_kind: UnitKind::Raider.id(),
+                contact: pharmakos_sim::events::ContactKind::Unit(UnitKind::Raider),
                 contact_seat: SeatId::new(u8::from(!answered)),
                 machine: pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
             }

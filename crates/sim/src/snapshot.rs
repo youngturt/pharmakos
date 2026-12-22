@@ -335,7 +335,14 @@ use serde::{Deserialize, Serialize};
 /// ([`BlocksFile::struck_kinds`]), each Stake's last report (`beacon_reported_at`), and when
 /// each unit left with its last report (`last_reports`). A version-28 file is
 /// refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 29;
+///
+/// **Version 30 is marks as places** (M7's `sense1b2-marks`;
+/// `docs/design/sensing.md`, sections 4.1 and 7). A mark names its contact by
+/// asset id with its seat and kind, the machine that marked it last and the
+/// place it was last seen at (`mark_contact`, which replaces `mark_unit`,
+/// `mark_contact_seat`, `mark_contact_kind`, `mark_marker` and `mark_at`). A
+/// version-29 file is refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 30;
 
 /// One unconfirmed look as the snapshot carries it: its row; whether a trusted
 /// look is kept beside it, a byte; and that look's place (three raw Q16.16
@@ -353,6 +360,80 @@ const STRUCK_DOUBTFUL: u8 = 2;
 /// (three raw Q16.16 coordinates), and whether it is lost, a byte
 /// ([`crate::reports::LastReport`]).
 pub type LastReportRow = (u32, u8, u8, u32, u32, [i32; 3], u8);
+
+/// Whether the mark `row` is one a run could have written, against the tables
+/// it names things of.
+///
+/// * Its contact is a unit, a structure or a Stake of another seat than its
+///   own, and its id is one its table has given. One that still stands is of
+///   the kind and seat the mark says; a structure left a ruin is nobody's, and
+///   of its kind still.
+/// * It was marked by a gun of its poster's: a structure's, or its poster's
+///   own beacon, which is a core's gun. A gun that has fallen since leaves its
+///   mark, which lapses; one that stands is the mark's seat's, or a ruin.
+fn mark_agrees(
+    row: &crate::marks::MarkRow,
+    beacons: &crate::tables::BeaconTable,
+    units: &UnitTable,
+    structures: &crate::tables::StructureTable,
+) -> bool {
+    use crate::knowledge::AssetId;
+    use crate::tables::{StructureId, UnitId};
+    let contact = AssetId::new(row.contact);
+    let marker = AssetId::new(row.marker);
+    // The seat and kind the tables hold for `asset`, or `None` for one that
+    // has gone from them.
+    let held = |asset: AssetId| match asset.tag() {
+        AssetId::TAG_UNIT => {
+            let at = units.row_of(UnitId::new(asset.index())).ok()?.index();
+            Some((*units.seats().get(at)?, *units.kinds().get(at)?))
+        }
+        AssetId::TAG_STRUCTURE => {
+            let id = StructureId::new(asset.index());
+            let at = structures.row_of(id).ok()?.index();
+            Some((*structures.seats().get(at)?, *structures.kinds().get(at)?))
+        }
+        AssetId::TAG_BEACON => {
+            let at = beacons.row_of(BeaconId::new(asset.index())).ok()?.index();
+            Some((
+                *beacons.seats().get(at)?,
+                crate::events::ContactKind::Stake.id(),
+            ))
+        }
+        _ => None,
+    };
+    // An id its table has given: its row holds that generation or a later one.
+    let given = |asset: AssetId| {
+        let ids = match asset.tag() {
+            AssetId::TAG_UNIT => units.ids(),
+            AssetId::TAG_STRUCTURE => structures.ids(),
+            AssetId::TAG_BEACON => beacons.ids(),
+            _ => return false,
+        };
+        let (Ok(row), Ok(generation)) = (asset.row(), asset.generation()) else {
+            return false;
+        };
+        let latest = ids.get(row.index()).map(|id| crate::ids::unpack(*id));
+        matches!(latest, Some(Ok((_, latest))) if latest >= generation)
+    };
+    let is_ruin = |asset: AssetId, seat: u8| {
+        asset.tag() == AssetId::TAG_STRUCTURE && !SeatId::new(seat).is_some()
+    };
+    let contact_agrees = given(contact)
+        && row.contact_seat != row.seat
+        && held(contact).is_none_or(|(seat, kind)| {
+            kind == row.kind.id() && (seat == row.contact_seat || is_ruin(contact, seat))
+        });
+    let marker_agrees = match marker.tag() {
+        AssetId::TAG_BEACON => marker.index() == row.poster.raw(),
+        AssetId::TAG_STRUCTURE => {
+            given(marker)
+                && held(marker).is_none_or(|(seat, _)| seat == row.seat || is_ruin(marker, seat))
+        }
+        _ => false,
+    };
+    contact_agrees && marker_agrees
+}
 
 /// `words`' unconfirmed rows, ascending.
 fn unconfirmed_of<'a>(
@@ -1062,10 +1143,20 @@ pub struct Snapshot {
     /// S4's slice 3, Mark (version 22): each mark's seat, in the table's
     /// order ([`crate::marks::MarkTable`]).
     pub mark_seat: Vec<u8>,
-    /// Each mark's contact, by raw unit id.
-    pub mark_unit: Vec<u32>,
+    /// Each mark's contact, by raw asset id: a unit, a structure or a Stake
+    /// (version 30; a raw unit id before it, which is the same number).
+    pub mark_contact: Vec<u32>,
+    /// The seat of each mark's contact (version 30).
+    pub mark_contact_seat: Vec<u8>,
+    /// What each mark's contact is, its kind's id in its own table
+    /// ([`crate::events::ContactKind::id`]; version 30).
+    pub mark_contact_kind: Vec<u8>,
     /// Each mark's posting Stake, by raw beacon id.
     pub mark_poster: Vec<u32>,
+    /// The machine that marked each last, by raw asset id (version 30).
+    pub mark_marker: Vec<u32>,
+    /// Each mark's place, three raw Q16.16 coordinates (version 30).
+    pub mark_at: Vec<[i32; 3]>,
     /// The beat each mark was first posted on.
     pub mark_posted: Vec<u32>,
     /// The beat each mark was last marked on.
@@ -1329,8 +1420,12 @@ impl Default for Snapshot {
             cable_far: Vec::new(),
             cable_bits: Vec::new(),
             mark_seat: Vec::new(),
-            mark_unit: Vec::new(),
+            mark_contact: Vec::new(),
+            mark_contact_seat: Vec::new(),
+            mark_contact_kind: Vec::new(),
             mark_poster: Vec::new(),
+            mark_marker: Vec::new(),
+            mark_at: Vec::new(),
             mark_posted: Vec::new(),
             mark_seen: Vec::new(),
             target_line: Vec::new(),
@@ -1817,6 +1912,7 @@ impl Snapshot {
         let structures = world.structures();
         let wrecks = world.wrecks();
         let targets = world.targets();
+        let marks = world.marks().rows();
         let sightings = world.sightings();
         let credit = world.credit();
         let voxels = world.voxels();
@@ -2150,16 +2246,15 @@ impl Snapshot {
                 .iter()
                 .map(|c| u8::from(c.reported_whole) | (u8::from(c.ever_whole) << 1))
                 .collect(),
-            mark_seat: world.marks().rows().iter().map(|m| m.seat).collect(),
-            mark_unit: world.marks().rows().iter().map(|m| m.unit).collect(),
-            mark_poster: world
-                .marks()
-                .rows()
-                .iter()
-                .map(|m| m.poster.raw())
-                .collect(),
-            mark_posted: world.marks().rows().iter().map(|m| m.posted).collect(),
-            mark_seen: world.marks().rows().iter().map(|m| m.seen).collect(),
+            mark_seat: marks.iter().map(|m| m.seat).collect(),
+            mark_contact: marks.iter().map(|m| m.contact).collect(),
+            mark_contact_seat: marks.iter().map(|m| m.contact_seat).collect(),
+            mark_contact_kind: marks.iter().map(|m| m.kind.id()).collect(),
+            mark_poster: marks.iter().map(|m| m.poster.raw()).collect(),
+            mark_marker: marks.iter().map(|m| m.marker).collect(),
+            mark_at: marks.iter().map(|m| m.at.map(Fx::raw)).collect(),
+            mark_posted: marks.iter().map(|m| m.posted).collect(),
+            mark_seen: marks.iter().map(|m| m.seen).collect(),
             target_line: targets.lines().to_vec(),
             study_house: world
                 .study()
@@ -2582,7 +2677,7 @@ impl Snapshot {
         let (voxels, chunks, features, bore, generated) = self.restore_store(world, seat_count)?;
         let cables = self.restore_cables(&beacons, seat_count, &voxels)?;
         Self::check_cable_targets(&beacons, &targets, &cables)?;
-        let marks = self.restore_marks(&beacons, seat_count)?;
+        let marks = self.restore_marks(&beacons, &units, &structures, seat_count)?;
         // A held seam names a seam of the regenerated map, or none: an index
         // past the table, or one naming a vent, describes no beacon this sim
         // builds.
@@ -4358,57 +4453,84 @@ impl Snapshot {
     /// [`SnapshotError::OutOfRange`] for what no run writes: a seat past the
     /// match's, a poster that is a live beacon of another seat, a mark last
     /// seen before it was posted or after the file's tick, one Stake marking
-    /// one contact twice, or a seat over its room.
+    /// one contact twice, a seat over its room, a contact or a marking machine
+    /// the tables gainsay (`mark_agrees`).
     fn restore_marks(
         &self,
         beacons: &crate::tables::BeaconTable,
+        units: &UnitTable,
+        structures: &crate::tables::StructureTable,
         seat_count: u32,
     ) -> Result<Vec<crate::marks::MarkRow>, SnapshotError> {
+        const WHAT: &str = "mark";
         let n = self.mark_seat.len();
-        if self.mark_unit.len() != n
-            || self.mark_poster.len() != n
-            || self.mark_posted.len() != n
-            || self.mark_seen.len() != n
-        {
-            return Err(SnapshotError::Ragged("mark"));
+        let lengths = [
+            self.mark_contact.len(),
+            self.mark_contact_seat.len(),
+            self.mark_contact_kind.len(),
+            self.mark_poster.len(),
+            self.mark_marker.len(),
+            self.mark_at.len(),
+            self.mark_posted.len(),
+            self.mark_seen.len(),
+        ];
+        if lengths.iter().any(|length| *length != n) {
+            return Err(SnapshotError::Ragged(WHAT));
         }
         let mut rows: Vec<crate::marks::MarkRow> = Vec::with_capacity(n);
-        for ((((seat, unit), poster), posted), seen) in self
+        let columns = self
             .mark_seat
             .iter()
-            .zip(&self.mark_unit)
+            .zip(&self.mark_contact)
+            .zip(&self.mark_contact_seat)
+            .zip(&self.mark_contact_kind)
             .zip(&self.mark_poster)
+            .zip(&self.mark_marker)
+            .zip(&self.mark_at)
             .zip(&self.mark_posted)
-            .zip(&self.mark_seen)
+            .zip(&self.mark_seen);
+        for ((((((((seat, contact), contact_seat), kind), poster), marker), at), posted), seen) in
+            columns
         {
-            let poster = BeaconId::new(*poster);
+            let kind = crate::events::ContactKind::of_tag(
+                crate::knowledge::AssetId::new(*contact).tag(),
+                *kind,
+            )
+            .ok_or(SnapshotError::OutOfRange(WHAT))?;
+            let row = crate::marks::MarkRow {
+                seat: *seat,
+                contact: *contact,
+                contact_seat: *contact_seat,
+                kind,
+                poster: BeaconId::new(*poster),
+                marker: *marker,
+                at: at.map(Fx::from_raw),
+                posted: *posted,
+                seen: *seen,
+            };
             // A Stake freed after the mark pass of the file's tick leaves a
             // mark the next pass drops: a poster with no live row is a mark a
             // run writes, and one that names another seat's Stake is not.
             let of_seat = beacons
-                .row_of(poster)
-                .map_or(true, |row| beacons.seats().get(row.index()) == Some(seat));
+                .row_of(row.poster)
+                .map_or(true, |at| beacons.seats().get(at.index()) == Some(seat));
             let held = rows.iter().filter(|row| row.seat == *seat).count();
             if u32::from(*seat) >= seat_count
+                || u32::from(*contact_seat) >= seat_count
                 || !of_seat
                 || seen < posted
                 || *seen > self.tick
-                || rows
-                    .iter()
-                    .any(|row| row.seat == *seat && row.unit == *unit && row.poster == poster)
+                || rows.iter().any(|held| {
+                    (held.seat, held.contact, held.poster) == (*seat, *contact, row.poster)
+                })
                 || u32::try_from(held)
                     .ok()
                     .is_none_or(|held| held >= crate::marks::MARKS_PER_SEAT)
+                || !mark_agrees(&row, beacons, units, structures)
             {
-                return Err(SnapshotError::OutOfRange("mark"));
+                return Err(SnapshotError::OutOfRange(WHAT));
             }
-            rows.push(crate::marks::MarkRow {
-                seat: *seat,
-                unit: *unit,
-                poster,
-                posted: *posted,
-                seen: *seen,
-            });
+            rows.push(row);
         }
         Ok(rows)
     }

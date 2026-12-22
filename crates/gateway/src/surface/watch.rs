@@ -1432,7 +1432,7 @@ fn marks_of<V: Vision>(
     let mut names: Vec<String> = Vec::new();
     let mut confirmed = false;
     for mark in world.marks().rows() {
-        if mark.unit != unit || !private_to(viewer, Some(mark.seat)) {
+        if mark.contact != unit || !private_to(viewer, Some(mark.seat)) {
             continue;
         }
         // A mark whose Stake is gone names nothing: the sim drops it at its
