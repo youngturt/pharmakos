@@ -8486,6 +8486,58 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
         );
     }
 
+    /// The leg jobs over their shards (decisions-log item 365). The macOS leg's
+    /// job waits for no macOS runner, since it only merges and compares files,
+    /// while every shard still runs on the operating system it is named for;
+    /// and a leg with a shard that sent no report uploads nothing for the
+    /// cross-OS guard, which could otherwise read that part in place of the
+    /// whole a re-run uploads.
+    #[test]
+    fn the_macos_leg_only_reads_files_and_no_leg_uploads_a_part() {
+        let ci = include_str!("../../.github/workflows/ci.yml");
+        let job = |name: &str| -> &str {
+            let start = format!("\n  {name}:\n");
+            let rest = ci
+                .find(&start)
+                .and_then(|at| ci.get(at + start.len()..))
+                .unwrap_or_else(|| panic!("no job {name}"));
+            // The next line at a job's own indentation ends it.
+            let end = rest
+                .match_indices("\n  ")
+                .map(|(at, _)| at)
+                .find(|at| {
+                    rest.get(at + 3..)
+                        .is_some_and(|next| !next.starts_with([' ', '#']))
+                })
+                .unwrap_or(rest.len());
+            rest.get(..end).unwrap_or(rest)
+        };
+        for (system, os, runner) in [
+            ("ubuntu", "ubuntu-latest", "${{ matrix.os }}"),
+            ("windows", "windows-latest", "${{ matrix.os }}"),
+            ("macos", "macos-latest", "ubuntu-latest"),
+        ] {
+            let shard = job(&format!("ci-shard-{system}"));
+            let leg = job(&format!("ci-{system}"));
+            for (job, runner) in [(shard, "${{ matrix.os }}"), (leg, runner)] {
+                assert!(job.contains(&format!("\n    runs-on: {runner}\n")), "{job}");
+                assert!(job.contains(&format!("\n        os: [{os}]\n")), "{job}");
+            }
+        }
+        let upload = ci
+            .split("      - name: Upload what the cross-OS guard compares\n")
+            .nth(1)
+            .expect("the leg's upload step");
+        let gate = upload
+            .lines()
+            .find(|line| line.starts_with("        if: "))
+            .expect("the upload's gate");
+        assert!(
+            gate.contains("always()") && gate.contains("&& steps.shards.outputs.missing == ''"),
+            "{gate}"
+        );
+    }
+
     /// The split spreads by name, through the paths the steps themselves
     /// take: `shard_part` for `test` and `test-research` (with each unit's
     /// own key, its name included), and `scenario_on_shard` for `scenario`,
@@ -8583,16 +8635,22 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
         for (what, wanted) in [
             (
                 "the step starts from no failure, on the fast path until a shard says otherwise",
-                vec![r#"failed="""#, "prose=true", r#"prose_shards="""#],
+                vec![
+                    r#"failed="""#,
+                    r#"missing="""#,
+                    "prose=true",
+                    r#"prose_shards="""#,
+                ],
             ),
             (
-                "a shard with no report fails",
+                "a shard with no report fails, and is counted as missing",
                 vec![
                     every_shard,
                     report,
                     r#"if [ ! -f "$report" ]; then"#,
                     "~sent no report",
                     failed,
+                    r#"missing="${missing} ${n}""#,
                     "prose=false",
                     "continue",
                 ],
@@ -8637,10 +8695,11 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
                 ],
             ),
             (
-                "the fast path and the failed shards are the step's outputs",
+                "the fast path, the failed shards and the missing ones are the step's outputs",
                 vec![
                     r#"echo "prose_only=${prose}" >> "$GITHUB_OUTPUT""#,
                     r#"echo "failed=${failed}" >> "$GITHUB_OUTPUT""#,
+                    r#"echo "missing=${missing# }" >> "$GITHUB_OUTPUT""#,
                 ],
             ),
         ] {

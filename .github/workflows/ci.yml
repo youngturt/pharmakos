@@ -507,7 +507,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The download gives each artefact a folder of its own unless it finds only one,
+          # which it unpacks straight into `path`. Put that one in its folder, by the
+          # number in its own report, so the shard that did report is not called missing.
+          if [ -f shards/status.txt ]; then
+            n=$(sed -n 's|^shard=\([0-9][0-9]*\)/.*|\1|p' shards/status.txt | head -n 1)
+            mkdir lone-shard
+            find shards -mindepth 1 -maxdepth 1 -exec mv {} lone-shard/ \;
+            mv lone-shard "shards/shard-${{ matrix.os }}-${n:-0}"
+          fi
           failed=""
+          missing=""
           prose=true
           prose_shards=""
           for n in $(seq 1 "${CI_SHARDS}"); do
@@ -515,6 +525,7 @@ jobs:
             if [ ! -f "$report" ]; then
               echo "::error::shard ${n} of ${CI_SHARDS} (${{ matrix.os }}) sent no report: it never ran, or stopped before its upload"
               failed="${failed} ${n}"
+              missing="${missing} ${n}"
               prose=false
               continue
             fi
@@ -563,6 +574,7 @@ jobs:
           failed=$(printf '%s\n' $failed | sort -un | paste -sd ' ' -)
           echo "prose_only=${prose}" >> "$GITHUB_OUTPUT"
           echo "failed=${failed}" >> "$GITHUB_OUTPUT"
+          echo "missing=${missing# }" >> "$GITHUB_OUTPUT"
 
       - name: Only prose changed, so there is nothing to merge
         if: steps.shards.outputs.prose_only == 'true'
@@ -639,7 +651,13 @@ jobs:
         # `always()` hands the guard whatever the shards produced before a later step
         # failed; a leg whose shards produced none of it makes the upload an error, and the
         # guard is red, which is right. Not on the fast path, where nothing was produced.
-        if: always() && steps.shards.outputs.prose_only != 'true'
+        #
+        # And not while a shard sent no report (decisions-log item 365): its job is then
+        # re-run, usually because no runner took it, and this leg job with it. An artefact
+        # uploaded here in part would stay beside the re-run's whole one under one name, and
+        # the guard's download takes the higher id of the two, which is not always the later.
+        # The guard is red without it either way.
+        if: always() && steps.shards.outputs.prose_only != 'true' && steps.shards.outputs.missing == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cross-os-${{ matrix.os }}
@@ -686,10 +704,15 @@ jobs:
   ci-macos:
     name: cargo xtask ci (${{ matrix.os }})
     # macos-latest's leg: the same job as `ci-ubuntu`, whose comments say why (its steps
-    # are that job's, by the YAML alias `*leg-steps`).
+    # are that job's, by the YAML alias `*leg-steps`), but on a Linux runner (decisions-log
+    # item 365): it builds nothing of the game and tests nothing on macOS. It reads the
+    # macOS shards' reports, merges the files they wrote on macOS and compares those bytes
+    # with the committed goldens, which any host does alike, and GitHub often has no macOS
+    # runner to spare. `matrix.os` stays macos-latest: it names the leg, its shards and
+    # its artefact. The shards themselves run on macOS.
     needs: ci-shard-macos
     if: ${{ !cancelled() }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
       prose_only: ${{ steps.shards.outputs.prose_only }}
