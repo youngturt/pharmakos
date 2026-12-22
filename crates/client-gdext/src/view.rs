@@ -1831,6 +1831,7 @@ mod tests {
             },
             next_cursor: "c".to_owned(),
             complete,
+            ..GetViewResponse::default()
         };
         let mut value = json::encode_json(&response).expect("encodes");
         if let Json::Object(entries) = &mut value {
@@ -2110,6 +2111,7 @@ mod tests {
                     .collect(),
                 next_cursor: "c".to_owned(),
                 complete,
+                ..GetViewResponse::default()
             };
             decode_page(&json::encode_json(&response).expect("encodes")).expect("a page")
         };
@@ -2166,6 +2168,7 @@ mod tests {
             entities,
             next_cursor: "c".to_owned(),
             complete: true,
+            ..GetViewResponse::default()
         };
         json::encode_json(&response).expect("encodes")
     }

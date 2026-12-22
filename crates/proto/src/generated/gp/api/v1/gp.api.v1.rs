@@ -583,7 +583,9 @@ pub struct GetBriefingResponse {
     /// The seat's lines of study, judgement then kin, each with its proof and
     /// its benches (M5's `study2`; `study.md` sections 3.3 and 3.9). The seat's
     /// OWN: no seat reads another seat's proof here. Left out while the seat
-    /// has never raised a Proving House, entered proof or held a step.
+    /// has never raised a Proving House, entered proof or held a step. Outside a
+    /// Lull, a bench at a Stake told at its last report
+    /// (`BeaconSummary.last_report_age_ms`) is left out, its proof with it.
     #[prost(message, repeated, tag="16")]
     pub study: ::prost::alloc::vec::Vec<StudyLine>,
     /// What the seat's own fire hit of its own in the last Push (M5's
@@ -1217,6 +1219,9 @@ pub struct Tally {
     #[prost(uint32, tag="2")]
     pub shared_kills: u32,
     /// This seat's own assets destroyed, whatever destroyed them.
+    /// While a recap is open, GetRecapResponse.tally leaves out those the seat
+    /// was not told of (M7's `sense2-push`; docs/design/sensing.md, section 7);
+    /// the next Lull counts them.
     #[prost(uint32, tag="3")]
     pub losses: u32,
     /// The enemy value this seat destroyed, whole $: its settled shares of the
@@ -1308,7 +1313,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ListBeaconsRespons
 /// stands — the frozen snapshot's in a Lull or a recap, the live world's in a
 /// Push.
 ///
-/// A seat's OWN beacon carries all four. ANOTHER seat's beacon carries `owner`
+/// A seat's OWN beacon carries all four, unless it is told at its last report
+/// (`last_report_age_ms`). ANOTHER seat's beacon carries `owner`
 /// and, of the fields from 7 up, what S2's decision 5 shows (below), and
 /// nothing more: its core flag, priority and power state are that seat's
 /// business (spec section 3 names only a seat's own), and are left unset rather
@@ -1335,7 +1341,8 @@ pub struct BeaconSummary {
     /// this surface answers with is (decisions-log item 80): "normal".
     #[prost(enumeration="super::super::v1::interface_row::QuartermasterPriority", tag="5")]
     pub priority: i32,
-    /// OWN beacons only: false while the beacon is browned out (dormant).
+    /// OWN beacons only: false while the beacon is browned out (dormant). It
+    /// says nothing while `last_report_age_ms` is set.
     #[prost(bool, tag="6")]
     pub powered: bool,
     // Fields 7 to 9 are S2's (the register's S2-11), and what they show of
@@ -1345,9 +1352,10 @@ pub struct BeaconSummary {
     // power state, units by role and build progress are never shown for
     // another seat's beacon, and this message has no field for them.
 
-    /// Hit points now, whole HP. A seat's OWN beacons always carry it; another
-    /// seat's beacon carries it only while it is in the seat's live vision, and
-    /// is left unset when the seat knows it from memory.
+    /// Hit points now, whole HP. A seat's OWN beacons carry it unless
+    /// `last_report_age_ms` is set; another seat's beacon carries it only while
+    /// it is in the seat's live vision, and is left unset when the seat knows it
+    /// from memory.
     #[prost(uint32, optional, tag="7")]
     pub hp: ::core::option::Option<u32>,
     /// The beacon's maximum hit points, whole HP, present exactly when `hp` is,
@@ -1406,6 +1414,15 @@ pub struct BeaconSummary {
     /// and says nothing of the older.
     #[prost(bool, tag="20")]
     pub unconfirmed: bool,
+    /// OWN beacons only, outside a Lull: game milliseconds since the last report
+    /// of a Stake whose group does not speak for the seat, while no sensor that
+    /// tells the seat sees it (M7's `sense2-push`; docs/design/sensing.md,
+    /// section 7), always above 0. Such a row carries its id, its place, its
+    /// owner, `core` and this, and nothing of how the Stake is now, nor does
+    /// `get_beacon` beside it. Unset on every other beacon, and in a Lull, where
+    /// a seat knows all its own.
+    #[prost(int32, optional, tag="21")]
+    pub last_report_age_ms: ::core::option::Option<i32>,
 }
 impl ::prost::Name for BeaconSummary {
 const NAME: &'static str = "BeaconSummary";
@@ -4127,6 +4144,19 @@ pub struct GetViewResponse {
     /// False while more pages of this view are waiting.
     #[prost(bool, tag="5")]
     pub complete: bool,
+    /// True where this match has the Push view's test switch
+    /// (`set_unreported_view`) and this view is one it changes: only for the
+    /// seat token the host minted for its own client, in a match whose host was
+    /// started with it (M7's `sense2-push`; docs/design/sensing.md, section 7).
+    /// A client draws the switch only while this says so. False to every other
+    /// reader, whatever the match has.
+    #[prost(bool, tag="6")]
+    pub unreported_view_available: bool,
+    /// True while that switch is on, in every phase, so a client that connects
+    /// again draws its banner right. It changes a Push's view and no other. Only
+    /// ever true where `unreported_view_available` is.
+    #[prost(bool, tag="7")]
+    pub unreported_view_on: bool,
 }
 impl ::prost::Name for GetViewResponse {
 const NAME: &'static str = "GetViewResponse";
@@ -4409,14 +4439,15 @@ pub struct ViewEntity {
     /// On an armed unit, structure or core this viewer is sent, in a Push: true
     /// when its weapon fired since this viewer's last complete listing of
     /// entities, at a tick when its sensors covered the gun's place as the tick
-    /// settled (the test a world event's witnesses are stamped by), or to a
-    /// viewer that owns the gun or whose fog is lifted when it is told, as a
-    /// world line is read (decisions-log item 289, which replaced item 283's
-    /// window). A spectator with no fog is told every shot; a spectator with fog
-    /// and the admin, none. So a client hears each shot of a gun it saw fire,
-    /// however it timed its listings. A viewer's first listing carries none. Several shots between two listings are one. Absent
-    /// in every phase but a Push, on an asset with no weapon, and on everything
-    /// else; the gateway never writes it false.
+    /// settled (the test a world event's witnesses are stamped by) or when the gun
+    /// was its own and in touch (M7's `sense2-push`), or to a viewer whose fog is
+    /// lifted when it is told, as a world line is read (decisions-log item 289,
+    /// which replaced item 283's window). A spectator with no fog is told every
+    /// shot; a spectator with fog and the admin, none. So a client hears each shot
+    /// of a gun it saw fire, however it timed its listings. A viewer's first
+    /// listing carries none. Several shots between two listings are one. Absent in
+    /// every phase but a Push, on an asset with no weapon, and on everything else;
+    /// the gateway never writes it false.
     #[prost(bool, optional, tag="27")]
     pub fired: ::core::option::Option<bool>,
     /// A gun with no arc, its reach in whole voxels: its weapon's range from
@@ -4502,6 +4533,31 @@ pub struct ViewEntity {
     /// everything else.
     #[prost(message, optional, tag="37")]
     pub hand_work: ::core::option::Option<HandWork>,
+    /// True on a thing this view shows and the seat has not been told: only in a
+    /// Push, only while the test switch `set_unreported_view` is on, and only in
+    /// the view that switch changes (M7's `sense2-push`; docs/design/sensing.md,
+    /// section 7). On a thing of the seat's own, it is out of touch and drawn as
+    /// it stands; on any other, only a sensor out of touch sees it; on a cable,
+    /// only such a sensor sees where it is cut; on a wall, one of its voxels.
+    /// The gateway never writes it false.
+    #[prost(bool, optional, tag="38")]
+    pub unreported: ::core::option::Option<bool>,
+    /// On a unit, a structure or a Stake of the viewer's own seat that is out of
+    /// touch, while no sensor that tells the seat sees it: how long ago its last
+    /// report was, in game milliseconds, always above 0 (M7's `sense2-push`;
+    /// docs/design/sensing.md, section 7). Only outside a Lull, where a seat
+    /// knows all its own. The entity stands where it was reported, as the kind of
+    /// thing it is, and carries nothing of how it is now: `hp`, a unit's
+    /// `heading`, a Stake's sphere, study and surety, `building`, `stripped`,
+    /// `in_doubt` and `fired` are all unset; a Stake's `grade` is the one its
+    /// pressed record holds, which only the seat's own commander writes, as is a
+    /// Sentry's `heading`; and a structure's age is its Stake's, or the time since
+    /// it was raised where that is less. A unit or a structure that has fallen
+    /// where its seat cannot know is still listed so, and nothing here says that
+    /// it fell. A Stake that has fallen is not listed. The seat's commander never
+    /// carries it. Unset on everything else.
+    #[prost(int32, optional, tag="39")]
+    pub last_report_age_ms: ::core::option::Option<i32>,
 }
 /// Nested message and enum types in `ViewEntity`.
 pub mod view_entity {
@@ -4784,6 +4840,39 @@ impl ::prost::Name for ReportHostClockResponse {
 const NAME: &'static str = "ReportHostClockResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ReportHostClockResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ReportHostClockResponse".into() }}
+/// Turn the Push view's test switch on or off (M7's `sense2-push`;
+/// docs/design/sensing.md, section 7).
+///
+/// While it is on, the view a Push sends under the seat token the host minted
+/// for its own client also carries what every sensor of that seat's sees as it
+/// happens, each thing the seat was not told marked `ViewEntity.unreported`,
+/// and draws the seat's own things as they stand. It changes no other answer to
+/// anybody, nothing a machine knows, and nothing that is hashed or saved. Each
+/// call is audited with what it set. It reads nothing of any seat.
+///
+/// NOT_FOUND where the host was not started with the switch. It may be set in
+/// any phase, and shows only in a Push.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetUnreportedViewRequest {
+    /// Whether it is to be on. INVALID_ARGUMENT when it is left out, so that a
+    /// call that forgot it turns nothing off.
+    #[prost(bool, optional, tag="1")]
+    pub on: ::core::option::Option<bool>,
+}
+impl ::prost::Name for SetUnreportedViewRequest {
+const NAME: &'static str = "SetUnreportedViewRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SetUnreportedViewRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SetUnreportedViewRequest".into() }}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetUnreportedViewResponse {
+    /// Whether it is on now.
+    #[prost(bool, tag="1")]
+    pub on: bool,
+}
+impl ::prost::Name for SetUnreportedViewResponse {
+const NAME: &'static str = "SetUnreportedViewResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SetUnreportedViewResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SetUnreportedViewResponse".into() }}
 // =============================================================================
 // Scopes
 // =============================================================================
@@ -5088,11 +5177,11 @@ pub enum Method {
     GetView = 71,
     // --- Match control -------------------------------------------------------
     //
-    // The four methods the local lobby drives the match with. `admin` covers
-    // lobby and match control (spec section 12) and can never read another
-    // seat's playbooks, drafts or knowledge, so none of these four reports
-    // anything about a seat beyond the one aggregate bit `report_host_clock`
-    // answers.
+    // The four methods the local lobby drives the match with, and the test
+    // switch of `get_view`. `admin` covers lobby and match control (spec section
+    // 12) and can never read another seat's playbooks, drafts or knowledge, so
+    // none of these five reports anything about a seat beyond the one aggregate
+    // bit `report_host_clock` answers.
     //
     // GAME MILLISECONDS ONLY. No tick and no state hash reaches the wire, here
     // or anywhere else: this file's transport note has said "times are game
@@ -5111,6 +5200,11 @@ pub enum Method {
     /// "report_host_clock" — the host's own clock, reported to a gateway that
     /// has none. Valid in every phase that consumes no sim tick.
     ReportHostClock = 93,
+    /// "set_unreported_view" — turn the Push view's test switch on or off (M7's
+    /// `sense2-push`; docs/design/sensing.md, section 7). NOT_FOUND in a match
+    /// whose host was not started with the switch, which every match the lobby
+    /// starts is.
+    SetUnreportedView = 94,
 }
 impl Method {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -5166,6 +5260,7 @@ impl Method {
             Self::AdvancePush => "METHOD_ADVANCE_PUSH",
             Self::EndRecap => "METHOD_END_RECAP",
             Self::ReportHostClock => "METHOD_REPORT_HOST_CLOCK",
+            Self::SetUnreportedView => "METHOD_SET_UNREPORTED_VIEW",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -5218,6 +5313,7 @@ impl Method {
             "METHOD_ADVANCE_PUSH" => Some(Self::AdvancePush),
             "METHOD_END_RECAP" => Some(Self::EndRecap),
             "METHOD_REPORT_HOST_CLOCK" => Some(Self::ReportHostClock),
+            "METHOD_SET_UNREPORTED_VIEW" => Some(Self::SetUnreportedView),
             _ => None,
         }
     }

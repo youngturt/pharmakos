@@ -542,11 +542,13 @@ fn the_commander_and_what_it_sees_are_drawn_live_in_a_push() {
     assert_eq!(at_of(&told[0]), column, "the one the commander saw");
 }
 
-/// Until `sense2-push`, the seat's own things are drawn live wherever they
-/// stand: a scout in the field, a Stake no cable joins and a wall beside it,
-/// with their state, in a Push and in the Lull after it (decisions-log item
-/// 351 (4)). The wall is built after the view is attached, where nothing that
-/// tells the seat sees its column, so only the owner rule draws it.
+/// The seat's own things are always drawn (decisions-log items 351 (4) and 361
+/// (3)). In a Push, a scout in the field and a Stake no cable joins are drawn
+/// at their last reports, with the age and without their state (`sense2-push`;
+/// `tests/push_view.rs` holds that rule); in the Lull after it both are drawn
+/// as they stand. A wall is its owner's wherever it stands, in both. The wall
+/// is built after the view is attached, where nothing that tells the seat sees
+/// its column, so only the owner rule draws it.
 #[test]
 fn the_seats_own_field_unit_and_cut_off_stake_are_drawn() {
     let mut surface = edited(LONG_PUSH_MS, |world| {
@@ -560,29 +562,7 @@ fn the_seats_own_field_unit_and_cut_off_stake_are_drawn() {
     let token = seat_token(&mut surface, 0);
     begin(&mut surface);
     step(&mut surface, 1);
-    let (wall_at, wall) = {
-        let world = surface.host().expect("a match").world();
-        let [x, y, _] = out(world, FAR + 4, 2).map(Fx::floor_voxels);
-        let z = world
-            .voxels()
-            .top_solid_z(x, y)
-            .expect("ground by the post")
-            + 1;
-        (
-            [x, y, z],
-            Material::wall(ME, false).expect("seat 0 builds walls"),
-        )
-    };
-    surface
-        .host_mut()
-        .expect("a hosted match")
-        .file_voxel_edit(VoxelEdit::Set {
-            at: wall_at,
-            material: wall,
-            by: Some(ME),
-        })
-        .expect("the wall is filed");
-    step(&mut surface, 2);
+    let (wall_at, wall) = wall_by_the_post(&mut surface);
     {
         let world = surface.host().expect("a match").world();
         assert_eq!(
@@ -602,14 +582,35 @@ fn the_seats_own_field_unit_and_cut_off_stake_are_drawn() {
     }
     let stakes = drawn(&mut surface, &token, "beacon", ME);
     assert_eq!(stakes.len(), 2, "the core and the cut-off post: {stakes:?}");
-    assert!(stakes.iter().all(|stake| stake.get("hp").is_some()));
-    let units = drawn(&mut surface, &token, "unit", ME);
-    let scouts: Vec<&Json> = units
-        .iter()
-        .filter(|unit| text_of(unit, "subtype") == "scout")
-        .collect();
-    assert_eq!(scouts.len(), 1, "the scout in the field: {units:?}");
-    assert!(scouts[0].get("hp").is_some(), "with its hit points");
+    let reported = |entities: &[Json]| -> Vec<bool> {
+        entities
+            .iter()
+            .map(|entity| {
+                assert_eq!(
+                    entity.get("hp").is_none(),
+                    entity.get("last_report_age_ms").is_some(),
+                    "its hit points, or the age of its last report: {entity:?}"
+                );
+                entity.get("hp").is_none()
+            })
+            .collect()
+    };
+    assert_eq!(
+        reported(&stakes),
+        [false, true],
+        "the post is at its last report: {stakes:?}"
+    );
+    let scouts = |surface: &mut Surface| -> Vec<Json> {
+        drawn(surface, &token, "unit", ME)
+            .into_iter()
+            .filter(|unit| text_of(unit, "subtype") == "scout")
+            .collect()
+    };
+    assert_eq!(
+        reported(&scouts(&mut surface)),
+        [true],
+        "and so is the scout in the field"
+    );
     assert_eq!(
         voxel_shown(&mut surface, &token, wall_at),
         Some(wall.raw()),
@@ -626,11 +627,45 @@ fn the_seats_own_field_unit_and_cut_off_stake_are_drawn() {
             "and nothing that tells the seat sees it"
         );
     }
+    let stakes = drawn(&mut surface, &token, "beacon", ME);
+    assert_eq!(
+        reported(&stakes),
+        [false, false],
+        "a Lull knows them as they stand: {stakes:?}"
+    );
+    assert_eq!(reported(&scouts(&mut surface)), [false]);
     assert_eq!(
         voxel_shown(&mut surface, &token, wall_at),
         Some(wall.raw()),
         "in the Lull it is drawn as it stands"
     );
+}
+
+/// A wall voxel of the reader's, built by the Stake [`FAR`] out: where, and
+/// what it is made of.
+fn wall_by_the_post(surface: &mut Surface) -> ([i32; 3], Material) {
+    let world = surface.host().expect("a match").world();
+    let [x, y, _] = out(world, FAR + 4, 2).map(Fx::floor_voxels);
+    let z = world
+        .voxels()
+        .top_solid_z(x, y)
+        .expect("ground by the post")
+        + 1;
+    let (at, material) = (
+        [x, y, z],
+        Material::wall(ME, false).expect("seat 0 builds walls"),
+    );
+    surface
+        .host_mut()
+        .expect("a hosted match")
+        .file_voxel_edit(VoxelEdit::Set {
+            at,
+            material,
+            by: Some(ME),
+        })
+        .expect("the wall is filed");
+    step(surface, 2);
+    (at, material)
 }
 
 /// The material the seat's keyframe draws at `at`.

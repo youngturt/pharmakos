@@ -113,6 +113,7 @@ fn gate_load_page() -> String {
         entities,
         next_cursor: "c".to_owned(),
         complete: true,
+        ..GetViewResponse::default()
     };
     json::write(&json::encode_json(&response).expect("encodes"))
 }
@@ -144,6 +145,7 @@ fn a_full_entity_list_at_the_gate_load_costs_this_much_a_view() {
         entities: Vec::new(),
         next_cursor: "k".to_owned(),
         complete: true,
+        ..GetViewResponse::default()
     };
     let text = json::write(&json::encode_json(&keyframe).expect("encodes"));
     model

@@ -367,12 +367,29 @@ decided.*
   The seat's own units out of touch, and its cut-off Stakes, are drawn at their last report, with its
   age; in the next Lull the seat knows all its own again (item 351 (4)). What a unit has seen and not
   reported is not shown. Raids and cut-off Stakes are the main session's reading of the owner's
-  answer (the owner can veto). Built so far (`sense2-told`): the told rule above, so contacts and ground
-  are drawn as told and the commander's sight live. The sim keeps the last reports (`sense1b2`, below);
-  until `sense2-push` draws them, the seat's own units, Stakes and walls are drawn as they stand, out of
-  touch or not.
+  answer (the owner can veto). Built in `sense2-told` (the told rule above, so contacts and ground are
+  drawn as told and the commander's sight live) and in `sense2-push` (the seat's own things), which
+  decided the rest (the owner can veto):
+  - A thing of the seat's own that is out of touch, and that nothing speaking for the seat sees, is sent
+    with its kind, its name, where its last report left it and that report's age, and nothing of how it is
+    now: no hit points, heading, work or order. One such a sensor does see is drawn as it stands. A
+    structure goes by the Stake it is homed to, or by its own raising where that is later, and keeps the
+    way it faces, which only the seat's commander sets, by hand. The seat's walls are always drawn, as
+    item 361 (3) says.
+  - A unit that fell out of touch is sent exactly as a living one until its death is told, by a feed line
+    that such a sensor saw or by the next Lull, and the briefing's count of units keeps it until then
+    (item 361 (5)). A structure that fell so is kept the same way, by the gateway, since the sim frees its
+    row. It is told sooner where such a sensor sees its empty place, where its Stake reports again, or
+    where its Stake is told to have fallen.
+  - What happens to a thing out of touch is a feed line only where such a sensor saw it. A gun out of
+    touch is not told to have fired, nor its shells to be the seat's. The beacon list, a beacon's own page
+    and the briefing's lines of study go by the last report too. The recap is still the Push's picture:
+    its count of the seat's losses leaves out what the seat was not told, and the next Lull tells them.
+  - Money and power stay live (items 111, 128 and 351), and a private line with no thing in it waits for
+    carried news (`sense1b3`).
+  - A Stake that falls while cut off is told at once until `sense1b2-marks` keeps its last report.
 - **A last report** (item 359 (1); built in the sim in `sense1b2`; `sense2-wire` tells how long a unit has
-  been out, in a Lull, and nothing else of it yet). A thing is
+  been out, in a Lull, and `sense2-push` draws it in a Push). A thing is
   in touch on a tick when what it sees goes straight to the seat's picture (section 3.1), the same test
   that says which sensors speak for the seat. For each of a seat's units but its commander, which has no
   last report, the sim keeps two ticks: when the unit left, the last tick it was in touch; and its last
@@ -395,8 +412,12 @@ decided.*
   picture, the briefing, the recap, knowledge reads, a playbook's conditions, the Steward's, the
   advisor's or the external seat's answers, the next Lull, or anything hashed or saved. "Never for
   a real seat" is a rule for people (AGENTS.md section 7). The gateway sends each age and each
-  unreported mark and the client draws them as sent (AGENTS.md section 3 rule 4): `sense2` builds
-  the gateway's side, `sense4` the drawing.
+  unreported mark and the client draws them as sent (AGENTS.md section 3 rule 4). `sense2-push` built
+  the gateway's side: the flag is `gamectl host --unreported-view`, the call `set_unreported_view`, which
+  only the lobby's token may make, and `get_view` tells the client's own token whether there is a switch
+  and whether it is on. While it is on, a Push also carries what every sensor of the seat's own sees, and
+  draws the seat's own things as they stand, each thing the seat was not told marked; a recap and a Lull
+  are drawn as with it off. `sense4` builds the drawing.
 - **A match with no fog, a seat eliminated and a match that has ended** lift what the viewer is shown,
   as now, and change nothing a machine knows.
 - **Easy and the doctrines** read the seat's picture through the same calls as a player. In the first

@@ -55,6 +55,8 @@
 //! | [`limit`] | The rate limiter, counted in ticks and never in wall time |
 //! | [`audit`] | The audit log: tick, sequence number, subject, method, outcome |
 //! | [`fog`] | The per-match server-side fog policy and its filter |
+//! | `own` | Which of a seat's own things it is told of as they stand, and which by their last report (M7's `sense2-push`) |
+//! | `unreported` | The Push view's test switch: whether this host has it, and the feed it is drawn from |
 //! | [`feed`] | The event bus, the 60 s digest cadence and the opaque cursors |
 //! | [`viewfeed`] | The view's derived, unhashed state: the generated map, the stamps, the entitled bytes |
 //! | [`serve`] | The host loop: one config line in, one announce line out, one surface behind many connections |
@@ -146,6 +148,7 @@ mod headless;
 pub mod host;
 pub mod limit;
 pub mod net;
+mod own;
 pub mod probation;
 pub mod routes;
 pub mod rpc;
@@ -160,6 +163,7 @@ pub mod surface;
 pub mod targeting;
 pub mod time;
 pub mod token;
+mod unreported;
 pub mod view;
 pub mod viewfeed;
 

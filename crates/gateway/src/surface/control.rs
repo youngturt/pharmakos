@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Match control: the four `admin` methods the local lobby drives a match
-//! with.
+//! with, and the one that turns the Push view's test switch (M7's
+//! `sense2-push`), which drives nothing.
 //!
 //! # This module changes the confinement rule, and says so
 //!
@@ -26,10 +27,11 @@
 //!
 //! What has **not** changed is the reason the rule exists. A read method still
 //! may not step: "no dry runs" is about answering *what would happen* by
-//! making it happen (AGENTS.md section 3 rule 2), and none of the four below
-//! answers a question. They drive the one live match forward, they need the
-//! `admin` scope to do it, and every call is rate-limited, phase-checked and
-//! audited like any other.
+//! making it happen (AGENTS.md section 3 rule 2), and none of the four that
+//! drive answers a question. They drive the one live match forward, they need
+//! the `admin` scope to do it, and every call is rate-limited, phase-checked
+//! and audited like any other. The fifth reads nothing and steps nothing: it
+//! sets one flag of the surface's ([`Surface::serve_set_unreported_view`]).
 //!
 //! # Game milliseconds, and no clock
 //!
@@ -52,7 +54,7 @@ use pharmakos_sim::math::quantity::Ms;
 
 use crate::error::Error;
 use crate::rpc::Request;
-use crate::surface::Surface;
+use crate::surface::{Caller, Surface};
 
 /// The longest stretch of game time one `advance_push` may ask for.
 ///
@@ -224,5 +226,29 @@ impl Surface {
             String::from("all_ready"),
             Json::Bool(self.all_ready()),
         )]))
+    }
+
+    /// `set_unreported_view`: turn the Push view's test switch on or off (M7's
+    /// `sense2-push`; `docs/design/sensing.md`, section 7), in any phase.
+    ///
+    /// It reads nothing of any seat and answers only what it set. Each call is
+    /// audited twice: its own line, and one that says which way it turned,
+    /// since a call's line carries no params.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::InvalidArgument`] for an `on` that is missing or
+    /// no boolean, and [`crate::error::Code::NotFound`] in a match whose host
+    /// was not started with the switch.
+    pub(super) fn serve_set_unreported_view(
+        &mut self,
+        caller: Caller,
+        request: &Request,
+    ) -> Result<Json, Error> {
+        let on = request.bool_param("on")?.ok_or_else(|| {
+            Error::invalid("`on` is whether the view is to show what was not reported")
+        })?;
+        self.turn_unreported_view(caller, on)?;
+        Ok(Json::Object(vec![(String::from("on"), Json::Bool(on))]))
     }
 }

@@ -271,6 +271,13 @@ impl Surface {
                     .map(|(event, witnesses)| {
                         let mut line = event.clone();
                         line.caption = None;
+                        // A save's line names an owner only where owning the
+                        // thing tells its seat the line, which its readers
+                        // read it by: one about a thing out of touch is saved
+                        // as nobody's, with its witnesses, and is told after a
+                        // resume to exactly who it was told to before.
+                        line.audience = line.told_to();
+                        line.out_of_touch = false;
                         (line, witnesses)
                     })
                     .collect(),
@@ -1238,6 +1245,7 @@ fn parse_feed(value: &Json, format_version: u32) -> Result<SavedFeed, Error> {
                 place,
                 seen_ms,
                 caption: None,
+                out_of_touch: false,
             },
             witnesses,
         ));
@@ -2523,6 +2531,7 @@ mod tests {
                     place,
                     seen_ms: None,
                     caption: None,
+                    out_of_touch: false,
                 },
                 Witnesses::NONE,
             )
@@ -2633,6 +2642,7 @@ mod tests {
                         place: None,
                         seen_ms: seen.map(Ms::new),
                         caption: None,
+                        out_of_touch: false,
                     };
                     (line, Witnesses::NONE)
                 })

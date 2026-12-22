@@ -496,7 +496,7 @@ impl Operators for NoOperators {
 /// 111, decision C5). The five the design names -- `save_notes`,
 /// `save_draft`, `list_drafts`, `submit_plan` and `set_ready` -- are off it,
 /// and so is `get_draft` (item 112 (5)): an advisor writes nothing into the
-/// seat's store and never reads the seat's drafts. So are the four `admin` methods, which its scopes refuse anyway,
+/// seat's store and never reads the seat's drafts. So are the five `admin` methods, which its scopes refuse anyway,
 /// and the four the schema gives no request and response pair
 /// (`query_area`, `list_known_enemies`, `get_reports`, `get_capabilities`),
 /// which no client is served. Every other method a seat's `observe`, `docs`
@@ -1156,6 +1156,39 @@ impl Door for RemoteDoor {
     }
 }
 
+/// [`run`], with the Push view's **test switch** in the match (M7's
+/// `sense2-push`; `crate::unreported`), off until the lobby turns it on: the
+/// client's own view may then also show what was not reported.
+///
+/// A function of its own rather than a field of [`Setup`], which the external
+/// seat's host takes too: no host but the lobby's has a way to ask for it.
+///
+/// # Errors
+///
+/// As [`run`].
+pub fn run_with_unreported_view<C: Read + Send + 'static, A: Write>(
+    setup: Setup,
+    control: C,
+    announce: A,
+) -> Result<(), Error> {
+    run_in_with_unreported_view(setup, &crate::cache::locate()?, control, announce)
+}
+
+/// [`run_with_unreported_view`], keeping the private match cache under
+/// `data_root`, as [`run_in`] does.
+///
+/// # Errors
+///
+/// As [`run`].
+pub fn run_in_with_unreported_view<C: Read + Send + 'static, A: Write>(
+    setup: Setup,
+    data_root: &Path,
+    control: C,
+    announce: A,
+) -> Result<(), Error> {
+    host_until_the_pipe_ends(setup, data_root, control, announce, true)
+}
+
 /// Host one match until `control` reaches end of file, or until a write the
 /// match needs fails, keeping its private cache in the OS-standard per-user
 /// data directory ([`crate::cache::locate`]).
@@ -1202,7 +1235,23 @@ pub fn run_in<C: Read + Send + 'static, A: Write>(
     setup: Setup,
     data_root: &Path,
     control: C,
+    announce: A,
+) -> Result<(), Error> {
+    host_until_the_pipe_ends(setup, data_root, control, announce, false)
+}
+
+/// [`run_in`], with the test switch in the match when `unreported_view` is set
+/// ([`run_with_unreported_view`]).
+///
+/// # Errors
+///
+/// As [`run`].
+fn host_until_the_pipe_ends<C: Read + Send + 'static, A: Write>(
+    setup: Setup,
+    data_root: &Path,
+    control: C,
     mut announce: A,
+    unreported_view: bool,
 ) -> Result<(), Error> {
     let mut lines = BufReader::new(control);
     let line = read_config(&mut lines)?;
@@ -1233,7 +1282,7 @@ pub fn run_in<C: Read + Send + 'static, A: Write>(
     let port = listener.port();
     let policy = listener.policy();
 
-    let minted = mint_tokens(&mut surface, &config)?;
+    let minted = mint_tokens(&mut surface, &config, unreported_view)?;
     // After the config line, which is the only time the factory can know
     // which seats exist and which is the human's (item 111, H11).
     let mut in_process = InProcessSeats::open_playing(
@@ -1681,7 +1730,15 @@ fn advisor_scopes() -> ScopeSet {
 /// to built-in-only matches and unlocks an eliminated human by *policy* rather
 /// than by token, and this demo has a human seat.
 /// PLACEHOLDER: the spectator token — owner, at S5, with the built-in-only match flow.
-fn mint_tokens(surface: &mut Surface, config: &Config) -> Result<Minted, Error> {
+///
+/// With `unreported_view`, the human seat's token is the one the test switch is
+/// offered to (`crate::unreported`); a match with no human seat has no client
+/// of its own to show it, and no switch.
+fn mint_tokens(
+    surface: &mut Surface,
+    config: &Config,
+    unreported_view: bool,
+) -> Result<Minted, Error> {
     let minted_at = surface.time().tick;
     // `observe` beside `admin`, because the lobby watches the match it
     // controls -- the phase and the timer ride the `_status` footer of every
@@ -1696,12 +1753,15 @@ fn mint_tokens(surface: &mut Surface, config: &Config) -> Result<Minted, Error> 
     )?;
     let seat = match config.human_seat {
         Some(raw) => {
-            let (token, _) = surface.tokens().mint(
+            let (token, handle) = surface.tokens().mint(
                 Subject::Seat(SeatId::new(raw)),
                 &config.match_id,
                 seat_scopes(),
                 minted_at,
             )?;
+            if unreported_view {
+                surface.offer_unreported_view(handle);
+            }
             Some(token)
         }
         None => None,
