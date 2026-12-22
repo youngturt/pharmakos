@@ -3259,6 +3259,20 @@ mod tests {
             text,
             "A Survey scout of seat 0 refreshed a sighting 61500 ms old."
         );
+        // One a scout carried home says the same: the time it was carried is
+        // in the value and not yet in the words.
+        let carried = pharmakos_sim::events::SightingLine {
+            replaced_ms: 61_500,
+            carried_ms: 5_000,
+        };
+        assert_eq!(
+            event_text(&event(
+                EventKind::SightingRefreshed,
+                Some(0),
+                carried.value()
+            )),
+            text
+        );
     }
 
     /// Item 258: a killing shot names the firer by its kind, the victim by

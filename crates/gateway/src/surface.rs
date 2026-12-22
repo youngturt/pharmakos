@@ -10871,6 +10871,15 @@ mod tests {
             vec![(SeatId::new(1), 2, 900), (SeatId::new(0), 2, 100)]
         );
         assert!(super::refreshes_by_seat(&[]).is_empty());
+        // The time a look was carried home is no part of the age it says.
+        let carried = pharmakos_sim::events::SightingLine {
+            replaced_ms: 61_500,
+            carried_ms: 5_000,
+        };
+        assert_eq!(
+            super::refreshes_by_seat(&[refresh(0, 300), refresh(0, carried.value())]),
+            vec![(SeatId::new(0), 2, 61_500)]
+        );
         assert_eq!(
             crate::strings::sightings_refreshed(SeatId::new(1), 2, 900),
             "Survey scouts of seat 1 refreshed 2 sightings, the oldest 900 ms old."
