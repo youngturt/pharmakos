@@ -130,13 +130,13 @@ fn the_shipped_doctrines_are_listed_in_words_to_every_seat() {
     assert_eq!(
         cards.len(),
         17,
-        "ten cards and the pool's seven: {cards:#?}"
+        "eleven cards and the pool's six: {cards:#?}"
     );
     // M6's `tamp3` (decisions-log item 344): Easy clears doubt on its way.
     assert_eq!(
         cards.get(16).map(String::as_str),
         Some(
-            "10, \"clear doubt\": scan each Stake of yours in doubt that the route passes, \
+            "11, \"clear doubt\": scan each Stake of yours in doubt that the route passes, \
              which clears it, while a Stake of yours is in doubt."
         )
     );
@@ -145,23 +145,30 @@ fn the_shipped_doctrines_are_listed_in_words_to_every_seat() {
     assert_eq!(
         cards.get(14).map(String::as_str),
         Some(
-            "8, \"prove after own fire\": raise a Proving House on the judgement line at your quietest vouched Stake, the one enemies you see threaten least, while the times your own fire hit your own last Push are at least 1."
+            "9, \"prove after own fire\": raise a Proving House on the judgement line at your quietest vouched Stake, the one enemies you see threaten least, while the times your own fire hit your own last Push are at least 1."
         )
     );
     assert_eq!(
         cards.get(15).map(String::as_str),
         Some(
-            "9, \"countersign\": scan every Stake of yours where a bench stands: the commander's countersign."
+            "10, \"countersign\": scan every Stake of yours where a bench stands: the commander's countersign."
         )
     );
     assert_eq!(
         cards.first().map(String::as_str),
         Some("1, \"the Spire\": queue the Resonance Spire at the core.")
     );
+    // M7's `sense3-scouts`: Easy sends its scouts by a card of its own.
+    assert_eq!(
+        cards.get(1).map(String::as_str),
+        Some(
+            "2, \"send scouts\": place a Survey post beside the core, the one worth most for its time."
+        )
+    );
     assert_eq!(
         cards.get(6).map(String::as_str),
         Some(
-            "2.5, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first."
+            "3.4, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first."
         ),
         "a pool's card is named as the wizard's why names it"
     );

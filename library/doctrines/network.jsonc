@@ -12,10 +12,13 @@
 // joins them by buried cable; as every network is, its steps are written at
 // the end of the round's route, after what the round funds, so they never
 // displace a goal. Card 5 queues the Resonance Spire once the licence is
-// held. Card 6 is Easy's pool. Card 7 arms the guns at the core: the core's
-// gun on the kin-mark rote once the core is vouched, and any autocannon or
-// mortar on its basic rote, then the kin-mark rote. Card 8 raises a Proving
-// House on the judgement line at the core (M5's `study3`), and card 9 scans
+// held. Card 6 sends scouts out, as Easy's does: a Survey post beside the
+// core while it knows of no enemy beacon seen lately and no Survey post of
+// its own stands there. Card 7 is Easy's pool. Card 8 arms the guns at the
+// core: the core's gun on the kin-mark rote once the core is vouched, and any
+// autocannon or mortar on its basic rote, then the kin-mark rote. Card 9
+// raises a Proving House on the judgement line at the core (M5's `study3`),
+// and card 10 scans
 // every Stake where a bench of its stands: while its network is whole, every
 // Stake on it witnesses, so it proves fastest. A card's place orders only
 // what the round funds: the guns', the network's, the pledge's and the
@@ -45,11 +48,11 @@
     {"label": "pledge the core", "when": {"always": {}}, "play": {"underwrite": {"site": {"kind": "CORE"}}}},
     {"label": "the network", "when": {"always": {}}, "play": {"network": {}}},
     {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "send scouts", "when": {"always": {}}, "play": {"survey_post": {}}},
     {"label": "what is worth the time", "when": {"always": {}}, "pool": {
       "order": "BEST_WORTH_FOR_TIME",
       "cards": [
         {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
-        {"label": "look again", "when": {"always": {}}, "play": {"survey_post": {}}},
         {"label": "raid", "when": {"always": {}}, "play": {"raid": {"target": "FRESH_OR_LAST_SEEN"}}},
         {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
         {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},

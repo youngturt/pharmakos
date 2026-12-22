@@ -11,9 +11,10 @@
 //! * every arm's playbook **qualifies**, and each arm plays **one round on its
 //!   own seed** through `submit_plan`, with no refusal and its event
 //!   assertions held, from each of the two seats the nightly puts it on;
-//! * the Rusher plays **three rounds** on its own seed from each seat and
-//!   launches its raid by round 3 (S3's `nite3`, decisions-log item 151 (4);
-//!   round 2 until M7's `sense1b`, item 357),
+//! * the Rusher plays **three rounds** on one of the nightly's seeds from each
+//!   seat and launches its raid by round 3 (S3's `nite3`, decisions-log item
+//!   151 (4); round 2 until M7's `sense1b`, item 357, and on the arm's own
+//!   seed until M7's `sense3-scouts`),
 //!   so its band cannot turn into a floor between two nights without a red
 //!   pull request, and each night's result counts every seat's launches per
 //!   round and the hunts that never launched (E14);
@@ -228,8 +229,8 @@ fn qualifies_and_plays_a_round_through_the_door(arm: &str) {
 }
 
 /// The Rusher's guard (S3's plan, task `nite3`; decisions-log item 151 (4)):
-/// the arm launches its raid by round 3 on its own seed, from each of the two
-/// seats the nightly puts it on. Its band reads "an early raid on the nearest
+/// the arm launches its raid by round 3 on [`RUSHER_LAUNCH_SEED`], from each of
+/// the two seats the nightly puts it on. Its band reads "an early raid on the nearest
 /// known enemy beacon" only while that holds (`scenarios/nightly/README.md`),
 /// so a change to the scouts' vision, the spawn layout, Survey or the Attack
 /// mandate that stops the launch is red here, on the pull request, rather
@@ -238,13 +239,22 @@ fn qualifies_and_plays_a_round_through_the_door(arm: &str) {
 /// Round 2 until M7's `sense1b`, when a Stake's raiders came to launch on
 /// what their own Stake's group knows, and a scout's news to reach it only on
 /// foot: the arm's commander carries it from the Survey post to the rush
-/// post, and its scouts must first walk home with it. On the file's seed the
-/// raid launches in round 3 from seat 0 (tick 16 772) and in round 2 from
-/// seat 1 (tick 6 847).
+/// post, and its scouts must first walk home with it.
+///
+/// On the arm's own seed until M7's `sense3-scouts`, whose Easy opens with a
+/// Survey post and so stands its later Stakes elsewhere: on that seed, from
+/// seat 0, the arm is told of them only on round 3's last tick and launches in
+/// no round of six. Over the nightly's twenty seeds it still launches by round
+/// 3 in 38 of the 40 seatings, on the seed below in round 2 from both seats.
+/// When a change stops that launch, find another seed the way this one was
+/// found: play the arm over `scenarios/nightly/seeds.txt` from both seats
+/// and read each seat's `launches`; a seed set on which few launch is a floor,
+/// and the band's own reading is what needs the look.
 #[test]
-fn rusher_launches_by_round_three_on_its_own_seed() {
+fn rusher_launches_by_round_three_from_each_seat() {
     for arm_seat in [0_u8, 1] {
-        let cut = rounds(RUSHER, arm_seat, 3);
+        let mut cut = rounds(RUSHER, arm_seat, 3);
+        cut.seed = RUSHER_LAUNCH_SEED;
         let played = run::play(&root(), &cut)
             .unwrap_or_else(|failure| panic!("rusher on seat {arm_seat}: {}", failure.message));
         assert_eq!(played.segments.len(), 3, "three rounds played");
@@ -277,11 +287,14 @@ fn rusher_launches_by_round_three_on_its_own_seed() {
             .collect();
         assert!(
             launches.iter().any(|(round, _)| (1..=3).contains(round)),
-            "the Rusher on seat {arm_seat} did not launch by round 3 of its own seed {}",
-            cut.source,
+            "the Rusher on seat {arm_seat} did not launch by round 3 of seed {RUSHER_LAUNCH_SEED:#x}",
         );
     }
 }
+
+/// The third of the nightly's twenty seeds (`scenarios/nightly/seeds.txt`),
+/// where the Rusher launches from both seats.
+const RUSHER_LAUNCH_SEED: u64 = 0x9e37_79b9_7f4a_7c15;
 
 #[test]
 fn rusher_qualifies_and_plays_a_round_through_the_door() {

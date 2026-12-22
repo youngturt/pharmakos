@@ -3261,8 +3261,16 @@ fn threaten(world: &mut Script) {
     }
 }
 
+/// A Survey post of the seat's own standing beside its core, so its scouts
+/// are out and its round sends no more: every shipped doctrine funds the post
+/// ahead of its pool, and a round raises one post beside the core
+/// ([`easy_posts_a_scout_before_the_pool_on_an_empty_picture`]).
+fn scouts_already_out(world: &mut Script) {
+    world.survey_post = Some([34, 34, GROUND]);
+}
+
 /// Spec section 14 and decision 12: with armed enemies in sight inside its
-/// core's sphere, Easy adds a Defend guard on its commander -- the Defend the
+/// core's sphere, and its scouts out, Easy adds a Defend guard on its commander -- the Defend the
 /// Core template's place step, naming the seam its core covers, inserted
 /// right after the core's own step and ahead of the round's goal.
 #[test]
@@ -3270,6 +3278,7 @@ fn easy_adds_a_guard_post_when_armed_enemies_are_by_its_core() {
     let mut world = Script::busy(0);
     world.round = 2;
     threaten(&mut world);
+    scouts_already_out(&mut world);
     let (script, played) = play(world);
     assert_eq!(played.submitted, Submitted::Own, "{:#?}", script.transcript);
     let ops = composing_ops(&script.transcript);
@@ -3319,6 +3328,7 @@ fn a_guard_post_alone_fills_the_defend_template() {
     world.features.push(start);
     world.round = 3;
     threaten(&mut world);
+    scouts_already_out(&mut world);
     let (script, played) = play(world);
     assert_eq!(played.submitted, Submitted::Own, "{:#?}", script.transcript);
     let ops = composing_ops(&script.transcript);
@@ -3345,6 +3355,7 @@ fn a_guard_post_alone_fills_the_defend_template() {
 fn armed_enemies_inside_the_cores_sphere_place_a_guard_post_and_unarmed_ones_do_not() {
     let armed = |subtype: &'static str| {
         let mut world = Script::busy(0);
+        scouts_already_out(&mut world);
         for (n, at) in [[30, 28, GROUND], [34, 28, GROUND]].into_iter().enumerate() {
             world.entities.push(Entity {
                 id: format!("u_9{n}"),
@@ -3609,6 +3620,7 @@ fn an_enemy_commander_is_raided_by_its_seat_and_scored_like_a_beacon() {
 #[test]
 fn a_tie_between_two_commanders_goes_to_the_lowest_seat() {
     let mut world = raid_world();
+    scouts_already_out(&mut world);
     world.sighting_ages.insert(String::from("e_01"), 180_001);
     for (owner, x) in [(2, 62), (1, 2)] {
         world.entities.push(Entity {
@@ -4292,8 +4304,7 @@ fn survey_step(transcript: &[String]) -> Option<Json> {
 /// the reach window, Easy probes once for a Survey post beside its core, and,
 /// none standing, places one covering the post seam, its mandate Survey's
 /// with one probe area over the whole map (`get_map_summary.size`, here 64 x
-/// 64 x 32) and two scouts, ranked with the round's goals and funded beside
-/// them.
+/// 64 x 32) and two scouts, funded before the round's goals and beside them.
 #[test]
 fn with_no_fresh_sighting_easy_places_a_survey_post_beside_its_core() {
     let (script, played) = play(Script::busy(0));
@@ -4354,14 +4365,16 @@ fn a_fresh_sighting_places_no_survey_post_and_a_stale_one_does() {
 }
 
 /// One Survey post at a time: one standing beside the core is not placed
-/// again; a guard post placed under threat takes the seam it would cover, so
-/// that round places none; and a treasury below its beacon and two scouts
+/// again; it takes the seam a guard post would cover, so a round that sends
+/// scouts raises no guard post, under threat or not, and the guard goes up
+/// once a Survey post stands; and a treasury below its beacon and two scouts
 /// places none.
 #[test]
 fn a_survey_post_never_stacks_contends_with_the_guard_or_overspends() {
     let mut standing = Script::busy(0);
     standing.survey_post = Some([34, 34, GROUND]);
     let mut threatened = Script::busy(0);
+    scouts_already_out(&mut threatened);
     threatened.round = 2;
     threaten(&mut threatened);
     let mut poor = Script::busy(0);
@@ -4378,6 +4391,218 @@ fn a_survey_post_never_stacks_contends_with_the_guard_or_overspends() {
             .filter(|line| line.starts_with("patch_plan"))
             .any(|line| line.contains("survey_post"));
         assert!(!placed, "{what}: {:#?}", script.transcript);
+        let guarded = compact(&Json::Array(composing_ops(&script.transcript)));
+        assert_eq!(
+            guarded.contains("place_guard"),
+            what == "threatened",
+            "{what}: {guarded}"
+        );
+    }
+    // The scouts due and a threat at the core in one round: the scouts go, and
+    // the guard waits for the next round, as the card stands before the pool.
+    let mut both = Script::busy(0);
+    both.round = 2;
+    threaten(&mut both);
+    let (script, _) = play(both);
+    let ops = compact(&Json::Array(composing_ops(&script.transcript)));
+    assert!(ops.contains("survey_post"), "{ops}");
+    assert!(!ops.contains("place_guard"), "one post a round: {ops}");
+}
+
+/// A pool ranks its Survey post by worth; a card of its own before the pool
+/// is funded first (M7's `sense3-scouts`; `docs/design/sensing.md`, section
+/// 7: a seat's picture may be empty in the first rounds, so its scouts go out
+/// early). On a seat told of no enemy, whose treasury carries the post or
+/// the best goal, a stepping stone, and not both, Easy sends its scouts, and
+/// Easy with that card moved back into its pool, as it stood before, places
+/// the stone instead; so the card's place is what decides. Told of an enemy
+/// beacon, or with a post standing, it sends none: the card keeps the play's
+/// own conditions.
+#[test]
+fn easy_posts_a_scout_before_the_pool_on_an_empty_picture() {
+    let stone = rules_row(&["structures", "beacon", "cost_dollars"]);
+    let survey = stone + 2 * rules_row(&["units", "scout", "cost_dollars"]);
+    let seat = || {
+        let mut world = Script::new(0);
+        world.treasury = survey;
+        let mut start = Feature::new("seam", "standard", [36, 34]);
+        start.covered = true;
+        world.features.push(start);
+        let mut far = Feature::new("seam", "rich", [32, 70]);
+        far.site = None;
+        far.stone = Some([32, 62, GROUND]);
+        world.features.push(far);
+        world
+    };
+    let composed = |script: &Script| {
+        let ops = compact(&Json::Array(composing_ops(&script.transcript)));
+        (ops.contains("survey_post"), ops.contains("toward"))
+    };
+
+    let (script, played) = play(seat());
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert_eq!(
+        composed(&script),
+        (true, false),
+        "the scouts first: {}",
+        played.why
+    );
+    let (script, played) = play_arm(seat(), easy_pooling_its_scouts());
+    assert_eq!(
+        composed(&script),
+        (false, true),
+        "pooled, the post ranks below the stone: {}",
+        played.why
+    );
+
+    let mut told = seat();
+    told.beacons.push(Beacon {
+        id: String::from("e_01"),
+        at: [60, 60, GROUND],
+        owner: 1,
+        core: false,
+        powered: false,
+        priority: "",
+    });
+    told.sighting_ages.insert(String::from("e_01"), 0);
+    let mut out = seat();
+    scouts_already_out(&mut out);
+    for (what, world) in [("told of an enemy", told), ("a post standing", out)] {
+        let (script, played) = play(world);
+        let (scouts, _) = composed(&script);
+        assert!(!scouts, "{what}: {}", played.why);
+    }
+}
+
+/// Easy's doctrine with its scouts' card back in its pool, second as it stood
+/// before M7's `sense3-scouts`.
+fn easy_pooling_its_scouts() -> Steward {
+    use pharmakos_proto::gp::v1::steward_card::Act;
+    let mut doctrine = shipped_doctrine("easy");
+    let at = doctrine
+        .cards
+        .iter()
+        .position(|card| card.label == "send scouts")
+        .expect("Easy sends scouts");
+    let scouts = doctrine.cards.remove(at);
+    let pool = doctrine
+        .cards
+        .iter_mut()
+        .find_map(|card| match card.act.as_mut() {
+            Some(Act::Pool(pool)) => Some(pool),
+            _ => None,
+        })
+        .expect("Easy has a pool");
+    pool.cards.insert(1, scouts);
+    Steward::of(&doctrine).expect("still a doctrine")
+}
+
+/// A shipped doctrine, `library/doctrines/<id>.jsonc`, its whole-line
+/// comments left out, since this crate reads no JSONC.
+fn shipped_doctrine(id: &str) -> pharmakos_proto::gp::v1::Doctrine {
+    let path = library().join("doctrines").join(format!("{id}.jsonc"));
+    doctrine_file(&path)
+}
+
+/// The doctrine at `path`, read as [`shipped_doctrine`] reads one.
+fn doctrine_file(path: &std::path::Path) -> pharmakos_proto::gp::v1::Doctrine {
+    let text = std::fs::read_to_string(path).expect("a doctrine file");
+    let json: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    pharmakos_proto::json::decode(&json.join("\n"))
+        .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()))
+}
+
+/// Every committed doctrine: the six the library ships and the six arms the
+/// play harness tests by path. Listed, since this crate reads no folder;
+/// `crates/plan-core/tests/doctrine_library.rs` counts both folders, so a file
+/// added to either is a red test beside this list.
+const SHIPPED_DOCTRINES: [&str; 12] = [
+    "library/doctrines/bastion.jsonc",
+    "library/doctrines/easy.jsonc",
+    "library/doctrines/first.watch.jsonc",
+    "library/doctrines/network.jsonc",
+    "library/doctrines/raider.jsonc",
+    "library/doctrines/sapper.jsonc",
+    "scenarios/doctrines/never_commission.jsonc",
+    "scenarios/doctrines/never_prove.jsonc",
+    "scenarios/doctrines/never_vouch.jsonc",
+    "scenarios/doctrines/prove_choice.jsonc",
+    "scenarios/doctrines/prove_clear.jsonc",
+    "scenarios/doctrines/prove_early.jsonc",
+];
+
+/// The shipped doctrines whose Spire card is their last, so the scouts' card,
+/// before the pool, stands before it too.
+const SPIRE_LAST: [&str; 2] = [
+    "library/doctrines/raider.jsonc",
+    "library/doctrines/sapper.jsonc",
+];
+
+/// Every doctrine the library ships, and every arm of the play harness, holds
+/// exactly one card that sends scouts out, outside a pool, read always and
+/// standing before its pool (M7's `sense3-scouts`; `docs/design/sensing.md`,
+/// section 7), and no pool holds a second. It follows the Spire's card, but in
+/// [`SPIRE_LAST`], where the Spire's is the last card of all, after the pool.
+#[test]
+fn every_shipped_doctrine_holds_a_lone_survey_post() {
+    use pharmakos_proto::gp::v1::situation_reading::Reading;
+    use pharmakos_proto::gp::v1::steward_card::Act;
+    use pharmakos_proto::gp::v1::steward_play::Play;
+    let scouts = |card: &pharmakos_proto::gp::v1::StewardCard| {
+        matches!(
+            card.act.as_ref(),
+            Some(Act::Play(play)) if matches!(play.play, Some(Play::SurveyPost(_)))
+        )
+    };
+    for file in SHIPPED_DOCTRINES {
+        let path = library().join("..").join(file);
+        let name = path.display();
+        let doctrine = doctrine_file(&path);
+        Steward::of(&doctrine).unwrap_or_else(|error| panic!("{name}: {error:?}"));
+        let lone: Vec<usize> = (0..)
+            .zip(&doctrine.cards)
+            .filter_map(|(at, card)| scouts(card).then_some(at))
+            .collect();
+        let &[at] = lone.as_slice() else {
+            panic!("{name}: one card of its own sends scouts, not {lone:?}");
+        };
+        let card = doctrine.cards.get(at).expect("the card");
+        assert_eq!(card.label, "send scouts", "{name}");
+        assert!(
+            matches!(
+                card.when.as_ref().and_then(|when| when.reading.as_ref()),
+                Some(Reading::Always(_))
+            ),
+            "{name}: read always"
+        );
+        for (place, card) in (0..).zip(&doctrine.cards) {
+            let Some(Act::Pool(pool)) = card.act.as_ref() else {
+                continue;
+            };
+            assert!(at < place, "{name}: the scouts go before the pool");
+            assert!(!pool.cards.iter().any(scouts), "{name}: a second in a pool");
+        }
+        let spire: Vec<usize> = (0..)
+            .zip(&doctrine.cards)
+            .filter_map(|(place, card)| {
+                matches!(
+                    card.act.as_ref(),
+                    Some(Act::Play(play)) if matches!(play.play, Some(Play::RaiseSpire(_)))
+                )
+                .then_some(place)
+            })
+            .collect();
+        let &[spire] = spire.as_slice() else {
+            panic!("{name}: one card is the Spire's, not {spire:?}");
+        };
+        if SPIRE_LAST.contains(&file) {
+            assert_eq!(spire.checked_add(1), Some(doctrine.cards.len()), "{name}");
+        } else {
+            assert!(spire < at, "{name}: the scouts go after the Spire");
+        }
     }
 }
 
@@ -4827,8 +5052,9 @@ fn threaten_from_the_west(world: &mut Script) {
 }
 
 /// The reviewer's probe itself (fix pass 2, items 2 and 3), a Survey post due
-/// or not: the post is ranked with the goals, worth the raid it buys, so it
-/// never takes the share ahead of them and the round is never the post alone.
+/// or not: the post is funded ahead of the goals (M7's `sense3-scouts`), and
+/// what it leaves of the share still holds one, so the round is never the post
+/// alone.
 /// Each round composes its best goal by utility per second that fits: with a
 /// fresh sighting, the raid on it (and no post is due); else the stone where
 /// its site is near enough to fit the share (its served Mine is worth more
@@ -4865,6 +5091,7 @@ fn a_due_survey_post_never_crowds_out_the_goals() {
                 ops.contains("vent_40_32") || ops.contains("toward")
             };
             assert!(goal, "y {y}, fresh {fresh}: {} -- {ops}", played.why);
+            assert_eq!(ops.contains("survey_post"), !fresh, "y {y}: {ops}");
         }
     }
 }
@@ -5160,6 +5387,7 @@ fn stones_that_fit_the_share_but_not_what_the_guard_leaves_never_crowd_out_the_v
     world.remaining_ms = 60_000;
     world.round = 2;
     threaten_from_the_west(&mut world);
+    scouts_already_out(&mut world);
     let mut start = Feature::new("seam", "standard", [36, 34]);
     start.covered = true;
     start.travel_ms = Some(3_000);
@@ -5190,6 +5418,7 @@ fn with_no_post_funded_the_cut_is_against_the_whole_share() {
     world.segment_ms = 60_000;
     world.remaining_ms = 60_000;
     world.round = 2;
+    scouts_already_out(&mut world);
     let mut start = Feature::new("seam", "standard", [36, 34]);
     start.covered = true;
     start.travel_ms = Some(3_000);
@@ -5223,6 +5452,7 @@ fn a_second_stone_never_crowds_out_the_vent() {
     world.segment_ms = 80_000;
     world.remaining_ms = 80_000;
     world.round = 2;
+    scouts_already_out(&mut world);
     let mut start = Feature::new("seam", "standard", [36, 34]);
     start.covered = true;
     start.travel_ms = Some(3_000);

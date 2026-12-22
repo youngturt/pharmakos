@@ -114,6 +114,9 @@
 //! summed threat of the other seats' assets the view shows inside the core's
 //! sphere, each its weapon's damage per second from the rules rows and zero
 //! if unarmed ([`core_threat`]), at [`DEFENCE_POINTS_PER_HP_PER_SECOND`].
+//! It counts every enemy the seat is shown there, of any kind and with no
+//! split by the age of a look: the split decisions-log item 355 (1) makes is
+//! for what a raid may go on, not for the threat.
 //! (Until the defeat rule it was also worth a fixed sum in the round after a
 //! Push in which the seat's commander died, S2's plan, decision 35; a seat
 //! whose Keybearer dies now plans no further round, decisions-log items 235
@@ -132,8 +135,12 @@
 //! owner's answer of 2026-10-26, which pins one seat's commander). A round
 //! with neither, once a Survey post stands beside the core, raids the place
 //! the seat last saw the nearest enemy beacon, as a voxel
-//! ([`RaidTarget::LastSeen`], decisions-log item 278): a voxel needs no fresh
-//! sighting, and the raiders fire on any enemy the seat sees in their reach
+//! ([`RaidTarget::LastSeen`], decisions-log item 278). Naming a beacon only on
+//! a fresh look is Easy's own rule and not the Ledger's: since M7's `reach1`
+//! the Ledger lets a raid name a beacon on a look of any age the seat holds
+//! and warns past the window (`W0720`), and Easy is kept as it was built
+//! (decisions-log items 355 (1) and 356 (4)). A voxel needs no look at all,
+//! and the raiders fire on any enemy they see in their reach
 //! on the way and on arrival. Spec
 //! section 14: Easy "scores enemy-commander raids like any other target", so
 //! both kinds are one list, ordered by ground distance from the core, ties to
@@ -164,15 +171,20 @@
 //! enemy beacon's inside `verifier.reach_memory_ms` ([`raid_goals`]), so the
 //! trigger is that none is held ([`sightings_stale`]); then one probe asks
 //! whether a Survey beacon stands beside the core already ([`survey_post`]).
-//! It is enumerated with the guard, so the cut never drops it, and **ranked**
-//! with every other candidate (fix pass 2, item 2). Its worth is what it buys:
-//! the sightings a raid needs, so it is scored as the raid it buys -- an
+//! It is enumerated with the guard, so the cut never drops it. Its worth is
+//! what it buys, the sightings a raid needs, so it is scored as that raid: an
 //! undefended target's [`RAID_POINTS`], less the raid's price, discounted by
 //! the [`crate::easy::SURVEY_RAID_ROUNDS`] its worth takes to arrive, less its
 //! own price -- over its own time and the raid's (at least its own: the raid
-//! post stands on the same seam). So it never outranks the round's goals of
-//! real worth, the seat's first Generator among them. It and the guard both
-//! cover the post seam, so a round places one of them ([`crate::compose`]).
+//! post stands on the same seam). A doctrine that pools it ranks it there by
+//! that worth, below the round's goals of real worth. **Every shipped
+//! doctrine plays it as a card of its own ahead of its pool** (M7's
+//! `sense3-scouts`; `docs/design/sensing.md`, section 7), so it is funded
+//! before the pool's goals whatever they are worth: a seat is shown only what
+//! it has been told, so until a scout has gone out and come home its picture
+//! of the enemy may be empty. It, the guard and a raid's post all cover the
+//! post seam, so a round places one of them ([`crate::compose`]): a round that
+//! sends scouts raises no guard post and no raid.
 //! The sequence is: a round places the post, its scouts sight the enemy, the
 //! next Lull holds a fresh sighting, a raid is weighed and the Survey post is
 //! not. When the post stands and a Lull still holds no fresh sighting, the
@@ -300,7 +312,7 @@ pub(crate) enum RaidTarget {
     /// refused an older one (`E0418`; since M7's `reach1`, decisions-log item
     /// 355 (1), the Ledger warns of it instead, `W0720`, and Easy is kept as
     /// built), and a voxel needs none. The raiders march there and fire on
-    /// any enemy the seat sees in their reach on the way and on arrival
+    /// any enemy they see in their reach on the way and on arrival
     /// (`crates/sim/src/attack.rs`), so a seat that once found its enemy
     /// keeps going to meet it (decisions-log item 278).
     LastSeen {
@@ -2310,7 +2322,7 @@ mod cut_tests {
     use super::*;
 
     impl By {
-        /// Easy's one walk: every kind, worth over time.
+        /// A walk over every kind, worth over time, as Easy ranks.
         const EASY: By = By {
             kinds: Kinds::all(),
             order: Order::BestWorthForTime,
