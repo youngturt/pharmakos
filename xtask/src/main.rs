@@ -8488,12 +8488,12 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
 
     /// The leg jobs over their shards (decisions-log item 365). The macOS leg's
     /// job waits for no macOS runner, since it only merges and compares files,
-    /// while every shard still runs on the operating system it is named for;
-    /// and a leg with a shard that sent no report uploads nothing for the
-    /// cross-OS guard, which could otherwise read that part in place of the
-    /// whole a re-run uploads.
+    /// while every shard still runs on the operating system it is named for and
+    /// each leg reads its own system's shards. Every artefact is named with its
+    /// attempt, and the leg and the guard each take the highest one, so a part
+    /// that a failed attempt left is never read in place of a re-run's whole.
     #[test]
-    fn the_macos_leg_only_reads_files_and_no_leg_uploads_a_part() {
+    fn the_macos_leg_only_reads_files_and_the_latest_attempt_is_read() {
         let ci = include_str!("../../.github/workflows/ci.yml");
         let job = |name: &str| -> &str {
             let start = format!("\n  {name}:\n");
@@ -8523,18 +8523,71 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
                 assert!(job.contains(&format!("\n    runs-on: {runner}\n")), "{job}");
                 assert!(job.contains(&format!("\n        os: [{os}]\n")), "{job}");
             }
+            assert!(
+                leg.contains(&format!("\n    needs: ci-shard-{system}\n"))
+                    || leg.starts_with(&format!("    needs: ci-shard-{system}\n")),
+                "{leg}"
+            );
+            for (job, steps) in [(shard, "shard-steps"), (leg, "leg-steps")] {
+                assert!(
+                    ["&", "*"]
+                        .iter()
+                        .any(|mark| job.contains(&format!("\n    steps: {mark}{steps}"))),
+                    "{job}"
+                );
+            }
         }
-        let upload = ci
-            .split("      - name: Upload what the cross-OS guard compares\n")
-            .nth(1)
-            .expect("the leg's upload step");
-        let gate = upload
-            .lines()
-            .find(|line| line.starts_with("        if: "))
-            .expect("the upload's gate");
+        for (upload, name) in [
+            (
+                "Upload this shard's report and outputs",
+                "name: shard-${{ matrix.os }}-${{ matrix.shard }}-attempt${{ github.run_attempt }}",
+            ),
+            (
+                "Upload what the cross-OS guard compares",
+                "name: cross-os-${{ matrix.os }}-attempt${{ github.run_attempt }}",
+            ),
+        ] {
+            assert!(step_lines(ci, upload).contains(&name), "{upload}");
+        }
+        let latest = |step: &str, find: &str| {
+            let lines = step_lines(ci, step);
+            assert!(
+                has_run(
+                    &lines,
+                    &[
+                        find,
+                        "while IFS= read -r dir; do",
+                        r#"rm -rf "${dir%-attempt*}""#,
+                        r#"mv "$dir" "${dir%-attempt*}""#,
+                        r#"echo "took ${dir##*/}""#,
+                        "done < attempts.txt",
+                    ],
+                ),
+                "{step}: {lines:?}"
+            );
+            lines
+        };
+        let shards = latest(
+            "Keep each shard's latest attempt",
+            "find shards -mindepth 1 -maxdepth 1 -type d -name 'shard-${{ matrix.os }}-*-attempt*' | sort -V > attempts.txt",
+        );
         assert!(
-            gate.contains("always()") && gate.contains("&& steps.shards.outputs.missing == ''"),
-            "{gate}"
+            has_run(
+                &shards,
+                &[
+                    "if [ -f shards/status.txt ]; then",
+                    r"n=$(sed -n 's|^shard=\([0-9][0-9]*\)/.*|\1|p' shards/status.txt | head -n 1)",
+                    "mv shards lone-shard",
+                    "mkdir shards",
+                    r#"mv lone-shard "shards/shard-${{ matrix.os }}-${n:-0}""#,
+                    "fi",
+                ],
+            ),
+            "a lone report is put back in its own shard's folder: {shards:?}"
+        );
+        latest(
+            "Keep each leg's latest attempt",
+            "find legs -mindepth 1 -maxdepth 1 -type d -name 'cross-os-*-attempt*' | sort -V > attempts.txt",
         );
     }
 
@@ -8635,22 +8688,16 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
         for (what, wanted) in [
             (
                 "the step starts from no failure, on the fast path until a shard says otherwise",
-                vec![
-                    r#"failed="""#,
-                    r#"missing="""#,
-                    "prose=true",
-                    r#"prose_shards="""#,
-                ],
+                vec![r#"failed="""#, "prose=true", r#"prose_shards="""#],
             ),
             (
-                "a shard with no report fails, and is counted as missing",
+                "a shard with no report fails",
                 vec![
                     every_shard,
                     report,
                     r#"if [ ! -f "$report" ]; then"#,
                     "~sent no report",
                     failed,
-                    r#"missing="${missing} ${n}""#,
                     "prose=false",
                     "continue",
                 ],
@@ -8695,11 +8742,10 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
                 ],
             ),
             (
-                "the fast path, the failed shards and the missing ones are the step's outputs",
+                "the fast path and the failed shards are the step's outputs",
                 vec![
                     r#"echo "prose_only=${prose}" >> "$GITHUB_OUTPUT""#,
                     r#"echo "failed=${failed}" >> "$GITHUB_OUTPUT""#,
-                    r#"echo "missing=${missing# }" >> "$GITHUB_OUTPUT""#,
                 ],
             ),
         ] {
@@ -8718,6 +8764,10 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
                     "run: |",
                     r#"if [ "${{ steps.shards.outcome }}" != "success" ] || [ -n "${{ steps.shards.outputs.failed }}" ]; then"#,
                     "~did not pass, or their reports could not be read",
+                    "exit 1",
+                    "fi",
+                    r#"if [ "${{ join(needs.*.result, ' ') }}" != "success" ]; then"#,
+                    "~whatever its shards reported",
                     "exit 1",
                     "fi",
                 ],
