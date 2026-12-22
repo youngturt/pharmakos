@@ -895,7 +895,10 @@ pub fn undrafted_sentence(undrafted: pharmakos_operator::Undrafted) -> String {
 /// golden pins the three templates' paths.
 pub const LIBRARY_PATH: &str = "library";
 
-/// Host one match until standard input closes.
+/// Host one match until standard input closes, with the Push view's test switch
+/// in it when `unreported_view` is set (`--unreported-view`;
+/// `serve::run_with_unreported_view`). The switch itself starts off, and only
+/// the game client's own calls turn it.
 ///
 /// # Errors
 ///
@@ -903,20 +906,21 @@ pub const LIBRARY_PATH: &str = "library";
 /// terminal on standard output, [`crate::exit::Exit::Input`] for an unreadable
 /// rules table or a refused config line, and [`crate::exit::Exit::Internal`]
 /// when the host could not start.
-pub fn run(root: &Path) -> Result<String, Failure> {
+pub fn run(root: &Path, unreported_view: bool) -> Result<String, Failure> {
     if std::io::stdout().is_terminal() {
         return Err(Failure::usage(strings::host_on_a_terminal()));
     }
     let (setup, unsaid) = setup(root)?;
     let announced = std::cell::Cell::new(false);
-    let served = serve::run(
-        setup,
-        std::io::stdin(),
-        Recorded {
-            inner: std::io::stdout().lock(),
-            wrote: &announced,
-        },
-    );
+    let announce = Recorded {
+        inner: std::io::stdout().lock(),
+        wrote: &announced,
+    };
+    let served = if unreported_view {
+        serve::run_with_unreported_view(setup, std::io::stdin(), announce)
+    } else {
+        serve::run(setup, std::io::stdin(), announce)
+    };
     // The host has ended: what its seats could not write is said once, in
     // the message of the failure it ended on or in a last line of its own. A
     // failure before the announce line is a match that could not be hosted;

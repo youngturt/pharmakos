@@ -102,7 +102,7 @@ pub const COMMANDS: &[CommandRow] = &[
     },
     CommandRow {
         name: "host",
-        usage: "host",
+        usage: "host [--unreported-view]",
         about: "serve one match to the game client over this process's stdio pipe; the \
                 lobby starts it, and it refuses a terminal",
     },
@@ -271,6 +271,14 @@ pub const OPTIONS: &[OptionRow] = &[
         about: "the file the arena writes its result to (default: standard output)",
     },
     OptionRow {
+        spelling: "    --unreported-view",
+        flag: "--unreported-view",
+        command: "host",
+        about: "for testing: let the game client switch its Push view between what its seat \
+                has been told and everything its seat's own sensors see; off until the client \
+                turns it on",
+    },
+    OptionRow {
         spelling: "    --dir <dir>",
         flag: "--dir",
         command: "match",
@@ -434,7 +442,11 @@ pub enum Command {
     SeatDoctor,
     /// Serve one match to the Godot client over this process's own stdio
     /// pipe, until standard input closes (decisions-log item 107 (2)).
-    Host,
+    Host {
+        /// `--unreported-view`: whether the match has the Push view's test
+        /// switch (M7's `sense2-push`).
+        unreported_view: bool,
+    },
     /// One of the external seat's commands (decisions-log item 231).
     Match {
         /// `--dir`: the match's own folder.
@@ -526,6 +538,7 @@ where
     let mut options = RunOptions::default();
     let mut preset: Option<Preset> = None;
     let mut seat = MatchOptions::default();
+    let mut unreported_view: Option<()> = None;
     let mut operands: Vec<OsString> = Vec::new();
 
     loop {
@@ -576,17 +589,11 @@ where
                 once(&mut preset, "--preset", named)?;
             }
             Long("operator") => {
-                let value = flag_value(&mut parser)?;
-                let name = value.to_string_lossy().into_owned();
-                let Some(operator) = Operator::from_name(&name) else {
-                    let names: Vec<&str> = Operator::ALL.iter().map(|known| known.name()).collect();
-                    return Err(Failure::usage(strings::bad_value(
-                        "--operator",
-                        &name,
-                        &names,
-                    )));
-                };
-                once(&mut options.operator, "--operator", operator)?;
+                once(
+                    &mut options.operator,
+                    "--operator",
+                    operator_value(&mut parser)?,
+                )?;
             }
             Long("seeds") => {
                 let value = flag_value(&mut parser)?;
@@ -598,6 +605,9 @@ where
             Long("out") => {
                 let value = flag_value(&mut parser)?;
                 once(&mut options.out, "--out", PathBuf::from(value))?;
+            }
+            Long("unreported-view") => {
+                once(&mut unreported_view, "--unreported-view", ())?;
             }
             Long(name) if MATCH_FLAGS.contains(&name) => {
                 let name = name.to_owned();
@@ -611,7 +621,15 @@ where
     }
 
     let root = root.unwrap_or_else(|| cwd.to_path_buf());
-    let command = command_of(&operands, part, depth, preset, options, seat)?;
+    let command = command_of(
+        &operands,
+        part,
+        depth,
+        preset,
+        options,
+        seat,
+        unreported_view.is_some(),
+    )?;
     Ok(Invocation { root, command })
 }
 
@@ -678,6 +696,17 @@ fn format_value(parser: &mut lexopt::Parser) -> Result<Format, Failure> {
         .ok_or_else(|| Failure::usage(strings::bad_value("--format", &name, Format::NAMES)))
 }
 
+/// `--operator`'s value: one of [`Operator::ALL`]'s names, or a usage error
+/// naming them.
+fn operator_value(parser: &mut lexopt::Parser) -> Result<Operator, Failure> {
+    let value = flag_value(parser)?;
+    let name = value.to_string_lossy().into_owned();
+    Operator::from_name(&name).ok_or_else(|| {
+        let names: Vec<&str> = Operator::ALL.iter().map(|known| known.name()).collect();
+        Failure::usage(strings::bad_value("--operator", &name, &names))
+    })
+}
+
 /// The value after a flag that takes one.
 fn flag_value(parser: &mut lexopt::Parser) -> Result<OsString, Failure> {
     parser
@@ -693,6 +722,7 @@ fn command_of(
     preset: Option<Preset>,
     options: RunOptions,
     seat: MatchOptions,
+    unreported_view: bool,
 ) -> Result<Command, Failure> {
     let Some((first, rest)) = operands.split_first() else {
         return Err(Failure::usage(strings::no_command()));
@@ -720,6 +750,7 @@ fn command_of(
                 ("--seats", seat.seats.is_some()),
                 ("--seat", seat.seat.is_some()),
                 ("--rounds", seat.rounds.is_some()),
+                ("--unreported-view", unreported_view),
             ],
         )?;
     }
@@ -780,7 +811,7 @@ fn command_of(
         }
         "host" => {
             no_operands("host", rest)?;
-            Ok(Command::Host)
+            Ok(Command::Host { unreported_view })
         }
         "match" => match_command(rest, seat),
         other => Err(Failure::usage(strings::unknown_command(other))),
@@ -1127,8 +1158,35 @@ mod tests {
         );
     }
 
-    /// Every flag that takes a value, given twice to a command that reads
-    /// it, is a usage error naming the flag, whichever value comes second.
+    /// The Push view's test switch is in a match only where the flag asks for
+    /// it (M7's `sense2-push`): `host` alone makes none, and no other command
+    /// takes the flag.
+    #[test]
+    fn a_host_has_the_test_switch_only_by_its_flag() {
+        assert_eq!(
+            parsed(&["host"]),
+            Ok(Command::Host {
+                unreported_view: false
+            })
+        );
+        assert_eq!(
+            parsed(&["host", "--unreported-view"]),
+            Ok(Command::Host {
+                unreported_view: true
+            })
+        );
+        for other in [
+            vec!["match", "new", "--dir", "d", "--unreported-view"],
+            vec!["match", "serve", "--dir", "d", "--unreported-view"],
+            vec!["docs", "--unreported-view"],
+            vec!["host", "--unreported-view=on"],
+        ] {
+            assert_eq!(parsed(&other), Err(Exit::Usage), "{other:?}");
+        }
+    }
+
+    /// Every flag given twice to a command that reads it is a usage error
+    /// naming the flag, whichever value comes second.
     #[test]
     fn every_flag_given_twice_is_refused_by_name() {
         use super::OPTIONS;
@@ -1139,12 +1197,15 @@ mod tests {
                 "scenario" => vec!["scenario", "run", "a.scenario.jsonc", "--seeds", "s.txt"],
                 "arena" => vec!["arena", "a.scenario.jsonc", "--seeds", "s.txt"],
                 "match" => vec!["match", "new", "--dir", "d"],
+                "host" => vec!["host"],
                 "" => vec!["docs"],
                 other => panic!("a command the table names and this test does not: {other}"),
             }
         };
-        let value_for = |flag: &str| -> &str {
-            match flag {
+        // Every flag but the host's takes a value.
+        let value_for = |flag: &str| -> Option<&str> {
+            Some(match flag {
+                "--unreported-view" => return None,
                 "--root" => ".",
                 "--part" => "step",
                 "--depth" => "quick",
@@ -1160,7 +1221,7 @@ mod tests {
                 "--rounds" => "3",
                 "--params" => "p.json",
                 other => panic!("a flag the table names and this test does not: {other}"),
-            }
+            })
         };
         let mut checked = 0_usize;
         for row in OPTIONS {
@@ -1172,9 +1233,11 @@ mod tests {
             // and `--dir` in the match line; adding it once more is the
             // repeat.
             if row.flag != "--seeds" && row.flag != "--dir" {
-                args.extend([row.flag, value_for(row.flag)]);
+                args.push(row.flag);
+                args.extend(value_for(row.flag));
             }
-            args.extend([row.flag, value_for(row.flag)]);
+            args.push(row.flag);
+            args.extend(value_for(row.flag));
             let error = parse(args.iter().map(|arg| (*arg).to_owned()), Path::new("."))
                 .expect_err("a repeated flag is refused");
             assert_eq!(error.code, Exit::Usage, "{args:?}");
@@ -1187,8 +1250,8 @@ mod tests {
             checked = checked.saturating_add(1);
         }
         assert_eq!(
-            checked, 19,
-            "every row that takes a value, verify's, scenario's and the arena's --format each, the \
+            checked, 20,
+            "every row but the help's and the version's: the host's, verify's, scenario's and the arena's --format each, the \
              arena's --operator, --seeds and --out beside scenario's, and the six \
              the match commands read"
         );

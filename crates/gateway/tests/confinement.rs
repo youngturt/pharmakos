@@ -2253,6 +2253,86 @@ fn no_handler_can_file_advice() {
     }
 }
 
+/// Every line of `text`, the crate's file at `path`, that reaches one of the
+/// test switch's two sensitive seams from outside the places they belong to
+/// (M7's `sense2-push`; `docs/design/sensing.md`, section 7).
+///
+/// * `EverySensor` answers what a seat was **not** told. Only the file that
+///   defines it, the view the switch changes and the shots of that view may ask
+///   it.
+/// * `offer_unreported_view` gives one token the switch. Only the host, as it
+///   mints its own client's token, may call it.
+fn switch_strays(path: &str, text: &str) -> Vec<String> {
+    let lines = code_lines(text);
+    let mut strays = Vec::new();
+    for (index, (number, line)) in lines.iter().enumerate() {
+        let within = || enclosing_fn(&lines, index);
+        let sensors = uses(line, "EverySensor")
+            && !match path {
+                "src/host.rs" | "src/surface/watch.rs" => true,
+                "src/surface.rs" => line.starts_with("use ") || within() == "note_shots",
+                _ => false,
+            };
+        let offered = uses(line, "offer_unreported_view")
+            && !match path {
+                "src/surface.rs" => line.trim_start().starts_with("pub fn "),
+                "src/serve.rs" => within() == "mint_tokens",
+                _ => false,
+            };
+        if sensors || offered {
+            strays.push(format!("{path}:{number}: {}", line.trim()));
+        }
+    }
+    strays
+}
+
+/// What a seat was not told is read for the test switch's view and for nothing
+/// else, and only the host offers the switch ([`switch_strays`]): no handler
+/// and no in-process seat can reach either.
+#[test]
+fn only_the_test_switch_reads_what_a_seat_was_not_told() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut strays = Vec::new();
+    for path in sources() {
+        let name = path
+            .strip_prefix(&root)
+            .expect("a source of this crate")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let text = std::fs::read_to_string(&path).expect("a source file reads");
+        strays.extend(switch_strays(&name, &text));
+    }
+    assert!(
+        strays.is_empty(),
+        "the test switch's seams are reached from elsewhere:\n{}",
+        strays.join("\n")
+    );
+    // The guard is about names that are there: the one caller calls.
+    let serve = std::fs::read_to_string(root.join("src/serve.rs")).expect("the host loop");
+    assert!(serve.contains("surface.offer_unreported_view("));
+
+    // A positive control: a use planted in each place it may not be is found,
+    // and one where it belongs is not.
+    let asks = "impl Surface {\n    fn get_briefing(&self) {\n        let every = EverySensor::of(world);\n    }\n}\n";
+    let offers = "impl Surface {\n    fn get_briefing(&self) {\n        self.offer_unreported_view(handle);\n    }\n}\n";
+    for path in [
+        "src/surface.rs",
+        "src/surface/knowledge.rs",
+        "src/feed.rs",
+        "src/serve.rs",
+    ] {
+        assert_eq!(switch_strays(path, asks).len(), 1, "{path}");
+        assert_eq!(switch_strays(path, offers).len(), 1, "{path}");
+    }
+    assert_eq!(switch_strays("src/surface/watch.rs", offers).len(), 1);
+    assert!(switch_strays("src/surface/watch.rs", asks).is_empty());
+    let shots = asks.replace("get_briefing", "note_shots");
+    assert!(switch_strays("src/surface.rs", &shots).is_empty());
+    let mint = "fn mint_tokens() {\n    surface.offer_unreported_view(handle);\n}\n";
+    assert!(switch_strays("src/serve.rs", mint).is_empty());
+    assert_eq!(switch_strays("src/headless.rs", mint).len(), 1);
+}
+
 /// A handler may **compile** a playbook and may not **seal** or step one.
 ///
 /// The two halves of T13b's door. `Plan::compile` is a pure function of the

@@ -62,9 +62,13 @@
 //! one of its sensors sees. What the seat was told and no longer sees is its
 //! memory, read from the sim's sighting table and never from here.
 //!
-//! What a seat **owns** is still shown to it live wherever it stands, by the
-//! table's owner row: a field unit and a cut-off Stake are drawn as they stand
-//! until M7's `sense2-push` draws them at their last report.
+//! The table's owner row is about a thing of a seat's own that is **in touch**.
+//! Outside a Lull, one that is out of touch (a unit in the field, a Stake no
+//! cable joins to the group that speaks for the seat, what is homed to it) is
+//! no news its seat has had, so what reads the world for a seat asks this
+//! filter about it as a thing nobody owns, and falls back on its last report
+//! ([`crate::own`]; M7's `sense2-push`). The filter itself knows nothing of
+//! touch: it answers the audience it is given.
 
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_sim::sight::rows::Height;

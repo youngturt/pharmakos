@@ -1025,6 +1025,35 @@ impl Vision for WorldSight<'_> {
     }
 }
 
+/// Every sensor of a seat's own as a [`Vision`], **told or not**: its units in
+/// the field and its cut-off Stakes among them, read where they stand.
+///
+/// What the seat has not been told, so it answers one reader only: the Push
+/// view's test switch (M7's `sense2-push`; `crate::unreported`), which marks
+/// what it adds. Nothing else in this crate may ask it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EverySensor<'a> {
+    world: &'a World,
+}
+
+impl<'a> EverySensor<'a> {
+    /// `world`'s sensors as they stand.
+    pub(crate) const fn of(world: &'a World) -> EverySensor<'a> {
+        EverySensor { world }
+    }
+}
+
+impl Vision for EverySensor<'_> {
+    fn sees(&self, seat: SeatId, at: &Voxel, top: Height) -> bool {
+        pharmakos_sim::sight::point_of([at.x, at.y, at.z])
+            .is_some_and(|at| self.world.seen_by(seat, Target { at, top }))
+    }
+
+    fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
+        self.world.ground_shown_from(seat, x, y)
+    }
+}
+
 impl Vision for LiveVision {
     fn sees(&self, seat: SeatId, at: &Voxel, top: Height) -> bool {
         pharmakos_sim::sight::point_of([at.x, at.y, at.z])

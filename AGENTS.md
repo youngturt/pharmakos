@@ -767,6 +767,10 @@ share of that premise.
 - **Secrecy.** Playbooks, drafts, the seat notebook and the private replay cache never leave the
   gateway for another seat. On a local host this is enforcement, not cryptography: the private match
   cache is plain local state, and the spec says so out loud. Do not claim more.
+  The Push view's test switch shows a seat what its own sensors saw and it was not told. It exists
+  only in a match started by `gamectl host --unreported-view`, starts off, is turned by the `admin`
+  scope, is audited, and changes only the view sent under the host's own client's seat token
+  (decisions-log item 366).
 - **No access to the host's filesystem or the host's network through playbooks, rule cards or
   rotes.** A playbook is data with a closed vocabulary, and so are a rule card and a rote (§2,
   decisions-log items 227 and 229). There is no verb that reads a path, opens a socket, shells out

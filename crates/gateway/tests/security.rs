@@ -418,6 +418,7 @@ fn a_fogged_seat_never_sees_an_unseen_voxel() {
             place: None,
             seen_ms: None,
             caption: None,
+            out_of_touch: false,
         })
         .expect("published");
 
@@ -521,6 +522,7 @@ fn elimination_lifts_fog_without_reissuing_a_token() {
             place: None,
             seen_ms: None,
             caption: None,
+            out_of_touch: false,
         })
         .expect("published");
 
