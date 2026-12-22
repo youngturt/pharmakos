@@ -714,8 +714,8 @@ owner can veto).* What the Ledger, the editor and the briefing say of study befo
   the estimate is left out, as `get_map_summary` leaves out a walk's time (decisions-log item
   170), and the sentence names the Stakes with no figure ("Its Proving Houses stand at b_00.").
   The witnessed figure is a ceiling: being witnessed needs another online Stake of the seat's on
-  the network. A complete line is "complete: its one step is held" (the kin line) or "all N of its
-  steps are held". The estimate is arithmetic over the Ledger's own rows and the rules table,
+  the network. A complete line is "complete: both of its steps are held" (the kin line) or "all N
+  of its steps are held". The estimate is arithmetic over the Ledger's own rows and the rules table,
   through the sim's own functions (`StudyRows::log_proof`, `if_online` and `grant`; the
   settlement's grant now goes through the same `grant`). It reads no ground, gun or enemy, counts
   no challenge passed and no countersign, and steps nothing (AGENTS.md section 3, rule 2). A

@@ -2856,8 +2856,8 @@ const fn cut_cause(cause: pharmakos_sim::events::CutCause) -> &'static str {
 pub fn study_line(line: &StudyLineWords<'_>) -> String {
     let name = capitalise(&line_name(i64::from(line.line.id())));
     let Some(next) = line.next else {
-        return if line.steps == 1 {
-            format!("{name} is complete: its one step is held.")
+        return if line.steps == 2 {
+            format!("{name} is complete: both of its steps are held.")
         } else {
             format!(
                 "{name} is complete: all {} of its steps are held.",

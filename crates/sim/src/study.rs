@@ -53,7 +53,7 @@ use pharmakos_proto::gp::v1::Licence;
 pub enum Line {
     /// The judgement line: arming, clear line, clear blast, target choice.
     Judgement,
-    /// The kin line: the kin tag (kin on the network follows with sensing).
+    /// The kin line: the kin tag, kin on the network.
     Kin,
 }
 
@@ -66,7 +66,7 @@ const JUDGEMENT_STEPS: [Licence; 4] = [
 ];
 
 /// The kin line's steps, in the order the Ledger grants them.
-const KIN_STEPS: [Licence; 1] = [Licence::KinTag];
+const KIN_STEPS: [Licence; 2] = [Licence::KinTag, Licence::KinNetwork];
 
 impl Line {
     /// Every line, in ascending id.
@@ -208,7 +208,7 @@ pub struct StudyRows {
     countersign_proof: u64,
     clean_book_proof: u64,
     judgement: [u64; 4],
-    kin: [u64; 1],
+    kin: [u64; KIN_STEPS.len()],
     clear_line_voxels: i16,
     scan: ScanRows,
 }
@@ -1508,7 +1508,7 @@ mod tests {
             rows.thresholds(Line::Judgement),
             &[4_800, 7_200, 14_400, 21_600]
         );
-        assert_eq!(rows.thresholds(Line::Kin), &[7_200]);
+        assert_eq!(rows.thresholds(Line::Kin), &[7_200, 14_400]);
         assert_eq!(rows.scan_ticks().get(), 60);
     }
 
@@ -1545,8 +1545,22 @@ mod tests {
         assert!(StudyRows::read(&message).is_err());
         let study = message.study.get_or_insert_with(Default::default);
         study.judgement_thresholds = vec![10, 20, 30, 40];
-        study.kin_thresholds = vec![0];
-        assert!(StudyRows::read(&message).is_err());
+        // The kin line's two steps, one threshold each (M7): the one-step
+        // table of every revision before 22 is refused, as is a third.
+        for kin in [
+            vec![],
+            vec![7_200],
+            vec![0, 7_200],
+            vec![7_200, 7_200],
+            vec![7_200, 14_400, 21_600],
+        ] {
+            let study = message.study.get_or_insert_with(Default::default);
+            study.kin_thresholds.clone_from(&kin);
+            assert!(StudyRows::read(&message).is_err(), "{kin:?}");
+        }
+        let study = message.study.get_or_insert_with(Default::default);
+        study.kin_thresholds = vec![7_200, 14_400];
+        assert!(StudyRows::read(&message).is_ok());
     }
 
     #[test]
@@ -1604,7 +1618,7 @@ mod tests {
         assert_eq!(Line::of_wire(0), None);
         assert_eq!(Line::from_id(0), None);
         assert_eq!(Line::Judgement.steps().len(), 4);
-        assert_eq!(Line::Kin.steps(), &[Licence::KinTag]);
+        assert_eq!(Line::Kin.steps(), &[Licence::KinTag, Licence::KinNetwork]);
         for line in Line::ALL {
             for step in line.steps() {
                 assert!(
@@ -1748,7 +1762,7 @@ mod tests {
         let line = LineRow {
             seat: 0,
             line: Line::Kin.id(),
-            step: 2,
+            step: 3,
             banked: 0,
             entered: 0,
         };
@@ -1876,9 +1890,10 @@ mod tests {
             }
         );
         assert_eq!(
-            rows.grant(Line::Kin, 1, 99),
+            // The kin line's two steps: 7 200, then 14 400 (M7).
+            rows.grant(Line::Kin, 0, 21_700),
             Grant {
-                step: 1,
+                step: 2,
                 entered: 0
             }
         );

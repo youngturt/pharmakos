@@ -928,7 +928,7 @@ impl World {
         let mut own = core::mem::take(&mut self.own_rows);
         own.clear();
         if self.rote_reads_own(machine, in_force, held) {
-            self.own_units_near(gun, &mut own);
+            self.own_units_near(gun, machine.home, &mut own);
         }
         self.run_cards(firer, gun, machine, rows, (in_force, held), &own);
         own.clear();
@@ -1785,10 +1785,12 @@ impl World {
             })
     }
 
-    /// The living units of `gun`'s own seat within its range, grown by the
-    /// clear line's width and its shell's blast, into `out`: every unit a
-    /// shot's judgement or the furthest-from-own chooser reads.
-    fn own_units_near(&self, gun: &Gun, out: &mut Vec<Row>) {
+    /// The living units of `gun`'s own seat that the gun knows of
+    /// ([`World::knows_a_friend`]) within its range, grown by the clear line's
+    /// width and its shell's blast, into `out`: every unit a shot's judgement
+    /// or the furthest-from-own chooser reads. Asked inside the shot and
+    /// stored nowhere.
+    fn own_units_near(&self, gun: &Gun, home: BeaconId, out: &mut Vec<Row>) {
         let width = Fx::from_voxels(self.rules.study().clear_line_voxels());
         let blast = match gun.weapon.projectile {
             Some(shell) => shell.splash(),
@@ -1801,6 +1803,17 @@ impl World {
                 .saturating_add(width.raw())
                 .saturating_add(blast.raw()),
         );
+        // The network its Stake is joined into, once the seat holds the kin
+        // line's second step (M7).
+        let kin = self
+            .licences
+            .holds(
+                SeatId::new(gun.seat),
+                pharmakos_proto::gp::v1::Licence::KinNetwork,
+            )
+            .then(|| self.beacons.row_of(home).ok())
+            .flatten()
+            .and_then(|row| self.network.component(row.index()));
         self.units_within(gun.at, radius, out);
         out.retain(|row| {
             let index = row.index();
@@ -1810,16 +1823,62 @@ impl World {
                     .hit_points()
                     .get(index)
                     .is_some_and(|hp| hp.is_alive())
+                && self.knows_a_friend(gun, index, kin)
         });
+    }
+
+    /// Whether `gun` knows of the unit of its own seat in `row`, and so may
+    /// spare it (M7; `sensing.md`, section 4.1):
+    ///
+    /// * the seat's own Keybearer, always and where it truly stands, seen or
+    ///   not (items 300 and 301);
+    /// * a unit the gun's own eyes see now;
+    /// * with `kin`, the network the gun's Stake is joined into for a seat
+    ///   that holds kin on the network: a tagged unit that a sensor of any
+    ///   Stake on that network sees now. A Stake in doubt passes a place on as
+    ///   any other does, since its word here only ever holds a shot back.
+    fn knows_a_friend(&self, gun: &Gun, row: usize, kin: Option<u32>) -> bool {
+        if self.unit_kind_at(row) == Some(UnitKind::Commander) {
+            return true;
+        }
+        let Some(target) = self.unit_target(row) else {
+            return false;
+        };
+        self.gun_sees(gun, target)
+            || (self.units.kin_tags().get(row) == Some(&true)
+                && kin.is_some_and(|network| self.network_sees(network, target)))
+    }
+
+    /// Whether a sensor of a Stake joined into `network` sees `target` now:
+    /// the Stake's own sphere, a unit standing at it as the last tick left it,
+    /// or a finished structure homed to it. Only a Stake on the roll, Vouched
+    /// in force and joined by whole cable is of a network
+    /// ([`crate::cable::Network::component`]), and every Stake of one is one
+    /// seat's.
+    fn network_sees(&self, network: u32, target: Target) -> bool {
+        let mut at: usize = 0;
+        while let Some((sensor, next)) = self.sensor_at(at) {
+            let position = next.saturating_sub(1);
+            at = next;
+            let of_network = self
+                .stake_at_walk(position)
+                .and_then(|stake| self.network.component(stake))
+                == Some(network);
+            if of_network && self.sensor_sees(&sensor, target) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether a fire card's shot may take the contact at `at` of `seat`:
     /// every shot keeps the blast rules ([`World::blast_allowed`]), and a
     /// checked one its check (M5, `study.md` section 3.1): clear line, no
-    /// unit of the seat's own within the rules table's width of the line from
-    /// the gun to the contact, the contact included; clear blast, none of the
-    /// seat's own units, structures or beacons inside the blast where it is
-    /// aimed. A card that does not fire (`None`) takes what is there.
+    /// unit of the seat's own that the gun knows of
+    /// ([`World::knows_a_friend`]) within the rules table's width of the line
+    /// from the gun to the contact, the contact included; clear blast, no such
+    /// unit, and none of the seat's own structures or beacons, inside the
+    /// blast where it is aimed. A card that does not fire (`None`) takes what is there.
     fn shot_allowed(&self, gun: &Gun, aim: Option<Aim<'_>>, at: [Fx; 3], seat: u8) -> bool {
         let Some(aim) = aim else {
             return true;
@@ -1852,7 +1911,9 @@ impl World {
 
     /// Whether any of `seat`'s own, its units among `own` or its living
     /// structures and beacons, stands within `splash` of `at`: the clear
-    /// blast's test, as the blast itself counts the seat's own.
+    /// blast's test. The units are those the gun knows of
+    /// ([`World::knows_a_friend`]), so the blast may still hold one it does
+    /// not; a seat always knows where its buildings and Stakes stand.
     fn own_in_blast(&self, seat: u8, own: &[Row], at: [Fx; 3], splash: Fx) -> bool {
         let limit = Sq::of_radius(splash);
         let near = |place: Option<&[Fx; 3]>| place.is_some_and(|p| Sq::between(*p, at) <= limit);
@@ -1885,8 +1946,8 @@ impl World {
 
     /// How a fire card's chooser ranks the contact `mark`, the lower first, before the nearest to the gun (M5, `study.md` section
     /// 3.1): the nearest, 0 for every contact; furthest from own, the
-    /// distance to the nearest unit of the seat's own inside the gun's range,
-    /// counted down from the most, or 0 where none stands; nearest my Stake,
+    /// distance to the nearest unit of the seat's own inside the gun's range
+    /// that the gun knows of ([`World::knows_a_friend`]), counted down from the most, or 0 where none stands; nearest my Stake,
     /// the distance to the machine's beacon; marked first, 0 for a contact a
     /// mark that counts names ([`World::word_of`]) and 1 otherwise. A card that does not fire
     /// ranks every contact alike.

@@ -242,7 +242,7 @@ that section counts ticks (the ramp's steps at 0, 60, 180 and 480 seconds of
 the run, paces 1 to 4; `witness_pace` 1 after `witness_after_ms` 30 000;
 `challenge_proof` 1 200, `countersign_proof` 600, `clean_book_proof` 1 200;
 the judgement line's four thresholds 4 800, 7 200, 14 400 and 21 600, and the
-kin line's one, 7 200, its second step arriving with sensing); and
+kin line's one, 7 200, its second step added by revision 22); and
 `scan.base_ms` 3 000. Every time loads only as a whole number of ticks
 (`scan.base_ms` a positive one), the ramp only rising from 0 with a pace of
 at least 1, and each line only with its build's count of rising steps. Each
@@ -311,6 +311,15 @@ hides a unit standing `k + 1` to `2k` columns away. The new `sensing` block hold
 as a positive whole number of ticks. Every row but `unit_strike_off_ms` is a
 PLACEHOLDER, the owner's at S4's stage demo. The rows move `rules_hash`; no
 chain moves until the `sense1` lanes read them.
+
+Revision 22 (M7, kin on the network; S4's plan, M7's `sense1b2-marks`;
+`docs/design/sensing.md`, section 4.1; decisions-log item 337 (3)) moves one
+row and no other value: `study.kin_thresholds` gains its second step, 14 400,
+the proof a seat enters for kin on the network after the 7 200 of the kin tag.
+The row loads only as two rising steps, the first at least 1, so a table with
+revision 21's single step is refused by this build. A PLACEHOLDER, the owner's
+at S4's stage demo. The row moves `rules_hash`; no chain moves by it until a
+House finishes the kin line.
 
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
@@ -463,6 +472,7 @@ so it is the first place the omission is visible.
 | `interface_times.press_strike_ms` 3000 | `holdfast.md` §§8 and 15, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a strike press (`press` with `kind: STRIKE`) |
 | `interface_times.press_underwrite_ms` 3000 | `holdfast.md` §7, item 314 (revision 15) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of an underwrite press (`press` with `kind: UNDERWRITE`), priced as the vouch is |
 | `interface_times.set_kin_tag_ms` 1500 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a `set_kin_tag` row, which turns a beacon's kin-tag setting on or off, priced as the other one-setting rows |
+| `study.kin_thresholds` 7200, 14400 | `study.md` §3.1 and §3.9; item 337 (3) and `sensing.md` §4.1 for the second (revisions 16 and 22) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The kin line's two steps: the kin tag, then kin on the network, which passes a tagged unit's place to every gun whose Stake is cabled to one that sees it. Loaded only as two rising steps, the first at least 1 |
 | `scan.per_stripped_ms` 2000 | `study.md` §3.8 and §3.9, item 341 (revision 20) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each stripped machine a commander's scan has to mend adds to `scan.base_ms`, counted as the scan starts; loaded only as a positive whole number of ticks |
 | `tamper.strip_machine_ms` 8000 | `study.md` §3.5 and §3.9, item 339 (revision 19) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a commander works to strip one enemy machine to its basic rote |
 | `tamper.strip_core_ms` 20000 / 30000 / 40000 | `study.md` §3.5 and §3.9, item 339 (revision 19) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a commander works to strip a whole Stake, by the grade in force when the work starts: Unkeyed, Vouched, Commissioned |

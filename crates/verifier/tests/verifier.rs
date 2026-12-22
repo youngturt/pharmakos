@@ -623,7 +623,7 @@ const NET_CASES: &[&str] = &[
     "a_commission_at_a_selector_turns_the_roll_warnings_off",
 ];
 
-/// [`map_scope`] with every alg held (decisions-log item 334): the at-budget
+/// [`map_scope`] with every alg and part held (decisions-log item 334): the at-budget
 /// case whose gun rotes are all alg cards is checked against it, so the
 /// Ledger reads every card's words in full rather than stopping at `E0526`.
 /// `crates/bench/src/quick.rs` restates it.
@@ -634,6 +634,7 @@ fn alg_scope() -> Scope {
         Licence::ClearBlast,
         Licence::TargetChoice,
         Licence::KinTag,
+        Licence::KinNetwork,
     ]
     .into_iter()
     .try_fold(map_scope(), Scope::with_licence)

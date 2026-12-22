@@ -262,7 +262,7 @@ pub const fn blueprint_title(kind: StructureKind) -> &'static str {
 }
 
 /// A licence research grants (M5; `study.md`, section 3.3), in the player's
-/// words: the algs and the kin tag, which no blueprint names. `None` for any
+/// words: the algs and the kin line's parts, which no blueprint names. `None` for any
 /// other licence, which a blueprint's title names.
 #[must_use]
 pub const fn studied_licence_title(licence: Licence) -> Option<&'static str> {
@@ -272,6 +272,7 @@ pub const fn studied_licence_title(licence: Licence) -> Option<&'static str> {
         Licence::ClearBlast => Some(s::LICENCE_CLEAR_BLAST),
         Licence::TargetChoice => Some(s::LICENCE_TARGET_CHOICE),
         Licence::KinTag => Some(s::LICENCE_KIN_TAG),
+        Licence::KinNetwork => Some(s::LICENCE_KIN_NETWORK),
         Licence::Unspecified | Licence::ResonanceSpire => None,
     }
 }

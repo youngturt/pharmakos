@@ -317,6 +317,7 @@ pub const fn licence_name(licence: Licence) -> &'static str {
         Licence::ClearBlast => "clear_blast",
         Licence::TargetChoice => "target_choice",
         Licence::KinTag => "kin_tag",
+        Licence::KinNetwork => "kin_network",
     }
 }
 

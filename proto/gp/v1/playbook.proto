@@ -687,7 +687,7 @@ enum Licence {
   // the step of its line (`BuildTarget.Line`) that the seat's entered proof
   // reaches (`rules_table.study`), in the line's order: the judgement line
   // is ARMING, CLEAR_LINE, CLEAR_BLAST and TARGET_CHOICE, and the kin line
-  // is KIN_TAG. The Ledger grants an alg and the seat holds it for the rest
+  // is KIN_TAG and KIN_NETWORK. The Ledger grants an alg and the seat holds it for the rest
   // of the match; an eliminated seat's are voided. What each lets a card do
   // is built with the alg's words (M5's `study1` and `study1k`), and a card
   // may name an alg only where its seat holds it.
@@ -710,6 +710,12 @@ enum Licence {
   // The kin tag, a part: units a beacon makes while its kin-tag setting is
   // on carry the seat's kin mark outward.
   KIN_TAG = 6;
+
+  // Kin on the network, a part (M7; docs/design/sensing.md, section 4.1): the
+  // place of a tagged unit that any Stake a gun's Stake is joined to sees now
+  // is passed to the gun, whose clear line, clear blast and choice of target
+  // spare it as they spare the friends the gun sees itself.
+  KIN_NETWORK = 7;
 }
 
 // Queues one licensed capability structure on the beacon's fabricator. The
@@ -1165,15 +1171,20 @@ message Fire {
   enum Check {
     // No check: the raw words.
     CHECK_UNSPECIFIED = 0;
-    // Direct fire with no known friend near the line of fire: no unit of
-    // the seat's own lies within the rules table's
+    // Direct fire with no known friend near the line of fire: no friend the
+    // gun knows of lies within the rules table's
     // `study.clear_line_voxels` of the line from the gun to the contact,
-    // the contact included. Needs `CLEAR_LINE`; refused on a gun whose
+    // the contact included. A gun knows of the units of the seat's own that
+    // it sees itself and, once the seat holds `KIN_NETWORK`, of each tagged
+    // one that a Stake its own is joined to sees now (M7;
+    // docs/design/sensing.md, section 4.1); the seat's Keybearer it knows of
+    // always. Needs `CLEAR_LINE`; refused on a gun whose
     // shell bursts (E0525).
     CLEAR_LINE = 1;
     // A splash gun's fire with no known friend inside the blast at the
-    // aimed point: no unit, structure or beacon of the seat's own stands
-    // inside the shell's blast where it is aimed. Needs `CLEAR_BLAST`;
+    // aimed point: no unit the gun knows of (`CLEAR_LINE`), and no structure
+    // or beacon of the seat's own, stands inside the shell's blast where it is
+    // aimed. Needs `CLEAR_BLAST`;
     // refused on a gun whose shot does not burst (E0525).
     CLEAR_BLAST = 2;
   }
@@ -1181,8 +1192,8 @@ message Fire {
   enum Chooser {
     // The nearest to the gun, ties as every gun's: the raw words.
     CHOOSER_UNSPECIFIED = 0;
-    // The one furthest from the seat's own units inside the gun's range:
-    // the contact whose nearest such unit is furthest away, the nearest to
+    // The one furthest from the seat's own units inside the gun's range that
+    // the gun knows of (`CLEAR_LINE`): the contact whose nearest such unit is furthest away, the nearest to
     // the gun on a tie or where none stands. Needs `TARGET_CHOICE`.
     FURTHEST_FROM_OWN = 1;
     // The one nearest the machine's Stake (its beacon). Needs
@@ -1344,7 +1355,7 @@ message BuildTarget {
     // The judgement line: ARMING, CLEAR_LINE, CLEAR_BLAST, TARGET_CHOICE.
     JUDGEMENT = 1;
 
-    // The kin line: KIN_TAG (kin on the network follows with sensing).
+    // The kin line: KIN_TAG, KIN_NETWORK.
     KIN = 2;
   }
 }

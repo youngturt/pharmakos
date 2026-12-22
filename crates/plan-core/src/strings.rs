@@ -952,6 +952,8 @@ pub const LICENCE_CLEAR_BLAST: &str = "Clear blast";
 pub const LICENCE_TARGET_CHOICE: &str = "Target choice";
 /// `gp.v1.Licence.KIN_TAG` (M5, the kin line's part).
 pub const LICENCE_KIN_TAG: &str = "Kin tag";
+/// `gp.v1.Licence.KIN_NETWORK` (M7, the kin line's second part).
+pub const LICENCE_KIN_NETWORK: &str = "Kin on the network";
 /// `proving_house` (M5): the House that studies a line.
 pub const BLUEPRINT_PROVING_HOUSE: &str = "Proving House";
 /// Before a cable target's far end: "add a build target: Cable at `b_00`, to
@@ -1127,6 +1129,8 @@ pub mod doctrine {
     pub const HOLDS_TARGET_CHOICE: &str = "while you hold target choice";
     /// `licence_held` of the kin tag.
     pub const HOLDS_KIN_TAG: &str = "while you hold the kin tag";
+    /// `licence_held` of kin on the network (M7).
+    pub const HOLDS_KIN_NETWORK: &str = "while you hold kin on the network";
     /// `house_stands` of the judgement line (M5's `study3`).
     pub const HOUSE_STANDS_JUDGEMENT: &str =
         "while a Proving House of yours on the judgement line stands or is going up";

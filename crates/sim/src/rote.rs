@@ -1693,6 +1693,7 @@ mod tests {
             pharmakos_proto::gp::v1::Licence::ResonanceSpire,
             pharmakos_proto::gp::v1::Licence::ClearBlast,
             pharmakos_proto::gp::v1::Licence::KinTag,
+            pharmakos_proto::gp::v1::Licence::KinNetwork,
         ]);
         assert_eq!(held, Algs::NONE.with(Alg::ClearBlast));
         assert_eq!(held.iter().collect::<Vec<_>>(), [Alg::ClearBlast]);

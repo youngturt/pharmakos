@@ -346,6 +346,7 @@ mod tests {
             Licence::ClearBlast,
             Licence::TargetChoice,
             Licence::KinTag,
+            Licence::KinNetwork,
         ] {
             assert_eq!(
                 Memo::triggered_by(&awarded(licence), SeatId::new(0)),

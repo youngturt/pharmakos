@@ -1365,15 +1365,20 @@ pub mod fire {
     pub enum Check {
         /// No check: the raw words.
         Unspecified = 0,
-        /// Direct fire with no known friend near the line of fire: no unit of
-        /// the seat's own lies within the rules table's
+        /// Direct fire with no known friend near the line of fire: no friend the
+        /// gun knows of lies within the rules table's
         /// `study.clear_line_voxels` of the line from the gun to the contact,
-        /// the contact included. Needs `CLEAR_LINE`; refused on a gun whose
+        /// the contact included. A gun knows of the units of the seat's own that
+        /// it sees itself and, once the seat holds `KIN_NETWORK`, of each tagged
+        /// one that a Stake its own is joined to sees now (M7;
+        /// docs/design/sensing.md, section 4.1); the seat's Keybearer it knows of
+        /// always. Needs `CLEAR_LINE`; refused on a gun whose
         /// shell bursts (E0525).
         ClearLine = 1,
         /// A splash gun's fire with no known friend inside the blast at the
-        /// aimed point: no unit, structure or beacon of the seat's own stands
-        /// inside the shell's blast where it is aimed. Needs `CLEAR_BLAST`;
+        /// aimed point: no unit the gun knows of (`CLEAR_LINE`), and no structure
+        /// or beacon of the seat's own, stands inside the shell's blast where it is
+        /// aimed. Needs `CLEAR_BLAST`;
         /// refused on a gun whose shot does not burst (E0525).
         ClearBlast = 2,
     }
@@ -1404,8 +1409,8 @@ pub mod fire {
     pub enum Chooser {
         /// The nearest to the gun, ties as every gun's: the raw words.
         Unspecified = 0,
-        /// The one furthest from the seat's own units inside the gun's range:
-        /// the contact whose nearest such unit is furthest away, the nearest to
+        /// The one furthest from the seat's own units inside the gun's range that
+        /// the gun knows of (`CLEAR_LINE`): the contact whose nearest such unit is furthest away, the nearest to
         /// the gun on a tie or where none stands. Needs `TARGET_CHOICE`.
         FurthestFromOwn = 1,
         /// The one nearest the machine's Stake (its beacon). Needs
@@ -1608,7 +1613,7 @@ pub mod build_target {
         Unspecified = 0,
         /// The judgement line: ARMING, CLEAR_LINE, CLEAR_BLAST, TARGET_CHOICE.
         Judgement = 1,
-        /// The kin line: KIN_TAG (kin on the network follows with sensing).
+        /// The kin line: KIN_TAG, KIN_NETWORK.
         Kin = 2,
     }
     impl Line {
@@ -3810,7 +3815,7 @@ pub enum Licence {
     // the step of its line (`BuildTarget.Line`) that the seat's entered proof
     // reaches (`rules_table.study`), in the line's order: the judgement line
     // is ARMING, CLEAR_LINE, CLEAR_BLAST and TARGET_CHOICE, and the kin line
-    // is KIN_TAG. The Ledger grants an alg and the seat holds it for the rest
+    // is KIN_TAG and KIN_NETWORK. The Ledger grants an alg and the seat holds it for the rest
     // of the match; an eliminated seat's are voided. What each lets a card do
     // is built with the alg's words (M5's `study1` and `study1k`), and a card
     // may name an alg only where its seat holds it.
@@ -3829,6 +3834,11 @@ pub enum Licence {
     /// The kin tag, a part: units a beacon makes while its kin-tag setting is
     /// on carry the seat's kin mark outward.
     KinTag = 6,
+    /// Kin on the network, a part (M7; docs/design/sensing.md, section 4.1): the
+    /// place of a tagged unit that any Stake a gun's Stake is joined to sees now
+    /// is passed to the gun, whose clear line, clear blast and choice of target
+    /// spare it as they spare the friends the gun sees itself.
+    KinNetwork = 7,
 }
 impl Licence {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -3844,6 +3854,7 @@ impl Licence {
             Self::ClearBlast => "CLEAR_BLAST",
             Self::TargetChoice => "TARGET_CHOICE",
             Self::KinTag => "KIN_TAG",
+            Self::KinNetwork => "KIN_NETWORK",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3856,6 +3867,7 @@ impl Licence {
             "CLEAR_BLAST" => Some(Self::ClearBlast),
             "TARGET_CHOICE" => Some(Self::TargetChoice),
             "KIN_TAG" => Some(Self::KinTag),
+            "KIN_NETWORK" => Some(Self::KinNetwork),
             _ => None,
         }
     }
@@ -6471,13 +6483,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Licences".i
         /// 4800, 7200, 14400, 21600
         #[prost(uint32, repeated, tag="8")]
         pub judgement_thresholds: ::prost::alloc::vec::Vec<u32>,
-        /// The kin line's thresholds: the kin tag (kin on the network is a step
-        /// added with sensing). Exactly one, at least 1; refused at load
-        /// otherwise.
+        /// The kin line's thresholds, a step each, in the line's order: the kin
+        /// tag, kin on the network (M7). Exactly two, the first at least 1 and the
+        /// second above it; refused at load otherwise.
         ///
         /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///
-        /// 7200
+        /// 7200, 14400
         #[prost(uint32, repeated, tag="9")]
         pub kin_thresholds: ::prost::alloc::vec::Vec<u32>,
         /// The clear-line alg's width: a unit of the seat's own within this many

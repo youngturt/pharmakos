@@ -303,17 +303,20 @@ pub enum Licence {
     TargetChoice,
     /// The kin line's kin tag, a part.
     KinTag,
+    /// The kin line's kin on the network, a part.
+    KinNetwork,
 }
 
 impl Licence {
     /// Every licence, in the schema's order.
-    pub const ALL: [Licence; 6] = [
+    pub const ALL: [Licence; 7] = [
         Licence::ResonanceSpire,
         Licence::Arming,
         Licence::ClearLine,
         Licence::ClearBlast,
         Licence::TargetChoice,
         Licence::KinTag,
+        Licence::KinNetwork,
     ];
 
     /// The `gp.v1.Licence` value.
@@ -326,6 +329,7 @@ impl Licence {
             Licence::ClearBlast => gp::Licence::ClearBlast,
             Licence::TargetChoice => gp::Licence::TargetChoice,
             Licence::KinTag => gp::Licence::KinTag,
+            Licence::KinNetwork => gp::Licence::KinNetwork,
         }
     }
 
@@ -340,6 +344,7 @@ impl Licence {
             gp::Licence::ClearBlast => Some(Licence::ClearBlast),
             gp::Licence::TargetChoice => Some(Licence::TargetChoice),
             gp::Licence::KinTag => Some(Licence::KinTag),
+            gp::Licence::KinNetwork => Some(Licence::KinNetwork),
             gp::Licence::Unspecified => None,
         }
     }
