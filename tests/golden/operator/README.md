@@ -51,13 +51,14 @@ goals Easy may add a **Survey post** (a Survey beacon by the core whose scouts
 look over the half of the ground away from the core, when it holds no fresh sighting of an enemy beacon)
 and, once its seat holds the licence, a **Resonance Spire** queued at the
 core; a round with nothing else fills the Safe Playbook template's route with
-them and is still Easy's own seal. Since S3's `opr3` fix pass 1 every case
-here is that: in round 1 no seat holds a sighting, the Survey post is
-weighed before the goals, and what it leaves of the treasury carries no
-placement. (From S3's `opr3` fix pass 2, where Easy's first Generator ranked
-ahead of the post again, until M7's `sense3-scouts` these files were Hold &
-Build with that Generator; since then the scouts have a card of their own,
-before the cards that share the round's time, and go first.) A seat with nothing
+them and is still Easy's own seal. Since M7's `sense3-scouts` every case here
+is that: in round 1 no seat holds a sighting, the scouts have a card of their
+own, before the cards that share the round's time, and what the post leaves of
+the 56 s share (26.6 to 31 s here) is less than any placement takes (a stepping
+stone 36 s at the least, a Generator more). It is the time that runs out on
+this 80 s segment: the post leaves $120, which would still carry a stone's $60. (S3's `opr3` fix pass 1 wrote them so too; from its fix pass 2 until
+`sense3-scouts` they were Hold & Build with Easy's first Generator, which
+ranked ahead of the post.) A seat with nothing
 inside its route share seals its own **safe playbook** instead: the Safe
 Playbook template instantiated with its route -- the walk to safety, any
 priority raise, and the same `deepen_core`, last -- whose `meta.note` is the
