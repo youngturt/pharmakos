@@ -785,6 +785,11 @@ fn told_by_round(playbook: &str, seed: u64, arm_seat: u8) -> Told {
 /// only when the scout is home with it, so the round is the walk's, and a
 /// change to the scouts, the map or Easy's order of play moves it. A named
 /// expectation, never a floor: the pull request that moves it says why.
+///
+/// `sense3-scouts` itself did not move these two rounds: Easy as it was, with
+/// its scouts' card in its pool, was told in the same ones. What holds that
+/// lane's change here is the second check, that the scouts stand as round 2
+/// opens; they stood only as round 3 opened before it, on both seeds.
 #[test]
 fn easy_is_first_told_of_an_enemy_stake_in_the_round_pinned() {
     let playbook =

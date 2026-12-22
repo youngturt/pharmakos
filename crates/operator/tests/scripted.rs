@@ -4534,10 +4534,18 @@ const SHIPPED_DOCTRINES: [&str; 12] = [
     "scenarios/doctrines/prove_early.jsonc",
 ];
 
+/// The shipped doctrines whose Spire card is their last, so the scouts' card,
+/// before the pool, stands before it too.
+const SPIRE_LAST: [&str; 2] = [
+    "library/doctrines/raider.jsonc",
+    "library/doctrines/sapper.jsonc",
+];
+
 /// Every doctrine the library ships, and every arm of the play harness, holds
 /// exactly one card that sends scouts out, outside a pool, read always and
 /// standing before its pool (M7's `sense3-scouts`; `docs/design/sensing.md`,
-/// section 7), and no pool holds a second.
+/// section 7), and no pool holds a second. It follows the Spire's card, but in
+/// [`SPIRE_LAST`], where the Spire's is the last card of all, after the pool.
 #[test]
 fn every_shipped_doctrine_holds_a_lone_survey_post() {
     use pharmakos_proto::gp::v1::situation_reading::Reading;
@@ -4576,6 +4584,24 @@ fn every_shipped_doctrine_holds_a_lone_survey_post() {
             };
             assert!(at < place, "{name}: the scouts go before the pool");
             assert!(!pool.cards.iter().any(scouts), "{name}: a second in a pool");
+        }
+        let spire: Vec<usize> = (0..)
+            .zip(&doctrine.cards)
+            .filter_map(|(place, card)| {
+                matches!(
+                    card.act.as_ref(),
+                    Some(Act::Play(play)) if matches!(play.play, Some(Play::RaiseSpire(_)))
+                )
+                .then_some(place)
+            })
+            .collect();
+        let &[spire] = spire.as_slice() else {
+            panic!("{name}: one card is the Spire's, not {spire:?}");
+        };
+        if SPIRE_LAST.contains(&file) {
+            assert_eq!(spire.checked_add(1), Some(doctrine.cards.len()), "{name}");
+        } else {
+            assert!(spire < at, "{name}: the scouts go after the Spire");
         }
     }
 }
