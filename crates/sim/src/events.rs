@@ -314,12 +314,14 @@ pub enum EventKind {
     AreaSurveyed,
     /// A Survey scout saw an enemy beacon its seat had no sighting of (S2's
     /// `surv`). `subject` is the enemy beacon, `seat` the seeing seat, `at`
-    /// where it stands.
+    /// where it stands, and `value` a [`SightingLine`], whose replaced memory
+    /// is always 0.
     EnemyBeaconFound,
     /// A Survey scout renewed a sighting older than Survey's refresh
     /// interval (S2's `surv`; item 13). `subject` is the
-    /// asset seen, `seat` the seeing seat, `at` where it is now, `value` the
-    /// age in game milliseconds of the memory it replaced.
+    /// asset seen, `seat` the seeing seat, `at` where it was seen, `value` a
+    /// [`SightingLine`]: the age in game milliseconds of the memory it
+    /// replaced, and how long the look was carried before the seat was told.
     SightingRefreshed,
     /// An Attack beacon's force launched (S2's `atk`). `seat` is its owner,
     /// `subject` the beacon, `at` where the force is going, and `value` how
@@ -1219,6 +1221,69 @@ impl KillingShot {
             firer_kind: NonZeroU8::new(byte(Self::FIRER_KIND_SHIFT)?),
             victim_pursuing: value & Self::PURSUING_BIT != 0,
             victim_attacking: value & Self::ATTACKING_BIT != 0,
+        })
+    }
+}
+
+/// What an `enemy_beacon_found` or a `sighting_refreshed` line's value holds
+/// ([`EventKind::EnemyBeaconFound`], [`EventKind::SightingRefreshed`]; M7's
+/// `sense1b2`; `docs/design/sensing.md`, section 7: a line keeps when a thing
+/// was seen and when the seat was told).
+///
+/// The layout: the age of the memory the look replaced in bits 0-31, and the
+/// time from the look's seeing to its telling in bits 32-62, both in game
+/// milliseconds. A line written before this one holds the first alone, so it
+/// reads as told as it was seen. Bit 63 is zero, so the value is never
+/// negative.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct SightingLine {
+    /// How old the memory the look replaced was when the look was taken; 0
+    /// for an enemy beacon found, which replaced none.
+    pub replaced_ms: u32,
+    /// How long after the look was taken the seat was told it: 0 for a look a
+    /// sensor in touch took, and the walk home for one a unit carried.
+    pub carried_ms: u32,
+}
+
+impl SightingLine {
+    const CARRIED_SHIFT: u32 = 32;
+    /// The most a carried time writes: 31 bits, so the value is never
+    /// negative. No match lasts so long (`Ms` is an `i32`).
+    const CARRIED_MAX: i64 = 0x7fff_ffff;
+
+    /// The line of a look taken `replaced` ticks after the memory it replaced
+    /// and told `carried` ticks after it was taken.
+    #[must_use]
+    pub fn of_ticks(replaced: u32, carried: u32) -> SightingLine {
+        let ms = |ticks: u32| {
+            let ms = crate::math::quantity::Ms::from_ticks(ticks).raw();
+            // E7: cannot miss: `Ms::from_ticks` is of a tick count, so it is never negative; past `i32::MAX` ms, longer than any match, it saturates
+            u32::try_from(ms).unwrap_or(0)
+        };
+        SightingLine {
+            replaced_ms: ms(replaced),
+            carried_ms: ms(carried),
+        }
+    }
+
+    /// The line's value.
+    #[must_use]
+    pub fn value(self) -> i64 {
+        // E7: rule: a carried time past 31 bits of milliseconds is written as the most the layout holds, longer than any match
+        let carried = i64::from(self.carried_ms).min(Self::CARRIED_MAX);
+        i64::from(self.replaced_ms) | (carried << Self::CARRIED_SHIFT)
+    }
+
+    /// The fields a line's value holds, or `None` for a negative value, which
+    /// no line writes.
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<SightingLine> {
+        if value < 0 {
+            return None;
+        }
+        Some(SightingLine {
+            replaced_ms: u32::try_from(value & 0xffff_ffff).ok()?,
+            carried_ms: u32::try_from(value >> Self::CARRIED_SHIFT).ok()?,
         })
     }
 }

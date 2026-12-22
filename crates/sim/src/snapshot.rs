@@ -326,7 +326,85 @@ use serde::{Deserialize, Serialize};
 /// Stake as the last tick left them, the groups' pictures, the units' lists
 /// and the contacts each seat's picture has struck off ([`PicturesFile`]). A
 /// version-27 file is refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 28;
+///
+/// **Version 29 is the report's word and the last reports** (M7's `sense1b2`;
+/// `docs/design/sensing.md`, sections 3.3 and 7). It adds which looks are
+/// unconfirmed and the trusted look kept beside each
+/// (`sighting_unconfirmed`, and [`BlocksFile::unconfirmed`] for the groups'
+/// and the units'), each Stake's last report (`beacon_reported_at`), and when
+/// each unit left with its last report (`last_reports`). A version-28 file is
+/// refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 29;
+
+/// One unconfirmed look as the snapshot carries it: its row, and the last
+/// trusted look kept beside it, a place (three raw Q16.16 coordinates), the
+/// tick it was seen and the tick its holder was told it.
+pub type UnconfirmedRow = (u32, Option<([i32; 3], u32, u32)>);
+
+/// One unit's last report as the snapshot carries it: the unit, its seat, its
+/// kind, the tick it left, the tick it last reported, where it stood then
+/// (three raw Q16.16 coordinates), and whether it is lost
+/// ([`crate::reports::LastReport`]).
+pub type LastReportRow = (u32, u8, u8, u32, u32, [i32; 3], bool);
+
+/// `words`' unconfirmed rows, ascending.
+fn unconfirmed_of<'a>(
+    words: impl Iterator<Item = &'a crate::picture::Word>,
+) -> Vec<UnconfirmedRow> {
+    (0_u32..)
+        .zip(words)
+        .filter_map(|(row, word)| match word {
+            crate::picture::Word::Confirmed => None,
+            crate::picture::Word::Unconfirmed { trusted } => Some((
+                row,
+                trusted.map(|sure| (sure.at.map(Fx::raw), sure.seen, sure.told)),
+            )),
+        })
+        .collect()
+}
+
+/// The word of each look, one for each of `seen`, the ticks they were seen on.
+///
+/// # Errors
+///
+/// [`SnapshotError::Ragged`] for rows not strictly ascending or past the looks,
+/// and [`SnapshotError::OutOfRange`] for a trusted look no older than the
+/// unconfirmed one it is kept beside, told before it was seen, or told on a
+/// tick past `tick`.
+fn words_of(
+    rows: &[UnconfirmedRow],
+    seen: &[u32],
+    tick: u32,
+    what: &'static str,
+) -> Result<Vec<crate::picture::Word>, SnapshotError> {
+    let mut words = vec![crate::picture::Word::Confirmed; seen.len()];
+    let mut last: Option<u32> = None;
+    for (row, trusted) in rows {
+        if last.is_some_and(|last| last >= *row) {
+            return Err(SnapshotError::Ragged(what));
+        }
+        last = Some(*row);
+        let index = usize::try_from(*row).map_err(|_| SnapshotError::Ragged(what))?;
+        let (Some(word), Some(newer)) = (words.get_mut(index), seen.get(index)) else {
+            return Err(SnapshotError::Ragged(what));
+        };
+        let trusted = match trusted {
+            None => None,
+            Some((at, seen, told)) => {
+                if seen >= newer || told < seen || *told > tick {
+                    return Err(SnapshotError::OutOfRange(what));
+                }
+                Some(crate::picture::Glimpse {
+                    at: at.map(Fx::from_raw),
+                    seen: *seen,
+                    told: *told,
+                })
+            }
+        };
+        *word = crate::picture::Word::Unconfirmed { trusted };
+    }
+    Ok(words)
+}
 
 /// One kind of [`crate::picture::Blocks`] as the snapshot carries it: each
 /// block's key and its counts, then every look and every struck row, block by
@@ -357,6 +435,9 @@ pub struct BlocksFile {
     pub struck_asset: Vec<u32>,
     /// The tick each struck row's place was seen empty.
     pub struck_tick: Vec<u32>,
+    /// Each unconfirmed look, by its place among the looks above, ascending
+    /// (M7's `sense1b2`).
+    pub unconfirmed: Vec<UnconfirmedRow>,
 }
 
 impl BlocksFile {
@@ -367,6 +448,7 @@ impl BlocksFile {
             key: columns.key,
             looks: columns.looks,
             struck: columns.struck,
+            unconfirmed: unconfirmed_of(columns.look_rows.iter().map(|look| &look.word)),
             ..BlocksFile::default()
         };
         for look in &columns.look_rows {
@@ -387,7 +469,8 @@ impl BlocksFile {
 
     /// The blocks' columns, checked for their lengths and for ticks not yet
     /// played: a look is seen and told no later than `tick`, and told no
-    /// sooner than seen, and a contact is struck off no later than `tick`.
+    /// sooner than seen, and a contact is struck off no later than `tick`; and
+    /// for the words of the unconfirmed looks ([`words_of`]).
     fn columns(
         &self,
         tick: u32,
@@ -405,8 +488,9 @@ impl BlocksFile {
             return Err(SnapshotError::Ragged(what));
         }
         let at = points_from_axes(&self.at).ok_or(SnapshotError::Ragged(what))?;
+        let words = words_of(&self.unconfirmed, &self.seen, tick, what)?;
         let mut look_rows = Vec::with_capacity(n);
-        for (index, place) in at.into_iter().enumerate() {
+        for (index, (place, word)) in at.into_iter().zip(words).enumerate() {
             let (Some(asset), Some(owner), Some(kind), Some(blueprint), Some(seen), Some(told)) = (
                 self.asset.get(index),
                 self.owner.get(index),
@@ -428,6 +512,7 @@ impl BlocksFile {
                 at: place,
                 seen: *seen,
                 told: *told,
+                word,
             });
         }
         let mut struck_rows = Vec::with_capacity(self.struck_asset.len());
@@ -981,6 +1066,14 @@ pub struct Snapshot {
     pub sighting_told: Vec<u32>,
     /// What each seat's machines know away from its core (M7's `sense1b`).
     pub pictures: PicturesFile,
+    /// Each unconfirmed sighting, by its row, ascending (M7's `sense1b2`).
+    pub sighting_unconfirmed: Vec<UnconfirmedRow>,
+    /// Each Stake's last report to its seat, one tick a beacon row (M7's
+    /// `sense1b2`).
+    pub beacon_reported_at: Vec<u32>,
+    /// When each unit left and its last report, ascending by unit (M7's
+    /// `sense1b2`).
+    pub last_reports: Vec<LastReportRow>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -1215,6 +1308,9 @@ impl Default for Snapshot {
             beacon_in_doubt: Vec::new(),
             sighting_told: Vec::new(),
             pictures: PicturesFile::default(),
+            sighting_unconfirmed: Vec::new(),
+            beacon_reported_at: Vec::new(),
+            last_reports: Vec::new(),
         }
     }
 }
@@ -1476,9 +1572,24 @@ pub enum SnapshotError {
         /// The most one seat remembers in this world.
         room: u32,
     },
+    /// A seat holds the last reports of more lost units than its room of them
+    /// ([`crate::reports::LastReports`]; M7's `sense1b2`): no run keeps so
+    /// many, since the world refuses the one past it.
+    OverReportRoom {
+        /// The seat: one of the match's.
+        seat: u8,
+        /// How many lost units' last reports the snapshot gives it.
+        rows: u32,
+        /// The most a seat keeps.
+        room: u32,
+    },
 }
 
 impl core::fmt::Display for SnapshotError {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one arm per refusal, each its own sentence: split, the sentences would be spread over functions that each own a few of them"
+    )]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             SnapshotError::Version { found, expected } => write!(
@@ -1576,6 +1687,11 @@ impl core::fmt::Display for SnapshotError {
                 f,
                 "the snapshot gives seat {seat} {rows} sightings, past its room: a seat of this \
                  world remembers at most {room}"
+            ),
+            SnapshotError::OverReportRoom { seat, rows, room } => write!(
+                f,
+                "the snapshot gives seat {seat} the last reports of {rows} lost units, past its \
+                 room: a seat of a match of its seat count keeps at most {room}"
             ),
         }
     }
@@ -2065,6 +2181,24 @@ impl Snapshot {
                 units: BlocksFile::of(world.pictures().units()),
                 seat_struck: BlocksFile::of(world.pictures().seat_struck()),
             },
+            sighting_unconfirmed: unconfirmed_of(sightings.words().iter()),
+            beacon_reported_at: beacons.reported_at().to_vec(),
+            last_reports: world
+                .last_reports()
+                .rows()
+                .iter()
+                .map(|row| {
+                    (
+                        row.unit,
+                        row.seat,
+                        row.kind,
+                        row.left,
+                        row.reported,
+                        row.at.map(Fx::raw),
+                        row.lost,
+                    )
+                })
+                .collect(),
         }
     }
 
@@ -2293,8 +2427,19 @@ impl Snapshot {
             free: flags(&self.beacon_free, "beacon_free")?,
             grown: flags(&self.beacon_grown, "beacon_grown")?,
             pressed: self.pressed_records()?,
+            reported_at: self.beacon_reported_at.clone(),
         }) {
             return Err(SnapshotError::Ragged("beacon"));
+        }
+        // A Stake reports on a tick already played (M7's `sense1b2`), and a
+        // free row holds no Stake to have reported.
+        let unplayed = self
+            .beacon_reported_at
+            .iter()
+            .zip(&self.beacon_free)
+            .any(|(at, free)| *at > self.tick || (*at != 0 && *free != 0));
+        if unplayed {
+            return Err(SnapshotError::OutOfRange("beacon_reported_at"));
         }
         // And each of the match's seats keeps to its share of the rows (lane
         // `simroom`), counted by the function play's deploy counts with
@@ -2421,6 +2566,7 @@ impl Snapshot {
             });
         }
         let pictures = self.restore_pictures(world, seat_count, &sightings)?;
+        let last_reports = self.restore_last_reports(world, seat_count, &units)?;
         let study = self.restore_study(seat_count, &beacons, &licences)?;
         let router = self.restore_router()?;
         let plan = self.restore_plan();
@@ -2438,6 +2584,7 @@ impl Snapshot {
             targets,
             sightings,
             pictures,
+            last_reports,
             credit,
             shells,
             defend,
@@ -2617,6 +2764,12 @@ impl Snapshot {
                     .ok_or(SnapshotError::Ragged("sighting_at"))?,
                 seen_at: self.sighting_seen_at.clone(),
                 told: self.sighting_told.clone(),
+                word: words_of(
+                    &self.sighting_unconfirmed,
+                    &self.sighting_seen_at,
+                    self.tick,
+                    "sighting_unconfirmed",
+                )?,
             })
             .map_err(|refused| match refused {
                 crate::tables::SightingsRefused::Ragged => SnapshotError::Ragged("sighting"),
@@ -2771,6 +2924,77 @@ impl Snapshot {
             }
         }
         Ok(pictures)
+    }
+
+    /// When each unit left and its last report (M7's `sense1b2`), refused
+    /// where no run could have written it: rows not ascending by unit or past
+    /// their room, a seat the match has not got, a kind that is no unit's or a
+    /// commander's, a tick not yet played or a last report before the unit
+    /// left, and a row that does not agree with the unit table, which holds
+    /// every unit not lost, living, of the row's seat and kind, and no lost one
+    /// living.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`], [`SnapshotError::OutOfRange`] and
+    /// [`SnapshotError::OverReportRoom`].
+    fn restore_last_reports(
+        &self,
+        world: &World,
+        seat_count: u32,
+        units: &UnitTable,
+    ) -> Result<crate::reports::LastReports, SnapshotError> {
+        const WHAT: &str = "last_reports";
+        let mut rows = Vec::with_capacity(self.last_reports.len());
+        for (unit, seat, kind, left, reported, at, lost) in &self.last_reports {
+            let fielded = crate::tables::UnitKind::from_id(*kind)
+                .is_some_and(|kind| kind != crate::tables::UnitKind::Commander);
+            let living = units
+                .row_of(crate::tables::UnitId::new(*unit))
+                .ok()
+                .filter(|row| {
+                    units
+                        .hit_points()
+                        .get(row.index())
+                        .is_some_and(|hp| hp.is_alive())
+                });
+            let agrees = match living {
+                Some(row) => {
+                    !*lost
+                        && units.seats().get(row.index()) == Some(seat)
+                        && units.kinds().get(row.index()) == Some(kind)
+                }
+                None => *lost,
+            };
+            if !fielded || !agrees || left > reported || *reported > self.tick {
+                return Err(SnapshotError::OutOfRange(WHAT));
+            }
+            rows.push(crate::reports::LastReport {
+                unit: *unit,
+                seat: *seat,
+                kind: *kind,
+                left: *left,
+                reported: *reported,
+                at: at.map(Fx::from_raw),
+                lost: *lost,
+            });
+        }
+        let mut table = crate::world::last_reports_of(seat_count, world.unit_limit());
+        table.restore(rows).map_err(|refused| {
+            use crate::reports::LastReportsRefused;
+            match refused {
+                // Every living row names a unit of the unit table, once, so
+                // the rows of living units are within its ceiling.
+                LastReportsRefused::Ragged | LastReportsRefused::OverRoom { .. } => {
+                    SnapshotError::Ragged(WHAT)
+                }
+                LastReportsRefused::Unseated { .. } => SnapshotError::OutOfRange(WHAT),
+                LastReportsRefused::OverLostRoom { seat, rows, room } => {
+                    SnapshotError::OverReportRoom { seat, rows, room }
+                }
+            }
+        })?;
+        Ok(table)
     }
 
     /// The per-seat kill-credit counters, unpacked from their fixed stride.

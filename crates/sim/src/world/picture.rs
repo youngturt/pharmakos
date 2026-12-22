@@ -16,8 +16,11 @@
 //! ([`World::regroup`]).
 
 use super::World;
+use crate::holdfast::Grade;
 use crate::math::fixed::{Fx, Sq};
-use crate::picture::{HOLDER_SEAT, Holder, Look, NO_HOLDER, NO_KEY, Reach, Struck, Wrote};
+use crate::picture::{
+    AfterStrike, HOLDER_SEAT, Holder, Look, NO_HOLDER, NO_KEY, Reach, Struck, Word, Wrote,
+};
 use crate::tables::{SeatId, Sighted, UnitKind};
 
 impl World {
@@ -82,6 +85,41 @@ impl World {
         }
     }
 
+    /// The word a look taken now carries from the sensor at position `at` of
+    /// the sensor walk (`docs/design/sensing.md`, section 3.3, "Unconfirmed"):
+    /// unconfirmed from a Stake's sphere, gun or building where that Stake's
+    /// grade in force is below Vouched or it is in doubt (item 337 (2);
+    /// `study.md`, section 3.7), and confirmed from a unit, which saw it
+    /// itself, whatever Stake it stands at.
+    #[must_use]
+    pub(crate) fn word_at_walk(&self, at: usize) -> Word {
+        let beacons = crate::math::index::row(self.beacons.len());
+        let units = crate::math::index::row(self.units.len());
+        let stake = if at < beacons {
+            self.beacons
+                .ids()
+                .get(at)
+                .map(|id| crate::tables::BeaconId::new(*id))
+        } else if at < beacons.saturating_add(units) {
+            return Word::Confirmed;
+        } else {
+            self.structures
+                .homes()
+                .get(at.saturating_sub(beacons.saturating_add(units)))
+                .copied()
+        };
+        let trusted = stake.is_some_and(|stake| {
+            self.grade_in_force(stake)
+                .is_some_and(|grade| grade >= Grade::Vouched)
+                && !self.beacons.is_in_doubt(stake)
+        });
+        if trusted {
+            Word::Confirmed
+        } else {
+            Word::Unconfirmed { trusted: None }
+        }
+    }
+
     /// The seat whose holder `holder` is.
     #[must_use]
     pub(crate) fn seat_of_holder(&self, holder: Holder) -> Option<SeatId> {
@@ -136,49 +174,37 @@ impl World {
         }
     }
 
-    /// Tell `holder` of `look`: the fresher look wins, and a look taken at or
-    /// before the tick the holder struck its contact off is no news
+    /// Tell `holder` of `look`: the fresher look wins, a trusted look and an
+    /// unconfirmed one each among its own, and a look taken at or before the
+    /// tick the holder struck its contact off is no news
     /// ([`crate::picture::Blocks::write`]).
     pub(crate) fn tell(&mut self, holder: Holder, look: Look) -> Wrote {
         let cap = self.picture_cap(holder);
         match holder {
             Holder::Seat(seat) => {
                 let b = usize::from(seat.raw());
-                if self
-                    .pictures
-                    .seat_struck
-                    .struck_at(b, look.asset)
-                    .is_some_and(|tick| look.seen <= tick)
-                {
+                let since = match self.pictures.seat_struck.struck_at(b, look.asset) {
+                    Some(tick) => look.since_strike(tick),
+                    None => Some(look),
+                };
+                let Some(look) = since else {
                     return Wrote::Struck;
-                }
-                let outcome = self.sightings.see(
-                    seat,
-                    look.asset,
-                    SeatId::new(look.owner),
-                    look.kind,
-                    look.blueprint,
-                    look.at,
-                    look.seen,
-                    look.told,
-                );
+                };
+                let outcome = self.sightings.see(seat, look);
                 self.sighting_drops.count(seat, outcome);
-                match outcome {
-                    Sighted::Again => {
-                        self.pictures.seat_struck.unstrike(b, look.asset);
-                        Wrote::Again
-                    }
-                    Sighted::New => {
-                        self.pictures.seat_struck.unstrike(b, look.asset);
-                        Wrote::New
-                    }
-                    Sighted::NewOverStalest => {
-                        self.pictures.seat_struck.unstrike(b, look.asset);
-                        Wrote::NewOverOldest
-                    }
-                    Sighted::Older => Wrote::Older,
-                    Sighted::Refused => Wrote::Refused,
+                let wrote = match outcome {
+                    Sighted::Again => Wrote::Again,
+                    Sighted::New => Wrote::New,
+                    Sighted::NewOverStalest => Wrote::NewOverOldest,
+                    Sighted::Older => return Wrote::Older,
+                    Sighted::Refused => return Wrote::Refused,
+                };
+                // A trusted look ends the strike; an unconfirmed one stands
+                // beside it.
+                if look.trusted().is_some() {
+                    self.pictures.seat_struck.unstrike(b, look.asset);
                 }
+                wrote
             }
             Holder::Group(row) | Holder::Unit(row) => {
                 let Some(key) = self.block_key(holder) else {
@@ -199,16 +225,14 @@ impl World {
     pub(crate) fn strike_off(&mut self, holder: Holder, asset: u32, tick: u32) {
         match holder {
             Holder::Seat(seat) => {
-                if let Some(slot) = self.sightings.slot_of(seat, asset) {
-                    if self
-                        .sightings
-                        .seen_at()
-                        .get(slot)
-                        .is_some_and(|seen| *seen >= tick)
-                    {
-                        return;
+                if let Some(slot) = self.sightings.slot_of(seat, asset)
+                    && let Some(look) = self.sightings.look(slot)
+                {
+                    match look.struck(tick) {
+                        AfterStrike::Outlived => return,
+                        AfterStrike::Doubtful(rest) => self.sightings.set_look(slot, rest),
+                        AfterStrike::Gone => self.sightings.forget(slot),
                     }
-                    self.sightings.forget(slot);
                 }
                 self.pictures
                     .seat_struck
@@ -237,7 +261,7 @@ impl World {
         match holder {
             Holder::Seat(seat) => {
                 let slot = self.sightings.slot_of(seat, asset)?;
-                self.sighting_look(slot)
+                self.sightings.look(slot)
             }
             Holder::Group(row) => self
                 .block_key(holder)
@@ -251,37 +275,38 @@ impl World {
     }
 
     /// Whether `from` holds anything `to` does not know: a look `to` holds
-    /// no look of, or an older one, or a contact struck off that `to` holds
-    /// a look of taken no later than the strike.
+    /// no look of, or an older one, or only a doubtful one where `from`'s is
+    /// trusted ([`World::is_news_to`]), or a contact struck off that `to`
+    /// holds a look of taken no later than the strike.
     #[must_use]
     pub(crate) fn news_for(&self, from: Holder, to: Holder) -> bool {
         let mut news = false;
         self.for_each_look(from, |look| {
-            news = news
-                || self
-                    .look_in(to, look.asset)
-                    .is_none_or(|held| held.seen < look.seen);
+            news = news || self.is_news_to(&look, to);
         });
         news || self.struck_of(from).iter().any(|gone| {
             // A look taken on the strike's own tick outlives it
             // (`Blocks::strike`), so only an older one is news.
-            self.look_in(to, gone.asset)
-                .is_some_and(|held| held.seen < gone.tick)
+            self.look_in(to, gone.asset).is_some_and(|held| {
+                held.seen < gone.tick || held.trusted().is_some_and(|sure| sure.seen < gone.tick)
+            })
         })
     }
 
-    /// The seat picture's row `slot` as a look.
+    /// Whether `look` tells `to` something: `to` holds no look of its
+    /// contact, or an older one, or one with no trusted look as fresh as
+    /// `look`'s, unless `to` struck the contact off since that trusted look
+    /// was taken (`docs/design/sensing.md`, section 3.3: a doubtful word never
+    /// stands in for a trusted one).
     #[must_use]
-    pub(crate) fn sighting_look(&self, slot: usize) -> Option<Look> {
-        let t = &self.sightings;
-        Some(Look {
-            asset: *t.assets().get(slot)?,
-            owner: *t.owners().get(slot)?,
-            kind: *t.kinds().get(slot)?,
-            blueprint: *t.blueprints().get(slot)?,
-            at: *t.places().get(slot)?,
-            seen: *t.seen_at().get(slot)?,
-            told: *t.told().get(slot)?,
+    pub(crate) fn is_news_to(&self, look: &Look, to: Holder) -> bool {
+        self.look_in(to, look.asset).is_none_or(|held| {
+            held.seen < look.seen
+                || (look.trusted_over(&held)
+                    && !self.struck_of(to).iter().any(|gone| {
+                        gone.asset == look.asset
+                            && look.trusted().is_some_and(|sure| sure.seen <= gone.tick)
+                    }))
         })
     }
 
@@ -291,7 +316,7 @@ impl World {
         match holder {
             Holder::Seat(seat) => {
                 for slot in self.sightings.rows_of(seat) {
-                    if let Some(look) = self.sighting_look(slot) {
+                    if let Some(look) = self.sightings.look(slot) {
                         each(look);
                     }
                 }
@@ -355,7 +380,7 @@ impl World {
             Holder::Seat(seat) => {
                 let rows = self.sightings.rows_of(seat);
                 let slot = rows.start.checked_add(i).filter(|slot| *slot < rows.end)?;
-                self.sighting_look(slot)
+                self.sightings.look(slot)
             }
             Holder::Group(row) => self
                 .block_key(holder)
@@ -707,7 +732,7 @@ impl World {
             self.strike_off(holder, gone.asset, gone.tick);
         }
         for look in moved {
-            let told = Look { told: now, ..*look };
+            let told = look.told_at(now);
             let before = self.look_in(holder, look.asset);
             let wrote = self.tell(holder, told);
             if scout && matches!(holder, Holder::Seat(_)) {
@@ -745,9 +770,7 @@ impl World {
         }
         let cap = self.picture_cap(Holder::Unit(row));
         for look in &moved {
-            self.pictures
-                .units
-                .write(row, Look { told: now, ..*look }, cap);
+            self.pictures.units.write(row, look.told_at(now), cap);
         }
         moved.clear();
         self.pictures.moved = moved;
@@ -881,7 +904,7 @@ impl World {
             self.strike_off(Holder::Seat(seat), gone.asset, gone.tick);
         }
         for look in &moved {
-            let told = Look { told: now, ..*look };
+            let told = look.told_at(now);
             let before = self.look_in(Holder::Seat(seat), look.asset);
             let wrote = self.tell(Holder::Seat(seat), told);
             if lines {
@@ -1234,7 +1257,7 @@ mod tests {
     use crate::knowledge::{AssetId, AssetKind};
     use crate::math::fixed::Fx;
     use crate::math::quantity::Hp;
-    use crate::picture::{HOLDER_SEAT, Holder, Look, NO_HOLDER, Wrote};
+    use crate::picture::{HOLDER_SEAT, Holder, Look, NO_HOLDER, Word, Wrote};
     use crate::rules::RulesTable;
     use crate::runner::MatchSettings;
     use crate::seams::MandateKind;
@@ -1301,6 +1324,7 @@ mod tests {
             at: [Fx::ZERO; 3],
             seen,
             told: seen,
+            word: Word::Confirmed,
         }
     }
 
@@ -1703,6 +1727,54 @@ mod tests {
             "told"
         );
         assert_eq!(found_lines(&world), 0, "and no line said");
+    }
+
+    /// Decided (section 3.2): an order brings what it names, whichever way it
+    /// names it, a Stake or a seat's commander, and nothing for an order that
+    /// names no contact; the look keeps the word it had.
+    #[test]
+    fn an_order_brings_the_contact_it_names_and_no_other() {
+        use crate::attack::{Aim, AttackEdit};
+        let mut world = world();
+        let (lone, _) = lone_stake(&mut world, 12);
+        world.set_writ(lone, MandateKind::Attack);
+        // The commander counts as at its core.
+        world.units_report(|_, _| false);
+        let theirs = world
+            .commander_of(SeatId::new(1))
+            .unwrap_or_else(|| panic!("a commander"));
+        let hunted = Look {
+            kind: AssetKind::Commander.id(),
+            word: Word::Unconfirmed { trusted: None },
+            ..look(theirs.raw(), 1)
+        };
+        let named = stake_look(1500, 1);
+        let other = stake_look(1501, 1);
+        for held in [hunted, named, other] {
+            world.tell(Holder::Seat(SEAT), held);
+        }
+        let holder = world
+            .picture_of_beacon(lone)
+            .unwrap_or_else(|| panic!("it stands"));
+        let order = |world: &mut World, aim: Aim| {
+            world.set_attack_settings(lone, &AttackEdit::default(), Some(aim), &());
+        };
+        order(&mut world, Aim::NearestKnownBeacon);
+        order(&mut world, Aim::Commander(None));
+        assert_eq!(world.picture_len(holder), 0, "neither names a contact");
+        let now = world.tick.raw();
+        for (aim, held) in [
+            (Aim::Beacon(BeaconId::new(1500)), named),
+            (Aim::Commander(Some(1)), hunted),
+        ] {
+            order(&mut world, aim);
+            assert_eq!(
+                world.look_in(holder, held.asset),
+                Some(Look { told: now, ..held }),
+                "brought, its word with it"
+            );
+        }
+        assert_eq!(world.look_in(holder, other.asset), None);
     }
 
     /// How many `enemy_beacon_found` lines the world holds for [`SEAT`].

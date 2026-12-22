@@ -45,6 +45,7 @@ mod cable;
 mod combat;
 mod holdfast;
 mod picture;
+mod reports;
 mod study;
 mod tamper;
 
@@ -599,6 +600,9 @@ pub struct World {
     /// What each seat's machines know away from its core: the groups' and
     /// units' pictures (M7's `sense1b`; [`crate::picture`]). Hashed.
     pictures: crate::picture::Pictures,
+    /// When each of a seat's units left, and its last report (M7's `sense1b2`;
+    /// [`crate::reports`]). Hashed.
+    last_reports: crate::reports::LastReports,
     /// Per-seat kill-credit counters, at most three per asset (item 17).
     /// Hashed **from the day it exists**, even though nothing fills it until
     /// combat lands at S2: a field that affects behaviour and is not hashed is
@@ -709,6 +713,9 @@ pub struct World {
     /// The memories each seat forgot for room, and the sightings refused
     /// ([`SightingDrops`]). Diagnostic; never hashed.
     sighting_drops: SightingDrops,
+    /// How many lost units' last reports were refused for room
+    /// ([`World::last_reports_refused`]). Diagnostic; never hashed.
+    last_reports_refused: u64,
     /// What S2's `site` dropped, by reason ([`crate::site::SiteDrops`]).
     /// Diagnostic; never hashed.
     site_drops: crate::site::SiteDrops,
@@ -1475,6 +1482,7 @@ pub(crate) struct RestoredTables {
     pub(crate) targets: TargetTable,
     pub(crate) sightings: SightingTable,
     pub(crate) pictures: crate::picture::Pictures,
+    pub(crate) last_reports: crate::reports::LastReports,
     pub(crate) credit: CreditTable,
     pub(crate) shells: ShellTable,
     pub(crate) defend: crate::tables::DefendTable,
@@ -1720,6 +1728,7 @@ impl World {
                 unit_ceiling,
                 config.rules.sensing().unit_room.get(),
             ),
+            last_reports: last_reports_of(config.seats, unit_ceiling),
             credit: CreditTable::with_capacity(
                 unit_ceiling
                     .saturating_add(beacon_limit)
@@ -1759,6 +1768,7 @@ impl World {
             rooms,
             damage_drops: DamageDrops::default(),
             sighting_drops: SightingDrops::for_seats(config.seats),
+            last_reports_refused: 0,
             site_drops: crate::site::SiteDrops::default(),
             footing_refusals: crate::footing::FootingRefusals::default(),
             bore: generated.bore,
@@ -2084,6 +2094,7 @@ impl World {
             self.unit_limit,
             self.rules.sensing().unit_room.get(),
         );
+        self.last_reports.reserve_rows();
         self.credit.reserve_rows(
             self.unit_limit
                 .saturating_add(self.beacon_limit)
@@ -2548,6 +2559,7 @@ impl World {
                     ordinal,
                     // A placed beacon carries no weapon; only a core fires.
                     ready_at: 0,
+                    placed_at: self.tick.raw(),
                 },
                 meter,
             )
@@ -2756,6 +2768,11 @@ impl World {
     /// it. A beacon on another writ has no Attack row, and the edit writes
     /// nothing there.
     ///
+    /// **An order brings what it names** (M7's `sense1b2`;
+    /// `docs/design/sensing.md`, section 3.2): where the target is a beacon's
+    /// handle or a named seat's commander, what the seat's commander knows of
+    /// it is told to the Stake's group.
+    ///
     /// What it reads is reported to `meter`, one unit a row
     /// ([`crate::seams::Meter`]; dunit part 2): a decision passes its seat's
     /// tally, any other caller `()`.
@@ -2804,6 +2821,46 @@ impl World {
         if let Some(list) = edit.avoid.as_ref() {
             self.attack.set_avoid_metered(beacon, list, meter);
             self.reserve_route_zones();
+        }
+        if let Some(aim) = aim {
+            self.bring_the_target(beacon, aim, meter);
+        }
+    }
+
+    /// The commander, setting `aim` at `beacon`, tells the Stake's group what
+    /// it knows of the contact the order names ([`World::set_attack_settings`]):
+    /// its place, the tick it was seen and its word, told now. Nothing for an
+    /// order that names no contact (a voxel, the nearest known, any
+    /// commander), or one the commander holds no look of. One unit to `meter`
+    /// for the look read.
+    fn bring_the_target(
+        &mut self,
+        beacon: BeaconId,
+        aim: crate::attack::Aim,
+        meter: &dyn crate::seams::Meter,
+    ) {
+        use crate::attack::Aim;
+        let named = match aim {
+            Aim::Beacon(target) => AssetId::of_beacon(target).ok(),
+            Aim::Commander(Some(seat)) => self
+                .commander_of(SeatId::new(seat))
+                .and_then(|unit| AssetId::of_unit(unit).ok()),
+            Aim::Unset | Aim::Voxel(_) | Aim::Commander(None) | Aim::NearestKnownBeacon => None,
+        };
+        let (Some(asset), Some(group), Some(seat)) = (
+            named,
+            self.picture_of_beacon(beacon),
+            self.beacons
+                .row_of(beacon)
+                .ok()
+                .and_then(|row| self.beacons.seats().get(row.index()).copied()),
+        ) else {
+            return;
+        };
+        crate::seams::Meter::rows(meter, 1);
+        let carried = self.look_in(self.commander_picture(SeatId::new(seat)), asset.raw());
+        if let Some(look) = carried {
+            self.tell(group, look.told_at(self.tick.raw()));
         }
     }
 
@@ -3206,6 +3263,7 @@ impl World {
             at,
             seen: tick,
             told: tick,
+            word: crate::picture::Word::Confirmed,
         };
         self.tell(crate::picture::Holder::Seat(seat), look);
     }
@@ -5681,6 +5739,9 @@ impl World {
         // S4's slice 3: marks are the Push's own too, as the challenges
         // they come from are.
         self.marks.clear();
+        // M7's `sense1b2`: the Lull told each seat all its own, so every last
+        // report is as of now.
+        self.open_reports(tick.raw());
     }
 
     /// Close the recap at `tick`. `false` when that ended the match.
@@ -6952,6 +7013,8 @@ impl World {
     ///    somewhere, and this is the phase that owns the event bus. It runs
     ///    outside the Push gate because it is true of a world stepped by hand
     ///    as well.
+    ///    After it, and before any step below moves a holder, each own
+    ///    thing's last report is kept ([`World::keep_reports`]).
     /// 2. **A Keybearer's death** (the defeat rule, decisions-log items 229,
     ///    point 68, and 235): the step it was on fails, and every Stake of
     ///    its seat goes dark. First, because the two steps below are what
@@ -6978,6 +7041,9 @@ impl World {
         self.report_sealed_units();
         let mut closed = false;
         if self.match_state.phase() == MatchPhase::Push {
+            // M7's `sense1b2`: what was in touch this tick, before the deaths
+            // below move anything's holder.
+            self.keep_reports();
             self.settle_keybearer_deaths();
             self.settle_beacon_deaths();
             self.settle_eliminations();
@@ -7499,6 +7565,7 @@ impl World {
                 crate::interpreter::exec::abandon_step(self, &mut interpreter, index);
                 self.interpreter = interpreter;
                 self.disband_units(SeatId::new(raw));
+                self.forget_reports(SeatId::new(raw));
                 self.ruin_structures(None, Some(SeatId::new(raw)));
                 // Item 17: an eliminated seat's accrued kill credit is
                 // **dropped, not redistributed**. The remaining damagers keep
@@ -8139,6 +8206,38 @@ impl World {
         // struck-off contacts, each writing nothing while it holds nothing
         // (item 136's block rule).
         self.pictures.encode(enc);
+        // M7's `sense1b2`: the unconfirmed looks of the seats' pictures, the
+        // groups' and the units', the units' last reports and the Stakes',
+        // each writing nothing while it holds nothing (item 136's block rule).
+        self.encode_sighting_words(enc);
+        self.pictures.encode_words(enc);
+        self.last_reports.encode(enc);
+        self.encode_stake_reports(enc);
+    }
+
+    /// The seats' unconfirmed looks (M7's `sense1b2`;
+    /// [`crate::picture::encode_words`]), in `(seat, asset)` order.
+    fn encode_sighting_words(&self, enc: &mut Enc) {
+        let rows = self
+            .sightings
+            .seats()
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, seat)| Some((u32::from(*seat), self.sightings.look(slot)?)));
+        crate::picture::encode_words(enc, SightingTable::WORD_HASH_TAG, rows);
+    }
+
+    /// The Stakes' last-report block (M7's `sense1b2`): nothing while every
+    /// row holds zero, as before the first Push, and otherwise its tag and each
+    /// beacon row's tick. The table's own count fixes its length.
+    fn encode_stake_reports(&self, enc: &mut Enc) {
+        if self.beacons.reported_at().iter().all(|tick| *tick == 0) {
+            return;
+        }
+        enc.u8(BeaconTable::REPORTED_HASH_TAG);
+        for tick in self.beacons.reported_at() {
+            enc.u32(*tick);
+        }
     }
 
     /// The kin-tag block (M5's `study1k`): **nothing while no beacon's
@@ -8840,6 +8939,8 @@ impl World {
         self.targets = restored.targets;
         self.sightings = restored.sightings;
         self.pictures = restored.pictures;
+        self.last_reports = restored.last_reports;
+        self.last_reports_refused = 0;
         // A count a seat of the restored match, none yet: as the decision
         // figures above, sized from the seats the file seats, so a seat the
         // restored table holds rows for has a count to file a forgotten
@@ -9154,6 +9255,13 @@ fn fill_unit_table(
             })?;
     }
     Ok(units)
+}
+
+/// The last-report table a match of `seats` seats and `unit_limit` unit rows
+/// keeps ([`crate::reports::LastReports`]): a row for every unit, and for each
+/// seat as many lost ones as its share of [`UNIT_TABLE_ROOM`].
+pub(crate) fn last_reports_of(seats: u32, unit_limit: u32) -> crate::reports::LastReports {
+    crate::reports::LastReports::with_room(seats, unit_limit, room_per_seat(UNIT_TABLE_ROOM, seats))
 }
 
 /// The core beacon of `seat` in a freshly generated map: its lowest-id row.

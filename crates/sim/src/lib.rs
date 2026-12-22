@@ -101,6 +101,7 @@ pub mod pathing;
 pub mod picture;
 pub mod power;
 pub mod programs;
+pub mod reports;
 pub mod reserved;
 pub mod rote;
 pub mod rules;

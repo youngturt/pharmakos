@@ -1618,6 +1618,8 @@ fn duel_evidence(seat0: BuildSettings) -> (Vec<u64>, Vec<pharmakos_sim::Event>) 
 /// Re-blessed by M7's `sense1b` (decisions-log item 357): the groups and the
 /// holders a founding world forms, each sighting's told tick and the
 /// pictures are hashed; the hash moved and the duel did not.
+/// Re-blessed by M7's `sense1b2`: the units' and the Stakes' last reports are
+/// hashed; the hash moved and the duel did not.
 fn pinned_around(
     chain: &[u64],
     events: &[pharmakos_sim::Event],
@@ -1673,12 +1675,12 @@ fn a_mortar_duel_repairs_and_salvages() {
             &[EventKind::ShellLanded, EventKind::AssetRepaired]
         ),
         vec![
-            (120, 0xd9d3_7933_d000_a6f9),
-            (121, 0x92ac_7163_5572_aee9),
-            (122, 0x53b1_b84d_128a_e2a9),
-            (181, 0xcca6_7757_3e84_9ebd),
-            (182, 0x0d1f_208a_2dbf_31af),
-            (183, 0x188d_634f_0cff_114b)
+            (120, 0x7a30_6887_f388_5308),
+            (121, 0x19ed_d81a_357d_949c),
+            (122, 0x321a_412f_ffd4_1644),
+            (181, 0xc41a_6382_afa9_e77b),
+            (182, 0x51ab_26cf_ba70_12ef),
+            (183, 0x9699_db39_f84b_2242)
         ],
         "the duel's chain at its first shell and its first repair"
     );
@@ -1705,12 +1707,12 @@ fn a_mortar_duel_refills_its_craters() {
             &[EventKind::ShellLanded, EventKind::GroundRefilled]
         ),
         vec![
-            (120, 0xb7c7_0a71_dc34_8fcc),
-            (121, 0xb899_77a6_125a_fd93),
-            (122, 0x0c98_9e89_913f_d7e0),
-            (141, 0x7007_20ab_2c81_3b16),
-            (142, 0x33d7_98cc_5a9d_4592),
-            (143, 0xdbe9_744e_1d36_2b32)
+            (120, 0x7829_acb8_eb1c_3c05),
+            (121, 0x0659_febc_5fd8_6fe0),
+            (122, 0x9783_6703_28e7_3223),
+            (141, 0x0da8_4e42_e97a_6a51),
+            (142, 0x7343_b9f8_959a_2409),
+            (143, 0x1fe3_36f2_5175_cf21)
         ],
         "the duel's chain at its first shell and its first refill"
     );

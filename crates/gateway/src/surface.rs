@@ -6196,7 +6196,10 @@ fn refreshes_by_seat(events: &[pharmakos_sim::events::Event]) -> Vec<(SeatId, us
             let ages = || {
                 refreshes()
                     .filter(move |event| event.seat == Some(seat))
-                    .map(|event| event.value)
+                    .filter_map(|event| {
+                        pharmakos_sim::events::SightingLine::of_value(event.value)
+                            .map(|line| i64::from(line.replaced_ms))
+                    })
             };
             ages().max().map(|oldest| (seat, ages().count(), oldest))
         })
