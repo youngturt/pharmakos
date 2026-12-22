@@ -335,9 +335,12 @@ decided.*
 
 - **Every line keeps two times**: when a thing was seen and when the seat was told. The recap is
   ordered by the telling and says both where they differ ("reported at 5:10: a raid at B3 at 3:40").
-  Built in `sense2-wire` for what is told late today, a scout's find or its fresher look at an old
-  one: the feed's line carries both times, and the recap lists those reports in the order they were
-  told, both in one wording ("Reported at 5:10, seen at 3:40"). Carried news joins them with `sense1b3`.
+  Built in `sense2-wire` for what is told late today: a find, or a fresher look at an old one, that a
+  scout brings home, or that a cut-off group had and the commander standing by it tells as the Push
+  closes (section 3.2). The feed's line carries both times, and the recap lists those reports in the
+  order they were told, both in one wording ("Reported at 5:10, seen at 3:40"). The words are in whole
+  seconds, so where the two read the same the second is left out, and the line's data keeps it
+  (decided). Carried news joins them with `sense1b3`.
 - **What the seat knows of another seat's thing has two ages** (built in `sense2-wire`): how long ago it
   was seen and, where that differs, how long ago the seat was told. A look only a Stake below Vouched or
   one in doubt had is told as unconfirmed. Where a trusted look is kept beside it (section 3.3) the row

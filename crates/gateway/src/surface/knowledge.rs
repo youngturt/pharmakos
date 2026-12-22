@@ -332,10 +332,11 @@ impl Surface {
     ///   the prose says that in place of the lines
     ///   ([`strings::recap_unkept`]).
     /// * **What it was told late** (M7's `sense2`; `docs/design/sensing.md`,
-    ///   section 7): one sentence a report its scouts carried home, in the
-    ///   order it was told, with when it was told and when it was seen
-    ///   ([`strings::reported_times`]). What was never told is not here, and
-    ///   the recap does not say that something is missing.
+    ///   section 7): one sentence a report its scouts carried home, or its
+    ///   commander told of a cut-off group's as the Push closed, in the order
+    ///   it was told, with when it was told and, where the two read apart, when
+    ///   it was seen ([`strings::reported_times`]). What was never told is not
+    ///   here, and the recap does not say that something is missing.
     /// * **The tally** (S2's plan, E15): the seat's own kills, shared kills,
     ///   losses and enemy value destroyed for the match so far, as the sim's
     ///   hashed per-seat counters stood when the segment ended

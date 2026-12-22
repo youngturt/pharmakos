@@ -181,8 +181,8 @@ pub struct Event {
     /// clock, where its seat was told it later (`gp.api.v1.Event.seen_ms`;
     /// `docs/design/sensing.md`, section 7): always before `at_ms`, which is
     /// the telling, and negative for a look taken before this segment began,
-    /// by a scout out across rounds. On a line that stands for several looks,
-    /// the first of them. `None` where the two are one time.
+    /// by a scout out across rounds or a cut-off group. On a line that stands
+    /// for several looks, the first of them. `None` where the two are one time.
     pub seen_ms: Option<Ms>,
     /// The facts of this line's caption, a narrator's line written for the
     /// seat that reads it ([`crate::caption`]; the watch pass's W4). `None`
@@ -1258,6 +1258,32 @@ mod tests {
             let refused = put(&mut feed, placed).expect_err("a place of its own");
             assert_eq!(refused.code(), Code::InvalidArgument);
         }
+    }
+
+    /// Only a private line carries a seen time of its own, and only one before
+    /// its seat was told, which may be before the segment began; `publish`
+    /// refuses any other (M7's `sense2`).
+    #[test]
+    fn only_a_private_line_is_told_when_it_was_seen_and_always_before_its_telling() {
+        let private = || Audience::Private(SeatId::new(0));
+        let seen_at = |audience, seen: i32| Event {
+            seen_ms: Some(Ms::new(seen)),
+            ..event(100, "enemy_beacon_found", audience)
+        };
+        let mut feed = SegmentFeed::new(SNAPSHOT_SEED, 1, 0);
+        for before in [50, 0, -50] {
+            put(&mut feed, seen_at(private(), before)).expect("seen before its telling");
+        }
+        for (audience, seen, why) in [
+            (private(), 100, "at its telling"),
+            (private(), 150, "after its telling"),
+            (world(0), 50, "a world line"),
+            (Audience::Public, 50, "a public line"),
+        ] {
+            let refused = put(&mut feed, seen_at(audience, seen)).expect_err(why);
+            assert_eq!(refused.code(), Code::InvalidArgument, "{why}");
+        }
+        assert_eq!(feed.len(), 3, "and none of those is on the bus");
     }
 
     #[test]

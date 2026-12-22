@@ -1040,9 +1040,10 @@ pub struct GetRecapResponse {
     /// at an enemy's, done or broken and why; each mark against its own Stakes
     /// and each scan, with what it found; and its Stakes still in doubt. From
     /// M7's `sense2` it lists, in the order the seat was told them, the reports
-    /// it was told later than they were seen, each with both times
-    /// (`Event.seen_ms`; docs/design/sensing.md, section 7). What the seat was
-    /// never told is not here, and nothing says that something is missing.
+    /// it was told later than they were seen (the lines `Event.seen_ms` is set
+    /// on; docs/design/sensing.md, section 7), each with when it was told and,
+    /// where the two read apart in whole seconds, when it was seen. What the seat
+    /// was never told is not here, and nothing says that something is missing.
     #[prost(string, tag="1")]
     pub prose: ::prost::alloc::string::String,
     /// The Ledger's settlement for the calling seat at this recap (spec section
@@ -3980,9 +3981,11 @@ pub struct Event {
     /// When it was seen, on `at_ms`'s clock, on a line the seat was told later
     /// than it was seen (docs/design/sensing.md, section 7): `at_ms` is then the
     /// telling, and this is always before it. Negative for a look taken before
-    /// this segment began, by a scout that was out across rounds. On a line that
-    /// stands for several looks, the first of them. Unset where the two are one
-    /// time, and on a line restored from a save that did not keep it.
+    /// this segment began, by a scout that was out across rounds or by a Stake
+    /// that was cut off. On a line that stands for several looks, the first of
+    /// them. `text` says it too, in whole seconds, where the two read apart there.
+    /// Unset where the two are one time, and on a line restored from a save that
+    /// did not keep it.
     #[prost(int32, optional, tag="17")]
     pub seen_ms: ::core::option::Option<i32>,
     /// The one payload an event of a kind that has one carries. A oneof, so that

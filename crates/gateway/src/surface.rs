@@ -6262,10 +6262,11 @@ fn line_text(
 
 /// Both times of the report `event`'s line tells, on the segment's clock, where
 /// its seat was told at `at_ms`, later than what it tells was seen
-/// (`docs/design/sensing.md`, section 7): a Survey scout's find or refresh it
-/// carried home ([`pharmakos_sim::events::SightingLine`]). A seat's refreshes
-/// of one tick are one line, whose seen time is the first of theirs. `None`
-/// where the two are one time, and for every other kind.
+/// (`docs/design/sensing.md`, section 7): a find or a refresh a Survey scout
+/// carried home, or one of a cut-off group's that the seat's commander told as
+/// the Push closed ([`pharmakos_sim::events::SightingLine`]). A seat's
+/// refreshes of one tick are one line, whose seen time is the first of theirs.
+/// `None` where the two are one time, and for every other kind.
 ///
 /// # Errors
 ///

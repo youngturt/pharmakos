@@ -1106,39 +1106,70 @@ fn what_the_commander_has_in_sight_is_not_told_as_unconfirmed() {
     assert_eq!((row.sighting_age_ms, row.unconfirmed), (Some(0), false));
 }
 
-/// Item 359 (1) and `sensing.md`, sections 3.2 and 7: a find carried home is
-/// one feed line with both its times, and the recap tells it by the telling,
-/// in the one wording both use.
-#[test]
-fn a_late_find_is_told_with_both_its_times_in_the_feed_and_the_recap() {
-    let mut surface = edited(LONG_PUSH_MS, |world| {
+/// A match whose core of the reader's surveys, with a scout of its out by the
+/// enemy's Stake `d` out.
+fn a_find(d: i32) -> Surface {
+    edited(LONG_PUSH_MS, |world| {
         let home = core(world, ME);
         let row = world.beacons().row_of(home).expect("a core").index();
         world.switch_mandate_directly(row, MandateKind::Survey);
-        enemy_stake(world, FAR, 0);
-        scout(world, FAR - 3, 0);
+        enemy_stake(world, d, 0);
+        scout(world, d - 3, 0);
         steps(world, 1);
-    });
-    let token = seat_token(&mut surface, 0);
-    begin(&mut surface);
+    })
+}
+
+/// Play the Push out, into its recap.
+fn to_the_recap(surface: &mut Surface) {
     while let Some(report) = surface.step().expect("a tick") {
         if report.segment_ended {
             break;
         }
     }
+}
+
+/// The segment's feed as the schema's own message.
+fn whole_feed(surface: &mut Surface, token: &Token) -> GetSegmentFeedResponse {
     let answer = result(
         &call(
-            &mut surface,
-            &token,
+            surface,
+            token,
             "get_segment_feed",
             r#"{"detail":"full","limit":256}"#,
         ),
         "get_segment_feed",
     );
-    let feed: GetSegmentFeedResponse = pharmakos_proto::json::decode_json(
-        &support::canonical_answer("gp.api.v1.GetSegmentFeedResponse", &answer),
+    pharmakos_proto::json::decode_json(&support::canonical_answer(
+        "gp.api.v1.GetSegmentFeedResponse",
+        &answer,
+    ))
+    .expect("the schema's own message")
+}
+
+/// What the recap says of the find a feed line tells late.
+fn recap_line(line: &pharmakos_proto::gp::api::v1::Event) -> String {
+    use pharmakos_sim::math::quantity::Ms;
+    let at = line.at.as_ref().expect("a find says where");
+    pharmakos_gateway::strings::recap_found_late(
+        pharmakos_gateway::strings::ReportTimes {
+            told: Ms::new(line.at_ms),
+            seen: Ms::new(line.seen_ms.expect("told later than it was seen")),
+            several: false,
+        },
+        Some([at.x, at.y, at.z]),
     )
-    .expect("the schema's own message");
+}
+
+/// Item 359 (1) and `sensing.md`, sections 3.2 and 7: a find carried home is
+/// one feed line with both its times, and the recap tells it by the telling,
+/// in the one wording both use.
+#[test]
+fn a_late_find_is_told_with_both_its_times_in_the_feed_and_the_recap() {
+    let mut surface = a_find(FAR);
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    to_the_recap(&mut surface);
+    let feed = whole_feed(&mut surface, &token);
     let found: Vec<_> = feed
         .events
         .iter()
@@ -1165,19 +1196,154 @@ fn a_late_find_is_told_with_both_its_times_in_the_feed_and_the_recap() {
 
     let recap = call(&mut surface, &token, "get_recap", "{}");
     let prose = text_of(&result(&recap, "get_recap"), "prose");
-    let at = line.at.as_ref().expect("a find says where");
-    assert!(
-        prose.contains(&format!(
-            "{times}: an enemy beacon at ({}, {}, {}).",
-            at.x, at.y, at.z
-        )),
-        "{prose}"
-    );
+    assert!(prose.contains(&recap_line(line)), "{prose}");
     // The other seat is told nothing of it.
     let theirs = seat_token(&mut surface, 1);
     let other = call(&mut surface, &theirs, "get_recap", "{}");
     assert!(!text_of(&result(&other, "get_recap"), "prose").contains("Reported at"));
     support::write_golden("recap_late_report", &pharmakos_gateway::rpc::render(&recap));
+}
+
+/// `sensing.md`, section 7: both times are said where they differ. A scout that
+/// still sees the Stake as it comes near home tells its look a few ticks after
+/// it took it: the line's data keeps both times, and neither the feed nor the
+/// recap gives one time twice in words.
+#[test]
+fn a_find_told_within_the_second_it_was_seen_gives_no_time_twice() {
+    let mut surface = a_find(52);
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    to_the_recap(&mut surface);
+    let feed = whole_feed(&mut surface, &token);
+    let line = feed
+        .events
+        .iter()
+        .find(|event| event.kind == "enemy_beacon_found")
+        .expect("the find's line");
+    let seen = line.seen_ms.expect("told later than it was seen");
+    assert!(
+        seen < line.at_ms && seen.div_euclid(1_000) == line.at_ms.div_euclid(1_000),
+        "both in one second: {line:?}"
+    );
+    assert_eq!(line.text, "A Survey scout of seat 0 found an enemy beacon.");
+    let recap = call(&mut surface, &token, "get_recap", "{}");
+    let prose = text_of(&result(&recap, "get_recap"), "prose");
+    assert!(
+        prose.contains(&recap_line(line)) && !prose.contains(", seen at"),
+        "{prose}"
+    );
+}
+
+/// Item 351 (3) and `sensing.md`, section 3.2: a commander standing by a
+/// cut-off Stake tells what that Stake's group knows as the Push closes, on the
+/// closing tick and after the segment's end. Those reports are late too: their
+/// lines hold both times, the recap that ended with the segment lists them, and
+/// the Lull's save gives both back.
+#[test]
+fn what_a_commander_tells_as_the_push_closes_is_in_that_pushs_recap() {
+    use pharmakos_gateway::host::{Host, Settings};
+    use pharmakos_gateway::save::Continuation;
+    const SHORT_PUSH_MS: i32 = 5_000;
+    let (mut surface, scene) = cut_off_with(SHORT_PUSH_MS, |world, _| {
+        let commander = world.commander_of(ME).expect("a commander");
+        let at = out(world, POST, 1);
+        assert!(world.place_unit_directly(commander, at));
+    });
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    to_the_recap(&mut surface);
+
+    let feed = whole_feed(&mut surface, &token);
+    let late: Vec<_> = feed
+        .events
+        .iter()
+        .filter(|event| event.seen_ms.is_some())
+        .collect();
+    assert!(
+        late.iter().any(|line| {
+            line.at
+                .as_ref()
+                .is_some_and(|at| [at.x, at.y] == scene.their_column)
+        }),
+        "the Stake the post sees: {late:?}"
+    );
+    let ended = feed
+        .events
+        .iter()
+        .position(|event| event.kind == "segment_ended")
+        .expect("the segment's end");
+    for line in &late {
+        assert_eq!(
+            (line.kind.as_str(), line.at_ms),
+            ("enemy_beacon_found", SHORT_PUSH_MS)
+        );
+    }
+    assert!(
+        feed.events
+            .iter()
+            .skip(ended)
+            .filter(|event| event.seen_ms.is_some())
+            .count()
+            == late.len(),
+        "each is told after the segment's end: {:?}",
+        feed.events
+    );
+    let listed = late
+        .iter()
+        .map(|line| recap_line(line))
+        .collect::<Vec<String>>()
+        .join(" ");
+    let recap = |surface: &mut Surface, token: &Token| {
+        text_of(
+            &result(&call(surface, token, "get_recap", "{}"), "get_recap"),
+            "prose",
+        )
+    };
+    let prose = recap(&mut surface, &token);
+    assert!(prose.contains(&listed), "{prose}");
+
+    // And the next Lull, saved and resumed, says the same.
+    assert!(surface.end_recap().expect("the recap ends"));
+    surface.open_lull().expect("the next Lull");
+    let shown = whole_feed(&mut surface, &token).events;
+    assert_eq!(
+        shown.iter().filter(|line| line.seen_ms.is_some()).count(),
+        late.len(),
+        "the Lull shows the same reports: {shown:?}"
+    );
+    let saved = surface.lull_save().expect("its Lull saves");
+    let host = Host::open_from(
+        &support::rules_json(),
+        support::SEED,
+        2,
+        &Settings {
+            segment_lengths_ms: vec![SHORT_PUSH_MS],
+            round_limit: 3,
+            first_round: None,
+        },
+        None,
+    )
+    .expect("a match");
+    let mut resumed = Surface::new(
+        support::MATCH,
+        support::SEED,
+        host.rules().clone(),
+        pharmakos_gateway::fog::FogPolicy::fogged(),
+        &[ME, THEM],
+    )
+    .expect("a surface")
+    .resume(
+        host,
+        &saved,
+        Continuation {
+            generation: 1,
+            last_tick: 0,
+        },
+    )
+    .expect("it resumes");
+    let again = seat_token(&mut resumed, 0);
+    assert_eq!(whole_feed(&mut resumed, &again).events, shown);
+    assert!(recap(&mut resumed, &again).contains(&listed));
 }
 
 /// The seat's last report of a unit.

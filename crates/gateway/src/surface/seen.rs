@@ -14,9 +14,12 @@
 //!
 //! * **in live vision**, what every viewer that sees the thing is told on the
 //!   view feed (`ViewEntity`): a gun's kind and place, a Sentry's facing, a
-//!   core's gun, and a Stake's grade in force;
+//!   core's gun, and a Stake's grade in force; and to the seat, whether its
+//!   picture's look of it is unconfirmed, unless the seat's commander sees it
+//!   too ([`HeldLook::live`]);
 //! * **remembered**, what the sighting table holds: a structure's kind, its
-//!   place and when it was seen. A Sentry's facing is not held, so none is
+//!   place, when it was seen, when the seat was told, where that is later, and
+//!   whether the look is unconfirmed. A Sentry's facing is not held, so none is
 //!   told; nor is a Stake's grade. A core remembered has its gun, since which
 //!   beacon is a seat's core never changes and is public from the first tick
 //!   (the ruling the `max_hp` note in [`crate::surface::knowledge`]'s beacon

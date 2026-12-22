@@ -91,7 +91,7 @@
 //!   doubt as it ended, each once, ascending by seat and Stake, no more than
 //!   the world's beacon rows;
 //! * a line's seen time (format version 16; older saves hold none, read as
-//!   `None`) is on a line a scout's report is told by, a whole tick of game
+//!   `None`) is on a line a report is told by (`tells_a_report`), a whole tick of game
 //!   time, before the line's own time, which is the telling and is never past
 //!   the world's tick, and not before the match began (`check_seen`);
 //! * the reports told late (format version 16; older saves hold none, read as
@@ -531,8 +531,7 @@ impl Surface {
             && !(tells_a_report(told) && matches!(event.audience, Audience::Private(_)))
         {
             return Err(damaged(said!(
-                "its feed tells a `{}` line a seen time, which only a scout's report to its own \
-                 seat has",
+                "its feed tells a `{}` line a seen time, which only a report to its own seat has",
                 pharmakos_proto::json::grammar::quoted(kind)
             )));
         }
@@ -540,8 +539,8 @@ impl Surface {
     }
 }
 
-/// Whether a line of `kind` is a scout's report, the only lines told later than
-/// what they tell was seen (`super::report_times`).
+/// Whether a line of `kind` is a report, a scout's or a cut-off group's, the
+/// only lines told later than what they tell was seen (`super::report_times`).
 const fn tells_a_report(kind: EventKind) -> bool {
     matches!(
         kind,
@@ -2766,6 +2765,30 @@ mod tests {
                 pharmakos_proto::json::read(&text.replacen(from, to, 1)).expect("still JSON");
             refused(parse_facts(&damaged, now).map(drop), why);
         }
+    }
+
+    /// A record with no feed beside it says itself how long its segment ran,
+    /// and one longer than the world has stood is damaged: when its reports
+    /// were seen could not be held to a match that began after them.
+    #[test]
+    fn a_record_of_a_segment_longer_than_the_match_is_refused() {
+        use super::{LateReport, Reported, Tick, check_reports};
+        use pharmakos_sim::math::quantity::Ms;
+        let row = LateReport {
+            seat: SeatId::new(0),
+            told_ms: Ms::new(100),
+            seen_ms: Ms::new(50),
+            what: Reported::Found(None),
+        };
+        let held = |ticks| check_reports(&[row], &[SeatId::new(0)], 10, ticks, Tick::new(200));
+        held(200).expect("a segment as long as the match");
+        let error = held(201).expect_err("a tick longer");
+        assert_eq!(error.code(), Code::InvalidArgument);
+        assert!(
+            error.message().contains("ran longer than the match"),
+            "{}",
+            error.message()
+        );
     }
 
     /// A shape refused as a damaged file.
