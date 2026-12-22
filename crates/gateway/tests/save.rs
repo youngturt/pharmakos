@@ -1404,13 +1404,17 @@ fn older_than_8(text: &str, version: u32) -> String {
 fn without_seen(text: &str) -> String {
     let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
     let last_push = member_mut(&mut root, "last_push");
-    let Json::Array(lines) = member_mut(member_mut(last_push, "feed"), "lines") else {
-        panic!("the feed holds its lines");
-    };
-    for line in lines {
-        let _ = member_mut(line, "seen_ms");
-        if let Json::Object(members) = line {
-            members.retain(|(key, _)| key != "seen_ms");
+    // A `sealed` save holds no feed: its Push replays its own.
+    let feed = member_mut(last_push, "feed");
+    if *feed != Json::Null {
+        let Json::Array(lines) = member_mut(feed, "lines") else {
+            panic!("the feed holds its lines");
+        };
+        for line in lines {
+            let _ = member_mut(line, "seen_ms");
+            if let Json::Object(members) = line {
+                members.retain(|(key, _)| key != "seen_ms");
+            }
         }
     }
     let facts = member_mut(member_mut(last_push, "recap"), "facts");
@@ -2301,11 +2305,16 @@ fn late_config() -> Config {
 
 /// The text of a save of [`a_late_report`]'s match in the Lull it stands in.
 fn late_text(surface: &Surface) -> String {
+    late_save_text(surface.lull_save().expect("its Lull saves"))
+}
+
+/// The text of a save of [`a_late_report`]'s match.
+fn late_save_text(state: SavedMatch) -> String {
     Save {
         stamp: Stamp::current(rules().rules_hash()),
         config: late_config(),
         doctrines: Vec::new(),
-        state: surface.lull_save().expect("its Lull saves"),
+        state,
     }
     .render()
 }
@@ -2441,6 +2450,89 @@ fn a_version_15_save_still_resumes_with_each_line_told_as_it_was_seen() {
             Save::parse(&damaged).expect_err(why).code(),
             Code::InvalidArgument,
             "{why}"
+        );
+    }
+}
+
+/// A `sealed` save, made as the next Push begins, holds the record and no feed,
+/// so its late reports are held to the segment the record says ran: it resumes
+/// with them, a version-15 one without them, and a report the record's segment
+/// or the match cannot hold is refused as a damaged file.
+#[test]
+fn a_sealed_save_keeps_the_late_reports_and_holds_them_to_the_match() {
+    let mut live = a_late_report();
+    let _ = live.take_persistence();
+    assert!(live.begin_push().expect("the next Push begins"));
+    let state = live
+        .take_persistence()
+        .save
+        .expect("a Push's beginning is saved");
+    assert_eq!(state.boundary, Boundary::Sealed);
+    let text = late_save_text(state);
+    let record = |surface: &Surface| {
+        pharmakos_proto::json::write(
+            &surface
+                .last_push(Boundary::Sealed)
+                .expect("the record")
+                .render(),
+        )
+    };
+    let kept = record(&live);
+    assert!(kept.contains("\"told_ms\""), "one report: {kept}");
+    let resumed = resume_late(&text).expect("a sealed save resumes");
+    assert_eq!(resumed.time().phase, Phase::Push);
+    assert_eq!(record(&resumed), kept, "with the record as it was");
+
+    let old = stamped(&without_seen(&text), pharmakos_gateway::save::SEEN_ABSENT);
+    let resumed = resume_late(&old).expect("a version-15 sealed save resumes");
+    assert!(record(&resumed).contains("\"reports\": null"));
+
+    // The Push ran its whole length, so the record's own count of ticks is the
+    // only bound a telling has here.
+    let ticks = i64::from(LATE_PUSH_MS.div_euclid(50));
+    let edit = |path: &str, value: i64| -> String {
+        let mut root = pharmakos_proto::json::read(&text).expect("the save is JSON");
+        let recap = member_mut(member_mut(&mut root, "last_push"), "recap");
+        let facts = member_mut(recap, "facts");
+        let held = if path == "ticks" {
+            facts
+        } else {
+            let Json::Array(rows) = member_mut(facts, "reports") else {
+                panic!("the late reports");
+            };
+            rows.first_mut().expect("one report")
+        };
+        *member_mut(held, path) = Json::Number(value.to_string());
+        pharmakos_proto::json::write(&root)
+    };
+    for (path, value, words) in [
+        (
+            "told_ms",
+            i64::from(LATE_PUSH_MS) + 50,
+            "late reports are not rows",
+        ),
+        (
+            "seen_ms",
+            i64::from(LATE_PUSH_MS),
+            "is not a tick of the match before its telling",
+        ),
+        (
+            "seen_ms",
+            -1_000_000,
+            "is not a tick of the match before its telling",
+        ),
+        ("ticks", 1, "late reports are not rows"),
+        ("ticks", ticks + 1, "its round's length allows"),
+        ("ticks", i64::from(u32::MAX), "its round's length allows"),
+    ] {
+        let refused = resume_late(&edit(path, value))
+            .err()
+            .unwrap_or_else(|| panic!("`{path}` at {value}"));
+        assert_eq!(refused.code(), Code::InvalidArgument, "`{path}` at {value}");
+        assert!(
+            refused.message().contains(words),
+            "`{path}` at {value}: {}",
+            refused.message()
         );
     }
 }

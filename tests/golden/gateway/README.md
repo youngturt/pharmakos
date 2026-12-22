@@ -16,7 +16,8 @@ S3's `gwu` what the editor's picker and Visit & change rows read.
 Produced by `crates/gateway/tests/goldens.rs`,
 `crates/gateway/tests/methods.rs`, `crates/gateway/tests/view.rs`,
 `crates/gateway/tests/advice.rs`, `crates/gateway/tests/demo_playbooks.rs`,
-`crates/gateway/tests/targeting.rs` and `crates/gateway/tests/economy.rs`;
+`crates/gateway/tests/targeting.rs`, `crates/gateway/tests/economy.rs`,
+`crates/gateway/tests/save.rs` and `crates/gateway/tests/told.rs`;
 compared by `cargo xtask ci`'s `golden` step;
 re-blessed with `cargo xtask golden --bless`, which a pull request then has to
 explain (AGENTS.md §5).
