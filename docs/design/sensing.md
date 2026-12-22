@@ -234,16 +234,24 @@ Consequences worth saying:
 
 ### 4.1 Marks, and the mortar
 
-*Ruled: the mortar may fire on a marked contact in range that it cannot see. The rest is decided.*
+*Ruled: the mortar may fire on a marked contact in range that it cannot see. The rest is decided, and
+all of it but the breach is built in `sense1b2-marks` (the owner can veto what this section adds as
+built).*
 
 - **A mark names a place.** While the machine that marked it still sees the contact, the mark moves
   with it; once it does not, the mark stays where the contact was last seen until it lapses, and the
-  mortar fires on that place. Until `sense1b` it fires at the unit's true position, and only while
-  the seat sees the contact, so a marked contact nothing of the seat's sees is not shelled (item 354
-  (2)).
+  mortar fires on that place, whether or not the contact is still there. The mark is of whichever
+  machine marked the contact last. A place that only Stakes in doubt give is unconfirmed, as their word
+  is: a card that reads marks that count never fires on it. Every gun but the mortar takes a mark only
+  where its own eyes see the contact (item 354 (2)).
 - **A structure or a Stake may be marked too**, by a reading of its own in the cards' vocabulary. A
   mortar sees 12 voxels and reaches 40, so without it nothing that stands still could be shelled
-  from afar.
+  from afar. The reading is `structure_in_sight`: an enemy structure or Stake that stands, a building
+  site among them, anywhere the machine's own eyes see, whatever its gun's reach or arc; the nearest,
+  then the lowest id. It needs Commissioned, and its card may only mark: one that fires, or holds
+  fire, is refused (`E0532`). Only a mortar fires on such a mark. The mark ends at once when the
+  machine that made it sees the place empty (as item 351 (6) says of a sighting), and otherwise runs
+  its time as any mark does.
 - **Only a machine at a Stake on the network marks.** A raid in the field marks nothing until radio.
 - **A breach stays the Attack writ's order to its own Stake's mortars** (item 302 (3)), and they shell
   the wall where their group knows it to stand. A wall the group has never seen is not shelled. A
@@ -252,9 +260,11 @@ Consequences worth saying:
   the field, which is an order by no wire. So some breaches now wait for a second raid, or for radio.
 - **The seat's own Keybearer is spared as now**, by its true place, seen or not (items 300 and 301).
 - **Other friends.** Clear line and clear blast spare the friends the gun sees, and the seat's own
-  buildings (until `sense1b`, every friend by its true place, as before; item 354). The kin line's second step, **kin on the network**, adds the rest: a tagged unit's place
-  is passed on by any Stake on the roll that sees it. Until a seat holds it, a mortar firing on a
-  mark may hit its own raiders, and the Ledger says so.
+  buildings by their true places; "furthest from my own" ranks by the same friends. The kin line's
+  second step, **kin on the network**, adds the rest: a tagged unit's place is passed on, as it is
+  now, by any sensor of a Stake the gun's own Stake is cabled to on the roll. Until a seat holds it, a
+  mortar firing on a mark may hit its own raiders, and the Ledger says so (its warning is
+  `sense2a`'s).
 
 ## 5. The ground
 
@@ -381,13 +391,19 @@ decided.*
     (item 361 (5)). A structure that fell so is kept the same way, by the gateway, since the sim frees its
     row. It is told sooner where such a sensor sees its empty place, where its Stake reports again, or
     where its Stake is told to have fallen.
+  - A Stake that fell so stays at its last report too (item 362 (8); built in `sense1b2-marks`), which
+    the sim keeps until the next Push opens. It is told by a feed line that such a sensor saw, by such a
+    sensor seeing its empty place, or by the next Lull. What went with it waits with it and is told with
+    it: the structures its fall ruined, the walls and cables it had ordered, and the cables that ended
+    there. So the view, the beacon list and its page, the briefing's count of beacons, what the map
+    summary says the seat's beacons cover, the feed, the Ledger's memos and the recap's losses all say
+    what they said before it fell.
   - What happens to a thing out of touch is a feed line only where such a sensor saw it. A gun out of
     touch is not told to have fired, nor its shells to be the seat's. The beacon list, a beacon's own page
     and the briefing's lines of study go by the last report too. The recap is still the Push's picture:
     its count of the seat's losses leaves out what the seat was not told, and the next Lull tells them.
   - Money and power stay live (items 111, 128 and 351), and a private line with no thing in it waits for
     carried news (`sense1b3`).
-  - A Stake that falls while cut off is told at once until `sense1b2-marks` keeps its last report.
 - **A last report** (item 359 (1); built in the sim in `sense1b2`; `sense2-wire` tells how long a unit has
   been out, in a Lull, and `sense2-push` draws it in a Push). A thing is
   in touch on a tick when what it sees goes straight to the seat's picture (section 3.1), the same test
@@ -397,8 +413,10 @@ decided.*
   every Stake in touch left as it was made. One that falls in touch is known to have fallen; one
   that falls out of touch keeps its row, marked lost, until the next Push opens. A Stake keeps one
   tick, the last on which its group spoke for the seat, or the Push's first if that is later; one raised
-  and never joined reports as of its raising. The rooms are stated and refuse with a typed error: a row
-  for every unit, and for each seat as many lost ones as its share of the unit table.
+  and never joined reports as of its raising. One that falls out of touch leaves its tick and its place
+  behind until the next Push opens (`sense1b2-marks`). The rooms are stated and refuse with a typed
+  error: a row for every unit, and for each seat as many lost ones as its share of the unit table, and
+  as many fallen Stakes as its share of the beacon table.
 - **A homecoming line's value** keeps, beside the age of the look it replaced, how long the look was
   carried before the seat was told (`SightingLine`, `sense1b2`); the feed's and the recap's words say
   it (`sense2-wire`).
@@ -440,7 +458,7 @@ decided.*
 | `sense0` (built as `sense0a`, item 352) | the contract: eye and top heights and the sensing rows. The rest of it, `sense0b`, is dissolved into the lanes that first write or read each piece (item 353 (6)) | the rules hash | two |
 | `sense1a` (built, items 353 and 354) | the sim: line of sight, in every place section 2 names (part one), and every machine on its own eyes or its party's (part two) | yes | two each |
 | `reach1` (item 355 (1)) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`) | yes | two |
-| `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries, carried news and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then marks as places and on structures (`structure_in_sight`) and kin on the network (`KIN_NETWORK`). A report's word, the last reports, a homecoming line's age and an order bringing its target: `sense1b2` (built; it moves the chains because the last reports are hashed, no gun reads the word and it bars no mandate) | yes | two each |
+| `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries, carried news and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then `sense1b2-marks` (built): marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`) and a cut-off Stake's last report after it falls. A report's word, the last reports, a homecoming line's age and an order bringing its target: `sense1b2` (built; it moves the chains because the last reports are hashed, no gun reads the word and it bars no mandate) | yes | two each |
 | `sense1c` | the sim: a seat's ground and its graph, walking by it, and rule A | yes | two |
 | `sense1d` | the sim: the Sensor Spire, its pulse and its licence | yes | two |
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
