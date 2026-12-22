@@ -1018,6 +1018,8 @@ mod tests {
             at: Some(pharmakos_proto::gp::v1::Voxel { x: 4, y: 5, z: 6 }),
             sighting_age_ms: age,
             in_sight,
+            told_age_ms: None,
+            unconfirmed: false,
         };
         // One in sight is the view's; one remembered is drawn, even at an age of 0, which a
         // sighting made on the tick the Lull began has out of sight too.
@@ -1060,6 +1062,8 @@ mod tests {
             at: Some(pharmakos_proto::gp::v1::Voxel { x: 4, y: 5, z: 6 }),
             sighting_age_ms: age,
             in_sight,
+            told_age_ms: None,
+            unconfirmed: false,
         };
         // One in sight is the view's; one remembered is drawn, even at an age of 0, which a
         // sighting made on the tick the Lull began has out of sight too.

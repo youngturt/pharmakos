@@ -2833,6 +2833,7 @@ fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
             at: None,
             payload: Some(Payload::LedgerMemo(memo.clone())),
             caption: None,
+            seen_ms: None,
         },
         concat!(
             r#"{"at_ms":42000,"kind":"ledger_memo","text":"Notice of shortfall.","#,
@@ -2849,6 +2850,7 @@ fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
             at: None,
             payload: None,
             caption: Some("Easy's Raider is down.".to_owned()),
+            seen_ms: None,
         },
         concat!(
             r#"{"at_ms":9000,"kind":"unit_destroyed","text":"A unit of seat 1 was destroyed.","#,
@@ -2886,6 +2888,75 @@ fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
     ] {
         assert_eq!(scope::wire_name("gp.api.v1.LedgerMemo.Id", value), wire);
     }
+}
+
+#[test]
+fn m7s_sensing_fields_round_trip_in_their_documented_spellings() {
+    // M7's `sense2`: when a seat was told what it knows, whether the look is
+    // unconfirmed, and what of its own is out. Each age has presence, so an age
+    // of 0 is not one left out.
+    use gp_api::{BeaconSummary, Event, GetBriefingResponse, KnownGun, KnownStake, UnitsOut};
+
+    round_trips(
+        &KnownGun {
+            told_age_ms: Some(0),
+            unconfirmed: true,
+            ..KnownGun::default()
+        },
+        r#"{"told_age_ms":0,"unconfirmed":true}"#,
+        &["told_age_ms", "unconfirmed"],
+    );
+    round_trips(
+        &KnownStake {
+            told_age_ms: Some(0),
+            unconfirmed: true,
+            ..KnownStake::default()
+        },
+        r#"{"told_age_ms":0,"unconfirmed":true}"#,
+        &["told_age_ms", "unconfirmed"],
+    );
+    round_trips(
+        &BeaconSummary {
+            told_age_ms: Some(0),
+            unconfirmed: true,
+            ..BeaconSummary::default()
+        },
+        r#"{"told_age_ms":0,"unconfirmed":true}"#,
+        &["told_age_ms", "unconfirmed"],
+    );
+    // A look taken before the segment began is told a time below zero.
+    round_trips(
+        &Event {
+            at_ms: 42_000,
+            kind: "enemy_beacon_found".to_owned(),
+            seen_ms: Some(-1_500),
+            ..Event::default()
+        },
+        r#"{"at_ms":42000,"kind":"enemy_beacon_found","seen_ms":-1500}"#,
+        &["seen_ms"],
+    );
+    round_trips(
+        &GetBriefingResponse {
+            units_out: vec![UnitsOut {
+                beacon_id: "b_00".to_owned(),
+                subtype: "scout".to_owned(),
+                count: 2,
+                longest_out_ms: 90_000,
+            }],
+            ..GetBriefingResponse::default()
+        },
+        concat!(
+            r#"{"units_out":[{"beacon_id":"b_00","subtype":"scout","count":2,"#,
+            r#""longest_out_ms":90000}]}"#
+        ),
+        &[
+            "units_out",
+            "beacon_id",
+            "subtype",
+            "count",
+            "longest_out_ms",
+        ],
+    );
 }
 
 #[test]

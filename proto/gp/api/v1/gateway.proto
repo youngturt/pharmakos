@@ -872,6 +872,35 @@ message GetBriefingResponse {
   // so a remembered Stake may have fallen out of sight. It never says a
   // Stake's grade, doubt or rotes. Left out while the seat knows of none.
   repeated KnownStake known_stakes = 19;
+
+  // In a Lull only: how many of the seat's OWN units are out, and since when
+  // (M7's `sense2`; docs/design/sensing.md, sections 3.2 and 7): one row for
+  // each home Stake and kind of unit, by the Stake's name and then the kind.
+  // A unit is out from the tick it last stood at a Stake that speaks for its
+  // seat, whatever list or orders it was given since, and across rounds until
+  // it is back at one. The seat's commander is in no row: what it has seen is
+  // known in a Lull. It counts the units that stand, as every number of the
+  // seat's own in a Lull does (decisions-log item 351 (4)), and never says
+  // what one of them has seen. Left out while none is out, and before the
+  // first Push.
+  repeated UnitsOut units_out = 20;
+}
+
+// The calling seat's units of one kind, homed at one Stake, that are out
+// (`GetBriefingResponse.units_out`).
+message UnitsOut {
+  // The Stake they are homed to, by the seat's own name for it: "b_02".
+  string beacon_id = 1;
+
+  // Their kind, spelt as ViewEntity.subtype spells a unit's: "scout".
+  string subtype = 2;
+
+  // How many of them are out, at least one.
+  uint32 count = 3;
+
+  // Game milliseconds since the first of them left, on match game time across
+  // Pushes, always above 0.
+  int32 longest_out_ms = 4;
 }
 
 // An enemy gun as the calling seat last saw it
@@ -896,6 +925,18 @@ message KnownGun {
   // Whether the seat sees it now, so the view feed tells it too (decisions-log
   // item 350). False for one told from memory, whatever its age.
   bool in_sight = 5;
+
+  // Game milliseconds since the seat was told the look `sighting_age_ms` dates
+  // (docs/design/sensing.md, section 7), always the smaller of the two: what a
+  // scout or a cut-off group saw is told when its report is. Unset while the
+  // two are the same, so also for one in sight now.
+  optional int32 told_age_ms = 6;
+
+  // True while the look told here is unconfirmed: only a Stake below Vouched,
+  // or one in doubt, had it (docs/design/sensing.md, section 3.3). An older
+  // look the seat trusts may be kept beside it, of the same place, since this
+  // stands still: this row is the newer look, and says nothing of the older.
+  bool unconfirmed = 7;
 }
 
 // An enemy Stake as the calling seat last saw it
@@ -918,6 +959,18 @@ message KnownStake {
   // Whether the seat sees it now, so the view feed tells it too (decisions-log
   // item 350). False for one told from memory, whatever its age.
   bool in_sight = 5;
+
+  // Game milliseconds since the seat was told the look `sighting_age_ms` dates
+  // (docs/design/sensing.md, section 7), always the smaller of the two: what a
+  // scout or a cut-off group saw is told when its report is. Unset while the
+  // two are the same, so also for one in sight now.
+  optional int32 told_age_ms = 6;
+
+  // True while the look told here is unconfirmed: only a Stake below Vouched,
+  // or one in doubt, had it (docs/design/sensing.md, section 3.3). An older
+  // look the seat trusts may be kept beside it, of the same place, since this
+  // stands still: this row is the newer look, and says nothing of the older.
+  bool unconfirmed = 7;
 }
 
 // The last Push's own fire (`GetBriefingResponse.own_fire`).
@@ -1147,7 +1200,12 @@ message GetRecapResponse {
   // each Stake, and each bench that went. From M6's `tamp4a` it tells the
   // seat's own side of tampering (`study.md` section 4): its commander's work
   // at an enemy's, done or broken and why; each mark against its own Stakes
-  // and each scan, with what it found; and its Stakes still in doubt.
+  // and each scan, with what it found; and its Stakes still in doubt. From
+  // M7's `sense2` it lists, in the order the seat was told them, the reports
+  // it was told later than they were seen (the lines `Event.seen_ms` is set
+  // on; docs/design/sensing.md, section 7), each with when it was told and,
+  // where the two read apart in whole seconds, when it was seen. What the seat
+  // was never told is not here, and nothing says that something is missing.
   string prose = 1;
 
   // The Ledger's settlement for the calling seat at this recap (spec section
@@ -1427,6 +1485,22 @@ message BeaconSummary {
   // its own commander's has cleared it since. False on another seat's beacon
   // whatever the truth there: a seat is never told another's doubt.
   bool in_doubt = 18;
+
+  // ANOTHER seat's beacon only: game milliseconds since the seat was told the
+  // look `sighting_age_ms` dates (docs/design/sensing.md, section 7), always
+  // the smaller of the two: what a scout or a cut-off group saw is told when
+  // its report is. Unset while the two are the same, so also in live vision,
+  // and on the seat's own beacons.
+  optional int32 told_age_ms = 19;
+
+  // ANOTHER seat's beacon only: true while the look told here is unconfirmed:
+  // only a Stake below Vouched, or one in doubt, had it
+  // (docs/design/sensing.md, section 3.3). False while the seat's commander
+  // has it in sight: what a unit saw itself is confirmed, and the commander's
+  // sight is the seat's as it happens. An older look the seat trusts may be
+  // kept beside an unconfirmed one, of the same place: this is the newer look,
+  // and says nothing of the older.
+  bool unconfirmed = 20;
 }
 
 message GetBeaconRequest {
@@ -3356,6 +3430,16 @@ message Event {
   // matter to a watcher; absent everywhere else, and on a line a resume
   // restored. `text` stays as it is.
   optional string caption = 16;
+
+  // When it was seen, on `at_ms`'s clock, on a line the seat was told later
+  // than it was seen (docs/design/sensing.md, section 7): `at_ms` is then the
+  // telling, and this is always before it. Negative for a look taken before
+  // this segment began, by a scout that was out across rounds or by a Stake
+  // that was cut off. On a line that stands for several looks, the first of
+  // them. `text` says it too, in whole seconds, where the two read apart there.
+  // Unset where the two are one time, and on a line restored from a save that
+  // did not keep it.
+  optional int32 seen_ms = 17;
 }
 
 // One 60-second digest of game time.

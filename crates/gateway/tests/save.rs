@@ -1035,7 +1035,8 @@ fn save_golden(file: &str, text: &str) {
 /// respawn columns), and every playbook text, `plan_fingerprint` and
 /// `report_hash`, because the committed playbooks lost their `on_death`
 /// block. Later format versions moved the stamp's `format_version` alone, as
-/// `tests/golden/gateway/README.md` records, M4's `sur4r` (12) the last.
+/// `tests/golden/gateway/README.md` records, until M7's `sense2-wire` (16),
+/// which gave each saved feed line its `seen_ms` too.
 #[test]
 fn a_save_is_written_byte_for_byte_and_a_committed_save_resumes() {
     const MATCH_ID: &str = "m-fpstream2-save";
@@ -1392,9 +1393,36 @@ fn without_doctrines(text: &str) -> String {
 /// no older version wrote.
 fn older_than_8(text: &str, version: u32) -> String {
     stamped(
-        &without_memo_rounds(&without_doctrines(&without_gun_names(text))),
+        &without_memo_rounds(&without_doctrines(&without_gun_names(&without_seen(text)))),
         version,
     )
+}
+
+/// `text` without version 16's members (M7's `sense2`), which no older version
+/// wrote: when what each line of the last Push's feed tells was seen, and the
+/// record's reports told late.
+fn without_seen(text: &str) -> String {
+    let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
+    let last_push = member_mut(&mut root, "last_push");
+    // A `sealed` save holds no feed: its Push replays its own.
+    let feed = member_mut(last_push, "feed");
+    if *feed != Json::Null {
+        let Json::Array(lines) = member_mut(feed, "lines") else {
+            panic!("the feed holds its lines");
+        };
+        for line in lines {
+            let _ = member_mut(line, "seen_ms");
+            if let Json::Object(members) = line {
+                members.retain(|(key, _)| key != "seen_ms");
+            }
+        }
+    }
+    let facts = member_mut(member_mut(last_push, "recap"), "facts");
+    let _ = member_mut(facts, "reports");
+    if let Json::Object(members) = facts {
+        members.retain(|(key, _)| key != "reports");
+    }
+    pharmakos_proto::json::write(&root)
 }
 
 /// `text` without version 10's gun fire members (M3), which no older
@@ -1614,8 +1642,8 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
         format!(
             "{live} This match was resumed from a save an earlier build wrote, which kept no \
              record of the wards that lost their cover, no count of Sentry fire, no count of the \
-             blasts that hit your own, no record of your study and no record of tampering for \
-             this round."
+             blasts that hit your own, no record of your study, no record of tampering and no \
+             record of the reports that came late for this round."
         ),
         "the live recap, and the one sentence for the records that were not kept"
     );
@@ -2208,5 +2236,374 @@ fn a_doctrine_record_fits_its_room() {
             record.len(),
             pharmakos_gateway::save::DOCTRINE_RECORD_BYTES
         );
+    }
+}
+
+/// A match whose opening Push had a Survey scout carry an enemy beacon's
+/// sighting home, in round 2's Lull: a feed line and a record of the recap's
+/// told later than what they tell was seen.
+fn a_late_report() -> Surface {
+    use pharmakos_sim::seams::MandateKind;
+    use pharmakos_sim::tables::{PRIORITY_NORMAL, UnitKind};
+    let mut surface = support::edited(LATE_PUSH_MS, |world| {
+        let core = |seat: u8| {
+            let beacons = world.beacons();
+            let row = beacons.seats().iter().position(|owner| *owner == seat);
+            let row = row.expect("a core");
+            let [x, y, _] = beacons.positions().get(row).expect("its place");
+            (
+                row,
+                *beacons.ids().get(row).expect("its id"),
+                [x.floor_voxels(), y.floor_voxels()],
+            )
+        };
+        let ((row, home, [x, y]), (_, _, [enemy_x, enemy_y])) = (core(0), core(1));
+        // Out along the longer axis towards the enemy's core.
+        let towards = |by: i32| {
+            if (enemy_x - x).abs() >= (enemy_y - y).abs() {
+                [x + by * (enemy_x - x).signum(), y, 0]
+            } else {
+                [x, y + by * (enemy_y - y).signum(), 0]
+            }
+        };
+        let (stake, scout) = (
+            world.standing_point(towards(60)),
+            world.standing_point(towards(57)),
+        );
+        world.switch_mandate_directly(row, MandateKind::Survey);
+        world
+            .place_beacon_directly(SeatId::new(1), stake, MandateKind::Build, PRIORITY_NORMAL)
+            .expect("room for a Stake");
+        world
+            .field_unit(
+                SeatId::new(0),
+                pharmakos_sim::tables::BeaconId::new(home),
+                UnitKind::Scout,
+                scout,
+            )
+            .expect("room for a scout");
+        let mut enc = pharmakos_sim::encoding::Enc::default();
+        world.step(&mut enc).expect("a tick");
+    });
+    assert!(surface.begin_push().expect("the Push begins"));
+    let _ = play_push(&mut surface);
+    close_round(&mut surface);
+    surface
+}
+
+/// A Push long enough for the scout of [`a_late_report`] to walk home.
+const LATE_PUSH_MS: i32 = 60_000;
+
+/// The config line of [`a_late_report`]'s match.
+fn late_config() -> Config {
+    Config {
+        segment_lengths_ms: vec![LATE_PUSH_MS],
+        round_limit: 3,
+        ..config_of(support::MATCH)
+    }
+}
+
+/// The text of a save of [`a_late_report`]'s match in the Lull it stands in.
+fn late_text(surface: &Surface) -> String {
+    late_save_text(surface.lull_save().expect("its Lull saves"))
+}
+
+/// The text of a save of [`a_late_report`]'s match.
+fn late_save_text(state: SavedMatch) -> String {
+    Save {
+        stamp: Stamp::current(rules().rules_hash()),
+        config: late_config(),
+        doctrines: Vec::new(),
+        state,
+    }
+    .render()
+}
+
+/// A save's text read as a resume reads it, and resumed.
+fn resume_late(text: &str) -> Result<Surface, pharmakos_gateway::Error> {
+    let save = Save::parse(text)?;
+    save.check(&late_config(), rules().rules_hash())?;
+    let host = Host::open_from(
+        &rules_json(),
+        SEED,
+        2,
+        &Settings {
+            segment_lengths_ms: vec![LATE_PUSH_MS],
+            round_limit: 3,
+            first_round: None,
+        },
+        None,
+    )?;
+    Surface::new(
+        support::MATCH,
+        SEED,
+        host.rules().clone(),
+        FogPolicy::fogged(),
+        &SEATS,
+    )?
+    .resume(host, &save.state, CONTINUATION)
+}
+
+/// What seat 0's feed says of the one enemy beacon it was told of, as its page
+/// holds the line, and its recap's prose.
+fn late_reads(surface: &mut Surface) -> (Json, String) {
+    let token = seat_token(surface, 0);
+    let page = result(
+        &call(
+            surface,
+            &token,
+            "get_segment_feed",
+            r#"{"detail":"full","limit":256}"#,
+        ),
+        "get_segment_feed",
+    );
+    let Some(Json::Array(events)) = page.get("events") else {
+        panic!("the feed's events");
+    };
+    let line = events
+        .iter()
+        .find(|event| text_of(event, "kind") == "enemy_beacon_found")
+        .expect("the find's line")
+        .clone();
+    let recap = result(&call(surface, &token, "get_recap", "{}"), "get_recap");
+    (line, text_of(&recap, "prose"))
+}
+
+/// M7's `sense2` (format version 16): a line told later than what it tells was
+/// seen, and the recap's record of it, are saved and come back as they were:
+/// the resumed Lull tells both as the live one does, and is saved again byte
+/// for byte.
+#[test]
+fn a_version_16_save_keeps_when_a_late_report_was_seen() {
+    let mut live = a_late_report();
+    let text = late_text(&live);
+    let mut root = pharmakos_proto::json::read(&text).expect("the save is JSON");
+    let Json::Array(rows) = member_mut(
+        member_mut(
+            member_mut(member_mut(&mut root, "last_push"), "recap"),
+            "facts",
+        ),
+        "reports",
+    ) else {
+        panic!("the record's late reports");
+    };
+    assert_eq!(rows.len(), 1, "one report was told late: {rows:?}");
+    let told = late_reads(&mut live);
+    assert!(told.0.get("seen_ms").is_some(), "{:?}", told.0);
+    assert!(told.1.contains("Reported at "), "{}", told.1);
+    let mut resumed = resume_late(&text).expect("a version-16 save resumes");
+    assert_eq!(late_text(&resumed), text, "saved again byte for byte");
+    assert_eq!(late_reads(&mut resumed), told);
+}
+
+/// A save written before the seen times were kept (format version 15) still
+/// loads, is written back as it was read, and resumes into its Lull, each line
+/// read as told when it was seen and the recap saying that the late reports
+/// were not kept. A version-15 text that holds a seen time or the list, and a
+/// version-16 text that leaves one out, are each refused.
+#[test]
+fn a_version_15_save_still_resumes_with_each_line_told_as_it_was_seen() {
+    let mut live = a_late_report();
+    let current = late_text(&live);
+    let (_, live_recap) = late_reads(&mut live);
+    let version = pharmakos_gateway::save::SEEN_ABSENT;
+    let text = stamped(&without_seen(&current), version);
+    assert!(
+        text.contains("\"format_version\": 15")
+            && !text.contains("\"seen_ms\"")
+            && !text.contains("\"reports\""),
+        "version 15's text"
+    );
+    let save = Save::parse(&text).expect("a version-15 save reads");
+    assert_eq!(
+        Save::parse(&save.render()).expect("written back, it reads"),
+        save,
+        "written back as it was read"
+    );
+    assert!(!save.render().contains("\"seen_ms\""));
+    let mut resumed = resume_late(&text).expect("a version-15 save resumes");
+    let (told, recap) = late_reads(&mut resumed);
+    assert_eq!(told.get("seen_ms"), None, "{told:?}");
+    assert!(
+        live_recap.contains("Reported at ") && !recap.contains("Reported at "),
+        "{recap}"
+    );
+    assert!(
+        recap.contains("which kept no record of the reports that came late for this round."),
+        "{recap}"
+    );
+    let again = late_text(&resumed);
+    assert!(
+        again.contains(&format!("\"format_version\": {SAVE_FORMAT_VERSION}"))
+            && again.contains("\"seen_ms\": null")
+            && again.contains("\"reports\": null"),
+        "saved again at this build's version, still not kept"
+    );
+    for (damaged, why) in [
+        (stamped(&current, version), "version 15 with both"),
+        (
+            stamped(&text, SAVE_FORMAT_VERSION),
+            "version 16 with neither",
+        ),
+    ] {
+        assert_eq!(
+            Save::parse(&damaged).expect_err(why).code(),
+            Code::InvalidArgument,
+            "{why}"
+        );
+    }
+}
+
+/// A `sealed` save, made as the next Push begins, holds the record and no feed,
+/// so its late reports are held to the segment the record says ran: it resumes
+/// with them, a version-15 one without them, and a report the record's segment
+/// or the match cannot hold is refused as a damaged file.
+#[test]
+fn a_sealed_save_keeps_the_late_reports_and_holds_them_to_the_match() {
+    let mut live = a_late_report();
+    let _ = live.take_persistence();
+    assert!(live.begin_push().expect("the next Push begins"));
+    let state = live
+        .take_persistence()
+        .save
+        .expect("a Push's beginning is saved");
+    assert_eq!(state.boundary, Boundary::Sealed);
+    let text = late_save_text(state);
+    let record = |surface: &Surface| {
+        pharmakos_proto::json::write(
+            &surface
+                .last_push(Boundary::Sealed)
+                .expect("the record")
+                .render(),
+        )
+    };
+    let kept = record(&live);
+    assert!(kept.contains("\"told_ms\""), "one report: {kept}");
+    let resumed = resume_late(&text).expect("a sealed save resumes");
+    assert_eq!(resumed.time().phase, Phase::Push);
+    assert_eq!(record(&resumed), kept, "with the record as it was");
+
+    let old = stamped(&without_seen(&text), pharmakos_gateway::save::SEEN_ABSENT);
+    let resumed = resume_late(&old).expect("a version-15 sealed save resumes");
+    assert!(record(&resumed).contains("\"reports\": null"));
+
+    // The Push ran its whole length, so the record's own count of ticks is the
+    // only bound a telling has here.
+    let ticks = i64::from(LATE_PUSH_MS.div_euclid(50));
+    let edit = |path: &str, value: i64| -> String {
+        let mut root = pharmakos_proto::json::read(&text).expect("the save is JSON");
+        let recap = member_mut(member_mut(&mut root, "last_push"), "recap");
+        let facts = member_mut(recap, "facts");
+        let held = if path == "ticks" {
+            facts
+        } else {
+            let Json::Array(rows) = member_mut(facts, "reports") else {
+                panic!("the late reports");
+            };
+            rows.first_mut().expect("one report")
+        };
+        *member_mut(held, path) = Json::Number(value.to_string());
+        pharmakos_proto::json::write(&root)
+    };
+    for (path, value, words) in [
+        (
+            "told_ms",
+            i64::from(LATE_PUSH_MS) + 50,
+            "late reports are not rows",
+        ),
+        (
+            "seen_ms",
+            i64::from(LATE_PUSH_MS),
+            "is not a tick of the match before its telling",
+        ),
+        (
+            "seen_ms",
+            -1_000_000,
+            "is not a tick of the match before its telling",
+        ),
+        ("ticks", 1, "late reports are not rows"),
+        ("ticks", ticks + 1, "its round's length allows"),
+        ("ticks", i64::from(u32::MAX), "its round's length allows"),
+    ] {
+        let refused = resume_late(&edit(path, value))
+            .err()
+            .unwrap_or_else(|| panic!("`{path}` at {value}"));
+        assert_eq!(refused.code(), Code::InvalidArgument, "`{path}` at {value}");
+        assert!(
+            refused.message().contains(words),
+            "`{path}` at {value}: {}",
+            refused.message()
+        );
+    }
+}
+
+/// A seen time is outside input, held before anything reads it: one after its
+/// telling, at it, past the save's tick, before the match began or off the
+/// tick is refused as a damaged file, on the feed's line and in the recap's
+/// record alike, never clamped; and so is one past an `i32`.
+#[test]
+fn a_seen_time_no_match_wrote_is_refused() {
+    let live = a_late_report();
+    let text = late_text(&live);
+    let late_line = |root: &mut Json| -> usize {
+        let lines = member_mut(member_mut(member_mut(root, "last_push"), "feed"), "lines");
+        let Json::Array(lines) = lines else {
+            panic!("the feed's lines");
+        };
+        lines
+            .iter()
+            .position(|line| line.get("seen_ms").is_some_and(|seen| *seen != Json::Null))
+            .expect("the line told late")
+    };
+    let mut root = pharmakos_proto::json::read(&text).expect("the save is JSON");
+    let at = late_line(&mut root);
+    let edit = |on_the_feed: bool, seen: i64| -> String {
+        let mut root = pharmakos_proto::json::read(&text).expect("the save is JSON");
+        let last_push = member_mut(&mut root, "last_push");
+        let (list, row) = if on_the_feed {
+            (member_mut(member_mut(last_push, "feed"), "lines"), at)
+        } else {
+            let facts = member_mut(member_mut(last_push, "recap"), "facts");
+            (member_mut(facts, "reports"), 0)
+        };
+        let Json::Array(rows) = list else {
+            panic!("a list");
+        };
+        let row = rows.get_mut(row).expect("the report's row");
+        *member_mut(row, "seen_ms") = Json::Number(seen.to_string());
+        pharmakos_proto::json::write(&root)
+    };
+    let told = {
+        let mut root = pharmakos_proto::json::read(&text).expect("the save is JSON");
+        let facts = member_mut(
+            member_mut(member_mut(&mut root, "last_push"), "recap"),
+            "facts",
+        );
+        let Json::Array(rows) = member_mut(facts, "reports") else {
+            panic!("the late reports");
+        };
+        match rows.first().and_then(|row| row.get("told_ms")) {
+            Some(Json::Number(told)) => told.parse::<i64>().expect("a time"),
+            other => panic!("a telling: {other:?}"),
+        }
+    };
+    for on_the_feed in [true, false] {
+        for (seen, why) in [
+            (told + 50, "after its telling"),
+            (told, "at its telling"),
+            (i64::from(LATE_PUSH_MS) + 50, "past the save's tick"),
+            (told - 75, "off the tick"),
+            (-10_000, "before the match began"),
+            (i64::from(i32::MIN), "the least an i32 holds"),
+            (i64::from(i32::MAX) + 1, "past an i32"),
+            (i64::MIN, "far past an i32"),
+        ] {
+            let refused = resume_late(&edit(on_the_feed, seen))
+                .err()
+                .unwrap_or_else(|| panic!("{why}, on the feed: {on_the_feed}"));
+            assert_eq!(refused.code(), Code::InvalidArgument, "{why}");
+        }
+        let earlier = edit(on_the_feed, told - 50);
+        resume_late(&earlier).expect("a tick before its telling is one a match writes");
     }
 }

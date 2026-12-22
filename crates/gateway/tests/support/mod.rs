@@ -752,10 +752,19 @@ pub fn edited(
     segment_ms: i32,
     edit: impl FnOnce(&mut pharmakos_sim::world::World),
 ) -> pharmakos_gateway::surface::Surface {
+    edited_from(&hosted(2, segment_ms, 3), segment_ms, edit)
+}
+
+/// [`edited`], from the world of a match a test has played, `from`, in its Lull, its Pushes of
+/// `segment_ms` too: a surface of its own, which holds nothing the other's seats were handed.
+pub fn edited_from(
+    from: &pharmakos_gateway::surface::Surface,
+    segment_ms: i32,
+    edit: impl FnOnce(&mut pharmakos_sim::world::World),
+) -> pharmakos_gateway::surface::Surface {
     use pharmakos_sim::runner::MatchSettings;
     use pharmakos_sim::tables::SeatId;
-    let opening = hosted(2, segment_ms, 3);
-    let mut world = opening.host().expect("hosted").world().clone();
+    let mut world = from.host().expect("hosted").world().clone();
     edit(&mut world);
     let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
         .expect("a world between ticks")

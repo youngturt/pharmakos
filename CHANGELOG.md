@@ -41,7 +41,12 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **An order brings what it names** (decisions-log item 362). When your commander orders a raid on a
   Stake or a commander it knows of, the raid's own Stake learns where that was seen, and when. The
   game also now keeps whether a report came from a Stake you have not vouched for, or one in doubt,
-  and when each of your machines last reported. The screen shows neither yet.
+  and when each of your machines last reported.
+- **You are told when a thing was seen and when you heard of it** (decisions-log item 363). News a
+  scout carried home, or your commander brought from a cut-off Stake, says both times in the feed,
+  the recap and what you ask of an enemy Stake. A look only a Stake you have not vouched for, or one
+  in doubt, had is told as unconfirmed. In a Lull the briefing says how many of your units are still
+  out and since when. Older saves still load.
 
 ## 0.4.0-m6
 

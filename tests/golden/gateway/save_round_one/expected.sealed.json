@@ -1,7 +1,7 @@
 {
   "format": "pharmakos.save",
   "stamp": {
-    "format_version": 15,
+    "format_version": 16,
     "rules_hash": "695bd673477b143f",
     "verifier_version": "0.1.0-s4.17",
     "snapshot_version": 29
