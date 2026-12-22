@@ -212,17 +212,18 @@ pub fn chunk_json(origin: Voxel, bytes: &[u8]) -> Json {
 /// world, because the day the sim answers "what changed about this seat's
 /// sight" this is the value that stops being recomputed from scratch. Units
 /// and structures see since S2 (the sim's one sensor interface, S2's plan
-/// E10), so the key moves whenever one of the seat's sensors does; its cost
-/// is the watch handler's marker (`Surface::sight_key`).
+/// E10), so the key moves whenever one of the sensors that tell the seat what
+/// they see does (M7's `sense2-told`); its cost is the watch handler's marker
+/// (`Surface::sight_key`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Sight {
     /// True when the fog policy has lifted for this viewer, so every voxel of
     /// every chunk is its own.
     pub unfogged: bool,
     /// A digest of whatever else decides what the viewer sees -- every one
-    /// of its own sensors, as the sim's live view draws them. When this
-    /// changes, every modified chunk is
-    /// recomputed for the viewer rather than only the ones the world touched.
+    /// of its own sensors that tells it what it sees, by the sim's told rule.
+    /// When this changes, every modified chunk is recomputed for the viewer
+    /// rather than only the ones the world touched.
     pub key: u64,
 }
 
@@ -351,8 +352,9 @@ struct HeldSerial {
 
 /// The last shot of one gun in this Push, as each viewer may be told it
 /// (decisions-log item 289): the tick it last fired, and for each seat the
-/// tick it last fired where that seat's sensors covered it. One bit per seat
-/// of a witness set, so eight seats, as [`crate::feed::Witnesses`] holds.
+/// tick it last fired where a sensor that tells that seat covered it. One bit
+/// per seat of a witness set, so eight seats, as [`crate::feed::Witnesses`]
+/// holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct LastShot {
     /// The asset whose weapon fired ([`pharmakos_sim::knowledge::AssetId::raw`]).
@@ -632,10 +634,10 @@ impl ViewFeed {
     ///
     /// Two reasons to recompute a chunk, and the second is the one that makes
     /// the unlock free: the world wrote it since this viewer last looked, or
-    /// the viewer's own sight changed -- a beacon gained or lost, the fog
-    /// policy lifted. Since lines of sight (M7's `sense1a`) a write to one
-    /// chunk can open or close a line onto another, so any write since this
-    /// viewer last looked recomputes every modified chunk for it, as a sight
+    /// the viewer's own sight changed -- a beacon gained or lost, a cable cut
+    /// or joined, the fog policy lifted. Since lines of sight (M7's `sense1a`)
+    /// a write to one chunk can open or close a line onto another, so any write
+    /// since this viewer last looked recomputes every modified chunk for it, as a sight
     /// change does; and, unlike a sight change, moves no stamp of its own:
     /// the tick that wrote it already moved the stamp past this viewer's
     /// cursor, and only a chunk whose bytes really change for the viewer is
@@ -1086,9 +1088,9 @@ impl ViewFeed {
     /// Whether `viewer` is told that the gun `asset`, in its row's `slot` and
     /// of seat `owner`, fired since its last complete listing
     /// (`ViewEntity.fired`; decisions-log item 289): a shot after that
-    /// listing, at a tick when the viewer's sensors covered the gun's place
-    /// as the tick settled (a world line's witness test), or for a viewer
-    /// that owns the gun or whose fog is lifted when it is told, as a world
+    /// listing, at a tick when a sensor that tells the viewer covered the
+    /// gun's place as the tick settled (a world line's witness test), or for a
+    /// viewer that owns the gun or whose fog is lifted when it is told, as a world
     /// line is read; every shot for a spectator with no fog; none for a
     /// spectator with fog or the admin, and none at a viewer's first listing.
     ///
@@ -1820,6 +1822,20 @@ fn entitled_bytes<V: Vision>(
     for (index, (current, pristine)) in world.iter().zip(base.iter()).enumerate() {
         let (current, pristine) = (*current, *pristine);
         if current == pristine {
+            out.push(current);
+            continue;
+        }
+        // A seat's own wall is its own, drawn to it wherever it stands, as its
+        // cable below and every other thing of its own is (the fog table's
+        // owner row): a wall beside a Stake no cable joins to the seat's group
+        // is still listed among its things, and would otherwise be drawn as
+        // the ground it was built on (M7's `sense2-told`, until `sense2-push`
+        // draws such a Stake at its last report). Only the wall's own voxels:
+        // what happened to the ground round it is told by sight, as ever.
+        if pharmakos_sim::voxels::Material::from_raw(current)
+            .wall_of()
+            .is_some_and(|(owner, _)| owner == seat)
+        {
             out.push(current);
             continue;
         }

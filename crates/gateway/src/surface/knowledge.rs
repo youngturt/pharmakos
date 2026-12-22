@@ -2356,10 +2356,16 @@ pub(crate) struct Remembered {
     /// derived against the world's tick, so the Lull and the recap add
     /// nothing to it (spec section 6).
     pub age_ms: u32,
+    /// The tick the seat was told it (M7's `sense1b`;
+    /// [`pharmakos_sim::tables::SightingTable::told`]): the tick it was seen,
+    /// for a sensor that tells the seat as it sees, and the tick of the report
+    /// or the join that brought it otherwise, so never sooner than the look.
+    pub told: pharmakos_sim::math::quantity::Tick,
 }
 
 /// Every sighting `seat` holds, in the table's own `(seat, asset)` order: only
-/// what the seat itself saw (S2's plan, decision 5, from memory).
+/// what the seat has been told (S2's plan, decision 5, from memory;
+/// `docs/design/sensing.md`, section 7).
 ///
 /// # Errors
 ///
@@ -2417,6 +2423,11 @@ pub(crate) fn sightings_of(
             .get(row)
             .copied()
             .ok_or_else(|| short("ticks"))?;
+        let told = table
+            .told()
+            .get(row)
+            .copied()
+            .ok_or_else(|| short("told ticks"))?;
         let raw_blueprint = table
             .blueprints()
             .get(row)
@@ -2441,6 +2452,7 @@ pub(crate) fn sightings_of(
             owner: SeatId::new(owner),
             at: view::voxel_of(place),
             age_ms: age_ms(now, seen_at)?,
+            told: pharmakos_sim::math::quantity::Tick::new(told),
         });
     }
     Ok(out)

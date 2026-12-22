@@ -36,7 +36,10 @@ nothing yet reads) and "seen gone" for every machine (item 351 (6); today only S
 off). Until it lands, a feed line whose only witness is a field unit or a group that does not speak
 for the seat is never told, though `sensing.md` section 7 says such news "becomes a feed line when the
 seat is told". That is a gap in the build, not the rule working: `sense1b3` closes it, and
-`sense2-told`'s pull request says which lines go untold until then. Then `sense1c` (the seat's ground
+`sense2-told`'s pull request says which lines go untold until then. `sense1b3` also carries the news of
+the seat's own machines out of touch: a private line about one (`killing_shot`, `attack_ended`,
+`charge_lost`, a rote's own lines and a mark's) reaches its seat at once today, and is told with its
+machine's report once `sense1b3` lands (item 361 (5); decided, the owner can veto). Then `sense1c` (the seat's ground
 and the fog price), `sense1d` and `sense4` (the client), as `sensing.md` section 8 lists them.
 
 ## 2. What is settled, the runs, and the order of merging

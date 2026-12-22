@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Sight: the one sensor interface (S2's plan, E10), and the sphere rule a host
-//! draws with today.
+//! Sight: the one sensor interface (S2's plan, E10), and which of a seat's
+//! sensors tell it what they see (M7's `sense2-told`).
 //!
 //! # One sensor interface, two outputs
 //!
@@ -34,35 +34,47 @@
 //! "Does this seat see this thing now" is [`World::seen_by`], and "does this
 //! sensor" is [`World::sensor_sees`]: every weapon, mandate, sighting, feed
 //! line and mark asks one of the two, and no reader walks the sensors to
-//! answer it for itself. Three places outside the tick ask the same rule:
+//! answer it for itself. What a **seat is shown** is a narrower question,
+//! asked in one place too: the told rule, below. Three places outside the
+//! tick ask the same line of sight:
 //!
 //! * [`Sight::sees`], the owned copy a host holds, which carries the column
 //!   tops it was built over ([`crate::pathing::surface::Tops`]);
 //! * the frozen snapshot's threat sum (`crate::interpreter::cond`'s
 //!   `row_threat`), which asks the hosted world's [`Sight`];
 //! * the gateway's recompute key (`surface/watch.rs`'s `sight_key`), which
-//!   changes when a sensor does and when the ground does.
+//!   changes when a sensor that tells the seat does.
 //!
-//! # The sphere rule the live view still draws with
+//! # The told rule: what a seat is shown
 //!
-//! The gateway draws the live view from the spheres alone until S2's `wgw`
-//! moves it onto [`World::sight`]:
-//! Spec section 6 states it -- **spheres give passive vision** -- and the
-//! rules table numbers it, `beacon.sphere_radius_voxels`. The owner's answer of
-//! 2026-09-21 (decisions-log item 108 (1)) is that this is the whole of the
-//! live view at the skeleton: enemy units, beacons, structures and voxel edits
-//! "appear only inside own beacon spheres until the match-end unlock". So this
-//! module is exactly that rule, as decisions-log items 107 (6) and 110 (5) name
-//! it: [`World::in_own_sphere`].
+//! A machine sees for itself, and its seat learns what it saw when the word
+//! arrives (`docs/design/sensing.md`, sections 3 and 7; decisions-log items
+//! 337 and 351): a seat is shown only what it has been told. So a sensor
+//! **tells its seat** what it sees, as it sees it, in two cases, and no other
+//! ([`World::told_sensor_at`]):
+//!
+//! * its looks go to the seat's own picture
+//!   ([`crate::picture::Holder::Seat`]): a Stake in the group that speaks for
+//!   the seat, a gun or a building homed to one, a unit standing at one;
+//! * it is the seat's own commander, wherever it stands: a Push draws the
+//!   commander and what it sees live (decisions-log item 360 (4)), and at the
+//!   Push's close the seat's picture takes in what its commander saw
+//!   ([`World::commanders_tell_their_seats`]).
+//!
+//! A scout in the field, and a Stake that no cable joins to the seat's group,
+//! tell nothing until they report or the cable is whole. The four reads of the
+//! rule are [`World::told_by`] and [`World::told_ground_shown_from`], and
+//! [`Sight::told_sees`] and [`Sight::told_ground_shown_from`] on the owned
+//! copy. The gateway shows a seat nothing by any other: [`World::seen_by`] and
+//! [`Sight::sees`], every sensor of the seat's, are for the sim's own
+//! mandates and for tests, and nothing a seat is told comes from them.
 //!
 //! # One definition of "inside a sphere"
 //!
 //! The arithmetic is the interpreter's own [`crate::interpreter::cond`]
 //! `within`: integer squared distance in Q32.32 against the squared radius, no
-//! square root (AGENTS.md section 4.2). Before T17 the gateway held a second
-//! copy of it (`host::SphereVision`, a labelled stopgap); it now holds a
-//! [`Spheres`] value and asks it, so the sim's rule and the view's cannot
-//! drift apart.
+//! square root (AGENTS.md section 4.2). [`Spheres`] answers it for the
+//! spheres alone, as [`Sight`] does for every sensor, so neither restates it.
 //!
 //! # Why a value as well as a query
 //!
@@ -78,10 +90,7 @@
 //! Nothing here is hashed state: a sensor is read off the hashed tables, and the
 //! sightings a tick records from them are hashed where they are kept
 //! ([`crate::tables::SightingTable`]). [`Spheres`] does **not** include a unit's
-//! or a structure's own vision, which [`Sight`] does; item 108 (1) kept the
-//! live view to the spheres, ruled at the demo (item 126 (2) (b), register
-//! D-25), and S2's `wgw` moves the gateway onto [`World::sight`] (S1-34's
-//! gateway half).
+//! or a structure's own vision, which [`Sight`] does.
 
 pub mod line;
 pub mod rows;
@@ -91,6 +100,7 @@ use crate::knowledge::{AssetId, AssetKind};
 use crate::math::fixed::Fx;
 use crate::math::quantity::Hp;
 use crate::pathing::surface::{Surface, Tops};
+use crate::picture::Holder;
 use crate::programs::within;
 use crate::rules::RulesTable;
 use crate::tables::{BeaconId, SeatId, StructureId, StructureKind, UnitId, UnitKind};
@@ -308,6 +318,14 @@ pub fn open_face<C: Columns + ?Sized>(columns: &C, x: i32, y: i32) -> Option<Fac
     })
 }
 
+/// The told rule (the module docs): whether `sensor`, whose looks go to
+/// `holder`, tells `seat` what it sees as it sees it.
+fn tells(sensor: &Sensor, holder: Option<Holder>, seat: SeatId) -> bool {
+    sensor.seat == seat
+        && (holder == Some(Holder::Seat(seat))
+            || sensor.kind == SensorKind::Unit(UnitKind::Commander))
+}
+
 /// One end of a line at `at`, `over` voxels above where it stands: the column
 /// it floors onto, and its height on the surface scale. `None` past an
 /// `i16`, which no table the sim loads reaches (`rules.rs`'s
@@ -409,16 +427,17 @@ pub struct Sight {
     sensors: Vec<Sensor>,
     /// Whose picture each sensor's looks go to, in the walk's order (M7's
     /// `sense1b`); `None` for a sensor of no seat.
-    holders: Vec<Option<crate::picture::Holder>>,
+    holders: Vec<Option<Holder>>,
     /// Each seat's commander's eyes, by seat id
     /// ([`World::commander_picture`]).
-    eyes: Vec<crate::picture::Holder>,
+    eyes: Vec<Holder>,
     tops: Tops,
 }
 
 impl Sight {
     /// True when `target` is seen by one of `seat`'s sensors, as
-    /// [`World::seen_by`] answers it.
+    /// [`World::seen_by`] answers it. What the seat is *shown* is
+    /// [`Sight::told_sees`]'s question.
     #[must_use]
     pub fn sees(&self, seat: SeatId, target: Target) -> bool {
         self.sensors
@@ -450,8 +469,8 @@ impl Sight {
         point_of(voxel).is_some_and(|at| self.sees(seat, Target { at, top }))
     }
 
-    /// The lowest voxel of the column at `(x, y)` that `seat` is shown, when
-    /// one of its sensors sees the column's ground ([`Sensor::sees_ground`]),
+    /// The lowest voxel of the column at `(x, y)` that `seat`'s sensors open,
+    /// when one of them sees the column's ground ([`Sensor::sees_ground`]),
     /// as [`World::ground_shown_from`] answers it: the column's open face
     /// ([`open_face`]). `None` when no sensor of the seat sees its ground.
     #[must_use]
@@ -459,6 +478,37 @@ impl Sight {
         self.sensors
             .iter()
             .filter(|sensor| sensor.seat == seat)
+            .any(|sensor| sensor.sees_ground(&self.tops, x, y))
+            .then(|| open_face(&self.tops, x, y))
+            .flatten()
+            .map(|face| face.floor)
+    }
+
+    /// Every sensor that tells `seat` what it sees as it sees it (the told
+    /// rule, the module docs), as [`World::told_sensor_at`] walks them.
+    fn told_sensors(&self, seat: SeatId) -> impl Iterator<Item = &Sensor> {
+        self.sensors
+            .iter()
+            .zip(&self.holders)
+            .filter(move |(sensor, holder)| tells(sensor, **holder, seat))
+            .map(|(sensor, _)| sensor)
+    }
+
+    /// True when `target` is seen by a sensor that tells `seat` what it sees,
+    /// as [`World::told_by`] answers it: what the seat may be shown of the
+    /// world as it stands (`sensing.md`, section 7).
+    #[must_use]
+    pub fn told_sees(&self, seat: SeatId, target: Target) -> bool {
+        self.told_sensors(seat)
+            .any(|sensor| sensor.sees(&self.tops, target))
+    }
+
+    /// The lowest voxel of the column at `(x, y)` that `seat` is shown, when a
+    /// sensor that tells it what it sees sees the column's ground, as
+    /// [`World::told_ground_shown_from`] answers it.
+    #[must_use]
+    pub fn told_ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
+        self.told_sensors(seat)
             .any(|sensor| sensor.sees_ground(&self.tops, x, y))
             .then(|| open_face(&self.tops, x, y))
             .flatten()
@@ -721,9 +771,10 @@ impl World {
             == Some(true)
     }
 
-    /// The lowest voxel of the column at `(x, y)` that `seat` is shown: its
-    /// open face ([`open_face`]) when one of the seat's sensors sees the
-    /// column's ground ([`Sensor::sees_ground`]), else `None`.
+    /// The lowest voxel of the column at `(x, y)` that `seat`'s sensors open:
+    /// its open face ([`open_face`]) when one of them, whichever it is, sees
+    /// the column's ground ([`Sensor::sees_ground`]), else `None`. What the
+    /// seat is *shown* is [`World::told_ground_shown_from`]'s.
     #[must_use]
     pub fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
         let surface = self.ground().surface;
@@ -731,6 +782,58 @@ impl World {
         while let Some((sensor, next)) = self.sensor_at(at) {
             at = next;
             if sensor.seat == seat && sensor.sees_ground(surface, x, y) {
+                return open_face(surface, x, y).map(|face| face.floor);
+            }
+        }
+        None
+    }
+
+    /// The next sensor that tells `seat` what it sees as it sees it (the told
+    /// rule, the module docs), from position `at` of [`World::sensor_at`]'s
+    /// walk, and the position after it; `None` once the walk is done. Read
+    /// from the pictures as the last tick's end left them, and allocates
+    /// nothing.
+    #[must_use]
+    pub fn told_sensor_at(&self, seat: SeatId, at: usize) -> Option<(Sensor, usize)> {
+        let mut at = at;
+        while let Some((sensor, next)) = self.sensor_at(at) {
+            at = next;
+            // E7: cannot miss: the walk gives the position after the sensor, which is past 0
+            if tells(&sensor, self.holder_at_walk(next.saturating_sub(1)), seat) {
+                return Some((sensor, next));
+            }
+        }
+        None
+    }
+
+    /// Whether `target` is seen by a sensor that tells `seat` what it sees as
+    /// it sees it ([`World::told_sensor_at`]): what the seat may be shown of
+    /// the world as it stands (`sensing.md`, section 7). [`World::seen_by`]
+    /// asks every sensor of the seat's, and is not what its player is shown.
+    /// Allocates nothing.
+    #[must_use]
+    pub fn told_by(&self, seat: SeatId, target: Target) -> bool {
+        let surface = self.ground().surface;
+        let mut at: usize = 0;
+        while let Some((sensor, next)) = self.told_sensor_at(seat, at) {
+            at = next;
+            if sensor.sees(surface, target) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The lowest voxel of the column at `(x, y)` that `seat` is shown: its
+    /// open face ([`open_face`]) when a sensor that tells the seat what it
+    /// sees ([`World::told_sensor_at`]) sees the column's ground, else `None`.
+    #[must_use]
+    pub fn told_ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
+        let surface = self.ground().surface;
+        let mut at: usize = 0;
+        while let Some((sensor, next)) = self.told_sensor_at(seat, at) {
+            at = next;
+            if sensor.sees_ground(surface, x, y) {
                 return open_face(surface, x, y).map(|face| face.floor);
             }
         }
@@ -807,8 +910,9 @@ impl World {
         )
     }
 
-    /// Whether `point` lies in `seat`'s live vision this tick: some sensor of
-    /// the seat ([`World::sensor_at`]) sees it ([`World::sensor_sees`]). A
+    /// Whether `target` is seen this tick by some sensor of `seat`'s, told to
+    /// the seat or not ([`World::sensor_at`], [`World::sensor_sees`]; what the
+    /// seat is shown is [`World::told_by`]'s question). A
     /// dormant beacon's dark units and structures are no sensors, and a core's
     /// sphere still is (decisions-log item 146).
     ///

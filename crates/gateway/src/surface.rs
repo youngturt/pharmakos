@@ -2808,11 +2808,11 @@ impl Surface {
             // nothing allocated (`after_tick`'s promise).
             return self.count_drops(ended);
         }
-        // Who witnessed each world event: the world's sensors as the tick that
-        // emitted the batch left them (one tick a batch, `after_tick`), read
-        // where they stand rather than copied ([`WorldSight`],
-        // [`crate::feed::Witnesses`]). Private lines and announcements need no
-        // sight.
+        // Who witnessed each world event: the world's sensors that tell their
+        // seat what they see, as the tick that emitted the batch left them
+        // (one tick a batch, `after_tick`), read where they stand rather than
+        // copied ([`WorldSight`], [`crate::feed::Witnesses`]). Private lines
+        // and announcements need no sight.
         let sight = WorldSight::of(host.world());
         let mut witnesses: Vec<Witnesses> = Vec::with_capacity(drained.len());
         // What a killing shot's firer saw (item 258): its line names another
@@ -2822,8 +2822,9 @@ impl Surface {
         // Where each private line's event happened, where its seat may be
         // told (decisions-log item 279): the seat saw the place as the event
         // reached the bus, by the same sight that stamps a world line's
-        // witnesses, or its fog is lifted. A place the seat did not see is
-        // withheld, never guessed ([`Event::place`]).
+        // witnesses, the line is the word of a look at it ([`told_place`]), or
+        // its fog is lifted. A place the seat was not told is withheld, never
+        // guessed ([`Event::place`]).
         let mut places: Vec<Option<pharmakos_proto::gp::v1::Voxel>> =
             Vec::with_capacity(drained.len());
         for event in &drained {
@@ -2836,7 +2837,10 @@ impl Surface {
             };
             witnesses.push(stamp);
             places.push(match &audience {
-                Ok(audience) => private_place(audience, event.at, &self.fog, &sight),
+                Ok(audience) => match private_place(audience, event.at, &self.fog, &sight) {
+                    Some(at) => Some(at),
+                    None => told_place(host.world(), event)?,
+                },
                 Err(_) => None,
             });
             shot_sights.push(shot_sight(event, &self.fog, &sight));
@@ -2899,7 +2903,7 @@ impl Surface {
     }
 
     /// Remember who saw each shot the tick just run fired (decisions-log item
-    /// 289): the seats whose sensors covered the gun's place as it fired, by
+    /// 289): the seats a sensor told of the gun's place as it fired, by
     /// the same sight that stamps a world line's witnesses
     /// ([`Witnesses::of`]), the gun's own seat apart, which is always told.
     /// Read as the tick settles, as a world line's witnesses are. Nothing is
@@ -6037,8 +6041,9 @@ impl SurfaceTick<'_> {
 
 /// Where a private line's event happened, as its seat may be told it
 /// (decisions-log item 279; [`Event::place`]): the sim's place, where the seat
-/// sees it by `sight` as the event reaches the bus or `fog` has lifted its fog,
-/// and nothing otherwise, and nothing for a line that is not private. The sim
+/// sees it by `sight`, which holds only the sensors that tell their seat what
+/// they see, as the event reaches the bus or `fog` has lifted its fog, and
+/// nothing otherwise, and nothing for a line that is not private. The sim
 /// places some private events where fog may hide them from the seat -- the
 /// victim of a shot whose splash killed out of sight (`killing_shot`), an
 /// asset a seat once damaged destroyed far away (`kill_credited`), a breach
@@ -6056,6 +6061,61 @@ fn private_place<V: crate::fog::Vision>(
     };
     let at = crate::view::voxel_of_position(at);
     (fog.unfogged(*seat) || sight.sees(*seat, &at, Height::PLACE)).then_some(at)
+}
+
+/// Where a find's line happened, when the line is itself the word of it (M7's
+/// `sense2-told`; decisions-log item 357 (3)): a Survey scout's find or
+/// refresh, `enemy_beacon_found` or `sighting_refreshed`, reaches the bus on
+/// the tick the seat is told the look, on foot from the field as often as not,
+/// where nothing that tells the seat sees the place any more. The place is
+/// told where the seat's own picture holds that look: of the line's subject, at
+/// the line's place, told on the line's tick. It is then a place the seat's
+/// knowledge already lists, and the line adds nothing to it. `None` for every
+/// other kind, whose line may be about a place the seat was never told.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a slot of the sighting table whose
+/// place or told tick its columns do not hold.
+fn told_place(
+    world: &pharmakos_sim::world::World,
+    event: &pharmakos_sim::events::Event,
+) -> Result<Option<pharmakos_proto::gp::v1::Voxel>, Error> {
+    use pharmakos_sim::events::EventKind;
+    if !matches!(
+        event.kind,
+        EventKind::EnemyBeaconFound | EventKind::SightingRefreshed
+    ) {
+        return Ok(None);
+    }
+    let (Some(seat), Some(subject), Some(at)) = (event.seat, event.subject, event.at) else {
+        return Ok(None);
+    };
+    let at = crate::view::voxel_of_position(at);
+    // The one row of the seat's picture that holds the subject, looked up by
+    // its key rather than by listing every row of the seat's.
+    let table = world.sightings();
+    let Some(slot) = table.slot_of(seat, subject.raw()) else {
+        return Ok(None);
+    };
+    let short = |name: &str| {
+        Error::internal(said!(
+            "the sighting table has a slot {} and no {} in it",
+            slot,
+            pharmakos_proto::json::grammar::quoted(name)
+        ))
+    };
+    let place = table
+        .places()
+        .get(slot)
+        .copied()
+        .ok_or_else(|| short("place"))?;
+    let told = table
+        .told()
+        .get(slot)
+        .copied()
+        .ok_or_else(|| short("told tick"))?;
+    Ok((crate::view::voxel_of(place) == at && told == event.tick.raw()).then_some(at))
 }
 
 /// A feed line's words for `event` as its audience may be told them
@@ -10638,6 +10698,142 @@ mod tests {
                 None
             );
         }
+    }
+
+    /// M7's `sense2-told`: a find's line says where only as the word of the look
+    /// the seat was told on its own tick. A look told on another tick, of
+    /// another thing or at another place gives none, and nor does any other
+    /// kind, whose place may be one the seat was never told.
+    #[test]
+    fn a_finds_place_is_told_only_as_the_word_of_its_own_look() {
+        use pharmakos_sim::events::{Event as SimEvent, EventKind};
+        use pharmakos_sim::knowledge::{AssetId, AssetKind, Position};
+        let surface = resumed_with(FogPolicy::fogged(), |snapshot, world| {
+            let (_, id, at) = seat_one_core(world);
+            snapshot.sighting_seat.push(0);
+            snapshot.sighting_asset.push(
+                AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(id))
+                    .expect("an asset id")
+                    .raw(),
+            );
+            snapshot.sighting_owner.push(1);
+            snapshot.sighting_kind.push(AssetKind::Beacon.id());
+            snapshot
+                .sighting_blueprint
+                .push(pharmakos_sim::tables::NO_BLUEPRINT);
+            snapshot
+                .sighting_at
+                .extend(at.map(pharmakos_sim::math::fixed::Fx::raw));
+            snapshot.sighting_seen_at.push(0);
+            snapshot.sighting_told.push(0);
+        });
+        let world = surface.host().expect("hosted").world();
+        let (_, id, at) = seat_one_core(world);
+        let find = SimEvent {
+            tick: Tick::new(0),
+            seq: 0,
+            kind: EventKind::EnemyBeaconFound,
+            seat: Some(SeatId::new(0)),
+            subject: AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(id)).ok(),
+            at: Some(Position::from_array(at)),
+            value: 0,
+        };
+        let place = |event: &SimEvent| super::told_place(world, event).expect("the table reads");
+        assert_eq!(place(&find), Some(crate::view::voxel_of(at)));
+        let refresh = SimEvent {
+            kind: EventKind::SightingRefreshed,
+            ..find
+        };
+        assert_eq!(place(&refresh), Some(crate::view::voxel_of(at)));
+        let [x, y, z] = at;
+        let beside = x
+            .checked_add(pharmakos_sim::math::fixed::Fx::from_voxels(1))
+            .expect("on the map");
+        for (other, why) in [
+            (
+                SimEvent {
+                    tick: Tick::new(1),
+                    ..find
+                },
+                "told on another tick",
+            ),
+            (
+                SimEvent {
+                    subject: None,
+                    ..find
+                },
+                "of nothing named",
+            ),
+            (
+                SimEvent {
+                    at: Some(Position::from_array([beside, y, z])),
+                    ..find
+                },
+                "at another place",
+            ),
+            (
+                SimEvent {
+                    seat: Some(SeatId::new(1)),
+                    ..find
+                },
+                "another seat's",
+            ),
+            (
+                SimEvent {
+                    kind: EventKind::KillingShot,
+                    ..find
+                },
+                "of another kind",
+            ),
+        ] {
+            assert_eq!(place(&other), None, "{why}");
+        }
+    }
+
+    /// The view's recompute key is a digest of the sensors that tell the seat
+    /// what they see (M7's `sense2-told`): a scout in the field and a Stake no
+    /// cable joins to the core leave it as it was, so a seat learns nothing
+    /// from its view's stamp of what they do; a cable that joins the Stake
+    /// moves it, and a cut moves it back.
+    #[test]
+    fn the_sight_key_walks_only_the_sensors_that_tell() {
+        let viewer = crate::fog::Viewer::Seat(SeatId::new(0));
+        let key = |surface: &Surface| surface.sight_key(viewer).expect("hosted");
+        let alone = key(&resumed_with(FogPolicy::fogged(), |_, _| {}));
+        let scouted = resumed_with(FogPolicy::fogged(), |snapshot, world| {
+            let mut world = world.clone();
+            let (_, _, far) = seat_one_core(&world);
+            let home = pharmakos_sim::tables::BeaconId::new(
+                world
+                    .beacons()
+                    .ids()
+                    .iter()
+                    .zip(world.beacons().seats())
+                    .find(|(_, seat)| **seat == 0)
+                    .map(|(id, _)| *id)
+                    .expect("seat 0's core"),
+            );
+            world
+                .field_unit(
+                    SeatId::new(0),
+                    home,
+                    pharmakos_sim::tables::UnitKind::Scout,
+                    far,
+                )
+                .expect("room for a scout");
+            *snapshot =
+                pharmakos_sim::snapshot::Snapshot::capture(&world).expect("a world between ticks");
+        });
+        assert_eq!(key(&scouted), alone, "a scout in the field tells nothing");
+        let (uncabled, _, _) = cable_from_seat_zeros_core(FogPolicy::fogged(), false);
+        assert_eq!(key(&uncabled), alone, "a cut-off Stake tells nothing");
+        let (joined, _, _) = cable_from_seat_zeros_core(FogPolicy::fogged(), true);
+        assert_ne!(key(&joined), alone, "a join moves the key");
+        assert_eq!(
+            key(&cut_cable_from_seat_zeros_core()),
+            alone,
+            "and a cut moves it back"
+        );
     }
 
     /// Item 155 (3) 6's flood: a seat's Survey refreshes of one drained

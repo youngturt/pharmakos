@@ -429,6 +429,139 @@ fn the_owned_sight_answers_as_the_world_does_round_a_ridge() {
     assert!(compared > 100);
 }
 
+/// The told rule (M7's `sense2-told`; `sensing.md`, sections 3.1 and 7): a
+/// sensor tells its seat what it sees where its looks go to the seat's own
+/// picture, and so does the seat's commander wherever it stands. A scout in
+/// the field and a Stake no cable joins to the core see, and tell nothing; the
+/// scout tells once it stands at the core, and the Stake once a cable joins it.
+/// The world's reads and the owned `Sight`'s are one rule.
+#[test]
+fn only_what_writes_the_seats_picture_and_its_commander_tell_the_seat() {
+    let told = |world: &World, sensor: SensorKind| {
+        let mut found = 0_u32;
+        let mut at = 0;
+        while let Some((held, next)) = world.told_sensor_at(seat(0), at) {
+            assert_eq!(held.seat, seat(0), "another seat's sensor tells it nothing");
+            found += u32::from(held.kind == sensor);
+            at = next;
+        }
+        found
+    };
+    let of = |world: &World, sensor: SensorKind| {
+        let mut found = 0_u32;
+        let mut at = 0;
+        while let Some((held, next)) = world.sensor_at(at) {
+            found += u32::from(held.seat == seat(0) && held.kind == sensor);
+            at = next;
+        }
+        found
+    };
+    let agree = |world: &World| {
+        let sight = world.sight();
+        let [x, y] = field(world);
+        for dx in -24..=24 {
+            for dy in [-6, 0, 6] {
+                let target = Target::place(on(world, x + dx, y + dy));
+                let told = world.told_by(seat(0), target);
+                assert_eq!(told, sight.told_sees(seat(0), target));
+                assert!(world.seen_by(seat(0), target) || !told);
+                assert_eq!(
+                    world.told_ground_shown_from(seat(0), x + dx, y + dy),
+                    sight.told_ground_shown_from(seat(0), x + dx, y + dy),
+                );
+            }
+        }
+    };
+    let scout = SensorKind::Unit(UnitKind::Scout);
+    let commander = SensorKind::Unit(UnitKind::Commander);
+
+    let mut world = world();
+    let home = core(&world, seat(0));
+    assert_eq!(told(&world, SensorKind::Sphere), 1, "the core tells");
+    assert_eq!(told(&world, commander), 1);
+
+    let [x, y] = field(&world);
+    let (out, by) = (on(&world, x, y), on(&world, x + 3, y));
+    let ours = world
+        .field_unit(seat(0), home, UnitKind::Scout, out)
+        .expect("a scout");
+    let leader = world.commander_of(seat(0)).expect("a commander");
+    let place = Target::place(by);
+    assert!(world.seen_by(seat(0), place), "the scout sees it");
+    assert!(!world.told_by(seat(0), place), "and has told nobody");
+    assert_eq!((of(&world, scout), told(&world, scout)), (1, 0));
+    agree(&world);
+
+    assert!(world.place_unit_directly(leader, out), "beside the scout");
+    let mut runner = running(world);
+    step(&mut runner, 1, &mut Vec::new());
+    let mut world = runner.into_world();
+    assert_eq!(told(&world, commander), 1, "the commander, in the field");
+    assert_eq!(told(&world, scout), 0, "beside it, the scout tells nothing");
+    let [cx, cy, _] = world
+        .unit_target(world.units().row_of(leader).expect("it lives").index())
+        .expect("it stands")
+        .at
+        .map(Fx::floor_voxels);
+    assert!(
+        world.told_by(seat(0), Target::place(on(&world, cx, cy))),
+        "what the commander sees is told as it sees it"
+    );
+    agree(&world);
+
+    // A Stake out there, no cable to it; and the scout sent to the core.
+    let post = world
+        .place_beacon_directly(seat(0), by, MandateKind::Build, PRIORITY_NORMAL)
+        .expect("a post");
+    let at_core = core_at(&world, seat(0));
+    assert!(world.place_unit_directly(ours, at_core));
+    let mut runner = running(world);
+    // A decision comes at least every ten ticks, and a unit is found at its
+    // Stake on one.
+    step(&mut runner, 10, &mut Vec::new());
+    let world = runner.into_world();
+    assert_eq!(of(&world, SensorKind::Sphere), 2, "{post:?} sees");
+    assert_eq!(told(&world, SensorKind::Sphere), 1, "and tells nothing");
+    assert_eq!(told(&world, scout), 1, "the scout is home, and tells");
+    agree(&world);
+}
+
+/// A cable that joins a Stake to the core gives its seat all the Stake sees,
+/// at the end of the tick that reads it whole.
+#[test]
+fn a_whole_cable_makes_a_stake_tell_its_seat() {
+    let mut world = world();
+    let home = core(&world, seat(0));
+    let [ax, ay, _] = core_at(&world, seat(0)).map(Fx::floor_voxels);
+    let [fx, fy] = field(&world);
+    // Thirty columns out along the longer way to the field, past the core's
+    // own sphere.
+    let (dx, dy) = (fx - ax, fy - ay);
+    let along = |far: i32| {
+        if dx.abs() >= dy.abs() {
+            [ax + far * dx.signum(), ay]
+        } else {
+            [ax, ay + far * dy.signum()]
+        }
+    };
+    let [px, py] = along(30);
+    let at = on(&world, px, py);
+    let post = world
+        .place_beacon_directly(seat(0), at, MandateKind::Build, PRIORITY_NORMAL)
+        .expect("a post");
+    let [sx, sy] = along(36);
+    let place = Target::place(on(&world, sx, sy));
+    assert!(world.seen_by(seat(0), place), "the post sees past itself");
+    assert!(!world.told_by(seat(0), place), "and tells nobody");
+    assert!(world.lay_cable_directly(seat(0), home, post), "laid");
+    let mut runner = running(world);
+    step(&mut runner, 2, &mut Vec::new());
+    let world = runner.into_world();
+    assert!(world.is_cable_whole(0));
+    assert!(world.told_by(seat(0), place), "joined, it tells its seat");
+    assert!(world.sight().told_sees(seat(0), place));
+}
+
 /// The frozen snapshot's threat ranking counts what the seat sees, as the
 /// live world's does: a raider inside a beacon's sphere and behind a wall is
 /// no threat the seat knows of, and the two resolvers agree on every ranked
