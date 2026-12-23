@@ -687,7 +687,11 @@ impl HeldLines {
     }
 
     /// `line` is never to be told: keep count of the credit that went with it.
-    fn lose(&mut self, line: &HeldLine) -> Result<(), Error> {
+    ///
+    /// # Errors
+    ///
+    /// As [`HeldLines::hold`].
+    pub(crate) fn lose(&mut self, line: &HeldLine) -> Result<(), Error> {
         if line.event.kind != EventKind::KillCredited {
             return Ok(());
         }
@@ -782,6 +786,26 @@ pub(crate) fn told_late(kind: EventKind) -> bool {
                 | EventKind::CutFound
                 | EventKind::LossReported
         )
+}
+
+/// Who of `seat`'s machines out of touch saw `event` happen, where nothing in
+/// touch did: each Stake whose group sees the place, and each unit that does.
+pub(crate) fn witnesses_of(world: &World, seat: SeatId, event: &Event) -> Vec<Bearer> {
+    let beacons = world.beacons();
+    let stakes = beacons
+        .ids()
+        .iter()
+        .zip(beacons.seats())
+        .enumerate()
+        .filter(|(row, (_, owner))| **owner == seat.raw() && own::stake_out(world, *row).is_some())
+        .map(|(_, (id, _))| Bearer::Stake(BeaconId::new(*id)));
+    let units = own::units_out_of(world, seat)
+        .filter(|report| own::stands(world, report))
+        .map(|report| Bearer::Unit(UnitId::new(report.unit)));
+    stakes
+        .chain(units)
+        .filter(|bearer| bearer.sees(world, event))
+        .collect()
 }
 
 /// Who holds `event`'s news, for a line `machine` brings, or `None` where one of

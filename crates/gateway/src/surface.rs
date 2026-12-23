@@ -3306,9 +3306,10 @@ impl Surface {
     /// ([`crate::held::placing`]), and say which they are: none in a Lull, and
     /// none of a seat whose fog is lifted. A credit waits with the killing shot
     /// it is for; one of another seat's killing shot, or of none, is told where
-    /// its seat saw the victim fall and otherwise waits for the Lull. A thing
-    /// of a seat's own that fell where the seat did not see it leaves a line of
-    /// its loss, beside the world's line of it.
+    /// its seat saw the victim fall, waits for its seat's machines out of touch
+    /// that did, and where nobody did is never told. A thing of a seat's own that
+    /// fell where the seat did not see it leaves a line of its loss, beside the
+    /// world's line of it.
     ///
     /// Called once the batch's losses are read ([`crate::own::LastTold::note_loss`]).
     ///
@@ -3364,13 +3365,13 @@ impl Surface {
                 .iter()
                 .find(|(of, killed, _)| (*of, *killed) == (seat, victim))
                 .map(|(.., bearers)| bearers.clone());
-            let (part, bearers) = match bearers {
-                Some(bearers) => (Part::Enemy, bearers),
-                None if place.is_some() || shot(seat, victim) => continue,
-                None => (Part::Own, Vec::new()),
-            };
             let world = self.host()?.world();
-            let mut line = HeldLine::new(world, (seat, event), part, bearers);
+            let bearers = match bearers {
+                Some(bearers) => bearers,
+                None if place.is_some() || shot(seat, victim) => continue,
+                None => crate::held::witnesses_of(world, seat, event),
+            };
+            let mut line = HeldLine::new(world, (seat, event), Part::Enemy, bearers);
             line.credit = Credit {
                 shared: drained.iter().any(|other| {
                     other.kind == event.kind
@@ -3386,7 +3387,11 @@ impl Surface {
                     }),
             };
             *held = true;
-            self.held.hold(line)?;
+            if line.bearers.is_empty() {
+                self.held.lose(&line)?;
+            } else {
+                self.held.hold(line)?;
+            }
         }
         Ok(held)
     }
@@ -11043,15 +11048,13 @@ mod tests {
     /// A three-seat match of one-second segments and `rounds` rounds, in its
     /// opening Lull.
     fn three_seats(rounds: u32) -> Surface {
+        three_seats_under(rounds, FogPolicy::fogged())
+    }
+
+    fn three_seats_under(rounds: u32, fog: FogPolicy) -> Surface {
         let seats = [SeatId::new(0), SeatId::new(1), SeatId::new(2)];
-        let mut surface = Surface::new(
-            "m-0001",
-            0x0000_0000_ca5c_aded,
-            rules(),
-            FogPolicy::fogged(),
-            &seats,
-        )
-        .expect("a match id");
+        let mut surface = Surface::new("m-0001", 0x0000_0000_ca5c_aded, rules(), fog, &seats)
+            .expect("a match id");
         let mut config = short_config();
         config.seats = 3;
         config.match_settings.round_limit = rounds;
@@ -11150,17 +11153,11 @@ mod tests {
     /// sim's counters, and in its prose. The victim counts a loss.
     #[test]
     fn the_recap_names_a_shared_kill() {
-        let mut surface = three_seats(3);
+        // The fog is lifted, so each seat knows of a kill neither saw
+        // (`a_shared_kill_nobody_saw_is_in_no_recap`).
+        let mut surface = three_seats_under(3, FogPolicy::casual());
         let tokens: Vec<Token> = (0..3).map(|seat| seat_token(&mut surface, seat)).collect();
         let cost = a_shared_kill(&mut surface);
-        // Nothing of either seat's saw it, so the recap waits for the Lull to
-        // count it (M7's `sense1b3`).
-        for token in tokens.iter().take(2) {
-            let recap = result(&surface.call(Some(token), &request("get_recap", "{}"), &Blind));
-            assert_eq!(tally_field(&recap, "kills"), 0, "{recap:?}");
-        }
-        assert!(surface.end_recap().expect("the recap ends"));
-        surface.open_lull().expect("the next Lull");
         for (seat, token) in tokens.iter().enumerate().take(2) {
             let recap = result(&surface.call(Some(token), &request("get_recap", "{}"), &Blind));
             assert_eq!(tally_field(&recap, "kills"), 1, "seat {seat}: {recap:?}");
@@ -11205,6 +11202,31 @@ mod tests {
         );
     }
 
+    /// A kill neither of the seats credited with it saw is in neither's recap, in
+    /// the Lull after it or a round later (M7's `sense1b3`).
+    #[test]
+    fn a_shared_kill_nobody_saw_is_in_no_recap() {
+        let mut surface = three_seats(3);
+        let tokens: Vec<Token> = (0..2).map(|seat| seat_token(&mut surface, seat)).collect();
+        let _ = a_shared_kill(&mut surface);
+        let untold = |surface: &mut Surface| {
+            for token in &tokens {
+                let recap = result(&surface.call(Some(token), &request("get_recap", "{}"), &Blind));
+                for field in ["kills", "shared_kills", "value_destroyed_dollars"] {
+                    assert_eq!(tally_field(&recap, field), 0, "{field}: {recap:?}");
+                }
+                assert!(!format!("{:?}", surface.feed()).contains("kill_credited"));
+            }
+        };
+        untold(&mut surface);
+        assert!(surface.end_recap().expect("the recap ends"));
+        surface.open_lull().expect("the next Lull");
+        untold(&mut surface);
+        assert!(surface.begin_push().expect("the next Push"));
+        while surface.step().expect("a tick").is_some() {}
+        untold(&mut surface);
+    }
+
     /// E15: the tally is the sim's hashed per-seat counters and never a sum of
     /// the feed. A kill made in round 1 is still counted at round 2's recap,
     /// whose segment feed holds no event of it, and the figures are the sim's
@@ -11212,7 +11234,7 @@ mod tests {
     /// round's.
     #[test]
     fn the_recap_tally_reads_the_counters_not_the_feed() {
-        let mut surface = three_seats(3);
+        let mut surface = three_seats_under(3, FogPolicy::casual());
         let token = seat_token(&mut surface, 0);
         let _ = a_shared_kill(&mut surface);
         assert!(surface.end_recap().expect("the recap ends"));

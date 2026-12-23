@@ -432,6 +432,9 @@ the cable's are built in `sense1b3-news`.
     told once the last Stake or unit that knew of it has fallen.
   - Until such a line is told the recap counts neither the kill nor its value, in words or in figures.
     The balance moves at once, and the line that says why waits with the kill.
+  - A share of a kill that no killing shot of the seat's explains (its machine had only wounded the thing)
+    waits with whichever of the seat's machines saw the thing fall. Where none did it is never told, and
+    the recap never counts it: a machine that hit a thing does not know that it fell later.
   - A loss that nobody saw is told in the next Lull by a line of its own, with no place.
   - The lines waiting are saved with the match. A seat has room for 256; past it the oldest that tells of
     an enemy goes first, and each one let go is counted.

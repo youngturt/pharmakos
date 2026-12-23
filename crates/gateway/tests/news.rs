@@ -439,6 +439,80 @@ fn a_cut_off_guns_kill_is_not_told_in_the_lull() {
     assert_eq!(kills(&mut surface, &token).0, 1, "and the record holds it");
 }
 
+/// A credit for a hit that was not the killing shot, or that came from no machine,
+/// waits with whoever of its seat's saw the thing fall (item 361 (5)): the cut-off
+/// post's machines here. Neither the Push nor the Lull tells it, and the cable
+/// joined does.
+#[test]
+fn a_credit_waits_for_the_machine_that_saw_the_thing_fall() {
+    for wounded_first in [false, true] {
+        let (mut surface, scene) = a_cut_off_gun(SHORT_PUSH_MS);
+        let token = seat_token(&mut surface, 0);
+        begin(&mut surface);
+        step(&mut surface, 1);
+        let by = if wounded_first {
+            surface
+                .host_mut()
+                .expect("a hosted match")
+                .file_damage(DamageOrder {
+                    target: DamageTarget::Unit(scene.victim),
+                    amount: Damage::new(1).expect("a positive amount"),
+                    by: ME,
+                    source: Some(scene.gun),
+                })
+                .expect("filed");
+            step(&mut surface, 1);
+            THEM
+        } else {
+            ME
+        };
+        strike(&mut surface, DamageTarget::Unit(scene.victim), by, None);
+        assert_fell(&surface, scene.victim);
+        assert_nothing_of_the_kill(&mut surface, &token, "in the Push");
+        next_lull(&mut surface);
+        assert_nothing_of_the_kill(&mut surface, &token, "in the Lull");
+        assert_eq!(kills(&mut surface, &token), (0, 0));
+        begin(&mut surface);
+        join(&mut surface, &scene);
+        let told = of_kind(&mut surface, &token, "kill_credited");
+        let [line] = told.as_slice() else {
+            panic!("one credit: {told:?}");
+        };
+        assert!(line.at.is_some(), "the post saw where: {line:?}");
+        assert_eq!(of_kind(&mut surface, &token, "killing_shot"), []);
+        assert_eq!(kills(&mut surface, &token).0, 1);
+    }
+}
+
+/// A credit for a thing no machine of its seat's saw fall is never told, however
+/// long the match, and its count is what the recap leaves out.
+#[test]
+fn a_credit_nobody_saw_is_never_told() {
+    let (surface, scene) = a_cut_off_gun(SHORT_PUSH_MS);
+    let mut far = None;
+    let mut surface = edited_from(&surface, SHORT_PUSH_MS, |world| {
+        let theirs = core(world, THEM);
+        far = Some(unit(world, theirs, UnitKind::Scout, (POST + 2 * FAR, 0)));
+    });
+    let far = far.expect("a scout far off");
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    step(&mut surface, 1);
+    strike(&mut surface, DamageTarget::Unit(far), ME, None);
+    assert_fell(&surface, far);
+    next_lull(&mut surface);
+    assert_nothing_of_the_kill(&mut surface, &token, "in the Lull");
+    assert_eq!(kills(&mut surface, &token), (0, 0));
+    begin(&mut surface);
+    join(&mut surface, &scene);
+    assert_nothing_of_the_kill(&mut surface, &token, "the post in touch");
+    next_lull(&mut surface);
+    assert_eq!(kills(&mut surface, &token), (0, 0), "nor a round later");
+    let counted = world_of(&surface).tally(ME).expect("a tally").kills;
+    assert_eq!(counted, 1, "the sim counts it");
+    assert_eq!(surface.held_lines_dropped(), 0, "it took nobody's room");
+}
+
 /// As a Push closes, a seat's commander tells it what the cut-off Stake it stands
 /// by knows (item 351 (2)): its gun's kill, at that Stake, and in that Push's
 /// recap.
