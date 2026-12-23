@@ -32,8 +32,8 @@ use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
 use pharmakos_sim::attack::{Aim, AttackSettings, Phase};
 use pharmakos_sim::encoding::Enc;
-use pharmakos_sim::events::{Event, EventKind};
-use pharmakos_sim::holdfast::Press;
+use pharmakos_sim::events::{CardSkipped, Event, EventKind, KillingShot};
+use pharmakos_sim::holdfast::{Grade, Press};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Tick};
@@ -41,8 +41,9 @@ use pharmakos_sim::rote::{Act, Card, Machine as Gunner, Reading};
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::study::Line as Study;
 use pharmakos_sim::tables::{
-    BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind,
+    BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitId, UnitKind,
 };
+use pharmakos_sim::tamper::Mark;
 use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{DamageOrder, DamageTarget, World};
 use support::{call, edited, edited_from, result, seat_token, step};
@@ -335,6 +336,20 @@ fn kills(surface: &mut Surface, token: &Token) -> (u32, i32) {
     (tally.kills, tally.value_destroyed_dollars)
 }
 
+fn marks(surface: &mut Surface, token: &Token) -> Vec<Line> {
+    of_kind(surface, token, "marked_against")
+}
+
+/// Whether the seat is told that a Stake of its own is in doubt, which the view
+/// and the list of its Stakes say alike.
+fn says_doubt(surface: &mut Surface, token: &Token) -> bool {
+    let listed = result(&call(surface, token, "list_beacons", "{}"), "list_beacons");
+    let (view, _) = support::view(surface, token, "");
+    let says = |answer: &Json| pharmakos_proto::json::write(answer).contains("\"in_doubt\": true");
+    assert_eq!(says(&listed), says(&view), "the view and the list agree");
+    says(&listed)
+}
+
 fn remembered(surface: &mut Surface, token: &Token) -> Vec<RememberedContact> {
     let (page, _) = support::view(surface, token, "");
     pharmakos_proto::json::decode_json::<GetViewResponse>(&support::canonical_answer(
@@ -583,6 +598,68 @@ fn seal(surface: &mut Surface, seat: SeatId, step: &str) {
     );
 }
 
+/// Seals, for the enemy, the strip of the gun at `at` that its own editor writes.
+fn seal_a_strip(surface: &mut Surface, at: [i32; 3]) {
+    let token = seat_token(surface, 1);
+    let [x, y, z] = at;
+    let asked = format!(r#"{{"at":{{"x":{x},"y":{y},"z":{z}}},"act":"strip_machine"}}"#);
+    let answer = support::canonical_answer(
+        "gp.api.v1.ComposeTamperResponse",
+        &result(
+            &call(surface, &token, "compose_tamper", &asked),
+            "compose_tamper",
+        ),
+    );
+    let Some(Json::String(stake)) = answer.get("beacon_id") else {
+        panic!("a Stake: {answer:?}");
+    };
+    let row = pharmakos_proto::json::write(answer.get("row").expect("a row"));
+    let strip = format!(
+        r#"{{"label":"strip","interface":{{"beacon":{{"beacon_id":"{stake}"}},"rows":[{{"tamper":{}}}]}}}}"#,
+        row.trim_end()
+    );
+    seal(surface, THEM, &strip);
+}
+
+/// An enemy's hand at a cut-off Stake is an enemy's part: the seat is not told of
+/// the mark, nor shown the doubt, in the Push, the recap or the Lull, and both
+/// come together when the cable is joined.
+#[test]
+fn a_hand_at_a_cut_off_stake_is_told_when_it_is_joined() {
+    let (surface, scene) = a_cut_off_gun(SHORT_PUSH_MS);
+    let gun = StructureId::new(scene.gun.index());
+    let mut surface = edited_from(&surface, SHORT_PUSH_MS, |world| {
+        let commander = world.commander_of(THEM).expect("a commander");
+        let beside = out(world, POST + 6, 0);
+        assert!(world.place_unit_directly(commander, beside));
+    });
+    let world = world_of(&surface);
+    let row = world.structures().row_of(gun).expect("it stands").index();
+    let at = world.structures().positions()[row].map(Fx::floor_voxels);
+    seal_a_strip(&mut surface, at);
+    let token = seat_token(&mut surface, 0);
+    let told = |surface: &mut Surface| (marks(surface, &token).len(), says_doubt(surface, &token));
+    begin(&mut surface);
+    while !world_of(&surface).beacons().is_in_doubt(scene.post) {
+        assert_eq!(step(&mut surface, 5), 5, "the post sees the hand in time");
+    }
+    assert_eq!(told(&mut surface), (0, false), "in the Push");
+    to_the_recap(&mut surface);
+    assert_eq!(told(&mut surface), (0, false), "in the recap");
+    assert!(surface.end_recap().expect("the recap ends"));
+    surface.open_lull().expect("the next Lull");
+    assert_eq!(told(&mut surface), (0, false), "in the Lull");
+    begin(&mut surface);
+    join(&mut surface, &scene);
+    assert_eq!(told(&mut surface), (1, true), "joined");
+    let line = &marks(&mut surface, &token)[0];
+    assert!(
+        line.text
+            .contains("The commander of seat 1 was seen at work"),
+        "{line:?}"
+    );
+}
+
 /// As a Push closes, a seat's commander tells it what the cut-off Stake it stands
 /// by knows (item 351 (2)): its gun's kill, at that Stake, and in that Push's
 /// recap.
@@ -630,15 +707,7 @@ fn a_cut_off_stakes_doubt_is_told_with_the_mark_that_left_it() {
         assert!(world.strip_directly(scene.post));
     });
     let token = seat_token(&mut surface, 0);
-    let told = |surface: &mut Surface| -> (usize, bool) {
-        let listed = result(&call(surface, &token, "list_beacons", "{}"), "list_beacons");
-        let (view, _) = support::view(surface, &token, "");
-        let says =
-            |answer: &Json| pharmakos_proto::json::write(answer).contains("\"in_doubt\": true");
-        assert_eq!(says(&listed), says(&view), "the view and the list agree");
-        let marks = of_kind(surface, &token, "marked_against").len();
-        (marks, says(&listed))
-    };
+    let told = |surface: &mut Surface| (marks(surface, &token).len(), says_doubt(surface, &token));
     begin(&mut surface);
     step(&mut surface, 10);
     assert!(
@@ -1019,6 +1088,36 @@ fn held_damages(
     ]
 }
 
+/// The first held line made a mark against `stake` for the hand of `by`'s.
+fn a_mark_of(by: SeatId, stake: BeaconId) -> Edit {
+    let mark = Mark::HandSeen { by, machine: None };
+    let subject = AssetId::of_beacon(stake).expect("an id").raw();
+    Box::new(move |saved: &mut Json| {
+        let line = &mut held_lines(saved)[0];
+        *member(line, "kind") = Json::String(String::from("marked_against"));
+        *member(line, "subject") = number(i64::from(subject));
+        *member(line, "value") = number(mark.told(0));
+    })
+}
+
+/// Each shape a held mark is refused in: the lines are `post`'s.
+fn mark_damages(post: BeaconId, theirs: BeaconId) -> Vec<(&'static str, &'static str, Edit)> {
+    let words = "not of another seat's hand";
+    vec![
+        ("a mark of its own hand", words, a_mark_of(ME, post)),
+        (
+            "a mark of no seat of the match",
+            words,
+            a_mark_of(SeatId::new(2), post),
+        ),
+        (
+            "a mark against another Stake",
+            words,
+            a_mark_of(THEM, theirs),
+        ),
+    ]
+}
+
 /// Each shape the list of them is refused in, with words of its refusal.
 fn list_damages() -> Vec<(&'static str, &'static str, Edit)> {
     vec![
@@ -1075,12 +1174,18 @@ fn a_held_line_no_match_wrote_is_refused() {
     let theirs = core(world_of(&surface), THEM);
     for (what, words, damage) in held_damages(now, scene.post, theirs)
         .into_iter()
+        .chain(mark_damages(scene.post, theirs))
         .chain(list_damages())
     {
         let refused = restored(&mut surface, damage).expect_err(what);
         assert!(refused.contains(words), "{what}: {refused}");
         assert_eq!(restored(&mut surface, |_| {}), Ok(()), "after {what}");
     }
+    assert_eq!(
+        restored(&mut surface, a_mark_of(THEM, scene.post)),
+        Ok(()),
+        "a good mark"
+    );
 }
 
 /// A seat's lines past its room let the oldest go, and each is counted.
@@ -1230,6 +1335,62 @@ fn every_private_kind_is_placed() {
     }
     assert_eq!(missing, Vec::<&str>::new(), "placed in no row");
     assert_eq!(named.len(), EventKind::ALL.len(), "a row a kind");
+}
+
+/// A kind whose value says whose the other thing was waits as an enemy's part
+/// where that is another seat, and as the seat's own state where it is not.
+#[test]
+fn a_line_about_two_seats_is_placed_by_whose_the_other_is() {
+    let own = Placing::Held(Machine::Subject, Part::Own);
+    let enemy = Placing::Held(Machine::Subject, Part::Enemy);
+    let shot = |victim_seat: SeatId| {
+        KillingShot {
+            victim: AssetId::of_beacon(BeaconId::new(1)).expect("an id"),
+            victim_seat,
+            victim_kind: None,
+            firer_kind: None,
+            victim_pursuing: false,
+            victim_attacking: false,
+        }
+        .value()
+    };
+    let skipped = |contact_seat: SeatId| {
+        CardSkipped {
+            place: 1,
+            needs: Grade::Vouched,
+            in_force: Grade::Unkeyed,
+            contact_kind: 1,
+            contact_seat,
+            machine: Gunner::Structure(StructureKind::Autocannon),
+        }
+        .value()
+    };
+    let fired = |target: SeatId| i64::from(target.raw()) << 16 | 1;
+    let hand = |by: SeatId| Mark::HandSeen { by, machine: None }.told(40);
+    let log = Mark::LogAnomaly { machine: None }.told(0);
+    for (kind, value, when) in [
+        (EventKind::KillingShot, shot(THEM), enemy),
+        (EventKind::KillingShot, shot(ME), own),
+        (EventKind::CardSkipped, skipped(THEM), enemy),
+        (EventKind::CardSkipped, skipped(ME), own),
+        (EventKind::FiredOnCard, fired(THEM), enemy),
+        (EventKind::FiredOnCard, fired(ME), own),
+        (EventKind::MarkedAgainst, hand(THEM), enemy),
+        (EventKind::MarkedAgainst, log, own),
+    ] {
+        let event = Event {
+            tick: Tick::ZERO,
+            seq: 0,
+            kind,
+            seat: Some(ME),
+            subject: None,
+            at: None,
+            value,
+            told_at: None,
+            knower: None,
+        };
+        assert_eq!(placing(&event), when, "`{}`, {value:#x}", kind.name());
+    }
 }
 
 /// The table [`every_private_kind_is_placed`] reads, a row a way of telling.

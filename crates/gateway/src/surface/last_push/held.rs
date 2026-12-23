@@ -14,7 +14,8 @@
 //! * a line is of a kind that waits, with an enemy's part ([`placing`]), of a
 //!   seat of this match, on a tick the world has reached, with a value, a
 //!   subject and a place its kind is told by, and the lines are in the order
-//!   they happened;
+//!   they happened; a mark is against a Stake of its seat's, which holds the
+//!   line, for the hand of another seat of the match;
 //! * at most [`HELD_LINES_A_SEAT`] a seat;
 //! * each line is held by at least one unit or Stake of its seat that stands,
 //!   each named once;
@@ -38,6 +39,7 @@ use pharmakos_sim::knowledge::{AssetId, Position};
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{MS_PER_TICK, Tick};
 use pharmakos_sim::tables::{BeaconId, SeatId, UnitId};
+use pharmakos_sim::tamper::Mark;
 use pharmakos_sim::world::World;
 
 /// The most bytes one held line takes in a save, held by as many units and
@@ -189,6 +191,13 @@ impl SavedHeld {
     }
 }
 
+/// The mark `event` tells of, or `None` for a line of any other kind.
+fn marked(event: &Event) -> Option<Mark> {
+    (event.kind == EventKind::MarkedAgainst)
+        .then(|| Mark::of_value(event.value))
+        .flatten()
+}
+
 /// One line against the match (the module doc's bounds).
 fn check_line(line: &HeldLine, world: &World) -> Result<(), Error> {
     let kind = || pharmakos_proto::json::grammar::quoted(line.event.kind.name());
@@ -221,6 +230,20 @@ fn check_line(line: &HeldLine, world: &World) -> Result<(), Error> {
                 })
         }
     };
+    if let Some(Mark::HandSeen { by, .. }) = marked(&line.event) {
+        // The Stake the mark is against is a bearer of it, so `ours` holds it to
+        // the seat below.
+        let stake = line.event.subject.is_some_and(|subject| {
+            let stake = Bearer::Stake(BeaconId::new(subject.index()));
+            subject.tag() == AssetId::TAG_BEACON && line.bearers.contains(&stake)
+        });
+        if !stake || by == line.seat || !world.seats().seats().contains(&by.raw()) {
+            return Err(damaged(said!(
+                "it holds a `{}` line that is not of another seat's hand at a Stake that holds it",
+                kind()
+            )));
+        }
+    }
     let mut named: Vec<(bool, u32)> = line
         .bearers
         .iter()
