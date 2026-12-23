@@ -1240,6 +1240,30 @@
     "beginner": "Your side's look at the enemy beacon this raid goes to is old. The raid still goes, but the beacon may have fallen or gained guns since; a scout's fresh look tells you."
   },
   {
+    "code": "W0721",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "semantics",
+    "message": "no whole cable joins {stake} to the Stakes that report to your seat, so its raid picks {target} from what that Stake and any cabled to it have been told, which may not be what your seat knows; the force waits until they know of one.",
+    "beginner": "A Stake with no cable home hears only what reaches it on foot. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names."
+  },
+  {
+    "code": "W0722",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "{mortar} may fire on a marked place it does not see, and its reach and blast take in {places}. Without kin on the network, a gun knows of no friend it does not see but your commander, so its shells may land on your raid.",
+    "beginner": "A mortar on marks shells where another machine saw an enemy, and your raiders may be there. Keep the raid out of its reach, or give the mortar a rote that fires on no marks, until you hold kin on the network."
+  },
+  {
+    "code": "W0723",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "{wall} stands at or above the eye of {gun}, and may hide what is behind it from there{more}.",
+    "beginner": "A gun looks from its own eye, and a wall as high as the eye hides what lies behind it. Build the wall lower, or put the gun on higher ground or in front of the wall."
+  },
+  {
     "code": "I0001",
     "family": "information",
     "severity": "INFO",

@@ -211,6 +211,12 @@
 //! row's time, and the ground goes unwatched. A core's gun is no structure
 //! and is offered none.
 //!
+//! # The sensing warnings
+//!
+//! The guns this pass reads are handed on to [`crate::sensing`] (M7's
+//! `sense2a`), with whether the route may leave each a card that fires on a
+//! marked place.
+//!
 //! # Cost
 //!
 //! A playbook past the size budget (`E0110`) is not read: a Build target
@@ -332,6 +338,28 @@ impl Gun {
         }
     }
 
+    /// How high the gun's eye stands above its ground, in voxels (M7's
+    /// `sense2a`): a core's gun looks from the key-core.
+    pub(crate) const fn eye(self, limits: &Limits) -> i32 {
+        match self {
+            Gun::Sentry => limits.sentry_eye_voxels(),
+            Gun::Autocannon => limits.autocannon_eye_voxels(),
+            Gun::Mortar => limits.mortar_eye_voxels(),
+            Gun::Core => limits.stake_eye_voxels(),
+        }
+    }
+
+    /// How far the gun sees, in voxels: a core's gun looks as far as it
+    /// reaches (`docs/design/sensing.md`, section 2).
+    pub(crate) const fn sight(self, limits: &Limits) -> i32 {
+        match self {
+            Gun::Sentry => limits.sentry_vision_voxels(),
+            Gun::Autocannon => limits.autocannon_vision_voxels(),
+            Gun::Mortar => limits.mortar_vision_voxels(),
+            Gun::Core => limits.core_range_voxels(),
+        }
+    }
+
     /// Whether the gun's shell bursts round where it lands, so that a rote
     /// that never aims at the seat's own may still hit them (`I0008`).
     pub(crate) const fn splashes(self, limits: &Limits) -> bool {
@@ -447,6 +475,8 @@ pub(crate) fn run(
     if let Ok(snapshot) = snapshot {
         stood_down(playbook, scope, snapshot, limits, &facings, &rotes, out);
     }
+    let guns = read_guns(&facings, &standing, &rotes);
+    crate::sensing::run(playbook, scope, snapshot, limits, &guns, out);
     // S4's slice 2: a gun whose Stake spares the seat's own units is no
     // hazard to them, on any facing; and a facing a row writes once its
     // Stake's sparing rote is installed runs that rote, and every rote
@@ -530,6 +560,42 @@ fn stood_down(
         })
         .collect();
     crate::tampering::stood_down(playbook, scope, snapshot, &left, &rotes.quiet, out);
+}
+
+/// Every gun this pass has read, once each and by column, for the sensing
+/// warnings ([`crate::sensing`]; M7's `sense2a`): one that stands, where the
+/// snapshot has it, and one the file raises, where its target says.
+fn read_guns(
+    facings: &[Facing],
+    standing: &BTreeMap<Column, Standing>,
+    rotes: &StakeRotes,
+) -> Vec<crate::sensing::ReadGun> {
+    let mut guns: BTreeMap<Column, crate::sensing::ReadGun> = BTreeMap::new();
+    for facing in facings {
+        let stood = standing.get(&facing.column);
+        let raised = match (&facing.source, stood) {
+            (Source::Raised(at), _) => Some(match at.strip_suffix("/rotation_quarter_turns") {
+                Some(target) => target.to_owned(),
+                None => at.clone(),
+            }),
+            (_, Some(_)) => None,
+            // A turn of a gun the file raises, whose own target is read
+            // before any turn.
+            (_, None) => continue,
+        };
+        guns.entry(facing.column)
+            .or_insert_with(|| crate::sensing::ReadGun {
+                gun: facing.gun,
+                column: facing.column,
+                at: match stood {
+                    Some(stood) => Some(stood.at),
+                    None => facing.at,
+                },
+                raised,
+                fires_on_marks: rotes.left_on_marks(facing),
+            });
+    }
+    guns.into_values().collect()
 }
 
 /// One facing a gun may be left with. A gun with no arc has one, 0: it fires
@@ -908,6 +974,11 @@ struct StakeRotes {
     spared: BTreeSet<(u32, Gun)>,
     until: BTreeMap<(u32, Gun), Until>,
     firing: BTreeMap<(u32, Gun), Firing>,
+    /// The Stakes and guns a rote they may be left with, read as
+    /// [`Firing::left`] reads them, holds a card that fires on a marked place
+    /// for (M7's `sense2a`). A rote whose cards the build cannot read shows
+    /// none.
+    on_marks: BTreeSet<(u32, Gun)>,
     unspared: BTreeMap<(u32, Gun), Vec<String>>,
     raw: BTreeMap<(u32, Gun), Raw>,
     /// The last rote a row of the route installs at each Stake for each gun,
@@ -950,6 +1021,23 @@ impl StakeRotes {
             .home
             .and_then(|home| self.firing.get(&(home, facing.gun)))
             .is_none_or(|firing| firing.left)
+    }
+
+    /// Whether a facing's gun may be left with a card that fires on a marked
+    /// place (M7's `sense2a`): never one stripped that no row mends, whose
+    /// basic rote holds none, nor a gun at no Stake this pass read, whose
+    /// rote is not known.
+    fn left_on_marks(&self, facing: &Facing) -> bool {
+        if self.raw(facing).is_some_and(|raw| raw.mend.is_none()) {
+            return fires_on_marks(
+                facing.gun.machine(),
+                facing.gun.machine().basic(),
+                pharmakos_sim::holdfast::Grade::Commissioned,
+            );
+        }
+        facing
+            .home
+            .is_some_and(|home| self.on_marks.contains(&(home, facing.gun)))
     }
 
     /// Whether a facing runs only rotes that spare the seat's own units: its
@@ -1235,6 +1323,9 @@ impl Written<'_> {
             Some(last) => last.fires(left),
             None => running.is_none_or(|cards| fires(machine, cards, left)),
         };
+        if may_be_left_on_marks(machine, running, last, &installs, left) {
+            rotes.on_marks.insert((id, gun));
+        }
         rotes.firing.insert(
             (id, gun),
             Firing {
@@ -1707,6 +1798,48 @@ fn fires(
     cards.iter().any(|&card| {
         pharmakos_sim::rote::lock(machine, card, grade, pharmakos_sim::rote::Algs::ALL).is_ok()
             && card.act.fires()
+    })
+}
+
+/// Whether a rote a Stake's guns may be left with fires on a marked place, at
+/// `grade`: the last one a row installs there by name, else the one they run
+/// now, or one a row the Push may run elsewhere or later installs.
+fn may_be_left_on_marks(
+    machine: Machine,
+    running: Option<&[pharmakos_sim::rote::Card]>,
+    last: Option<&&Install>,
+    installs: &[&Install],
+    grade: pharmakos_sim::holdfast::Grade,
+) -> bool {
+    let shells = |install: &Install| {
+        install
+            .cards
+            .as_deref()
+            .is_some_and(|cards| fires_on_marks(machine, cards, grade))
+    };
+    let by_name = match last {
+        Some(last) => shells(last),
+        None => running.is_some_and(|cards| fires_on_marks(machine, cards, grade)),
+    };
+    by_name
+        || installs
+            .iter()
+            .any(|install| !install.sure() && shells(install))
+}
+
+/// Whether `cards`, at `grade`, hold a card the machine may act on that fires
+/// on a marked place (M7's `sense2a`). The alg arm is read as held, as
+/// [`spares`] reads it.
+fn fires_on_marks(
+    machine: Machine,
+    cards: &[pharmakos_sim::rote::Card],
+    grade: pharmakos_sim::holdfast::Grade,
+) -> bool {
+    cards.iter().any(|&card| {
+        card.when == pharmakos_sim::rote::Reading::MarkedInRange
+            && card.act.fires()
+            && pharmakos_sim::rote::lock(machine, card, grade, pharmakos_sim::rote::Algs::ALL)
+                .is_ok()
     })
 }
 

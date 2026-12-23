@@ -121,7 +121,7 @@ use crate::limits::Limits;
 use crate::pointer;
 use crate::report::{Builder, Diag, number, patch_add, patch_remove, patch_replace};
 use crate::resolve::Symbols;
-use crate::scope::{FeatureKind, KnownBeacon, Ownership, Scope, Sighted};
+use crate::scope::{FeatureKind, KnownBeacon, Ownership, Scope, Sighted, Sighting};
 use crate::strings;
 use crate::structure::arm_name;
 use crate::walk::{self, AreaOf, BeaconSlot, Carrier, Holder, List, Slot, Visit};
@@ -167,6 +167,7 @@ pub(crate) fn run(
         route_vouches: Vec::new(),
         visit_vouched: std::collections::BTreeSet::new(),
         route_underwrites: Vec::new(),
+        heard: None,
     };
     walk::walk(playbook, &mut visitor);
 
@@ -1034,6 +1035,60 @@ struct Semantics<'a> {
     /// Each underwrite of the route sure to have committed once its step is
     /// passed, for `W0508`, as [`Semantics::route_vouches`] holds vouches.
     route_underwrites: Vec<(String, usize)>,
+    /// The seat's Stakes that report to it, or may once a cable being laid is
+    /// whole, for `W0721`; worked out at the first target that asks.
+    heard: Option<std::collections::BTreeSet<String>>,
+}
+
+/// The Stake that speaks for the seat, as the sim chooses it: its own standing
+/// Stake with the lowest number, which is its core while that stands. A handle
+/// is `b_` and the number, two digits or more, so the shorter handle is the
+/// lower number and handles of one length compare as they are written.
+fn speaker(scope: &Scope) -> Option<&str> {
+    scope
+        .own_beacons()
+        .map(|known| known.beacon_id.as_str())
+        .min_by_key(|id| (id.len(), *id))
+}
+
+/// Every one of the seat's own Stakes joined to `speaker` by cable: one the
+/// view was told is whole, or one a Build target of the view's or of the file
+/// (`written`, by its two ends) lays.
+fn joined_to(
+    speaker: &str,
+    scope: &Scope,
+    written: &BTreeMap<[String; 2], Vec<Option<Holding>>>,
+) -> std::collections::BTreeSet<String> {
+    let mut joins: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let mut join = |one, other| {
+        joins.entry(one).or_default().push(other);
+        joins.entry(other).or_default().push(one);
+    };
+    for cable in scope.cables() {
+        if cable.whole || !cable.laid_by.is_empty() {
+            join(cable.from.as_str(), cable.to.as_str());
+        }
+    }
+    for [one, other] in written.keys() {
+        join(one.as_str(), other.as_str());
+    }
+    let own = |id: &str| {
+        scope
+            .beacon(id)
+            .is_some_and(|known| known.side == Ownership::Own)
+    };
+    let mut heard = std::collections::BTreeSet::from([speaker.to_owned()]);
+    let mut next = vec![speaker];
+    // Each Stake is taken up once, so the walk is bounded by the seat's Stakes
+    // and the cables it reads.
+    while let Some(stake) = next.pop() {
+        for other in joins.get(stake).into_iter().flatten() {
+            if own(other) && heard.insert((*other).to_owned()) {
+                next.push(other);
+            }
+        }
+    }
+    heard
 }
 
 impl Visit for Semantics<'_> {
@@ -1335,7 +1390,13 @@ impl Visit for Semantics<'_> {
         );
     }
 
-    fn mandate(&mut self, at: &str, settings: &MandateSettings, _carrier: Carrier) {
+    fn mandate(
+        &mut self,
+        at: &str,
+        settings: &MandateSettings,
+        carrier: Carrier,
+        holder: Holder<'_>,
+    ) {
         if settings.mandate.is_none() {
             self.out.emit(Diag::new("E0502", at));
         }
@@ -1351,7 +1412,7 @@ impl Visit for Semantics<'_> {
                 self.defend(&pointer::child(at, "defend"), defend);
             }
             Some(mandate_settings::Mandate::Attack(attack)) => {
-                self.attack(&pointer::child(at, "attack"), attack);
+                self.attack(&pointer::child(at, "attack"), attack, carrier, holder);
             }
             _ => {}
         }
@@ -1482,7 +1543,12 @@ impl Semantics<'_> {
     /// (S2's `atk2`) is chosen at launch from every enemy beacon the seat
     /// remembers, whatever the look's age, so it qualifies with or without
     /// one, and is warned without one (`W0709`) or when the freshest is older
-    /// than the window (`W0720`).
+    /// than the window (`W0720`). A target the sim chooses at a Stake that
+    /// does not report to the seat is chosen from what that Stake's own group
+    /// has been told, so it is warned of that instead (`W0721`;
+    /// [`Semantics::hears_alone`]). Where the seat was told of a look later
+    /// than it was taken, the words give both times, and only the look's own
+    /// is compared (`docs/design/sensing.md`, section 7).
     ///
     /// **Freshness is a plan-time test** (spec section 6: "Freshness is a
     /// qualification test at plan time only; the target is pinned at the
@@ -1494,7 +1560,7 @@ impl Semantics<'_> {
     /// then (a commander's inside the window, a beacon's of any age since M7's
     /// `reach1`), so here it is only warned of; a voxel target rests on no
     /// sighting.
-    fn attack(&mut self, at: &str, attack: &AttackSettings) {
+    fn attack(&mut self, at: &str, attack: &AttackSettings, carrier: Carrier, holder: Holder<'_>) {
         let Some(target) = attack.target.as_ref() else {
             return;
         };
@@ -1503,7 +1569,7 @@ impl Semantics<'_> {
         match target.target.as_ref() {
             Some(attack_target::Target::Beacon(beacon)) => {
                 let Some(beacon_ref::Ref::BeaconId(id)) = beacon.r#ref.as_ref() else {
-                    self.nearest_known_beacon(beacon, &target_at, window);
+                    self.nearest_known_beacon(beacon, &target_at, window, carrier, holder);
                     return;
                 };
                 let here = pointer::child(&pointer::child(&target_at, "beacon"), "beacon_id");
@@ -1533,7 +1599,7 @@ impl Semantics<'_> {
                     // where the Stake was seen and decides there.
                     Some(sighting) if i64::from(sighting.age_ms) > window => self.out.emit(
                         Diag::new("W0720", here)
-                            .arg("what", strings::id_sighted_ago(id, sighting.age_ms))
+                            .arg("what", strings::id_sighted_ago(id, self.ages(sighting)))
                             .arg("max", window)
                             .map_ref(sighting.at),
                     ),
@@ -1600,32 +1666,112 @@ impl Semantics<'_> {
                         .emit(Diag::new(code, here).arg("what", never).arg("max", window)),
                     Some(sighting) if i64::from(sighting.age_ms) > window => self.out.emit(
                         Diag::new(code, here)
-                            .arg("what", strings::sighted_ago(subject, sighting.age_ms))
+                            .arg("what", strings::sighted_ago(subject, self.ages(sighting)))
                             .arg("max", window)
                             .map_ref(sighting.at),
                     ),
                     Some(_) => {}
+                }
+                if named.is_none() {
+                    self.commander_unheard(&target_at, carrier, holder);
                 }
             }
             Some(attack_target::Target::Voxel(_)) | None => {}
         }
     }
 
+    /// `W0721` on the nearest enemy commander, beside `W0708`: that is about
+    /// the seat's own looks, and the sim reads the group's.
+    fn commander_unheard(&mut self, target_at: &str, carrier: Carrier, holder: Holder<'_>) {
+        if let Some(stake) = self.hears_alone(carrier, holder) {
+            self.out.emit(
+                Diag::new("W0721", pointer::child(target_at, "enemy_commander"))
+                    .arg("stake", stake)
+                    .arg("target", strings::THE_NEAREST_ENEMY_COMMANDER),
+            );
+        }
+    }
+
+    /// How long ago the seat's look `sighting` was taken, and how long ago the
+    /// seat was told of it where that is later.
+    fn ages(&self, sighting: &Sighting) -> strings::Ages {
+        strings::Ages {
+            seen_ms: sighting.age_ms,
+            told_ms: self.scope.told_age_ms(sighting),
+        }
+    }
+
+    /// The Stake a settings block is set at, for `W0721`, when it does not
+    /// report to the seat, so the sim chooses its Attack target from what its
+    /// own group of Stakes has been told (M7's `sense2a`;
+    /// `docs/design/sensing.md`, sections 3.1 and 4): `None` for one that
+    /// does, or that the file does not name.
+    ///
+    /// The groups are read from the view as the sim makes them
+    /// (`World::regroup`): Stakes joined by whole cable are one, and the
+    /// seat's is the one its lowest-numbered Stake is in. A cable not whole
+    /// that a Build target of the view's or of this file lays may be whole
+    /// before the raid launches, so it joins too and the check stays silent,
+    /// as `network.rs` reads a cable. The view tells the seat its own Stakes
+    /// and whether its own cables are whole, and nothing more is read, so
+    /// neither the warning nor its words tell what a group cut off from the
+    /// seat knows.
+    ///
+    /// A Stake the file places is joined to nothing, since no cable target can
+    /// name it, so it is always a group of its own.
+    fn hears_alone(&mut self, carrier: Carrier, holder: Holder<'_>) -> Option<Said> {
+        let speaker = speaker(self.scope)?;
+        if carrier == Carrier::Initial {
+            return Some(Said::from(strings::THE_STAKE_PLACED));
+        }
+        let Holder::Visited(reference) = holder else {
+            return None;
+        };
+        let Some(beacon_ref::Ref::BeaconId(id)) = reference.r#ref.as_ref() else {
+            return None;
+        };
+        if self.scope.beacon(id)?.side != Ownership::Own {
+            return None;
+        }
+        let heard = self
+            .heard
+            .get_or_insert_with(|| joined_to(speaker, self.scope, &self.cable_holders));
+        (!heard.contains(id)).then(|| strings::stake_named(id))
+    }
+
     /// The nearest known enemy beacon as an Attack target (S2's `atk2`):
     /// `W0709` when the seat remembers no enemy beacon, and `W0720` when its
-    /// freshest look of one is older than the reach window (M7's `reach1`).
-    /// Any other selector says nothing here.
+    /// freshest look of one is older than the reach window (M7's `reach1`);
+    /// and `W0721` in place of both at a Stake that does not report to the
+    /// seat (M7's `sense2a`). Any other selector says nothing here.
     ///
     /// Advice, and an approximation of the sim's choice on one side only:
     /// the view carries no "seen gone" mark, so a sighting of a beacon the
     /// seat has since seen destroyed silences the warning although the sim,
     /// which skips such a beacon, holds the force. The verdict is the same
     /// either way: the file qualifies.
-    fn nearest_known_beacon(&mut self, beacon: &BeaconRef, target_at: &str, window: i64) {
+    fn nearest_known_beacon(
+        &mut self,
+        beacon: &BeaconRef,
+        target_at: &str,
+        window: i64,
+        carrier: Carrier,
+        holder: Holder<'_>,
+    ) {
         if !crate::refusals::is_nearest_known_enemy_beacon(beacon) {
             return;
         }
         let here = pointer::child(&pointer::child(target_at, "beacon"), "nearest");
+        // The seat's own looks are not the ones the sim reads there, so
+        // neither warning about them stands.
+        if let Some(stake) = self.hears_alone(carrier, holder) {
+            self.out.emit(
+                Diag::new("W0721", here)
+                    .arg("stake", stake)
+                    .arg("target", strings::THE_NEAREST_ENEMY_BEACON),
+            );
+            return;
+        }
         // Decisions-log item 150 (2), S2's `atk2`: the sim chooses
         // the beacon at launch, nearest the staging point, and holds
         // the force, counted, until the seat knows one, so the file
@@ -1662,7 +1808,7 @@ impl Semantics<'_> {
                             "what",
                             strings::sighted_ago(
                                 strings::freshest_enemy_beacon(id),
-                                sighting.age_ms,
+                                self.ages(sighting),
                             ),
                         )
                         .arg("max", window)

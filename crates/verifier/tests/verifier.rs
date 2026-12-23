@@ -738,6 +738,7 @@ const TAMPER_CASES: &[&str] = &[
     "w0512_a_stake_in_doubt_no_row_scans",
     "w0513_a_stake_whose_only_gun_is_stood_down",
     "w0719_a_strip_in_a_sentrys_arc",
+    "w0722_a_mortar_on_marks_over_its_own_raid",
 ];
 
 /// The view a case is checked against.
@@ -785,7 +786,10 @@ fn stake_snapshot() -> Vec<u8> {
 }
 
 /// The cases checked against [`stake_snapshot`].
-const STAKE_CASES: &[&str] = &["i0008_a_mortar_that_spares_its_own"];
+const STAKE_CASES: &[&str] = &[
+    "i0008_a_mortar_that_spares_its_own",
+    "w0723_a_wall_above_a_guns_eye",
+];
 
 /// The snapshot a case is checked against.
 fn snapshot_for(case: &str) -> Vec<u8> {
@@ -3885,6 +3889,9 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0718", Carries::Engine),
     ("W0719", Carries::Engine),
     ("W0720", Carries::Engine),
+    ("W0721", Carries::Engine),
+    ("W0722", Carries::Engine),
+    ("W0723", Carries::Engine),
     ("I0001", Carries::Engine),
     ("I0002", Carries::Engine),
     ("I0003", Carries::Engine),

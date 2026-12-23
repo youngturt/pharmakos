@@ -95,7 +95,7 @@
           "severity": "warning",
           "path": "/declarative/route/2/place_beacon/initial/mandate/attack/target/beacon/beacon_id",
           "related_paths": [],
-          "message": "`e_01` was last seen 289450 ms ago, older than the reach window, 180000 ms; a beacon does not move, so the raid still goes on an old look, and decides where it arrives whether its beacon still stands.",
+          "message": "`e_01` was last seen 289450 ms ago (your seat was told 0 ms ago), older than the reach window, 180000 ms; a beacon does not move, so the raid still goes on an old look, and decides where it arrives whether its beacon still stands.",
           "beginner": "Your side's look at the enemy beacon this raid goes to is old. The raid still goes, but the beacon may have fallen or gained guns since; a scout's fresh look tells you.",
           "suggestions": [],
           "map_refs": [
@@ -127,10 +127,10 @@
           "map_refs": []
         }
       ],
-      "report_hash": "olFJNo9ODQw=",
+      "report_hash": "Vr6DFKrJLbQ=",
       "rules_hash": "ew5zBKM5nac=",
       "plan_fingerprint": "s/Nmt34GUnc=",
-      "verifier_version": "0.1.0-s4.18",
+      "verifier_version": "0.1.0-s4.19",
       "size_units": 4,
       "size_budget": 128,
       "left_out": [

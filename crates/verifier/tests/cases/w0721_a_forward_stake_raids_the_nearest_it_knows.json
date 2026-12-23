@@ -1,0 +1,60 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "s1",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_02"
+          },
+          "rows": [
+            {
+              "set_mandate": {
+                "roe": "FREE_FIRE",
+                "attack": {
+                  "target": {
+                    "beacon": {
+                      "nearest": {
+                        "filter": {
+                          "side": "ENEMY_KNOWN"
+                        }
+                      }
+                    }
+                  },
+                  "retarget": "NONE",
+                  "staging": {
+                    "x": 104,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "launch": {
+                    "segment_ms": 0
+                  },
+                  "after_action": "RETURN_HOME",
+                  "waves": 1
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

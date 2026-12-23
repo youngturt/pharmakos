@@ -95,8 +95,10 @@ use crate::scope::Scope;
 /// item 343): each own Stake's holdfast gained whether it is in doubt, and
 /// the view gained the enemy guns the seat has seen and the grades of the
 /// enemy Stakes in its live vision, which the Ledger's tampering warnings
-/// read.
-pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/9";
+/// read. `/10` from M7's `sense2a`: the view gained how long ago the seat was
+/// told of each look it was told of later than the look was taken, which the
+/// words of the warnings on an old look say.
+pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/10";
 
 /// The domain separator of the one report that is about no playbook bytes:
 /// `E0029`'s, for a player's text past

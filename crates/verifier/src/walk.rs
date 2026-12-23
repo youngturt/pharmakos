@@ -116,8 +116,9 @@ pub(crate) enum BeaconSlot {
     Broadcast,
 }
 
-/// Which beacon's mandate holds a Build target, as the file names it: what a
-/// wall box's sphere is measured from (S2's `vfy2`).
+/// Which beacon's mandate a settings block or a Build target is, as the file
+/// names it: what a wall box's sphere is measured from (S2's `vfy2`), and
+/// whose group of Stakes an Attack target is chosen by (M7's `sense2a`).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Holder<'a> {
     /// The beacon a `place_beacon` puts up at this voxel, whose `initial`
@@ -196,8 +197,16 @@ pub(crate) trait Visit {
     fn area(&mut self, _at: &str, _area: &Area, _of: AreaOf) {}
     /// Any condition node, all the way down.
     fn condition(&mut self, _at: &str, _condition: &Condition) {}
-    /// Any mandate settings block, with the row or step that carries it.
-    fn mandate(&mut self, _at: &str, _settings: &MandateSettings, _carrier: Carrier) {}
+    /// Any mandate settings block, with the row or step that carries it and
+    /// the beacon it is set at.
+    fn mandate(
+        &mut self,
+        _at: &str,
+        _settings: &MandateSettings,
+        _carrier: Carrier,
+        _holder: Holder<'_>,
+    ) {
+    }
     /// Any build target.
     fn build_target(&mut self, _at: &str, _target: &BuildTarget) {}
     /// Any build target, with the beacon whose mandate holds it.
@@ -440,7 +449,7 @@ fn walk_mandate(
     holder: Holder<'_>,
     visitor: &mut dyn Visit,
 ) {
-    visitor.mandate(here.as_str(), settings, carrier);
+    visitor.mandate(here.as_str(), settings, carrier, holder);
     match settings.mandate.as_ref() {
         Some(mandate_settings::Mandate::Build(build)) => {
             let at = here.push("build");

@@ -1,0 +1,59 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "s1",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "wall",
+                  "anchor": {
+                    "voxel": {
+                      "x": 84,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "wall_box": {
+                    "min": {
+                      "x": 84,
+                      "y": 8,
+                      "z": 54
+                    },
+                    "max": {
+                      "x": 84,
+                      "y": 14,
+                      "z": 57
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

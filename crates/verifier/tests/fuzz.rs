@@ -67,16 +67,18 @@ use pharmakos_proto::gp::api::v1::diagnostic::Severity;
 use pharmakos_proto::gp::api::v1::verify_plan::Depth;
 use pharmakos_proto::gp::v1::by_richness::Richness;
 use pharmakos_proto::json::{self, Json};
+use pharmakos_sim::attack::{AttackColumns, AttackTable};
 use pharmakos_sim::interpreter::Plan;
 use pharmakos_sim::knowledge::SeatEconomy;
+use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::random::{Stream, StreamRng};
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
-use pharmakos_sim::tables::SeatId;
+use pharmakos_sim::tables::{BeaconId, NOT_RUINED, SeatId, StructureKind};
 use pharmakos_verifier::catalogue::CATALOGUE;
 use pharmakos_verifier::{
-    FeatureKind, Input, KnownBeacon, KnownFeature, Ownership, Scope, Sighted, Sighting,
-    VERIFIER_VERSION, verify,
+    FeatureKind, Input, KnownBeacon, KnownFeature, Ownership, Roll, Scope, Sighted, Sighting,
+    StakeHoldfast, VERIFIER_VERSION, verify,
 };
 
 use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
@@ -150,6 +152,10 @@ const S3_CODES: [&str; 4] = ["E0507", "E0513", "W0702", "I0006"];
 /// `toward`, which the ten thousand runs reach on a damaged run's
 /// predicates and sites.
 const VFY6_CODES: [&str; 5] = ["E0209", "E0210", "E0420", "E0421", "E0506"];
+
+/// M7's `sense2a` codes, in code order: the ten thousand runs reach every one,
+/// `W0722` and `W0723` against [`armed_snapshot`].
+const SENSE2A_CODES: [&str; 3] = ["W0721", "W0722", "W0723"];
 
 /// The size the padded runs reach past: twice the committed budget, the most
 /// a later stage can choose (S3's plan, E24: never above 256), so the ten
@@ -1397,6 +1403,35 @@ fn licensed_scope() -> Scope {
         .unwrap_or_else(|error| panic!("the licensed fuzz scope builds: {error}"))
 }
 
+/// [`scope`] with a second Stake of the seat's beside `b_01`, both on the
+/// roll, so `b_01` may be Commissioned and its mortar's card on marks in force
+/// (M7's `sense2a`): a network needs two.
+fn commissioned_scope() -> Scope {
+    let facts = StakeHoldfast {
+        vouched: true,
+        entered: true,
+        roll: Roll::Joined,
+        ..StakeHoldfast::default()
+    };
+    scope()
+        .with_beacon(KnownBeacon {
+            beacon_id: "b_02".to_owned(),
+            owner: SeatId::new(0),
+            side: Ownership::Own,
+            mandate: MandateKind::Build,
+            tags: Vec::new(),
+            at: Voxel {
+                x: 96,
+                y: 11,
+                z: 55,
+            },
+            is_core: false,
+        })
+        .with_holdfast("b_01", facts)
+        .and_then(|scope| scope.with_holdfast("b_02", facts))
+        .unwrap_or_else(|error| panic!("the Commissioned fuzz scope builds: {error}"))
+}
+
 /// The fuzz scope with `e_01` and `e_02` seen `first` and `second` ms ago,
 /// and `e_03` and `e_04` past the window, or, given `None`, with no enemy
 /// beacon remembered.
@@ -1521,6 +1556,57 @@ fn snapshot() -> Vec<u8> {
     }
     .to_bytes()
     .unwrap_or_else(|error| panic!("encoding the fixture snapshot: {error}"))
+}
+
+/// [`snapshot`] with the core standing in it, a mortar of its on a rote that
+/// fires on marks, a Sentry, a wall ordered beside them and a raid staged
+/// there (M7's `sense2a`), so a route that leaves the mortar its rote meets
+/// `W0722` and a gun raised near the wall meets `W0723`.
+fn armed_snapshot() -> Vec<u8> {
+    let at = |x: i16, y: i16| [x, y, 55].map(|voxels| Fx::from_voxels(voxels).raw());
+    let guns = [StructureKind::Mortar, StructureKind::Sentry];
+    let on_marks = pharmakos_sim::rote::Act::Fire(pharmakos_sim::rote::Shot::RAW);
+    let core = BeaconId::new(1);
+    let mut raids = AttackTable::with_room(1);
+    raids.open(core);
+    raids
+        .row_mut(core)
+        .unwrap_or_else(|| panic!("the row just opened"))
+        .settings
+        .staging = Some([90, 14, 55]);
+    Snapshot {
+        version: SNAPSHOT_VERSION,
+        coming_segment_ms: 180_000,
+        // `b_01` is the second Stake the seat put up; its first has fallen.
+        beacon_id: vec![1],
+        beacon_seat: vec![0],
+        beacon_hp: vec![100],
+        beacon_free: vec![0],
+        beacon_ordinal: vec![1],
+        // Vouched and commissioned, by hand.
+        beacon_pressed: vec![3],
+        beacon_pos: at(80, 11).to_vec(),
+        structure_kind: guns.map(StructureKind::id).to_vec(),
+        structure_seat: vec![0, 0],
+        structure_free: vec![0, 0],
+        structure_hp: vec![100, 100],
+        structure_home: vec![1, 1],
+        structure_rotation: vec![0, 0],
+        structure_ruined_at: vec![NOT_RUINED, NOT_RUINED],
+        structure_pos: [at(78, 14), at(83, 9)].concat(),
+        structure_stripped: vec![0, 0],
+        rote_beacon: vec![1],
+        rote_kind: vec![pharmakos_sim::rote::Machine::Structure(StructureKind::Mortar).id()],
+        rote_reading: vec![pharmakos_sim::rote::Reading::MarkedInRange.id()],
+        rote_act: vec![on_marks.id()],
+        target_beacon: vec![1],
+        target_wall_top: vec![60],
+        target_area: vec![76, 8, 76, 16],
+        attack: AttackColumns::of(&raids),
+        ..Snapshot::default()
+    }
+    .to_bytes()
+    .unwrap_or_else(|error| panic!("encoding the armed snapshot: {error}"))
 }
 
 /// Verify one generated playbook and assert every invariant a report has.
@@ -2473,7 +2559,9 @@ fn ten_thousand_playbooks_come_back_as_reports() {
     let scope = scope();
     let stale = stale_scope();
     let licensed = licensed_scope();
-    let snapshot = snapshot();
+    let commissioned = commissioned_scope();
+    let empty = snapshot();
+    let armed = armed_snapshot();
     let widest = rules_at_the_widest_budget(&rules);
     let mut padded_qualified: u32 = 0;
     let mut constructs: Vec<u32> = vec![0; S3_CONSTRUCTS.len()];
@@ -2483,6 +2571,7 @@ fn ten_thousand_playbooks_come_back_as_reports() {
     let mut s2: Vec<String> = Vec::new();
     let mut s3: Vec<String> = Vec::new();
     let mut vfy6: Vec<String> = Vec::new();
+    let mut sense2a: Vec<String> = Vec::new();
     let mut applied: u32 = 0;
     let mut past: u32 = 0;
     let window = pharmakos_verifier::Limits::from_rules(&rules)
@@ -2496,13 +2585,15 @@ fn ten_thousand_playbooks_come_back_as_reports() {
     for index in 0..RUNS {
         // One run in four against the stale scope, so `W0709` is reachable,
         // and one in four against the licensed one, so `E0513`'s standing
-        // Spire is (S3's `vfy5`).
-        let view = match index % 4 {
-            3 => &stale,
-            1 => &licensed,
-            _ => &scope,
+        // Spire is (S3's `vfy5`); and one in four with the seat's guns
+        // standing, so `W0722` and `W0723` are (M7's `sense2a`).
+        let (view, snapshot) = match index % 4 {
+            3 => (&stale, &empty),
+            2 => (&commissioned, &armed),
+            1 => (&licensed, &empty),
+            _ => (&scope, &empty),
         };
-        let run = check(index, &rules, &widest, view, &snapshot);
+        let run = check(index, &rules, &widest, view, snapshot);
         applied = applied.saturating_add(u32::from(run.applied));
         if run.quick {
             padded_qualified = padded_qualified.saturating_add(u32::from(run.padded));
@@ -2528,6 +2619,8 @@ fn ten_thousand_playbooks_come_back_as_reports() {
                 &mut s3
             } else if VFY6_CODES.contains(&code.as_str()) {
                 &mut vfy6
+            } else if SENSE2A_CODES.contains(&code.as_str()) {
+                &mut sense2a
             } else {
                 continue;
             };
@@ -2571,6 +2664,9 @@ fn ten_thousand_playbooks_come_back_as_reports() {
     let mut wanted = VFY6_CODES.to_vec();
     wanted.sort_unstable();
     assert_eq!(vfy6, wanted, "the vfy6 codes the run reached");
+    // And M7's `sense2a` three.
+    sense2a.sort();
+    assert_eq!(sense2a, SENSE2A_CODES, "the sense2a codes the run reached");
     // Sizes at and past any budget a later stage can choose.
     assert!(
         past > 0,

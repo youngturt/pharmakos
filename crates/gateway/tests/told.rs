@@ -30,6 +30,7 @@ use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Damage;
+use pharmakos_sim::picture::HOLDER_SEAT;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::sight::Target;
 use pharmakos_sim::tables::{
@@ -1553,4 +1554,154 @@ fn a_unit_lost_out_of_touch_is_never_told_by_what_is_out() {
         told.prose
     );
     assert_eq!(scouts(told), vec![row(1, ms_between(now, younger))]);
+}
+
+// ---------------------------------------------------------------------------
+// What the Ledger reads of it (`sense2a`)
+// ---------------------------------------------------------------------------
+
+/// The Ledger's FULL diagnostics on a visit to `stake` that sets an Attack
+/// whose target is `target`, by code and words. Every one is a warning.
+fn raid_from(
+    surface: &mut Surface,
+    token: &Token,
+    stake: &str,
+    target: &str,
+) -> Vec<(String, String)> {
+    let playbook = format!(
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"raid","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"raid","interface":{{"beacon":{{"beacon_id":"{stake}"}},"rows":[{{"set_mandate":{{"roe":"FREE_FIRE","attack":{{"target":{{"beacon":{target}}},"retarget":"NONE","staging":{{"x":0,"y":0,"z":40}},"launch":{{"segment_ms":0}},"after_action":"RETURN_HOME","waves":1}}}}}}]}},"on_fail":{{"action":"SKIP"}}}}]}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
+    );
+    let answer = result(
+        &call(
+            surface,
+            token,
+            "verify_plan",
+            &format!(
+                r#"{{"depth":"full","playbook_jsonc":{}}}"#,
+                support::quote(&playbook)
+            ),
+        ),
+        "verify_plan",
+    );
+    let report = answer.get("report").expect("a report");
+    assert_eq!(
+        report.get("qualifies"),
+        Some(&Json::Bool(true)),
+        "{report:?}"
+    );
+    array_of(report, "diagnostics")
+        .iter()
+        .map(|found| (text_of(found, "code"), text_of(found, "message")))
+        .collect()
+}
+
+/// The words of the one diagnostic of `code`.
+fn words_of<'a>(found: &'a [(String, String)], code: &str) -> &'a str {
+    let mut of_code = found.iter().filter(|(raised, _)| raised == code);
+    let (_, message) = of_code
+        .next()
+        .unwrap_or_else(|| panic!("no {code} in {found:?}"));
+    assert!(of_code.next().is_none(), "one {code}: {found:?}");
+    message
+}
+
+const NEAREST: &str = r#"{"nearest":{"filter":{"side":"ENEMY_KNOWN"}}}"#;
+
+/// The Ledger's two ages of a look are the seat's picture's own and the ones
+/// the seat's row of that Stake tells: when it was taken, which is what makes
+/// it old, and when the seat was told. The look here is older than the reach
+/// window, so `W0720` says both.
+#[test]
+fn the_scopes_told_ages_equal_the_seats_picture() {
+    /// Past the reach window, in ticks.
+    const LONG_AGO: u32 = 3_700;
+    let mut theirs = None;
+    let mut before = edited(LONG_PUSH_MS, |world| {
+        let stake = enemy_stake(world, FAR, 0);
+        let ours = scout(world, FAR - 3, 0);
+        steps(world, 1);
+        let home = out(world, 0, 0);
+        world.send_unit_directly(ours.raw(), home);
+        theirs = Some(stake);
+    });
+    let theirs = theirs.expect("the scene was made");
+    let token = seat_token(&mut before, 0);
+    // What the scout has not told, the Ledger does not say.
+    assert!(some_sensor_sees(&before, theirs), "the scout sees it");
+    let found = raid_from(&mut before, &token, "b_00", NEAREST);
+    assert!(
+        words_of(&found, "W0709").contains("no sighting"),
+        "{found:?}"
+    );
+
+    begin(&mut before);
+    while !in_the_picture(&before, theirs) {
+        assert_eq!(step(&mut before, 5), 5, "the scout tells before the end");
+    }
+    next_lull(&mut before);
+    let mut surface = support::edited_from(&before, LONG_PUSH_MS, |world| steps(world, LONG_AGO));
+    let token = seat_token(&mut surface, 0);
+    let (look, now) = look_at(&surface, AssetId::of_beacon(theirs).expect("an id"));
+    let (seen, told) = (ms_between(now, look.seen), ms_between(now, look.told));
+    assert!(told < seen, "told later than it was seen");
+    let row = enemy_row(&mut surface, &token);
+    assert_eq!(
+        (row.sighting_age_ms, row.told_age_ms),
+        (Some(seen), Some(told))
+    );
+
+    let both = format!("was last seen {seen} ms ago (your seat was told {told} ms ago)");
+    let named = format!(r#"{{"beacon_id":"{}"}}"#, row.beacon_id);
+    for target in [named.as_str(), NEAREST] {
+        let found = raid_from(&mut surface, &token, "b_00", target);
+        assert!(words_of(&found, "W0720").contains(&both), "{found:?}");
+    }
+}
+
+/// `W0721` is the sim's own grouping, whole, cut and joined again: the Ledger
+/// warns of a target the sim chooses at a Stake exactly while that Stake's
+/// holder is not its seat's own picture. What the cut-off Stake itself sees
+/// changes nothing the Ledger says.
+#[test]
+fn the_ledger_warns_of_a_stake_out_of_touch_as_the_sim_groups_it() {
+    let (mut surface, scene) = cut_off(PUSH_MS);
+    let token = seat_token(&mut surface, 0);
+    let warned = |surface: &mut Surface| {
+        let world = surface.host().expect("a match").world();
+        let row = |beacon| world.beacons().row_of(beacon).expect("it stands").index();
+        let in_touch = |beacon| world.pictures().group_of(row(beacon)) == HOLDER_SEAT;
+        assert!(in_touch(core(world, ME)), "the core speaks");
+        let post_is_out = !in_touch(scene.ours);
+        let post = raid_from(surface, &token, "b_01", NEAREST);
+        assert_eq!(
+            post.iter().any(|(code, _)| code == "W0721"),
+            post_is_out,
+            "{post:?}"
+        );
+        let home = raid_from(surface, &token, "b_00", NEAREST);
+        assert!(!home.iter().any(|(code, _)| code == "W0721"), "{home:?}");
+        (post_is_out, post)
+    };
+    assert!(some_sensor_sees(&surface, scene.theirs), "the post sees it");
+    let (out_of_touch, blind) = warned(&mut surface);
+    assert!(out_of_touch, "cut off");
+
+    // A post that sees more is told the same, word for word.
+    let world = surface.host().expect("a match").world();
+    let commander = world.commander_of(THEM).expect("a commander");
+    let mut sees_more = support::edited_from(&surface, PUSH_MS, |world| {
+        let at = out(world, POST + 13, 0);
+        assert!(world.place_unit_directly(commander, at));
+        steps(world, 1);
+    });
+    let more = seat_token(&mut sees_more, 0);
+    assert_eq!(raid_from(&mut sees_more, &more, "b_01", NEAREST), blind);
+
+    for whole in [true, false] {
+        begin(&mut surface);
+        set_gap(&mut surface, &scene, whole);
+        next_lull(&mut surface);
+        let (out_of_touch, _) = warned(&mut surface);
+        assert_eq!(out_of_touch, !whole);
+    }
 }

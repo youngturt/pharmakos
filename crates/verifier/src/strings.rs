@@ -1088,6 +1088,32 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    goes, but the beacon may have fallen or gained guns since; a scout's fresh \
                    look tells you.",
     },
+    Text {
+        code: "W0721",
+        message: "no whole cable joins {stake} to the Stakes that report to your seat, so its \
+                  raid picks {target} from what that Stake and any cabled to it have been told, \
+                  which may not be what your seat knows; the force waits until they know of one.",
+        beginner: "A Stake with no cable home hears only what reaches it on foot. Lay a cable to \
+                   a Stake that reports to your seat, or name the target yourself: an order \
+                   brings what it names.",
+    },
+    Text {
+        code: "W0722",
+        message: "{mortar} may fire on a marked place it does not see, and its reach and blast \
+                  take in {places}. Without kin on the network, a gun knows of no friend it does \
+                  not see but your commander, so its shells may land on your raid.",
+        beginner: "A mortar on marks shells where another machine saw an enemy, and your raiders \
+                   may be there. Keep the raid out of its reach, or give the mortar a rote that \
+                   fires on no marks, until you hold kin on the network.",
+    },
+    Text {
+        code: "W0723",
+        message: "{wall} stands at or above the eye of {gun}, and may hide what is behind it from \
+                  there{more}.",
+        beginner: "A gun looks from its own eye, and a wall as high as the eye hides what lies \
+                   behind it. Build the wall lower, or put the gun on higher ground or in front \
+                   of the wall.",
+    },
     // --- I...: information ---------------------------------------------------
     Text {
         code: "I0001",
@@ -1413,6 +1439,95 @@ const fn gun_noun(gun: Gun) -> &'static str {
     }
 }
 
+/// A gun that stands, as the sensing warnings name it: by its voxel, or by its
+/// column where its height is not known.
+#[must_use]
+pub(crate) fn gun_that_stands(
+    gun: Gun,
+    column: (i32, i32),
+    at: Option<pharmakos_proto::gp::v1::Voxel>,
+) -> Said {
+    match at {
+        Some(at) => {
+            pharmakos_proto::said!("your {} at ({}, {}, {})", gun_noun(gun), at.x, at.y, at.z)
+        }
+        None => pharmakos_proto::said!("your {} at ({}, {})", gun_noun(gun), column.0, column.1),
+    }
+}
+
+/// A gun a Build target raises, on a warning that sits on that target.
+#[must_use]
+pub(crate) fn gun_this_target_raises(gun: Gun) -> Said {
+    pharmakos_proto::said!("the {} this target raises", gun_noun(gun))
+}
+
+/// `W0723`'s `{gun}` for a gun another Build target of the playbook raises.
+#[must_use]
+pub(crate) fn gun_this_playbook_raises(gun: Gun, at: pharmakos_proto::gp::v1::Voxel) -> Said {
+    pharmakos_proto::said!(
+        "the {} this playbook raises at ({}, {}, {})",
+        gun_noun(gun),
+        at.x,
+        at.y,
+        at.z
+    )
+}
+
+/// `W0722`'s `{places}`: the first place one of the seat's raids goes to or
+/// gathers at, and how many more there are.
+#[must_use]
+pub(crate) fn raid_places(first: crate::sensing::RaidPlace, more: usize) -> Said {
+    use crate::sensing::RaidPlace;
+    let (what, at) = match first {
+        RaidPlace::Target(at) => ("a raid's target", at),
+        RaidPlace::Staging(at) => ("a raid's staging point", at),
+    };
+    let first = pharmakos_proto::said!("{} at ({}, {}, {})", what, at.x, at.y, at.z);
+    match more {
+        0 => first,
+        1 => pharmakos_proto::said!("{} and one more place your raids use", first),
+        more => pharmakos_proto::said!("{} and {} more places your raids use", first, more),
+    }
+}
+
+/// `W0723`'s `{wall}` for a wall the playbook writes, by its highest voxel.
+#[must_use]
+pub(crate) fn wall_this_target_builds(highest: i32) -> Said {
+    pharmakos_proto::said!("the wall this target builds, up to z {},", highest)
+}
+
+/// `W0723`'s `{wall}` for a wall the seat's Build orders already hold, by a
+/// corner of it at its highest voxel.
+#[must_use]
+pub(crate) fn wall_already_ordered(corner: pharmakos_proto::gp::v1::Voxel) -> Said {
+    pharmakos_proto::said!(
+        "your wall at ({}, {}), up to z {},",
+        corner.x,
+        corner.y,
+        corner.z
+    )
+}
+
+/// `W0723`'s `{more}` for a wall: how many more guns it may hide things from.
+#[must_use]
+pub(crate) fn more_guns(more: usize) -> Said {
+    match more {
+        0 => pharmakos_proto::said!(""),
+        1 => pharmakos_proto::said!("; it may from one more of your guns too"),
+        more => pharmakos_proto::said!("; it may from {} more of your guns too", more),
+    }
+}
+
+/// `W0723`'s `{more}` for a gun: how many more walls may hide things from it.
+#[must_use]
+pub(crate) fn more_walls(more: usize) -> Said {
+    match more {
+        0 => pharmakos_proto::said!(""),
+        1 => pharmakos_proto::said!("; one more of your walls may too"),
+        more => pharmakos_proto::said!("; {} more of your walls may too", more),
+    }
+}
+
 /// The arc warnings' Fix: turn the Sentry to the facing named.
 #[must_use]
 pub const fn fix_face(quarter_turns: u8) -> &'static str {
@@ -1518,14 +1633,7 @@ pub(crate) fn arc_standing(
     facing: u8,
 ) -> Said {
     if gun != Gun::Sentry {
-        return match at {
-            Some(at) => {
-                pharmakos_proto::said!("your {} at ({}, {}, {})", gun_noun(gun), at.x, at.y, at.z)
-            }
-            None => {
-                pharmakos_proto::said!("your {} at ({}, {})", gun_noun(gun), column.0, column.1)
-            }
-        };
+        return gun_that_stands(gun, column, at);
     }
     match at {
         Some(at) => pharmakos_proto::said!(
@@ -1903,21 +2011,52 @@ pub fn never_sighted(beacon_id: &str) -> Said {
     )
 }
 
-/// E0418's, W0708's and W0720's `{what}` for a sighting older than the window.
+/// The two ages of a look the seat holds (`docs/design/sensing.md`, section 7),
+/// in game milliseconds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Ages {
+    /// Since it was taken, which is the age every check compares.
+    pub seen_ms: u32,
+    /// Since the seat was told of it, where that is later than it was taken.
+    pub told_ms: Option<u32>,
+}
+
+/// E0418's, W0708's and W0720's `{what}` for a sighting older than the window:
+/// how long ago it was seen, and how long ago the seat was told where the two
+/// differ.
 #[must_use]
-pub fn sighted_ago(what: impl Into<Said>, age_ms: u32) -> Said {
-    pharmakos_proto::said!("{} was last seen {} ms ago", what.into(), age_ms)
+pub fn sighted_ago(what: impl Into<Said>, ages: Ages) -> Said {
+    let seen = pharmakos_proto::said!("{} was last seen {} ms ago", what.into(), ages.seen_ms);
+    match ages.told_ms {
+        Some(told) => pharmakos_proto::said!("{} (your seat was told {} ms ago)", seen, told),
+        None => seen,
+    }
 }
 
 /// W0720's `{what}` for a named beacon whose sighting is older than the
 /// window: its id quoted.
 #[must_use]
-pub fn id_sighted_ago(id: &str, age_ms: u32) -> Said {
+pub fn id_sighted_ago(id: &str, ages: Ages) -> Said {
     sighted_ago(
         pharmakos_proto::said!("`{}`", pharmakos_proto::json::grammar::quoted(id)),
-        age_ms,
+        ages,
     )
 }
+
+/// W0721's `{stake}` for the Stake a `place_beacon` puts up.
+pub const THE_STAKE_PLACED: &str = "the Stake this step places";
+
+/// W0721's `{stake}` for a Stake a visit names: its handle, quoted.
+#[must_use]
+pub fn stake_named(id: &str) -> Said {
+    pharmakos_proto::said!("`{}`", pharmakos_proto::json::grammar::quoted(id))
+}
+
+/// W0721's `{target}` for the nearest known enemy beacon.
+pub const THE_NEAREST_ENEMY_BEACON: &str = "the nearest enemy beacon";
+
+/// W0721's `{target}` for an enemy commander with no seat named.
+pub const THE_NEAREST_ENEMY_COMMANDER: &str = "the nearest enemy commander";
 
 /// W0709's `{what}`: no enemy beacon has been sighted.
 pub const NO_BEACON_SIGHTED: &str = "the seat has no sighting of an enemy beacon";

@@ -190,6 +190,7 @@ mod refusals;
 mod report;
 mod resolve;
 mod semantics;
+mod sensing;
 mod size;
 mod structure;
 mod tampering;
@@ -518,8 +519,15 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// nearest known one, and `W0709` and `E0418` say so in their words. Its reports are not comparable with `0.1.0-s4.16`'s.
 /// `0.1.0-s4.18` reads a structure in sight (M7's `sense1b2-marks`): a card
 /// that does anything but mark one is refused (`E0532`). Its reports are not
-/// comparable with `0.1.0-s4.17`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.18";
+/// comparable with `0.1.0-s4.17`'s. `0.1.0-s4.19` reads the seat's picture as
+/// its machines will (M7's `sense2a`): an Attack target the sim chooses at a
+/// Stake that does not report to the seat is warned of that (`W0721`), in
+/// place of `W0709` and `W0720`; a mortar left to fire on marks over the
+/// seat's own raid (`W0722`) and a wall as high as a gun's eye (`W0723`) are
+/// warned of; and the words on an old look say when the seat was told of it
+/// too, where that was later. Its reports are not comparable with
+/// `0.1.0-s4.18`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.19";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

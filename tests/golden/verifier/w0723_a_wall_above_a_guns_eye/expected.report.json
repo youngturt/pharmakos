@@ -1,0 +1,53 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0723",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/add_build_target/target/wall_box",
+      "message": "the wall this target builds, up to z 57, stands at or above the eye of your core's gun at (80, 11, 55), and may hide what is behind it from there.",
+      "beginner": "A gun looks from its own eye, and a wall as high as the eye hides what lies behind it. Build the wall lower, or put the gun on higher ground or in front of the wall.",
+      "suggestions": [
+        {
+          "title": "Lower the wall below the gun's eye",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/0/add_build_target/target/wall_box/max/z\",\"value\":56}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 84,
+          "y": 14,
+          "z": 57
+        },
+        {
+          "x": 80,
+          "y": 11,
+          "z": 55
+        }
+      ]
+    }
+  ],
+  "report_hash": "y0PwjJigYRY=",
+  "rules_hash": "ew5zBKM5nac=",
+  "plan_fingerprint": "tJwcUJAxZgE=",
+  "verifier_version": "0.1.0-s4.19",
+  "size_units": 2,
+  "size_budget": 128
+}
+
