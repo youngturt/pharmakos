@@ -30,7 +30,7 @@ use pharmakos_sim::interpreter::{Plan, PlanError, StepFailed, StepFailure, Visit
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Hp};
-use pharmakos_sim::news::NewsKind;
+use pharmakos_sim::news::{HAND_MARKED, NewsKind};
 use pharmakos_sim::power::dark_load;
 use pharmakos_sim::rote::{Machine, REACH_BASIC};
 use pharmakos_sim::runner::{MatchSettings, Runner};
@@ -1544,6 +1544,72 @@ fn a_hand_from_before_the_last_scan_makes_no_mark() {
     );
     assert!(marks(&feed).is_empty(), "and marks nothing still");
     assert!(!in_doubt(runner.world(), stake));
+}
+
+/// Join the fixture's `stake` to its seat's core by way of a second Stake, clear
+/// of the autocannon, which stands on the straight run.
+fn join_to_the_core(world: &mut World, stake: BeaconId) {
+    let aside = ground(world, beacon_at(world, stake), -12, 0);
+    let by = world
+        .place_beacon_directly(ENEMY, aside, MandateKind::None, PRIORITY_NORMAL)
+        .expect("a second beacon for seat 1");
+    let home = core(world, ENEMY);
+    for [near, far] in [[stake, by], [home, by]] {
+        assert!(world.lay_cable_directly(ENEMY, near, far));
+    }
+}
+
+/// Decided (`sensing.md`, section 6): a Stake is marked once while it is in
+/// doubt, and its seat is told all the same of a hand its sensors see there
+/// when something else put it in doubt.
+#[test]
+fn a_hand_seen_at_a_stake_in_doubt_already_is_told_and_marks_nothing() {
+    for doubted in [false, true] {
+        let mut fixture = fixture();
+        let stake = fixture.stake;
+        if doubted {
+            assert!(fixture.world.doubt_directly(stake));
+        }
+        let route = fixture.strip_the_sentry();
+        let mut runner = push(fixture.world, plan(&route, Some(stake)));
+        let mut feed = Vec::new();
+        until_working(&mut runner, &mut feed);
+        play(&mut runner, MACHINE + 20, &mut feed);
+        assert_eq!(marks(&feed).len(), usize::from(!doubted));
+        let known = runner.world().beacon_news(stake);
+        assert_eq!(known.len(), 1, "its group knows of the hand");
+        assert_eq!(
+            known[0].detail & HAND_MARKED != 0,
+            !doubted,
+            "marked for it, or not"
+        );
+        join_to_the_core(runner.world_mut(), stake);
+        play(&mut runner, 20, &mut feed);
+        let told = of_kind(&feed, EventKind::HandReported);
+        assert_eq!(told.len(), usize::from(doubted), "{told:?}");
+        assert_eq!(marks(&feed).len(), usize::from(!doubted));
+    }
+}
+
+/// The same of a Stake in touch, whose sensors tell its seat: one line for the
+/// hand, as it is seen.
+#[test]
+fn a_hand_seen_at_a_doubted_stake_in_touch_is_told_at_once_and_once() {
+    let mut fixture = fixture();
+    let stake = fixture.stake;
+    join_to_the_core(&mut fixture.world, stake);
+    assert!(fixture.world.doubt_directly(stake));
+    let route = fixture.strip_the_sentry();
+    let mut runner = push(fixture.world, plan(&route, Some(stake)));
+    let mut feed = Vec::new();
+    until_working(&mut runner, &mut feed);
+    assert_eq!(of_kind(&feed, EventKind::HandReported).len(), 1, "at once");
+    play(&mut runner, MACHINE + 20, &mut feed);
+    let told = of_kind(&feed, EventKind::HandReported);
+    assert_eq!(told.len(), 1, "once: {told:?}");
+    let line = NewsLine::of_value(told[0].value).expect("a line's value");
+    assert_eq!(line.carried_ms, 0, "nobody carried it");
+    assert!(marks(&feed).is_empty());
 }
 
 #[test]

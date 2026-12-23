@@ -348,7 +348,8 @@ the cable's are built in `sense1b3-news`.
 
 - **A hand at work** puts a Stake in doubt when the Stake's group is told: at once where its own
   sensors see the hand, and when a unit that saw it reports. A report of a hand from before the
-  Stake's last scan makes no new mark; the seat is told of the hand all the same (decided). The mark's
+  Stake's last scan makes no new mark, and neither does a hand at a Stake something else put in doubt
+  already, seen or reported; the seat is told of the hand all the same (decided). The mark's
   line says how long the news was carried. Ground or a wall can hide the hand, so a strip can go unseen,
   which M6 was waiting for (item 341 (1)).
 - **A challenge** is the gun's own, and so is the proof it pays.

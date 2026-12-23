@@ -215,23 +215,22 @@ impl World {
     }
 
     /// Whether the Stake `news` has a hand at is marked against for it, or was:
-    /// `holder` is that Stake's own group, and it saw the hand itself, marked
-    /// for it before, or is told of it with no doubt standing and no scan since.
+    /// `holder` is that Stake's own group, and either it marked for the hand
+    /// before, with no scan since, or no doubt stands and it sees the hand, or
+    /// is told of one seen since the last scan.
     fn marks_for(&self, holder: Holder, news: &News, how: How) -> bool {
         let Some((_, _, row)) = self.stake_of(news) else {
             return false;
         };
+        let clear = self.beacons.in_doubt().get(row) == Some(&false);
+        // E7: rule: a row the table does not hold was never scanned
+        let scanned = self.beacons.scanned_at().get(row).copied().unwrap_or(0);
+        let marked = |held: News| held.detail & HAND_MARKED != 0 && held.seen > scanned;
         self.holder_of_beacon_row(row) == Some(holder)
             && match how {
-                How::Seen | How::Marked => true,
-                How::Brought(_) => {
-                    self.beacons.in_doubt().get(row) == Some(&false)
-                        && self
-                            .beacons
-                            .scanned_at()
-                            .get(row)
-                            .is_some_and(|scanned| news.seen > *scanned)
-                }
+                How::Seen => clear || self.held_news(holder, news).is_some_and(marked),
+                How::Marked => true,
+                How::Brought(_) => clear && news.seen > scanned,
                 How::Copied => false,
             }
     }
@@ -303,11 +302,9 @@ impl World {
             self.mark(owner, stake, row, (mark, news.at), (carried, stake_told_at));
             return;
         }
-        // The Stake's own sensors saw it: the mark they made says so.
-        if own && how == How::Seen {
-            return;
-        }
-        // A hand seen again since the scan that ended the last doubt is news.
+        // A hand the Stake was marked for is told by that mark's line, and is
+        // known from then on. One seen again since the scan that ended the last
+        // doubt is news.
         let wrote = match wrote {
             NewsWrote::Fresher { over } if scanned > 0 && over <= scanned => NewsWrote::New,
             other => other,
