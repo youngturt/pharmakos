@@ -513,6 +513,76 @@ fn a_credit_nobody_saw_is_never_told() {
     assert_eq!(surface.held_lines_dropped(), 0, "it took nobody's room");
 }
 
+/// A raider that comes home with its news on the very tick a Push closes tells it
+/// to the commander at that Stake, as one that came a tick sooner does.
+#[test]
+fn a_unit_home_on_the_closing_tick_tells_the_commander_there() {
+    let scene_of = |segment_ms: i32| {
+        let (surface, scene) = a_cut_off_gun(segment_ms);
+        let mut ids = None;
+        let mut surface = edited_from(&surface, segment_ms, |world| {
+            let commander = world.commander_of(ME).expect("a commander");
+            let beside = out(world, POST, 1);
+            assert!(world.place_unit_directly(commander, beside));
+            let raider = unit(world, scene.post, UnitKind::Raider, (POST + FAR, 0));
+            let theirs = core(world, THEM);
+            let far = unit(world, theirs, UnitKind::Scout, (POST + FAR + 4, 0));
+            ids = Some((raider, far));
+        });
+        let (raider, far) = ids.expect("the scene was made");
+        let stand = r#"{"label":"stand","hold":{"ms":60000}}"#;
+        seal(&mut surface, ME, stand);
+        begin(&mut surface);
+        step(&mut surface, 1);
+        let source = AssetId::of_unit(raider).ok();
+        strike(&mut surface, DamageTarget::Unit(far), ME, source);
+        assert_fell(&surface, far);
+        (surface, scene.post, raider)
+    };
+    let (mut watched, post, raider) = scene_of(LONG_PUSH_MS);
+    let mut ticks = 2;
+    while world_of(&watched).unit_stands_at(raider) != Some(post) {
+        assert_eq!(step(&mut watched, 1), 1, "it walks home in time");
+        ticks += 1;
+    }
+    assert!(ticks > 10, "it was out when it shot");
+    for after in [0, 1] {
+        let (mut surface, post, raider) = scene_of((ticks + after) * 50);
+        let token = seat_token(&mut surface, 0);
+        assert_eq!(of_kind(&mut surface, &token, "killing_shot"), []);
+        to_the_recap(&mut surface);
+        assert_eq!(
+            world_of(&surface).unit_stands_at(raider),
+            Some(post),
+            "home as the Push closes, or a tick before"
+        );
+        let told = of_kind(&mut surface, &token, "killing_shot");
+        assert_eq!(told.len(), 1, "{after} ticks after: {told:?}");
+        assert_eq!(kills(&mut surface, &token).0, 1);
+    }
+}
+
+/// Seals, for `seat`, a playbook of the one step `step`.
+fn seal(surface: &mut Surface, seat: SeatId, step: &str) {
+    let playbook = format!(
+        concat!(
+            r#"{{"schema_version":{{"major":1}},"meta":{{"title":"One step","author_kind":"HUMAN"}},"#,
+            r#""kind":"PLAYBOOK","declarative":{{"route":[{}]}},"#,
+            r#""fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
+        ),
+        step
+    );
+    let token = seat_token(surface, seat.raw());
+    let text = pharmakos_proto::json::write(&Json::String(playbook));
+    let asked = format!(r#"{{"playbook_jsonc":{}}}"#, text.trim_end());
+    let sealed = result(&call(surface, &token, "submit_plan", &asked), "submit_plan");
+    assert_eq!(
+        sealed.get("accepted"),
+        Some(&Json::Bool(true)),
+        "{sealed:?}"
+    );
+}
+
 /// As a Push closes, a seat's commander tells it what the cut-off Stake it stands
 /// by knows (item 351 (2)): its gun's kill, at that Stake, and in that Push's
 /// recap.

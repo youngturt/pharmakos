@@ -463,6 +463,7 @@ impl HeldLine {
         {
             return Next::Tell(Telling::Whole(at));
         }
+        self.told_to_the_stake_it_stands_at(world);
         if moment.closing
             && let Some(stake) = self.bearers.iter().find_map(|bearer| match bearer {
                 Bearer::Stake(stake) if bearer.stands(world) => {
@@ -473,7 +474,6 @@ impl HeldLine {
         {
             return Next::Tell(Telling::Whole(Some(stake)));
         }
-        self.told_to_the_stake_it_stands_at(world);
         let nobody = self.bearers.is_empty();
         let known = self.bearers.iter().any(|bearer| bearer.stands(world));
         let part = match (part, known) {
