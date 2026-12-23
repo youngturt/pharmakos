@@ -1446,6 +1446,30 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Semantics),
     },
+    // M7's `sense2a` (`docs/design/sensing.md`, sections 2, 4 and 4.1): an
+    // Attack target the sim chooses at a Stake that does not report to the
+    // seat; a mortar that fires on marks over the seat's own raid; and a wall
+    // as high as a gun's eye. The first stands in for `W0709` and `W0720` and
+    // is raised where they are; the other two read the seat's guns, so the
+    // lint stage raises them.
+    Entry {
+        code: "W0721",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    Entry {
+        code: "W0722",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    Entry {
+        code: "W0723",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
     // --- I...: information ---------------------------------------------------
     Entry {
         code: "I0001",

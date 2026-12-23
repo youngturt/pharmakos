@@ -65,7 +65,10 @@
 //! `reach1`, decisions-log item 355 (1): a Stake stands still); the enemy
 //! commander with no seat named, which the sim chooses at launch, is only
 //! warned of without one (`W0708`), and the nearest known enemy beacon
-//! without one (`W0709`) or with only looks past the window (`W0720`). An
+//! without one (`W0709`) or with only looks past the window (`W0720`); at a
+//! Stake that does not report to the seat, whose raid the sim chooses from
+//! other looks than these, `W0721` stands in for those two and beside `W0708`
+//! (M7's `sense2a`). An
 //! enemy beacon's handle anywhere but an Attack target is `E0421` (S3's
 //! `vfy6`, which retired `W0703`, the warning such a handle
 //! resting on an old sighting had).
@@ -78,6 +81,21 @@
 //! no sightings is legal and is what every gateway builds until then: an
 //! Attack target then rests on nothing, and is refused as having no sighting,
 //! which is the truth about that view.
+//!
+//! From M7's `sense2a` a look has a second age beside its own: how long ago
+//! the seat was **told** of it, where that is later than it was taken
+//! ([`Scope::set_told_age`]; `docs/design/sensing.md`, section 7). It is a
+//! setter of its own, so [`Sighting`]'s fields and every literal stay as they
+//! were. Every check compares the look's own age; the told one is only said.
+//!
+//! # Names of Stakes that are gone (M7's `sense2a`)
+//!
+//! A `b_NN` the seat placed stays a name it may write after its Stake is gone,
+//! so the view lists it among the seat's own beacons, at a standing Stake's
+//! place. [`Scope::set_gone`] marks it, for the one check that must tell it
+//! from a Stake that stands: which Stake speaks for the seat (`W0721`). In a
+//! Lull, when a playbook is judged, a seat knows all its own (decisions-log
+//! item 351 (4)), so the mark tells it nothing new.
 //!
 //! # Licences, grown spheres and standing Spires (S3's `vfy5`)
 //!
@@ -269,6 +287,14 @@ impl Sighted {
             Sighted::Commander(_) => 2,
         }
     }
+
+    /// What it is, for [`ScopeError`]'s words.
+    fn said(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Sighted::Beacon(id) => write!(formatter, "beacon `{id}`"),
+            Sighted::Commander(seat) => write!(formatter, "seat {}'s commander", seat.raw()),
+        }
+    }
 }
 
 /// One thing the seat has seen of another seat, and how long ago.
@@ -336,6 +362,21 @@ pub enum ScopeError {
         /// The radius, in voxels.
         radius: u32,
     },
+    /// The view holds no sighting of this: a told age is set after the look it
+    /// is about (M7's `sense2a`).
+    NotSighted(Sighted),
+    /// A look the seat was told of before it was taken, which nothing can be
+    /// (M7's `sense2a`; `docs/design/sensing.md`, section 7): the age it was
+    /// told at runs from no sooner than the age it was seen at.
+    ToldBeforeSeen {
+        /// What was seen.
+        what: Sighted,
+        /// How long ago it was seen, in game milliseconds.
+        seen_age_ms: u32,
+        /// How long ago the seat was said to have been told, in game
+        /// milliseconds.
+        told_age_ms: u32,
+    },
     /// A cable whose two ends are one Stake, which the sim never names.
     CableToItself(String),
     /// A Stake named as its own guarantor, which the sim never names: a
@@ -400,6 +441,24 @@ impl core::fmt::Display for ScopeError {
                 "`{beacon}`'s sphere radius of {radius} voxels is past the {} the sim loads",
                 i16::MAX
             ),
+            ScopeError::NotSighted(what) => {
+                write!(formatter, "the view holds no sighting of ")?;
+                what.said(formatter)?;
+                write!(formatter, ", so it can carry no time it was told of one")
+            }
+            ScopeError::ToldBeforeSeen {
+                what,
+                seen_age_ms,
+                told_age_ms,
+            } => {
+                write!(formatter, "the look at ")?;
+                what.said(formatter)?;
+                write!(
+                    formatter,
+                    " was taken {seen_age_ms} ms ago and told {told_age_ms} ms ago, before it \
+                     was taken"
+                )
+            }
             ScopeError::CableToItself(id) => write!(
                 formatter,
                 "a cable from `{id}` to itself, which the sim never names"
@@ -516,6 +575,13 @@ pub struct Scope {
     features: Vec<KnownFeature>,
     commander: Option<Voxel>,
     sightings: Vec<Sighting>,
+    /// How long ago the seat was told each look it was told of later than the
+    /// look was taken, in ascending [`Sighted`] order (M7's `sense2a`;
+    /// [`Scope::set_told_age`]).
+    told_ages: Vec<(Sighted, u32)>,
+    /// The seat's own names whose Stakes are gone, ascending (M7's `sense2a`;
+    /// [`Scope::set_gone`]).
+    gone: Vec<String>,
     licences: Vec<Licence>,
     sphere_radii: Vec<(String, NonZeroU32)>,
     spires: Vec<String>,
@@ -569,6 +635,8 @@ impl Scope {
             features: Vec::new(),
             commander: None,
             sightings: Vec::new(),
+            told_ages: Vec::new(),
+            gone: Vec::new(),
             licences: Vec::new(),
             sphere_radii: Vec::new(),
             spires: Vec::new(),
@@ -828,6 +896,8 @@ impl Scope {
     /// smaller age, and on a tie the one already held): the seat's knowledge is
     /// its latest look, and keeping the freshest is the only rule under which
     /// the encoding does not depend on the order the gateway added them in.
+    /// The age a look was told at ([`Scope::set_told_age`]) is that look's, so
+    /// it goes with it when a fresher one takes its place.
     pub fn push_sighting(&mut self, sighting: Sighting) {
         match self
             .sightings
@@ -837,11 +907,90 @@ impl Scope {
                 if let Some(slot) = self.sightings.get_mut(index)
                     && sighting.age_ms < slot.age_ms
                 {
+                    if let Ok(told) = self
+                        .told_ages
+                        .binary_search_by(|(of, _)| of.cmp(&sighting.what))
+                    {
+                        self.told_ages.remove(told);
+                    }
                     *slot = sighting;
                 }
             }
             Err(index) => self.sightings.insert(index, sighting),
         }
+    }
+
+    /// Say how long ago the seat was told of the look the view holds of
+    /// `what`, in game milliseconds (M7's `sense2a`; `docs/design/sensing.md`,
+    /// section 7): what a scout saw is told when it comes home, and what a
+    /// group of Stakes cut off from the seat saw, when a cable joins it. A
+    /// look nothing is said of was told as it was taken, and setting the two
+    /// ages equal says just that, so one view has one encoding.
+    ///
+    /// The age every check compares is the look's own, from when it was taken;
+    /// this one is only said beside it.
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeError::NotSighted`] for a thing the view holds no sighting of,
+    /// and [`ScopeError::ToldBeforeSeen`] for a telling older than the look.
+    pub fn set_told_age(&mut self, what: &Sighted, told_age_ms: u32) -> Result<(), ScopeError> {
+        let seen_age_ms = self
+            .sighting(what)
+            .ok_or_else(|| ScopeError::NotSighted(what.clone()))?
+            .age_ms;
+        if told_age_ms > seen_age_ms {
+            return Err(ScopeError::ToldBeforeSeen {
+                what: what.clone(),
+                seen_age_ms,
+                told_age_ms,
+            });
+        }
+        let at = self.told_ages.binary_search_by(|(of, _)| of.cmp(what));
+        match (at, told_age_ms == seen_age_ms) {
+            (Ok(index), true) => {
+                self.told_ages.remove(index);
+            }
+            (Ok(index), false) => {
+                if let Some((_, slot)) = self.told_ages.get_mut(index) {
+                    *slot = told_age_ms;
+                }
+            }
+            (Err(_), true) => {}
+            (Err(index), false) => self.told_ages.insert(index, (what.clone(), told_age_ms)),
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_told_age`].
+    pub fn with_told_age(mut self, what: &Sighted, told_age_ms: u32) -> Result<Scope, ScopeError> {
+        self.set_told_age(what, told_age_ms)?;
+        Ok(self)
+    }
+
+    /// How long ago the seat was told of the look `sighting`, in game
+    /// milliseconds, where that is later than it was taken: `None` for one it
+    /// was told of as it was taken.
+    #[must_use]
+    pub fn told_age_ms(&self, sighting: &Sighting) -> Option<u32> {
+        self.told_ages
+            .binary_search_by(|(of, _)| of.cmp(&sighting.what))
+            .ok()
+            .and_then(|index| self.told_ages.get(index))
+            .map(|(_, told)| *told)
+    }
+
+    /// The sighting the view holds of `what`.
+    #[must_use]
+    pub fn sighting(&self, what: &Sighted) -> Option<&Sighting> {
+        self.sightings
+            .binary_search_by(|held| held.what.cmp(what))
+            .ok()
+            .and_then(|index| self.sightings.get(index))
     }
 
     /// The same, as a builder.
@@ -1112,6 +1261,45 @@ impl Scope {
         self.enters_at_once
     }
 
+    /// Mark one of the seat's own names as a Stake that is gone (M7's
+    /// `sense2a`; the module doc): it stands nowhere, speaks for nobody and
+    /// joins nothing. Marking one twice changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_sphere_radius`].
+    pub fn set_gone(&mut self, beacon_id: &str) -> Result<(), ScopeError> {
+        self.own(beacon_id)?;
+        // item 62: the key is the beacon id, unique in the list.
+        if let Err(index) = self
+            .gone
+            .binary_search_by(|held| held.as_str().cmp(beacon_id))
+        {
+            self.gone.insert(index, beacon_id.to_owned());
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_gone`].
+    pub fn with_gone(mut self, beacon_id: &str) -> Result<Scope, ScopeError> {
+        self.set_gone(beacon_id)?;
+        Ok(self)
+    }
+
+    /// Whether the view says this name is one of the seat's own whose Stake is
+    /// gone.
+    #[must_use]
+    pub fn gone(&self, beacon_id: &str) -> bool {
+        // item 62: the key is the beacon id, unique in the list.
+        self.gone
+            .binary_search_by(|held| held.as_str().cmp(beacon_id))
+            .is_ok()
+    }
+
     /// Record one of the seat's own cables (S4's slice 3), kept in ascending
     /// order of its two ends; a cable already held between the same two
     /// Stakes is replaced.
@@ -1282,6 +1470,9 @@ impl Scope {
         for (beacon_id, _) in &self.holdfast {
             self.own(beacon_id)?;
         }
+        for beacon_id in &self.gone {
+            self.own(beacon_id)?;
+        }
         for cable in &self.cables {
             self.own(&cable.from)?;
             self.own(&cable.to)?;
@@ -1337,8 +1528,9 @@ impl Scope {
     /// encoding in S1, the sightings in S2 (task `vfy2`), and the licences,
     /// radii and Spires in S3 (task `vfy5`), the holdfast in S4's slice 2,
     /// and the roll and the cables in its slice 3, a Stake's ward in M4's
-    /// `sur0`, and a Stake's doubt, the enemy guns seen and the enemy grades
-    /// in live vision in M6's `tamp2`, and `REPORT_HASH_DOMAIN`
+    /// `sur0`, a Stake's doubt, the enemy guns seen and the enemy grades
+    /// in live vision in M6's `tamp2`, and the ages looks were told at and the
+    /// names of Stakes that are gone in M7's `sense2a`, and `REPORT_HASH_DOMAIN`
     /// moved each time, so every `report_hash` moved once each time, the
     /// view's content otherwise unchanged.
     ///
@@ -1393,11 +1585,7 @@ impl Scope {
         }
         enc.len(length("the view's sighting list", self.sightings.len())?);
         for sighting in &self.sightings {
-            enc.u8(sighting.what.tag());
-            match &sighting.what {
-                Sighted::Beacon(beacon_id) => encode_str(enc, "a sighted beacon's id", beacon_id)?,
-                Sighted::Commander(seat) => enc.u8(seat.raw()),
-            }
+            encode_sighted(enc, &sighting.what)?;
             enc.i32(sighting.at.x);
             enc.i32(sighting.at.y);
             enc.i32(sighting.at.z);
@@ -1492,8 +1680,29 @@ impl Scope {
             encode_str(enc, "an enemy Stake's id", beacon_id)?;
             enc.u8(grade.id());
         }
+        // The looks told of later than they were taken (M7's `sense2a`).
+        enc.len(length("the view's told ages", self.told_ages.len())?);
+        for (what, told_age_ms) in &self.told_ages {
+            encode_sighted(enc, what)?;
+            enc.u32(*told_age_ms);
+        }
+        // The seat's own names whose Stakes are gone (M7's `sense2a`).
+        enc.len(length("the view's gone Stakes", self.gone.len())?);
+        for beacon_id in &self.gone {
+            encode_str(enc, "a gone Stake's id", beacon_id)?;
+        }
         Ok(())
     }
+}
+
+/// What was sighted: its tag, then its key.
+fn encode_sighted(enc: &mut Enc, what: &Sighted) -> Result<(), HashError> {
+    enc.u8(what.tag());
+    match what {
+        Sighted::Beacon(beacon_id) => encode_str(enc, "a sighted beacon's id", beacon_id)?,
+        Sighted::Commander(seat) => enc.u8(seat.raw()),
+    }
+    Ok(())
 }
 
 /// Two handles in ascending order, by reference.

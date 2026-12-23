@@ -34,7 +34,7 @@ use pharmakos_proto::gp::v1::{
 
 use crate::pointer;
 use crate::report::{Builder, Diag};
-use crate::walk::{self, Carrier, List, Slot, Visit};
+use crate::walk::{self, Carrier, Holder, List, Slot, Visit};
 
 /// Run the check.
 pub(crate) fn run(document: &Playbook, out: &mut Builder) {
@@ -251,7 +251,13 @@ impl Visit for Enums<'_> {
         self.raw::<beacon_filter::MandateKind>(at, &["mandate"], "mandate", filter.mandate);
     }
 
-    fn mandate(&mut self, at: &str, settings: &MandateSettings, _carrier: Carrier) {
+    fn mandate(
+        &mut self,
+        at: &str,
+        settings: &MandateSettings,
+        _carrier: Carrier,
+        _holder: Holder<'_>,
+    ) {
         self.raw::<mandate_settings::Roe>(at, &["roe"], "roe", settings.roe);
         match settings.mandate.as_ref() {
             Some(mandate_settings::Mandate::Build(build)) => {

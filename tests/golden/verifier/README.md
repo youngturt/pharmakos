@@ -646,3 +646,23 @@ the fallen Stakes' last reports). No other line of a report that was here moved.
 `a_rote_that_marks_a_structure_in_sight`, a `structure_in_sight` card that marks, which qualifies,
 and `e0532_a_card_that_fires_on_a_structure_in_sight`, the same card with `fire`, refused. The
 catalogue gains `E0532`.
+
+**The Ledger reads the seat's picture as its machines will (`VERIFIER_VERSION` 0.1.0-s4.19,
+`REPORT_HASH_DOMAIN` `/10`; M7's `sense2a`).** Every `report_hash` moved, by the version (input 4)
+and by the domain, which went from `gp.api.v1/report/9` to `/10` because the seat's view gained when
+the seat was told of each look it holds, and which of its own names are of Stakes that are gone
+(`Scope::encode`; an empty list is bytes too). The snapshot's
+encoding and the rules hash are unchanged. Two reports moved in more than that:
+`w0708_a_seatless_hunt_with_no_sighting` gains a `W0721`, because the Stake that hunts is one its
+step places, which no cable joins to the seat; and
+`w0709_a_raid_on_the_nearest_known_beacon_with_no_sighting` has a new playbook, a visit to the core
+where it was a placed Stake, because at a placed Stake `W0721` now stands in for `W0709`. Three cases
+are new, one a code: `w0721_a_forward_stake_raids_the_nearest_it_knows` on the plain fixture,
+`w0722_a_mortar_on_marks_over_its_own_raid` on the tampering fixture and
+`w0723_a_wall_above_a_guns_eye` on `STAKE_CASES`' snapshot. The catalogue gains `W0721`, `W0722` and
+`W0723`, as does the docs reference. The gateway's `demo_*_verify`, `sighting_verify` and
+`save_round_one` goldens and the wizard's five reports moved by the version and the hash, and three
+of them in more: `demo_raid_an_enemy_beacon_verify` and the wizard's `raid_an_enemy_beacon`, whose
+template places an Attack Stake that raids the nearest beacon, say `W0721` where they said `W0709`,
+and `sighting_verify`'s `W0720` says when the seat was told of its old look too. A save stamped by
+`0.1.0-s4.18` does not resume, its verifier stamp refused.

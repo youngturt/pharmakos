@@ -37,6 +37,7 @@
 
 use core::fmt;
 
+use pharmakos_proto::gp::v1::rules_table;
 use pharmakos_sim::rules::RulesTable;
 
 /// How deeply a condition may nest (spec section 10, "Conditions").
@@ -135,6 +136,71 @@ pub struct Limits {
     mortar_blast_voxels: Option<i32>,
     core_blast_voxels: Option<i32>,
     sentry_fires_on_own_keybearer: bool,
+    sensing: Sensing,
+}
+
+/// How high the seat's guns look from and how far they see (M7's `sense2a`):
+/// what `W0723` reads a wall against.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Sensing {
+    sentry_eye: i32,
+    autocannon_eye: i32,
+    mortar_eye: i32,
+    stake_eye: i32,
+    sentry_vision: i32,
+    autocannon_vision: i32,
+    mortar_vision: i32,
+}
+
+impl Sensing {
+    fn from_rules(structures: &rules_table::Structures) -> Result<Sensing, RulesGap> {
+        let stake = structures
+            .beacon
+            .as_ref()
+            .ok_or(RulesGap::MissingBlock("structures.beacon"))?;
+        let sentry = structures
+            .sentry
+            .as_ref()
+            .ok_or(RulesGap::MissingBlock("structures.sentry"))?;
+        let autocannon = structures
+            .autocannon
+            .as_ref()
+            .ok_or(RulesGap::MissingBlock("structures.autocannon"))?;
+        let mortar = structures
+            .mortar
+            .as_ref()
+            .ok_or(RulesGap::MissingBlock("structures.mortar"))?;
+        Ok(Sensing {
+            sentry_eye: signed(
+                "structures.sentry.eye_height_voxels",
+                sentry.eye_height_voxels,
+            )?,
+            autocannon_eye: signed(
+                "structures.autocannon.eye_height_voxels",
+                autocannon.eye_height_voxels,
+            )?,
+            mortar_eye: signed(
+                "structures.mortar.eye_height_voxels",
+                mortar.eye_height_voxels,
+            )?,
+            stake_eye: signed(
+                "structures.beacon.eye_height_voxels",
+                stake.eye_height_voxels,
+            )?,
+            sentry_vision: signed(
+                "structures.sentry.vision_radius_voxels",
+                sentry.vision_radius_voxels,
+            )?,
+            autocannon_vision: signed(
+                "structures.autocannon.vision_radius_voxels",
+                autocannon.vision_radius_voxels,
+            )?,
+            mortar_vision: signed(
+                "structures.mortar.vision_radius_voxels",
+                mortar.vision_radius_voxels,
+            )?,
+        })
+    }
 }
 
 impl Limits {
@@ -233,6 +299,7 @@ impl Limits {
                 core_gun,
             )?,
             sentry_fires_on_own_keybearer: structures.sentry_fires_on_own_keybearer,
+            sensing: Sensing::from_rules(structures)?,
         })
     }
 
@@ -387,6 +454,60 @@ impl Limits {
     pub const fn wall_min_height_voxels(&self) -> i32 {
         self.wall_min_height_voxels
     }
+
+    /// How high a Sentry's eye stands above its ground, in voxels
+    /// (`structures.sentry.eye_height_voxels`; M7's `sense2a`): what a wall's
+    /// top is read against (`W0723`).
+    #[must_use]
+    pub const fn sentry_eye_voxels(&self) -> i32 {
+        self.sensing.sentry_eye
+    }
+
+    /// How high an autocannon's eye stands above its ground, in voxels
+    /// (`structures.autocannon.eye_height_voxels`; M7's `sense2a`): what a wall's
+    /// top is read against (`W0723`).
+    #[must_use]
+    pub const fn autocannon_eye_voxels(&self) -> i32 {
+        self.sensing.autocannon_eye
+    }
+
+    /// How high a mortar's eye stands above its ground, in voxels
+    /// (`structures.mortar.eye_height_voxels`; M7's `sense2a`): what a wall's
+    /// top is read against (`W0723`).
+    #[must_use]
+    pub const fn mortar_eye_voxels(&self) -> i32 {
+        self.sensing.mortar_eye
+    }
+
+    /// How high a Stake's eye stands above its ground, in voxels, which its core's
+    /// gun looks from
+    /// (`structures.beacon.eye_height_voxels`; M7's `sense2a`): what a wall's
+    /// top is read against (`W0723`).
+    #[must_use]
+    pub const fn stake_eye_voxels(&self) -> i32 {
+        self.sensing.stake_eye
+    }
+
+    /// How far a Sentry sees, in voxels
+    /// (`structures.sentry.vision_radius_voxels`; M7's `sense2a`).
+    #[must_use]
+    pub const fn sentry_vision_voxels(&self) -> i32 {
+        self.sensing.sentry_vision
+    }
+
+    /// How far an autocannon sees, in voxels
+    /// (`structures.autocannon.vision_radius_voxels`; M7's `sense2a`).
+    #[must_use]
+    pub const fn autocannon_vision_voxels(&self) -> i32 {
+        self.sensing.autocannon_vision
+    }
+
+    /// How far a mortar sees, in voxels
+    /// (`structures.mortar.vision_radius_voxels`; M7's `sense2a`).
+    #[must_use]
+    pub const fn mortar_vision_voxels(&self) -> i32 {
+        self.sensing.mortar_vision
+    }
 }
 
 /// The schema spells several extents `uint32`; the checks here are signed,
@@ -398,10 +519,7 @@ fn signed(field: &'static str, value: u32) -> Result<i32, RulesGap> {
 }
 
 /// A weapon's shell's blast radius, when its row has a projectile.
-fn blast(
-    field: &'static str,
-    weapon: &pharmakos_proto::gp::v1::rules_table::Weapon,
-) -> Result<Option<i32>, RulesGap> {
+fn blast(field: &'static str, weapon: &rules_table::Weapon) -> Result<Option<i32>, RulesGap> {
     weapon
         .projectile
         .as_ref()

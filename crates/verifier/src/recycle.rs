@@ -269,7 +269,7 @@ pub(crate) fn own_beacon_id(snapshot: &Snapshot, seat: u8, (x, y): Column) -> Op
 }
 
 /// Whether the snapshot's beacon `id` is a live one of `seat`'s.
-fn seats_beacon(snapshot: &Snapshot, seat: u8, id: u32) -> bool {
+pub(crate) fn seats_beacon(snapshot: &Snapshot, seat: u8, id: u32) -> bool {
     snapshot
         .beacon_id
         .iter()

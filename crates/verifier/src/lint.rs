@@ -627,7 +627,13 @@ impl Visit for Lints<'_> {
     /// A Build block's list replaces the beacon's whole list when its row
     /// commits, so the targets the step wrote before it no longer stand
     /// beside the list's for `W0714`.
-    fn mandate(&mut self, _at: &str, settings: &MandateSettings, _carrier: Carrier) {
+    fn mandate(
+        &mut self,
+        _at: &str,
+        settings: &MandateSettings,
+        _carrier: Carrier,
+        _holder: Holder<'_>,
+    ) {
         if matches!(settings.mandate, Some(mandate_settings::Mandate::Build(_))) {
             let step = self.current;
             self.columns.retain(|written| written.step != step);
