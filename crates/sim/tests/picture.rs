@@ -797,6 +797,50 @@ fn a_scouts_strike_reaches_its_group_only_when_it_is_home() {
     assert_eq!(runner.world().picture_holds(post, asset), None, "told");
 }
 
+/// Decided (section 3.3, "Seen gone"): a place seen empty says nothing of where
+/// else a unit was seen since. A raider of ours strikes an enemy unit off the
+/// place it saw it at a minute before; its post, which saw the unit elsewhere
+/// seconds ago, keeps that look when the raider comes home.
+#[test]
+fn an_old_places_strike_leaves_a_newer_look_of_another_place() {
+    let Field {
+        mut runner,
+        post,
+        raider,
+        middle: [x, y],
+    } = a_post(false, true);
+    let asset = asset_of(raider);
+    let away = on(runner.world(), x, y + 70);
+    // Past the post's sphere, and inside it but past our raider's sight.
+    let (old, new) = (on(runner.world(), x - 44, y), on(runner.world(), x + 5, y));
+    let (out, home) = (on(runner.world(), x - 38, y), on(runner.world(), x, y));
+    let ours = unit(runner.world_mut(), OURS, post, UnitKind::Raider, out);
+    let both = |runner: &mut Runner, at: [Fx; 3], us: [Fx; 3], ticks: u32| {
+        for _ in 0..ticks {
+            put(runner, ours, us);
+            held(runner, (raider, at), 1, &mut Vec::new());
+        }
+    };
+    both(&mut runner, old, out, A_DECISION);
+    let (place, seen) = runner.world().unit_knows(ours, asset).expect("seen");
+    assert_eq!(place, old);
+    let left = seen + A_MINUTE - 20 - now(&runner);
+    both(&mut runner, away, out, left);
+    both(&mut runner, new, out, A_DECISION);
+    let fresh = runner.world().picture_holds(post, asset).expect("seen");
+    assert_eq!(fresh.0, new, "by the post");
+    assert_eq!(
+        runner.world().unit_knows(ours, asset),
+        Some((old, seen)),
+        "and by it alone"
+    );
+    both(&mut runner, away, out, A_DECISION + 20);
+    assert_eq!(runner.world().unit_knows(ours, asset), None, "struck");
+    both(&mut runner, away, home, A_DECISION);
+    assert!(now(&runner) - fresh.1 < A_MINUTE, "a look seconds old");
+    assert_eq!(runner.world().picture_holds(post, asset), Some(fresh));
+}
+
 /// Decided (section 3.3): a Stake below Vouched renews only the unconfirmed
 /// look of what it sees, and that a thing still stands where the trusted look
 /// put it is nothing seen gone, however old that look: a scout's trusted looks
