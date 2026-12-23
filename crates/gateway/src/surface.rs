@@ -156,6 +156,7 @@ use crate::audit::{AuditLog, Outcome};
 use crate::error::Error;
 use crate::feed::{Event, Kind, SegmentFeed, Witnesses};
 use crate::fog::{Audience, FogPolicy, Viewer, Vision};
+use crate::held::{Bearer, Credit, HeldLine, HeldLines, Of, Part, Placing, Telling};
 use crate::host::{EverySensor, Host, LiveVision, WorldSight};
 use crate::limit::{Limits, RateLimiter};
 use crate::probation::{Memo, Preset};
@@ -174,11 +175,12 @@ use pharmakos_proto::gp::api::v1::{Method, VerifyReport};
 use pharmakos_proto::json::Json;
 use pharmakos_proto::said;
 use pharmakos_sim::interpreter::Plan;
+use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::quantity::{Kw, Money, Ms, Tick};
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::runner::{MatchPhase, TickReport};
 use pharmakos_sim::sight::rows::Height;
-use pharmakos_sim::tables::SeatId;
+use pharmakos_sim::tables::{BeaconId, SeatId};
 use pharmakos_verifier::Scope as VerifierScope;
 
 /// One saved draft: the summary `gp.api.v1.DraftSummary` carries, and the
@@ -629,6 +631,11 @@ pub struct Surface {
     /// The falls of Stakes out of touch, one a Stake, whose memo waits until
     /// their seat is told of them ([`Surface::issue_held_memos`]).
     held_memos: Vec<pharmakos_sim::events::Event>,
+    /// The private lines whose machine is out of touch ([`crate::held`]; M7's
+    /// `sense1b3`). Kept across a Lull, and saved with it.
+    held: HeldLines,
+    /// The homecomings captioned on the tick being read, one a seat and Stake.
+    homecomings: Vec<(SeatId, BeaconId)>,
     /// True once the match's end has been put in the pending slot as an
     /// `ended` save ([`Surface::persist_end`]), so it is written once.
     end_saved: bool,
@@ -812,6 +819,26 @@ fn in_record_order(mut rows: Vec<WardDrop>) -> Vec<WardDrop> {
     rows
 }
 
+/// When a seat is told what the recap's record notes of it
+/// ([`Surface::note_for_the_recap`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Told {
+    /// On the tick it happened.
+    AsItHappened,
+    /// On this later tick, its line having waited ([`crate::held`]).
+    Late(pharmakos_sim::math::quantity::Tick),
+}
+
+impl Told {
+    /// The tick `event` is told on.
+    const fn on(self, event: &pharmakos_sim::events::Event) -> pharmakos_sim::math::quantity::Tick {
+        match self {
+            Self::AsItHappened => event.tick,
+            Self::Late(tick) => tick,
+        }
+    }
+}
+
 /// How the sim told the gateway of a guarantor ([`Surface::name_guarantor`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Pledge {
@@ -901,6 +928,26 @@ pub(crate) struct WardDrop {
     /// Whether that guarantor had fallen by then: `false` when it stood and
     /// its holding no longer reached the ward.
     pub(crate) fell: bool,
+}
+
+impl BlastOwn {
+    /// What its row is kept by in the record.
+    const fn key(&self) -> (u8, u8) {
+        (self.seat.raw(), self.armament)
+    }
+}
+
+impl SentryFire {
+    /// What its row is kept by in the record.
+    const fn key(&self) -> SentryFireKey {
+        (
+            self.seat.raw(),
+            self.at,
+            self.machine,
+            self.card,
+            self.reading,
+        )
+    }
 }
 
 impl WardDrop {
@@ -1191,6 +1238,8 @@ impl Surface {
             stewards: std::collections::BTreeMap::new(),
             recycled: Vec::new(),
             held_memos: Vec::new(),
+            held: HeldLines::default(),
+            homecomings: Vec::new(),
             end_saved: false,
         })
     }
@@ -2337,6 +2386,7 @@ impl Surface {
                     memo: None,
                     place: None,
                     seen_ms: None,
+                    brought_to: None,
                     caption: None,
                     out_of_touch: false,
                 },
@@ -2596,6 +2646,7 @@ impl Surface {
             }
         }
         self.eliminate_the_fallen();
+        self.tell_held_lines(report.is_some_and(|report| report.segment_ended))?;
         self.issue_held_memos()?;
         let policy_moved =
             self.fog.unlocked_count() != unlocked_before || self.fog.ended() != ended_before;
@@ -2701,6 +2752,7 @@ impl Surface {
         }
         self.sync_time();
         self.absorb_events()?;
+        self.tell_held_lines(false)?;
         self.issue_held_memos()?;
         Ok(ended)
     }
@@ -2915,6 +2967,7 @@ impl Surface {
     /// business arrives naming no seat, because there is then nobody it may
     /// be shown to and showing it to everybody is the wrong default.
     fn absorb_events(&mut self) -> Result<(), Error> {
+        self.homecomings.clear();
         let Some(host) = self.host.as_mut() else {
             return Ok(());
         };
@@ -2970,10 +3023,11 @@ impl Surface {
                 Err(_) => None,
             });
             shot_sights.push(shot_sight(event, &self.fog, &sight));
-            self.last_told.note_loss(event, stamp);
+            self.last_told.note_loss(host.world(), event, stamp);
             stamps.push(stamp);
         }
         let captions = crate::caption::of_batch(&drained, &shot_sights);
+        let held = self.hold_untold(&drained, &stamps, &places)?;
         let anchor = self.feed_anchor;
         self.count_drops(ended)?;
         let refreshed = refreshes_by_seat(&drained);
@@ -2985,22 +3039,19 @@ impl Surface {
             .filter(|event| event.kind == pharmakos_sim::events::EventKind::SeatEliminated)
             .filter_map(|event| event.seat)
             .collect();
-        for ((((event, (stamp, out_of_touch)), shot_sight), place), caption) in drained
+        for (((((event, (stamp, out_of_touch)), shot_sight), place), caption), held) in drained
             .into_iter()
             .zip(stamps)
             .zip(shot_sights)
             .zip(places)
             .zip(captions)
+            .zip(held)
         {
-            self.note_for_the_recap(&event)?;
-            let kind = Kind::new(event.kind.name()).map_err(|error| {
-                Error::internal(said!(
-                    "the sim emitted `{}`, which this feed will not carry: {}",
-                    event.kind.name(),
-                    error.said()
-                ))
-            })?;
-            let audience = Self::audience_of(&event)?;
+            if held {
+                continue;
+            }
+            self.tell_the_mark_scanned(&event)?;
+            self.note_for_the_recap(&event, Told::AsItHappened)?;
             let at_ms = Ms::from_ticks(event.tick.since(anchor));
             // A Survey's refreshes of one tick are one line a seat, not one a
             // sighting (item 155 (3) 6's flood): the first stands for the rest.
@@ -3018,23 +3069,42 @@ impl Surface {
             if let Some(times) = times {
                 self.note_late_report(&event, times, place, &refreshed)?;
             }
-            self.feed.publish(
-                Event {
-                    at_ms,
-                    kind,
-                    text,
-                    audience,
-                    memo: None,
-                    place,
-                    seen_ms: times.map(|times| times.seen),
-                    caption,
-                    out_of_touch,
-                },
-                stamp,
-            )?;
+            let line = Event {
+                at_ms,
+                kind: kind_of(event.kind)?,
+                text,
+                audience: Self::audience_of(&event)?,
+                memo: None,
+                place,
+                seen_ms: times.map(|times| times.seen),
+                brought_to: None,
+                caption,
+                out_of_touch,
+            };
+            self.publish_at(line, (event.seat, event.told_at), stamp)?;
             self.issue_or_hold_memo(event, (stamp, out_of_touch), at_ms, &eliminated)?;
         }
         Ok(())
+    }
+
+    /// Publish `line`, told to `seat` at the Stake `stake` where one is named
+    /// (M7's `sense1b3`): it then names the Stake's place, and its caption is
+    /// the homecoming's ([`Surface::homecoming`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`SegmentFeed::publish`] and [`Surface::host`].
+    fn publish_at(
+        &mut self,
+        mut line: Event,
+        (seat, stake): (Option<SeatId>, Option<BeaconId>),
+        stamp: Witnesses,
+    ) -> Result<(), Error> {
+        if let (Some(seat), Some(stake)) = (seat, stake) {
+            line.brought_to = self.place_of_stake(stake)?;
+            line.caption = self.homecoming(seat, stake)?;
+        }
+        self.feed.publish(line, stamp)
     }
 
     /// Remember who saw each shot the tick just run fired (decisions-log item
@@ -3224,11 +3294,372 @@ impl Surface {
                 memo: Some(memo),
                 place: None,
                 seen_ms: None,
+                brought_to: None,
                 caption: None,
                 out_of_touch: false,
             },
             Witnesses::NONE,
         )
+    }
+
+    /// Hold the private lines of one drained batch whose machine is out of touch
+    /// ([`crate::held::placing`]), and say which they are: none in a Lull, and
+    /// none of a seat whose fog is lifted. A credit waits with the killing shot
+    /// it is for; one of another seat's killing shot, or of none, is told where
+    /// its seat saw the victim fall and otherwise waits for the Lull. A thing
+    /// of a seat's own that fell where the seat did not see it leaves a line of
+    /// its loss, beside the world's line of it.
+    ///
+    /// Called once the batch's losses are read ([`crate::own::LastTold::note_loss`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`HeldLines::hold`], [`Surface::ward_drop_of`] and
+    /// [`ViewFeed::note_challenge`].
+    fn hold_untold(
+        &mut self,
+        drained: &[pharmakos_sim::events::Event],
+        stamps: &[(Witnesses, bool)],
+        places: &[Option<pharmakos_proto::gp::v1::Voxel>],
+    ) -> Result<Vec<bool>, Error> {
+        use pharmakos_sim::events::EventKind;
+        let mut held = vec![false; drained.len()];
+        let mut shots: Vec<(SeatId, AssetId, Vec<Bearer>)> = Vec::new();
+        for ((event, stamp), held) in drained.iter().zip(stamps).zip(held.iter_mut()) {
+            if event.kind == EventKind::LossReported
+                && let Some(subject) = event.subject
+            {
+                self.held.forget_loss(subject);
+            }
+            let Some(line) = self.untold(event, *stamp)? else {
+                continue;
+            };
+            *held = line.of != Of::Loss;
+            if let (EventKind::KillingShot, Some(shot)) = (
+                event.kind,
+                pharmakos_sim::events::KillingShot::of_value(event.value),
+            ) {
+                shots.push((line.seat, shot.victim, line.bearers.clone()));
+            }
+            self.held.hold(line)?;
+        }
+        let shot = |seat: SeatId, victim: AssetId| {
+            drained.iter().any(|event| {
+                event.kind == EventKind::KillingShot
+                    && event.seat == Some(seat)
+                    && pharmakos_sim::events::KillingShot::of_value(event.value)
+                        .is_some_and(|shot| shot.victim == victim)
+            })
+        };
+        for ((event, place), held) in drained.iter().zip(places).zip(held.iter_mut()) {
+            let (EventKind::KillCredited, Some(seat), Some(victim)) =
+                (event.kind, event.seat, event.subject)
+            else {
+                continue;
+            };
+            if !self.told_by_report(seat)? {
+                continue;
+            }
+            let bearers = shots
+                .iter()
+                .find(|(of, killed, _)| (*of, *killed) == (seat, victim))
+                .map(|(.., bearers)| bearers.clone());
+            let (part, bearers) = match bearers {
+                Some(bearers) => (Part::Enemy, bearers),
+                None if place.is_some() || shot(seat, victim) => continue,
+                None => (Part::Own, Vec::new()),
+            };
+            let world = self.host()?.world();
+            let mut line = HeldLine::new(world, (seat, event), part, bearers);
+            line.credit = Credit {
+                shared: drained.iter().any(|other| {
+                    other.kind == event.kind
+                        && other.subject == event.subject
+                        && other.seat != event.seat
+                }),
+                commander: victim.tag() == AssetId::TAG_UNIT
+                    && self.seats.iter().any(|slot| {
+                        world
+                            .commander_of(slot.seat)
+                            .map(pharmakos_sim::tables::UnitId::raw)
+                            == Some(victim.index())
+                    }),
+            };
+            *held = true;
+            self.held.hold(line)?;
+        }
+        Ok(held)
+    }
+
+    /// How many private lines the gateway let go for want of room since the
+    /// match began or was resumed ([`crate::held::HELD_LINES_A_SEAT`]).
+    ///
+    /// Host-side: no handler tells a seat of it.
+    #[must_use]
+    pub const fn held_lines_dropped(&self) -> u64 {
+        self.held.dropped()
+    }
+
+    /// Whether `seat` is told its own things by their last reports now
+    /// ([`crate::own::told_by_report`]).
+    fn told_by_report(&self, seat: SeatId) -> Result<bool, Error> {
+        let phase = self.host()?.runner().phase();
+        Ok(crate::own::told_by_report(
+            Viewer::Seat(seat),
+            phase,
+            &self.fog,
+        ))
+    }
+
+    /// The line `event` leaves held, `stamp` as [`stamp_of`] gives it, or `None`
+    /// where there is none to hold ([`Surface::hold_untold`]); a credit's is
+    /// that function's to make.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::hold_untold`].
+    fn untold(
+        &mut self,
+        event: &pharmakos_sim::events::Event,
+        (witnesses, out_of_touch): (Witnesses, bool),
+    ) -> Result<Option<HeldLine>, Error> {
+        use pharmakos_sim::events::EventKind;
+        let Some(seat) = event.seat else {
+            return Ok(None);
+        };
+        if matches!(
+            event.kind,
+            EventKind::UnitDestroyed | EventKind::StructureDestroyed | EventKind::BeaconDestroyed
+        ) {
+            let untold = out_of_touch && !witnesses.contains(seat);
+            return Ok(untold.then(|| HeldLine::loss(seat, event)));
+        }
+        let Placing::Held(machine, part) = crate::held::placing(event) else {
+            return Ok(None);
+        };
+        if !self.told_by_report(seat)? {
+            return Ok(None);
+        }
+        let world = self.host()?.world();
+        let Some(bearers) = crate::held::bearers_of(world, &self.last_told, event, machine) else {
+            return Ok(None);
+        };
+        let mut line = HeldLine::new(world, (seat, event), part, bearers);
+        if event.kind == EventKind::WardDropped {
+            line.drop = Some(self.ward_drop_of(event)?);
+        }
+        if event.kind == EventKind::ChallengePassed {
+            // The test switch's view counts it as it happens, and the seat's
+            // own once it is told.
+            let stake = challenged_stake(world, seat, event)?;
+            if let (Some((raw, _)), Some(feed)) = (
+                stake,
+                self.unreported.as_mut().and_then(UnreportedView::feed_mut),
+            ) {
+                feed.note_challenge(raw)?;
+            }
+        }
+        Ok(Some(line))
+    }
+
+    /// Tell each seat the held lines the tick just run lets it know of
+    /// ([`HeldLines::tell`]), in the order they happened. `closing` on a Push's
+    /// last tick, when a seat's commander tells what the Stakes it stands by
+    /// know. Allocates nothing while no line is held, the tick path's common
+    /// case.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::tell_held`] and [`HeldLines::tell`].
+    fn tell_held_lines(&mut self, closing: bool) -> Result<(), Error> {
+        if self.held.is_empty() {
+            return Ok(());
+        }
+        let told = {
+            let Surface {
+                held,
+                host,
+                last_told,
+                fog,
+                ..
+            } = self;
+            let host = host
+                .as_ref()
+                .ok_or_else(|| Error::internal("lines are held and no match is hosted"))?;
+            held.tell(&crate::held::Moment {
+                world: host.world(),
+                last_told,
+                fog,
+                phase: host.runner().phase(),
+                closing,
+            })?
+        };
+        let marked = told
+            .iter()
+            .any(|(line, _)| line.event.kind == pharmakos_sim::events::EventKind::MarkedAgainst);
+        for (line, how) in told {
+            self.tell_held(&line, how)?;
+        }
+        // The record of a Push that closed on this tick names the Stakes in
+        // doubt its seat knows of, and a mark told now is one more.
+        let now = self.host()?.world().tick();
+        if marked && self.recap_tick == Some(now) {
+            let doubt = stakes_in_doubt(self.host()?.world(), &self.held)?;
+            if let Some(facts) = self.recap.as_mut() {
+                facts.tampering.get_or_insert_with(Tampering::default).doubt = doubt;
+            }
+        }
+        Ok(())
+    }
+
+    /// The mark held against the Stake a `stake_scanned` is of, told just before
+    /// it: the seat's commander has read there what put the Stake in doubt.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::tell_held`].
+    fn tell_the_mark_scanned(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
+        if event.kind != pharmakos_sim::events::EventKind::StakeScanned {
+            return Ok(());
+        }
+        let Some(stake) = event.subject else {
+            return Ok(());
+        };
+        match self.held.take_mark(stake) {
+            Some(line) => self.tell_held(&line, Telling::Whole(Some(BeaconId::new(stake.index())))),
+            None => Ok(()),
+        }
+    }
+
+    /// Put one held line on its seat's feed, and what it tells in the recap's
+    /// record, on the tick just run.
+    ///
+    /// # Errors
+    ///
+    /// As [`SegmentFeed::publish`], [`Surface::note_for_the_recap`] and
+    /// [`Surface::issue_memo`], and [`crate::error::Code::Internal`] for a time
+    /// past an `i32` of milliseconds.
+    fn tell_held(&mut self, line: &HeldLine, how: Telling) -> Result<(), Error> {
+        use pharmakos_sim::events::EventKind;
+        let now = self.host()?.world().tick();
+        let at_ms = Ms::from_ticks(now.since(self.feed_anchor));
+        let event = &line.event;
+        let (whole, seen, stake) = match how {
+            Telling::Whole(stake) => (true, line.seen, stake),
+            Telling::Lifted => (true, true, None),
+            Telling::Own => (false, false, None),
+        };
+        let place = event
+            .at
+            .filter(|_| seen)
+            .map(crate::view::voxel_of_position);
+        let (kind, words) = if line.of == Of::Loss {
+            (EventKind::LossReported, crate::strings::lost_untold(event))
+        } else if !whole
+            && event.kind == EventKind::AttackEnded
+            && crate::held::ended_by_the_target(event.value)
+        {
+            (event.kind, crate::strings::attack_over(event))
+        } else {
+            let sight = if seen {
+                crate::strings::ShotSight::Seen
+            } else {
+                crate::strings::ShotSight::Unseen
+            };
+            let words = match event.kind {
+                EventKind::KillingShot => crate::strings::killing_shot_line(event, sight),
+                _ => crate::strings::event_text(event),
+            };
+            (event.kind, words)
+        };
+        let carried = carried_ms(event)?;
+        let times = if line.of == Of::Loss || (now == event.tick && carried == 0) {
+            None
+        } else {
+            let ago = Ms::from_ticks(now.since(event.tick));
+            let seen = i32::try_from(carried)
+                .ok()
+                .and_then(|carried| ago.raw().checked_add(carried))
+                .and_then(|ago| at_ms.raw().checked_sub(ago))
+                .map(Ms::new)
+                .ok_or_else(|| Error::internal("a line is told too long after it happened"))?;
+            Some(crate::strings::ReportTimes {
+                told: at_ms,
+                seen,
+                several: false,
+            })
+        };
+        let text = match times {
+            Some(times) => crate::strings::with_times(&words, times),
+            None => words,
+        };
+        if line.of != Of::Loss {
+            match line.drop {
+                Some(drop) => self.push_ward_drop(drop, now),
+                None => self.note_for_the_recap(event, Told::Late(now))?,
+            }
+        }
+        let told = Event {
+            at_ms,
+            kind: kind_of(kind)?,
+            text,
+            audience: Audience::Private(line.seat),
+            memo: None,
+            place,
+            seen_ms: times.map(|times| times.seen),
+            brought_to: None,
+            caption: None,
+            out_of_touch: false,
+        };
+        self.publish_at(told, (Some(line.seat), stake), Witnesses::NONE)?;
+        if line.of == Of::Loss {
+            return Ok(());
+        }
+        let out = self.fog.eliminated();
+        self.issue_memo(event, at_ms, &out)
+    }
+
+    /// The caption of the first late line told to `seat` at `stake` on this
+    /// tick: one homecoming, one caption, whatever it brought. None in a Lull,
+    /// where nobody watches.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::host`].
+    fn homecoming(
+        &mut self,
+        seat: SeatId,
+        stake: BeaconId,
+    ) -> Result<Option<crate::caption::Caption>, Error> {
+        let host = self.host()?;
+        let named = pharmakos_sim::knowledge::AssetId::of_beacon(stake)
+            .ok()
+            .and_then(|asset| standing_ordinal(host.world(), asset.raw()));
+        let Some(ordinal) = named else {
+            return Ok(None);
+        };
+        if host.runner().phase() == MatchPhase::Lull || self.homecomings.contains(&(seat, stake)) {
+            return Ok(None);
+        }
+        self.homecomings.push((seat, stake));
+        Ok(Some(crate::caption::Caption::Homecoming { stake: ordinal }))
+    }
+
+    /// Where the Stake `stake` stands, for the line brought to it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::host`].
+    fn place_of_stake(
+        &self,
+        stake: BeaconId,
+    ) -> Result<Option<pharmakos_proto::gp::v1::Voxel>, Error> {
+        let beacons = self.host()?.world().beacons();
+        Ok(beacons
+            .row_of(stake)
+            .ok()
+            .and_then(|row| beacons.positions().get(row.index()))
+            .map(|at| crate::view::voxel_of(*at)))
     }
 
     /// Keep what a segment's end tells the recap ([`RecapFacts`]).
@@ -3250,7 +3681,13 @@ impl Surface {
     /// segment end before it, a `step_failed` names no seat, a `fired_on_card`
     /// names no seat or no place, or the grid's shed read refuses: each is the
     /// sim and this crate disagreeing about the event's shape.
-    fn note_for_the_recap(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
+    ///
+    /// `told` is when its seat is told it, which is the record it goes in.
+    fn note_for_the_recap(
+        &mut self,
+        event: &pharmakos_sim::events::Event,
+        told: Told,
+    ) -> Result<(), Error> {
         use pharmakos_sim::events::EventKind;
         match event.kind {
             EventKind::SegmentEnded => {
@@ -3262,7 +3699,7 @@ impl Surface {
                 })?;
                 let host = self.host()?;
                 let world = host.world();
-                let doubt = stakes_in_doubt(world)?;
+                let doubt = stakes_in_doubt(world, &self.held)?;
                 let facts = RecapFacts {
                     round: host.runner().round(),
                     ticks,
@@ -3312,6 +3749,7 @@ impl Surface {
                 self.recap = Some(facts);
                 self.recap_tick = Some(event.tick);
                 self.recap_lost = None;
+                self.held.record(event.tick)?;
             }
             EventKind::StepFailed => {
                 let seat = event.seat.ok_or_else(|| {
@@ -3319,8 +3757,8 @@ impl Surface {
                 })?;
                 self.segment_failures.push((seat, event.value));
             }
-            EventKind::FiredOnCard => self.count_sentry_fire(event)?,
-            EventKind::BlastHitOwn => self.count_blast_own(event)?,
+            EventKind::FiredOnCard => self.count_sentry_fire(event, told)?,
+            EventKind::BlastHitOwn => self.count_blast_own(event, told)?,
             EventKind::StakeUnderwritten => {
                 let guarantor = event.subject.ok_or_else(|| {
                     Error::internal("a Stake was underwritten and the sim named no Stake")
@@ -3333,16 +3771,19 @@ impl Surface {
                 })?;
                 self.name_guarantor(guarantor, Pledge::Covering)?;
             }
-            EventKind::WardDropped => self.note_ward_drop(event)?,
+            EventKind::WardDropped => {
+                let drop = self.ward_drop_of(event)?;
+                self.push_ward_drop(drop, event.tick);
+            }
             EventKind::ProofEntered
             | EventKind::BookClean
             | EventKind::ChallengePassed
             | EventKind::StakeCountersigned
-            | EventKind::BenchLost => self.note_study(event)?,
+            | EventKind::BenchLost => self.note_study(event, told)?,
             EventKind::TamperDone
             | EventKind::TamperBroken
             | EventKind::MarkedAgainst
-            | EventKind::StakeScanned => self.note_tampering(event)?,
+            | EventKind::StakeScanned => self.note_tampering(event, told)?,
             EventKind::Settled => self.note_settled(event)?,
             _ => {}
         }
@@ -3377,59 +3818,33 @@ impl Surface {
     /// [`crate::error::Code::Internal`] for an event the sim never writes:
     /// no seat or place, a card past a rote's places, a reading this build
     /// does not name, or a count past a `u32`.
-    fn count_sentry_fire(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
-        let seat = event.seat.ok_or_else(|| {
-            Error::internal("a Sentry fired on a card and the sim named no seat for it")
-        })?;
-        let at = event.at.ok_or_else(|| {
-            Error::internal("a Sentry fired on a card and the sim named no place for it")
-        })?;
-        let at = crate::view::voxel_of_position(at);
-        let fire = crate::strings::CardFire::of(event.value);
-        // A card's place in a rote, from 1: the bound the save holds a
-        // record to (`last_push`'s `check_sentry_fire`), held here too,
-        // so the gateway never writes a save it would refuse.
-        let card = match u8::try_from(fire.card) {
-            Ok(card) if card >= 1 && usize::from(card) <= pharmakos_sim::rote::MAX_ROTE_CARDS => {
-                card
+    fn count_sentry_fire(
+        &mut self,
+        event: &pharmakos_sim::events::Event,
+        told: Told,
+    ) -> Result<(), Error> {
+        let (key, own_unit) = card_fire(event)?;
+        let (seat, at, machine, card, reading) = key;
+        let (own, other) = match self.recap.as_mut() {
+            Some(facts) if self.recap_tick == Some(told.on(event)) => {
+                let rows = facts.sentry_fire.get_or_insert_with(Vec::new);
+                let row = row_of(rows, &key, SentryFire::key, || SentryFire {
+                    seat: SeatId::new(seat),
+                    at,
+                    machine,
+                    card,
+                    reading,
+                    own: 0,
+                    other: 0,
+                })?;
+                (&mut row.own, &mut row.other)
             }
             _ => {
-                return Err(Error::internal(said!(
-                    "a Sentry fired on card {}, which is not a card's place in a rote",
-                    fire.card
-                )));
+                let (own, other) = self.segment_sentry_fire.entry(key).or_insert((0, 0));
+                (own, other)
             }
         };
-        // The card's reading (S4's slice 2), one this build names: the
-        // bound the save holds a record to, held here too. The sim writes
-        // one on every line, so none (0) is a line this build never wrote.
-        let reading = u8::try_from(fire.reading)
-            .ok()
-            .and_then(pharmakos_sim::rote::Reading::from_id)
-            .ok_or_else(|| {
-                Error::internal(said!(
-                    "a Sentry fired on a card whose reading {} this build does not name",
-                    fire.reading
-                ))
-            })?;
-        let machine = fire.machine.ok_or_else(|| {
-            Error::internal("a gun fired on a card and named a machine this build does not")
-        })?;
-        let (own, other) = self
-            .segment_sentry_fire
-            .entry((
-                seat.raw(),
-                [at.x, at.y, at.z],
-                machine.id(),
-                card,
-                reading.id(),
-            ))
-            .or_insert((0, 0));
-        let count = if fire.target_seat == i64::from(seat.raw()) {
-            own
-        } else {
-            other
-        };
+        let count = if own_unit { own } else { other };
         *count = count
             .checked_add(1)
             .ok_or_else(|| Error::internal("a gun opened fire more times than a count holds"))?;
@@ -3479,8 +3894,13 @@ impl Surface {
     /// [`crate::error::Code::Internal`] for an event the sim never writes:
     /// no seat, no Stake or place, a line this build does not name, an
     /// amount past its bits, or a count past a `u32`.
-    fn note_study(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
+    fn note_study(
+        &mut self,
+        event: &pharmakos_sim::events::Event,
+        told: Told,
+    ) -> Result<(), Error> {
         use pharmakos_sim::events::EventKind;
+        let told_on = told.on(event);
         let seat = event
             .seat
             .ok_or_else(|| Error::internal("the sim told a seat's study and named no seat"))?;
@@ -3528,7 +3948,7 @@ impl Surface {
                 let line = line_of(event.value)?;
                 let loose = amount(event.value >> 8)?;
                 let rows = match self.recap.as_mut() {
-                    Some(facts) if self.recap_tick == Some(event.tick) => {
+                    Some(facts) if self.recap_tick == Some(told_on) => {
                         facts.study.get_or_insert_with(Vec::new)
                     }
                     _ => &mut self.segment_study,
@@ -3536,19 +3956,22 @@ impl Surface {
                 return count_bench_closed(rows, seat, stake, line, loose);
             }
             EventKind::ChallengePassed => {
-                let at = event.at.ok_or_else(|| {
-                    Error::internal("a challenge was passed and the sim named no place for it")
-                })?;
-                let stake = stake_at(world, seat, crate::view::voxel_of_position(at));
+                let stake = challenged_stake(world, seat, event)?;
                 let kept = u32::from((event.value >> 32) & 1 == 1);
                 if let Some((raw, _)) = stake {
-                    for feed in each_feed(&mut self.views, &mut self.unreported) {
-                        feed.note_challenge(raw)?;
+                    match told {
+                        Told::AsItHappened => {
+                            for feed in each_feed(&mut self.views, &mut self.unreported) {
+                                feed.note_challenge(raw)?;
+                            }
+                        }
+                        // The test switch's view counted it as it happened.
+                        Told::Late(_) => self.views.note_challenge(raw)?,
                     }
                 }
                 let stake = stake.map(|(_, ordinal)| ordinal);
                 let rows = match self.recap.as_mut() {
-                    Some(facts) if self.recap_tick == Some(event.tick) => {
+                    Some(facts) if self.recap_tick == Some(told_on) => {
                         facts.study.get_or_insert_with(Vec::new)
                     }
                     _ => &mut self.segment_study,
@@ -3558,7 +3981,7 @@ impl Surface {
             _ => return Ok(()),
         };
         match self.recap.as_mut() {
-            Some(facts) if self.recap_tick == Some(event.tick) => {
+            Some(facts) if self.recap_tick == Some(told_on) => {
                 facts.study.get_or_insert_with(Vec::new).push(note);
             }
             _ => self.segment_study.push(note),
@@ -3576,7 +3999,11 @@ impl Surface {
     ///
     /// [`crate::error::Code::Internal`] for an event the sim never writes: no
     /// seat, no place, no subject, or a value this build cannot read.
-    fn note_tampering(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
+    fn note_tampering(
+        &mut self,
+        event: &pharmakos_sim::events::Event,
+        when: Told,
+    ) -> Result<(), Error> {
         let named = || pharmakos_proto::json::grammar::quoted(event.kind.name());
         let seat = event
             .seat
@@ -3601,21 +4028,29 @@ impl Surface {
             self.enemy_stake_number(seat, home_stake(world, subject))
         };
         let at = crate::view::voxel_of_position(at);
+        // When it happened, or, for one of an earlier Push, when it was told.
+        let after = if event.tick >= self.feed_anchor {
+            event.tick
+        } else {
+            when.on(event)
+        }
+        .since(self.feed_anchor);
         let note = TamperNote {
             seat,
-            after: event.tick.since(self.feed_anchor),
+            after,
             stake,
             at: [at.x, at.y, at.z],
             told,
         };
-        match self.recap.as_mut() {
-            Some(facts) if self.recap_tick == Some(event.tick) => facts
-                .tampering
-                .get_or_insert_with(Tampering::default)
-                .notes
-                .push(note),
-            _ => self.segment_tampering.push(note),
-        }
+        let notes = match self.recap.as_mut() {
+            Some(facts) if self.recap_tick == Some(when.on(event)) => {
+                &mut facts.tampering.get_or_insert_with(Tampering::default).notes
+            }
+            _ => &mut self.segment_tampering,
+        };
+        // In the order they happened: one told late goes among the rest.
+        let at = notes.partition_point(|held| held.after <= note.after);
+        notes.insert(at, note);
         Ok(())
     }
 
@@ -3626,8 +4061,8 @@ impl Surface {
     ///
     /// # Errors
     ///
-    /// [`crate::error::Code::Internal`] for a line told to no seat, or of a
-    /// kind no report is told by.
+    /// [`crate::error::Code::Internal`] for a find or a refresh told to no
+    /// seat, or a refresh no count stands for.
     fn note_late_report(
         &mut self,
         event: &pharmakos_sim::events::Event,
@@ -3652,7 +4087,9 @@ impl Surface {
                 .and_then(core::num::NonZeroU32::new)
                 .map(Reported::Refreshed)
                 .ok_or_else(refused)?,
-            _ => return Err(refused()),
+            // The recap tells the finds and refreshes a scout or a commander
+            // brought; the feed tells every other late line.
+            _ => return Ok(()),
         };
         let report = LateReport {
             seat,
@@ -3681,14 +4118,16 @@ impl Surface {
 
     /// Note one `ward_dropped` for the recap's record (M4's surety;
     /// decisions-log item 321): the seat, when, the ward's name, the name of
-    /// the guarantor that covered it, and whether that guarantor had fallen.
+    /// the guarantor that covered it, and whether that guarantor had fallen, as
+    /// far as the seat has been told. Read as the event arrives, while its names
+    /// can be ([`Surface::push_ward_drop`] files it).
     ///
     /// # Errors
     ///
     /// [`crate::error::Code::Internal`] for an event the sim never writes: no
     /// seat or ward, a ward that does not stand, or a guarantor this gateway
     /// never saw stand.
-    fn note_ward_drop(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
+    fn ward_drop_of(&self, event: &pharmakos_sim::events::Event) -> Result<WardDrop, Error> {
         let seat = event
             .seat
             .ok_or_else(|| Error::internal("a ward lost its cover and the sim named no seat"))?;
@@ -3712,25 +4151,29 @@ impl Surface {
                 guarantor
             ))
         })?;
-        let fell = standing_ordinal(world, guarantor).is_none();
-        let drop = WardDrop {
+        let fell = standing_ordinal(world, guarantor).is_none()
+            && !self.last_told.fell_untold(AssetId::new(guarantor));
+        Ok(WardDrop {
             seat,
             after: event.tick.since(self.feed_anchor),
             ward,
             guarantor: named,
             fell,
-        };
-        // The closing tick's surety pass runs after its `segment_ended`, so
-        // its drops are the closed segment's, told in its record.
+        })
+    }
+
+    /// File `drop`, told on `tick`. The closing tick's surety pass runs after its
+    /// `segment_ended`, so its drops are the closed segment's, told in its
+    /// record.
+    fn push_ward_drop(&mut self, drop: WardDrop, tick: pharmakos_sim::math::quantity::Tick) {
         match self.recap.as_mut() {
-            Some(facts) if self.recap_tick == Some(event.tick) => {
+            Some(facts) if self.recap_tick == Some(tick) => {
                 let rows = facts.ward_drops.get_or_insert_with(Vec::new);
                 rows.push(drop);
                 rows.sort_unstable_by_key(WardDrop::order);
             }
             _ => self.segment_ward_drops.push(drop),
         }
-        Ok(())
     }
 
     /// Count one `blast_hit_own` for the recap's record (M3; decisions-log
@@ -3742,7 +4185,11 @@ impl Surface {
     /// [`crate::error::Code::Internal`] for an event the sim never writes: no
     /// seat, an armament this build does not name, a blast that held none of
     /// the seat's own, bits past the layout, or a count past a `u32`.
-    fn count_blast_own(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
+    fn count_blast_own(
+        &mut self,
+        event: &pharmakos_sim::events::Event,
+        told: Told,
+    ) -> Result<(), Error> {
         let seat = event.seat.ok_or_else(|| {
             Error::internal("a blast hit its own and the sim named no seat for it")
         })?;
@@ -3757,10 +4204,23 @@ impl Surface {
                 event.value
             )));
         };
-        let (shells, hits) = self
-            .segment_blast_own
-            .entry((seat.raw(), armament))
-            .or_insert((0, 0));
+        let key = (seat.raw(), armament);
+        let (shells, hits) = match self.recap.as_mut() {
+            Some(facts) if self.recap_tick == Some(told.on(event)) => {
+                let rows = facts.blast_own.get_or_insert_with(Vec::new);
+                let row = row_of(rows, &key, BlastOwn::key, || BlastOwn {
+                    seat,
+                    armament,
+                    shells: 0,
+                    hits: 0,
+                })?;
+                (&mut row.shells, &mut row.hits)
+            }
+            _ => {
+                let (shells, hits) = self.segment_blast_own.entry(key).or_insert((0, 0));
+                (shells, hits)
+            }
+        };
         *shells = shells
             .checked_add(1)
             .ok_or_else(|| Error::internal("more blasts hit their own than a count holds"))?;
@@ -3878,7 +4338,7 @@ impl Surface {
     /// # Errors
     ///
     /// [`crate::error::Code::Internal`] when a private kind names no seat.
-    fn audience_of(event: &pharmakos_sim::events::Event) -> Result<Audience, Error> {
+    pub fn audience_of(event: &pharmakos_sim::events::Event) -> Result<Audience, Error> {
         use pharmakos_sim::events::EventKind;
         match event.kind {
             EventKind::MatchStarted
@@ -4059,7 +4519,12 @@ impl Surface {
             | EventKind::TamperDone
             | EventKind::TamperBroken
             | EventKind::MarkedAgainst
-            | EventKind::StakeScanned => event.seat.map(Audience::Private).ok_or_else(|| {
+            | EventKind::StakeScanned
+            // M7's `sense1b3`: news of a seat's own Stake, cable or thing,
+            // which its own machines saw.
+            | EventKind::HandReported
+            | EventKind::CutFound
+            | EventKind::LossReported => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
         }
@@ -4717,7 +5182,7 @@ impl Surface {
                 .set_enemy_grade(&handle, grade)
                 .map_err(|error| scope_refused(&error))?;
         }
-        push_own_licence_facts(world, seat, &mut scope)?;
+        push_own_licence_facts(world, &self.held, seat, &mut scope)?;
         // M4's `sur2`: each ward's guarantors, after its holdfast facts, so
         // the scope's check reads the two together.
         push_own_guarantors(world, &own_stake_names(world, seat)?, &mut scope)?;
@@ -5402,14 +5867,7 @@ impl Surface {
                 // (decisions-log item 279; [`Event::told_at`]). A line the
                 // viewer sees was already filtered by that place.
                 if let Some(at) = event.told_at() {
-                    entries.push((
-                        String::from("at"),
-                        Json::Object(vec![
-                            (String::from("x"), Json::Number(at.x.to_string())),
-                            (String::from("y"), Json::Number(at.y.to_string())),
-                            (String::from("z"), Json::Number(at.z.to_string())),
-                        ]),
-                    ));
+                    entries.push((String::from("at"), voxel_json(at)));
                 }
                 // `Event.seen_ms`, on a line its seat was told later than what
                 // it tells was seen ([`Event::seen_ms`]).
@@ -5418,6 +5876,11 @@ impl Surface {
                         String::from("seen_ms"),
                         Json::Number(seen.raw().to_string()),
                     ));
+                }
+                // `Event.told_at`, on a line brought to one of the seat's Stakes
+                // ([`Event::brought_to`]).
+                if let Some(at) = event.brought_to {
+                    entries.push((String::from("told_at"), voxel_json(at)));
                 }
                 // `Event.ledger_memo`, on a memo's line and no other: the
                 // same text as `text`, and which memo (S3's plan, E5).
@@ -5476,6 +5939,15 @@ impl Surface {
     }
 }
 
+/// A place on the wire (`gp.v1.Voxel`).
+fn voxel_json(at: pharmakos_proto::gp::v1::Voxel) -> Json {
+    Json::Object(vec![
+        (String::from("x"), Json::Number(at.x.to_string())),
+        (String::from("y"), Json::Number(at.y.to_string())),
+        (String::from("z"), Json::Number(at.z.to_string())),
+    ])
+}
+
 /// The ordinal of the beacon whose raw asset id is `raw`, where that beacon
 /// stands: `None` for an id that names no beacon, or one whose row is freed,
 /// taken again or holds no living beacon.
@@ -5516,18 +5988,22 @@ fn home_stake(
         .map(|home| home.raw())
 }
 
-/// Each standing Stake in doubt, by its seat and its own name's ordinal,
-/// ascending ([`Tampering::doubt`]).
+/// Each standing Stake its seat knows to be in doubt ([`HeldLines::tells_doubt`]),
+/// by its seat and its own name's ordinal, ascending ([`Tampering::doubt`]).
 ///
 /// # Errors
 ///
 /// [`crate::error::Code::Internal`] for a beacon column shorter than its
 /// table.
-fn stakes_in_doubt(world: &pharmakos_sim::world::World) -> Result<Vec<(SeatId, u32)>, Error> {
+fn stakes_in_doubt(
+    world: &pharmakos_sim::world::World,
+    held: &HeldLines,
+) -> Result<Vec<(SeatId, u32)>, Error> {
     let beacons = world.beacons();
     let mut found: Vec<(u8, u32)> = Vec::new();
     for row in 0..beacons.ids().len() {
-        if column_of(beacons.in_doubt(), row, "doubt")? && beacons.stands(row) {
+        let stake = BeaconId::new(column_of(beacons.ids(), row, "id")?);
+        if held.tells_doubt(world, stake) && beacons.stands(row) {
             found.push((
                 column_of(beacons.seats(), row, "seat")?,
                 column_of(beacons.ordinals(), row, "ordinal")?,
@@ -5539,6 +6015,135 @@ fn stakes_in_doubt(world: &pharmakos_sim::world::World) -> Result<Vec<(SeatId, u
         .into_iter()
         .map(|(seat, ordinal)| (SeatId::new(seat), ordinal))
         .collect())
+}
+
+/// The Stake of `seat` whose machine passed the challenge `event` tells of, as
+/// [`stake_at`] gives it.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for an event that names no place, which the
+/// sim never writes.
+fn challenged_stake(
+    world: &pharmakos_sim::world::World,
+    seat: SeatId,
+    event: &pharmakos_sim::events::Event,
+) -> Result<Option<(u32, u32)>, Error> {
+    let at = event
+        .at
+        .ok_or_else(|| Error::internal("a challenge was passed and the sim named no place"))?;
+    Ok(stake_at(world, seat, crate::view::voxel_of_position(at)))
+}
+
+/// The row of `rows`, kept in the order of `key_of`, that `key` names, `opened`
+/// in its place when there is none.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a place past the rows, which a search of
+/// them never gives.
+fn row_of<'a, T, K: Ord>(
+    rows: &'a mut Vec<T>,
+    key: &K,
+    key_of: impl Fn(&T) -> K,
+    opened: impl FnOnce() -> T,
+) -> Result<&'a mut T, Error> {
+    let at = match rows.binary_search_by(|row| key_of(row).cmp(key)) {
+        Ok(at) => at,
+        Err(at) => {
+            rows.insert(at, opened());
+            at
+        }
+    };
+    rows.get_mut(at)
+        .ok_or_else(|| Error::internal("a recap's row is not where it was put"))
+}
+
+/// What a `fired_on_card` counts by in the recap's record, and whether the unit
+/// the gun opened on was its own seat's.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for an event the sim never writes: no seat
+/// or place, a card past a rote's places, or a reading or a machine this build
+/// does not name.
+fn card_fire(event: &pharmakos_sim::events::Event) -> Result<(SentryFireKey, bool), Error> {
+    let seat = event.seat.ok_or_else(|| {
+        Error::internal("a Sentry fired on a card and the sim named no seat for it")
+    })?;
+    let at = event.at.ok_or_else(|| {
+        Error::internal("a Sentry fired on a card and the sim named no place for it")
+    })?;
+    let at = crate::view::voxel_of_position(at);
+    let fire = crate::strings::CardFire::of(event.value);
+    // A card's place in a rote, from 1: the bound the save holds a
+    // record to (`last_push`'s `check_sentry_fire`), held here too,
+    // so the gateway never writes a save it would refuse.
+    let card = match u8::try_from(fire.card) {
+        Ok(card) if card >= 1 && usize::from(card) <= pharmakos_sim::rote::MAX_ROTE_CARDS => card,
+        _ => {
+            return Err(Error::internal(said!(
+                "a Sentry fired on card {}, which is not a card's place in a rote",
+                fire.card
+            )));
+        }
+    };
+    // The card's reading (S4's slice 2), one this build names: the
+    // bound the save holds a record to, held here too. The sim writes
+    // one on every line, so none (0) is a line this build never wrote.
+    let reading = u8::try_from(fire.reading)
+        .ok()
+        .and_then(pharmakos_sim::rote::Reading::from_id)
+        .ok_or_else(|| {
+            Error::internal(said!(
+                "a Sentry fired on a card whose reading {} this build does not name",
+                fire.reading
+            ))
+        })?;
+    let machine = fire.machine.ok_or_else(|| {
+        Error::internal("a gun fired on a card and named a machine this build does not")
+    })?;
+    Ok((
+        (
+            seat.raw(),
+            [at.x, at.y, at.z],
+            machine.id(),
+            card,
+            reading.id(),
+        ),
+        fire.target_seat == i64::from(seat.raw()),
+    ))
+}
+
+/// Whether `event`'s line and its note in the recap can be told: what a line held
+/// in a save is held to, since the sim never writes one that cannot.
+fn reads_when_told(event: &pharmakos_sim::events::Event) -> bool {
+    use pharmakos_sim::events::{CardSkipped, EventKind, KillingShot};
+    event.subject.is_some()
+        && match event.kind {
+            EventKind::FiredOnCard => card_fire(event).is_ok(),
+            EventKind::MarkedAgainst => TamperTold::of(event).is_some() && event.at.is_some(),
+            EventKind::ChallengePassed => event.at.is_some(),
+            EventKind::KillingShot => KillingShot::of_value(event.value).is_some(),
+            EventKind::CardSkipped => CardSkipped::of_value(event.value).is_some(),
+            _ => true,
+        }
+}
+
+/// The feed's name for a kind of the sim's.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a name the feed's rule refuses, which
+/// would mean the two spellings of item 97's rule had drifted apart.
+fn kind_of(kind: pharmakos_sim::events::EventKind) -> Result<Kind, Error> {
+    Kind::new(kind.name()).map_err(|error| {
+        Error::internal(said!(
+            "the sim emitted `{}`, which this feed will not carry: {}",
+            kind.name(),
+            error.said()
+        ))
+    })
 }
 
 /// The standing beacon of `seat` at `at`, as its raw beacon id and its
@@ -5832,6 +6437,7 @@ fn push_enemy_beacons(
 /// neither of which a world that loaded can hold.
 fn push_own_licence_facts(
     world: &pharmakos_sim::world::World,
+    held: &HeldLines,
     seat: SeatId,
     scope: &mut VerifierScope,
 ) -> Result<(), Error> {
@@ -5894,7 +6500,7 @@ fn push_own_licence_facts(
                 (true, true) => pharmakos_verifier::Roll::Joined,
             },
             warded: world.is_warded(beacon),
-            doubt: if column_of(beacons.in_doubt(), index, "doubt")? {
+            doubt: if held.tells_doubt(world, beacon) {
                 pharmakos_verifier::Doubt::InDoubt
             } else {
                 pharmakos_verifier::Doubt::Clear
@@ -6359,8 +6965,8 @@ fn each_feed<'a>(
 /// it is told to who saw it, its seat among them, as any other
 /// line of the world is. Never one about a thing in touch, one that names no
 /// thing (a shell landed, a charge went off, a crater refilled), one of a Lull,
-/// where a seat knows all its own, or a seat's private line, which waits for
-/// `sense1b3` to carry it home.
+/// where a seat knows all its own, or a seat's private line, which waits for its
+/// machine ([`crate::held`]).
 fn about_one_out_of_touch(
     host: &Host,
     fog: &FogPolicy,
@@ -6441,8 +7047,10 @@ fn private_place<V: crate::fog::Vision>(
 /// where nothing that tells the seat sees the place any more. The place is
 /// told where the seat's own picture holds that look: of the line's subject, at
 /// the line's place, told on the line's tick. It is then a place the seat's
-/// knowledge already lists, and the line adds nothing to it. `None` for every
-/// other kind, whose line may be about a place the seat was never told.
+/// knowledge already lists, and the line adds nothing to it. News told is the
+/// word of its place itself (M7's `sense1b3`): where a hand was at work, a cable
+/// is cut or a thing of the seat's own fell. `None` for every other kind, whose
+/// line may be about a place the seat was never told.
 ///
 /// # Errors
 ///
@@ -6453,6 +7061,12 @@ fn told_place(
     event: &pharmakos_sim::events::Event,
 ) -> Result<Option<pharmakos_proto::gp::v1::Voxel>, Error> {
     use pharmakos_sim::events::EventKind;
+    if matches!(
+        event.kind,
+        EventKind::HandReported | EventKind::CutFound | EventKind::LossReported
+    ) {
+        return Ok(event.at.map(crate::view::voxel_of_position));
+    }
     if !matches!(
         event.kind,
         EventKind::EnemyBeaconFound | EventKind::SightingRefreshed
@@ -6512,9 +7126,12 @@ fn line_text(
             }
             refresh_said.push(seat);
             match refreshed.iter().find(|held| held.seat == seat) {
-                Some(held) if held.count > 1 => {
-                    crate::strings::sightings_refreshed(seat, held.count, held.oldest_ms)
-                }
+                Some(held) if held.count > 1 => crate::strings::sightings_refreshed(
+                    seat,
+                    held.count,
+                    held.oldest_ms,
+                    held.by_scouts,
+                ),
                 _ => crate::strings::event_text(event),
             }
         }
@@ -6530,11 +7147,39 @@ fn line_text(
     })
 }
 
+/// How long the sim says what `event` tells was carried before it was told, in
+/// game milliseconds: 0 for a kind that says no such time.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a value no such line writes.
+fn carried_ms(event: &pharmakos_sim::events::Event) -> Result<u32, Error> {
+    use pharmakos_sim::events::{EventKind, NewsLine, SightingLine};
+    let carried = match event.kind {
+        EventKind::EnemyBeaconFound | EventKind::SightingRefreshed => {
+            SightingLine::of_value(event.value).map(|line| line.carried_ms)
+        }
+        EventKind::HandReported | EventKind::CutFound | EventKind::LossReported => {
+            NewsLine::of_value(event.value).map(|line| line.carried_ms)
+        }
+        EventKind::MarkedAgainst => pharmakos_sim::tamper::Mark::carried_ms(event.value),
+        _ => return Ok(0),
+    };
+    carried.ok_or_else(|| {
+        Error::internal(said!(
+            "the sim told `{}` with the value {}, which this build does not read",
+            pharmakos_proto::json::grammar::quoted(event.kind.name()),
+            event.value
+        ))
+    })
+}
+
 /// Both times of the report `event`'s line tells, on the segment's clock, where
 /// its seat was told at `at_ms`, later than what it tells was seen
 /// (`docs/design/sensing.md`, section 7): a find or a refresh a Survey scout
 /// carried home, or one of a cut-off group's that the seat's commander told as
-/// the Push closed ([`pharmakos_sim::events::SightingLine`]). A seat's
+/// the Push closed ([`pharmakos_sim::events::SightingLine`]); news told, and a
+/// mark made of a hand another machine saw (M7's `sense1b3`). A seat's
 /// refreshes of one tick are one line, whose seen time is the first of theirs.
 /// `None` where the two are one time, and for every other kind.
 ///
@@ -6547,27 +7192,14 @@ fn report_times(
     refreshed: &[Refreshes],
     at_ms: Ms,
 ) -> Result<Option<crate::strings::ReportTimes>, Error> {
-    use pharmakos_sim::events::{EventKind, SightingLine};
-    if !matches!(
-        event.kind,
-        EventKind::EnemyBeaconFound | EventKind::SightingRefreshed
-    ) {
-        return Ok(None);
-    }
-    let unread = || {
-        Error::internal(said!(
-            "the sim told `{}` with the value {}, which this build does not read",
-            pharmakos_proto::json::grammar::quoted(event.kind.name()),
-            event.value
-        ))
-    };
-    let own = SightingLine::of_value(event.value).ok_or_else(unread)?;
+    use pharmakos_sim::events::EventKind;
+    let own = carried_ms(event)?;
     let group = refreshed
         .iter()
         .find(|held| event.kind == EventKind::SightingRefreshed && Some(held.seat) == event.seat);
     let (carried, several) = match group {
         Some(held) => (held.longest_carried_ms, held.count > 1),
-        None => (own.carried_ms, false),
+        None => (own, false),
     };
     if carried == 0 {
         return Ok(None);
@@ -6576,7 +7208,7 @@ fn report_times(
         .ok()
         .and_then(|carried| at_ms.raw().checked_sub(carried))
         .map(Ms::new)
-        .ok_or_else(unread)?;
+        .ok_or_else(|| Error::internal("a line is told too long after it was seen"))?;
     Ok(Some(crate::strings::ReportTimes {
         told: at_ms,
         seen,
@@ -6596,6 +7228,8 @@ struct Refreshes {
     /// The longest one was carried before its seat was told, in game
     /// milliseconds: the first of them seen, since all are told at once.
     longest_carried_ms: u32,
+    /// Whether a Survey scout brought every one of them.
+    by_scouts: bool,
 }
 
 /// What a killing shot's firer saw (decisions-log item 258), by the same test
@@ -6647,6 +7281,9 @@ fn refreshes_by_seat(events: &[pharmakos_sim::events::Event]) -> Vec<Refreshes> 
                 count: lines().count(),
                 oldest_ms: lines().map(|line| i64::from(line.replaced_ms)).max()?,
                 longest_carried_ms: lines().map(|line| line.carried_ms).max()?,
+                by_scouts: refreshes()
+                    .filter(|event| event.seat == Some(seat))
+                    .all(|event| event.knower.is_some()),
             })
         })
         .collect()
@@ -6775,15 +7412,20 @@ mod tests {
             let mut surface = hosted_dark(less);
             assert_eq!(shed_of(&surface), shed);
             surface
-                .note_for_the_recap(&SimEvent {
-                    seq: 0,
-                    tick: Tick::new(20),
-                    kind: EventKind::SegmentEnded,
-                    seat: None,
-                    subject: None,
-                    at: None,
-                    value: 20,
-                })
+                .note_for_the_recap(
+                    &SimEvent {
+                        seq: 0,
+                        tick: Tick::new(20),
+                        kind: EventKind::SegmentEnded,
+                        seat: None,
+                        subject: None,
+                        at: None,
+                        value: 20,
+                        told_at: None,
+                        knower: None,
+                    },
+                    crate::surface::Told::AsItHappened,
+                )
                 .expect("the segment's end is recorded");
             let recap = surface.recap.as_ref().expect("a record");
             let [row] = recap.dark.as_slice() else {
@@ -6979,6 +7621,7 @@ mod tests {
                     memo: None,
                     place: None,
                     seen_ms: None,
+                    brought_to: None,
                     caption: None,
                     out_of_touch: false,
                 })
@@ -7289,6 +7932,8 @@ mod tests {
                 pharmakos_sim::math::fixed::Fx::from_voxels(7),
             ])),
             value: 3,
+            told_at: None,
+            knower: None,
         }
     }
 
@@ -7380,9 +8025,12 @@ mod tests {
         // item 339): a seat's own commander's work at an enemy's machines; and
         // its two for the other side, `marked_against` and `stake_scanned`
         // (item 341): what a seat learns of its own Stakes.
+        //
+        // Plus M7's three of news brought home, `hand_reported`,
+        // `cable_cut_found` and `loss_reported`: what a seat's own machines saw.
         assert_eq!(
             private,
-            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1 + 3 + 5 + 1 + 2 + 2
+            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1 + 3 + 5 + 1 + 2 + 2 + 3
         );
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),
@@ -8879,7 +9527,7 @@ mod tests {
     fn the_verifier_scope_forgets_a_gun_replaced_and_a_seat_gone() {
         use pharmakos_sim::knowledge::{AssetId, AssetKind};
         use pharmakos_sim::math::fixed::Fx;
-        use pharmakos_sim::tables::{NO_BLUEPRINT, StructureId, StructureKind, UnitId};
+        use pharmakos_sim::tables::{StructureId, StructureKind, UnitId, UnitKind};
         let told = |later: StructureKind, gone: bool| {
             let surface = resumed_with(FogPolicy::fogged(), |snapshot, world| {
                 let (_, _, mut at) = seat_one_core(world);
@@ -8899,7 +9547,7 @@ mod tests {
                         10,
                     ),
                     (structure(901), AssetKind::Structure, later.id(), 20),
-                    (drone, AssetKind::Unit, NO_BLUEPRINT, 30),
+                    (drone, AssetKind::Unit, UnitKind::RepairDrone.id(), 30),
                 ];
                 rows.sort_unstable_by_key(|row| row.0);
                 for (asset, kind, blueprint, seen_at) in rows {
@@ -9822,6 +10470,8 @@ mod tests {
             subject: None,
             at: None,
             value,
+            told_at: None,
+            knower: None,
         };
         let cut = event(
             EventKind::CableCut,
@@ -9849,6 +10499,7 @@ mod tests {
             count: 2,
             oldest_ms: 300,
             longest_carried_ms: 90_000,
+            by_scouts: true,
         }];
         let times = super::report_times(&refresh, &refreshed, Ms::new(310_000)).expect("a report");
         assert_eq!(
@@ -10463,6 +11114,36 @@ mod tests {
         }
     }
 
+    /// A line the sim gives one seat alone is told as it happens or held, and any
+    /// other is the world's ([`crate::held::placing`]; M7's `sense1b3`).
+    #[test]
+    fn a_kind_waits_only_where_its_line_is_one_seats() {
+        for kind in pharmakos_sim::events::EventKind::ALL {
+            let event = pharmakos_sim::events::Event {
+                tick: Tick::ZERO,
+                seq: 0,
+                kind,
+                seat: Some(SeatId::new(0)),
+                subject: None,
+                at: None,
+                value: 0,
+                told_at: None,
+                knower: None,
+            };
+            let private = match Surface::audience_of(&event) {
+                Ok(audience) => matches!(audience, crate::fog::Audience::Private(_)),
+                // The world's own, which this event gives no place.
+                Err(_) => false,
+            };
+            assert_eq!(
+                crate::held::placing(&event) == crate::held::Placing::World,
+                !private,
+                "`{}`",
+                kind.name()
+            );
+        }
+    }
+
     /// E15 and spec section 3's "shared kill": two seats each dealt part of
     /// the damage that killed a third seat's drone, so the kill is a shared
     /// one for both, and each recap names it -- in its tally, read from the
@@ -10472,6 +11153,14 @@ mod tests {
         let mut surface = three_seats(3);
         let tokens: Vec<Token> = (0..3).map(|seat| seat_token(&mut surface, seat)).collect();
         let cost = a_shared_kill(&mut surface);
+        // Nothing of either seat's saw it, so the recap waits for the Lull to
+        // count it (M7's `sense1b3`).
+        for token in tokens.iter().take(2) {
+            let recap = result(&surface.call(Some(token), &request("get_recap", "{}"), &Blind));
+            assert_eq!(tally_field(&recap, "kills"), 0, "{recap:?}");
+        }
+        assert!(surface.end_recap().expect("the recap ends"));
+        surface.open_lull().expect("the next Lull");
         for (seat, token) in tokens.iter().enumerate().take(2) {
             let recap = result(&surface.call(Some(token), &request("get_recap", "{}"), &Blind));
             assert_eq!(tally_field(&recap, "kills"), 1, "seat {seat}: {recap:?}");
@@ -10526,13 +11215,13 @@ mod tests {
         let mut surface = three_seats(3);
         let token = seat_token(&mut surface, 0);
         let _ = a_shared_kill(&mut surface);
+        assert!(surface.end_recap().expect("the recap ends"));
+        surface.open_lull().expect("round 2's Lull");
         let first = format!("{:?}", surface.feed());
         assert!(
             first.contains("kill_credited"),
             "the positive control: round 1's feed holds the kill"
         );
-        assert!(surface.end_recap().expect("the recap ends"));
-        surface.open_lull().expect("round 2's Lull");
         assert!(surface.begin_push().expect("round 2's Push"));
         let pushing = result(&surface.call(Some(&token), &request("get_recap", "{}"), &Blind));
         assert_eq!(
@@ -11209,6 +11898,8 @@ mod tests {
             subject: AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(id)).ok(),
             at: Some(Position::from_array(at)),
             value: 0,
+            told_at: None,
+            knower: None,
         };
         let place = |event: &SimEvent| super::told_place(world, event).expect("the table reads");
         assert_eq!(place(&find), Some(crate::view::voxel_of(at)));
@@ -11354,6 +12045,8 @@ mod tests {
                     .get(row)
                     .map(|at| pharmakos_sim::knowledge::Position::from_array(*at)),
                 value: 0,
+                told_at: None,
+                knower: None,
             };
             let audience = Surface::audience_of(&event).expect("a world line");
             super::about_one_out_of_touch(host, fog, &surface.last_told, &event, &audience)
@@ -11393,6 +12086,8 @@ mod tests {
             subject: None,
             at: None,
             value,
+            told_at: None,
+            knower: Some(pharmakos_sim::tables::UnitId::new(7)),
         };
         let other = SimEvent {
             kind: EventKind::OreDelivered,
@@ -11403,6 +12098,7 @@ mod tests {
             count,
             oldest_ms,
             longest_carried_ms,
+            by_scouts: true,
         };
         let grouped = super::refreshes_by_seat(&[
             refresh(1, 300),
@@ -11423,7 +12119,7 @@ mod tests {
             vec![group(0, 2, 61_500, 5_000)]
         );
         assert_eq!(
-            crate::strings::sightings_refreshed(SeatId::new(1), 2, 900),
+            crate::strings::sightings_refreshed(SeatId::new(1), 2, 900, true),
             "Survey scouts of seat 1 refreshed 2 sightings, the oldest 900 ms old."
         );
     }
@@ -11476,6 +12172,8 @@ mod tests {
             subject: None,
             at: None,
             value: 0,
+            told_at: None,
+            knower: None,
         };
         probation
             .issue_memo(&died, Ms::new(1_000), &[])
@@ -11509,6 +12207,8 @@ mod tests {
             subject,
             at: None,
             value: 0,
+            told_at: None,
+            knower: None,
         };
         let memos = |surface: &Surface| -> Vec<(Option<Memo>, crate::fog::Audience)> {
             surface
@@ -11626,6 +12326,8 @@ mod tests {
                 subject: None,
                 at: place,
                 value: card | (6 << 8) | (target_seat << 16) | (1 << 24),
+                told_at: None,
+                knower: None,
             }
         };
         let mut surface = surface().with_preset(Preset::Probation, Some(SeatId::new(0)));
@@ -11636,7 +12338,9 @@ mod tests {
             fired(1, Some(at(3, 9)), 1, 0),
             fired(0, Some(at(20, 5)), 1, 0),
         ] {
-            surface.note_for_the_recap(&event).expect("counted");
+            surface
+                .note_for_the_recap(&event, crate::surface::Told::AsItHappened)
+                .expect("counted");
             surface
                 .issue_memo(&event, Ms::new(1_000), &[])
                 .expect("issued or not");
@@ -11674,7 +12378,7 @@ mod tests {
         );
         assert_eq!(
             surface
-                .note_for_the_recap(&fired(0, None, 1, 0))
+                .note_for_the_recap(&fired(0, None, 1, 0), crate::surface::Told::AsItHappened)
                 .expect_err("a Sentry stands somewhere")
                 .code(),
             Code::Internal
@@ -11684,7 +12388,10 @@ mod tests {
         for card in [0, 9, 255] {
             assert_eq!(
                 surface
-                    .note_for_the_recap(&fired(0, Some(at(20, 5)), card, 0))
+                    .note_for_the_recap(
+                        &fired(0, Some(at(20, 5)), card, 0),
+                        crate::surface::Told::AsItHappened
+                    )
                     .expect_err("no such card")
                     .code(),
                 Code::Internal,
@@ -11715,13 +12422,21 @@ mod tests {
                 Fx::from_voxels(6),
             ])),
             value,
+            told_at: None,
+            knower: None,
         };
         let mut surface = surface();
         surface
-            .note_for_the_recap(&of(EventKind::StepFailed, 1))
+            .note_for_the_recap(
+                &of(EventKind::StepFailed, 1),
+                crate::surface::Told::AsItHappened,
+            )
             .expect("counted");
         surface
-            .note_for_the_recap(&of(EventKind::FiredOnCard, 1 | (6 << 8) | (1 << 24)))
+            .note_for_the_recap(
+                &of(EventKind::FiredOnCard, 1 | (6 << 8) | (1 << 24)),
+                crate::surface::Told::AsItHappened,
+            )
             .expect("counted");
         assert_eq!(surface.segment_failures.len(), 1);
         assert_eq!(surface.segment_sentry_fire.len(), 1);
@@ -11733,10 +12448,16 @@ mod tests {
         assert_eq!(surface.recap_loss().map(|lost| lost.dropped), Some(3));
         // The drain's surviving events are read after its drops are counted.
         surface
-            .note_for_the_recap(&of(EventKind::StepFailed, 1))
+            .note_for_the_recap(
+                &of(EventKind::StepFailed, 1),
+                crate::surface::Told::AsItHappened,
+            )
             .expect("counted");
         surface
-            .note_for_the_recap(&of(EventKind::FiredOnCard, 2 | (6 << 8) | (1 << 24)))
+            .note_for_the_recap(
+                &of(EventKind::FiredOnCard, 2 | (6 << 8) | (1 << 24)),
+                crate::surface::Told::AsItHappened,
+            )
             .expect("counted");
         assert_eq!(surface.segment_failures.len(), 2);
         assert_eq!(surface.segment_sentry_fire.len(), 2);
@@ -11763,6 +12484,8 @@ mod tests {
             subject: None,
             at: None,
             value: 1,
+            told_at: None,
+            knower: None,
         };
         let mut probation = surface().with_preset(Preset::Probation, Some(SeatId::new(0)));
         for event in [
@@ -11901,12 +12624,10 @@ mod tests {
         let stake = AssetId::of_beacon(BeaconId::new(core)).expect("a beacon's asset");
         let event = |kind: EventKind, subject: AssetId, at: Option<Position>, value: i64| Event {
             tick: Tick::new(5),
-            seq: 0,
-            kind,
-            seat: Some(SeatId::new(0)),
             subject: Some(subject),
             at,
             value,
+            ..sim_event(kind, Some(0))
         };
         let machine = AssetId::new(0x00F0_0001);
         for told in [
@@ -11939,7 +12660,7 @@ mod tests {
             event(EventKind::ChallengePassed, machine, Some(place), 8),
         ] {
             surface
-                .note_study(&told)
+                .note_study(&told, crate::surface::Told::AsItHappened)
                 .expect("a study event the sim writes");
         }
         let seat = SeatId::new(0);
@@ -12500,10 +13221,12 @@ mod tests {
             subject: None,
             at: None,
             value: 0x7F,
+            told_at: None,
+            knower: None,
         };
         assert_eq!(
             surface
-                .note_study(&unnamed)
+                .note_study(&unnamed, crate::surface::Told::AsItHappened)
                 .expect_err("no such line")
                 .code(),
             Code::Internal

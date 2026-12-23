@@ -249,6 +249,7 @@ fn the_segment_digest_golden() {
         memo: None,
         place: None,
         seen_ms: None,
+        brought_to: None,
         caption: None,
         out_of_touch: false,
     };

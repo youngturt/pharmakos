@@ -1726,7 +1726,7 @@ fn a_push_tells_a_remembered_contact_with_its_age() {
         for (row, asset, what) in [
             (&stakes, stake, (Kind::Beacon, "", "Beacon")),
             (&guns, gun, (Kind::Structure, "sentry", "Sentry")),
-            (&units, unit, (Kind::Unit, "", "Unit")),
+            (&units, unit, (Kind::Unit, "scout", "Scout")),
         ] {
             assert_eq!(*row, row_of(surface, asset, row, what));
             assert!(row.told_age_ms.is_some_and(|told| told < row.seen_age_ms));
@@ -1799,7 +1799,7 @@ fn a_contact_in_sight_is_listed_once_and_live() {
     assert_eq!(remembered(&mut surface, &token), [], "cut off, untold");
     let what = [
         ("beacon", asset, (Kind::Beacon, "", "Beacon")),
-        ("unit", unit, (Kind::Unit, "", "Unit")),
+        ("unit", unit, (Kind::Unit, "raider", "Raider")),
     ];
     let mut handles = [None, None];
     for _ in 0..2 {
@@ -2795,7 +2795,7 @@ fn a_raider_the_commander_walks_away_from_is_told_again_as_the_push_closes() {
     assert_eq!(row.id, handle, "the handle it was drawn by");
     assert_eq!(
         row,
-        row_of(&surface, raider, &row, (Kind::Unit, "", "Unit"))
+        row_of(&surface, raider, &row, (Kind::Unit, "raider", "Raider"))
     );
     assert!(row.seen_age_ms > 0, "{row:?}");
 }

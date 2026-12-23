@@ -91,9 +91,14 @@
 //!   doubt as it ended, each once, ascending by seat and Stake, no more than
 //!   the world's beacon rows;
 //! * a line's seen time (format version 16; older saves hold none, read as
-//!   `None`) is on a line a report is told by (`tells_a_report`), a whole tick of game
-//!   time, before the line's own time, which is the telling and is never past
+//!   `None`) is on a line that can be told late ([`crate::held::told_late`]), a whole
+//!   tick of game time, before the line's own time, which is the telling and is never past
 //!   the world's tick, and not before the match began (`check_seen`);
+//! * the Stake a line was told at (`told_at`, format version 17; older saves hold
+//!   none, read as `None`) is on a private line that can be told late;
+//! * the lines held for a machine out of touch (`held`, format version 17; older
+//!   saves hold none, read as an empty queue): its own module says their
+//!   bounds ([`held`]);
 //! * the reports told late (format version 16; older saves hold none, read as
 //!   `None`) are rows in the order they were told, each of a seat of this
 //!   match, told within the segment, their seen times held as a line's, and no
@@ -104,6 +109,11 @@
 //!   segment's drops in a `u64` with a checked add, so every value the codec
 //!   reads is one it could have held, and none is refused past it.
 
+mod held;
+
+pub(crate) use held::HELD_LINE_BYTES;
+
+use self::held::SavedHeld;
 use super::{
     BlastOwn, DarkAtEnd, LateReport, RecapFacts, Reported, SAFE_PLAYBOOK_FILED_KIND, SentryFire,
     StudyNote, Surface, TamperNote, TamperTold, Tampering, WardDrop,
@@ -130,6 +140,11 @@ use pharmakos_sim::tables::{SeatId, Tally};
 /// (the attach and the opening Lull), within the same three.
 pub const DRAINS_BEYOND_TICKS: u64 = 3;
 
+/// The most feed lines one event of the sim's becomes: a line held may be told
+/// in two parts ([`crate::held::Part::Both`]), and a loss its seat did not see is
+/// told it beside the world's own line.
+pub const LINES_AN_EVENT: u64 = 2;
+
 /// What a Lull holds of the Push before it that a save carries: the feed and
 /// the recap's record (the module doc).
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -139,6 +154,8 @@ pub struct LastPush {
     feed: Option<SavedFeed>,
     /// The recap's record, in either.
     recap: SavedRecap,
+    /// The lines no seat has been told yet, in either.
+    held: SavedHeld,
 }
 
 /// A segment's feed as a save carries it.
@@ -195,7 +212,12 @@ impl LastPush {
                 object(vec![("facts", render_facts(facts, format_version))])
             }
         };
-        object(vec![("feed", feed), ("recap", recap)])
+        let mut members = vec![("feed", feed), ("recap", recap)];
+        // As a line's place: never left out where the record holds any.
+        if keeps_held(format_version) || !self.held.is_empty() {
+            members.push(("held", self.held.render()));
+        }
+        object(members)
     }
 
     /// Read a save's `last_push` member: its shape and the bounds that need
@@ -238,7 +260,14 @@ impl LastPush {
             },
             _ => return Err(damaged("its recap is not an object")),
         };
-        Ok(LastPush { feed, recap })
+        let held = if keeps_held(format_version) {
+            only_keys(value, &["feed", "recap", "held"])?;
+            SavedHeld::parse(member(value, "held")?)?
+        } else {
+            only_keys(value, &["feed", "recap"])?;
+            SavedHeld::default()
+        };
+        Ok(LastPush { feed, recap, held })
     }
 }
 
@@ -294,7 +323,8 @@ impl Surface {
                 ));
             }
         };
-        Ok(LastPush { feed, recap })
+        let held = SavedHeld::of(&self.held)?;
+        Ok(LastPush { feed, recap, held })
     }
 
     /// Put a save's [`LastPush`] back into a surface resumed at `boundary`:
@@ -390,6 +420,8 @@ impl Surface {
             SavedRecap::Facts(facts) => (Some(RecapFacts::clone(facts)), None),
             SavedRecap::Lost(dropped) => (None, Some(*dropped)),
         };
+        saved.held.check(self.host()?.world())?;
+        self.held = saved.held.restored(now);
         self.recap = recap;
         self.recap_lost = lost;
         Ok(())
@@ -397,10 +429,11 @@ impl Surface {
 
     /// The feed's lines against this match (the module doc's bounds).
     fn check_lines(&self, feed: &SavedFeed, elapsed: u32, ours: &[SeatId]) -> Result<(), Error> {
-        // A safe-playbook line a seat, and a memo a `Memo`, beside the sim's.
-        let extra = ours
-            .len()
-            .checked_add(Memo::ALL.len())
+        // A safe-playbook line a seat, and a memo a `Memo`, beside the sim's and
+        // the lines held from the Push before.
+        let extra = held_room(ours.len())?
+            .checked_add(ours.len())
+            .and_then(|extra| extra.checked_add(Memo::ALL.len()))
             .ok_or_else(|| Error::internal("more seats and memos than a count holds"))?;
         let most = most_lines(elapsed, extra)?;
         let lines = u64::try_from(feed.lines.len())
@@ -470,8 +503,10 @@ impl Surface {
             if event.place.is_some() {
                 return Err(damaged("a memo line of its feed is told a place"));
             }
-            if event.seen_ms.is_some() {
-                return Err(damaged("a memo line of its feed is told a seen time"));
+            if event.seen_ms.is_some() || event.brought_to.is_some() {
+                return Err(damaged(
+                    "a memo line of its feed is told a seen time or a Stake",
+                ));
             }
             let to = match event.audience {
                 Audience::Private(seat) => seat,
@@ -509,9 +544,9 @@ impl Surface {
             if event.place.is_some() {
                 return Err(damaged("a safe-playbook line of its feed is told a place"));
             }
-            if event.seen_ms.is_some() {
+            if event.seen_ms.is_some() || event.brought_to.is_some() {
                 return Err(damaged(
-                    "a safe-playbook line of its feed is told a seen time",
+                    "a safe-playbook line of its feed is told a seen time or a Stake",
                 ));
             }
             let words = [
@@ -534,25 +569,17 @@ impl Surface {
                 pharmakos_proto::json::grammar::quoted(kind)
             )));
         };
-        if event.seen_ms.is_some()
-            && !(tells_a_report(told) && matches!(event.audience, Audience::Private(_)))
+        if (event.seen_ms.is_some() || event.brought_to.is_some())
+            && !(crate::held::told_late(told) && matches!(event.audience, Audience::Private(_)))
         {
             return Err(damaged(said!(
-                "its feed tells a `{}` line a seen time, which only a report to its own seat has",
+                "its feed tells a `{}` line a seen time or a Stake it was told at, which only a \
+                 line told late to its own seat has",
                 pharmakos_proto::json::grammar::quoted(kind)
             )));
         }
         Ok(())
     }
-}
-
-/// Whether a line of `kind` is a report, a scout's or a cut-off group's, the
-/// only lines told later than what they tell was seen (`super::report_times`).
-const fn tells_a_report(kind: EventKind) -> bool {
-    matches!(
-        kind,
-        EventKind::EnemyBeaconFound | EventKind::SightingRefreshed
-    )
 }
 
 /// A seen time against the telling it goes with, both on the clock of a
@@ -712,7 +739,7 @@ fn check_facts(
         Some(feed) => now.since(feed.anchor),
         None => facts.ticks,
     };
-    let most = most_lines(ticks, 0)?;
+    let most = most_lines(ticks, held_room(world_seats.len())?)?;
     let failures = u64::try_from(facts.failures.len())
         .map_err(|_| Error::internal("more failures than a count holds"))?;
     if failures > most {
@@ -1058,6 +1085,23 @@ const fn keeps_seen(format_version: u32) -> bool {
     format_version > crate::save::SEEN_ABSENT
 }
 
+/// Whether a save of `format_version` keeps the lines no seat has been told yet,
+/// and where each line told late was told: from version 17 (M7's `sense1b3`).
+const fn keeps_held(format_version: u32) -> bool {
+    format_version > crate::save::HELD_ABSENT
+}
+
+/// The most lines the gateway holds for `seats` seats.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a product past a `usize`.
+fn held_room(seats: usize) -> Result<usize, Error> {
+    seats
+        .checked_mul(crate::held::HELD_LINES_A_SEAT)
+        .ok_or_else(|| Error::internal("more held lines than a count holds"))
+}
+
 fn render_feed(feed: &SavedFeed, format_version: u32) -> Json {
     let with_place = names_places(format_version);
     let lines: Vec<Json> = feed
@@ -1107,6 +1151,14 @@ fn render_feed(feed: &SavedFeed, format_version: u32) -> Json {
                     nullable(event.seen_ms, |seen| signed(seen.raw())),
                 ));
             }
+            if keeps_held(format_version) || event.brought_to.is_some() {
+                members.push((
+                    "told_at",
+                    nullable(event.brought_to, |at| {
+                        Json::Array(vec![signed(at.x), signed(at.y), signed(at.z)])
+                    }),
+                ));
+            }
             object(members)
         })
         .collect();
@@ -1128,6 +1180,9 @@ fn line_keys(format_version: u32) -> Vec<&'static str> {
     }
     if keeps_seen(format_version) {
         keys.push("seen_ms");
+    }
+    if keeps_held(format_version) {
+        keys.push("told_at");
     }
     keys
 }
@@ -1152,17 +1207,37 @@ fn parse_place(line: &Json, format_version: u32) -> Result<Option<Voxel>, Error>
     if !names_places(format_version) {
         return Ok(None);
     }
-    match member(line, "place")? {
+    voxel_or_null(line, "place")
+}
+
+/// A saved line's Stake (`told_at`, M7's `sense1b3`), as [`parse_place`] reads its
+/// place: none in a record older than version 17.
+fn parse_told_at(line: &Json, format_version: u32) -> Result<Option<Voxel>, Error> {
+    if !keeps_held(format_version) {
+        return Ok(None);
+    }
+    voxel_or_null(line, "told_at")
+}
+
+/// The member `key` of a saved line: three coordinates or `null`.
+fn voxel_or_null(line: &Json, key: &str) -> Result<Option<Voxel>, Error> {
+    let refused = || {
+        damaged(said!(
+            "a line's `{}` is not three coordinates or null",
+            pharmakos_proto::json::grammar::quoted(key)
+        ))
+    };
+    match member(line, key)? {
         Json::Null => Ok(None),
         Json::Array(coordinates) => match coordinates.as_slice() {
             [x, y, z] => Ok(Some(Voxel {
-                x: i32_of(x, "place")?,
-                y: i32_of(y, "place")?,
-                z: i32_of(z, "place")?,
+                x: i32_of(x, key)?,
+                y: i32_of(y, key)?,
+                z: i32_of(z, key)?,
             })),
-            _ => Err(damaged("a line's `place` is not three coordinates")),
+            _ => Err(refused()),
         },
-        _ => Err(damaged("a line's `place` is not three coordinates or null")),
+        _ => Err(refused()),
     }
 }
 
@@ -1235,6 +1310,7 @@ fn parse_feed(value: &Json, format_version: u32) -> Result<SavedFeed, Error> {
         };
         let place = parse_place(line, format_version)?;
         let seen_ms = parse_seen(line, format_version)?;
+        let brought_to = parse_told_at(line, format_version)?;
         lines.push((
             Event {
                 at_ms,
@@ -1244,6 +1320,7 @@ fn parse_feed(value: &Json, format_version: u32) -> Result<SavedFeed, Error> {
                 memo,
                 place,
                 seen_ms,
+                brought_to,
                 caption: None,
                 out_of_touch: false,
             },
@@ -2252,7 +2329,8 @@ fn nullable<T>(value: Option<T>, json: impl FnOnce(T) -> Json) -> Json {
 
 /// The most sim lines a segment of `ticks` ticks can put on its feed:
 /// [`EVENT_BUS_CAPACITY`] for each of its drains, one a tick it played and
-/// [`DRAINS_BEYOND_TICKS`] more, plus `extra` lines of the gateway's own.
+/// [`DRAINS_BEYOND_TICKS`] more, each told in [`LINES_AN_EVENT`] at most, plus
+/// `extra` lines of the gateway's own.
 ///
 /// # Errors
 ///
@@ -2265,6 +2343,7 @@ fn most_lines(ticks: u32, extra: usize) -> Result<u64, Error> {
     u64::from(ticks)
         .checked_add(DRAINS_BEYOND_TICKS)
         .and_then(|drains| drains.checked_mul(capacity))
+        .and_then(|events| events.checked_mul(LINES_AN_EVENT))
         .and_then(|lines| lines.checked_add(extra))
         .ok_or_else(past)
 }
@@ -2530,6 +2609,7 @@ mod tests {
                     memo: None,
                     place,
                     seen_ms: None,
+                    brought_to: None,
                     caption: None,
                     out_of_touch: false,
                 },
@@ -2641,6 +2721,7 @@ mod tests {
                         memo: None,
                         place: None,
                         seen_ms: seen.map(Ms::new),
+                        brought_to: None,
                         caption: None,
                         out_of_touch: false,
                     };

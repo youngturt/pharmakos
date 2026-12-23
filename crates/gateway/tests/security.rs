@@ -417,6 +417,7 @@ fn a_fogged_seat_never_sees_an_unseen_voxel() {
             memo: None,
             place: None,
             seen_ms: None,
+            brought_to: None,
             caption: None,
             out_of_touch: false,
         })
@@ -521,6 +522,7 @@ fn elimination_lifts_fog_without_reissuing_a_token() {
             memo: None,
             place: None,
             seen_ms: None,
+            brought_to: None,
             caption: None,
             out_of_touch: false,
         })

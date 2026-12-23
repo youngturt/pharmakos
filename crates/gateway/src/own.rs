@@ -89,8 +89,13 @@ pub(crate) fn units_out_of(world: &World, seat: SeatId) -> impl Iterator<Item = 
 
 /// Whether the unit `report` is of stands.
 pub(crate) fn stands(world: &World, report: &LastReport) -> bool {
+    unit_stands(world, UnitId::new(report.unit))
+}
+
+/// Whether the unit `unit` stands.
+pub(crate) fn unit_stands(world: &World, unit: UnitId) -> bool {
     let units = world.units();
-    units.row_of(UnitId::new(report.unit)).is_ok_and(|row| {
+    units.row_of(unit).is_ok_and(|row| {
         units
             .hit_points()
             .get(row.index())
@@ -524,17 +529,18 @@ impl LastTold {
     /// structure's or a Stake's it did not is kept, as the tick before left the
     /// thing. A ruin is nobody's, so the stamp of a structure its Stake's fall
     /// ruined says nothing of its seat: it is kept when that fall was, which
-    /// the sim tells first.
+    /// the sim tells first. News brought of a loss tells it
+    /// ([`EventKind::LossReported`]).
     pub(crate) fn note_loss(
         &mut self,
+        world: &World,
         event: &Event,
         (witnesses, out_of_touch): (Witnesses, bool),
     ) {
         if event.kind == EventKind::StructureRuined {
             if let Some(held) = event
                 .subject
-                .and_then(|subject| self.standing(subject.index()))
-                .copied()
+                .and_then(|subject| self.ruined(world, subject.index()))
                 && self.fallen_stakes.contains_key(&held.home.raw())
                 && !witnesses.contains(SeatId::new(held.seat))
             {
@@ -546,6 +552,10 @@ impl LastTold {
             return;
         };
         let (id, seen) = (subject.index(), witnesses.contains(seat));
+        if event.kind == EventKind::LossReported {
+            self.tell_loss(subject);
+            return;
+        }
         if !out_of_touch {
             if event.kind == EventKind::BeaconDestroyed {
                 self.strike_rows(BeaconId::new(id), false);
@@ -564,6 +574,67 @@ impl LastTold {
             EventKind::BeaconDestroyed => self.note_stake_loss(id, seen),
             _ => {}
         }
+    }
+
+    /// The structure `id`, ruined on the tick just run, as the tick before left
+    /// it; and one raised on that very tick, which the record does not hold yet,
+    /// as its ruin keeps it, its Stake's seat its own: the sim counted it among
+    /// that seat's losses, as it counts every other.
+    fn ruined(&self, world: &World, id: u32) -> Option<ToldStructure> {
+        if let Some(held) = self.standing(id) {
+            return Some(*held);
+        }
+        let structures = world.structures();
+        let row = structures
+            .row_of(pharmakos_sim::tables::StructureId::new(id))
+            .ok()?
+            .index();
+        let home = *structures.homes().get(row)?;
+        Some(ToldStructure {
+            id,
+            seat: self.fallen_stakes.get(&home.raw())?.seat,
+            kind: *structures.kinds().get(row)?,
+            home,
+            at: *structures.positions().get(row)?,
+            rotation: *structures.rotations().get(row)?,
+            // It stood before the tick's end, which is as late as anything
+            // that has not reported since can be told of.
+            raised: world.tick().raw().saturating_sub(1),
+        })
+    }
+
+    /// A machine brought word that `subject` fell: its seat knows.
+    fn tell_loss(&mut self, subject: AssetId) {
+        let id = subject.index();
+        match subject.tag() {
+            AssetId::TAG_UNIT => {
+                self.told_units.insert(id);
+            }
+            AssetId::TAG_STRUCTURE => {
+                self.fallen.remove(&id);
+            }
+            AssetId::TAG_BEACON => {
+                self.fallen_stakes.remove(&id);
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the seat of `subject`, which fell out of touch in this Push, has
+    /// not been told so.
+    pub(crate) fn loss_untold(&self, subject: AssetId) -> bool {
+        match subject.tag() {
+            AssetId::TAG_UNIT => !self.told_lost(subject.index()),
+            AssetId::TAG_STRUCTURE => self.fallen.contains_key(&subject.index()),
+            _ => self.fell_untold(subject),
+        }
+    }
+
+    /// The Stake the structure `id` is homed to, as its seat was last told of it.
+    pub(crate) fn home_of(&self, id: u32) -> Option<BeaconId> {
+        self.standing(id)
+            .or_else(|| self.fallen.get(&id))
+            .map(|held| held.home)
     }
 
     /// The Stake `id` fell out of touch, `seen` by its seat or not: seen, it is
@@ -931,13 +1002,19 @@ mod tests {
             subject: Some(asset),
             at: None,
             value: 0,
+            told_at: None,
+            knower: None,
         };
         let unseen = (Witnesses::NONE, true);
-        told.note_loss(&destroyed(EventKind::AssetRepaired), unseen);
+        told.note_loss(&world, &destroyed(EventKind::AssetRepaired), unseen);
         let seen = Witnesses::NONE.with(me).expect("a seat");
-        told.note_loss(&destroyed(EventKind::StructureDestroyed), (seen, true));
+        told.note_loss(
+            &world,
+            &destroyed(EventKind::StructureDestroyed),
+            (seen, true),
+        );
         assert_eq!(told.fallen_of(&world, me).count(), 0, "told, or no loss");
-        told.note_loss(&destroyed(EventKind::StructureDestroyed), unseen);
+        told.note_loss(&world, &destroyed(EventKind::StructureDestroyed), unseen);
         let fallen = |told: &LastTold, world: &World, seat: SeatId| -> Vec<(u32, u32)> {
             told.fallen_of(world, seat)
                 .map(|(held, reported)| (held.id, reported))
@@ -1015,8 +1092,10 @@ mod tests {
             subject: AssetId::of_beacon(post).ok(),
             at: None,
             value: 0,
+            told_at: None,
+            knower: None,
         };
-        told.note_loss(&event, (witnesses, true));
+        told.note_loss(world, &event, (witnesses, true));
         told.note(world);
     }
 

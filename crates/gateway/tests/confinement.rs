@@ -2884,6 +2884,16 @@ fn surface_calls_no_save_seam(surface_text: &str, needles: &[(&str, &str)]) {
 const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
     (
         "own.rs",
+        ".ok()?",
+        "a structure the table holds no row of was never raised, so there is no loss of it to tell (M7's `sense1b3`)",
+    ),
+    (
+        "strings.rs",
+        "_ => u8::try_from(event.value).ok()?,",
+        "a value past a kind's byte names no kind, and the line of the loss says that this build does not name it (M7's `sense1b3`)",
+    ),
+    (
+        "own.rs",
         "let Ok(row) = beacons.row_of(kept.by) else {",
         "a Stake whose row is freed has fallen, and its lists went with it, so no row kept for one of them is left to tell (M7's `sense1b2-marks`)",
     ),

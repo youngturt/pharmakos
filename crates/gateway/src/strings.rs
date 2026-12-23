@@ -202,16 +202,24 @@ pub fn event_text(event: &Event) -> String {
         EventKind::AreaSurveyed => {
             format!("A Survey beacon of {seat} has scanned all of its probe areas.")
         }
-        EventKind::EnemyBeaconFound => format!("A Survey scout of {seat} found an enemy beacon."),
+        // Who found it: a Survey scout, or, with none named, any of a cut-off
+        // group's sensors, whose picture the commander told (item 363 (8)).
+        EventKind::EnemyBeaconFound => match event.knower {
+            Some(_) => format!("A Survey scout of {seat} found an enemy beacon."),
+            None => format!("Word of an enemy beacon reached {seat}."),
+        },
         // The value holds the replaced memory's age and, from M7's `sense1b2`,
         // how long the look was carried home, which [`with_times`] says.
-        EventKind::SightingRefreshed => match SightingLine::of_value(event.value) {
-            Some(line) => format!(
-                "A Survey scout of {seat} refreshed a sighting {} ms old.",
-                line.replaced_ms
-            ),
-            None => format!("A Survey scout of {seat} refreshed a sighting."),
-        },
+        EventKind::SightingRefreshed => {
+            let age = match SightingLine::of_value(event.value) {
+                Some(line) => format!(" {} ms old", line.replaced_ms),
+                None => String::new(),
+            };
+            match event.knower {
+                Some(_) => format!("A Survey scout of {seat} refreshed a sighting{age}."),
+                None => format!("Fresher word of a sighting{age} reached {seat}."),
+            }
+        }
         EventKind::AttackLaunched => format!(
             "An Attack beacon of {seat} launched its force of {}.",
             event.value
@@ -343,6 +351,10 @@ pub fn event_text(event: &Event) -> String {
         EventKind::TamperBroken => tamper_broken_line(event, &seat),
         EventKind::MarkedAgainst => marked_against_line(event, &seat),
         EventKind::StakeScanned => stake_scanned_line(event, &seat),
+        EventKind::HandReported => hand_reported_line(event, &seat),
+        // What cut it is not said: nobody saw it happen.
+        EventKind::CutFound => format!("The place where a cable of {seat} is cut was found."),
+        EventKind::LossReported => loss_reported_line(event, &seat),
         EventKind::BenchLost => format!(
             "A bench of {seat} on {} went with its last House: {} loose proof was lost, and its kept proof is banked.",
             line_name(event.value & 0xFF),
@@ -457,14 +469,7 @@ fn marked_against_line(event: &Event, seat: &str) -> String {
     let doubt = "The Stake is in doubt: it studies nothing until its own commander scans it.";
     match Mark::of_value(event.value) {
         Some(Mark::HandSeen { by, machine }) => {
-            let place = match machine {
-                Some(kind) => format!("{} at a Stake", a_machine(blueprint_title(kind))),
-                None => String::from("the key-core of a Stake"),
-            };
-            format!(
-                "The commander of seat {} was seen at work at {place} of {seat}. {doubt}",
-                by.raw()
-            )
+            format!("{} {doubt}", hand_seen(by, machine, seat))
         }
         Some(Mark::LogAnomaly { machine }) => {
             let what = match machine {
@@ -478,6 +483,91 @@ fn marked_against_line(event: &Event, seat: &str) -> String {
         }
         None => format!(
             "A Stake of {seat} was marked for a cause this build does not name (code {}). {doubt}",
+            event.value
+        ),
+    }
+}
+
+/// Whose hand was seen at work, and where at a Stake of `seat`.
+fn hand_seen(
+    by: SeatId,
+    machine: Option<pharmakos_sim::tables::StructureKind>,
+    seat: &str,
+) -> String {
+    let place = match machine {
+        Some(kind) => {
+            let title = pharmakos_plan_core::vocabulary::blueprint_title(kind);
+            format!("{} at a Stake", a_machine(title))
+        }
+        None => String::from("the key-core of a Stake"),
+    };
+    format!(
+        "The commander of seat {} was seen at work at {place} of {seat}.",
+        by.raw()
+    )
+}
+
+/// A `hand_reported` line (M7's `sense1b3`): a hand at a Stake, which its seat
+/// is told of and which is no mark against the Stake.
+fn hand_reported_line(event: &Event, seat: &str) -> String {
+    use pharmakos_sim::events::{HandReport, NewsLine};
+    match NewsLine::of_value(event.value).and_then(|line| HandReport::of_detail(line.detail)) {
+        Some(HandReport { by, machine }) => hand_seen(by, machine, seat),
+        None => format!(
+            "A hand was seen at a Stake of {seat} that this build does not name (code {}).",
+            event.value
+        ),
+    }
+}
+
+/// The line of an attack that ended for a reason that tells of the enemy, told to
+/// a seat whose force has not brought it ([`crate::held::Part::Both`]).
+#[must_use]
+pub(crate) fn attack_over(event: &Event) -> String {
+    match event.seat {
+        Some(seat) => format!("An Attack beacon of seat {} ended its attack.", seat.raw()),
+        None => String::from("An Attack beacon ended its attack."),
+    }
+}
+
+/// The line of a loss nobody saw, `event` being the world's own of it: its seat
+/// is told that the thing is gone, and not where or when.
+#[must_use]
+pub(crate) fn lost_untold(event: &Event) -> String {
+    use pharmakos_sim::events::ContactKind;
+    let kind = event.subject.and_then(|subject| {
+        let kind = match event.kind {
+            EventKind::BeaconDestroyed => 0,
+            _ => u8::try_from(event.value).ok()?,
+        };
+        ContactKind::of_tag(subject.tag(), kind)
+    });
+    let what = match kind {
+        Some(kind) => capitalise(&a_machine(contact_noun(kind))),
+        None => String::from("Something this build does not name"),
+    };
+    match event.seat {
+        Some(seat) => format!("{what} of seat {} was lost out of touch.", seat.raw()),
+        None => format!("{what} was lost out of touch."),
+    }
+}
+
+/// A `loss_reported` line (M7's `sense1b3`): what of `seat`'s fell, told by who
+/// saw it.
+fn loss_reported_line(event: &Event, seat: &str) -> String {
+    use pharmakos_sim::events::{ContactKind, NewsLine};
+    let kind = NewsLine::of_value(event.value).and_then(|line| {
+        u8::try_from(line.detail)
+            .ok()
+            .and_then(|kind| ContactKind::of_tag(event.subject?.tag(), kind))
+    });
+    match kind {
+        Some(kind) => format!(
+            "{} of {seat} was seen destroyed.",
+            capitalise(&a_machine(contact_noun(kind)))
+        ),
+        None => format!(
+            "Something of {seat} that this build does not name was seen destroyed (code {}).",
             event.value
         ),
     }
@@ -560,6 +650,9 @@ pub const fn target_wait(reason: pharmakos_sim::mandate::TargetBlocked) -> &'sta
         }
         TargetBlocked::Walled => "a wall tops its column, and a structure stands only on ground",
         TargetBlocked::NoGround => "its column holds no ground a structure can stand on",
+        TargetBlocked::CutUnseen => {
+            "its cable is cut and nobody has seen where, so its crew walks the run and looks"
+        }
     }
 }
 
@@ -960,9 +1053,6 @@ pub fn licence_title(licence: pharmakos_proto::gp::v1::Licence) -> Option<&'stat
 /// A beacon, whoever owns it: its mandate is never shown for another seat's,
 /// and a seat reads its own beacons' mandates from `list_beacons`.
 pub const VIEW_BEACON: &str = "Beacon";
-/// A unit a seat remembers and does not know the kind of (M7's `sense2-seen`):
-/// a look keeps no unit's kind but a commander's.
-pub const VIEW_UNIT: &str = "Unit";
 /// A mortar shell in flight.
 pub const VIEW_SHELL: &str = "Mortar shell";
 /// What a dead unit or structure leaves.
@@ -1087,6 +1177,10 @@ pub fn caption(
             format!("{} raider is on its way.", whose(owner))
         }
         Caption::Breach { owner } => format!("{} charge cut a breach.", whose(owner)),
+        Caption::Homecoming { stake } => format!(
+            "News came home to {}.",
+            pharmakos_sim::tables::own_beacon_name(stake)
+        ),
     }
 }
 
@@ -1579,13 +1673,21 @@ pub fn this_round(reads: &[RoundRead<'_>]) -> Option<String> {
 
 /// The one line a seat's Survey refreshes of one tick are said in, when there
 /// is more than one: how many, and the oldest memory one replaced (item 155
-/// (3) 6: one line a sighting flooded the feed).
+/// (3) 6: one line a sighting flooded the feed); `by_scouts` where a Survey scout
+/// brought each of them ([`pharmakos_sim::events::Event::knower`]).
 #[must_use]
-pub fn sightings_refreshed(seat: SeatId, count: usize, oldest_ms: i64) -> String {
-    format!(
-        "Survey scouts of seat {} refreshed {count} sightings, the oldest {oldest_ms} ms old.",
-        seat.raw()
-    )
+pub fn sightings_refreshed(seat: SeatId, count: usize, oldest_ms: i64, by_scouts: bool) -> String {
+    let seat = seat.raw();
+    if by_scouts {
+        format!(
+            "Survey scouts of seat {seat} refreshed {count} sightings, the oldest {oldest_ms} ms \
+             old."
+        )
+    } else {
+        format!(
+            "Fresher word of {count} sightings reached seat {seat}, the oldest {oldest_ms} ms old."
+        )
+    }
 }
 
 /// When a seat was told a report and when what it tells was seen, both on the
@@ -2971,6 +3073,8 @@ mod tests {
             subject: None,
             at: None,
             value,
+            told_at: None,
+            knower: None,
         }
     }
 
@@ -3418,17 +3522,29 @@ mod tests {
     }
 
     /// S2's `surv`: the Survey's reports name the seat they belong to, and a
-    /// refresh says the age of the memory it replaced.
+    /// refresh says the age of the memory it replaced. A scout is named only
+    /// where one brought it: a cut-off group's find may be any of its sensors'.
     #[test]
     fn the_survey_lines_name_their_seat() {
+        let scouts = |kind: EventKind, seat: Option<u8>, value: i64| Event {
+            knower: Some(pharmakos_sim::tables::UnitId::new(7)),
+            ..event(kind, seat, value)
+        };
         let text = event_text(&event(EventKind::AreaSurveyed, Some(0), 0));
         assert_eq!(
             text,
             "A Survey beacon of seat 0 has scanned all of its probe areas."
         );
-        let text = event_text(&event(EventKind::EnemyBeaconFound, Some(1), 0));
+        let text = event_text(&scouts(EventKind::EnemyBeaconFound, Some(1), 0));
         assert_eq!(text, "A Survey scout of seat 1 found an enemy beacon.");
+        let text = event_text(&event(EventKind::EnemyBeaconFound, Some(1), 0));
+        assert_eq!(text, "Word of an enemy beacon reached seat 1.");
         let text = event_text(&event(EventKind::SightingRefreshed, Some(0), 61_500));
+        assert_eq!(
+            text,
+            "Fresher word of a sighting 61500 ms old reached seat 0."
+        );
+        let text = event_text(&scouts(EventKind::SightingRefreshed, Some(0), 61_500));
         assert_eq!(
             text,
             "A Survey scout of seat 0 refreshed a sighting 61500 ms old."
@@ -3440,7 +3556,7 @@ mod tests {
             carried_ms: 5_000,
         };
         assert_eq!(
-            event_text(&event(
+            event_text(&scouts(
                 EventKind::SightingRefreshed,
                 Some(0),
                 carried.value()

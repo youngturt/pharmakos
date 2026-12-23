@@ -1398,11 +1398,37 @@ fn older_than_8(text: &str, version: u32) -> String {
     )
 }
 
+/// `text` without version 17's members (M7's `sense1b3`), which no older version
+/// wrote: the lines a seat has not been told, and where the Stake stands that a
+/// line of the last Push's feed was brought to.
+fn without_held(text: &str) -> String {
+    let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
+    let last_push = member_mut(&mut root, "last_push");
+    let _ = member_mut(last_push, "held");
+    if let Json::Object(members) = last_push {
+        members.retain(|(key, _)| key != "held");
+    }
+    let feed = member_mut(last_push, "feed");
+    if *feed != Json::Null {
+        let Json::Array(lines) = member_mut(feed, "lines") else {
+            panic!("the feed holds its lines");
+        };
+        for line in lines {
+            let _ = member_mut(line, "told_at");
+            if let Json::Object(members) = line {
+                members.retain(|(key, _)| key != "told_at");
+            }
+        }
+    }
+    pharmakos_proto::json::write(&root)
+}
+
 /// `text` without version 16's members (M7's `sense2`), which no older version
 /// wrote: when what each line of the last Push's feed tells was seen, and the
 /// record's reports told late.
 fn without_seen(text: &str) -> String {
-    let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
+    let text = without_held(text);
+    let mut root = pharmakos_proto::json::read(&text).expect("the save is JSON");
     let last_push = member_mut(&mut root, "last_push");
     // A `sealed` save holds no feed: its Push replays its own.
     let feed = member_mut(last_push, "feed");
@@ -2391,7 +2417,7 @@ fn a_version_16_save_keeps_when_a_late_report_was_seen() {
     let told = late_reads(&mut live);
     assert!(told.0.get("seen_ms").is_some(), "{:?}", told.0);
     assert!(told.1.contains("Reported at "), "{}", told.1);
-    let mut resumed = resume_late(&text).expect("a version-16 save resumes");
+    let mut resumed = resume_late(&text).expect("a save of this build's resumes");
     assert_eq!(late_text(&resumed), text, "saved again byte for byte");
     assert_eq!(late_reads(&mut resumed), told);
 }
@@ -2400,7 +2426,7 @@ fn a_version_16_save_keeps_when_a_late_report_was_seen() {
 /// loads, is written back as it was read, and resumes into its Lull, each line
 /// read as told when it was seen and the recap saying that the late reports
 /// were not kept. A version-15 text that holds a seen time or the list, and a
-/// version-16 text that leaves one out, are each refused.
+/// text of this build's that leaves one out, are each refused.
 #[test]
 fn a_version_15_save_still_resumes_with_each_line_told_as_it_was_seen() {
     let mut live = a_late_report();
@@ -2443,7 +2469,7 @@ fn a_version_15_save_still_resumes_with_each_line_told_as_it_was_seen() {
         (stamped(&current, version), "version 15 with both"),
         (
             stamped(&text, SAVE_FORMAT_VERSION),
-            "version 16 with neither",
+            "this version with neither",
         ),
     ] {
         assert_eq!(

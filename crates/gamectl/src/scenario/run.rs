@@ -109,6 +109,7 @@ use pharmakos_gateway::token::{Subject, Token};
 use pharmakos_proto::json::Json;
 use pharmakos_sim::World;
 use pharmakos_sim::attack::{Aim, AttackRow};
+use pharmakos_sim::events::EventKind;
 use pharmakos_sim::math::quantity::{Ms, Tick};
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::runner::{MatchPhase, MatchSettings};
@@ -151,12 +152,12 @@ pub struct Fired {
     pub kind: String,
     /// Whose it was, when it was anybody's.
     pub seat: Option<u8>,
-    /// The round the match was in when the event was read off the feed,
+    /// The round the match was in when the event was read,
     /// counted from 1: the runner's own count of the segments it opened, held
     /// equal to the sim's round at every Lull (`play_until` refuses a run
     /// where the two disagree). A Push's events are its round's; what a recap
-    /// and the next Lull's opening leave on the feed is read in the Lull it
-    /// opened, so it carries that round.
+    /// and the next Lull's opening report is read in the Lull it opened, so it
+    /// carries that round.
     pub round: u32,
 }
 
@@ -243,7 +244,9 @@ pub struct Played {
     /// trailing newline — the format `tests/golden/determinism/README.md`
     /// fixes and `tests/golden/scenarios/` shares.
     pub chain: String,
-    /// Every event, in the order the bus reported them.
+    /// Every event the sim's bus reported, in its order, after the gateway's
+    /// own feed lines of the same read; a seat's `sighting_refreshed` of one
+    /// tick is one.
     pub events: Vec<Fired>,
     /// How many ticks each segment actually played.
     pub segments: Vec<u32>,
@@ -263,8 +266,7 @@ pub struct Played {
     /// contestant's text by.
     pub fingerprints: BTreeMap<u8, u64>,
     /// How many events the sim's bus dropped for want of room over the run
-    /// (`EventBus::dropped`), read as the run ends: events that reached no
-    /// feed line, so `events` lacks them.
+    /// (`EventBus::dropped`), read as the run ends: `events` lacks them.
     pub dropped: u64,
     /// The seats eliminated by the run's end, in seat order, each with the
     /// tick it was eliminated at: the world's own hashed column
@@ -537,11 +539,9 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         eliminated: Vec::new(),
         kept: Vec::new(),
     };
-    // The tally's replay and the arena count what lines' values say, which
-    // the feed does not carry: they keep the events whole.
-    if matches!(until, Until::Rounds(..) | Until::MatchEnd(_, ToEnd::Arena)) {
-        surface.keep_events();
-    }
+    // The tally's replay and the arena count what lines' values say, so their
+    // record keeps the events whole.
+    let keeping = matches!(until, Until::Rounds(..) | Until::MatchEnd(_, ToEnd::Arena));
     let mut seen = 0_usize;
     let mut index = 0_usize;
 
@@ -552,7 +552,13 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         // is standing on. A Lull consumes no sim tick, so that is the tick
         // every line of it belongs to.
         let standing = surface_tick(&surface)?;
-        drain(&mut surface, &mut seen, standing, opened, &mut played)?;
+        drain(
+            &mut surface,
+            &mut seen,
+            (standing, opened),
+            keeping,
+            &mut played,
+        )?;
 
         // The `builtin` seats plan first, then the playbook seats submit: the
         // order `gamectl host` has, whose surface thread plans its in-process
@@ -588,8 +594,14 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
             )));
         }
         seen = 0;
-        drain(&mut surface, &mut seen, anchor, opened, &mut played)?;
-        let ticks = play_push(&mut surface, &mut seen, opened, &mut played)?;
+        drain(
+            &mut surface,
+            &mut seen,
+            (anchor, opened),
+            keeping,
+            &mut played,
+        )?;
+        let ticks = play_push(&mut surface, &mut seen, opened, keeping, &mut played)?;
         if let Until::Segments = until {
             segment_ran_its_length(&surface, scenario, index, ticks)?;
         }
@@ -877,13 +889,14 @@ fn play_push(
     surface: &mut Surface,
     seen: &mut usize,
     round: u32,
+    keeping: bool,
     played: &mut Played,
 ) -> Result<u32, Failure> {
     let mut ticks = 0_u32;
     while let Some(report) = surface.step().map_err(internal)? {
         let tick = report.tick.raw();
         let _ = writeln!(played.chain, "{tick}\t{}", pharmakos_sim::hex(report.hash));
-        drain(surface, seen, tick, round, played)?;
+        drain(surface, seen, (tick, round), keeping, played)?;
         ticks = ticks
             .checked_add(1)
             .ok_or_else(|| Failure::internal("a segment of more ticks than a u32 counts"))?;
@@ -1051,12 +1064,14 @@ fn open(root: &Path, scenario: &Scenario, rules: RulesTable) -> Result<Surface, 
         rules,
         // Fogged, which is the default a real match runs under (spec §12). It
         // filters what a *client* is shown and nothing the sim does, so it
-        // reaches no hash; the runner reads the unfiltered feed, because a
+        // reaches no hash; the runner reads the unfiltered events, because a
         // scenario is the harness's view of the match and not a seat's.
         FogPolicy::fogged(),
         &seats,
     )
     .map_err(internal)?;
+    // Before the match opens, so its first lines are kept too ([`drain`]).
+    surface.keep_events();
     surface.attach(host).map_err(internal)?;
     surface
         .set_phase_remaining_ms(whole_lull(&surface)?)
@@ -1358,19 +1373,21 @@ fn left_out_said(gap: &Json, report: Option<&Json>) -> Result<String, Failure> {
 // Reading what happened
 // ---------------------------------------------------------------------------
 
-/// Copy the feed's new lines into the record, dated at `tick` and in
-/// `round`, and read the hunts ([`Hunts`]) from the world as it stands.
+/// Copy what was reported since the last read into the record, dated at `tick`
+/// and in `round`, and read the hunts ([`Hunts`]) from the world as it stands.
 ///
-/// The **feed**, not the sim's bus: `Surface::step` drains the bus onto the
-/// feed as part of stepping, which is the point of hosting through the surface
-/// rather than beside it. `SegmentFeed::events` is the unfiltered list, "for
-/// the host and for tests -- never for a client"; the fog filter is what a
-/// client's `get_segment_feed` goes through, and a scenario is not a client.
+/// The sim's events are the bus's, as the surface kept them
+/// (`Surface::keep_events`), and not the feed's: a line about a seat's machine
+/// out of touch reaches the feed only when the seat is told
+/// (`docs/design/sensing.md`, section 7), and an assertion is about when the
+/// thing happened. The gateway's own lines are read from the feed, unfiltered,
+/// and come first: what the gateway files before a Push is filed before its
+/// seals. `keeping` also keeps the events themselves.
 fn drain(
     surface: &mut Surface,
     seen: &mut usize,
-    tick: u32,
-    round: u32,
+    (tick, round): (u32, u32),
+    keeping: bool,
     played: &mut Played,
 ) -> Result<(), Failure> {
     played
@@ -1388,24 +1405,41 @@ fn drain(
             *seen
         ))
     })?;
-    for event in fresh {
-        into.push(Fired {
-            tick,
-            round,
-            kind: event.kind.name().to_owned(),
-            seat: match event.audience {
-                Audience::Private(seat) => Some(seat.raw()),
-                Audience::World { owner, .. } => owner.map(SeatId::raw),
-                Audience::Public => None,
-            },
-        });
-    }
+    let fired = |kind: &str, audience: &Audience| Fired {
+        tick,
+        round,
+        kind: kind.to_owned(),
+        seat: match audience {
+            Audience::Private(seat) => Some(seat.raw()),
+            Audience::World { owner, .. } => owner.map(SeatId::raw),
+            Audience::Public => None,
+        },
+    };
+    into.extend(
+        fresh
+            .iter()
+            .filter(|line| EventKind::from_name(line.kind.name()).is_none())
+            .map(|line| fired(line.kind.name(), &line.audience)),
+    );
     *seen = events.len();
     let mut taken = Vec::new();
     surface.take_kept_events(&mut taken);
-    played
-        .kept
-        .extend(taken.into_iter().map(|event| Kept { round, event }));
+    let from = into.len();
+    for event in &taken {
+        let audience = Surface::audience_of(event).map_err(internal)?;
+        let line = fired(event.kind.name(), &audience);
+        // A seat's refreshes of one read are one line, as the feed has them.
+        let again = event.kind == EventKind::SightingRefreshed
+            && into.iter().skip(from).any(|other| *other == line);
+        if !again {
+            into.push(line);
+        }
+    }
+    if keeping {
+        played
+            .kept
+            .extend(taken.into_iter().map(|event| Kept { round, event }));
+    }
     Ok(())
 }
 
