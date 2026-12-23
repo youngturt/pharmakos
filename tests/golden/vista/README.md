@@ -316,7 +316,8 @@ PLACEHOLDER for S6.
   what your machines see, not yet told", and under it is the watch strip with its Test view
   button down. A Stake, the cut in its cable, an own drone, an enemy drone and an enemy Sentry
   each have an "unreported" tag and a white dashed outline (dashes along the cable, whose cut and
-  tag are three quarters of the way to the cut-off Stake); the other Stake, the commander, a drone, a Sentry and a second enemy drone have neither.
+  tag are three quarters of the way to the cut-off Stake); the other Stake, the commander, a
+  drone, a Sentry and a second enemy drone have neither.
 
 ### What a diff in the PNG means
 

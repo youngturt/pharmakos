@@ -768,7 +768,8 @@ pub fn read_status(footer: &Json) -> Result<Status, BridgeError> {
 /// said to be on where there is none. A refused chunk refuses the page: a page drawn with a
 /// hole in it is indistinguishable from a map with one. An entity said to be unreported outside
 /// a Push, or in a view whose switch is not on, refuses it too: the lobby draws its banner for
-/// exactly the views of a Push whose switch is on, so nothing untold is drawn without it.
+/// exactly the views of a Push whose switch is on, so nothing untold is drawn without it. Such
+/// a view draws everything as it stands, so a last report in one refuses the page as well.
 pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
     let (body, footer) = split_footer(result);
     let in_push = match footer {
@@ -824,6 +825,17 @@ pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
     {
         return Err(BridgeError::View(format!(
             "the entity {:?} is said to be unreported and this is no Push whose test switch is on",
+            entity.id
+        )));
+    }
+    if test_switch == TestSwitch::On
+        && in_push
+        && let Some(entity) = entities
+            .iter()
+            .find(|entity| matches!(entity.news, News::LastReport(_)))
+    {
+        return Err(BridgeError::View(format!(
+            "the entity {:?} is drawn at its last report in a Push whose test switch is on",
             entity.id
         )));
     }
@@ -3053,6 +3065,9 @@ mod tests {
         recap = in_phase(recap, "recap");
         let page = decode_page(&recap).expect("a recap's page");
         assert_eq!((page.test_switch, page.in_push), (TestSwitch::On, false));
+        let error = decode_page(&in_phase(split_footer(&recap).0, "push"))
+            .expect_err("a Push with the switch on draws a thing as it stands");
+        assert!(matches!(error, BridgeError::View(_)), "{error}");
         assert!(
             decode_page(&with_switch(Vec::new(), true))
                 .expect("a Push's page")
@@ -3363,9 +3378,10 @@ mod tests {
         }
     }
 
-    /// The view's decoder of an answer from outside the client, under damage, over a page that
-    /// holds a guarantor, a ward, a unit, a pressed Stake, and a unit and a Stake at their last
-    /// reports, a unit untold and one still out: only the typed error escapes, never a panic,
+    /// The view's decoder of an answer from outside the client, under damage, over two pages
+    /// in turn, one of a guarantor, a ward, a unit, a pressed Stake, a unit untold and one still
+    /// out, and one of a unit and a Stake at their last reports, which no page with a thing untold
+    /// holds: only the typed error escapes, never a panic,
     /// and a page it does read holds no surety and no news the view never sends (the global
     /// verification rule for a decoder of outside input; `sur4`'s review). Each field is bounded
     /// by the transport's frame cap, as `marked_by` is, so no count of its own is read.
@@ -3394,28 +3410,22 @@ mod tests {
         let mut out = entity("u_4", view_entity::Kind::Unit, "seat.0");
         out.out_ms = Some(41_000);
         let whole = with_switch(
-            vec![
-                guarantor,
-                ward,
-                pressed,
-                unit,
-                at_work(|_| ()),
-                away,
-                cut_off,
-                untold,
-                out,
-            ],
+            vec![guarantor, ward, pressed, unit, at_work(|_| ()), untold, out],
             true,
         );
-        if let Err(error) = decode_page(&whole) {
-            panic!("the whole page decodes: {error}");
+        let by_report = with_switch(vec![away, cut_off], false);
+        for page in [&whole, &by_report] {
+            if let Err(error) = decode_page(page) {
+                panic!("the whole page decodes: {error}");
+            }
         }
         let mut read = 0_u64;
         let mut refused = 0_u64;
         for case in 0..DAMAGE_CASES {
             let mut rng = Rng::new(case);
-            let mut at = rng.below(nodes(&whole));
-            let damaged = damage(&whole, &mut at, &mut rng);
+            let page = if case % 2 == 0 { &whole } else { &by_report };
+            let mut at = rng.below(nodes(page));
+            let damaged = damage(page, &mut at, &mut rng);
             match decode_page(&damaged) {
                 Ok(page) => {
                     read += 1;
@@ -3437,7 +3447,11 @@ mod tests {
                         assert!(
                             match one.news {
                                 News::Told => true,
-                                News::LastReport(_) => !stands_now && one.subtype != "commander",
+                                News::LastReport(_) => {
+                                    !stands_now
+                                        && one.subtype != "commander"
+                                        && !(page.test_switch == TestSwitch::On && page.in_push)
+                                }
                                 News::Unreported => {
                                     page.test_switch == TestSwitch::On && page.in_push
                                 }
