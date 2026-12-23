@@ -3625,9 +3625,8 @@ message RememberedContact {
   ViewEntity.Kind kind = 2;
 
   // What kind of thing within its Kind, as ViewEntity.subtype spells it. Empty
-  // for a Stake, and for a unit whose kind the seat's picture does not hold: a
-  // look keeps which unit it was and whether it was a commander, and of any
-  // other no kind, which is then told only while a mark names it.
+  // for a Stake, and for a unit whose kind neither the seat's look at it nor a
+  // mark of it holds.
   string subtype = 3;
 
   // The seat that owned it when it was seen: "seat.1".

@@ -4212,9 +4212,8 @@ pub struct RememberedContact {
     #[prost(enumeration="view_entity::Kind", tag="2")]
     pub kind: i32,
     /// What kind of thing within its Kind, as ViewEntity.subtype spells it. Empty
-    /// for a Stake, and for a unit whose kind the seat's picture does not hold: a
-    /// look keeps which unit it was and whether it was a commander, and of any
-    /// other no kind, which is then told only while a mark names it.
+    /// for a Stake, and for a unit whose kind neither the seat's look at it nor a
+    /// mark of it holds.
     #[prost(string, tag="3")]
     pub subtype: ::prost::alloc::string::String,
     /// The seat that owned it when it was seen: "seat.1".
