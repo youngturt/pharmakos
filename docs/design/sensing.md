@@ -56,7 +56,11 @@ do not. The form is decided.*
   352). A low wall still casts a shadow: over flat ground, with an eye of 3 and a top of 1, a wall
   `k` columns from a gun hides what stands `k + 1` to `2k` columns away, so a parapet beside the
   gun hides only what stands against it.
-  The Ledger warns where a wall or a gun ordered this round would blind one of the seat's own.
+  The Ledger warns where a wall or a gun ordered this round may blind one of the seat's own (`W0723`,
+  built in `sense2a`): where a wall's top stands at the gun's eye or above it, within the gun's sight.
+  A wall this round orders is read with every gun of the seat's, and a gun this round raises with the
+  walls it orders too and with those already ordered. A gun raised on a feature, whose ground the
+  playbook does not say, waits for `sense1c`.
 - **A radius still bounds sight**, asked first, so a target out of range costs nothing more. The Sensor
   Spire's pulse asks the radius alone (ruled).
 - **One function** asks it for a seat (`World::seen_by`, since `sight0`) and one for a sensor. Three other
@@ -88,7 +92,8 @@ do not. The form is decided.*
   1; item 351).*
 - **A Stake that stands alone is a group of one.** A forward Stake often is, since cable is laid only
   inside a Build holding. Its guns and defenders work as ever; its seat hears of it when a unit
-  walks in, or when a run of cabled Stakes reaches it.
+  walks in, or when a run of cabled Stakes reaches it. A raid of its own picks its target from what
+  it has been told, and the Ledger says so (`W0721`, section 4).
 
 ### 3.2 What a unit carries
 
@@ -222,7 +227,10 @@ Consequences worth saying:
   Sentry's eyes see all round, as its sensor always has; only its challenge keeps to its arc.
 - **The Ledger still reads the seat's picture** for a commander too old to hunt (`E0418`, `W0708`),
   and says how old the look is; for a Stake it warns of an old look (`W0720`) rather than refusing it
-  (below). It adds a warning for a Stake that will not hear of its target.
+  (below). It adds a warning for a Stake that will not hear of its target (`W0721`, built in
+  `sense2a`): one no whole cable, and no cable being laid, joins to the seat, told to raid the nearest
+  enemy beacon or commander. The warning says nothing of what that Stake knows, and one that names its
+  target is not warned, since an order brings what it names (section 3.2).
 - **A raid may go on an old look of a Stake** (ruled, question 7; item 355). Cores stand at least
   one and a half early Pushes of raider walking apart, about four minutes for a scout, so a look a
   scout carries home is usually past reach memory by the Lull. A Stake or a building stands still: a
@@ -264,8 +272,9 @@ built).*
   clear line and "furthest from my own" read units alone, as they always have. The kin line's
   second step, **kin on the network**, adds the rest: a tagged unit's place is passed on, as it is
   now, by any sensor of a Stake the gun's own Stake is cabled to on the roll. Until a seat holds it, a
-  mortar firing on a mark may hit its own raiders, and the Ledger says so (its warning is
-  `sense2a`'s).
+  mortar firing on a mark may hit its own raiders, and the Ledger says so (`W0722`, built in
+  `sense2a`): where a raid gathers or strikes inside the reach and blast of a mortar left with a card
+  that fires on marks.
 
 ## 5. The ground
 
@@ -358,6 +367,8 @@ decided.*
   one in doubt had is told as unconfirmed. Where a trusted look is kept beside it (section 3.3) the row
   tells the unconfirmed one, which is the newer, and not the other: what is told so stands still, so
   both are of one place (decided). What the seat's commander has in sight is not unconfirmed.
+  The Ledger's warnings of an old look say both ages too, and it is the first that makes a look old
+  (built in `sense2a`).
 - **What the seat is shown now** is what a sensor that speaks for it sees (built in `sense2-told`): one
   whose looks go straight to the seat's picture (section 3.1), and the seat's own commander wherever it
   stands (item 360 (4)). One rule answers for the view, the feed, a line's place, how a killing shot
