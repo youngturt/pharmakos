@@ -8,7 +8,7 @@
 //! become the wire's -- and two modules whose bare file names collide are two
 //! modules a confinement scan cannot tell apart.
 //!
-//! # What this handler does, in four steps
+//! # What this handler does, in five steps
 //!
 //! 1. **Decide whether this viewer watches the world at all.** A seat does; a
 //!    spectator with `spectate.nofog` does; `admin` and a spectator without
@@ -32,7 +32,8 @@
 //! live. What the seat was told of another seat's unit, Stake or structure and
 //! does not see now is a list of its own, `remembered` (M7's `sense2-seen`):
 //! what its picture holds ([`super::seen::out_of_sight`]), and the contacts its
-//! Stakes hold a mark of, each at the mark's own place. No table of the units,
+//! Stakes hold a mark of, each by the fresher of the seat's look and the mark
+//! ([`fresher`]). No table of the units,
 //! the beacons or the structures is read for a row, so it never says that the
 //! thing has moved, changed or fallen since.
 //!
@@ -539,6 +540,25 @@ impl<V: Vision> Reading<'_, V> {
         }
         Ok(marks)
     }
+
+    /// [`Reading::marks`], less those a seat has had no news of: the marks of
+    /// its Stakes out of touch, in every phase. In a Lull a seat knows its own
+    /// Stakes as they stand, and still not what one out of touch saw
+    /// (decisions-log item 351 (4)). Every mark where the seat's fog is lifted,
+    /// and for a spectator.
+    ///
+    /// # Errors
+    ///
+    /// As [`Reading::marks`].
+    fn marks_heard(&self) -> Result<Vec<(MarkRow, usize)>, Error> {
+        let mut marks = self.marks()?;
+        if let Viewer::Seat(seat) = self.viewer
+            && !self.filter.policy().unfogged(seat)
+        {
+            marks.retain(|(_, row)| own::stake_out(self.world, *row).is_none());
+        }
+        Ok(marks)
+    }
 }
 
 /// The listing a page belongs to: its view and its two stamps.
@@ -825,8 +845,9 @@ impl Titles {
 /// table's own constructor gives every row, or a hit-point figure does not fit
 /// the wire's `uint32`.
 ///
-/// `drawn` is given every unit listed, by its raw asset id, so that no list of
-/// what is remembered names one of them ([`remembered`]).
+/// `drawn` is given every beacon, unit and structure listed as it stands, by its
+/// raw asset id, so that no list of what is remembered names one of them
+/// ([`remembered`]).
 fn visible_entities<V: Vision>(
     views: &mut ViewFeed,
     reading: &Reading<'_, V>,
@@ -835,9 +856,9 @@ fn visible_entities<V: Vision>(
 ) -> Result<Vec<Json>, Error> {
     let mut out: Vec<Json> = Vec::new();
     views.begin_listing(reading.viewer)?;
-    visible_beacons(views, reading, &mut out)?;
+    visible_beacons(views, reading, drawn, &mut out)?;
     visible_units(views, reading, drawn, &mut out)?;
-    visible_structures(views, reading, titles, &mut out)?;
+    visible_structures(views, reading, titles, drawn, &mut out)?;
     visible_walls(views, reading, titles, &mut out)?;
     visible_wrecks(views, reading, &mut out)?;
     visible_shells(views, reading, &mut out)?;
@@ -865,18 +886,19 @@ fn listed<V: Vision>(views: &mut ViewFeed, reading: &Reading<'_, V>) -> Result<E
 /// seats the seat's picture holds and does not have in sight, and those a Stake
 /// of its own holds a mark of, freshest first.
 ///
-/// `drawn` is every unit the entities list. A unit the seat remembers is left
-/// out only where the unit itself is listed: a place in sight with nobody in it
-/// says nothing of where the unit went (decisions-log item 351 (6)). A Stake or
-/// a structure stands still, so it is left out where its place is in sight,
-/// and what stands there, if anything does, is an entity
+/// `drawn` is every beacon, unit and structure the entities list, and none of
+/// them is here, so a contact is in one list or the other: in the test switch's
+/// view too, whose entities hold what the seat was not told. A unit the seat
+/// remembers is left out for no other reason: a place in sight with nobody in
+/// it says nothing of where the unit went (decisions-log item 351 (6)). A Stake
+/// or a structure stands still, so it is also left out where its place is in
+/// sight, and what stands there, if anything does, is an entity
 /// ([`super::seen::out_of_sight`]).
 ///
-/// **A mark moves its contact's row to its own place**, which is what the
-/// seat's guns read, and the row is then as sure as the mark is. Only the marks
-/// of Stakes in touch, in every phase: in a Lull a seat knows its own, and still
-/// not what a Stake of its out of touch saw (item 351 (4)). The test switch
-/// changes nothing here: this is what the seat was told.
+/// **A mark is a report as a look is**, so a contact the seat holds both of is
+/// told by the fresher ([`fresher`]), and names its Stakes either way. Only the
+/// marks of Stakes in touch ([`Reading::marks_heard`]), with the test switch on
+/// too: what is remembered is what the seat was told.
 ///
 /// In an order that is a function of the rows' own fields, so that neither it
 /// nor a handle first given here says more than they do.
@@ -901,10 +923,8 @@ fn remembered<V: Vision>(
         return Ok(Vec::new());
     }
     let mut marks: BTreeMap<u32, Vec<(MarkRow, usize)>> = BTreeMap::new();
-    for (mark, row) in reading.marks()? {
-        if own::stake_out(world, row).is_none() {
-            marks.entry(mark.contact).or_default().push((mark, row));
-        }
+    for (mark, row) in reading.marks_heard()? {
+        marks.entry(mark.contact).or_default().push((mark, row));
     }
     let mut looks = sightings_of(world, seat)?;
     // The unit kinds the marks name: a look keeps none.
@@ -918,11 +938,7 @@ fn remembered<V: Vision>(
         }
         let marked = marked_look(world, reading.now, best)?;
         match looks.iter_mut().find(|look| look.asset.raw() == *contact) {
-            // A look at the mark's own place, and as late, dates it.
-            Some(look) if look.at == marked.at && look.age_ms <= marked.age_ms => {
-                look.unconfirmed = marked.unconfirmed;
-            }
-            Some(look) => *look = marked,
+            Some(look) => *look = fresher(*look, marked),
             None => looks.push(marked),
         }
     }
@@ -951,9 +967,28 @@ fn remembered<V: Vision>(
         .collect()
 }
 
-/// Of the marks the seat's Stakes hold of one contact, the one its place is
-/// told by: one of a Stake not in doubt before any other, then the last marked,
-/// then the first posted. `None` for no marks.
+/// Of the seat's own look at a contact and the mark of it, `marked`, the one the
+/// view tells, whole: its place, its ages and its word together, so that no
+/// row dates one report by another. By the picture's own rule
+/// (`docs/design/sensing.md`, section 3.3), so the view and the briefing's known
+/// guns and Stakes tell one look: the fresher, by when it was seen, and of two
+/// as fresh the trusted one, so a doubtful mark takes nothing from a trusted
+/// look as fresh. Of two alike in both, the mark, whose place its machine has
+/// followed since, and the look where the places are one, since it says when
+/// the seat was told.
+fn fresher(look: Remembered, marked: Remembered) -> Remembered {
+    let by = |told: &Remembered| (told.age_ms, told.unconfirmed);
+    match by(&look).cmp(&by(&marked)) {
+        std::cmp::Ordering::Less => look,
+        std::cmp::Ordering::Equal if look.at == marked.at => look,
+        std::cmp::Ordering::Equal | std::cmp::Ordering::Greater => marked,
+    }
+}
+
+/// Of the marks the seat's Stakes hold of one contact, the one that speaks for
+/// them: one of a Stake not in doubt before any other, as a gun takes no other
+/// (decisions-log item 368 (1)), then the last marked, then the first posted.
+/// `None` for no marks.
 fn best_mark<'a>(world: &World, marks: &'a [(MarkRow, usize)]) -> Option<&'a MarkRow> {
     marks.iter().map(|(mark, _)| mark).min_by_key(|mark| {
         (
@@ -1280,6 +1315,7 @@ fn house_line_field(world: &World, id: u32) -> Result<(String, Json), Error> {
 fn visible_beacons<V: Vision>(
     views: &mut ViewFeed,
     reading: &Reading<'_, V>,
+    drawn: &mut BTreeSet<u32>,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
     let Reading { world, viewer, .. } = *reading;
@@ -1388,6 +1424,7 @@ fn visible_beacons<V: Vision>(
             }
         }
         let contact = asset_of(pharmakos_sim::knowledge::AssetId::of_beacon(beacon))?;
+        drawn.insert(contact.raw());
         extend(&mut listed, marks_of(views, reading, contact)?)?;
         let asset = armed.then_some(contact);
         let fired = fire_slot(world, asset)?;
@@ -1776,10 +1813,10 @@ fn extend(listed: &mut Json, fields: Vec<(String, Json)>) -> Result<(), Error> {
 /// `marked_by` and `unconfirmed` for the unit, structure or Stake `contact`,
 /// which the entities list (S4's slice 3 and M6's `tamp4a`; a structure's and a
 /// Stake's from M7's `sense2-seen`): the Stakes whose machines hold a mark of it
-/// now ([`Reading::marks`]), and whether every one of them is in doubt. Nothing
-/// where none does. A mark whose Stake is out of touch is no news its seat has
-/// had, and is left out of every view but the test switch's (M7's
-/// `sense2-push`).
+/// now ([`Reading::marks_heard`]), and whether every one of them is in doubt.
+/// Nothing where none does. A mark whose Stake is out of touch is no news its
+/// seat has had, in a Push or a Lull, and is left out of a fogged seat's every
+/// view but the test switch's (M7's `sense2-push`).
 ///
 /// # Errors
 ///
@@ -1789,15 +1826,12 @@ fn marks_of<V: Vision>(
     reading: &Reading<'_, V>,
     contact: pharmakos_sim::knowledge::AssetId,
 ) -> Result<Vec<(String, Json)>, Error> {
-    let told_only = reading.by_report && reading.every.is_none();
-    let marks: Vec<(MarkRow, usize)> = reading
-        .marks()?
-        .into_iter()
-        .filter(|(mark, row)| {
-            mark.contact == contact.raw()
-                && !(told_only && own::stake_out(reading.world, *row).is_some())
-        })
-        .collect();
+    let mut marks = if reading.every.is_some() {
+        reading.marks()?
+    } else {
+        reading.marks_heard()?
+    };
+    marks.retain(|(mark, _)| mark.contact == contact.raw());
     let (marked_by, confirmed) = stakes_of(views, reading, &marks)?;
     let mut fields = Vec::new();
     if !marked_by.is_empty() {
@@ -2065,6 +2099,7 @@ fn visible_structures<V: Vision>(
     views: &mut ViewFeed,
     reading: &Reading<'_, V>,
     titles: &Titles,
+    drawn: &mut BTreeSet<u32>,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
     let Reading { world, viewer, .. } = *reading;
@@ -2157,11 +2192,12 @@ fn visible_structures<V: Vision>(
         if !ruined && private_to(viewer, owner) {
             extend(&mut listed, own_structure_fields(world, row, kind, id)?)?;
         }
+        let contact = asset_of(pharmakos_sim::knowledge::AssetId::of_structure(
+            pharmakos_sim::tables::StructureId::new(id),
+        ))?;
+        drawn.insert(contact.raw());
         // A ruin is nobody's contact: a mark is of what stands.
         if !ruined {
-            let contact = asset_of(pharmakos_sim::knowledge::AssetId::of_structure(
-                pharmakos_sim::tables::StructureId::new(id),
-            ))?;
             extend(&mut listed, marks_of(views, reading, contact)?)?;
         }
         let asset = structure_asset(world, kind, ruined, id)?;

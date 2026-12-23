@@ -390,8 +390,12 @@ decided.*
   remembered in the next Lull, or as soon as the commander stands at a Stake that speaks for the seat.
 - **A mark is told on whatever it marks** (built in `sense2-seen`; it closes item 368 (7)'s gap): a unit, a
   structure or a Stake in sight names the Stakes whose machines hold a mark of it, and one out of sight is
-  a remembered row at the mark's own place, the place the seat's guns read. In a Push and in a Lull alike,
-  the mark of a Stake out of touch puts no row there.
+  a remembered row that names them. A mark is a report of a place as a look is, so section 3.3's rule
+  says which of the two the row tells: the fresher, and of two as fresh the trusted one. So an old or
+  doubtful mark never hides a look the seat has had since, which is the one the briefing tells. The row is at
+  the mark's own place, the place the seat's guns read, where the mark is the fresher or is as fresh and
+  as sure. In a Push and in a Lull alike, the mark of a Stake out of touch puts no row there and is named
+  on nothing in sight.
 - **An age is told in steps as well as in milliseconds**: fresh, from a minute, from three minutes, and
   older, from five. The gateway names the step on a remembered contact, on the briefing's known guns and
   Stakes and beside each last report, so that the client draws it and compares nothing. The three

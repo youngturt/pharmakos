@@ -32,10 +32,11 @@ use pharmakos_proto::json::Json;
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Ms};
+use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::study::Line;
 use pharmakos_sim::tables::{
-    BeaconId, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitId, UnitKind,
+    BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitId, UnitKind,
 };
 use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{DamageOrder, DamageTarget, World};
@@ -52,6 +53,9 @@ const LONG_PUSH_MS: i32 = 60_000;
 
 /// A Push that closes soon: 100 ticks.
 const SHORT_PUSH_MS: i32 = 5_000;
+
+/// `MandateSettings.Roe`'s hold fire.
+const HOLD_FIRE: u8 = 1;
 
 /// Game milliseconds in a tick (spec section 4: 20 Hz).
 const TICK_MS: u32 = 50;
@@ -1500,6 +1504,82 @@ fn the_live_switch_marks_what_was_not_reported() {
             .all(|entity| entity.unreported.is_none()),
         "a recap is the told view"
     );
+}
+
+/// A contact is in one list or the other in the switch's view too: what the
+/// seat remembers and a scout in the field sees is an entity there, not
+/// reported, and is remembered again with the switch off.
+#[test]
+fn the_live_switch_lists_a_remembered_contact_once() {
+    let mut surface = edited(SHORT_PUSH_MS, |world| {
+        let theirs = stake(world, THEM, FAR, 0);
+        world.set_common(
+            theirs,
+            Common {
+                roe: HOLD_FIRE,
+                retreat_hp_pct: 0,
+            },
+        );
+        let at = out(world, FAR, 4);
+        world
+            .raise_structure(THEM, theirs, StructureKind::Generator, at)
+            .expect("room for a building");
+        let by_the_stake = out(world, FAR, -4);
+        let raider = world
+            .field_unit(THEM, theirs, UnitKind::Raider, by_the_stake)
+            .expect("room for a raider");
+        let told = scout(world, FAR - 3, 0);
+        // One scout has come home and told of them, and another has them in
+        // sight.
+        let mut runner = Runner::new(world.clone()).expect("a world in its Lull");
+        assert!(runner.begin_push().expect("the Push begins"));
+        for tick in 1.. {
+            if tick == 10 {
+                let home = out(runner.world(), 1, 0);
+                assert!(runner.world_mut().place_unit_directly(told, home));
+            }
+            let report = runner.step().expect("a tick").expect("still in the Push");
+            if report.segment_ended {
+                break;
+            }
+        }
+        assert!(runner.end_recap().expect("the recap ends"));
+        *world = runner.into_world();
+        assert!(world.place_unit_directly(raider, by_the_stake));
+        scout(world, FAR - 3, 0);
+    });
+    let (mine, handle) = client(&mut surface);
+    surface.offer_unreported_view(handle);
+    let admin = admin_token(&mut surface);
+    begin(&mut surface);
+    step(&mut surface, 1);
+    let mut listed = |on: bool| {
+        let _turned = result(&turn(&mut surface, &admin, on), "set_unreported_view");
+        let pages: Vec<GetViewResponse> = view_pages(&mut surface, &mine, "")
+            .iter()
+            .map(view_message)
+            .collect();
+        let live: Vec<_> = pages
+            .iter()
+            .flat_map(|page| &page.entities)
+            .filter(|entity| entity.owner == "seat.1")
+            .map(|entity| (entity.kind(), entity.unreported))
+            .collect();
+        let mut remembered: Vec<_> = pages
+            .iter()
+            .flat_map(|page| &page.remembered)
+            .map(pharmakos_proto::gp::api::v1::RememberedContact::kind)
+            .collect();
+        remembered.sort_unstable();
+        (live, remembered)
+    };
+    let mut kinds = [Kind::Beacon, Kind::Unit, Kind::Structure];
+    let seen = kinds.map(|kind| (kind, Some(true)));
+    kinds.sort_unstable();
+    for _ in 0..2 {
+        assert_eq!(listed(false), (Vec::new(), kinds.to_vec()), "off");
+        assert_eq!(listed(true), (seen.to_vec(), Vec::new()), "on");
+    }
 }
 
 /// The ground the seat's untold sensors see is in the switch's view, and a

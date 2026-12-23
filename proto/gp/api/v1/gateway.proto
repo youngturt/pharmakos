@@ -3625,9 +3625,12 @@ message RememberedContact {
   // The seat that owned it when it was seen: "seat.1".
   string owner = 4;
 
-  // Where it stood when it was last seen; of one `marked_by` names a Stake
-  // for, the mark's own place, which is where the machine that marked it last
-  // saw it and what a mortar fires on.
+  // Where it stood when it was last seen. A mark is a report of a place as a
+  // look is: where `marked_by` names a Stake, this row is the fresher of the
+  // seat's own look and that mark, by when each was seen, and of two as fresh
+  // the trusted one, then the mark. So `at`, the two ages and `unconfirmed` are
+  // always one report's. While it is the mark's, this is where the machine that
+  // marked it last saw it, which is what a mortar fires on.
   gp.v1.Voxel at = 5;
 
   // Its name in the player's words, as ViewEntity.title: "Commander",
@@ -3639,23 +3642,24 @@ message RememberedContact {
   ViewEntity.Look look = 7;
 
   // Game milliseconds since it was last seen there, on match game time across
-  // Pushes, so a Lull and a recap add nothing to it. Of a marked one, the last
-  // beat it was marked on, or the look of it at the mark's place where that is
-  // later: a mark that followed its contact after that beat may be a little
-  // newer than this says, never older.
+  // Pushes, so a Lull and a recap add nothing to it. Where the row is a mark's,
+  // the last beat it was marked on: a mark that followed its contact after that
+  // beat may be a little newer than this says, never older.
   int32 seen_age_ms = 8;
 
   // Game milliseconds since the seat was told the look `seen_age_ms` dates,
   // always the smaller of the two. Unset while the two are the same, and where
-  // the mark is what dates it.
+  // the row is a mark's.
   optional int32 told_age_ms = 9;
 
   // How old `seen_age_ms` is, as a client draws it: always set.
   AgeStep age_step = 10;
 
-  // True while the seat has no trusted word of it: every Stake `marked_by`
-  // names is in doubt, or, where it names none, only a Stake below Vouched, or
-  // one in doubt, had the look (docs/design/sensing.md, section 3.3).
+  // True while the report this row tells is not trusted: only a Stake below
+  // Vouched, or one in doubt, had the look, or every Stake `marked_by` names is
+  // in doubt where the row is the mark's (docs/design/sensing.md, section 3.3).
+  // As KnownGun.unconfirmed, it says nothing of an older report the seat
+  // trusts. So it is not ViewEntity.unconfirmed, which is of the marks alone.
   bool unconfirmed = 11;
 
   // The Stakes, by this viewer's names, whose machines hold a mark of it now,
@@ -3957,7 +3961,9 @@ message ViewEntity {
   // section 4.1, lets one be marked): a mark is a report the seat's network
   // carries, which the client draws as a line from each Stake to the contact.
   // Told only to the seat whose marks they are, and to a spectator with no
-  // fog. Empty on one nobody's marks name, a ruin included, and on everything
+  // fog; and to a seat never of a Stake that is itself out of touch, in a Push
+  // or a Lull, since that is no news it has had, but in the test switch's view.
+  // Empty on one nobody's marks name, a ruin included, and on everything
   // else. A marked contact out of sight is in GetViewResponse.remembered.
   repeated string marked_by = 26;
 

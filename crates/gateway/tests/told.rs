@@ -31,10 +31,13 @@ use pharmakos_proto::gp::api::v1::{
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
 use pharmakos_sim::encoding::Enc;
+use pharmakos_sim::holdfast::Press;
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Damage;
 use pharmakos_sim::picture::HOLDER_SEAT;
+use pharmakos_sim::rote::{Act, Card, Machine, Reading};
+use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::sight::Target;
 use pharmakos_sim::tables::{
@@ -88,7 +91,7 @@ fn column_of_beacon(world: &World, beacon: BeaconId) -> [i32; 2] {
 
 /// Where a thing stands `d` voxels from the reader's core towards the enemy's
 /// core, `aside` voxels to the side of that line: whole voxels, along the
-/// longer axis of the line.
+/// longer axis of the line. On the map, or the scene is one no match reaches.
 fn out(world: &World, d: i32, aside: i32) -> [Fx; 3] {
     let [ax, ay] = column_of_beacon(world, core(world, ME));
     let [bx, by] = column_of_beacon(world, core(world, THEM));
@@ -98,6 +101,10 @@ fn out(world: &World, d: i32, aside: i32) -> [Fx; 3] {
     } else {
         [ax + aside, ay + d * dy.signum()]
     };
+    assert!(
+        world.voxels().top_solid_z(x, y).is_some(),
+        "{d} out and {aside} aside is off the map"
+    );
     world.standing_point([x, y, 0])
 }
 
@@ -1768,39 +1775,62 @@ fn a_push_tells_a_remembered_contact_with_its_age() {
 
 /// A contact is told once: as an entity while it is in sight, though the
 /// seat's picture holds a look at it too, and from memory once it is not, under
-/// the one handle.
+/// the one handle. A Stake, whose place says whether it is in sight, and a
+/// unit, which says so itself, alike.
 #[test]
 fn a_contact_in_sight_is_listed_once_and_live() {
-    let (mut surface, scene) = cut_off(LONG_PUSH_MS);
+    let mut unit = None;
+    let (mut surface, scene) = cut_off_with(LONG_PUSH_MS, |world, scene| {
+        world.set_common(
+            scene.theirs,
+            Common {
+                roe: HOLD_FIRE,
+                retreat_hp_pct: 0,
+            },
+        );
+        let at = out(world, POST + 10, 0);
+        unit = world.field_unit(THEM, scene.theirs, UnitKind::Raider, at);
+    });
+    let unit = AssetId::of_unit(unit.expect("room for a raider")).expect("an id");
     let token = seat_token(&mut surface, 0);
     let asset = AssetId::of_beacon(scene.theirs).expect("an id");
     begin(&mut surface);
     step(&mut surface, 1);
     assert_eq!(remembered(&mut surface, &token), [], "cut off, untold");
-    let mut handle = None;
+    let what = [
+        ("beacon", asset, (Kind::Beacon, "", "Beacon")),
+        ("unit", unit, (Kind::Unit, "", "Unit")),
+    ];
+    let mut handles = [None, None];
     for _ in 0..2 {
         set_gap(&mut surface, &scene, true);
         step(&mut surface, 5);
-        assert!(in_the_picture(&surface, scene.theirs));
-        let live = drawn(&mut surface, &token, "beacon", THEM);
-        assert_eq!(live.len(), 1, "{live:?}");
-        assert!(live[0].get("hp").is_some(), "as it stands: {live:?}");
+        for ((kind, asset, _), handle) in what.iter().zip(&mut handles) {
+            look_at(&surface, *asset);
+            let live = drawn(&mut surface, &token, kind, THEM);
+            assert_eq!(live.len(), 1, "{live:?}");
+            assert!(live[0].get("hp").is_some(), "as it stands: {live:?}");
+            let id = text_of(&live[0], "id");
+            assert_eq!(*handle.get_or_insert(id.clone()), id);
+        }
         assert_eq!(remembered(&mut surface, &token), [], "listed once");
-        let id = text_of(&live[0], "id");
-        assert_eq!(*handle.get_or_insert(id.clone()), id);
 
         set_gap(&mut surface, &scene, false);
-        assert!(drawn(&mut surface, &token, "beacon", THEM).is_empty());
-        let row = the_remembered(&mut surface, &token);
-        assert_eq!(Some(&row.id), handle.as_ref(), "the same handle");
-        assert!(row.unconfirmed, "a raw Stake's look: {row:?}");
-        assert_eq!(
-            RememberedContact {
-                unconfirmed: false,
-                ..row.clone()
-            },
-            row_of(&surface, asset, &row, (Kind::Beacon, "", "Beacon"))
-        );
+        let rows = remembered(&mut surface, &token);
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        for ((kind, asset, told), handle) in what.iter().zip(&handles) {
+            assert!(drawn(&mut surface, &token, kind, THEM).is_empty());
+            let row = rows.iter().find(|row| row.kind() == told.0).expect("told");
+            assert_eq!(Some(&row.id), handle.as_ref(), "the same handle");
+            assert!(row.unconfirmed, "a raw Stake's look: {row:?}");
+            assert_eq!(
+                RememberedContact {
+                    unconfirmed: false,
+                    ..row.clone()
+                },
+                row_of(&surface, *asset, row, *told)
+            );
+        }
     }
 }
 
@@ -1866,6 +1896,11 @@ fn a_remembered_row_carries_nothing_of_how_it_is_now() {
         "the Stake is gone, and its gun with it"
     );
     assert_eq!(undated(&mut surface), before, "and no row says so");
+
+    // Fog lifted, the entities are all there is, and a row would say that the
+    // fallen still stand.
+    surface.fog().eliminate(ME);
+    assert_eq!(remembered(&mut surface, &token), [], "fog lifted");
 }
 
 /// What only a unit in the field, or a Stake no cable joins, has seen is not
@@ -1948,7 +1983,7 @@ fn a_marked_building_names_the_stakes_that_marked_it() {
                 retreat_hp_pct: 0,
             },
         );
-        let at = out(world, 0, FAR);
+        let at = out(world, 0, -FAR - 10);
         let raider = world
             .field_unit(THEM, theirs, UnitKind::Raider, at)
             .expect("room for a raider");
@@ -1967,10 +2002,10 @@ fn a_marked_building_names_the_stakes_that_marked_it() {
             assert!(world.post_mark_directly(ME, asset.raw(), home));
         }
         // A unit marked where it stood, and gone from there since.
-        let at = out(world, 0, FAR);
+        let at = out(world, 0, -FAR - 10);
         assert!(world.place_unit_directly(raider, at));
         assert!(world.post_mark_directly(ME, raider.raw(), home));
-        let away = out(world, 3, FAR + 5);
+        let away = out(world, 3, -FAR - 15);
         assert!(world.place_unit_directly(raider, away));
         stood = Some(at);
     });
@@ -2024,6 +2059,608 @@ fn a_marked_building_names_the_stakes_that_marked_it() {
             .iter()
             .all(|entity| entity.marked_by.is_empty() && entity.unconfirmed.is_none())
     );
+}
+
+/// Play one Push over `world`, with `play` in it, and its recap: the world is
+/// left in the Lull after it, holding the marks the Push ended with.
+fn through_a_push<T>(world: &mut World, play: impl FnOnce(&mut Runner) -> T) -> T {
+    let mut runner = Runner::new(world.clone()).expect("a world in its Lull");
+    assert!(runner.begin_push().expect("the Push begins"));
+    let made = play(&mut runner);
+    loop {
+        let report = runner.step().expect("a tick").expect("still in the Push");
+        runner.clear_events();
+        if report.segment_ended {
+            break;
+        }
+    }
+    assert!(runner.end_recap().expect("the recap ends"));
+    *world = runner.into_world();
+    made
+}
+
+fn ticks(runner: &mut Runner, count: u32) {
+    for _ in 0..count {
+        let report = runner.step().expect("a tick").expect("still in the Push");
+        assert!(!report.segment_ended, "the Push outlasts its scene");
+        runner.clear_events();
+    }
+}
+
+/// A Push long enough for a contact to be seen and marked, and short enough
+/// that no mark of it lapses: 60 ticks.
+const SCENE_MS: i32 = 3_000;
+
+/// The ticks between two on which a sensor writes down what it sees
+/// (`match.decision_tick_ms`), and the first of a Push after its opening one.
+const LOOKS_EVERY: u32 = 5;
+const A_LOOK: u32 = LOOKS_EVERY + 1;
+
+/// The reader's core and a Stake a cable joins to it, neither of which sees the
+/// other's surroundings, and an enemy raider that stands where it is put.
+struct Raid {
+    home: BeaconId,
+    post: BeaconId,
+    raider: UnitId,
+}
+
+/// Where a thing stands, as [`out`] takes it: how far out, and how far aside.
+type Spot = (i32, i32);
+
+/// In the core's sight, and in no other sensor's.
+const BY_THE_CORE: Spot = (0, -10);
+
+/// In the post's sight, and in no other sensor's.
+const BY_THE_POST: Spot = (POST + 10, 0);
+
+/// Where a contact is marked, out of every sensor's sight, and where it is gone
+/// to since.
+const MARKED: Spot = (0, -FAR);
+const MARKED_TOO: Spot = (8, -FAR);
+const GONE: Spot = (0, -FAR - 20);
+
+const QUIET: Common = Common {
+    roe: HOLD_FIRE,
+    retreat_hp_pct: 0,
+};
+
+impl Raid {
+    /// The core is Vouched, so its looks are trusted; the post is raw, so its
+    /// are not.
+    fn on(world: &mut World) -> Raid {
+        let home = core(world, ME);
+        assert!(world.press_directly(home, Press::Vouch));
+        let at = out(world, POST, 0);
+        let post = world
+            .place_beacon_directly(ME, at, MandateKind::Build, PRIORITY_NORMAL)
+            .expect("room for a Stake");
+        assert!(world.lay_cable_directly(ME, home, post), "it is laid");
+        world.set_common(home, QUIET);
+        let theirs = core(world, THEM);
+        world.set_common(theirs, QUIET);
+        let at = out(world, GONE.0, GONE.1);
+        let raider = world
+            .field_unit(THEM, theirs, UnitKind::Raider, at)
+            .expect("room for a raider");
+        steps(world, 2);
+        assert!(world.is_cable_whole(0), "and whole");
+        Raid { home, post, raider }
+    }
+
+    fn put(&self, runner: &mut Runner, (d, aside): Spot) -> Voxel {
+        let at = out(runner.world(), d, aside);
+        assert!(runner.world_mut().place_unit_directly(self.raider, at));
+        voxel_of(at)
+    }
+
+    /// The raider stands at `at` until the seat's picture holds it there, and
+    /// goes: where it was seen, and on what tick.
+    fn seen(&self, runner: &mut Runner, at: Spot) -> (Voxel, u32) {
+        let asset = AssetId::of_unit(self.raider).expect("an id").raw();
+        for _ in 0..2 * LOOKS_EVERY {
+            let place = self.put(runner, at);
+            ticks(runner, 1);
+            let table = runner.world().sightings();
+            let now = runner.world().tick().raw();
+            let look = table.slot_of(ME, asset).and_then(|slot| table.look(slot));
+            if let Some(look) = look.filter(|look| look.seen == now) {
+                assert_eq!(voxel_of(look.at), place, "where it was put");
+                self.put(runner, GONE);
+                return (place, now);
+            }
+        }
+        panic!("no sensor that tells the seat sees {at:?}");
+    }
+
+    /// The raider is marked at `at` for the Stake `by`, on this tick, and goes.
+    fn marked(&self, runner: &mut Runner, at: Spot, by: BeaconId) -> (Voxel, u32) {
+        let place = self.put(runner, at);
+        let world = runner.world_mut();
+        assert!(world.post_mark_directly(ME, self.raider.raw(), by));
+        let now = world.tick().raw();
+        self.put(runner, GONE);
+        (place, now)
+    }
+}
+
+fn doubt(runner: &mut Runner, beacon: BeaconId) {
+    assert!(runner.world_mut().doubt_directly(beacon), "a Stake stands");
+}
+
+/// The row a Lull tells of the raider after `play`, which answers where and on
+/// what tick the row should say it was seen: checked, and its word and the
+/// Stakes it names returned.
+fn told_after(play: impl FnOnce(&mut Runner, &Raid) -> (Voxel, u32)) -> (bool, Vec<String>) {
+    let mut expected = None;
+    let mut surface = edited(SCENE_MS, |world| {
+        let raid = Raid::on(world);
+        expected = Some(through_a_push(world, |runner| play(runner, &raid)));
+    });
+    let (place, seen) = expected.expect("the scene was made");
+    let token = seat_token(&mut surface, 0);
+    let row = the_remembered(&mut surface, &token);
+    let now = world_of(&surface).tick().raw();
+    assert_eq!(row.at, Some(place), "{row:?}");
+    assert_eq!(
+        (row.seen_age_ms, row.told_age_ms),
+        (ms_between(now, seen), None),
+        "{row:?}"
+    );
+    assert_eq!(row.subtype, "raider", "the mark names its kind: {row:?}");
+    (row.unconfirmed, row.marked_by)
+}
+
+/// A contact the seat has seen and its Stakes have marked is told once, by the
+/// fresher of the two, whole: its place, its age and its word are one
+/// report's, and it names the Stakes either way. Of two as fresh the trusted
+/// one is told, and of two alike the mark, whose place the seat's guns read
+/// (`sensing.md`, sections 3.3 and 7).
+#[test]
+fn a_contact_seen_and_marked_is_told_by_the_fresher() {
+    let core_named = |unconfirmed: bool| (unconfirmed, vec![String::from("b_00")]);
+    let post_named = |unconfirmed: bool| (unconfirmed, vec![String::from("b_01")]);
+
+    // A look since the mark stands, whatever the word of either.
+    for doubted in [false, true] {
+        let told = told_after(|runner, raid| {
+            raid.marked(runner, MARKED, raid.post);
+            if doubted {
+                doubt(runner, raid.post);
+            }
+            ticks(runner, 1);
+            raid.seen(runner, BY_THE_CORE)
+        });
+        assert_eq!(told, post_named(false), "the look is trusted: {doubted}");
+    }
+    let doubtful = told_after(|runner, raid| {
+        raid.marked(runner, MARKED, raid.home);
+        ticks(runner, 1);
+        raid.seen(runner, BY_THE_POST)
+    });
+    assert_eq!(doubtful, core_named(true), "and here it is not");
+
+    // A mark since the look moves the row to its own place, by its own word.
+    for doubted in [false, true] {
+        let told = told_after(|runner, raid| {
+            raid.seen(runner, BY_THE_CORE);
+            ticks(runner, 1);
+            if doubted {
+                doubt(runner, raid.post);
+            }
+            raid.marked(runner, MARKED, raid.post)
+        });
+        assert_eq!(told, post_named(doubted));
+    }
+
+    // Of one tick: the mark's place, unless only the look is trusted.
+    let alike = told_after(|runner, raid| {
+        raid.seen(runner, BY_THE_CORE);
+        raid.marked(runner, MARKED, raid.post)
+    });
+    assert_eq!(alike, post_named(false));
+    let look_trusted = told_after(|runner, raid| {
+        let look = raid.seen(runner, BY_THE_CORE);
+        doubt(runner, raid.post);
+        raid.marked(runner, MARKED, raid.post);
+        look
+    });
+    assert_eq!(look_trusted, post_named(false));
+    let mark_trusted = told_after(|runner, raid| {
+        raid.seen(runner, BY_THE_POST);
+        raid.marked(runner, MARKED, raid.home)
+    });
+    assert_eq!(mark_trusted, core_named(false));
+}
+
+/// Of the marks two Stakes hold of one contact, the row is told by one of a
+/// Stake not in doubt, as a gun takes no other, and then by the last marked. It
+/// names both.
+#[test]
+fn a_contact_two_stakes_marked_is_told_by_the_trusted_and_then_the_later() {
+    let both = |unconfirmed: bool| {
+        let names = ["b_01", "b_00"].map(str::to_owned);
+        (unconfirmed, names.to_vec())
+    };
+    for (doubts_the_post, later) in [(false, 0), (true, 0), (false, 3), (true, 3)] {
+        let told = told_after(|runner, raid| {
+            let by_the_post = raid.marked(runner, MARKED, raid.post);
+            ticks(runner, later);
+            let by_the_core = raid.marked(runner, MARKED_TOO, raid.home);
+            if doubts_the_post {
+                doubt(runner, raid.post);
+                by_the_core
+            } else {
+                doubt(runner, raid.home);
+                by_the_post
+            }
+        });
+        assert_eq!(told, both(false), "{doubts_the_post}, {later}");
+    }
+    for doubted in [false, true] {
+        for the_post_again in [false, true] {
+            let told = told_after(|runner, raid| {
+                raid.marked(runner, MARKED, raid.post);
+                ticks(runner, 3);
+                let mut last = raid.marked(runner, MARKED_TOO, raid.home);
+                if the_post_again {
+                    ticks(runner, 3);
+                    last = raid.marked(runner, MARKED, raid.post);
+                }
+                if doubted {
+                    doubt(runner, raid.home);
+                    doubt(runner, raid.post);
+                }
+                last
+            });
+            assert_eq!(told, both(doubted), "{the_post_again}");
+        }
+    }
+}
+
+/// A mark takes nothing from a look the seat has had since, or on the mark's
+/// own tick, at the same place: a Stake and a gun a scout carried home stay as
+/// trusted, as old and as lately told as the briefing tells them, whether or
+/// not the Stake that marked them is in doubt. A mark made since is told by its
+/// own word and age.
+#[test]
+fn a_mark_takes_nothing_from_a_look_as_fresh_at_its_own_place() {
+    for (doubted, looked_on) in [
+        (false, 0),
+        (true, 0),
+        (false, LOOKS_EVERY),
+        (true, LOOKS_EVERY),
+    ] {
+        let mut scene = None;
+        let mut surface = edited(SCENE_MS, |world| {
+            let raid = Raid::on(world);
+            let theirs = enemy_stake(world, FAR, 0);
+            world.set_common(theirs, QUIET);
+            let at = out(world, FAR, 4);
+            let gun = world
+                .raise_structure(THEM, theirs, StructureKind::Sentry, at)
+                .expect("room for a gun");
+            let contacts = [
+                AssetId::of_beacon(theirs).expect("an id"),
+                AssetId::of_structure(gun).expect("an id"),
+            ];
+            // Past the ground of the post, where it would report at once.
+            let ours = scout(world, FAR + 10, -8);
+            let marked = through_a_push(world, |runner| {
+                ticks(runner, A_LOOK);
+                mark_all(runner, contacts, raid.post);
+                let marked = runner.world().tick().raw();
+                ticks(runner, looked_on);
+                let home = out(runner.world(), 1, 0);
+                assert!(runner.world_mut().place_unit_directly(ours, home));
+                if doubted {
+                    doubt(runner, raid.post);
+                }
+                marked
+            });
+            scene = Some((contacts, raid.post, marked));
+        });
+        let (contacts, post, marked) = scene.expect("the scene was made");
+        let token = seat_token(&mut surface, 0);
+        let rows = remembered(&mut surface, &token);
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        for (asset, what) in contacts.into_iter().zip([
+            (Kind::Beacon, "", "Beacon"),
+            (Kind::Structure, "sentry", "Sentry"),
+        ]) {
+            assert_eq!(look_at(&surface, asset).0.seen, marked + looked_on);
+            let row = rows.iter().find(|row| row.kind() == what.0).expect("told");
+            assert_eq!(
+                *row,
+                RememberedContact {
+                    marked_by: vec![String::from("b_01")],
+                    ..row_of(&surface, asset, row, what)
+                }
+            );
+            assert!(row.told_age_ms.is_some(), "told as it came home: {row:?}");
+        }
+        let mut told: Vec<_> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row.kind(),
+                    row.at,
+                    row.seen_age_ms,
+                    row.told_age_ms,
+                    row.unconfirmed,
+                )
+            })
+            .collect();
+        told.sort_unstable_by_key(|(kind, ..)| *kind);
+        assert_eq!(
+            known_to_the_briefing(&mut surface, &token),
+            told,
+            "one look"
+        );
+
+        let mut again = 0;
+        let mut since = support::edited_from(&surface, SCENE_MS, |world| {
+            again = through_a_push(world, |runner| {
+                ticks(runner, 1);
+                mark_all(runner, contacts, post);
+                runner.world().tick().raw()
+            });
+        });
+        let token = seat_token(&mut since, 0);
+        let rows = remembered(&mut since, &token);
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        let age = ms_between(world_of(&since).tick().raw(), again);
+        for row in rows {
+            assert_eq!(
+                (row.seen_age_ms, row.told_age_ms, row.unconfirmed),
+                (age, None, doubted),
+                "{row:?}"
+            );
+        }
+    }
+}
+
+/// Mark each of `contacts`, where it stands, for the Stake `by`.
+fn mark_all<const N: usize>(runner: &mut Runner, contacts: [AssetId; N], by: BeaconId) {
+    for asset in contacts {
+        assert!(runner.world_mut().post_mark_directly(ME, asset.raw(), by));
+    }
+}
+
+/// One look as it is told: what at, its place, its two ages and whether it is
+/// unconfirmed.
+type ToldLook = (Kind, Option<Voxel>, i32, Option<i32>, bool);
+
+/// The briefing's known Stakes and guns, by kind.
+fn known_to_the_briefing(surface: &mut Surface, token: &Token) -> Vec<ToldLook> {
+    let told = briefing(surface, token);
+    let stakes = told.known_stakes.iter().map(|known| {
+        (
+            Kind::Beacon,
+            known.at,
+            known.sighting_age_ms,
+            known.told_age_ms,
+            known.unconfirmed,
+        )
+    });
+    let guns = told.known_guns.iter().map(|known| {
+        (
+            Kind::Structure,
+            known.at,
+            known.sighting_age_ms,
+            known.told_age_ms,
+            known.unconfirmed,
+        )
+    });
+    let mut known: Vec<_> = stakes.chain(guns).collect();
+    known.sort_unstable_by_key(|(kind, ..)| *kind);
+    known
+}
+
+/// What is remembered is told freshest first, and of one age by place, whatever
+/// order the things came into the match in: the order says nothing the rows do
+/// not.
+#[test]
+fn what_is_remembered_is_told_freshest_first_and_then_by_place() {
+    for later in [3, 0] {
+        let mut places = Vec::new();
+        let mut surface = edited(SCENE_MS, |world| {
+            let raid = Raid::on(world);
+            let theirs = core(world, THEM);
+            through_a_push(world, |runner| {
+                // The first fielded stands further along both axes of the map.
+                for (d, aside) in [(12, -FAR), (4, -FAR - 8)] {
+                    let at = out(runner.world(), d, aside);
+                    let unit = runner
+                        .world_mut()
+                        .field_unit(THEM, theirs, UnitKind::Raider, at)
+                        .expect("room for a raider");
+                    let asset = AssetId::of_unit(unit).expect("an id");
+                    mark_all(runner, [asset], raid.home);
+                    places.push(voxel_of(at));
+                    ticks(runner, later);
+                }
+            });
+        });
+        places.reverse();
+        let token = seat_token(&mut surface, 0);
+        let rows = remembered(&mut surface, &token);
+        let told: Vec<Voxel> = rows.iter().filter_map(|row| row.at).collect();
+        assert_eq!(told, places, "{rows:?}");
+        assert_eq!(
+            rows[0].seen_age_ms < rows[1].seen_age_ms,
+            later > 0,
+            "{rows:?}"
+        );
+    }
+}
+
+/// The enemy's things the seat is drawn, by the Stakes that mark each.
+fn marked_in_sight(surface: &mut Surface, token: &Token) -> Vec<(Kind, Vec<String>, Option<bool>)> {
+    entities(surface, token)
+        .into_iter()
+        .filter(|entity| entity.owner == "seat.1")
+        .map(|entity| (entity.kind(), entity.marked_by, entity.unconfirmed))
+        .collect()
+}
+
+/// A mark of a Stake out of touch is no news its seat has had, so a thing in
+/// sight does not name it either: in a Lull, in which a seat knows its own as
+/// they stand and still not what a cut-off Stake saw (decisions-log item 351
+/// (4)). A seat whose fog is lifted is told every mark.
+#[test]
+fn a_cut_off_stakes_mark_is_named_on_nothing_in_sight() {
+    let by = |names: &[&str]| {
+        [Kind::Beacon, Kind::Unit, Kind::Structure].map(|kind| {
+            let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+            (kind, names, None)
+        })
+    };
+    for (heard, named) in [(false, &[][..]), (true, &["b_00"][..])] {
+        let (mut surface, _) = cut_off_with(SCENE_MS, |world, scene| {
+            let home = core(world, ME);
+            world.set_common(home, QUIET);
+            let theirs = enemy_stake(world, 0, -14);
+            world.set_common(theirs, QUIET);
+            let at = out(world, 4, -14);
+            let house = world
+                .raise_structure(THEM, theirs, StructureKind::Generator, at)
+                .expect("room for a building");
+            let at = out(world, 0, -10);
+            let raider = world
+                .field_unit(THEM, theirs, UnitKind::Raider, at)
+                .expect("room for a raider");
+            let contacts = [
+                AssetId::of_beacon(theirs).expect("an id"),
+                AssetId::of_unit(raider).expect("an id"),
+                AssetId::of_structure(house).expect("an id"),
+            ];
+            through_a_push(world, |runner| {
+                ticks(runner, 50);
+                assert!(runner.world_mut().place_unit_directly(raider, at));
+                mark_all(runner, contacts, scene.ours);
+                if heard {
+                    mark_all(runner, contacts, home);
+                }
+                // Its word alone would leave each unconfirmed.
+                doubt(runner, scene.ours);
+            });
+        });
+        let token = seat_token(&mut surface, 0);
+        assert_eq!(marked_in_sight(&mut surface, &token), by(named));
+        if heard {
+            surface.fog().eliminate(ME);
+            let all: Vec<_> = marked_in_sight(&mut surface, &token)
+                .into_iter()
+                .filter(|(_, names, _)| !names.is_empty())
+                .collect();
+            assert_eq!(all, by(&["b_01", "b_00"]), "fog lifted");
+        }
+    }
+}
+
+/// So in a Push: a building in the core's sight that a gun of the post marked
+/// names the post while a cable joins it, and stops as the cable is cut, though
+/// the mark is still held.
+#[test]
+fn a_mark_is_not_named_once_a_cut_puts_its_stake_out_of_touch() {
+    let (mut surface, scene) = cut_off_with(LONG_PUSH_MS, |world, scene| {
+        for stake in [core(world, ME), scene.ours] {
+            assert!(world.press_directly(stake, Press::Vouch));
+            assert!(world.press_directly(stake, Press::Commission));
+        }
+        let at = out(world, POST - 2, 6);
+        world
+            .raise_structure(ME, scene.ours, StructureKind::Sentry, at)
+            .expect("room for a gun");
+        let marks = [Card {
+            when: Reading::StructureInSight,
+            act: Act::Mark,
+        }];
+        world
+            .install_rote(
+                scene.ours,
+                Machine::Structure(StructureKind::Sentry),
+                &marks,
+            )
+            .expect("the rote installs");
+        let at = out(world, 20, 6);
+        world
+            .raise_structure(THEM, scene.theirs, StructureKind::Generator, at)
+            .expect("room for a building");
+    });
+    let token = seat_token(&mut surface, 0);
+    let named = |surface: &mut Surface| -> Vec<String> {
+        let mut buildings: Vec<_> = marked_in_sight(surface, &token)
+            .into_iter()
+            .filter(|(kind, ..)| *kind == Kind::Structure)
+            .collect();
+        assert_eq!(buildings.len(), 1, "in the core's sight: {buildings:?}");
+        buildings.remove(0).1
+    };
+    begin(&mut surface);
+    set_gap(&mut surface, &scene, true);
+    step(&mut surface, 5);
+    assert_eq!(named(&mut surface), ["b_01"], "the gun marked it");
+    set_gap(&mut surface, &scene, false);
+    assert_eq!(world_of(&surface).marks().rows().len(), 1, "still held");
+    assert!(named(&mut surface).is_empty(), "and no news");
+}
+
+/// The briefing's step is of the age a thing was seen at, as its remembered
+/// row's is, and never of when the seat was told: a scout away for more than a
+/// minute has just come home.
+#[test]
+fn the_briefings_age_step_is_of_when_a_thing_was_seen() {
+    /// A minute and five seconds, and the walk in and out.
+    const PUSH_MS: i32 = 70_000;
+    let mut surface = edited(PUSH_MS, |world| {
+        let theirs = enemy_stake(world, FAR, 0);
+        world.set_common(theirs, QUIET);
+        let at = out(world, FAR, 4);
+        world
+            .raise_structure(THEM, theirs, StructureKind::Sentry, at)
+            .expect("room for a gun");
+        let ours = scout(world, FAR - 3, 0);
+        let asset = AssetId::of_beacon(theirs).expect("an id").raw();
+        through_a_push(world, |runner| {
+            ticks(runner, A_LOOK);
+            // Kept away from both, and then let home.
+            for _ in 0..130 {
+                let away = out(runner.world(), 0, -FAR);
+                assert!(runner.world_mut().place_unit_directly(ours, away));
+                ticks(runner, 10);
+                let told = runner.world().sightings().slot_of(ME, asset);
+                assert_eq!(told, None, "not told yet");
+            }
+            let home = out(runner.world(), 1, 0);
+            assert!(runner.world_mut().place_unit_directly(ours, home));
+        });
+    });
+    let token = seat_token(&mut surface, 0);
+    let rows = remembered(&mut surface, &token);
+    let told = briefing(&mut surface, &token);
+    let known: Vec<_> = told
+        .known_stakes
+        .iter()
+        .map(|known| (known.sighting_age_ms, known.told_age_ms, known.age_step()))
+        .chain(
+            told.known_guns
+                .iter()
+                .map(|known| (known.sighting_age_ms, known.told_age_ms, known.age_step())),
+        )
+        .chain(
+            rows.iter()
+                .map(|row| (row.seen_age_ms, row.told_age_ms, row.age_step())),
+        )
+        .collect();
+    assert_eq!(known.len(), 4, "a Stake and a gun, twice: {known:?}");
+    for (seen, told, step) in known {
+        assert!(
+            seen >= 60_000 && told.is_some_and(|told| told < 60_000),
+            "{seen} and {told:?}"
+        );
+        assert_eq!(step, AgeStep::AMinute);
+    }
 }
 
 /// The steps a client draws age by turn on their boundaries and not a tick
