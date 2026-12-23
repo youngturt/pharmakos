@@ -547,6 +547,157 @@ fn a_mortar_shells_a_marks_place_after_its_contact_steps_out_of_sight() {
     }
 }
 
+/// A Stake in doubt never says where a contact that counts is: with one contact
+/// marked by two Stakes at two places, the nearer by the one in doubt, a mortar
+/// shells the place the other gave, and a card that reads unconfirmed contacts
+/// passes the contact over, since a mark confirms it (items 337 (3) and
+/// 342 (1)).
+#[test]
+fn a_mortar_never_shells_the_place_only_a_stake_in_doubt_gives() {
+    let holds = |when: Reading| Card {
+        when,
+        act: Act::HoldFire,
+    };
+    let (mut world, [x, y], _) = strip();
+    let (gun_at, stake_at) = (on(&world, x - 13, y), on(&world, x - 8, y - 6));
+    let cards = [holds(Reading::UnconfirmedInRange), ON_A_MARK[0]];
+    let (home, mortar) = gun_stake(&mut world, stake_at, StructureKind::Mortar, gun_at, &cards);
+    let [wary, sure] = [-24, -18].map(|dy| {
+        let (gun_at, stake_at) = (on(&world, x - 10, y + dy), on(&world, x - 8, y + dy));
+        let kind = StructureKind::Autocannon;
+        let resting = [holds(Reading::MotionInReach)];
+        gun_stake(&mut world, stake_at, kind, gun_at, &resting).0
+    });
+    assert!(world.lay_cable_directly(seat(0), home, sure));
+    assert!(world.lay_cable_directly(seat(0), sure, wary));
+    assert!(world.doubt_directly(wary));
+    let away = on(&world, x, y + 60);
+    let theirs = holding_fire(&mut world, seat(1), away);
+    let raider = world
+        .field_unit(seat(1), theirs, UnitKind::Raider, away)
+        .expect("seat 1's raider");
+    let mut runner = running(world);
+    let mut feed = Vec::new();
+    for _ in 0..=shell_cooldown(runner.world()) {
+        assert!(runner.world_mut().place_unit_directly(raider, away));
+        step(&mut runner, 1, &mut feed);
+    }
+    let contact = AssetId::of_unit(raider).expect("an asset").raw();
+    let [near, far] = [(wary, x), (sure, x + 5)].map(|(poster, column)| {
+        let at = on(runner.world(), column, y);
+        assert!(runner.world_mut().place_unit_directly(raider, at));
+        let world = runner.world_mut();
+        assert!(world.post_mark_directly(seat(0), contact, poster));
+        at
+    });
+    assert!(runner.world_mut().place_unit_directly(raider, away));
+    let places: Vec<_> = runner
+        .world()
+        .marks()
+        .rows()
+        .iter()
+        .map(|row| row.at)
+        .collect();
+    assert_eq!(places, [near, far], "each Stake's own place");
+    for stake in [home, wary, sure] {
+        let grade = runner.world().grade_in_force(stake);
+        assert_eq!(grade, Some(Grade::Commissioned), "on the network");
+    }
+    feed.clear();
+    step(&mut runner, 4, &mut feed);
+    assert_eq!(fired_on_seat_1(&feed, mortar).len(), 1, "{feed:?}");
+    assert_eq!(runner.world().shells().aims(), [far]);
+}
+
+/// Who stands beside the line of fire, where the gun does not see it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Hidden {
+    /// A scout of the gun's seat, made with its kin tag.
+    Scout,
+    /// The seat's Keybearer.
+    Keybearer,
+}
+
+/// Clear line spares the friends the gun knows of, and no other: a scout behind
+/// a screen beside the line does not hold the shot, until kin on the network
+/// passes its place on from the Stake that sees it; and the seat's own
+/// Keybearer there always does, seen or not (`sensing.md`, section 4.1; items
+/// 300 and 301).
+#[test]
+fn clear_line_spares_a_hidden_friend_only_once_the_gun_is_told_of_it() {
+    use pharmakos_proto::gp::v1::Licence;
+    use pharmakos_sim::rote::{Check, Chooser};
+    for (who, kin, fires) in [
+        (Hidden::Scout, false, true),
+        (Hidden::Scout, true, false),
+        (Hidden::Keybearer, false, false),
+    ] {
+        let mut world = world();
+        let [x, y] = field(&world);
+        let level = world.voxels().top_solid_z(x, y).expect("ground");
+        let flat = levelled(&world, [x - 10, x + 10], [y - 1, y + 8], level);
+        world = shaped(world, &flat);
+        let card = Card {
+            when: Reading::MotionInReach,
+            act: Act::Fire(Shot {
+                check: Check::ClearLine,
+                choose: Chooser::Nearest,
+            }),
+        };
+        let (gun_at, stake_at) = (on(&world, x - 6, y), on(&world, x - 8, y - 6));
+        let kind = StructureKind::Autocannon;
+        let (home, gun) = gun_stake(&mut world, stake_at, kind, gun_at, &[card]);
+        let (rest_at, watch_at) = (on(&world, x + 6, y + 8), on(&world, x, y + 8));
+        let resting = [Card {
+            when: Reading::MotionInReach,
+            act: Act::HoldFire,
+        }];
+        let (watcher, _) = gun_stake(&mut world, watch_at, kind, rest_at, &resting);
+        assert!(world.lay_cable_directly(seat(0), home, watcher));
+        assert!(world.award_licence_directly(seat(0), Licence::ClearLine, 0));
+        if kin {
+            assert!(world.award_licence_directly(seat(0), Licence::KinNetwork, 0));
+        }
+        // Homeward is past the friend, so as the raider walks the line of fire
+        // nears it.
+        let theirs_at = on(&world, x, y + 60);
+        let theirs = holding_fire(&mut world, seat(1), theirs_at);
+        let spots = [on(&world, x + 2, y), on(&world, x + 3, y)];
+        let raider = world
+            .field_unit(seat(1), theirs, UnitKind::Raider, theirs_at)
+            .expect("seat 1's raider");
+        let beside = on(&world, x, y + 2);
+        let friend = match who {
+            Hidden::Scout => world
+                .field_kin_unit(seat(0), watcher, UnitKind::Scout, beside)
+                .expect("a scout"),
+            Hidden::Keybearer => world.commander_of(seat(0)).expect("a commander"),
+        };
+        let screen: Vec<_> = (x - 5..=x + 1)
+            .flat_map(|column| wall(column, [y + 1, y + 1], level, 6))
+            .collect();
+        let mut runner = running(shaped(world, &screen));
+        let mut feed = Vec::new();
+        // The raider comes once the two Stakes are joined.
+        step(&mut runner, 4, &mut feed);
+        for tick in 0..100_u32 {
+            assert!(runner.world_mut().place_unit_directly(friend, beside));
+            if tick.is_multiple_of(4) {
+                let spot = spots[usize::from(tick.is_multiple_of(8))];
+                // Refused once the shots have killed it.
+                let _ = runner.world_mut().place_unit_directly(raider, spot);
+            }
+            let hidden = target_of(runner.world(), friend);
+            assert!(!own_eyes_see(runner.world(), gun, hidden), "{who:?}");
+            let stake = AssetId::of_beacon(watcher).expect("an asset");
+            assert!(own_eyes_see(runner.world(), stake, hidden), "{who:?}");
+            step(&mut runner, 1, &mut feed);
+        }
+        let opened = fired_on_seat_1(&feed, gun);
+        assert_eq!(!opened.is_empty(), fires, "{who:?}, kin {kin}: {opened:?}");
+    }
+}
+
 /// A mark's place moves with its contact while the machine that marked it sees
 /// it, and with no card reading it: the Sentry marks what moves in its arc,
 /// and the raider walks on behind it, out of the arc and in its eyes. Behind a
