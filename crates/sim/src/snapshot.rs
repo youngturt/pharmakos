@@ -728,13 +728,13 @@ impl NewsFile {
 
     /// The blocks' columns, refused where a row is one no run writes: a kind
     /// this build does not define, a tick not yet played, a hand of no seat of
-    /// the match's `seats`, at anything but a Stake, or marked in a block that is
-    /// no group's, a cut whose ends are not
-    /// Stakes, or an actor named by news that has none.
+    /// the match's `seats`, of the Stake's own seat (`owner_of` a Stake, by its
+    /// raw id), at anything but a Stake, or marked in a block that is no group's,
+    /// a cut whose ends are not Stakes, or an actor named by news that has none.
     fn columns(
         &self,
-        tick: u32,
-        seats: u32,
+        (tick, seats): (u32, u32),
+        owner_of: impl Fn(u32) -> Option<u8>,
         what: &'static str,
     ) -> Result<crate::news::NewsColumns, SnapshotError> {
         use crate::knowledge::AssetId;
@@ -753,6 +753,7 @@ impl NewsFile {
                 NewsKind::HandSeen => {
                     stake(*subject)
                         && u32::from(*actor) < seats
+                        && owner_of(AssetId::new(*subject).index()) != Some(*actor)
                         && u8::try_from(*detail & !flags).is_ok_and(|id| {
                             id == 0 || crate::tables::StructureKind::from_id(id).is_some()
                         })
@@ -2752,19 +2753,16 @@ impl Snapshot {
         }) {
             return Err(SnapshotError::Ragged("beacon"));
         }
-        // A scan is of a tick already played (M7's `sense1b3`).
-        if self.beacon_scanned_at.iter().any(|at| *at > self.tick) {
-            return Err(SnapshotError::OutOfRange("beacon_scanned_at"));
-        }
-        // A Stake reports on a tick already played (M7's `sense1b2`), and a
-        // free row holds no Stake to have reported.
-        let unplayed = self
-            .beacon_reported_at
-            .iter()
-            .zip(&self.beacon_free)
-            .any(|(at, free)| *at > self.tick || (*at != 0 && *free != 0));
-        if unplayed {
-            return Err(SnapshotError::OutOfRange("beacon_reported_at"));
+        // A Stake is scanned (M7's `sense1b3`) and reports (`sense1b2`) on a tick
+        // already played, and a free row holds no Stake to have done either.
+        for (what, ticks) in [
+            ("beacon_scanned_at", &self.beacon_scanned_at),
+            ("beacon_reported_at", &self.beacon_reported_at),
+        ] {
+            let mut rows = ticks.iter().zip(&self.beacon_free);
+            if rows.any(|(at, free)| *at > self.tick || (*at != 0 && *free != 0)) {
+                return Err(SnapshotError::OutOfRange(what));
+            }
         }
         // And each of the match's seats keeps to its share of the rows (lane
         // `simroom`), counted by the function play's deploy counts with
@@ -3227,15 +3225,14 @@ impl Snapshot {
         pictures
             .restore_blocks(&groups, &units, &seat_struck)
             .map_err(|(what, why)| refused(what)(why))?;
-        let groups = file
-            .news_groups
-            .columns(self.tick, seat_count, "news_groups")?;
-        let units = file
-            .news_units
-            .columns(self.tick, seat_count, "news_units")?;
-        let seats = file
-            .news_seats
-            .columns(self.tick, seat_count, "news_seats")?;
+        let owner_of = |stake: u32| {
+            let row = self.beacon_id.iter().position(|id| *id == stake)?;
+            self.beacon_seat.get(row).copied()
+        };
+        let bounds = (self.tick, seat_count);
+        let groups = file.news_groups.columns(bounds, owner_of, "news_groups")?;
+        let units = file.news_units.columns(bounds, owner_of, "news_units")?;
+        let seats = file.news_seats.columns(bounds, owner_of, "news_seats")?;
         // A seat's block is its own, by its id.
         let own = |(at, (key, len)): (usize, (&u32, &u32))| {
             *len == 0 || crate::math::index::row(*key) == at

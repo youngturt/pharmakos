@@ -2397,7 +2397,7 @@ fn the_news_round_trips_and_is_hashed() {
 }
 
 /// News no run writes.
-const BROKEN_NEWS: [Broken; 13] = [
+const BROKEN_NEWS: [Broken; 14] = [
     (
         "news blocks a count short",
         |s| {
@@ -2478,6 +2478,11 @@ const BROKEN_NEWS: [Broken; 13] = [
         range,
     ),
     (
+        "news of a hand of the Stake's own seat",
+        |s| a_hand_of(s, OURS),
+        range,
+    ),
+    (
         "a scan column a row short",
         |s| {
             s.beacon_scanned_at.pop();
@@ -2490,10 +2495,30 @@ const BROKEN_NEWS: [Broken; 13] = [
 #[test]
 fn a_restore_refuses_news_no_run_writes() {
     let (_, save) = a_save_with_news();
+    let mut theirs = save.clone();
+    a_hand_of(&mut theirs, THEIRS);
+    assert_eq!(theirs.restore_into(&mut world(LONG)), Ok(()));
     for (what, change, refused) in BROKEN_NEWS {
         let mut broken = save.clone();
         change(&mut broken);
         let error = broken.restore_into(&mut world(LONG)).expect_err(what);
         assert!(refused(&error), "{what}: {error:?}");
     }
+
+    // A Stake that fell leaves its row free, with no scan on it.
+    let (_, mut save) = a_fallen_stake_saved();
+    let free = save.beacon_free.iter().position(|free| *free != 0);
+    save.beacon_scanned_at[free.expect("a free row")] = 1;
+    let error = save.restore_into(&mut world(LONG)).expect_err("a scan");
+    assert!(range(&error), "a scan of a free row: {error:?}");
+}
+
+/// A group's first piece of news made word of a hand of `by`'s at a Stake of
+/// seat 0's.
+fn a_hand_of(save: &mut Snapshot, by: SeatId) {
+    let stake = save.beacon_seat.iter().position(|seat| *seat == OURS.raw());
+    let stake = BeaconId::new(save.beacon_id[stake.expect("a Stake")]);
+    let subject = AssetId::of_beacon(stake).expect("an id").raw();
+    let row = &mut save.pictures.news_groups.rows[0];
+    (row.0, row.1, row.2, row.3) = (NewsKind::HandSeen.id(), subject, by.raw(), 0);
 }
