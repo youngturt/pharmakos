@@ -336,7 +336,7 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    both kinds of memory share); a click on one taken by `_enemy_gun_under`, whose `whole` offers
    the Stake alone, as for a core's gun, and asks `compose_tamper` at its column; and the check
    `client_check.gd`'s `_check_a_strip`, whose stand-in briefing tells a Stake in sight and one
-   out of it; and, from M7's `sense4-own`, a seat's own things out of touch, its units still out
+   out of it; and, from M7's `sense4-own` (decisions-log item 374), a seat's own things out of touch, its units still out
    and the gateway's test switch, each piece drawing what the gateway sent or asking it:
    `view.rs`'s `News`, `LastReport`, `AgeStep`, `TestSwitch` and `news_of`, carried as sent, with
    their refusals (a last report of no age, with no step, with one this build has no name for, or on
