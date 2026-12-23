@@ -6609,10 +6609,10 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".int
         /// 32
         #[prost(uint32, tag="2")]
         pub unit_room: u32,
-        /// How long a unit's place must be seen empty before the machine that
-        /// sees it strikes the unit off; a Stake or a building is struck off at
+        /// How old a look of a unit must be before a machine that sees its place
+        /// empty strikes the unit off; a Stake or a building is struck off at
         /// once (the owner's answer to question 6, decisions-log item 351, which
-        /// changes item 152 (1), point 6). Read from `sense1b`.
+        /// changes item 152 (1), point 6). Read from `sense1b3`.
         ///
         /// 60000
         #[prost(uint32, tag="3")]

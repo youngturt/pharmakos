@@ -87,8 +87,10 @@ pub struct SensingRows {
     pub group_room_per_stake: NonZeroU32,
     /// `unit_room`: a unit's rows away from its Stakes.
     pub unit_room: NonZeroU32,
-    /// `unit_strike_off_ms`, in ticks: how long a unit's place must be seen
-    /// empty before it is struck off (the owner's answer, item 351).
+    /// `unit_strike_off_ms`, in ticks: how old a look of a unit must be before
+    /// a machine that sees its place empty strikes it off (the owner's
+    /// answer, item 351 (6); the age of the look, and not a count of ticks
+    /// the place was watched, is the main session's reading).
     pub unit_strike_off_ticks: NonZeroU32,
     /// `ground_clusters_per_tick`: clusters of ground mended a tick, between
     /// all the seats.

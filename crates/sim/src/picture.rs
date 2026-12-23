@@ -23,9 +23,11 @@
 //! section 3.2).
 //!
 //! Every block keeps, beside its looks, the contacts it has **struck off**
-//! (section 3.3, "Seen gone"): the tick a machine saw an old contact's place
-//! empty. A look taken at or before that tick does not bring the contact
-//! back, so a report that arrives late never undoes a newer word.
+//! (section 3.3, "Seen gone"), and the tick up to which its looks are answered:
+//! for a Stake or a building, the tick a machine saw its place empty; for a unit,
+//! which may since have been seen elsewhere, the look of that place
+//! ([`Look::disproved`]). A look taken at or before that tick does not bring the
+//! contact back, so a report that arrives late never undoes a newer word.
 //!
 //! # A look's word
 //!
@@ -77,8 +79,9 @@ pub enum Word {
     },
 }
 
-/// Which looks of a contact a strike answers, each up to the tick a machine
-/// saw their place empty (`docs/design/sensing.md`, section 3.3, "Seen gone").
+/// Which looks of a contact a strike answers, each up to a tick: the one a
+/// machine saw their place empty on, or, for a contact that moves, that of the
+/// look it disproved (`docs/design/sensing.md`, section 3.3, "Seen gone").
 ///
 /// A trusted look and an unconfirmed one may be of two places, so a strike
 /// says which it is about ([`Look::disproved`]). Two strikes of one contact
@@ -138,7 +141,7 @@ impl Strike {
         }
     }
 
-    /// The last tick a place of the contact was seen empty.
+    /// The last tick up to which any look of the contact is answered.
     #[must_use]
     pub fn latest(self) -> u32 {
         match self {
@@ -201,6 +204,14 @@ impl Look {
     #[must_use]
     pub const fn is_unconfirmed(&self) -> bool {
         matches!(self.word, Word::Unconfirmed { .. })
+    }
+
+    /// Whether the contact stands still: a Stake or a building, whose one
+    /// place is every look's.
+    #[must_use]
+    pub(crate) const fn is_of_what_stands(&self) -> bool {
+        self.kind == crate::knowledge::AssetKind::Beacon.id()
+            || self.kind == crate::knowledge::AssetKind::Structure.id()
     }
 
     /// This look's own place and ticks, whatever its word.
@@ -330,22 +341,35 @@ impl Look {
     /// answers `true` for, each look this row keeps judged by its own place;
     /// `None` when it disproved neither.
     ///
-    /// A contact whose last look is gone is struck off whole: with its trusted
-    /// look and no unconfirmed one left, or both. An unconfirmed look alone is
-    /// struck alone, since another holder may keep a trusted one of another
-    /// place, unless the contact stands still (a Stake or a building), whose
-    /// one place is every look's.
+    /// A Stake or a building stands in one place, which is every look's: its
+    /// strike answers every look up to `tick`, and the contact whole unless one
+    /// of the two looks this row keeps stands.
+    ///
+    /// Any other contact moves, and a place seen empty says nothing of where
+    /// else it was seen since: its strike answers the looks up to the one it
+    /// disproves and no later one, so another holder's newer look, of another
+    /// place, stands. An unconfirmed look alone is struck alone, since another
+    /// holder may keep a trusted one; a trusted look alone takes with it the
+    /// unconfirmed ones no newer, which it answered itself.
     #[must_use]
     pub(crate) fn disproved(&self, tick: u32, empty: impl Fn(&Glimpse) -> bool) -> Option<Strike> {
-        let gone = |glimpse: Option<Glimpse>| glimpse.map(|glimpse| empty(&glimpse));
-        let still = self.kind == crate::knowledge::AssetKind::Beacon.id()
-            || self.kind == crate::knowledge::AssetKind::Structure.id();
-        match (gone(self.trusted()), gone(self.doubtful())) {
-            (Some(true), None | Some(true)) => Some(Strike::whole(tick)),
-            (None, Some(true)) if still => Some(Strike::whole(tick)),
-            (Some(true), Some(false)) => Some(Strike::Trusted(tick)),
-            (None | Some(false), Some(true)) => Some(Strike::Doubtful(tick)),
-            (None | Some(false), None | Some(false)) => None,
+        let still = self.is_of_what_stands();
+        let up_to = |glimpse: Glimpse| {
+            if still {
+                tick
+            } else {
+                // The tick after the look's own, since a trusted look of a
+                // strike's own tick outlives it ([`Look::struck`]).
+                // E7: cannot miss: a look is judged on a later tick than its own, so this is at most `tick`
+                glimpse.seen.saturating_add(1)
+            }
+        };
+        let gone = |glimpse: Option<Glimpse>| glimpse.filter(&empty).map(up_to);
+        let (sure, raw) = (gone(self.trusted()), gone(self.doubtful()));
+        match (sure, raw) {
+            (Some(sure), None) if self.doubtful().is_none() => Some(Strike::whole(sure)),
+            (None, Some(raw)) if still && self.trusted().is_none() => Some(Strike::whole(raw)),
+            (sure, raw) => Strike::of(sure, raw),
         }
     }
 
@@ -1599,10 +1623,14 @@ mod tests {
     fn a_strike_answers_the_look_whose_place_was_seen_empty() {
         let row = look(3, 10).merged(doubtful(3, 20));
         let (sure, raw) = (look(3, 10).glimpse(), doubtful(3, 20).glimpse());
+        let each = Strike::Both {
+            trusted: 11,
+            doubtful: 21,
+        };
         for (gone, strike, left) in [
-            (vec![raw], Some(Strike::Doubtful(40)), Some(look(3, 10))),
-            (vec![sure], Some(Strike::Trusted(40)), Some(doubtful(3, 20))),
-            (vec![sure, raw], Some(Strike::whole(40)), None),
+            (vec![raw], Some(Strike::Doubtful(21)), Some(look(3, 10))),
+            (vec![sure], Some(Strike::Trusted(11)), Some(doubtful(3, 20))),
+            (vec![sure, raw], Some(each), None),
             (vec![], None, Some(row)),
         ] {
             assert_eq!(row.disproved(40, |place| gone.contains(place)), strike);
@@ -1628,14 +1656,21 @@ mod tests {
     }
 
     /// An unconfirmed look alone is struck alone where its contact moves, as
-    /// its trusted look elsewhere may stand; a Stake has one place.
+    /// its trusted look elsewhere may stand, and a look of it no further than
+    /// its own tick, as a newer one may be of another place; a Stake or a
+    /// building has one place, whose strike answers every look up to now.
     #[test]
     fn a_strike_of_a_doubtful_look_alone_is_whole_only_for_what_stands_still() {
-        for (kind, strike) in [
-            (crate::knowledge::AssetKind::Unit, Strike::Doubtful(40)),
-            (crate::knowledge::AssetKind::Commander, Strike::Doubtful(40)),
-            (crate::knowledge::AssetKind::Beacon, Strike::whole(40)),
-            (crate::knowledge::AssetKind::Structure, Strike::whole(40)),
+        use crate::knowledge::AssetKind;
+        for (kind, strike, whole) in [
+            (AssetKind::Unit, Strike::Doubtful(21), Strike::whole(21)),
+            (
+                AssetKind::Commander,
+                Strike::Doubtful(21),
+                Strike::whole(21),
+            ),
+            (AssetKind::Beacon, Strike::whole(40), Strike::whole(40)),
+            (AssetKind::Structure, Strike::whole(40), Strike::whole(40)),
         ] {
             let seen = Look {
                 kind: kind.id(),
@@ -1646,7 +1681,13 @@ mod tests {
                 kind: kind.id(),
                 ..look(3, 20)
             };
-            assert_eq!(sure.disproved(40, |_| true), Some(Strike::whole(40)));
+            assert_eq!(sure.disproved(40, |_| true), Some(whole), "{kind:?}");
+            // Another holder's looks: an older one goes, and a newer one goes
+            // only where it can be of no other place.
+            assert_eq!(look(3, 19).struck(whole), None);
+            let stands = whole == Strike::whole(40);
+            assert_eq!(look(3, 30).struck(whole).is_none(), stands, "{kind:?}");
+            assert_eq!(look(3, 30).since_strike(whole).is_none(), stands);
         }
     }
 

@@ -621,6 +621,13 @@ impl World {
         }
     }
 
+    /// Whether the unit in `row` sees `target` through its own eyes
+    /// ([`World::sensor_of`]'s rule for a unit). It allocates nothing.
+    pub(crate) fn unit_row_sees(&self, row: usize, target: Target) -> bool {
+        self.unit_sensor(row)
+            .is_some_and(|sensor| self.sensor_sees(&sensor, target))
+    }
+
     /// Whether the party homed to `home` sees `target` (M7's `sense1a`;
     /// `sensing.md`, section 4): one of the units homed there whose sensor is
     /// on, an Attack beacon's force or a Defend beacon's guards and pickets.

@@ -572,6 +572,25 @@ the new block left out of the hash, all four old chains held. The nightly and th
 arena results moved by the rules hash alone (revision 22), and the determinism
 chain did not move.
 
+**M7's `sense1b3-gone` moved nine chains, and no other.** The rule: any machine
+that sees an old contact's place empty strikes it off, a Stake or a building on
+the next decision tick and a unit once its look is 1,200 ticks old
+(decisions-log item 351 (6)); a unit's strike answers that look and older ones,
+and never a newer look of another place. Struck contacts are hashed, so each
+chain first differs on the tick of its first strike:
+
+* **A unit last seen 1,200 ticks before.** `survey-finds-the-enemy` at 4876 and
+  `survey-keeps-a-core-fresh` at 5246, struck by seat 1's Stake;
+  `raid-on-a-mortar` at 6996, by seat 1's gun; `enemy-known-rule` and
+  `turn-the-sentry-to-a-sighting` at 9051, by seat 0's core.
+* **What had just fallen, last seen on the decision tick before.**
+  `breach-and-raze` and `breach-at-a-corner` at 6301 and `breach-at-a-slant` at
+  6806, the enemy Stake, and `spire-lost` at 22326, a building: each off the
+  raiders' own lists.
+
+Every other assertion of the nine held, and the determinism chain, the nightly
+result and the arena result did not move.
+
 `expand-east-segment` carries one more thing worth knowing before its chain is
 read. The playbook it seals **does not qualify against either seat's own frozen
 snapshot** on this map: `E0401` for `b_01`, which since S1 names each seat's own

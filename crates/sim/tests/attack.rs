@@ -3376,6 +3376,127 @@ fn a_force_that_finds_its_stake_gone_strikes_it_off() {
     );
 }
 
+/// Only a member whose own eyes see the place strikes the Stake off (M7's
+/// `sense1b3`): one that hung back at its Stake, which writes to the group's
+/// picture, tells the group nothing of what the one ahead found.
+#[test]
+fn a_member_at_its_stake_strikes_nothing_it_does_not_see() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let gone_at = ground(&fixture, here, 45, 0);
+    let gone = beacon(&mut fixture, seat(1), gone_at, MandateKind::Build, 0);
+    // It launches nothing until the news is home.
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        RETURN_FIRE,
+        raid(Aim::Beacon(gone), 2),
+    );
+    let ahead = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let home = core(&fixture, seat(0));
+    let scout_at = ground(&fixture, gone_at, -6, 0);
+    let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    bring_news(&mut runner, scout, post, &mut log);
+    let knows = |world: &World, _: &[Event]| known_at(world, post, gone);
+    assert!(play_until(&mut runner, 100, &mut log, knows));
+    assert_eq!(fired(&log, EventKind::AttackLaunched), 0, "the recipe");
+    runner.world_mut().set_common(
+        post,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    let behind = unit(runner.world_mut(), seat(0), post, UnitKind::Raider, here);
+    assert!(
+        play_until(&mut runner, 100, &mut log, |_, log| {
+            fired(log, EventKind::AttackLaunched) > 0
+        }),
+        "the wave of two goes"
+    );
+    let near = ground(runner.world(), gone_at, -4, 0);
+    let stand = |runner: &mut Runner, ticks: u32, log: &mut Vec<Event>| {
+        for _ in 0..ticks {
+            for (member, at) in [(ahead, near), (behind, here)] {
+                assert!(runner.world_mut().place_unit_directly(member, at));
+            }
+            play(runner, 1, log);
+        }
+    };
+    // Longer than a decision interval, so the one ahead is away from home.
+    stand(&mut runner, 10, &mut log);
+    let fallen = DamageTarget::Beacon(gone);
+    hit(runner.world_mut(), fallen, 1_000_000, seat(1));
+    stand(&mut runner, 2, &mut log);
+    assert_eq!(
+        fired(&log, EventKind::AttackEnded),
+        1,
+        "the one ahead found the Stake gone"
+    );
+    assert!(
+        known_at(runner.world(), post, gone),
+        "and the group has not heard of it"
+    );
+}
+
+/// A force sent to its staging point, because its group holds no look of the
+/// Stake it is pinned to, has seen nothing of the Stake's place, and strikes
+/// nothing off (M7's `sense1b3`): a scout that saw the Stake before it fell
+/// still brings the group its look.
+#[test]
+fn a_force_sent_without_a_look_strikes_nothing() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let gone_at = ground(&fixture, here, 45, 0);
+    let gone = beacon(&mut fixture, seat(1), gone_at, MandateKind::Build, 0);
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        RETURN_FIRE,
+        raid(Aim::Beacon(gone), 1),
+    );
+    unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let home = core(&fixture, seat(0));
+    let scout_at = ground(&fixture, gone_at, -6, 0);
+    let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    play(&mut runner, 10, &mut log);
+    // Out of sight of the place before the Stake falls, and of the post.
+    let aside = ground(runner.world(), here, 0, 60);
+    let hold = |runner: &mut Runner, ticks: u32, log: &mut Vec<Event>| {
+        for _ in 0..ticks {
+            assert!(runner.world_mut().place_unit_directly(scout, aside));
+            play(runner, 1, log);
+        }
+    };
+    hold(&mut runner, 1, &mut log);
+    let fallen = DamageTarget::Beacon(gone);
+    hit(runner.world_mut(), fallen, 1_000_000, seat(1));
+    hold(&mut runner, 2, &mut log);
+    runner.world_mut().set_common(
+        post,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    hold(&mut runner, 10, &mut log);
+    assert_eq!(
+        fired(&log, EventKind::AttackEnded),
+        1,
+        "sent to the post itself, where the arrival decides it at once"
+    );
+    assert!(!known_at(runner.world(), post, gone), "the recipe");
+    assert!(runner.world_mut().place_unit_directly(scout, here));
+    play(&mut runner, 6, &mut log);
+    assert!(known_at(runner.world(), post, gone), "the scout's look");
+}
+
 /// A pinned raid's force that found its Stake gone sends no later wave
 /// back to it, though its group, which the force never reaches again from
 /// a staging point past the post's reach, still remembers the Stake: the
