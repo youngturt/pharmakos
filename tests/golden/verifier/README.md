@@ -659,4 +659,9 @@ where it was a placed Stake, because at a placed Stake `W0721` now stands in for
 are new, one a code: `w0721_a_forward_stake_raids_the_nearest_it_knows` on the plain fixture,
 `w0722_a_mortar_on_marks_over_its_own_raid` on the tampering fixture and
 `w0723_a_wall_above_a_guns_eye` on `STAKE_CASES`' snapshot. The catalogue gains `W0721`, `W0722` and
-`W0723`. A save stamped by `0.1.0-s4.18` does not resume, its verifier stamp refused.
+`W0723`, as does the docs reference. The gateway's `demo_*_verify`, `sighting_verify` and
+`save_round_one` goldens and the wizard's five reports moved by the version and the hash, and three
+of them in more: `demo_raid_an_enemy_beacon_verify` and the wizard's `raid_an_enemy_beacon`, whose
+template places an Attack Stake that raids the nearest beacon, say `W0721` where they said `W0709`,
+and `sighting_verify`'s `W0720` says when the seat was told of its old look too. A save stamped by
+`0.1.0-s4.18` does not resume, its verifier stamp refused.
