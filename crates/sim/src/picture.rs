@@ -203,6 +203,14 @@ impl Look {
         matches!(self.word, Word::Unconfirmed { .. })
     }
 
+    /// Whether the contact stands still: a Stake or a building, whose one
+    /// place is every look's.
+    #[must_use]
+    pub(crate) const fn is_of_what_stands(&self) -> bool {
+        self.kind == crate::knowledge::AssetKind::Beacon.id()
+            || self.kind == crate::knowledge::AssetKind::Structure.id()
+    }
+
     /// This look's own place and ticks, whatever its word.
     #[must_use]
     pub const fn glimpse(&self) -> Glimpse {
@@ -338,8 +346,7 @@ impl Look {
     #[must_use]
     pub(crate) fn disproved(&self, tick: u32, empty: impl Fn(&Glimpse) -> bool) -> Option<Strike> {
         let gone = |glimpse: Option<Glimpse>| glimpse.map(|glimpse| empty(&glimpse));
-        let still = self.kind == crate::knowledge::AssetKind::Beacon.id()
-            || self.kind == crate::knowledge::AssetKind::Structure.id();
+        let still = self.is_of_what_stands();
         match (gone(self.trusted()), gone(self.doubtful())) {
             (Some(true), None | Some(true)) => Some(Strike::whole(tick)),
             (None, Some(true)) if still => Some(Strike::whole(tick)),

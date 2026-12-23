@@ -218,6 +218,76 @@ fn stake_reported(world: &World, stake: BeaconId) -> u32 {
     world.beacons().reported_at()[row_of(world, stake)]
 }
 
+/// Set `edits` in the ground, over as many ticks as the edit queue asks.
+fn set_voxels(runner: &mut Runner, edits: &[([i32; 3], Material)]) {
+    let mut left = edits;
+    while let Some((&(at, material), rest)) = left.split_first() {
+        match runner.world_mut().request_voxel_edit(VoxelEdit::Set {
+            at,
+            material,
+            by: None,
+        }) {
+            Ok(()) => left = rest,
+            Err(FileRefused::QueueFull { .. }) => play(runner, 1, &mut Vec::new()),
+            Err(error) => panic!("an edit at {at:?}: {error:?}"),
+        }
+    }
+    play(runner, 1, &mut Vec::new());
+}
+
+/// The voxels of a ridge across [`Field`]'s levelled ground at column `x`, of
+/// `material`: taller than any eye there, so nothing on one side of it sees
+/// what stands on the other.
+fn ridge(
+    runner: &Runner,
+    x: i32,
+    y: i32,
+    base: i32,
+    material: Material,
+) -> Vec<([i32; 3], Material)> {
+    assert!(
+        runner.world().voxels().top_solid_z(x, y).is_some(),
+        "on the map"
+    );
+    ((y - 1)..=(y + 1))
+        .flat_map(|row| ((base + 1)..=(base + 10)).map(move |z| ([x, row, z], material)))
+        .collect()
+}
+
+/// Raise a ridge across the levelled ground at column `x` ([`ridge`]).
+fn raise_ridge(runner: &mut Runner, x: i32, y: i32) {
+    let base = runner.world().voxels().top_solid_z(x, y).expect("ground");
+    let stone = ridge(runner, x, y, base, Material::STONE);
+    set_voxels(runner, &stone);
+}
+
+/// Take the ridge at column `x` down again.
+fn level_ridge(runner: &mut Runner, x: i32, y: i32) {
+    let base = runner.world().voxels().top_solid_z(x, y).expect("ground") - 10;
+    let air = ridge(runner, x, y, base, Material::AIR);
+    set_voxels(runner, &air);
+}
+
+/// Where seat 0's sensors that have a unit at `at` in sight stand.
+fn seers_of_a_unit(world: &World, at: [Fx; 3]) -> Vec<[Fx; 3]> {
+    let target = pharmakos_sim::sight::Target::of_sighting(
+        world.rules(),
+        pharmakos_sim::knowledge::AssetKind::Unit.id(),
+        pharmakos_sim::tables::NO_BLUEPRINT,
+        at,
+    )
+    .expect("a unit");
+    let mut seers = Vec::new();
+    let mut walk = 0;
+    while let Some((sensor, next)) = world.sensor_at(walk) {
+        if sensor.seat == OURS && world.sensor_sees(&sensor, target) {
+            seers.push(sensor.centre);
+        }
+        walk = next;
+    }
+    seers
+}
+
 /// A post of seat 0's in the field, on ground levelled west of it (the two
 /// cores stand on the map's east side) so nothing hides, and seat 1's raider in
 /// its sight.
@@ -247,19 +317,7 @@ fn a_post(cabled: bool, vouched: bool) -> Field {
             edits.extend(((level + 1)..=top).map(|z| ([column, row, z], Material::AIR)));
         }
     }
-    let mut left = edits.as_slice();
-    while let Some((&(at, material), rest)) = left.split_first() {
-        match runner.world_mut().request_voxel_edit(VoxelEdit::Set {
-            at,
-            material,
-            by: None,
-        }) {
-            Ok(()) => left = rest,
-            Err(FileRefused::QueueFull { .. }) => play(&mut runner, 1, &mut Vec::new()),
-            Err(error) => panic!("an edit at {at:?}: {error:?}"),
-        }
-    }
-    play(&mut runner, 1, &mut Vec::new());
+    set_voxels(&mut runner, &edits);
     let world = runner.world_mut();
     let home = core(world, OURS);
     let at = on(world, x, y);
@@ -345,22 +403,11 @@ fn a_look_from_a_raw_stakes_gun_is_unconfirmed() {
             .raise_structure(OURS, post, StructureKind::Sentry, gun_at)
             .expect("a gun");
         held(&mut runner, (raider, far), A_DECISION, &mut Vec::new());
-        let target = pharmakos_sim::sight::Target::of_sighting(
-            runner.world().rules(),
-            pharmakos_sim::knowledge::AssetKind::Unit.id(),
-            pharmakos_sim::tables::NO_BLUEPRINT,
-            far,
-        )
-        .expect("a raider");
-        let mut seers = Vec::new();
-        let mut at = 0;
-        while let Some((sensor, next)) = runner.world().sensor_at(at) {
-            if sensor.seat == OURS && runner.world().sensor_sees(&sensor, target) {
-                seers.push(sensor.centre);
-            }
-            at = next;
-        }
-        assert_eq!(seers, [gun_at], "the gun alone has it in sight");
+        assert_eq!(
+            seers_of_a_unit(runner.world(), far),
+            [gun_at],
+            "the gun alone has it in sight"
+        );
         let look = told(runner.world(), asset_of(raider)).expect("the seat is told");
         assert_eq!(look.is_unconfirmed(), !vouched);
     }
@@ -449,15 +496,16 @@ fn a_doubtful_word_never_takes_away_a_trusted_look() {
     assert_eq!(look.word, Word::Confirmed, "trusted again");
 }
 
-/// Decided (section 3.3, "Seen gone"): of a row's two looks each is struck off
-/// by its own place. A raider is seen for sure at one place, then by a post in
-/// doubt at another, and leaves; a scout with only the doubtful place in sight
-/// strikes that look, and the trusted one is the row again; one with only the
-/// trusted place in sight strikes that one, and the doubtful look stands.
-#[test]
-fn a_scout_strikes_only_the_look_whose_place_it_sees_empty() {
-    // Past the refresh interval, a minute.
-    const DUE: u32 = 1_200 + A_DECISION;
+/// How old a look of a unit is when a machine that sees its place empty strikes
+/// it off, `sensing.unit_strike_off_ms` in ticks: the owner's minute.
+const A_MINUTE: u32 = 1_200;
+
+/// A raider seen for sure at one place, then by a post in doubt at another,
+/// and gone from both; then ridges, so the post sees neither place. `fields`
+/// puts a machine of the post's down with only the doubtful place in sight, or
+/// only the trusted one, and holds it there: of the row's two looks the one
+/// whose place it sees empty is struck, and the other stands.
+fn strikes_only_what_it_sees(fields: impl Fn(&mut Runner, BeaconId, [i32; 2], bool)) {
     let Field {
         mut runner,
         post,
@@ -469,22 +517,27 @@ fn a_scout_strikes_only_the_look_whose_place_it_sees_empty() {
     held(&mut runner, (raider, sure_at), A_DECISION, &mut Vec::new());
     let sure = told(runner.world(), asset).expect("told");
     assert_eq!((sure.word, sure.at), (Word::Confirmed, sure_at));
-    let runner = with_doubt(&runner, post, true);
+    let mut runner = with_doubt(&runner, post, true);
+    held(&mut runner, (raider, raw_at), A_DECISION, &mut Vec::new());
+    let both = told(runner.world(), asset).expect("told");
+    assert_eq!(both.at, raw_at);
+    assert_eq!(both.trusted(), Some(sure.glimpse()));
+    let away = on(runner.world(), x, y + 70);
+    put(&mut runner, raider, away);
+    raise_ridge(&mut runner, x - 10, y);
+    raise_ridge(&mut runner, x + 2, y);
+    for place in [sure_at, raw_at] {
+        assert!(
+            seers_of_a_unit(runner.world(), place).is_empty(),
+            "the recipe: nothing of the seat's sees either place"
+        );
+    }
     let save = Snapshot::capture(runner.world()).expect("between ticks");
     for sees_the_doubtful in [true, false] {
         let mut runner = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
-        held(&mut runner, (raider, raw_at), A_DECISION, &mut Vec::new());
-        let both = told(runner.world(), asset).expect("told");
-        assert_eq!(both.at, raw_at);
-        assert_eq!(both.trusted(), Some(sure.glimpse()));
-        let away = on(runner.world(), x, y + 70);
-        put(&mut runner, raider, away);
-        let stand = if sees_the_doubtful { x + 10 } else { x - 26 };
-        let by = on(runner.world(), stand, y);
-        let scout = unit(runner.world_mut(), OURS, post, UnitKind::Scout, by);
-        for _ in 0..DUE {
-            put(&mut runner, scout, by);
-            held(&mut runner, (raider, away), 1, &mut Vec::new());
+        fields(&mut runner, post, [x, y], sees_the_doubtful);
+        for (place, seen) in [(raw_at, sees_the_doubtful), (sure_at, !sees_the_doubtful)] {
+            assert_eq!(!seers_of_a_unit(runner.world(), place).is_empty(), seen);
         }
         let left = told(runner.world(), asset);
         if sees_the_doubtful {
@@ -499,6 +552,297 @@ fn a_scout_strikes_only_the_look_whose_place_it_sees_empty() {
                 "the doubtful look stands alone"
             );
         }
+    }
+}
+
+/// Decided (section 3.3, "Seen gone"): of a row's two looks each is struck off
+/// by its own place: a scout with only the doubtful place in sight strikes that
+/// look, and the trusted one is the row again; one with only the trusted place
+/// in sight strikes that one, and the doubtful look stands.
+#[test]
+fn a_scout_strikes_only_the_look_whose_place_it_sees_empty() {
+    strikes_only_what_it_sees(|runner, post, [x, y], sees_the_doubtful| {
+        let stand = if sees_the_doubtful { x + 10 } else { x - 26 };
+        let by = on(runner.world(), stand, y);
+        let scout = unit(runner.world_mut(), OURS, post, UnitKind::Scout, by);
+        held(runner, (scout, by), A_MINUTE + A_DECISION, &mut Vec::new());
+    });
+}
+
+/// Ruled (item 351 (6)): any machine strikes, and a gun as a scout does: only
+/// the look whose place it sees empty.
+#[test]
+fn a_strike_ends_only_the_look_whose_place_was_seen_empty() {
+    strikes_only_what_it_sees(|runner, post, [x, y], sees_the_doubtful| {
+        let stand = if sees_the_doubtful { x + 6 } else { x - 28 };
+        let by = on(runner.world(), stand, y);
+        runner
+            .world_mut()
+            .raise_structure(OURS, post, StructureKind::Sentry, by)
+            .expect("a gun");
+        play(runner, A_MINUTE + A_DECISION, &mut Vec::new());
+    });
+}
+
+/// Ruled (item 351 (6)): any machine that sees an old contact's place empty
+/// strikes it off, a Stake at once. A raider in the field beside an enemy
+/// Stake that falls strikes it off its own list on the next decision.
+#[test]
+fn a_raider_strikes_off_a_stake_it_sees_gone_at_once() {
+    let Field {
+        mut runner,
+        post,
+        raider: theirs,
+        middle: [x, y],
+    } = a_post(false, true);
+    let aside = on(runner.world(), x, y + 70);
+    put(&mut runner, theirs, aside);
+    let at = on(runner.world(), x - 40, y);
+    let enemy = stake(runner.world_mut(), THEIRS, at);
+    let asset = AssetId::of_beacon(enemy).expect("an id").raw();
+    let by = on(runner.world(), x - 34, y);
+    let ours = unit(runner.world_mut(), OURS, post, UnitKind::Raider, by);
+    held(&mut runner, (ours, by), A_DECISION, &mut Vec::new());
+    let (place, seen) = runner.world().unit_knows(ours, asset).expect("it sees it");
+    assert_eq!(place, at);
+    strike(&mut runner, DamageTarget::Beacon(enemy));
+    held(&mut runner, (ours, by), A_DECISION, &mut Vec::new());
+    assert!(now(&runner) - seen < A_MINUTE, "long before a minute");
+    assert_eq!(runner.world().unit_knows(ours, asset), None);
+}
+
+/// Ruled (item 351 (6)): a unit is struck off only once its last look is a
+/// minute old, so one that has just stepped out of sight stays on the map; and
+/// a gun strikes as any machine does.
+#[test]
+fn a_gun_strikes_off_a_unit_only_after_a_minute() {
+    let Field {
+        mut runner,
+        post,
+        raider,
+        middle: [x, y],
+    } = a_post(true, true);
+    let away = on(runner.world(), x, y + 70);
+    held(&mut runner, (raider, away), A_DECISION, &mut Vec::new());
+    let (gun_at, far) = (on(runner.world(), x - 18, y), on(runner.world(), x - 30, y));
+    runner
+        .world_mut()
+        .raise_structure(OURS, post, StructureKind::Sentry, gun_at)
+        .expect("a gun");
+    held(&mut runner, (raider, far), A_DECISION, &mut Vec::new());
+    assert_eq!(
+        seers_of_a_unit(runner.world(), far),
+        [gun_at],
+        "the gun alone has the place in sight"
+    );
+    let asset = asset_of(raider);
+    let look = told(runner.world(), asset).expect("the seat is told");
+    assert_eq!(look.at, far);
+    let left = look.seen + A_MINUTE - 1 - now(&runner);
+    held(&mut runner, (raider, away), left, &mut Vec::new());
+    assert_eq!(
+        told(runner.world(), asset),
+        Some(look),
+        "a tick short of a minute, it stands with its age"
+    );
+    held(&mut runner, (raider, away), A_DECISION, &mut Vec::new());
+    assert_eq!(told(runner.world(), asset), None, "and then it is struck");
+}
+
+/// Decided: a ruin is nobody's, so a gun seen brought down is gone though its
+/// ruin lies where it stood, and leaves the seat's table at once (closes what
+/// items 343 (8), 349 (3) and 350 (4) left).
+#[test]
+fn a_gun_seen_ruined_leaves_the_table() {
+    let Field {
+        mut runner,
+        raider,
+        middle: [x, y],
+        ..
+    } = a_post(true, true);
+    let away = on(runner.world(), x, y + 70);
+    let far = on(runner.world(), x, y + 60);
+    let home = stake(runner.world_mut(), THEIRS, far);
+    let at = on(runner.world(), x - 20, y);
+    let gun = runner
+        .world_mut()
+        .raise_structure(THEIRS, home, StructureKind::Mortar, at)
+        .expect("a gun");
+    let asset = AssetId::of_structure(gun).expect("an id").raw();
+    held(&mut runner, (raider, away), A_DECISION, &mut Vec::new());
+    let seen = told(runner.world(), asset).expect("the seat is told").seen;
+    strike(&mut runner, DamageTarget::Beacon(home));
+    held(&mut runner, (raider, away), A_DECISION, &mut Vec::new());
+    let structures = runner.world().structures();
+    let row = structures.row_of(gun).expect("its ruin lies there").index();
+    assert_eq!(structures.positions()[row], at);
+    assert_eq!(structures.seats()[row], SeatId::NEUTRAL.raw(), "a ruin");
+    assert!(structures.hit_points()[row].is_alive(), "and it stands");
+    assert!(now(&runner) - seen < A_MINUTE, "long before a minute");
+    assert_eq!(told(runner.world(), asset), None);
+}
+
+/// Decided: a building raised in a fallen one's place is a contact of its own,
+/// and does not keep the old one on the table.
+#[test]
+fn a_building_whose_place_another_took_leaves_the_table() {
+    let Field {
+        mut runner,
+        raider,
+        middle: [x, y],
+        ..
+    } = a_post(true, true);
+    let away = on(runner.world(), x, y + 70);
+    let home = core(runner.world(), THEIRS);
+    let at = on(runner.world(), x - 20, y);
+    let raise = |runner: &mut Runner| {
+        let gun = runner
+            .world_mut()
+            .raise_structure(THEIRS, home, StructureKind::Mortar, at)
+            .expect("a gun");
+        (gun, AssetId::of_structure(gun).expect("an id").raw())
+    };
+    let (gun, first) = raise(&mut runner);
+    held(&mut runner, (raider, away), A_DECISION, &mut Vec::new());
+    assert!(told(runner.world(), first).is_some(), "the seat is told");
+    strike(&mut runner, DamageTarget::Structure(gun));
+    held(&mut runner, (raider, away), 1, &mut Vec::new());
+    let (_, second) = raise(&mut runner);
+    held(&mut runner, (raider, away), A_DECISION, &mut Vec::new());
+    assert_eq!(told(runner.world(), first), None);
+    let look = told(runner.world(), second).expect("the new one is told");
+    assert_eq!(look.at, at);
+}
+
+/// Item 351 (and 353): what a machine cannot see it says nothing of. An enemy
+/// gun falls behind a ridge, inside the post's sphere: its look stands for
+/// longer than a minute, and is struck once the ridge is down.
+#[test]
+fn a_place_hidden_by_a_ridge_strikes_nothing() {
+    let Field {
+        mut runner,
+        raider,
+        middle: [x, y],
+        ..
+    } = a_post(true, true);
+    let away = on(runner.world(), x, y + 70);
+    let home = core(runner.world(), THEIRS);
+    let (gun_at, unit_at) = (on(runner.world(), x - 20, y), on(runner.world(), x - 16, y));
+    let gun = runner
+        .world_mut()
+        .raise_structure(THEIRS, home, StructureKind::Mortar, gun_at)
+        .expect("a gun");
+    let contacts = [
+        AssetId::of_structure(gun).expect("an id").raw(),
+        asset_of(raider),
+    ];
+    held(&mut runner, (raider, unit_at), A_DECISION, &mut Vec::new());
+    raise_ridge(&mut runner, x - 10, y);
+    let looks = contacts.map(|asset| told(runner.world(), asset).expect("told"));
+    put(&mut runner, raider, away);
+    strike(&mut runner, DamageTarget::Structure(gun));
+    held(
+        &mut runner,
+        (raider, away),
+        A_MINUTE + A_DECISION,
+        &mut Vec::new(),
+    );
+    assert_eq!(
+        contacts.map(|asset| told(runner.world(), asset)),
+        looks.map(Some),
+        "nothing sees either place"
+    );
+    level_ridge(&mut runner, x - 10, y);
+    held(&mut runner, (raider, away), A_DECISION, &mut Vec::new());
+    assert_eq!(
+        contacts.map(|asset| told(runner.world(), asset)),
+        [None, None],
+        "and with the ridge down both are struck"
+    );
+}
+
+/// Ruled (section 3.2): news travels on foot, and "it is gone" is news. A
+/// scout that sees an enemy Stake gone strikes it off its own list; its group
+/// holds the Stake until the scout is home.
+#[test]
+fn a_scouts_strike_reaches_its_group_only_when_it_is_home() {
+    let Field {
+        mut runner,
+        post,
+        raider,
+        middle: [x, y],
+    } = a_post(false, true);
+    let away = on(runner.world(), x, y + 70);
+    put(&mut runner, raider, away);
+    // Past the post's sphere (24) and its reach (30).
+    let at = on(runner.world(), x - 44, y);
+    let enemy = stake(runner.world_mut(), THEIRS, at);
+    let asset = AssetId::of_beacon(enemy).expect("an id").raw();
+    let (out, home) = (on(runner.world(), x - 36, y), on(runner.world(), x, y));
+    let scout = unit(runner.world_mut(), OURS, post, UnitKind::Scout, out);
+    held(&mut runner, (scout, out), A_DECISION, &mut Vec::new());
+    held(&mut runner, (scout, home), A_DECISION, &mut Vec::new());
+    let look = runner.world().picture_holds(post, asset);
+    assert_eq!(look.map(|(place, _)| place), Some(at), "brought home");
+    held(&mut runner, (scout, out), A_DECISION, &mut Vec::new());
+    strike(&mut runner, DamageTarget::Beacon(enemy));
+    held(&mut runner, (scout, out), A_DECISION, &mut Vec::new());
+    assert_eq!(runner.world().unit_knows(scout, asset), None, "it saw it");
+    assert_eq!(
+        runner.world().picture_holds(post, asset),
+        look,
+        "and its group has not heard"
+    );
+    held(&mut runner, (scout, home), A_DECISION, &mut Vec::new());
+    assert_eq!(runner.world().picture_holds(post, asset), None, "told");
+}
+
+/// Decided (section 3.3): a Stake below Vouched renews only the unconfirmed
+/// look of what it sees, and that a thing still stands where the trusted look
+/// put it is nothing seen gone, however old that look: a scout's trusted looks
+/// of an enemy gun and of a raider that has not moved both stay beside the raw
+/// post's own.
+#[test]
+fn a_raw_stake_never_strikes_a_trusted_look_of_what_still_stands() {
+    let Field {
+        mut runner,
+        post,
+        raider,
+        middle: [x, y],
+    } = a_post(true, false);
+    let home = core(runner.world(), THEIRS);
+    let (gun_at, unit_at) = (on(runner.world(), x - 20, y), on(runner.world(), x - 16, y));
+    let gun = runner
+        .world_mut()
+        .raise_structure(THEIRS, home, StructureKind::Mortar, gun_at)
+        .expect("a gun");
+    let contacts = [
+        AssetId::of_structure(gun).expect("an id").raw(),
+        asset_of(raider),
+    ];
+    let by = on(runner.world(), x + 2, y);
+    let scout = unit(runner.world_mut(), OURS, post, UnitKind::Scout, by);
+    for _ in 0..A_DECISION {
+        put(&mut runner, scout, by);
+        held(&mut runner, (raider, unit_at), 1, &mut Vec::new());
+    }
+    let sure = contacts.map(|asset| told(runner.world(), asset).expect("told"));
+    assert!(sure.iter().all(|look| look.word == Word::Confirmed));
+    kill(&mut runner, scout);
+    held(
+        &mut runner,
+        (raider, unit_at),
+        A_MINUTE + A_DECISION,
+        &mut Vec::new(),
+    );
+    assert!(runner.world().grade_in_force(post) < Some(Grade::Vouched));
+    for (asset, sure) in contacts.into_iter().zip(sure) {
+        let look = told(runner.world(), asset).expect("still told");
+        assert!(look.seen > sure.seen + A_MINUTE, "renewed since");
+        assert!(look.is_unconfirmed(), "on the raw post's word");
+        let kept = look.trusted().expect("and the trusted look stands beside");
+        assert!(kept.seen < look.seen - A_MINUTE, "older than a minute");
+        assert_eq!(kept.at, look.at);
     }
 }
 

@@ -1433,22 +1433,43 @@ fn nearest_commander(
     best.map(|(_, asset, at)| (asset, at))
 }
 
-/// Strike `target` off what the force of `post` knows: each of its
-/// members' own lists, or the group of the Stake a member stands at (M7's
-/// `reach1`, ported to `sense1b`'s pictures: decisions-log items 351,
-/// question 6, and 356 (2a)). The force saw the place and the Stake is
-/// gone. Its group hears it when a member reports at a Stake (section 3.2 of
-/// `docs/design/sensing.md`), and until then the force's own choices skip
-/// it ([`struck_by_force`]). Members in ascending unit row, so the strikes are
-/// a total order.
-fn forget_disproved(world: &mut World, home: BeaconId, target: u32) {
+/// Each member of the force whose own eyes see the place `row` was sent to
+/// strikes the Stake off what it writes to, now: its own list, or its Stake's
+/// group's picture where it stands at one (M7's `reach1`, decisions-log item
+/// 356 (2a)). Its group hears it when the member reports (section 3.2 of
+/// `docs/design/sensing.md`), and until then the force's own choices skip the
+/// Stake ([`struck_by_force`]). A member that does not see the place strikes
+/// nothing.
+///
+/// Any machine strikes off what it sees gone ([`crate::survey`]'s strike, item
+/// 351 (6)), which is not enough here for two reasons. It looks on decision
+/// ticks, and a force decides on every tick, so a retarget or the next wave
+/// would go back to the place before the strike came. And it strikes only a
+/// look its holder still keeps, where a unit's room is short, an old look is
+/// the first to make way in it, and a retarget reads the group's picture and
+/// not the member's list.
+///
+/// Only the place the group's look gives counts: a force sent to its staging
+/// point, for want of a look, has seen nothing of the Stake's. Members in
+/// ascending unit row, so the strikes are a total order.
+fn strike_the_stake_seen_gone(world: &mut World, row: &AttackRow, picture: Holder) {
+    let sent_there = world
+        .look_in(picture, row.target)
+        .is_some_and(|look| look.at == row.aim_at);
+    if !sent_there {
+        return;
+    }
     let now = world.tick().raw();
-    for row in 0..crate::math::index::row(world.units().len()) {
-        if !force_member(world, home, row) {
+    let place = Target::beacon(world.rules(), row.aim_at);
+    for unit in 0..crate::math::index::row(world.units().len()) {
+        if !force_member(world, row.beacon, unit) {
             continue;
         }
-        if let Some(holder) = world.holder_of_unit_row(row) {
-            world.strike_off(holder, target, Strike::whole(now));
+        let Some(holder) = world.holder_of_unit_row(unit) else {
+            continue;
+        };
+        if world.unit_row_sees(unit, place) {
+            world.strike_off(holder, row.target, Strike::whole(now));
         }
     }
 }
@@ -1764,15 +1785,13 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
         Aim::Unset => true,
     };
     if lost {
-        // A Stake the force came to and found gone is struck off its seat's
-        // memory (ruled, decisions-log item 351, question 6: a machine that
-        // sees an old contact's place empty strikes it off, a Stake at once),
-        // so neither this force's retarget nor a later launch goes back to
-        // it, now that a look of a Stake serves at any age (M7's `reach1`,
-        // item 356). A commander lost is not: it moved, and its look ages
-        // out of the window.
+        // Each member that sees the Stake's place empty strikes it off (ruled,
+        // item 351 (6)), at once, so neither this force's retarget nor a later
+        // launch goes back to it, now that a look of a Stake serves at any
+        // age (item 356). A commander lost moved, and its look is struck by
+        // the general rule alone, once it is a minute old.
         if !hunting {
-            forget_disproved(world, row.beacon, row.target);
+            strike_the_stake_seen_gone(world, row, post.picture);
         }
         let retarget = match row.settings.retarget_reading() {
             Retarget::NearestKnown => {

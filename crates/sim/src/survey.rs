@@ -132,18 +132,15 @@
 //!   sets off at once, unpriced. A needed sighting no list takes is counted
 //!   under the [`Drop`] reason that names its cause, once a Push, never
 //!   silently stale. Every other scout scans.
-//! * **A re-check that finds nothing forgets.** A due sighting whose place one
-//!   of the seat's Survey scouts has in sight, and which no sensor renewed on
-//!   that decision tick, remembers an asset that is no longer there, and the
-//!   scout strikes it off (its own list while it is out, its Stake's group at
-//!   home: [`recheck`]; pictures are hashed and snapshotted whole, so this is
-//!   hashed state like any look). A
-//!   sighting younger than [`REFRESH_INTERVAL`] is not due a re-check and is
-//!   kept, so an asset that has just walked out of a scout's sight is still
-//!   remembered where it was last seen. Only a Survey scout's re-check, and
-//!   an Attack force that comes to its Stake and finds it gone (M7's
-//!   `reach1`, [`crate::attack`]), strike off: a sphere or a picket that sees
-//!   the place passively changes no memory.
+//! * **A look that finds nothing forgets.** Any machine, a scout or not, that
+//!   sees the place of an old look empty strikes the look off
+//!   ([`strike_what_is_gone`]): a Stake or a building at once, and a unit once
+//!   its look is `sensing.unit_strike_off_ms` old, so a unit that has just
+//!   walked out of sight is still remembered where it was last seen. A scout
+//!   out strikes its own list, and its Stake's group hears of it when the
+//!   scout reports. Pictures are hashed and snapshotted whole, so this is
+//!   hashed state like any look. [`REFRESH_INTERVAL`] says only what is due a
+//!   second look.
 //! * **Known threats** (decision 12, under item 148's seat sight): a cell or
 //!   a sighting inside the weapon range of an armed enemy asset the seat sees
 //!   now is no destination. The walk itself is the router's: a route that
@@ -283,7 +280,7 @@ pub(crate) fn record_sightings(world: &mut World) {
     }
     found.clear();
     *world.sight_rows_mut() = found;
-    recheck(world, tick);
+    strike_what_is_gone(world, tick);
 }
 
 /// Whether position `walked` of the sensor walk is a Survey scout's: its
@@ -296,50 +293,143 @@ fn scout_at_walk(world: &World, walked: usize) -> bool {
         .is_some_and(|row| world.survey_scout_sensor(row).is_some())
 }
 
-/// A Survey scout's re-check that found nothing: a due look of its holder's
-/// (at least [`REFRESH_INTERVAL`] old) whose place the scout has in sight,
-/// and which no sensor renewed this tick, is a memory of an asset no longer
-/// there, and the scout strikes it off (its own list while it is out, its
-/// Stake's group at home; `docs/design/sensing.md`, section 3.3). Scouts in
-/// ascending unit row, looks in asset order, so the strikes are a total
-/// order. Each strike removes the look it is of, so the loop ends.
-fn recheck(world: &mut World, tick: u32) {
-    for row in 0..crate::math::index::row(world.units().len()) {
-        let Some((sensor, _)) = world.survey_scout_sensor(row) else {
-            continue;
-        };
+/// Seen gone (the owner's answer, decisions-log item 351 (6);
+/// `docs/design/sensing.md`, section 3.3): any machine that sees an old
+/// contact's place empty strikes it off what it writes to, a unit in the field
+/// its own list and any other sensor its Stake's group's picture
+/// ([`World::holder_at_walk`]).
+///
+/// Sensors in the walk's order ([`World::sensor_at`]), each holder's looks in
+/// asset order, so the strikes are a total order. Every look of the tick is
+/// written before the first is judged, so what any sensor of a holder has just
+/// seen, none of them strikes off. A strike leaves nothing of its look the
+/// same sensor disproves, so each look is judged once a sensor. Allocates
+/// nothing.
+fn strike_what_is_gone(world: &mut World, tick: u32) {
+    let mut at: usize = 0;
+    while let Some((sensor, next)) = world.sensor_at(at) {
+        at = next;
         if !seat_alive(world, sensor.seat) {
             continue;
         }
-        let Some(holder) = world.holder_of_unit_row(row) else {
+        let Some(holder) = world.holder_at_walk(next.saturating_sub(1)) else {
             continue;
         };
-        while let Some((asset, strike)) = gone_from(world, &sensor, holder, tick) {
+        let mut struck: Option<u32> = None;
+        while let Some((asset, strike)) = gone_from(world, &sensor, holder, tick, struck) {
             world.strike_off(holder, asset, strike);
+            struck = Some(asset);
         }
     }
 }
 
-/// The first look of `holder`'s, in asset order, that `sensor` disproves, and
-/// the strike that says so: due a re-check (at least [`REFRESH_INTERVAL`] old,
-/// so not renewed on `tick`), and with its place in the sensor's sight. Of a
-/// row that keeps a trusted look beside an unconfirmed one, each is judged by
-/// its own place and its own age ([`Look::disproved`]).
-fn gone_from(world: &World, sensor: &Sensor, holder: Holder, tick: u32) -> Option<(u32, Strike)> {
+/// The first look of `holder`'s past the asset `after`, in asset order, that
+/// `sensor` disproves, and the strike that says so ([`seen_empty`]). Of a row
+/// that keeps a trusted look beside an unconfirmed one, each is judged on its
+/// own, by its own place and its own age ([`Look::disproved`]).
+fn gone_from(
+    world: &World,
+    sensor: &Sensor,
+    holder: Holder,
+    tick: u32,
+    after: Option<u32>,
+) -> Option<(u32, Strike)> {
+    let limit = Sq::of_radius(sensor.radius);
     let mut gone = None;
     world.for_each_look(holder, |look| {
-        if gone.is_none() {
-            let empty = |glimpse: &Glimpse| {
-                due_at(glimpse.seen, tick)
-                    && target_at(world, &look, glimpse.at)
-                        .is_some_and(|target| world.sensor_sees(sensor, target))
-            };
+        if gone.is_none() && after.is_none_or(|after| look.asset > after) {
             gone = look
-                .disproved(tick, empty)
+                .disproved(tick, |glimpse| {
+                    seen_empty(world, sensor, limit, &look, glimpse, tick)
+                })
                 .map(|strike| (look.asset, strike));
         }
     });
     gone
+}
+
+/// Whether `sensor`, which sees as far as `limit`, sees on `tick` that the
+/// contact of `look` is gone from the place `glimpse`, one of the two looks
+/// its row keeps, put it at. The cheapest question first, and the line of
+/// sight last:
+///
+/// - the look was not renewed on this tick;
+/// - it is old enough to strike: a Stake's or a building's at once, any
+///   other contact's, which moves, once it is `sensing.unit_strike_off_ms`
+///   old, so a unit that steps behind a ridge stays on the map with its age;
+/// - the place is inside the sensor's radius;
+/// - the contact does not stand there ([`stands_at`]). A Stake whose word is
+///   not trusted renews only the unconfirmed look of what it sees, and the
+///   older trusted one of a thing still standing there is not disproved;
+/// - and the line to the place is clear.
+fn seen_empty(
+    world: &World,
+    sensor: &Sensor,
+    limit: Sq,
+    look: &Look,
+    glimpse: &Glimpse,
+    tick: u32,
+) -> bool {
+    // E7: rule: a look is taken on a tick already played, so it is never later than now
+    let age = tick.saturating_sub(glimpse.seen);
+    let wait = if look.is_of_what_stands() {
+        1
+    } else {
+        world.rules().sensing().unit_strike_off_ticks.get()
+    };
+    age >= wait
+        && Sq::between(glimpse.at, sensor.centre) <= limit
+        && !stands_at(world, look.asset, glimpse.at)
+        && target_at(world, look, glimpse.at)
+            .is_some_and(|target| world.sensor_sees(sensor, target))
+}
+
+/// Whether `asset` stands in the column of `at` as a thing a sensor notes
+/// ([`look_around`]): alive and a seat's, at whatever height, since what
+/// stands on ground that sinks sinks with it. A ruin is nobody's and stands
+/// for nothing, and neither does what another thing has taken the place of.
+fn stands_at(world: &World, asset: u32, at: [Fx; 3]) -> bool {
+    let id = AssetId::new(asset);
+    let (row, seats, hit_points, places) = match id.tag() {
+        AssetId::TAG_UNIT => {
+            let units = world.units();
+            (
+                units.row_of(UnitId::new(id.index())).ok(),
+                units.seats(),
+                units.hit_points(),
+                units.positions(),
+            )
+        }
+        AssetId::TAG_STRUCTURE => {
+            let structures = world.structures();
+            (
+                structures.row_of(StructureId::new(id.index())).ok(),
+                structures.seats(),
+                structures.hit_points(),
+                structures.positions(),
+            )
+        }
+        AssetId::TAG_BEACON => {
+            let beacons = world.beacons();
+            (
+                beacons.row_of(BeaconId::new(id.index())).ok(),
+                beacons.seats(),
+                beacons.hit_points(),
+                beacons.positions(),
+            )
+        }
+        _ => return false,
+    };
+    let Some(row) = row.map(Row::index) else {
+        return false;
+    };
+    seats
+        .get(row)
+        .is_some_and(|seat| SeatId::new(*seat).is_some())
+        && hit_points.get(row).is_some_and(|hp| hp.is_alive())
+        && places
+            .get(row)
+            .is_some_and(|place| column_of(*place) == column_of(at))
 }
 
 /// The contact of `look` as a sight target at `at`, the place of one of the two

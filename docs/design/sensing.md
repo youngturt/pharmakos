@@ -170,10 +170,16 @@ seen, the tick this holder was told, and whether it is unconfirmed.
   later is trusted for its later looks alone. The trusted look keeps its place and both its ticks. Each
   of the two is kept by the fresher-wins rule on its own, whatever order they come in; a trusted look
   no older than the unconfirmed one stands alone, and two of one tick are one trusted look.
-- **Seen gone.** Today a Survey scout forgets a contact a minute or more after it was seen (kept at
-  S2's demo, item 152 (1), point 6), and an Attack force that comes to its Stake and finds it gone
-  strikes it off at once (`reach1`, item 356 (2a)). *Ruled (question 6; item 351):* any machine that sees an old
-  contact's place empty strikes it off, a Stake or a building at once and a unit after a minute.
+- **Seen gone.** *Ruled (question 6; item 351):* any machine that sees an old contact's place empty
+  strikes it off, a Stake or a building at once and a unit after a minute. Built in `sense1b3-gone`
+  (decided there): the minute is the age of the look, not a watch kept on the place, so a unit that has
+  just stepped behind a ridge stays on the map with its age. A place is empty when the contact does not
+  stand in its column as a thing a sensor notes: a ruin is nobody's, so a gun brought to ruin is gone,
+  and so is a building whose place another has taken. A Stake below Vouched that sees a contact still
+  standing where an older trusted look put it strikes nothing. Each machine strikes what it writes to,
+  so a unit in the field strikes its own list, and its group hears of it when it reports. Machines look
+  for this on decision ticks; an Attack force, which decides on every tick, strikes its Stake as it
+  finds it gone (`reach1`, item 356 (2a)), each member that sees the place for itself.
   Forgetting keeps the tick the place was seen clear, so an older look that arrives later does not
   bring the contact back. A strike is always a machine's own eyes, so it is a trusted word (decided;
   built in `sense1b2`): a newer unconfirmed look stands beside it, and only a newer trusted look ends
@@ -471,7 +477,7 @@ decided.*
 | `sense0` (built as `sense0a`, item 352) | the contract: eye and top heights and the sensing rows. The rest of it, `sense0b`, is dissolved into the lanes that first write or read each piece (item 353 (6)) | the rules hash | two |
 | `sense1a` (built, items 353 and 354) | the sim: line of sight, in every place section 2 names (part one), and every machine on its own eyes or its party's (part two) | yes | two each |
 | `reach1` (item 355 (1)) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`) | yes | two |
-| `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries, carried news and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then `sense1b2-marks` (built): marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`) and a cut-off Stake's last report after it falls. A report's word, the last reports, a homecoming line's age and an order bringing its target: `sense1b2` (built; it moves the chains because the last reports are hashed, no gun reads the word and it bars no mandate) | yes | two each |
+| `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries, carried news and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then `sense1b2-marks` (built): marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`) and a cut-off Stake's last report after it falls. A report's word, the last reports, a homecoming line's age and an order bringing its target: `sense1b2` (built; it moves the chains because the last reports are hashed, no gun reads the word and it bars no mandate). Any machine striking off what it sees gone: `sense1b3-gone` (built) | yes | two each |
 | `sense1c` | the sim: a seat's ground and its graph, walking by it, and rule A | yes | two |
 | `sense1d` | the sim: the Sensor Spire, its pulse and its licence | yes | two |
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |

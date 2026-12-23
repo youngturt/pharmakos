@@ -1740,6 +1740,11 @@ fn collapse_credits_the_blast() {
     // written out, the old values hold). And by its `sense1b2-marks`: the
     // ruin's Stake fell cut off, and its last report is kept and hashed; the
     // hash moved and the run did not, shown the same way.
+    // Re-blessed by M7's `sense1b3`: any machine that sees a contact's place
+    // empty strikes it off, so seat 0's post strikes the ruined structure on
+    // the first decision after its Stake falls; the hash moved and the run
+    // did not (with the strike left out, the old values hold, and the events
+    // are the same).
     let pinned: Vec<(u32, u64)> = first
         .iter()
         .copied()
@@ -1748,9 +1753,9 @@ fn collapse_credits_the_blast() {
     assert_eq!(
         pinned,
         vec![
-            (CUT_TICK - 1, 0x714d_3317_2e56_dc87),
-            (CUT_TICK, 0x6eac_4958_fed6_baab),
-            (CUT_TICK + 1, 0x5c1e_3841_3a10_57f3),
+            (CUT_TICK - 1, 0xa162_1c55_e313_f72f),
+            (CUT_TICK, 0x9dbb_b870_91db_3035),
+            (CUT_TICK + 1, 0x9d1b_3df7_ec9e_b9a7),
         ],
         "the staged blast's chain at the cut"
     );
