@@ -1449,13 +1449,15 @@ fn nearest_commander(
 /// the first to make way in it, and a retarget reads the group's picture and
 /// not the member's list.
 ///
-/// Only the place the group's look gives counts: a force sent to its staging
-/// point, for want of a look, has seen nothing of the Stake's. Members in
-/// ascending unit row, so the strikes are a total order.
+/// Only the column the group's look gives counts, at whatever height, since a
+/// Stake sinks with its ground: a force sent to its staging point, for want of a
+/// look, has seen nothing of the Stake's. Members in ascending unit row, so the
+/// strikes are a total order.
 fn strike_the_stake_seen_gone(world: &mut World, row: &AttackRow, picture: Holder) {
-    let sent_there = world
-        .look_in(picture, row.target)
-        .is_some_and(|look| look.at == row.aim_at);
+    let sent_there = world.look_in(picture, row.target).is_some_and(|look| {
+        let column = crate::targeting::column_of;
+        column(look.at) == column(row.aim_at)
+    });
     if !sent_there {
         return;
     }
@@ -3108,5 +3110,82 @@ mod tests {
             Ok(()),
             "a fired charge frees its place"
         );
+    }
+
+    /// A force strikes its Stake off where the column its group's look gives is
+    /// the one it was sent to, at whatever height, since a Stake sinks with its
+    /// ground; and nowhere else.
+    #[test]
+    fn a_force_strikes_the_stake_in_the_column_it_was_sent_to() {
+        use super::{AttackRow, strike_the_stake_seen_gone};
+        use crate::knowledge::{AssetId, AssetKind};
+        use crate::math::fixed::Fx;
+        use crate::picture::{Holder, Look, Strike, Word};
+        use crate::runner::MatchSettings;
+        use crate::tables::{BeaconId, NO_BLUEPRINT, SeatId, UnitKind};
+        use crate::world::{World, WorldConfig};
+
+        let seat = SeatId::new(0);
+        let path = crate::default_rules_path().unwrap_or_else(|| panic!("the rules table"));
+        let mut world = World::new(&WorldConfig {
+            match_seed: crate::DETERMINISM_MATCH_SEED,
+            seats: 2,
+            rules: crate::rules::RulesTable::load(&path)
+                .unwrap_or_else(|error| panic!("the rules load: {error}")),
+            match_settings: MatchSettings::default(),
+        })
+        .unwrap_or_else(|error| panic!("a world: {error}"));
+        let core = crate::power::core_of(&world, seat).unwrap_or_else(|| panic!("a core"));
+        let [x, y, _] =
+            crate::defend::live_beacon_at(&world, core).unwrap_or_else(|| panic!("it stands"));
+        let east = |world: &World, voxels: i32| {
+            world.standing_point([x.floor_voxels().saturating_add(voxels), y.floor_voxels(), 0])
+        };
+        let member = world
+            .field_unit(seat, core, UnitKind::Raider, east(&world, 90))
+            .unwrap_or_else(|| panic!("a raider"));
+        let mut enc = crate::encoding::Enc::with_capacity(0);
+        world
+            .step(&mut enc)
+            .unwrap_or_else(|error| panic!("a tick: {error}"));
+        world.units_report(|_, _| false);
+        let unit = world
+            .units()
+            .row_of(member)
+            .unwrap_or_else(|error| panic!("a row: {error:?}"))
+            .index();
+        let (own, picture) = (Holder::Unit(unit), Holder::Seat(seat));
+        assert_eq!(world.holder_of_unit_row(unit), Some(own), "in the field");
+        let target = AssetId::of_beacon(BeaconId::new(700))
+            .unwrap_or_else(|error| panic!("an id: {error:?}"))
+            .raw();
+        let sent_to = east(&world, 92);
+        let [cx, cy, cz] = sent_to;
+        let sunk = [cx, cy, Fx::from_raw(cz.raw().saturating_sub(Fx::ONE.raw()))];
+        for (looked, struck) in [(east(&world, 93), false), (sunk, true)] {
+            let mut world = world.clone();
+            world.tell(
+                picture,
+                Look {
+                    asset: target,
+                    owner: 1,
+                    kind: AssetKind::Beacon.id(),
+                    blueprint: NO_BLUEPRINT,
+                    at: looked,
+                    seen: 0,
+                    told: 0,
+                    word: Word::Confirmed,
+                },
+            );
+            let row = AttackRow {
+                target,
+                aim_at: sent_to,
+                ..AttackRow::fresh(core)
+            };
+            strike_the_stake_seen_gone(&mut world, &row, picture);
+            let strikes: Vec<_> = world.struck_of(own).iter().map(|row| row.strike).collect();
+            let now = Strike::whole(world.tick().raw());
+            assert_eq!(strikes, if struck { vec![now] } else { vec![] });
+        }
     }
 }
