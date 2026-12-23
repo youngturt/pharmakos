@@ -649,7 +649,7 @@ fn seat_token(surface: &mut Surface, seat: u8) -> Token {
         .mint(
             Subject::Seat(SeatId::new(seat)),
             &held,
-            ScopeSet::of(&[Scope::Observe, Scope::Plan, Scope::PlanSubmit]),
+            ScopeSet::of(&[Scope::Observe, Scope::Plan, Scope::PlanSubmit, Scope::Docs]),
             tick,
         )
         .expect("minted");
@@ -813,6 +813,129 @@ fn easy_is_first_told_of_an_enemy_stake_in_the_round_pinned() {
 /// fixture file's own seed, no round of the six. Easy's two scouts live to
 /// the last Lull on both.
 const TOLD: (Option<u32>, Option<u32>) = (Some(4), None);
+
+/// Easy's memo ([`pharmakos_operator::easy::Played::why`]) in a Lull that
+/// opens with scouts of its own still out, as a golden
+/// (`tests/golden/operator/memo/scouts-out/`): a two-seat match on
+/// `0x0102030405060708` under the rules table's own ladder, Easy on seat 1 and
+/// nothing sealed on seat 0, in round 2. Easy raised its Survey post in round
+/// 1 and no cable joins it to the core yet, so the scouts homed there have
+/// told the seat nothing.
+///
+/// Beside the golden's bytes this holds what the sentence rests on: the memo
+/// ends with the briefing's own count and time and says no other word of a
+/// scout; and the same Lull asked again answers the same memo.
+#[test]
+fn easys_memo_names_its_scouts_still_out() {
+    let rules = rules_json();
+    let host = Host::open_from(
+        &rules,
+        0x0102_0304_0506_0708,
+        2,
+        &Settings {
+            segment_lengths_ms: Vec::new(),
+            round_limit: 6,
+            first_round: None,
+        },
+        Some(root().join(LIBRARY_PATH)),
+    )
+    .expect("a match");
+    let seats = [SeatId::new(0), SeatId::new(1)];
+    let mut surface = Surface::new(
+        "memo-scouts-out",
+        0x0102_0304_0506_0708,
+        RulesTable::from_canonical_json(&rules).expect("a rules table"),
+        FogPolicy::fogged(),
+        &seats,
+    )
+    .expect("a surface");
+    surface.attach(host).expect("attached");
+    surface.open_lull().expect("the opening Lull");
+    let token = seat_token(&mut surface, 1);
+    let mut easy = pharmakos_operator::Easy::new(&rules).expect("the rules text reads");
+    let first = memo_of(&mut easy, &mut surface, &token);
+    assert!(
+        !first.contains("has not reported") && !first.contains("have not reported"),
+        "nobody is out before the first Push: {first}"
+    );
+    assert!(surface.begin_push().expect("the Push opens"));
+    while let Some(report) = surface.step().expect("a tick") {
+        if report.segment_ended {
+            break;
+        }
+    }
+    surface.end_recap().expect("the recap closes");
+    surface.open_lull().expect("round 2's Lull");
+
+    let briefing = answered(&mut surface, &token, "get_briefing", params("{}"));
+    let Some(Json::Array(rows)) = briefing.get("units_out") else {
+        panic!("scouts out as round 2 opens: {briefing:?}");
+    };
+    let scouts: Vec<(u32, u32)> = rows
+        .iter()
+        .filter(|row| text_of(row, "subtype") == "scout")
+        .map(|row| (whole(row, "count"), whole(row, "longest_out_ms")))
+        .collect();
+    let [(count, longest_ms)] = scouts.as_slice() else {
+        panic!("one Stake's scouts out: {rows:?}");
+    };
+    assert_eq!(*count, live_scouts(&surface, 1), "every one it has");
+    let gone = longest_ms.div_euclid(1_000);
+
+    let memo = memo_of(&mut easy, &mut surface, &token);
+    let said = format!("{count} scouts are out and have not reported, the first gone {gone} s.");
+    assert!(memo.ends_with(&said), "{said}: {memo}");
+    assert_eq!(
+        memo.matches("scout").count(),
+        1,
+        "nothing more of them: {memo}"
+    );
+    assert_eq!(
+        memo_of(&mut easy, &mut surface, &token),
+        memo,
+        "asked again"
+    );
+
+    let case = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .parent()
+        .expect("CARGO_TARGET_TMPDIR has a parent")
+        .join("golden/operator/memo/scouts-out");
+    std::fs::create_dir_all(&case).expect("the golden folder");
+    std::fs::write(case.join("actual.why.txt"), format!("{memo}\n")).expect("the fresh golden");
+}
+
+/// Easy's round at `token`'s seat, played over the hosted Lull, and its memo.
+fn memo_of(easy: &mut pharmakos_operator::Easy, surface: &mut Surface, token: &Token) -> String {
+    let vision = SphereVision::of(surface.host().expect("hosted").world());
+    let mut bridged = |method: &str, asked: Json| {
+        surface.call(
+            Some(token),
+            &Request {
+                id: Json::Number(String::from("1")),
+                method: method.to_owned(),
+                params: asked,
+            },
+            &vision,
+        )
+    };
+    let played = easy.play(1, &mut bridged);
+    assert_eq!(played.refused, None, "the round is read");
+    assert_eq!(
+        played.submitted,
+        pharmakos_operator::Submitted::Own,
+        "{}",
+        played.why
+    );
+    played.why
+}
+
+/// A whole number of a row's.
+fn whole(row: &Json, key: &str) -> u32 {
+    match row.get(key) {
+        Some(Json::Number(lexeme)) => lexeme.parse().expect("a whole number"),
+        other => panic!("{key} is a whole number, not {other:?}"),
+    }
+}
 
 /// The nightly's twenty seeds, each arm against Easy: Easy's scouts out as
 /// each Lull opens and the round it is first told of an enemy Stake, printed

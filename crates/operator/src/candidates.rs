@@ -1041,7 +1041,9 @@ fn post_beside_core(
 /// Whether the enemy sightings Easy needs are stale or missing (spec section
 /// 14: the operator "places a Survey post when the enemy sightings it needs
 /// are stale or missing"): no enemy beacon the seat holds a sighting of
-/// inside `verifier.reach_memory_ms`, the window Easy names a raid's target
+/// inside `verifier.reach_memory_ms` by the age it was **seen** at, however
+/// lately the seat was told and whether or not the look is confirmed
+/// ([`crate::situation::Look`]): the window Easy names a raid's target
 /// in (its own rule; the Ledger refused an older look as `E0418` until M7's
 /// `reach1` and warns of it since, `W0720`), so exactly a round with no
 /// beacon to raid by name
@@ -1051,8 +1053,8 @@ pub(crate) fn sightings_stale(situation: &Situation, tuning: &Tuning) -> bool {
     !situation.beacons.iter().any(|beacon| {
         !beacon.own
             && beacon
-                .sighting_age_ms
-                .is_some_and(|age| age <= tuning.reach_memory_ms)
+                .look
+                .is_some_and(|look| look.seen_age_ms <= tuning.reach_memory_ms)
     })
 }
 
@@ -1143,7 +1145,8 @@ type RaidKey = (bool, Option<i64>, u8, String);
 
 /// The raids a round could make: one goal per fixed target, the post beside
 /// the core ([`post_seam`]) for all of them. A target is an enemy beacon with
-/// a sighting inside `verifier.reach_memory_ms` (an older one Easy raids
+/// a sighting inside `verifier.reach_memory_ms` by the age it was seen at,
+/// confirmed or not ([`crate::situation::Look`]; an older one Easy raids
 /// only as the place it was seen, below: its own rule, kept as built since
 /// the Ledger turned that refusal, `E0418`, into a warning, `W0720`, in M7's
 /// `reach1`), or an enemy commander the view shows now, which is
@@ -1182,10 +1185,10 @@ fn raid_goals(situation: &Situation, tuning: &Tuning, survey: Post) -> Vec<Goal>
     // nearest is raided as the place it was seen when nothing fresher is.
     let mut stale: Vec<(RaidKey, RaidTarget)> = Vec::new();
     for beacon in situation.beacons.iter().filter(|beacon| !beacon.own) {
-        let Some(age) = beacon.sighting_age_ms else {
+        let Some(look) = beacon.look else {
             continue;
         };
-        if age > tuning.reach_memory_ms {
+        if look.seen_age_ms > tuning.reach_memory_ms {
             let d2 = ground(beacon.at);
             stale.push((
                 (d2.is_none(), d2, beacon.seat, beacon.id.clone()),

@@ -137,7 +137,8 @@ falls first reports nothing. The rest is decided.*
 - **The settlement empties nothing.** A unit still out at the Lull has not reported. The briefing says
   how many have not and since when, never what they saw (built in `sense2-wire`: `units_out`, a row for
   each home Stake and kind of unit, by the tick the first of them left; the units that stand are
-  counted, so no row tells of one that fell). In a Lull, two things are known at once,
+  counted, so no row tells of one that fell). Easy's memo of its round says the same of its scouts, how
+  many and since when (built in `sense3-picture`); no player is shown it. In a Lull, two things are known at once,
   ruled (questions 3 and 4; item 351): what the commander has seen, still in the field or not, and
   the seat's own Stakes, machines and units, where they stand and in what state. Only enemies and
   ground are as reported. A commander standing by a Stake that no cable joins to the core also tells
@@ -425,7 +426,9 @@ decided.*
   card is one of its own, before the pool, so the scouts go in round 1. Easy also cables its core, each
   round, to every Stake of its own inside the core's sphere that no cable joins (built in `sense1b`),
   so what those Stakes' scouts bring home reaches the seat; it is engine behaviour, not a doctrine
-  card.
+  card. It reads when a thing was seen, when its seat was told and whether the look is unconfirmed
+  (built in `sense3-picture`): its reach window counts from when the thing was seen, and an unconfirmed
+  look bars none of its plays (section 3.3).
 
 ## 8. How it is built
 

@@ -48,6 +48,16 @@
 //! the save carries the Push's feed. Only a save made before it carried them
 //! may seal another stone.
 //!
+//! # Who is still out
+//!
+//! A scout away from its seat's Stakes tells nothing until it is home, so a
+//! Lull may open on a picture some scouts have yet to add to. The memo
+//! ([`Played::why`]) says how many are out and how long ago the first of them
+//! left, as the briefing's `units_out` tells it (`docs/design/sensing.md`,
+//! section 3.2). It says nothing of what they may have seen, of where they
+//! went or of any that fell, none of which the briefing tells, and nothing at
+//! all while none is out. No play reads it.
+//!
 //! # The call budget, derived
 //!
 //! The budget is in **evaluation units** (spec section 14; decision C6), and
@@ -1294,10 +1304,8 @@ fn seal_safe(
         && submit(wire, Door::Seal, &safe.jsonc)
     {
         round.submitted = Submitted::Safe;
-        round.why = with_stones(
-            compose::with_seed(situation, &safe::why_safe(situation, Some(&safe))),
-            &round.failed_stones,
-        );
+        let why = with_scouts(safe::why_safe(situation, Some(&safe)), situation);
+        round.why = with_stones(compose::with_seed(situation, &why), &round.failed_stones);
         round.playbook_jsonc = Some(safe.jsonc);
     }
 }
@@ -2464,6 +2472,22 @@ fn with_stones(why: String, stones: &FailedStones) -> String {
     )
 }
 
+/// A round's "why" with a sentence after it while scouts of the seat's are
+/// out: how many, and how long ago the first of them left, in whole seconds
+/// rounded down as the briefing rounds them (module docs, "Who is still out").
+fn with_scouts(why: String, situation: &Situation) -> String {
+    let Some(out) = situation.scouts_out else {
+        return why;
+    };
+    let gone = out.longest_out_ms.get().div_euclid(1_000);
+    match out.count.get() {
+        1 => format!("{why} 1 scout is out and has not reported, gone {gone} s."),
+        scouts => {
+            format!("{why} {scouts} scouts are out and have not reported, the first gone {gone} s.")
+        }
+    }
+}
+
 /// Where every candidate weighed would stand, as columns: the ways the
 /// Sentry and the House keep clear of.
 fn sites_of(evaluated: &[Candidate]) -> Vec<[i32; 2]> {
@@ -2474,8 +2498,8 @@ fn sites_of(evaluated: &[Candidate]) -> Vec<[i32; 2]> {
 }
 
 /// The round's why once its own plan is taken: the composition's, then the
-/// guns', the House's, the network's, the pledge's and the scans', after the
-/// seed line, with last round's stones
+/// guns', the House's, the network's, the pledge's and the scans', then the
+/// scouts still out, after the seed line, with last round's stones
 /// said when they were not all known.
 fn sealed_why(situation: &Situation, composed: &str, round: &Played) -> String {
     let why = [
@@ -2491,6 +2515,7 @@ fn sealed_why(situation: &Situation, composed: &str, round: &Played) -> String {
     .into_iter()
     .flatten()
     .fold(composed.to_owned(), |why, more| format!("{why} {more}"));
+    let why = with_scouts(why, situation);
     with_stones(compose::with_seed(situation, &why), &round.failed_stones)
 }
 
