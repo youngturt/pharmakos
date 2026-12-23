@@ -687,10 +687,10 @@ enum Licence {
   // the step of its line (`BuildTarget.Line`) that the seat's entered proof
   // reaches (`rules_table.study`), in the line's order: the judgement line
   // is ARMING, CLEAR_LINE, CLEAR_BLAST and TARGET_CHOICE, and the kin line
-  // is KIN_TAG and KIN_NETWORK. The Ledger grants an alg and the seat holds it for the rest
-  // of the match; an eliminated seat's are voided. What each lets a card do
-  // is built with the alg's words (M5's `study1` and `study1k`), and a card
-  // may name an alg only where its seat holds it.
+  // is KIN_TAG and KIN_NETWORK. The Ledger grants an alg and the seat holds
+  // it for the rest of the match; an eliminated seat's are voided. What each
+  // lets a card do is built with the alg's words (M5's `study1` and
+  // `study1k`), and a card may name an alg only where its seat holds it.
 
   // A stood-down gun arms itself while a stranger is inside its Stake's
   // holding.
@@ -1105,10 +1105,10 @@ message MarkedInRange {}
 //
 // True while such a contact lies inside the machine's weapon range, in any
 // direction, read as `MarkedInRange` reads one: by the mark's place for a
-// mortar, and by its own sight for every other gun. The one action a card may take on it is
-// `hold_fire`. `fire` is refused, since no gun fires on a doubtful Stake's
-// word alone, and `mark` is refused, since a machine marks only what its own
-// sensor finds (E0531).
+// mortar, and by its own sight for every other gun. The one action a card may
+// take on it is `hold_fire`. `fire` is refused, since no gun fires on a
+// doubtful Stake's word alone, and `mark` is refused, since a machine marks
+// only what its own sensor finds (E0531).
 message UnconfirmedInRange {}
 
 // True while a structure or a Stake of another seat stands inside the
@@ -1184,8 +1184,8 @@ message Fire {
     // A splash gun's fire with no known friend inside the blast at the
     // aimed point: no unit the gun knows of (`CLEAR_LINE`), and no structure
     // or beacon of the seat's own, stands inside the shell's blast where it is
-    // aimed. Needs `CLEAR_BLAST`;
-    // refused on a gun whose shot does not burst (E0525).
+    // aimed. Needs `CLEAR_BLAST`; refused on a gun whose shot does not burst
+    // (E0525).
     CLEAR_BLAST = 2;
   }
 
@@ -1193,8 +1193,9 @@ message Fire {
     // The nearest to the gun, ties as every gun's: the raw words.
     CHOOSER_UNSPECIFIED = 0;
     // The one furthest from the seat's own units inside the gun's range that
-    // the gun knows of (`CLEAR_LINE`): the contact whose nearest such unit is furthest away, the nearest to
-    // the gun on a tie or where none stands. Needs `TARGET_CHOICE`.
+    // the gun knows of (`CLEAR_LINE`): the contact whose nearest such unit is
+    // furthest away, the nearest to the gun on a tie or where none stands.
+    // Needs `TARGET_CHOICE`.
     FURTHEST_FROM_OWN = 1;
     // The one nearest the machine's Stake (its beacon). Needs
     // `TARGET_CHOICE`.

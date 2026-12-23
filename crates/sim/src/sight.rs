@@ -935,8 +935,8 @@ impl World {
     /// ([`World::party_sees`]). Range is still the weapon's own
     /// squared-distance test. The friendly-fire tests read the friends the gun
     /// knows of (`sensing.md`, section 4.1) and never the seat's whole picture,
-    /// and a shell already in flight lands whatever is seen. Walked sensor by sensor, so nothing
-    /// allocates inside the tick.
+    /// and a shell already in flight lands whatever is seen. Walked sensor by
+    /// sensor, so nothing allocates inside the tick.
     #[must_use]
     pub fn seen_by(&self, seat: SeatId, target: Target) -> bool {
         self.seen_by_metered(seat, target, &())

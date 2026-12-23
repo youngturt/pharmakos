@@ -216,7 +216,8 @@ only), in integers, in ascending seat then Stake id (AGENTS.md section 4.6).
   seat's tagged units that any Stake cabled to its own on the roll sees now, by their places as they
   stand; `sensing.md` section 4.1). Neither is an alg: the kin tag is a part, and kin on the network
   is no word a card names, but what clear line, clear blast and "furthest from my own" know of
-  friends once the seat holds it. Untagged units still answer their seat's challenges (`holdfast.md` section 4).
+  friends once the seat holds it. Untagged units still answer their seat's challenges
+  (`holdfast.md` section 4).
   *As built by M5's `study1k` (decisions-log item 326; decided, the owner can veto):* the setting
   is a visit row, `set_kin_tag` (on or off), and a new beacon's initial setting, `kin_tag`; setting
   it on needs the kin tag held, refused at the seal (`E0527`) and, in a Push, failed with
@@ -228,8 +229,8 @@ only), in integers, in ascending seat then Stake id (AGENTS.md section 4.6).
   *As built by M7's `sense1b2-marks` (decided, the owner can veto):* the line has two steps
   (`study.kin_thresholds`), and the second is granted at the settlement that enters its proof, as
   every step is. It sets nothing and costs nothing to use. It is read as a gun fires and kept nowhere,
-  and it adds only units: the seat's buildings and its commander are spared by their true places with
-  or without it.
+  and it adds only units: the seat's commander is spared by its true place with or without it, and so,
+  by clear blast alone, are the seat's buildings and Stakes.
 - **The alg lock** is the third arm of the lock function every card reads (level, grade, alg;
   item 290 (1)). M3's `gun1` writes the function with the alg arm answering "held" for every
   shipped word. A card may name an alg only if its seat holds it: that is the option the owner

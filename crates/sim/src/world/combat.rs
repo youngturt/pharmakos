@@ -899,9 +899,9 @@ impl World {
     /// rests: it holds its fire, and forgets what it was firing on
     /// ([`World::disengage`]), so the next shot it deals opens fire again and
     /// is announced. A machine whose Stake is dark or dormant on a ready beat
-    /// forgets it the same way ([`World::fire_one`]). It is reached only on a beat its gun stands ready
-    /// ([`World::gun_of`]), so a gun between two shots at one target has not
-    /// rested.
+    /// forgets it the same way ([`World::fire_one`]). It is reached only on a
+    /// beat its gun stands ready ([`World::gun_of`]), so a gun between two
+    /// shots at one target has not rested.
     ///
     /// Each card is read through the lock ([`crate::rote::lock`]). From S4's
     /// slice 2 a card that needs a grade above the one in force at the
@@ -1878,7 +1878,8 @@ impl World {
     /// ([`World::knows_a_friend`]) within the rules table's width of the line
     /// from the gun to the contact, the contact included; clear blast, no such
     /// unit, and none of the seat's own structures or beacons, inside the
-    /// blast where it is aimed. A card that does not fire (`None`) takes what is there.
+    /// blast where it is aimed. A card that does not fire (`None`) takes what
+    /// is there.
     fn shot_allowed(&self, gun: &Gun, aim: Option<Aim<'_>>, at: [Fx; 3], seat: u8) -> bool {
         let Some(aim) = aim else {
             return true;
@@ -1944,13 +1945,15 @@ impl World {
             })
     }
 
-    /// How a fire card's chooser ranks the contact `mark`, the lower first, before the nearest to the gun (M5, `study.md` section
-    /// 3.1): the nearest, 0 for every contact; furthest from own, the
-    /// distance to the nearest unit of the seat's own inside the gun's range
-    /// that the gun knows of ([`World::knows_a_friend`]), counted down from the most, or 0 where none stands; nearest my Stake,
-    /// the distance to the machine's beacon; marked first, 0 for a contact a
-    /// mark that counts names ([`World::word_of`]) and 1 otherwise. A card that does not fire
-    /// ranks every contact alike.
+    /// How a fire card's chooser ranks the contact `mark`, the lower first,
+    /// before the nearest to the gun (M5, `study.md` section 3.1): the
+    /// nearest, 0 for every contact; furthest from own, the distance to the
+    /// nearest unit of the seat's own inside the gun's range that the gun
+    /// knows of ([`World::knows_a_friend`]), counted down from the most, or 0
+    /// where none stands; nearest my Stake, the distance to the machine's
+    /// beacon; marked first, 0 for a contact a mark that counts names
+    /// ([`World::word_of`]) and 1 otherwise. A card that does not fire ranks
+    /// every contact alike.
     fn rank(&self, gun: &Gun, machine: Mount, aim: Option<Aim<'_>>, mark: &Mark) -> i64 {
         let at = mark.at;
         let Some(aim) = aim else {

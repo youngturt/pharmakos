@@ -259,8 +259,9 @@ built).*
   wall nobody knew of looks for a way round, and where there is none goes home and says so. Today the Stake buys a charge for a raider already in
   the field, which is an order by no wire. So some breaches now wait for a second raid, or for radio.
 - **The seat's own Keybearer is spared as now**, by its true place, seen or not (items 300 and 301).
-- **Other friends.** Clear line and clear blast spare the friends the gun sees, and the seat's own
-  buildings by their true places; "furthest from my own" ranks by the same friends. The kin line's
+- **Other friends.** Clear line, clear blast and "furthest from my own" read the units of the seat's
+  that the gun sees. Clear blast spares the seat's own buildings and Stakes too, by their true places;
+  clear line and "furthest from my own" read units alone, as they always have. The kin line's
   second step, **kin on the network**, adds the rest: a tagged unit's place is passed on, as it is
   now, by any sensor of a Stake the gun's own Stake is cabled to on the roll. Until a seat holds it, a
   mortar firing on a mark may hit its own raiders, and the Ledger says so (its warning is
@@ -394,8 +395,9 @@ decided.*
   - A Stake that fell so stays at its last report too (item 362 (8); built in `sense1b2-marks`), which
     the sim keeps until the next Push opens. It is told by a feed line that such a sensor saw, by such a
     sensor seeing its empty place, or by the next Lull. What went with it waits with it and is told with
-    it: the structures its fall ruined, the walls and cables it had ordered, and the cables that ended
-    there. So the view, the beacon list and its page, the briefing's count of beacons, what the map
+    it: the structures its fall ruined, the walls and cables it had ordered, the cables that ended
+    there, and its place in the lists of the seat's other Stakes (a protect list that names it, a cable
+    ordered to it). So the view, the beacon list and its page, the briefing's count of beacons, what the map
     summary says the seat's beacons cover, the feed, the Ledger's memos and the recap's losses all say
     what they said before it fell.
   - What happens to a thing out of touch is a feed line only where such a sensor saw it. A gun out of
