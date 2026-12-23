@@ -3471,6 +3471,14 @@ message Event {
   // Unset where the two are one time, and on a line restored from a save that
   // did not keep it.
   optional int32 seen_ms = 17;
+
+  // Where the Stake stands that a line told late was brought to
+  // (docs/design/sensing.md, section 7): the one a unit came home to, or the one
+  // the seat's commander stood by as it told the seat what that Stake's group
+  // knew. A place of the seat's own. Unset on a line told as it happened, on one
+  // a mended cable brought, which came to no one Stake, on one the Lull told, and
+  // on a line restored from a save that did not keep it.
+  gp.v1.Voxel told_at = 18;
 }
 
 // One 60-second digest of game time.

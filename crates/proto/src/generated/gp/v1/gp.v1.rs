@@ -6644,9 +6644,11 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".int
         #[prost(uint32, tag="6")]
         pub shut_in_wait_ms: u32,
         /// The lines of news (a hand seen, a cut, a thing lost) a unit or a group
-        /// may carry untold (section 7). Read from `sense1b`.
+        /// may carry untold (section 7). Read from `sense1b3`, which found at most
+        /// 3 held at once over the committed scenarios and one match of each
+        /// nightly arm and arena pairing.
         ///
-        /// PLACEHOLDER: the news room, 8 — owner, at S4's stage demo, measured by `sense1b`.
+        /// PLACEHOLDER: the news room, 8 — owner, at S4's stage demo.
         ///
         /// 8
         #[prost(uint32, tag="7")]
