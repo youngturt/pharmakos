@@ -297,10 +297,10 @@ or layout change in Godot moves them as surely as a change to their input does.
 ### What M7's two goldens show
 
 `expected.out_of_touch.png` and `expected.test_view.png` are the shots M7's `sense4-own`
-(pull request #429) added, committed from the `vista screenshot (linux)` job of workflow run
-51372219468 at `5dfe69aa` (xvfb + lavapipe, Godot 4.7.2), taken from its `vista-screenshot`
-artefact and looked at before they were committed. The run's notices gave their red-channel
-variance: **2004** and **2107**. Each draws a page written by hand,
+(pull request #429) added, committed from the `vista screenshot (linux)` job (xvfb + lavapipe,
+Godot 4.7.2): the first from workflow run 51372219468 at `5dfe69aa`, the second from run
+51396633514 at `674c6e1a`, each taken from its `vista-screenshot` artefact and looked at before it
+was committed. The runs' notices gave their red-channel variance: **2004** and **2108**. Each draws a page written by hand,
 `godot/fixtures/view_out_of_touch.jsonl` and `view_test_switch.jsonl`, over the opening
 keyframe's ground, on a flat stretch near the map's west edge. Every colour in them is an art
 PLACEHOLDER for S6.
@@ -315,8 +315,8 @@ PLACEHOLDER for S6.
 * `expected.test_view.png`: the lobby in a Push. A white banner across the top reads "Test view:
   what your machines see, not yet told", and under it is the watch strip with its Test view
   button down. A Stake, the cut in its cable, an own drone, an enemy drone and an enemy Sentry
-  each have an "unreported" tag and a white dashed outline (dashes along the cable); the other
-  Stake, the commander, a drone, a Sentry and a second enemy drone have neither.
+  each have an "unreported" tag and a white dashed outline (dashes along the cable, whose cut and
+  tag are three quarters of the way to the cut-off Stake); the other Stake, the commander, a drone, a Sentry and a second enemy drone have neither.
 
 ### What a diff in the PNG means
 
