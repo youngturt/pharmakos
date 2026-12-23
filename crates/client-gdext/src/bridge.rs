@@ -2682,6 +2682,7 @@ impl PharmakosBridge {
             TestSwitch::Off => report.set(&"test_view".to_variant(), &false.to_variant()),
             TestSwitch::On => report.set(&"test_view".to_variant(), &true.to_variant()),
         }
+        report.set(&"in_push".to_variant(), &applied.in_push.to_variant());
         if let Some(rig) = self.rig.as_mut() {
             rig.view_told(applied.test_switch);
         }

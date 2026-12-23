@@ -53,7 +53,7 @@ use pharmakos_mesher::{
 };
 use pharmakos_proto::chunk_rle;
 use pharmakos_proto::gp::api::v1::{
-    GetViewResponse, Status, ViewEntity, remembered_contact, stake_study, view_entity,
+    GetViewResponse, Status, ViewEntity, remembered_contact, stake_study, status, view_entity,
 };
 use pharmakos_proto::gp::v1::{build_target, tamper_row};
 use pharmakos_proto::json::{self, Json};
@@ -717,6 +717,8 @@ pub struct Page {
     pub complete: bool,
     /// The test switch, which every page says.
     pub test_switch: TestSwitch,
+    /// Whether the page's footer says the match is in a Push.
+    pub in_push: bool,
 }
 
 /// Splits the `_status` footer off a result object.
@@ -764,10 +766,15 @@ pub fn read_status(footer: &Json) -> Result<Status, BridgeError> {
 /// [`BridgeError::View`] when a chunk has no origin, an origin that is not on the chunk
 /// grid, a run list `chunk_rle` refuses, an entity [`entity_of`] refuses, or a test switch
 /// said to be on where there is none. A refused chunk refuses the page: a page drawn with a
-/// hole in it is indistinguishable from a map with one. An entity said to be unreported in a
-/// view whose switch is not on refuses it too, so nothing untold is drawn without its banner.
+/// hole in it is indistinguishable from a map with one. An entity said to be unreported outside
+/// a Push, or in a view whose switch is not on, refuses it too: the lobby draws its banner for
+/// exactly the views of a Push whose switch is on, so nothing untold is drawn without it.
 pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
-    let (body, _) = split_footer(result);
+    let (body, footer) = split_footer(result);
+    let in_push = match footer {
+        Some(footer) => read_status(&footer)?.phase == i32::from(status::Phase::Push),
+        None => false,
+    };
     let response: GetViewResponse =
         json::decode_json(&enums::canonical("gp.api.v1.GetViewResponse", &body))?;
     let mut decoded: Vec<PageChunk> = Vec::with_capacity(response.chunks.len());
@@ -810,13 +817,13 @@ pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
             ));
         }
     };
-    if test_switch != TestSwitch::On
+    if (test_switch != TestSwitch::On || !in_push)
         && let Some(entity) = entities
             .iter()
             .find(|entity| entity.news == News::Unreported)
     {
         return Err(BridgeError::View(format!(
-            "the entity {:?} is said to be unreported and the test switch is not on",
+            "the entity {:?} is said to be unreported and this is no Push whose test switch is on",
             entity.id
         )));
     }
@@ -827,6 +834,7 @@ pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
         next_cursor: response.next_cursor,
         complete: response.complete,
         test_switch,
+        in_push,
     })
 }
 
@@ -952,8 +960,8 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
 ///
 /// Why the news is drawn nowhere the gateway said: an age or a time out of zero or less; an age
 /// without its step, a step without its age, or one this build has no name for; either on
-/// another kind or a commander; a last report beside anything of how the thing is now; two words
-/// at once; `unreported` false.
+/// another kind or a commander, or on a thing with no owner; a last report beside anything of
+/// how the thing is now; two words at once; `unreported` false.
 fn news_of(entity: &ViewEntity, kind: EntityKind) -> Result<News, &'static str> {
     let above_zero = |ms: i32, why: &'static str| {
         u32::try_from(ms)
@@ -985,6 +993,9 @@ fn news_of(entity: &ViewEntity, kind: EntityKind) -> Result<News, &'static str> 
             {
                 return Err("is drawn at a last report and is no unit, structure or Stake");
             }
+            if entity.owner.is_empty() {
+                return Err("is drawn at a last report and is nobody's");
+            }
             if says_how_it_is_now(entity, kind) {
                 return Err("is drawn at its last report and says how it is now");
             }
@@ -996,14 +1007,18 @@ fn news_of(entity: &ViewEntity, kind: EntityKind) -> Result<News, &'static str> 
             if kind != EntityKind::Unit || commander {
                 return Err("is said to be still out and is no unit that reports");
             }
+            if entity.owner.is_empty() {
+                return Err("is said to be still out and is nobody's");
+            }
             Ok(News::StillOut(out))
         }
         _ => Err("carries two words of the seat's news of it"),
     }
 }
 
-/// Whether a view entity carries any field the schema leaves unset on a thing drawn at its last
-/// report (`ViewEntity.last_report_age_ms`). A Sentry's heading is not one: it never turns.
+/// Whether a view entity carries any field the gateway leaves unset on a thing drawn at its last
+/// report (`ViewEntity.last_report_age_ms`), its marks and a Proving House's line among them. A
+/// Sentry's heading is not one: it never turns.
 fn says_how_it_is_now(entity: &ViewEntity, kind: EntityKind) -> bool {
     entity.hp.is_some()
         || (kind == EntityKind::Unit && entity.heading.is_some())
@@ -1017,6 +1032,9 @@ fn says_how_it_is_now(entity: &ViewEntity, kind: EntityKind) -> bool {
         || entity.stripped.is_some()
         || entity.in_doubt.is_some()
         || entity.fired.is_some()
+        || entity.line != 0
+        || !entity.marked_by.is_empty()
+        || entity.unconfirmed.is_some()
 }
 
 /// What a view entity says of tampering (M6's `tamp4a`): the schema sends a doubt on a Stake
@@ -1405,6 +1423,8 @@ pub struct Applied {
     pub grid_changed: bool,
     /// The test switch as the page said it stands.
     pub test_switch: TestSwitch,
+    /// Whether the page is a Push's, by its own footer.
+    pub in_push: bool,
 }
 
 /// The columns of a cable's run from `from` to `to`, both ends included, as the sim walks one
@@ -1757,6 +1777,7 @@ impl ViewModel {
             queued,
             grid_changed,
             test_switch: page.test_switch,
+            in_push: page.in_push,
         })
     }
 
@@ -2924,7 +2945,16 @@ mod tests {
         }
     }
 
-    /// A page of `entities` whose view has the test switch, `on` or off.
+    /// `page` with a footer that names `phase`.
+    fn in_phase(mut page: Json, phase: &str) -> Json {
+        let footer = json::read(&format!(r#"{{"phase":"{phase}","round":2}}"#)).expect("json");
+        if let Json::Object(entries) = &mut page {
+            entries.push((STATUS_KEY.to_owned(), footer));
+        }
+        page
+    }
+
+    /// A Push's page of `entities` whose view has the test switch, `on` or off.
     fn with_switch(entities: Vec<ViewEntity>, on: bool) -> Json {
         let response = GetViewResponse {
             entities,
@@ -2933,7 +2963,7 @@ mod tests {
             unreported_view_on: on,
             ..GetViewResponse::default()
         };
-        json::encode_json(&response).expect("encodes")
+        in_phase(json::encode_json(&response).expect("encodes"), "push")
     }
 
     /// `one` at a last report `age` old, drawn by `step`.
@@ -3002,13 +3032,32 @@ mod tests {
     }
 
     /// The test switch is carried as the view says it stands, and one on where there is none, or
-    /// a thing untold in a view whose switch is not on, refuses the page.
+    /// a thing untold outside a Push or in a view whose switch is not on, refuses the page. A
+    /// recap keeps the switch on and draws last reports, as the gateway sends it.
     #[test]
     fn the_test_switch_is_the_views_word() {
         let stands = |page: &Json| decode_page(page).expect("decodes").test_switch;
         assert_eq!(stands(&with_entities(Vec::new())), TestSwitch::None);
         assert_eq!(stands(&with_switch(Vec::new(), false)), TestSwitch::Off);
         assert_eq!(stands(&with_switch(Vec::new(), true)), TestSwitch::On);
+        let mut away = told("u_1", view_entity::Kind::Unit, |_| ());
+        reported(&mut away, 5_000, remembered_contact::AgeStep::Fresh);
+        let mut recap = json::encode_json(&GetViewResponse {
+            entities: vec![away],
+            complete: true,
+            unreported_view_available: true,
+            unreported_view_on: true,
+            ..GetViewResponse::default()
+        })
+        .expect("encodes");
+        recap = in_phase(recap, "recap");
+        let page = decode_page(&recap).expect("a recap's page");
+        assert_eq!((page.test_switch, page.in_push), (TestSwitch::On, false));
+        assert!(
+            decode_page(&with_switch(Vec::new(), true))
+                .expect("a Push's page")
+                .in_push
+        );
         let on_alone = GetViewResponse {
             unreported_view_on: true,
             ..GetViewResponse::default()
@@ -3022,6 +3071,7 @@ mod tests {
             json::encode_json(&on_alone).expect("encodes"),
             with_entities(untold()),
             with_switch(untold(), false),
+            in_phase(split_footer(&with_switch(untold(), true)).0, "recap"),
         ] {
             let error = decode_page(&page).expect_err("no gateway sends it");
             assert!(matches!(error, BridgeError::View(_)), "{error}");
@@ -3121,6 +3171,25 @@ mod tests {
                 }),
                 NOW,
             ),
+            (
+                fresh(Kind::Structure, |one| {
+                    one.subtype = "proving_house".to_owned();
+                    one.line = build_target::Line::Kin.into();
+                }),
+                NOW,
+            ),
+            (
+                fresh(Kind::Unit, |one| one.marked_by = vec!["b_01".to_owned()]),
+                NOW,
+            ),
+            (
+                fresh(Kind::Beacon, |one| {
+                    one.marked_by = vec!["b_01".to_owned()];
+                    one.unconfirmed = Some(true);
+                }),
+                NOW,
+            ),
+            (fresh(Kind::Unit, |one| one.owner.clear()), "nobody's"),
         ]);
     }
 
@@ -3175,6 +3244,13 @@ mod tests {
                     one.subtype = "commander".to_owned();
                 }),
                 "no unit that reports",
+            ),
+            (
+                told("x_1", Kind::Unit, |one| {
+                    one.out_ms = Some(1);
+                    one.owner.clear();
+                }),
+                "nobody's",
             ),
         ]);
     }
@@ -3355,12 +3431,16 @@ mod tests {
                             || one.fired
                             || told.in_doubt
                             || told.stripped
+                            || one.line.is_some()
+                            || !one.marked_by.is_empty()
                             || (one.kind == EntityKind::Unit && one.heading.is_some());
                         assert!(
                             match one.news {
                                 News::Told => true,
                                 News::LastReport(_) => !stands_now && one.subtype != "commander",
-                                News::Unreported => page.test_switch == TestSwitch::On,
+                                News::Unreported => {
+                                    page.test_switch == TestSwitch::On && page.in_push
+                                }
                                 News::StillOut(_) =>
                                     one.kind == EntityKind::Unit && one.subtype != "commander",
                             },

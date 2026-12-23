@@ -85,8 +85,8 @@
 #
 # THE TEST VIEW (M7's sense4-own; docs/design/sensing.md, section 7): the strip's Test view button
 # is there only while the view says the match has the gateway's test switch, and a press asks for
-# it to be turned. Whether the button is down, and the banner across the top in a Push, are what
-# the last view said, never the press.
+# it to be turned. Whether the button is down is what the last view said, never the press; and the
+# banner across the top stands for as long as the things drawn are a Push's with the switch on.
 #
 # BEFORE A MATCH (F6, decisions-log item 126 (3)): the chooser alone. The watch strip (the
 # speed buttons, Skip, Ready, Continue, Director, Follow, Whole map) and the editor's panel are hidden
@@ -153,6 +153,8 @@ var _director: Button
 var _caption: Label
 ## The test switch as the last view said it stands: true or false, or null where there is none.
 var _test_view: Variant = null
+## Whether the list of things the vista draws is a Push's with the test switch on.
+var _test_view_drawn := false
 var _test_view_button: Button
 var _banner: Label
 ## The column of the status line, the strip and the events, which stands under the banner.
@@ -511,12 +513,12 @@ func _on_test_view_pressed() -> void:
 	_draw_test_view()
 
 
-## The Test view button and its banner, from the last view's word.
+## The Test view button, from the last view's word, and the banner, from the last whole view's: it
+## comes and goes with the things it is about.
 func _draw_test_view() -> void:
 	_test_view_button.visible = _test_view != null
 	_test_view_button.set_pressed_no_signal(_test_view == true)
-	# It changes a Push's view and no other.
-	_banner.visible = _test_view == true and _in_push
+	_banner.visible = _test_view_drawn
 	# Clear of the editor's panel while it is open, as the caption is.
 	_banner.offset_right = -(editor.PANEL_WIDTH if editor.visible else 0.0)
 	_column.position = COLUMN_AT + Vector2(0.0, BANNER_HEIGHT if _banner.visible else 0.0)
@@ -772,6 +774,9 @@ func _on_received(answer: Dictionary) -> void:
 		var first: bool = vista.marker_count() == 0
 		vista.take_view(view)
 		_test_view = view.get("test_view", null)
+		# The vista draws a list of things only once its last page is in.
+		if view.has("entities"):
+			_test_view_drawn = _test_view == true and view.get("in_push", false)
 		if first and view.get("complete", false):
 			if not vista.open_on_own_commander(editor.PANEL_WIDTH):
 				vista.frame_whole_map()

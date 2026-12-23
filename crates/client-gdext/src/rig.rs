@@ -945,8 +945,8 @@ pub struct Answer {
 /// What the seat connection owes the view and the feed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 struct Due {
-    /// A keyframe: at the start, after a reconnect, after a refused cursor, and after a turn of
-    /// the test switch.
+    /// A keyframe: at the start, after a reconnect, after a refused cursor, and wherever the
+    /// view starts over ([`Rig::view_starts_over`]).
     keyframe: bool,
     /// A `get_view` from the cursor, because the match moved.
     view: bool,
@@ -1053,6 +1053,9 @@ pub struct Rig {
     timing: Timing,
     view_cursor: String,
     view_paging: Option<String>,
+    /// The call of the view page in flight, where it was asked for before the view started over
+    /// ([`Rig::view_starts_over`]).
+    outdated_view: Option<i64>,
     feed_cursor: String,
     due: Due,
     wants: Wants,
@@ -1176,6 +1179,7 @@ impl Rig {
             timing: Timing::default(),
             view_cursor: String::new(),
             view_paging: None,
+            outdated_view: None,
             feed_cursor: String::new(),
             due: Due {
                 keyframe: true,
@@ -1251,6 +1255,7 @@ impl Rig {
         if link == SEAT {
             self.due.keyframe = true;
             self.view_paging = None;
+            self.outdated_view = None;
             self.due.feed = true;
             // A seat connection open again (a reconnect, or a resumed client) is told its seal
             // afresh: nothing it was told before stands (fix pass 1).
@@ -1821,12 +1826,14 @@ impl Rig {
                 // A page asked with the cursor the last unfinished page handed back
                 // continues that listing; any other page begins one (S3's `outcap`).
                 answer.view_starts = self.view_paging.as_deref() != Some(self.view_asking.as_str());
+                // A page from before the view started over is drawn, and the keyframe still owed.
+                let outdated = self.outdated_view.take().is_some();
                 if complete {
-                    self.due.keyframe = false;
+                    self.due.keyframe = outdated;
                     self.view_paging = None;
                     self.view_cursor = next;
                 } else {
-                    self.view_paging = Some(next);
+                    self.view_paging = (!outdated).then_some(next);
                 }
                 answer.view = Some(result.clone());
             }
@@ -1937,11 +1944,24 @@ impl Rig {
         Ok(())
     }
 
-    /// The test switch was turned: how it stands is the next view's word, and a cursor from
-    /// before the turn is refused, so a keyframe is asked for.
+    /// The test switch was turned: how it stands is the next view's word.
     fn test_view_turned(&mut self) {
         self.wants.test_view = None;
+        self.view_starts_over();
+    }
+
+    /// The gateway draws the view from another feed from here on, which refuses a cursor of the
+    /// last: a keyframe is asked for, and no cursor held is sent. A page in flight keeps its
+    /// place in its own listing until it is answered.
+    fn view_starts_over(&mut self) {
         self.due.keyframe = true;
+        self.outdated_view = match self.links.get(SEAT).and_then(|state| state.in_flight) {
+            Some((id, Purpose::View)) => Some(id),
+            _ => None,
+        };
+        if self.outdated_view.is_none() {
+            self.view_paging = None;
+        }
     }
 
     /// Takes in a `get_status` answer's body: what the gateway hosts, and on the seat
@@ -2025,6 +2045,9 @@ impl Rig {
             Unfinished::Unreadable(_) | Unfinished::ClosedOn(_) | Unfinished::TimedOut
         );
         self.last_unfinished = Some((purpose, why.name()));
+        if purpose == Purpose::View {
+            self.outdated_view = None;
+        }
         match purpose {
             Purpose::Plan => {
                 if !self.unfinished_plan(why, &said) {
@@ -2117,7 +2140,7 @@ impl Rig {
                 self.wants.test_view = None;
                 // A lost answer may have turned it: the view says.
                 if lost {
-                    self.due.keyframe = true;
+                    self.view_starts_over();
                 }
             }
             Purpose::Meter => {}
@@ -2360,7 +2383,7 @@ impl Rig {
         if phase == self.phase {
             return Ok(false);
         }
-        self.phase = phase;
+        let left = std::mem::replace(&mut self.phase, phase);
         // A refusal is the phase's: the next phase starts with none to say.
         self.last_error = None;
         // The status reads' retries are a round's phase's: a phase spent them, the next asks
@@ -2397,6 +2420,10 @@ impl Rig {
         // end is a policy change, and a new segment makes the feed cursor stale.
         self.due.view = true;
         self.due.feed = true;
+        // A Push with the test switch on is drawn from a feed of its own.
+        if self.test_switch == TestSwitch::On && (left == Phase::Push || phase == Phase::Push) {
+            self.view_starts_over();
+        }
         match phase {
             Phase::Push => {
                 self.feed_cursor.clear();
@@ -3166,6 +3193,96 @@ mod tests {
         }
         rig.view_told(TestSwitch::None);
         assert!(!rig.ask_test_view(true), "a view that says there is none");
+    }
+
+    /// The cursor each `get_view` of `sent` carries, "" for a keyframe.
+    fn view_cursors(sent: &[Outgoing]) -> Vec<String> {
+        sent.iter()
+            .filter(|frame| method_of(frame) == "get_view")
+            .map(|frame| {
+                let text = json::read(&frame.text).expect("json");
+                text.get("params")
+                    .and_then(|params| params.get("cursor"))
+                    .and_then(json_text)
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    /// With the test switch on, a Push's two ends each start the view over with a keyframe, and
+    /// no cursor of the feed before is sent; with it off, the view goes on from its cursor.
+    #[test]
+    fn a_push_with_the_test_switch_on_starts_and_ends_with_a_keyframe() {
+        for (switch, asked) in [(TestSwitch::On, ""), (TestSwitch::Off, "c9")] {
+            let mut rig = in_lull();
+            settle(&mut rig, 1);
+            rig.view_told(switch);
+            rig.view_cursor = "c9".to_owned();
+            rig.end_lull();
+            let end = admin_call(&rig.polled(2), "end_lull").expect("end_lull");
+            rig.receive(ADMIN, &answer(id_of(&end), "{}", "push"))
+                .expect("reads");
+            assert!(rig.set_speed(4));
+            rig.reads = Reads::default();
+            assert_eq!(view_cursors(&rig.polled(3)), [asked], "{switch:?}, opening");
+            let mut rig = in_push();
+            rig.view_told(switch);
+            assert_eq!(rig.view_cursor, "c9");
+            let advance =
+                admin_call(&rig.polled(2 + PACER_PERIOD_US), "advance_push").expect("an advance");
+            rig.receive(
+                ADMIN,
+                &answer(id_of(&advance), r#"{"advanced_ms":400}"#, "recap"),
+            )
+            .expect("reads");
+            rig.reads = Reads::default();
+            assert_eq!(
+                view_cursors(&rig.polled(3 + PACER_PERIOD_US)),
+                [asked],
+                "{switch:?}, closing"
+            );
+        }
+    }
+
+    /// A turn made over a listing being paged: the page in flight is drawn as part of its own
+    /// listing, no later page of it is asked for, and the keyframe is still owed after it.
+    #[test]
+    fn a_turn_over_a_paged_listing_asks_for_a_keyframe_and_no_old_cursor() {
+        for last in [false, true] {
+            let mut rig = in_lull();
+            settle(&mut rig, 1);
+            rig.view_told(TestSwitch::Off);
+            rig.view_paging = Some("p2".to_owned());
+            let sent = rig.polled(2);
+            assert_eq!(view_cursors(&sent), ["p2"]);
+            let page = sent
+                .iter()
+                .find(|frame| method_of(frame) == "get_view")
+                .expect("a page");
+            assert!(rig.ask_test_view(true));
+            let turn = admin_call(&rig.polled(3), "set_unreported_view").expect("asked");
+            rig.receive(ADMIN, &answer(id_of(&turn), r#"{"on":true}"#, "lull"))
+                .expect("reads");
+            let got = rig
+                .receive(
+                    SEAT,
+                    &answer(
+                        id_of(page),
+                        &format!(r#"{{"next_cursor":"p3","complete":{last}}}"#),
+                        "lull",
+                    ),
+                )
+                .expect("reads");
+            assert!(got.view.is_some() && !got.view_starts, "its own listing's");
+            assert!(!rig.view_settled());
+            assert_eq!(view_cursors(&rig.polled(4)), [""], "last page: {last}");
+        }
+        let mut rig = in_lull();
+        settle(&mut rig, 1);
+        rig.view_paging = Some("p2".to_owned());
+        rig.test_view_turned();
+        assert_eq!(view_cursors(&rig.polled(2)), [""], "none in flight");
     }
 
     /// A turn the gateway refused is said and not asked again; one whose answer was lost asks

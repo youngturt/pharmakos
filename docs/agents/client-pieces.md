@@ -339,25 +339,28 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    out of it; and, from M7's `sense4-own`, a seat's own things out of touch, its units still out
    and the gateway's test switch, each piece drawing what the gateway sent or asking it:
    `view.rs`'s `News`, `LastReport`, `AgeStep`, `TestSwitch` and `news_of`, carried as sent, with
-   their refusals (a last report of no age, with no step, with one this build has no name for, or
-   on anything but a unit other than a commander, a structure or a Stake; one beside a word of how
-   the thing is now (`says_how_it_is_now`); time out of zero or less, or on anything but such a
-   unit; `unreported` written false, or in a view whose switch is not on; two of the three on one
-   entity; a switch on where the view has none), and the bridge's `last_report`, `unreported`,
-   `still_out` and `test_view` keys (`news_into`, the age as `clock_text` draws it); `vista.gd`'s
-   `_set_news`, `_news_words`, `_fill_of`, `_sleeve`, `_outline`, `_untold_outline`,
-   `_tag_cables`, `news_of`, `untold_cables`, the untold cable's dashes in `_draw_links`,
-   `REPORT_ASH` (how much ash each step the gateway names lays on a thing, never read from an age)
-   and the constants beside it, and `beacons()`' `last_report` key; the panel's words in
-   `editor.gd`'s `beacon_heading`; `targeting.rs`'s `units_out_of` and `UNITS_OUT_LEAD`, the
-   gateway's sentence of the units still out found in the briefing's prose as the round's own is,
-   refused where the briefing counts such units and does not say so, held for the Lull by
-   `editor.rs` (`Editor::units_out`), handed on by `editor_view.rs` and drawn by `editor.gd`'s
-   `_draw_units_out`; the switch: `rig.rs`'s `Purpose::TestView`, `ask_test_view` and `view_told`,
-   which send `set_unreported_view` once for a press, only where the last view said there is a
-   switch, and then ask for a keyframe, the bridge's `test_view` command, and `lobby.gd`'s Test
-   view button, `_on_test_view_pressed` and `_draw_test_view`, whose button and banner follow the
-   last view and never the press; and the checks `client_check.gd`'s `_check_own_out_of_touch`,
-   `_check_units_still_out` and `_check_the_test_switch`, whether a thing is in touch, how old its
-   report is and which step that is, what the seat was not told and whether a match has the
-   switch being the gateway's and the sim's.
+   their refusals (a last report of no age, with no step, with one this build has no name for, or on
+   anything but a unit other than a commander, a structure or a Stake; one beside a word of how the
+   thing is now (`says_how_it_is_now`), its marks and its line of study among them; time out of zero
+   or less, or on anything but such a unit; either on a thing with no owner; `unreported` written
+   false, outside a Push, or in a view whose switch is not on; two of the three on one entity; a
+   switch on where the view has none), and the bridge's `last_report`, `unreported`, `still_out`,
+   `test_view` and `in_push` keys (`news_into`, the age as `clock_text` draws it; `in_push` the
+   page's own footer's word); `vista.gd`'s `_set_news`, `_news_words`, `_fill_of`, `_sleeve`,
+   `_outline`, `_untold_outline`, `_tag_cables`, `news_of`, `untold_cables`, the untold cable's
+   dashes in `_draw_links`, `REPORT_ASH` (how much ash each step the gateway names lays on a thing,
+   never read from an age) and the constants beside it, and `beacons()`' `last_report` key; the
+   panel's words in `editor.gd`'s `beacon_heading`; `targeting.rs`'s `units_out_of` and
+   `UNITS_OUT_LEAD`, the gateway's sentence of the units still out found in the briefing's prose as
+   the round's own is, refused where the briefing counts such units and does not say so, held for
+   the Lull by `editor.rs` (`Editor::units_out`), handed on by `editor_view.rs` and drawn by
+   `editor.gd`'s `_draw_units_out`; the switch: `rig.rs`'s `Purpose::TestView`, `ask_test_view` and
+   `view_told`, which send `set_unreported_view` once for a press, only where the last view said
+   there is a switch, and `view_starts_over`, which asks for a keyframe after a turn and, with the
+   switch on, at each end of a Push; the bridge's `test_view` command, and `lobby.gd`'s Test view
+   button, `_on_test_view_pressed` and `_draw_test_view`, whose button follows the last view and
+   never the press, and whose banner comes and goes with the list of things it is about; and the
+   checks `client_check.gd`'s `_check_own_out_of_touch`, `_check_units_still_out` and
+   `_check_the_test_switch`, whether a thing is in touch, how old its report is and which step that
+   is, what the seat was not told and whether a match has the switch being the gateway's and the
+   sim's.

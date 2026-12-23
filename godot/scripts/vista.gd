@@ -170,10 +170,11 @@ const ASH_SLEEVE := 0.15
 const NEWS_PIXEL := 0.03
 const REPORT_COLOUR := Color(0.82, 0.81, 0.78)
 ## A thing the seat was not told, as the test switch's view sends it: a white dashed outline, its
-## dashes' length in voxels, and how far off the body it stands; and the tags' colour.
+## dashes' length and width in voxels, and how far off the body it stands; and the tags' colour.
 ## PLACEHOLDER: the test view's outline and the tags' looks — OWNER, at S6.
 const UNTOLD_COLOUR := Color(1.0, 1.0, 1.0)
-const UNTOLD_DASH := 0.3
+const UNTOLD_DASH := 0.4
+const UNTOLD_WIDTH := 0.18
 const UNTOLD_GAP := 0.2
 const ARC_LIFT := 0.12
 const ARC_HALF_TURN := PI / 4.0
@@ -1239,7 +1240,8 @@ static func _outline(body: MeshInstance3D, colour: Color) -> MeshInstance3D:
 	return outline
 
 
-## A white dashed outline round `body`, along the edges of the box that holds it.
+## A white dashed outline round `body`, along the edges of the box that holds it: each dash two
+## strips crossed at right angles, so it has its width from every side.
 static func _untold_outline(body: MeshInstance3D) -> MeshInstance3D:
 	var box := body.mesh.get_aabb().grow(UNTOLD_GAP)
 	var points := PackedVector3Array()
@@ -1248,18 +1250,28 @@ static func _untold_outline(body: MeshInstance3D) -> MeshInstance3D:
 		for axis in [1, 2, 4]:
 			if (from & axis) == 0:
 				_dashes(points, colours, box.get_endpoint(from), box.get_endpoint(from | axis), UNTOLD_COLOUR, 0.0, UNTOLD_DASH)
+	var strips := PackedVector3Array()
+	for i in range(0, points.size(), 2):
+		var from := points[i]
+		var to := points[i + 1]
+		var along := (to - from).normalized()
+		# The dashes run along the axes, so the next axis round is across them.
+		for across in [Vector3(along.y, along.z, along.x), Vector3(along.z, along.x, along.y)]:
+			var half: Vector3 = across * UNTOLD_WIDTH * 0.5
+			strips.append_array([from - half, from + half, to + half, from - half, to + half, to - half])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = points
-	var lines := ArrayMesh.new()
-	lines.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	arrays[Mesh.ARRAY_VERTEX] = strips
+	var dashes := ArrayMesh.new()
+	dashes.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = UNTOLD_COLOUR
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	lines.surface_set_material(0, paint)
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	dashes.surface_set_material(0, paint)
 	var outline := MeshInstance3D.new()
 	outline.name = "Untold"
-	outline.mesh = lines
+	outline.mesh = dashes
 	outline.position = body.position
 	return outline
 

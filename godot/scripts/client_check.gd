@@ -2183,7 +2183,8 @@ func _check_a_surety(editor: CanvasLayer, bridge: Node, failures: Array[String])
 ## bridge: each stands at its last report, under more ash at each step the page names, with an
 ## outline in the seat's colour and its age in words; the cut-off Stake keeps its glow and its
 ## panel says so; and nothing in touch changes. Then an age that grows within its step redraws the
-## words alone, and a page that says nothing of the news takes all of it away.
+## words alone, one that reaches the next step lays that step's ash on the same marker, and a page
+## that says nothing of the news takes all of it away.
 func _check_own_out_of_touch(vista: Node3D, failures: Array[String]) -> void:
 	vista.configure()
 	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
@@ -2209,6 +2210,10 @@ func _check_own_out_of_touch(vista: Node3D, failures: Array[String]) -> void:
 		if words.text != "last report %s ago" % case[2] or (outline.material_override as StandardMaterial3D).albedo_color != own:
 			failures.append("out of touch: %s says `%s`, or has no outline in its seat's colour" % [id, words.text])
 		last = share
+	# A structure as a unit is, at its own step.
+	var sentry_words: Label3D = vista.marker_node("s_2").get_node("News/Words")
+	if vista.news_of("s_2") != {"last_report": {"step": "three_minutes", "age": "3:40"}} or sentry_words.text != "last report 3:40 ago" or not vista.marker_node("s_2").has_node("News/Outline") or not (paint.call("s_2") as StandardMaterial3D).albedo_color.is_equal_approx(own.lerp(vista.ASH_COLOUR, vista.REPORT_ASH["three_minutes"])):
+		failures.append("out of touch: the Sentry says `%s`, or is not under its step's ash" % sentry_words.text)
 	# Where the page says each stands, and nowhere else.
 	var count := 0
 	for entity in view["entities"]:
@@ -2238,6 +2243,16 @@ func _check_own_out_of_touch(vista: Node3D, failures: Array[String]) -> void:
 	vista.take_view(vista.bridge.view_apply(page.replace("\"last_report_age_ms\": 80000", "\"last_report_age_ms\": 81000")))
 	if (vista.marker_node("u_4").get_node("News/Words") as Label3D).text != "last report 1:21 ago" or vista.marker_node("u_4").get_node("News/Outline") != kept:
 		failures.append("out of touch: a report a second older is not drawn by its words alone")
+	# The same markers a step on, as they are when time passes in a Push.
+	var standing: Node = vista.marker_node("u_4")
+	var aged := page.replace("\"last_report_age_ms\": 80000,\"age_step\": \"a_minute\"", "\"last_report_age_ms\": 180000,\"age_step\": \"three_minutes\"")
+	aged = aged.replace("\"grade\": \"vouched\",\"last_report_age_ms\": 220000,\"age_step\": \"three_minutes\"", "\"grade\": \"vouched\",\"last_report_age_ms\": 360000,\"age_step\": \"older\"")
+	vista.take_view(vista.bridge.view_apply(aged))
+	if vista.marker_node("u_4") != standing or (standing.get_node("News/Words") as Label3D).text != "last report 3:00 ago" or not (paint.call("u_4") as StandardMaterial3D).albedo_color.is_equal_approx(own.lerp(vista.ASH_COLOUR, vista.REPORT_ASH["three_minutes"])):
+		failures.append("out of touch: a standing drone a step older is not under that step's ash")
+	ash = vista.marker_node("b_02").get_node("News/Ash")
+	if not is_equal_approx((ash.mesh as BoxMesh).size.y, tall * float(vista.REPORT_ASH["older"])):
+		failures.append("out of touch: the ash on a standing Stake a step older has not climbed its post")
 	var found := RegEx.create_from_string(",\"last_report_age_ms\": [0-9]+,\"age_step\": \"[a-z_]+\"")
 	vista.take_view(vista.bridge.view_apply(found.sub(page, "", true)))
 	for id in ["u_3", "u_4", "u_5", "u_6", "s_2", "b_02"]:
@@ -2279,7 +2294,8 @@ func _check_units_still_out(editor: CanvasLayer, bridge: Node, failures: Array[S
 ## **The test switch** (M7's `sense4-own`), in the real lobby: there is no button, no banner and no
 ## request while the view says the match has none; a press asks the gateway and changes nothing
 ## drawn; the button, the banner and the white dashed outlines follow the view that says it is on,
-## in a Push alone; and a match let go takes them away.
+## in a Push alone, and the banner stands for as long as the outlines do; and a match let go takes
+## the button away.
 func _check_the_test_switch(failures: Array[String]) -> void:
 	var lobby: Node = LobbyScene.instantiate()
 	add_child(lobby)
@@ -2322,6 +2338,16 @@ func _check_the_test_switch(failures: Array[String]) -> void:
 	var outlined := ["b_01", "b_02", "u_1", "u_2", "u_3", "u_7", "u_8", "s_1", "s_3"].filter(func(id: String) -> bool: return vista.marker_node(id).has_node("News/Untold") and (vista.marker_node(id).get_node("News/Words") as Label3D).text == Strings.text("report_untold"))
 	if outlined != ["b_02", "u_3", "u_7", "s_3"] or vista.untold_cables() != ["c_1"]:
 		failures.append("the test switch: the untold things drawn are %s and %s" % [outlined, vista.untold_cables()])
+	for id in outlined:
+		# Whole edges would be one dash each, twelve in all; a dash is two strips of two triangles.
+		var dashes := (vista.marker_node(id).get_node("News/Untold") as MeshInstance3D).mesh as ArrayMesh
+		var fill := dashes.surface_get_material(0) as StandardMaterial3D
+		if dashes.surface_get_array_len(0) <= 12 * 12 or fill.albedo_color != Color.WHITE:
+			failures.append("the test switch: %s's outline is not dashed, or not white" % id)
+	# The cable's tag is over its cut, which the page puts off its middle.
+	var tag: Vector3 = (vista._cable_tags["c_1"] as Node3D).position
+	if not is_equal_approx(tag.x, 28.5) or not is_equal_approx(tag.z, 197.5):
+		failures.append("the test switch: the untold cable's tag is at %s, not over its cut" % tag)
 	vista._draw_links()
 	var white := 0
 	for colour in (vista._links.mesh as ImmediateMesh).surface_get_arrays(0)[Mesh.ARRAY_COLOR]:
@@ -2329,10 +2355,20 @@ func _check_the_test_switch(failures: Array[String]) -> void:
 			white += 1
 	if white <= 2:
 		failures.append("the test switch: the untold cable has no white dashes")
+	# The Push ends: the outlines are drawn until the recap's own view, and so is the banner.
 	lobby._on_received({"phase_changed": true, "phase": "recap", "events": []})
-	if lobby._banner.visible or not button.button_pressed:
+	if not lobby._banner.visible or not vista.marker_node("u_7").has_node("News/Untold"):
+		failures.append("the test switch: its banner and its outlines do not leave together")
+	lobby._on_received({"view": bridge.view_apply(on.replace(",\"unreported\": true", "").replace("\"phase\": \"push\"", "\"phase\": \"recap\"")), "events": []})
+	if lobby._banner.visible or not button.button_pressed or vista.marker_node("u_7").has_node("News"):
 		failures.append("the test switch: its banner stands outside a Push")
 	lobby._on_received({"phase_changed": true, "phase": "push", "events": []})
+	lobby._on_received({"view": bridge.view_apply(on), "events": []})
+	# A first page that says it is off turns the button; the list drawn is still the last one's.
+	lobby._on_received({"view": bridge.view_apply("{\"next_cursor\":\"p2\",\"unreported_view_available\":true,\"_status\":{\"phase\":\"push\",\"round\":2}}"), "events": []})
+	if button.button_pressed or not lobby._banner.visible or not vista.marker_node("u_7").has_node("News/Untold"):
+		failures.append("the test switch: its banner leaves before the outlines, over a view of two pages")
+	lobby._on_received({"view": bridge.view_apply(on), "events": []})
 	press.call()
 	sent = asked.call()
 	if sent != [{"on": false}]:
@@ -2343,8 +2379,8 @@ func _check_the_test_switch(failures: Array[String]) -> void:
 		failures.append("the test switch: off again, its banner or an outline stays")
 	lobby._on_received({"view": bridge.view_apply(on), "events": []})
 	lobby._offer_chooser(false)
-	if button.visible or lobby._banner.visible:
-		failures.append("the test switch: a match let go leaves its button or its banner")
+	if button.visible or not lobby._banner.visible:
+		failures.append("the test switch: a match let go leaves its button, or its last view with no banner")
 	lobby.queue_free()
 	await get_tree().process_frame
 	print("[client-check] the test switch: offered, drawn and turned as the view says")
