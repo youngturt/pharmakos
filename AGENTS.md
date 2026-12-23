@@ -243,10 +243,14 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    a Stake's study drawn as sent in the beacon panel, its book badge and a Proving House's
    line, and each lock's kind in its tooltip, a locked choice greyed and never hidden, the
    editor composing no pick of one (M5's `study4b`, decisions-log item 329), with the check
-   `client_check.gd`'s `_check_a_stakes_study`; and, last, tampering drawn as sent, the enemy
+   `client_check.gd`'s `_check_a_stakes_study`; tampering drawn as sent, the enemy
    guns a Lull's briefing says the seat remembers, the strip's click, whose visit the gateway
    composes, and the scan's row (M6's `tamp4b`, decisions-log item 346), with the check
-   `client_check.gd`'s `_check_tampering`. The
+   `client_check.gd`'s `_check_tampering`; and, last, a seat's own things out of touch drawn at
+   their last reports, by the age step the gateway names, its units still out in the gateway's
+   sentence, and the gateway's test switch, whose button and banner follow the view and never the
+   press (M7's `sense4-own`, decisions-log item 374), with the checks `client_check.gd`'s
+   `_check_own_out_of_touch`, `_check_units_still_out` and `_check_the_test_switch`. The
    client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
@@ -559,7 +563,7 @@ to full quality once and changed only with the owner's explicit approval.
   the snapshot and replay formats, the tick loop, the `research` feature and the `fork`
   implementation
 - The formats a match leaves on a player's disk: the save container (`save.json`,
-  `crates/gateway/src/save.rs`), at format version 16, which records the doctrine of each seat
+  `crates/gateway/src/save.rs`), at format version 17, which records the doctrine of each seat
   the config line chose one for, its id, fingerprint and canonical text, and resumes it from
   that text, never the library's (decisions-log item 294): a built-in seat's Steward plays it, and
   from M4's `draft0` the human seat's own Steward advises by it (decisions-log item 312), and
@@ -567,7 +571,10 @@ to full quality once and changed only with the owner's explicit approval.
   M5's `study4` each seat's study (decisions-log item 328), and from `darkfix` each dark
   beacon row's headroom (decisions-log item 333), and from M6's `tamp4a` each seat's side of
   tampering (decisions-log item 345), and from M7's `sense2-wire` when each line of the last
-  Push's feed was seen and the reports told late (decisions-log item 363); a version-15 save still
+  Push's feed was seen and the reports told late (decisions-log item 363), and from M7's
+  `sense1b3-news` the private lines a seat has not been told yet with who holds each, the credit it
+  was never told of, and the place each late line was told at (decisions-log item 375); a version-16
+  save still parses, with no line held; a version-15 save still
   loads, each line read as told when it was seen and without the list of late reports; a
   version-14 save still loads, without the tampering; a
   version-13 save still loads, without the headroom;
@@ -1022,10 +1029,10 @@ passing its suite, merges their outputs (a file two shards wrote must be byte-id
    `PLACEHOLDER` marker off the register's grammar (below; decisions-log item 137).
 10. **Scenarios** — the `scenario` step validates every committed scenario file and plays each with
     `gamectl scenario run` (map seed + playbooks + assertions on events and hashes). The
-    `screenshot` step renders nine shots (`SHOTS` in `xtask/src/main.rs`), the vista, the diagnostic
-    rows, the wizard's first page, the ring, the lobby, the template list, Playtest mode, the rule list
-    and the condition picker, the last six drawn from committed fixtures with no host (decisions-log
-    item 218), windowed under xvfb with lavapipe, on Linux only (in CI, the `vista screenshot (linux)` job), and
+    `screenshot` step renders eleven shots (`SHOTS` in `xtask/src/main.rs`), the vista, the diagnostic
+    rows, the wizard's first page, the ring, the lobby, the template list, Playtest mode, the rule list,
+    the condition picker, a seat's own things out of touch and the test view, the last eight drawn from
+    committed fixtures with no host (decisions-log items 218 and 374), windowed under xvfb with lavapipe, on Linux only (in CI, the `vista screenshot (linux)` job), and
     compares each with its PNG golden (skeleton-plan decision 22; decisions-log item 116 (6)(a) and
     (h)); `--headless` selects Godot's dummy renderer, which cannot take a screenshot, so the step uses
     it only for the import. The headless watch check (`godot/scripts/watch_check.gd`, run against a real

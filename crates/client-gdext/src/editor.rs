@@ -1847,6 +1847,9 @@ pub struct Editor {
     features: Vec<Feature>,
     /// The Lull's "this round" sentence, from the last briefing; `None` when it had none.
     this_round: Option<String>,
+    /// The gateway's sentence of the seat's units still out, from this round's last briefing;
+    /// `None` when it told none (M7's `sense4-own`).
+    units_out: Option<String>,
     /// The enemy guns this round's briefing told that the seat does not see now.
     remembered: Vec<targeting::RememberedGun>,
     /// The enemy Stakes but the cores this round's briefing told that the seat does not see now.
@@ -2544,6 +2547,16 @@ impl Editor {
     #[must_use]
     pub fn this_round(&self) -> Option<&str> {
         self.this_round.as_deref()
+    }
+
+    /// The gateway's sentence of the seat's units still out, in a Lull; `None` in any other phase
+    /// and when the briefing told none.
+    #[must_use]
+    pub fn units_out(&self) -> Option<&str> {
+        match self.door {
+            Door::Open | Door::Ready => self.units_out.as_deref(),
+            Door::Push | Door::Recap | Door::Ended => None,
+        }
     }
 
     // --- The rule list (S3's `ed3b`) -------------------------------------------------------
@@ -3922,6 +3935,7 @@ impl Editor {
             // was last round's: so is its line, which no carried draft replaces, because the
             // gateway carries nothing after a round it filed (item 143 (3)).
             self.this_round = None;
+            self.units_out = None;
             self.remembered.clear();
             self.remembered_stakes.clear();
             self.features.clear();
@@ -5295,14 +5309,14 @@ impl Editor {
         ))
     }
 
-    /// The Lull's briefing: the notes, the round's sentence and the remembered guns and Stakes
-    /// (M6's `tamp4b`, `known2`).
+    /// The Lull's briefing: the notes, the round's sentence, the units still out and the
+    /// remembered guns and Stakes (M6's `tamp4b`, `known2`; M7's `sense4-own`).
     ///
     /// # Errors
     ///
-    /// As [`targeting::remembered_guns`] and [`targeting::remembered_stakes`]. They are read
-    /// last, so a gun or a Stake told in no shape the gateway sends loses no notes, and neither
-    /// list is kept from an answer that refuses either.
+    /// As [`targeting::units_out_of`], [`targeting::remembered_guns`] and
+    /// [`targeting::remembered_stakes`]. They are read last, so one told in no shape the gateway
+    /// sends loses no notes, and none of the three is kept from an answer that refuses any.
     fn settle_briefing(&mut self, response: GetBriefingResponse) -> Result<(), BridgeError> {
         self.notes = response.notes;
         self.known.notes = true;
@@ -5310,9 +5324,12 @@ impl Editor {
         self.lost_resolved("notes");
         self.remembered.clear();
         self.remembered_stakes.clear();
+        self.units_out = None;
+        let units_out = targeting::units_out_of(&response.prose, !response.units_out.is_empty())?;
         let guns = targeting::remembered_guns(&response.known_guns)?;
         self.remembered_stakes = targeting::remembered_stakes(&response.known_stakes)?;
         self.remembered = guns;
+        self.units_out = units_out;
         Ok(())
     }
 
@@ -7885,6 +7902,7 @@ mod tests {
             line: None,
             tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }]);
         // The load itself owes a route estimate.
         let call = editor.next_call(false).expect("the estimate");
@@ -8357,6 +8375,7 @@ mod tests {
             line: None,
             tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -11245,6 +11264,7 @@ mod tests {
             line: None,
             tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -11548,6 +11568,7 @@ mod tests {
             line: None,
             tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -11875,6 +11896,7 @@ mod tests {
             line: None,
             tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         let said = "waypoint 1 covers nothing: its step would fail `illegal_site`";
@@ -11923,6 +11945,7 @@ mod tests {
             line: None,
             tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         let settled = editor
@@ -11961,6 +11984,7 @@ mod tests {
             line: None,
             tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         };
         for door in [Door::Push, Door::Recap, Door::Ended, Door::Ready] {
             let mut editor = loaded(EXPAND_EAST);
@@ -13291,6 +13315,37 @@ mod tests {
             "NOT_FOUND: no enemy gun or Stake you have seen stands on this column"
         );
         assert!(!refused.has_pending_jobs());
+    }
+
+    /// The units still out are this Lull's alone, as the gateway's briefing words them, and a
+    /// briefing that counts them without the words keeps its notes (M7's `sense4-own`).
+    #[test]
+    fn the_units_still_out_are_this_lulls() {
+        let out = "Still out, their news not in yet: 1 scout of b_02, gone 41 s ago.";
+        let told = |editor: &mut Editor, notes: &str, words: &str, rows: &str| {
+            editor.in_flight = Some(Sent::Briefing);
+            editor.answered(Ok(&read(&format!(
+                r#"{{"notes":"{notes}","prose":"Round 2 of 3, the Lull. {words}This round: go."{rows}}}"#
+            ))))
+        };
+        let row = r#","units_out":[{"beacon_id":"b_02","subtype":"scout","count":1,"longest_out_ms":41000}]"#;
+        let mut editor = visit_editor();
+        told(&mut editor, "first", &format!("{out} "), row).expect("settled");
+        assert_eq!(editor.units_out(), Some(out));
+        assert_eq!(editor.this_round(), Some("This round: go."));
+        editor.door = Door::Push;
+        assert_eq!(editor.units_out(), None);
+        editor.door = Door::Open;
+        let round = editor.round;
+        editor.lull_opened(round.saturating_add(1));
+        assert_eq!(editor.units_out(), None, "last round's");
+        told(&mut editor, "first", &format!("{out} "), row).expect("settled");
+        told(&mut editor, "none out", "", "").expect("settled");
+        assert_eq!(editor.units_out(), None);
+        told(&mut editor, "first", &format!("{out} "), row).expect("settled");
+        assert!(told(&mut editor, "second", "", row).is_err());
+        assert_eq!(editor.notes(), "second");
+        assert_eq!(editor.units_out(), None);
     }
 
     /// The guns and the Stakes a Lull's briefing tells (M6's `tamp4b`, `known2`): held while

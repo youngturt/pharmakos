@@ -89,7 +89,7 @@ use crate::sound::Ear;
 use crate::surface::{ColourQuantisation, Surface, SurfaceProbe};
 use crate::upload::{DEFAULT_UPLOAD_PATH, ResidentSurface, UploadCounters, UploadPath, Uploader};
 use crate::variant::{int_variant, json_to_variant, text_or_empty};
-use crate::view::{self, Applied, Entity, Study, Tampering, ViewModel};
+use crate::view::{self, Applied, Entity, News, Study, Tampering, TestSwitch, ViewModel};
 
 /// The bridge node. One per client; the scenes hold it and GDScript calls it.
 #[derive(GodotClass)]
@@ -993,7 +993,9 @@ impl PharmakosBridge {
     }
 
     /// A human command to the rig: `speed` (with the speed as `value`), `skip`, `ready`,
-    /// `end_lull` or `end_recap`. Returns whether it was taken.
+    /// `end_lull`, `end_recap` or `test_view` (the test switch, on where `value` is 1 and off
+    /// where it is 0; taken only where the last view said there is one). Returns whether it was
+    /// taken.
     #[func]
     fn watch_command(&mut self, command: GString, value: i64) -> bool {
         let Some(rig) = self.rig.as_mut() else {
@@ -1032,6 +1034,11 @@ impl PharmakosBridge {
                     rig.end_recap();
                     true
                 }
+                "test_view" => match value {
+                    0 => rig.ask_test_view(false),
+                    1 => rig.ask_test_view(true),
+                    _ => false,
+                },
                 _ => false,
             })
     }
@@ -2669,6 +2676,16 @@ impl PharmakosBridge {
         report.set(&"queued".to_variant(), &count_of(applied.queued));
         report.set(&"pending".to_variant(), &count_of(model.pending()));
         report.set(&"held".to_variant(), &count_of(model.held()));
+        // The test switch as sent: no key where the match has none (M7's `sense4-own`).
+        match applied.test_switch {
+            TestSwitch::None => {}
+            TestSwitch::Off => report.set(&"test_view".to_variant(), &false.to_variant()),
+            TestSwitch::On => report.set(&"test_view".to_variant(), &true.to_variant()),
+        }
+        report.set(&"in_push".to_variant(), &applied.in_push.to_variant());
+        if let Some(rig) = self.rig.as_mut() {
+            rig.view_told(applied.test_switch);
+        }
         if applied.complete {
             let mut entities = VarArray::new();
             for entity in model.entities() {
@@ -2968,6 +2985,26 @@ fn tampering_into(dictionary: &mut VarDictionary, tampering: &Tampering) {
     }
 }
 
+/// What the view said of the seat's news of a thing, as sent (M7's `sense4-own`), one key or
+/// none: `last_report` (its `step` by name, and its `age` as the pacer's `clock_text` draws it),
+/// `unreported`, or `still_out`. No key is "drawn as it stands".
+fn news_into(dictionary: &mut VarDictionary, news: News) {
+    match news {
+        News::Told => {}
+        News::LastReport(report) => {
+            let mut drawn = VarDictionary::new();
+            drawn.set(&"step".to_variant(), &report.step.name().to_variant());
+            drawn.set(
+                &"age".to_variant(),
+                &clock_text(u64::from(report.age_ms.get())).to_variant(),
+            );
+            dictionary.set(&"last_report".to_variant(), &drawn.to_variant());
+        }
+        News::Unreported => dictionary.set(&"unreported".to_variant(), &true.to_variant()),
+        News::StillOut(_) => dictionary.set(&"still_out".to_variant(), &true.to_variant()),
+    }
+}
+
 /// One entity as a dictionary GDScript can read.
 fn entity_dictionary(entity: &Entity) -> VarDictionary {
     let mut dictionary = VarDictionary::new();
@@ -3081,6 +3118,7 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
         dictionary.set(&"marked_by".to_variant(), &marked_by.to_variant());
     }
     tampering_into(&mut dictionary, &entity.tampering);
+    news_into(&mut dictionary, entity.news);
     dictionary
 }
 

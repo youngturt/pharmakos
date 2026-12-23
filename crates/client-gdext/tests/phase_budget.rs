@@ -78,6 +78,7 @@ fn recap_then_burst(continue_after: usize, latency: usize, seat_first: bool) -> 
         line: None,
         tampering: pharmakos_client_gdext::view::Tampering::default(),
         fired: false,
+        news: pharmakos_client_gdext::view::News::default(),
     }]);
 
     let mut in_transit: Vec<(usize, usize, String)> = Vec::new();

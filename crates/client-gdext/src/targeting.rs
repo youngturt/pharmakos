@@ -36,6 +36,10 @@ use crate::view::split_footer;
 /// `tests/targeting.rs` reads the gateway's source and fails if they move there.
 pub const THIS_ROUND_LEAD: &str = "This round: ";
 
+/// The words the gateway's sentence of the units still out starts with
+/// (`crates/gateway/src/strings.rs`, `units_out`), found and held as [`THIS_ROUND_LEAD`] is.
+pub const UNITS_OUT_LEAD: &str = "Still out, their news not in yet: ";
+
 /// What kind of feature a name or an answer names.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum FeatureKind {
@@ -826,6 +830,30 @@ pub fn this_round_of(prose: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The gateway's sentence of the seat's units still out, found in a Lull briefing's prose, up to
+/// the round's own after it ([`this_round_of`]; M7's `sense4-own`). `rows` is whether the answer
+/// carries `units_out`, which the gateway sends exactly with the sentence; `None` without them.
+///
+/// # Errors
+///
+/// [`BridgeError::View`] for the rows without the sentence.
+pub fn units_out_of(prose: &str, rows: bool) -> Result<Option<String>, BridgeError> {
+    if !rows {
+        return Ok(None);
+    }
+    let from = prose
+        .find(UNITS_OUT_LEAD)
+        .and_then(|at| prose.get(at..))
+        .ok_or_else(|| {
+            BridgeError::View("the briefing counts units still out and does not say so".to_owned())
+        })?;
+    let said = match from.split_once(THIS_ROUND_LEAD) {
+        Some((said, _)) => said,
+        None => from,
+    };
+    Ok(Some(said.trim_end().to_owned()))
+}
+
 /// An enemy gun the seat remembers and does not see now, as the Lull's briefing tells it
 /// (`GetBriefingResponse.known_guns`; M6's `tamp4b`): drawn as a memory, and a click on it can
 /// ask for the visit that strips it.
@@ -1361,5 +1389,21 @@ mod tests {
             Some("This round: step 2 places a new beacon near (150, 20), $ 60.")
         );
         assert_eq!(this_round_of("Round 1 of 3, the Lull."), None);
+    }
+
+    #[test]
+    fn the_units_still_out_are_the_gateways_sentence_of_them() {
+        let out = "Still out, their news not in yet: 2 scouts of b_02, the first gone 41 s ago.";
+        let before = "Round 2 of 3, the Lull. You stand first of 3.";
+        for after in ["", " This round: step 2 places a new beacon."] {
+            let prose = format!("{before} {out}{after}");
+            assert_eq!(
+                units_out_of(&prose, true).expect("told"),
+                Some(out.to_owned())
+            );
+        }
+        assert_eq!(units_out_of(before, false).expect("none out"), None);
+        let error = units_out_of(before, true).expect_err("rows and no sentence");
+        assert!(matches!(error, BridgeError::View(_)), "{error}");
     }
 }
