@@ -472,11 +472,14 @@ room is every asset the world's tables can hold alive at once (`sighting_room_of
 its stalest sighting for room, by age alone, and the world counts what each seat forgets, a count
 that is never hashed or saved. The last reports' room is a row for every unit and, for each seat, as
 many lost units' as its share of the unit table (`LastReports::with_room`): a loss past it is
-refused (`LoseRefused::NoRoom`) and counted (decisions-log item 362). A restore refuses a save with
-a seat over its beacon share, its list room, its avoid-area room, its sighting room or its last
-reports' room, or holding a charge no run plants (`SnapshotError::OverBeaconShare`, `OverListRoom`,
-`OverAvoidRoom`, `OverSightingRoom`, `OverReportRoom`, `ChargeOutOfPlay`, `ChargesOverRoom`;
-decisions-log items 209, 219 and 362).
+refused (`LoseRefused::NoRoom`) and counted (decisions-log item 362). The fallen Stakes' last reports
+have, for each seat, its share of the beacon table (`FallenStakes::with_room`): one past it is
+refused (`FallenRefused`) and counted (decisions-log item 368). A restore refuses a save with
+a seat over its beacon share, its list room, its avoid-area room, its sighting room, its last
+reports' room or its fallen Stakes' room, or holding a charge no run plants
+(`SnapshotError::OverBeaconShare`, `OverListRoom`, `OverAvoidRoom`, `OverSightingRoom`,
+`OverReportRoom`, `OverFallenRoom`, `ChargeOutOfPlay`, `ChargesOverRoom`; decisions-log items 209,
+219, 362 and 368).
 
 ### 4.9 The wall is a crate boundary
 
