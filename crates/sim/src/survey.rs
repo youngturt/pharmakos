@@ -302,9 +302,11 @@ fn scout_at_walk(world: &World, walked: usize) -> bool {
 /// Sensors in the walk's order ([`World::sensor_at`]), each holder's looks in
 /// asset order, so the strikes are a total order. Every look of the tick is
 /// written before the first is judged, so what any sensor of a holder has just
-/// seen, none of them strikes off. A strike leaves nothing of its look the
-/// same sensor disproves, so each look is judged once a sensor. Allocates
-/// nothing.
+/// seen, none of them strikes off. A strike answers a unit's looks up to the
+/// one it disproves and no later one ([`Look::disproved`]), since a machine
+/// that sees an old place empty has seen nothing of a newer one. It leaves
+/// nothing of its look the same sensor disproves, so each look is judged once a
+/// sensor. Allocates nothing.
 fn strike_what_is_gone(world: &mut World, tick: u32) {
     let mut at: usize = 0;
     while let Some((sensor, next)) = world.sensor_at(at) {
@@ -335,17 +337,12 @@ fn gone_from(
     after: Option<u32>,
 ) -> Option<(u32, Strike)> {
     let limit = Sq::of_radius(sensor.radius);
-    let mut gone = None;
-    world.for_each_look(holder, |look| {
-        if gone.is_none() && after.is_none_or(|after| look.asset > after) {
-            gone = look
-                .disproved(tick, |glimpse| {
-                    seen_empty(world, sensor, limit, &look, glimpse, tick)
-                })
-                .map(|strike| (look.asset, strike));
-        }
-    });
-    gone
+    world.first_look(holder, after, |look| {
+        look.disproved(tick, |glimpse| {
+            seen_empty(world, sensor, limit, &look, glimpse, tick)
+        })
+        .map(|strike| (look.asset, strike))
+    })
 }
 
 /// Whether `sensor`, which sees as far as `limit`, sees on `tick` that the
