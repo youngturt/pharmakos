@@ -41,6 +41,7 @@ the seat's own machines out of touch: a private line about one (`killing_shot`, 
 `charge_lost`, a rote's own lines and a mark's) reaches its seat at once today, and is told with its
 machine's report once `sense1b3` lands (item 361 (5); decided, the owner can veto). Then `sense1c` (the seat's ground
 and the fog price), `sense1d` and `sense4` (the client), as `sensing.md` section 8 lists them.
+These lanes are planned in `m7-plan-3.md`.
 
 ## 2. What is settled, the runs, and the order of merging
 

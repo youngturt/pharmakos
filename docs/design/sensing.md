@@ -460,18 +460,20 @@ decided.*
 | `sense0` (built as `sense0a`, item 352) | the contract: eye and top heights and the sensing rows. The rest of it, `sense0b`, is dissolved into the lanes that first write or read each piece (item 353 (6)) | the rules hash | two |
 | `sense1a` (built, items 353 and 354) | the sim: line of sight, in every place section 2 names (part one), and every machine on its own eyes or its party's (part two) | yes | two each |
 | `reach1` (item 355 (1)) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`) | yes | two |
-| `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries, carried news and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then `sense1b2-marks` (built): marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`) and a cut-off Stake's last report after it falls. A report's word, the last reports, a homecoming line's age and an order bringing its target: `sense1b2` (built; it moves the chains because the last reports are hashed, no gun reads the word and it bars no mandate) | yes | two each |
-| `sense1c` | the sim: a seat's ground and its graph, walking by it, and rule A | yes | two |
-| `sense1d` | the sim: the Sensor Spire, its pulse and its licence | yes | two |
+| `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then `sense1b2-marks` (built): marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`) and a cut-off Stake's last report after it falls. A report's word, the last reports, a homecoming line's age and an order bringing its target: `sense1b2` (built; it moves the chains because the last reports are hashed, no gun reads the word and it bars no mandate) | yes | two each |
+| `sense1b3` (planned in `m7-plan-3.md`, as are the rows below that name it) | seen gone for every machine (`sense1b3-gone`, the sim); carried news, and the lines of the seat's machines out of touch (`sense1b3-news`, the sim and the gateway) | yes | two each |
+| `sense1c` (`m7-plan-3.md`) | the sim: a seat's ground (`sense1c-ground`), its graph and walking by it (`sense1c-walk`), meeting what was not expected (`sense1c-met`), and rule A (`sense1c-reads`) | yes | two each |
+| `sense1d` (`m7-plan-3.md`) | every layer from the contract up: the Sensor Spire, its pulse and its licence | yes | two |
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
 | `sense2a` | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |
-| `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play | nightly | two |
-| `sense4` | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch's toggle, drawn as the gateway sends them; its entry in rule 4's list (`docs/agents/client-pieces.md`) | no | two |
-| `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; may slip to M8 | yes | two |
+| `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play (`sense3-spire`, `m7-plan-3.md`) | nightly | two |
+| `sense4` (five lanes in `m7-plan-3.md`, with the gateway's `sense2-seen` and `sense2-ground` sending what they draw) | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch's toggle, drawn as the gateway sends them; its entry in rule 4's list (`docs/agents/client-pieces.md`) | no | two |
+| `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; slips to M8 (`m7-plan-3.md`) | yes | two |
 
-`sense1a` to `sense1c` land in that order, each playable: until `sense1b` a machine has its own eyes
-and the seat's picture still fills at once. Each explains its own chains. A sealed replay blessed
-again is no longer the original match's, and the pull request says so.
+`sense1a` to `sense1c` land in that order, `sense1b3` before `sense1c`, each playable: until
+`sense1b` a machine has its own eyes and the seat's picture still fills at once. Each explains its
+own chains. A sealed replay blessed again is no longer the original match's, and the pull request
+says so.
 
 **Gates.** The tick's bars are a p99 of 25 ms and a mean of 12.5 ms. Certified with raids: about 12.1
 and 4.8 ms (item 225). The heavier load since M5 read 15.4 and 6.2 ms, uncertified, and the room is
