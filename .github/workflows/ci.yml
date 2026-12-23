@@ -27,7 +27,8 @@
 #
 # Each leg's `cargo xtask ci (<os>)` job uploads that file and the fresh `actual.*` files
 # under target/golden/{scenarios/*,pathing,mesher,mapgen,verifier}/ and target/golden/vista/
-# actual.geometry.txt, merged from its shards, as ONE artefact, `cross-os-<os>`. The guard downloads all three and
+# actual.geometry.txt, merged from its shards, as ONE artefact an attempt,
+# `cross-os-<os>-attempt<n>`. The guard takes each leg's latest and
 # requires every file any leg uploaded on all three legs, the fixed kinds named in its
 # script, and at least one scenario chain; it compares each whole, byte for byte. No perf
 # figure is uploaded or compared: a number that cannot vary across platforms must not be
@@ -422,7 +423,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: shard-${{ matrix.os }}-${{ matrix.shard }}
+          # One name an attempt: a re-run's artefact joins the earlier one's in the run, and
+          # the leg job takes the highest attempt (decisions-log item 365).
+          name: shard-${{ matrix.os }}-${{ matrix.shard }}-attempt${{ github.run_attempt }}
           path: shard-out/
           # The report is always there, so nothing found means the staging step broke.
           if-no-files-found: error
@@ -501,6 +504,32 @@ jobs:
         with:
           pattern: shard-${{ matrix.os }}-*
           path: shards
+
+      - name: Keep each shard's latest attempt
+        # A re-run leaves the earlier attempts' artefacts in the run. Under one name the
+        # download keeps the one with the higher id, and GitHub's ids do not follow time, so
+        # each attempt has a name of its own and the highest attempt is taken here
+        # (decisions-log item 365). In attempt order, so the last one moved is the latest.
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p shards
+          # The download gives each artefact a folder of its own unless it finds only one,
+          # which it unpacks straight into `path`. Put that one in its folder, by the
+          # number in its own report, so the shard that did report is not called missing.
+          if [ -f shards/status.txt ]; then
+            n=$(sed -n 's|^shard=\([0-9][0-9]*\)/.*|\1|p' shards/status.txt | head -n 1)
+            mv shards lone-shard
+            mkdir shards
+            mv lone-shard "shards/shard-${{ matrix.os }}-${n:-0}"
+          fi
+          find shards -mindepth 1 -maxdepth 1 -type d -name 'shard-${{ matrix.os }}-*-attempt*' | sort -V > attempts.txt
+          while IFS= read -r dir; do
+            rm -rf "${dir%-attempt*}"
+            mv "$dir" "${dir%-attempt*}"
+            echo "took ${dir##*/}"
+          done < attempts.txt
+          rm -f attempts.txt
 
       - name: Read every shard's report
         id: shards
@@ -642,7 +671,8 @@ jobs:
         if: always() && steps.shards.outputs.prose_only != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cross-os-${{ matrix.os }}
+          # One name an attempt, as the shards' are; the guard takes the highest.
+          name: cross-os-${{ matrix.os }}-attempt${{ github.run_attempt }}
           path: |
             target/determinism/hashes.txt
             target/golden/scenarios/*/actual.*
@@ -663,6 +693,13 @@ jobs:
         run: |
           if [ "${{ steps.shards.outcome }}" != "success" ] || [ -n "${{ steps.shards.outputs.failed }}" ]; then
             echo "::error::${{ matrix.os }}: shard(s) ${{ steps.shards.outputs.failed }} of ${CI_SHARDS} did not pass, or their reports could not be read; see the errors above"
+            exit 1
+          fi
+          # The reports are files, and one from an earlier attempt outlives a re-run that
+          # sent none. GitHub's own word on the shard job, which is this leg's one `needs:`,
+          # is this attempt's (decisions-log item 365).
+          if [ "${{ join(needs.*.result, ' ') }}" != "success" ]; then
+            echo "::error::${{ matrix.os }}: the shard job ended as ${{ join(needs.*.result, ' ') }}, whatever its shards reported"
             exit 1
           fi
           echo "every shard of ${{ matrix.os }} passed"
@@ -686,10 +723,15 @@ jobs:
   ci-macos:
     name: cargo xtask ci (${{ matrix.os }})
     # macos-latest's leg: the same job as `ci-ubuntu`, whose comments say why (its steps
-    # are that job's, by the YAML alias `*leg-steps`).
+    # are that job's, by the YAML alias `*leg-steps`), but on a Linux runner (decisions-log
+    # item 365): it builds nothing of the game and tests nothing on macOS. It reads the
+    # macOS shards' reports, merges the files they wrote on macOS and compares those bytes
+    # with the committed goldens, which any host does alike, and GitHub often has no macOS
+    # runner to spare. `matrix.os` stays macos-latest: it names the leg, its shards and
+    # its artefact. The shards themselves run on macOS.
     needs: ci-shard-macos
     if: ${{ !cancelled() }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
       prose_only: ${{ steps.shards.outputs.prose_only }}
@@ -796,6 +838,24 @@ jobs:
           pattern: cross-os-*
           path: legs
 
+      - name: Keep each leg's latest attempt
+        # A re-run leaves the earlier attempts' artefacts in the run. Under one name the
+        # download keeps the one with the higher id, and GitHub's ids do not follow time, so
+        # each attempt has a name of its own and the highest attempt is taken here
+        # (decisions-log item 365). In attempt order, so the last one moved is the latest.
+        if: needs.ci-ubuntu.outputs.prose_only != 'true' || needs.ci-windows.outputs.prose_only != 'true' || needs.ci-macos.outputs.prose_only != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p legs
+          find legs -mindepth 1 -maxdepth 1 -type d -name 'cross-os-*-attempt*' | sort -V > attempts.txt
+          while IFS= read -r dir; do
+            rm -rf "${dir%-attempt*}"
+            mv "$dir" "${dir%-attempt*}"
+            echo "took ${dir##*/}"
+          done < attempts.txt
+          rm -f attempts.txt
+
       - name: Compare every kind byte for byte across the three
         # The kinds are the union of the relative paths the three legs uploaded, plus the
         # fixed ones named once below; each is required on all three legs and compared
@@ -835,7 +895,7 @@ jobs:
 
           for os in "${legs[@]}"; do
             if [ ! -d "$legs_dir/cross-os-$os" ]; then
-              fail "the $os leg uploaded nothing (no cross-os-$os artefact): its shards produced none of the compared kinds, or the leg job or its upload failed (see the cargo xtask ci ($os) job)"
+              fail "the $os leg uploaded nothing (no cross-os-$os artefact): its shards produced none of the compared kinds, or the leg job or its upload failed, or it was the only leg to upload (see the cargo xtask ci ($os) job)"
             fi
           done
 

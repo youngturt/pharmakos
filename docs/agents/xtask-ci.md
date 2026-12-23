@@ -28,8 +28,11 @@ shards stop testing. The leg's own job, `cargo xtask ci (<os>)`, is the required
 name it always had, needing only its own operating system's shards: it fails unless every shard of
 its leg reported running and passing its suite, merges their fresh outputs (a file two shards wrote
 must be byte-identical), runs `cargo xtask golden` over them and uploads the `cross-os-<os>`
-artefact the cross-OS guard compares. A leg's time, for the budget, is its slowest shard plus its
-leg job (decisions-log item 148). `--shard` goes with `ci` alone and refuses `--quick`, `--package`,
+artefact the cross-OS guard compares. Each artefact's name ends with its attempt, and the leg job
+and the guard take the highest, so what a failed attempt left is never read in place of a re-run's.
+The macOS leg's job runs on a Linux runner, since it only reads, merges and compares the files its
+shards wrote on macOS (decisions-log item 365). A leg's time, for the budget, is its slowest shard
+plus its leg job (decisions-log item 148). `--shard` goes with `ci` alone and refuses `--quick`, `--package`,
 `--fix` and `--bless`; without it, `cargo xtask ci` runs every step, as it does locally and in the
 merge train's local check.
 
