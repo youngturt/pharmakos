@@ -294,6 +294,30 @@ in `xtask/src/png.rs` apply to them as to the other three.
 All but the ring are flat UI panels on the placeholder theme, so a font, theme
 or layout change in Godot moves them as surely as a change to their input does.
 
+### What M7's two goldens show
+
+`expected.out_of_touch.png` and `expected.test_view.png` are the shots M7's `sense4-own`
+(pull request #429) added, committed from the `vista screenshot (linux)` job of workflow run
+51372219468 at `5dfe69aa` (xvfb + lavapipe, Godot 4.7.2), taken from its `vista-screenshot`
+artefact and looked at before they were committed. The run's notices gave their red-channel
+variance: **2004** and **2107**. Each draws a page written by hand,
+`godot/fixtures/view_out_of_touch.jsonl` and `view_test_switch.jsonl`, over the opening
+keyframe's ground, on a flat stretch near the map's west edge. Every colour in them is an art
+PLACEHOLDER for S6.
+
+* `expected.out_of_touch.png`: at the top a Stake in touch, a tall glowing yellow post with its
+  orange ring, and by it the commander, a build drone and a Sentry in the seat's teal, each with
+  its green bar. A dashed light-blue cable runs from it to the cut, a small red cross, and on to
+  the cut-off Stake: "b_02: no word for 3:40", its top still glowing, its post dark ash three
+  quarters of the way up, and no ring. Its Sentry says "last report 3:40 ago". Down the right
+  four drones stand at the four steps, "last report 0:20 ago", "1:20", "3:40" and "6:40", each
+  greyer than the one before and edged in teal. Nothing at a last report has a bar.
+* `expected.test_view.png`: the lobby in a Push. A white banner across the top reads "Test view:
+  what your machines see, not yet told", and under it is the watch strip with its Test view
+  button down. A Stake, the cut in its cable, an own drone, an enemy drone and an enemy Sentry
+  each have an "unreported" tag and a white dashed outline (dashes along the cable); the other
+  Stake, the commander, a drone, a Sentry and a second enemy drone have neither.
+
 ### What a diff in the PNG means
 
 The comparator prints both statistics and the worst single-channel delta, and
