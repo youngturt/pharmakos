@@ -8466,6 +8466,11 @@ mod tests {
         assert_eq!(unseen.enemy_grade("e_01"), None);
     }
 
+    /// `value`, the message `name` as the wire spells it, as the schema does.
+    fn canonical(name: &str, value: &Json) -> Json {
+        super::knowledge::canonical_enums(name, value).expect("the schema's own spellings")
+    }
+
     /// `known2` (item 350 (1a)): the briefing marks each gun the seat sees now
     /// `in_sight`, so the client draws it once, from the view, and not again
     /// as a memory; and seat 1's core, in sight, is told as its gun and not
@@ -8485,7 +8490,8 @@ mod tests {
         );
         for gun in guns {
             let typed: pharmakos_proto::gp::api::v1::KnownGun =
-                pharmakos_proto::json::decode_json(gun).expect("the schema's KnownGun");
+                pharmakos_proto::json::decode_json(&canonical("gp.api.v1.KnownGun", gun))
+                    .expect("the schema's KnownGun");
             assert!(
                 typed.in_sight && typed.sighting_age_ms == 0,
                 "in sight: {typed:?}"
@@ -8655,7 +8661,8 @@ mod tests {
         );
         for gun in &guns {
             let typed: pharmakos_proto::gp::api::v1::KnownGun =
-                pharmakos_proto::json::decode_json(gun).expect("the schema's KnownGun");
+                pharmakos_proto::json::decode_json(&canonical("gp.api.v1.KnownGun", gun))
+                    .expect("the schema's KnownGun");
             assert_eq!(typed.owner, "seat.1");
             assert!(
                 typed.at.is_some() && typed.sighting_age_ms >= 0,
@@ -8700,7 +8707,8 @@ mod tests {
         let mut ages = Vec::new();
         for (stake, at) in stakes.iter().zip([farther, nearer]) {
             let typed: pharmakos_proto::gp::api::v1::KnownStake =
-                pharmakos_proto::json::decode_json(stake).expect("the schema's KnownStake");
+                pharmakos_proto::json::decode_json(&canonical("gp.api.v1.KnownStake", stake))
+                    .expect("the schema's KnownStake");
             assert_eq!(typed.owner, "seat.1", "{typed:?}");
             assert_eq!(stake.get("at"), Some(&place(at)), "{stakes:?}");
             let rows = listed_at(&listed, at);

@@ -4,8 +4,10 @@
 //! What a seat has seen of its enemies' guns and Stakes' grades, for its
 //! verifier scope (M6's `tamp2`; `docs/design/study.md`, section 4) and, the
 //! guns, for its briefing (`tamp3`), as the Stakes but a core are too
-//! (`known2`, decisions-log item 350); and the guns and the Stakes
-//! themselves, for `compose_tamper` (`tamp4a`).
+//! (`known2`, decisions-log item 350); the guns and the Stakes
+//! themselves, for `compose_tamper` (`tamp4a`); and which of its looks the view
+//! tells it as remembered, a unit's among them (M7's `sense2-seen`;
+//! [`out_of_sight`]).
 //!
 //! The Ledger warns a commander that works in an enemy gun's fire, and prices
 //! the strip of a whole Stake by its grade. Both are facts of another seat's,
@@ -66,7 +68,9 @@ use crate::error::Error;
 use crate::fog::{Audience, FogFilter, Viewer, Vision};
 use crate::host::LiveVision;
 use crate::surface::Surface;
-use crate::surface::knowledge::{HeldLook, Remembered, beacon_of, core_beacon_of, sightings_of};
+use crate::surface::knowledge::{
+    HeldLook, Remembered, beacon_of, core_beacon_of, push_step, sightings_of,
+};
 use crate::view;
 
 /// An enemy Stake a seat has seen: whose, where, the seat's `e_NN` handle
@@ -149,6 +153,7 @@ fn told_gun(marked: &MarkedGun) -> Result<Json, Error> {
         entries.push((String::from("in_sight"), Json::Bool(true)));
     }
     told.push_told(&mut entries)?;
+    push_step(told.seen_ms, &mut entries);
     Ok(Json::Object(entries))
 }
 
@@ -176,6 +181,7 @@ fn told_stake(stake: KnownStake) -> Result<Json, Error> {
         entries.push((String::from("in_sight"), Json::Bool(true)));
     }
     stake.told.push_told(&mut entries)?;
+    push_step(stake.told.seen_ms, &mut entries);
     Ok(Json::Object(entries))
 }
 
@@ -387,7 +393,7 @@ impl Surface {
     ///
     /// # Errors
     ///
-    /// As [`crate::surface::knowledge::sightings_of`] and [`beacon_of`].
+    /// As [`crate::surface::knowledge::sightings_of`] and [`out_of_sight`].
     pub(crate) fn remembered_stakes<V: Vision>(
         &self,
         seat: SeatId,
@@ -396,19 +402,8 @@ impl Surface {
         let world = self.host()?.world();
         let filter = FogFilter::new(self.fog_policy(), vision);
         let mut stakes = Vec::new();
-        for (seen, _) in last_seen(world, sightings_of(world, seat)?)?.into_values() {
-            if seen.kind != AssetKind::Beacon || seen.owner == seat {
-                continue;
-            }
-            let in_sight = filter.visible(
-                Viewer::Seat(seat),
-                &Audience::World {
-                    owner: Some(seen.owner),
-                    at: seen.at,
-                    top: world.rules().beacon_row().heights.top,
-                },
-            );
-            if !in_sight && is_in_match(world, seen.owner) {
+        for seen in out_of_sight(world, &filter, seat, sightings_of(world, seat)?)? {
+            if seen.kind == AssetKind::Beacon {
                 stakes.push((beacon_of(&seen)?, seen.at, seen.owner, seen.held()));
             }
         }
@@ -490,6 +485,56 @@ fn last_seen(
         }
     }
     Ok(last)
+}
+
+/// Of `looks`, those the view tells `seat` it remembers (M7's `sense2-seen`;
+/// `GetViewResponse.remembered`): every other seat's unit and commander, and
+/// every Stake and structure by the module doc's rule for a remembered gun, less
+/// what a seat that has left the match held. Whether a unit is in sight is the
+/// caller's to say, since the unit itself, and not its place, is what a view
+/// lists.
+///
+/// # Errors
+///
+/// As [`beacon_of`], and [`crate::error::Code::Internal`] for a look of a
+/// structure that does not hold what it was.
+pub(crate) fn out_of_sight<V: Vision>(
+    world: &World,
+    filter: &FogFilter<'_, V>,
+    seat: SeatId,
+    looks: Vec<Remembered>,
+) -> Result<Vec<Remembered>, Error> {
+    let others = |look: &Remembered| look.owner != seat && is_in_match(world, look.owner);
+    let mut contacts: Vec<Remembered> = looks
+        .iter()
+        .filter(|look| matches!(look.kind, AssetKind::Commander | AssetKind::Unit) && others(look))
+        .copied()
+        .collect();
+    for (look, _) in last_seen(world, looks)?.into_values() {
+        let top = match (look.kind, look.blueprint) {
+            (AssetKind::Structure, Some(kind)) => {
+                pharmakos_sim::sight::structure_top(world.rules(), kind)
+            }
+            (AssetKind::Structure, None) => {
+                return Err(Error::internal(
+                    "a seat remembers a structure and not what it was",
+                ));
+            }
+            _ => world.rules().beacon_row().heights.top,
+        };
+        let in_sight = filter.visible(
+            Viewer::Seat(seat),
+            &Audience::World {
+                owner: Some(look.owner),
+                at: look.at,
+                top,
+            },
+        );
+        if others(&look) && !in_sight {
+            contacts.push(look);
+        }
+    }
+    Ok(contacts)
 }
 
 /// Whether `owner` is still in the match: one the seat table does not hold

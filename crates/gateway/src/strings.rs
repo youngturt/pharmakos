@@ -960,6 +960,9 @@ pub fn licence_title(licence: pharmakos_proto::gp::v1::Licence) -> Option<&'stat
 /// A beacon, whoever owns it: its mandate is never shown for another seat's,
 /// and a seat reads its own beacons' mandates from `list_beacons`.
 pub const VIEW_BEACON: &str = "Beacon";
+/// A unit a seat remembers and does not know the kind of (M7's `sense2-seen`):
+/// a look keeps no unit's kind but a commander's.
+pub const VIEW_UNIT: &str = "Unit";
 /// A mortar shell in flight.
 pub const VIEW_SHELL: &str = "Mortar shell";
 /// What a dead unit or structure leaves.

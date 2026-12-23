@@ -339,8 +339,46 @@ struct HeldEntities {
     /// The listing's two stamps, which the cursor carries too.
     from_seq: u64,
     to_seq: u64,
+    entities: EntityList,
+}
+
+/// What one listing pages once its chunks are sent: its entities and, after
+/// them, the contacts the seat remembers (`GetViewResponse.remembered`; M7's
+/// `sense2-seen`). One list, so one offset pages both and no page is cut from
+/// two readings of the world.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct EntityList {
     /// Shared, so a page borrows the list rather than copying it.
-    entities: std::sync::Arc<[Json]>,
+    items: std::sync::Arc<[Json]>,
+    /// How many of `items`, from the first, are entities.
+    entities: usize,
+}
+
+impl EntityList {
+    /// `entities`, and after them `remembered`.
+    #[must_use]
+    pub fn new(mut entities: Vec<Json>, remembered: Vec<Json>) -> EntityList {
+        let count = entities.len();
+        entities.extend(remembered);
+        EntityList {
+            items: std::sync::Arc::from(entities),
+            entities: count,
+        }
+    }
+
+    /// Every item, the entities first.
+    #[must_use]
+    pub fn items(&self) -> &[Json] {
+        &self.items
+    }
+
+    /// The entities and the remembered contacts of the items from `start` up to
+    /// `end`, or `None` when the list holds no such run.
+    #[must_use]
+    pub fn split(&self, start: usize, end: usize) -> Option<(&[Json], &[Json])> {
+        let run = self.items.get(start..end)?;
+        Some(run.split_at(self.entities.saturating_sub(start).min(run.len())))
+    }
 }
 
 /// One viewer's count of the entity lists it was held: the next serial.
@@ -872,7 +910,7 @@ impl ViewFeed {
         viewer: Viewer,
         from_seq: u64,
         to_seq: u64,
-        entities: std::sync::Arc<[Json]>,
+        entities: EntityList,
         offset: u32,
     ) -> EntityPlace {
         let list = if let Some(serial) = self
@@ -918,11 +956,7 @@ impl ViewFeed {
     /// [`HELD_ENTITY_LISTS_PER_VIEWER`] newer ones since, or it is another
     /// viewer's. The client's answer is a keyframe, as for any cursor the view
     /// no longer has.
-    pub fn held_entities(
-        &self,
-        viewer: Viewer,
-        cursor: ViewCursor,
-    ) -> Result<std::sync::Arc<[Json]>, Error> {
+    pub fn held_entities(&self, viewer: Viewer, cursor: ViewCursor) -> Result<EntityList, Error> {
         let Some(place) = cursor.entities else {
             return Err(Error::internal(
                 "an entity page was asked for with a cursor into the listing's chunks",
@@ -936,7 +970,7 @@ impl ViewFeed {
                     && held.from_seq == cursor.from_seq
                     && held.to_seq == cursor.to_seq
             })
-            .map(|held| std::sync::Arc::clone(&held.entities))
+            .map(|held| held.entities.clone())
             .ok_or_else(|| {
                 Error::stale_snapshot(
                     "that cursor pages an entity list this view no longer holds; ask for a \
@@ -1426,6 +1460,17 @@ impl ViewFeed {
             return Ok(pharmakos_sim::tables::own_beacon_name(ordinal));
         }
         let id = beacons.ids().get(row).copied().ok_or_else(missing)?;
+        self.seen_beacon_name(viewer, id)
+    }
+
+    /// This viewer's name for another seat's beacon by its id, as
+    /// [`ViewFeed::beacon_name`] gives it by its row: a beacon a seat
+    /// remembers may have fallen and its row been given to another since.
+    ///
+    /// # Errors
+    ///
+    /// As [`ViewFeed::foreign_beacon_name`].
+    pub(crate) fn seen_beacon_name(&mut self, viewer: Viewer, id: u32) -> Result<String, Error> {
         match viewer {
             // A seat's `e_NN` is minted only where a Lull opens
             // (`Surface::name_sightings`), so a call made in a Push cannot
@@ -2381,12 +2426,14 @@ mod tests {
             index: 0,
             entities: Some(place),
         };
-        let list =
-            |n: usize| -> std::sync::Arc<[Json]> { vec![Json::Number(n.to_string()); 3].into() };
+        let list = |n: usize| {
+            super::EntityList::new(vec![Json::Number(n.to_string()); 2], vec![Json::Null; 1])
+        };
         let first = feed.hold_entities(viewer, 0, 5, list(0), 1);
         assert_eq!(
             feed.held_entities(viewer, cursor(first))
                 .expect("held")
+                .items()
                 .len(),
             3
         );
@@ -2427,6 +2474,32 @@ mod tests {
             feed.held_count(),
             super::HELD_ENTITY_LISTS_PER_VIEWER.saturating_mul(2)
         );
+    }
+
+    /// A run of a listing's items is split where its entities end, wherever the
+    /// run starts, and a run the list does not hold is none.
+    #[test]
+    fn a_page_of_a_list_is_split_where_its_entities_end() {
+        use pharmakos_proto::json::Json;
+        let of = |names: &[&str]| -> Vec<Json> {
+            names
+                .iter()
+                .map(|name| Json::String((*name).to_owned()))
+                .collect()
+        };
+        let list = super::EntityList::new(of(&["a", "b"]), of(&["x", "y"]));
+        let page = |start, end| {
+            list.split(start, end)
+                .map(|(entities, remembered)| (entities.to_vec(), remembered.to_vec()))
+        };
+        assert_eq!(page(0, 4), Some((of(&["a", "b"]), of(&["x", "y"]))));
+        assert_eq!(page(0, 1), Some((of(&["a"]), of(&[]))));
+        assert_eq!(page(1, 3), Some((of(&["b"]), of(&["x"]))));
+        assert_eq!(page(2, 4), Some((of(&[]), of(&["x", "y"]))));
+        assert_eq!(page(3, 4), Some((of(&[]), of(&["y"]))));
+        assert_eq!(page(4, 4), Some((of(&[]), of(&[]))));
+        assert_eq!(page(2, 5), None);
+        assert_eq!(page(3, 2), None);
     }
 
     /// `listed_bytes` is exactly what an item adds to the answer the gateway

@@ -378,6 +378,24 @@ decided.*
   remembered, with its age. A
   scout's find says where in its own line, since the line is the word of the look (item 357 (3)). Until
   carried news is built (`sense1b3`), an event that only such a sensor saw gives the seat no line at all.
+- **What the seat remembers has a list of its own** in every view (built in `sense2-seen`; decided, the
+  owner can veto). A view's entities are what the seat sees now, and a contact is in one list or the
+  other, never both. A remembered row says what the thing was, whose, where it was seen, how long ago, and
+  how long ago the seat was told where that differs, and nothing of how it is now: a thing that has fallen
+  since stays, as it was seen, until the seat is told (section 3.3). A Stake or a structure leaves the
+  list when its place is in sight; a unit leaves it only when the unit itself is, since an empty place
+  says nothing of where it went (item 351 (6)). A look keeps no unit's kind but a commander's, so a
+  remembered unit is told as a unit and no more, unless a mark names its kind. The commander tells the
+  seat what it sees only while it sees it: what it walks away from leaves the view, and comes back
+  remembered in the next Lull, or as soon as the commander stands at a Stake that speaks for the seat.
+- **A mark is told on whatever it marks** (built in `sense2-seen`; it closes item 368 (7)'s gap): a unit, a
+  structure or a Stake in sight names the Stakes whose machines hold a mark of it, and one out of sight is
+  a remembered row at the mark's own place, the place the seat's guns read. In a Push and in a Lull alike,
+  the mark of a Stake out of touch puts no row there.
+- **An age is told in steps as well as in milliseconds**: fresh, from a minute, from three minutes, and
+  older, from five. The gateway names the step on a remembered contact, on the briefing's known guns and
+  Stakes and beside each last report, so that the client draws it and compares nothing. The three
+  boundaries are the gateway's named placeholders, the owner's at S4's stage demo.
 - **Units and groups carry news as well as contacts**: a hand seen, a cut, a thing lost. The list of
   kinds is closed and its room stated. Each becomes a feed line when the seat is told.
 - **What was never told is not in the recap**, and the recap does not say that something is missing. The
@@ -418,7 +436,7 @@ decided.*
   - Money and power stay live (items 111, 128 and 351), and a private line with no thing in it waits for
     carried news (`sense1b3`).
 - **A last report** (item 359 (1); built in the sim in `sense1b2`; `sense2-wire` tells how long a unit has
-  been out, in a Lull, and `sense2-push` draws it in a Push). A thing is
+  been out, in a Lull, `sense2-seen` says so on the unit itself, and `sense2-push` draws it in a Push). A thing is
   in touch on a tick when what it sees goes straight to the seat's picture (section 3.1), the same test
   that says which sensors speak for the seat. For each of a seat's units but its commander, which has no
   last report, the sim keeps two ticks: when the unit left, the last tick it was in touch; and its last

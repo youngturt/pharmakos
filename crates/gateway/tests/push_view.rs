@@ -22,6 +22,7 @@ use pharmakos_gateway::probation::Preset;
 use pharmakos_gateway::scopes::{Scope, ScopeSet};
 use pharmakos_gateway::surface::{InProcess, Surface};
 use pharmakos_gateway::token::{Handle, Subject, Token};
+use pharmakos_proto::gp::api::v1::remembered_contact::AgeStep;
 use pharmakos_proto::gp::api::v1::view_entity::Kind;
 use pharmakos_proto::gp::api::v1::{
     BeaconSummary, GetBeaconResponse, GetBriefingResponse, GetRecapResponse, GetViewResponse,
@@ -245,7 +246,10 @@ fn assert_live(entity: &ViewEntity, why: &str) {
 /// A row at its last report says what the thing is, where and how long ago,
 /// and nothing of how it is now.
 fn assert_reported(entity: &ViewEntity, at: [i32; 3], age_ms: i32) {
-    assert!(age_ms > 0, "a last report is in the past");
+    assert!(
+        (1..60_000).contains(&age_ms),
+        "a last report is in the past, and these are fresh"
+    );
     let row = ViewEntity {
         id: entity.id.clone(),
         kind: entity.kind,
@@ -261,6 +265,7 @@ fn assert_reported(entity: &ViewEntity, at: [i32; 3], age_ms: i32) {
         grade: entity.grade,
         look: entity.look,
         last_report_age_ms: Some(age_ms),
+        age_step: AgeStep::Fresh.into(),
         ..ViewEntity::default()
     };
     assert_eq!(*entity, row, "nothing of how it is now");
@@ -1034,6 +1039,7 @@ fn own_things(surface: &mut Surface, token: &Token) -> OwnThings {
     drawn.retain(|row| row.owner == "seat.0" && row.kind() != Kind::Unit);
     for row in &mut drawn {
         row.last_report_age_ms = row.last_report_age_ms.map(|_| 0);
+        row.age_step = AgeStep::Unspecified.into();
         // The commander walks home and enters its core.
         row.entered = None;
     }
