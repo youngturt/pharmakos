@@ -679,6 +679,18 @@ fn no_view_ever_carries_a_destination_a_step_a_mandate_or_a_power_state() {
         // every viewer that sees the gun: an autocannon, a mortar, a core.
         "reach_voxels",
         "blast_voxels",
+        // M7's `sense2-seen`: on a seat's own unit in a Lull, how long it has
+        // been out with its news not in; and what the seat remembers of another
+        // seat's thing it does not see, whose own fields and no others
+        // `told.rs`'s `a_remembered_row_carries_nothing_of_how_it_is_now`
+        // allows.
+        "out_ms",
+        "remembered",
+        "seen_age_ms",
+        "told_age_ms",
+        "age_step",
+        "unconfirmed",
+        "marked_by",
         // A voxel.
         "x",
         "y",

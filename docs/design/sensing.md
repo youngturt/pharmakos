@@ -385,6 +385,28 @@ decided.*
   remembered, with its age. A
   scout's find says where in its own line, since the line is the word of the look (item 357 (3)). Until
   carried news is built (`sense1b3`), an event that only such a sensor saw gives the seat no line at all.
+- **What the seat remembers has a list of its own** in every view (built in `sense2-seen`; decided, the
+  owner can veto). A view's entities are what the seat sees now, and a contact is in one list or the
+  other, never both. A remembered row says what the thing was, whose, where it was seen, how long ago, and
+  how long ago the seat was told where that differs, and nothing of how it is now: a thing that has fallen
+  since stays, as it was seen, until the seat is told (section 3.3). A Stake or a structure leaves the
+  list when its place is in sight; a unit leaves it only when the unit itself is, since an empty place
+  says nothing of where it went (item 351 (6)). A look keeps no unit's kind but a commander's, so a
+  remembered unit is told as a unit and no more, unless a mark names its kind. The commander tells the
+  seat what it sees only while it sees it: what it walks away from leaves the view, and comes back
+  remembered in the next Lull, or as soon as the commander stands at a Stake that speaks for the seat.
+- **A mark is told on whatever it marks** (built in `sense2-seen`; it closes item 368 (7)'s gap): a unit, a
+  structure or a Stake in sight names the Stakes whose machines hold a mark of it, and one out of sight is
+  a remembered row that names them. A mark is a report of a place as a look is, so section 3.3's rule
+  says which of the two the row tells: the fresher, and of two as fresh the trusted one. So an old or
+  doubtful mark never hides a look the seat has had since, which is the one the briefing tells. The row is at
+  the mark's own place, the place the seat's guns read, where the mark is the fresher or is as fresh and
+  as sure. In a Push and in a Lull alike, the mark of a Stake out of touch puts no row there and is named
+  on nothing in sight.
+- **An age is told in steps as well as in milliseconds**: fresh, from a minute, from three minutes, and
+  older, from five. The gateway names the step on a remembered contact, on the briefing's known guns and
+  Stakes and beside each last report, so that the client draws it and compares nothing. The three
+  boundaries are the gateway's named placeholders, the owner's at S4's stage demo.
 - **Units and groups carry news as well as contacts**: a hand seen, a cut, a thing lost. The list of
   kinds is closed and its room stated. Each becomes a feed line when the seat is told.
 - **What was never told is not in the recap**, and the recap does not say that something is missing. The
@@ -425,7 +447,7 @@ decided.*
   - Money and power stay live (items 111, 128 and 351), and a private line with no thing in it waits for
     carried news (`sense1b3`).
 - **A last report** (item 359 (1); built in the sim in `sense1b2`; `sense2-wire` tells how long a unit has
-  been out, in a Lull, and `sense2-push` draws it in a Push). A thing is
+  been out, in a Lull, `sense2-seen` says so on the unit itself, and `sense2-push` draws it in a Push). A thing is
   in touch on a tick when what it sees goes straight to the seat's picture (section 3.1), the same test
   that says which sensors speak for the seat. For each of a seat's units but its commander, which has no
   last report, the sim keeps two ticks: when the unit left, the last tick it was in touch; and its last
@@ -485,7 +507,7 @@ decided.*
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
 | `sense2a` | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |
 | `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play (`sense3-spire`, `m7-plan-3.md`) | nightly | two |
-| `sense4` (five lanes in `m7-plan-3.md`, with the gateway's `sense2-seen` and `sense2-ground` sending what they draw) | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch's toggle, drawn as the gateway sends them; its entry in rule 4's list (`docs/agents/client-pieces.md`) | no | two |
+| `sense4` (five lanes in `m7-plan-3.md`, with the gateway's `sense2-seen` (built, item 372) and `sense2-ground` sending what they draw) | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch's toggle, drawn as the gateway sends them; its entry in rule 4's list (`docs/agents/client-pieces.md`) | no | two |
 | `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; slips to M8 (`m7-plan-3.md`) | yes | two |
 
 `sense1a` to `sense1c` land in that order, `sense1b3` before `sense1c`, each playable: until

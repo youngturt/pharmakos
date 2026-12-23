@@ -2961,6 +2961,73 @@ fn m7s_sensing_fields_round_trip_in_their_documented_spellings() {
 }
 
 #[test]
+fn m7s_remembered_contacts_round_trip_in_their_documented_spellings() {
+    // M7's `sense2-seen`: what the view tells from memory, and the age steps.
+    use gp_api::remembered_contact::AgeStep;
+    use gp_api::{GetViewResponse, KnownGun, KnownStake, RememberedContact, ViewEntity};
+    use pharmakos_proto::gp::v1::Voxel;
+
+    round_trips(
+        &GetViewResponse {
+            remembered: vec![RememberedContact {
+                id: "u_3".to_owned(),
+                kind: gp_api::view_entity::Kind::Unit.into(),
+                subtype: "raider".to_owned(),
+                owner: "seat.1".to_owned(),
+                at: Some(Voxel { x: 1, y: 2, z: 3 }),
+                title: "Raider".to_owned(),
+                seen_age_ms: 220_000,
+                told_age_ms: Some(0),
+                age_step: AgeStep::ThreeMinutes.into(),
+                unconfirmed: true,
+                marked_by: vec!["b_01".to_owned()],
+                ..RememberedContact::default()
+            }],
+            ..GetViewResponse::default()
+        },
+        concat!(
+            r#"{"remembered":[{"id":"u_3","kind":"UNIT","subtype":"raider","#,
+            r#""owner":"seat.1","at":{"x":1,"y":2,"z":3},"title":"Raider","#,
+            r#""seen_age_ms":220000,"told_age_ms":0,"age_step":"THREE_MINUTES","#,
+            r#""unconfirmed":true,"marked_by":["b_01"]}]}"#
+        ),
+        &[
+            "remembered",
+            "seen_age_ms",
+            "told_age_ms",
+            "age_step",
+            "unconfirmed",
+            "marked_by",
+        ],
+    );
+    round_trips(
+        &KnownGun {
+            age_step: AgeStep::Fresh.into(),
+            ..KnownGun::default()
+        },
+        r#"{"age_step":"FRESH"}"#,
+        &["age_step"],
+    );
+    round_trips(
+        &KnownStake {
+            age_step: AgeStep::Older.into(),
+            ..KnownStake::default()
+        },
+        r#"{"age_step":"OLDER"}"#,
+        &["age_step"],
+    );
+    round_trips(
+        &ViewEntity {
+            age_step: AgeStep::AMinute.into(),
+            out_ms: Some(0),
+            ..ViewEntity::default()
+        },
+        r#"{"age_step":"A_MINUTE","out_ms":0}"#,
+        &["age_step", "out_ms"],
+    );
+}
+
+#[test]
 fn s3s_unspecified_values_keep_their_full_prefix() {
     for (enum_name, zero) in [
         ("gp.v1.Licence", "LICENCE_UNSPECIFIED"),

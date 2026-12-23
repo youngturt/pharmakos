@@ -1669,6 +1669,159 @@ fn a_paged_list_under_fog_shows_no_fogged_entity() {
     );
 }
 
+/// A FOGGED match in its first Push whose seat 0 remembers as much as a match's
+/// tables hold of seat 1's structures and units, and sees none of it: a Stake
+/// of its own that a cable joins to its core stood among them and told what it
+/// saw, and has fallen. Answers the surface and how many contacts are
+/// remembered.
+fn full_of_memories() -> (Surface, usize) {
+    use pharmakos_sim::math::quantity::Damage;
+    use pharmakos_sim::seams::MandateKind;
+    use pharmakos_sim::tables::{BeaconId, PRIORITY_NORMAL, StructureKind, UnitKind};
+    use pharmakos_sim::world::{DamageOrder, DamageTarget, World};
+    /// How far from its core the post stands, towards the map's middle: past what
+    /// the core sees.
+    const OUT: i32 = 44;
+    let core = |world: &World, seat: u8| {
+        let beacons = world.beacons();
+        let mut stakes = beacons.ids().iter().zip(beacons.seats());
+        let (id, _) = stakes.find(|(_, held)| **held == seat).expect("a core");
+        BeaconId::new(*id)
+    };
+    let mut post = None;
+    let mut surface = support::edited(60_000, |world| {
+        let (ours, theirs) = (core(world, 0), core(world, 1));
+        let row = world.beacons().row_of(ours).expect("it stands").index();
+        let at = world.beacons().positions().get(row).expect("its place");
+        let [x, y, _] = at.map(pharmakos_sim::math::fixed::Fx::floor_voxels);
+        let centre = [x, if y < 192 { y + OUT } else { y - OUT }];
+        let at = world.standing_point([centre[0], centre[1], 0]);
+        let stake = world
+            .place_beacon_directly(SeatId::new(0), at, MandateKind::Build, PRIORITY_NORMAL)
+            .expect("room for a Stake");
+        assert!(world.lay_cable_directly(SeatId::new(0), ours, stake));
+        let mut enc = pharmakos_sim::encoding::Enc::default();
+        for _ in 0..2 {
+            world.step(&mut enc).expect("a tick");
+        }
+        let mut places = (-16..=16_i32)
+            .step_by(2)
+            .flat_map(|dy| (-16..=16_i32).step_by(2).map(move |dx| [dx, dy]))
+            .filter(|[dx, dy]| dx.abs() > 2 || dy.abs() > 2)
+            .cycle();
+        let mut next = |world: &World| {
+            let [dx, dy] = places.next().expect("a cycle");
+            world.standing_point([centre[0] + dx, centre[1] + dy, 0])
+        };
+        // Until each table refuses.
+        for _ in 0..1_000 {
+            let at = next(world);
+            if world
+                .raise_structure(SeatId::new(1), theirs, StructureKind::Generator, at)
+                .is_none()
+            {
+                break;
+            }
+        }
+        for _ in 0..1_000 {
+            let at = next(world);
+            if world
+                .field_unit(SeatId::new(1), theirs, UnitKind::Scout, at)
+                .is_none()
+            {
+                break;
+            }
+        }
+        post = Some(stake);
+    });
+    let post = post.expect("the scene was made");
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    assert_eq!(support::step(&mut surface, 20), 20, "the post tells");
+    let host = surface.host_mut().expect("a hosted match");
+    host.file_damage(DamageOrder {
+        target: DamageTarget::Beacon(post),
+        amount: Damage::new(i64::from(i32::MAX)).expect("a positive amount"),
+        by: SeatId::NEUTRAL,
+        source: None,
+    })
+    .expect("the damage queue took the order");
+    assert_eq!(support::step(&mut surface, 2), 2, "the Push goes on");
+    unlimited(&mut surface);
+    let sightings = surface.host().expect("a match").world().sightings();
+    let held = (0..sightings.seats().len())
+        .filter(|row| sightings.seats().get(*row) == Some(&0))
+        .count();
+    (surface, held)
+}
+
+/// **What a seat remembers is paged with the entities** (M7's `sense2-seen`):
+/// with a memory as full as the tables make it, after an entity list past a
+/// page, every page is within the page's budget; each contact comes once, after
+/// the last entity, in one order, whatever moves between the pages; and a
+/// page's cut may fall anywhere in the list.
+#[test]
+fn a_full_memory_is_paged_after_the_entities_and_within_the_budget() {
+    use pharmakos_gateway::viewfeed::VIEW_PAGE_BYTES;
+    const ENVELOPE: usize = 2 * 1024;
+    let (mut surface, held) = full_of_memories();
+    assert!(held > 200, "a full memory, of {held}");
+    let seat = seat_token(&mut surface, 0);
+    let (_, core) = support::core_beacon(&surface, 0);
+    let mut sites = lone_sites(&surface, 6_000, 4, 380, core, 130);
+    let mut cut_in_the_memory = false;
+    let mut walls = 1_500;
+    while !cut_in_the_memory {
+        assert!(sites.len() >= walls, "no cut fell among the contacts");
+        let laid: Vec<[i32; 3]> = sites.drain(..walls).collect();
+        lay(
+            &mut surface,
+            &laid,
+            pharmakos_sim::voxels::Material::WALL_SEAT_0,
+        );
+        walls = 150;
+        for moving in [false, true] {
+            let mut listed: Vec<Json> = Vec::new();
+            let mut cursor = String::new();
+            let mut pages_with = 0;
+            loop {
+                let (page, bytes) = view_page(&mut surface, &seat, &cursor);
+                assert!(
+                    bytes <= VIEW_PAGE_BYTES.saturating_add(ENVELOPE),
+                    "{bytes} bytes"
+                );
+                if pages_with > 0 {
+                    assert!(entity_ids(&page).is_empty(), "the entities come first");
+                }
+                if page.get("remembered").is_some() {
+                    pages_with += 1;
+                    listed.extend(support::array_of(&page, "remembered"));
+                }
+                cursor = support::text_of(&page, "next_cursor");
+                if matches!(page.get("complete"), Some(Json::Bool(true))) {
+                    break;
+                }
+                if moving {
+                    assert_eq!(support::step(&mut surface, 1), 1, "the Push moved");
+                }
+            }
+            assert_eq!(listed.len(), held, "every contact the seat holds");
+            let mut ids: Vec<String> = listed
+                .iter()
+                .map(|contact| support::text_of(contact, "id"))
+                .collect();
+            ids.sort();
+            ids.dedup();
+            assert_eq!(ids.len(), held, "each once");
+            let ages: std::collections::BTreeSet<String> = listed
+                .iter()
+                .map(|contact| format!("{:?}", contact.get("seen_age_ms")))
+                .collect();
+            assert_eq!(ages.len(), 1, "all seen last on one tick, in one list");
+            cut_in_the_memory |= pages_with > 1;
+        }
+    }
+}
+
 /// A built-in seat whose round is one call it is handed, and which keeps
 /// what that call answered.
 struct OneCall {

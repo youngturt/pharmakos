@@ -59,6 +59,7 @@ use std::collections::BTreeMap;
 use pharmakos_proto::json::grammar::Said;
 use pharmakos_proto::said;
 
+use pharmakos_proto::gp::api::v1::remembered_contact::AgeStep;
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
 use pharmakos_sim::knowledge::AssetId;
@@ -74,6 +75,9 @@ use crate::rpc::Request;
 use crate::strings;
 use crate::surface::{BandError, RecapFacts, Surface};
 use crate::view;
+
+/// The age step's full name, for its wire spelling (decisions-log item 80).
+const AGE_STEP_ENUM: &str = "gp.api.v1.RememberedContact.AgeStep";
 
 /// How many beacons one page of `list_beacons` carries at each rung.
 ///
@@ -3360,6 +3364,55 @@ pub(crate) fn wire_age(age_ms: u32) -> Result<Json, Error> {
     Ok(Json::Number(age.to_string()))
 }
 
+/// The age at which a look stops being fresh, in game milliseconds: its step
+/// is then a minute ([`age_step`]).
+///
+/// A constant and not a rules row, as the two after it are: a step changes only
+/// a drawing, and a row would move the rules hash.
+///
+/// PLACEHOLDER: a look is a minute old from 60 000 ms — owner, at S4's stage demo.
+const A_MINUTE_MS: u32 = 60_000;
+
+/// The age at which a look's step turns from a minute to three.
+///
+/// PLACEHOLDER: a look is three minutes old from 180 000 ms — owner, at S4's stage demo.
+const THREE_MINUTES_MS: u32 = 180_000;
+
+/// The age at which a look's step turns from three minutes to older, the last.
+///
+/// PLACEHOLDER: a look is older from 300 000 ms — owner, at S4's stage demo.
+const OLDER_MS: u32 = 300_000;
+
+const _: () = assert!(
+    A_MINUTE_MS < THREE_MINUTES_MS && THREE_MINUTES_MS < OLDER_MS,
+    "the steps turn in order"
+);
+
+/// How old a look `age_ms` old is, as a client draws it (M7's `sense2-seen`):
+/// each step from its own boundary on, and not before.
+const fn age_step(age_ms: u32) -> AgeStep {
+    if age_ms < A_MINUTE_MS {
+        AgeStep::Fresh
+    } else if age_ms < THREE_MINUTES_MS {
+        AgeStep::AMinute
+    } else if age_ms < OLDER_MS {
+        AgeStep::ThreeMinutes
+    } else {
+        AgeStep::Older
+    }
+}
+
+/// `age_step`, written beside every age a client draws a thing by.
+pub(crate) fn push_step(age_ms: u32, entries: &mut Vec<(String, Json)>) {
+    entries.push((
+        String::from("age_step"),
+        Json::String(pharmakos_proto::scope::wire_name(
+            AGE_STEP_ENUM,
+            age_step(age_ms).as_str_name(),
+        )),
+    ));
+}
+
 /// How a seat holds one look of another seat's thing: how long ago it was
 /// seen, how long ago the seat was told it, and whether it is unconfirmed
 /// (`docs/design/sensing.md`, sections 3.3 and 7). Where an unconfirmed look
@@ -3863,7 +3916,7 @@ fn list_row(facts: ListFacts) -> Json {
 ///
 /// [`crate::error::Code::Internal`] for an enum value the schema does not
 /// name: this gateway writing a spelling it cannot read back.
-fn canonical_enums(full_name: &str, value: &Json) -> Result<Json, Error> {
+pub(crate) fn canonical_enums(full_name: &str, value: &Json) -> Result<Json, Error> {
     use pharmakos_proto::descriptor::{self, ScalarKind};
     let (Some(message), Json::Object(entries)) = (descriptor::schema().message(full_name), value)
     else {

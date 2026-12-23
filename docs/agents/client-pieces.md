@@ -95,8 +95,8 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    written, each drawing what the gateway sent or composing one row from a click: `view.rs`'s
    `EntityKind::Cable`, `CableLine` and `cable_of`, with their refusals (a cable's fields on
    anything but a cable, a cable without two different ends or without whether it is whole, a
-   cut on a whole cable), and `Entity.marked_by` with its refusal on anything but a unit; the
-   bridge's `cable_ends`, `whole`, `cut_at` and `marked_by` keys; `vista.gd`'s `_cables`,
+   cut on a whole cable), and `Entity.marked_by` with its refusal on anything but a unit, a
+   structure or a beacon (decisions-log item 372); the bridge's `cable_ends`, `whole`, `cut_at` and `marked_by` keys; `vista.gd`'s `_cables`,
    `_links`, `_draw_links`, `_line`, `_dashes`, `_is_kind`, `cables`, `marked_by` and
    `planned_cable`, which draw a cable's line between two beacon markers the view lists, a
    cut's cross on that line and a mark's line from a beacon marker to a unit marker, and decide

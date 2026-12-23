@@ -8,7 +8,7 @@
 //! become the wire's -- and two modules whose bare file names collide are two
 //! modules a confinement scan cannot tell apart.
 //!
-//! # What this handler does, in four steps
+//! # What this handler does, in five steps
 //!
 //! 1. **Decide whether this viewer watches the world at all.** A seat does; a
 //!    spectator with `spectate.nofog` does; `admin` and a spectator without
@@ -23,6 +23,19 @@
 //! 4. **List the entities**, on the completing page and on no other, **by
 //!    inclusion**: what a viewer may not see is absent, and nothing says how
 //!    much was left out.
+//! 5. **List what the seat remembers** of what it does not see now, after the
+//!    entities and paged with them ([`remembered`]).
+//!
+//! # What a seat remembers
+//!
+//! `entities` is live vision, and every reader of it takes a row there as
+//! live. What the seat was told of another seat's unit, Stake or structure and
+//! does not see now is a list of its own, `remembered` (M7's `sense2-seen`):
+//! what its picture holds ([`super::seen::out_of_sight`]), and the contacts its
+//! Stakes hold a mark of, each by the fresher of the seat's look and the mark
+//! ([`fresher`]). No table of the units,
+//! the beacons or the structures is read for a row, so it never says that the
+//! thing has moved, changed or fallen since.
 //!
 //! # What a seat is told of its own things outside a Lull
 //!
@@ -60,6 +73,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
 use pharmakos_proto::said;
+use pharmakos_sim::events::ContactKind;
+use pharmakos_sim::marks::MarkRow;
 use pharmakos_sim::math::quantity::Tick;
 use pharmakos_sim::runner::MatchPhase;
 use pharmakos_sim::sight::{Sensor, SensorKind};
@@ -73,10 +88,10 @@ use crate::host::EverySensor;
 use crate::own;
 use crate::rpc::Request;
 use crate::strings;
-use crate::surface::knowledge::{age_ms, wire_age};
+use crate::surface::knowledge::{Remembered, age_ms, push_step, sightings_of, wire_age};
 use crate::surface::{Caller, Surface};
 use crate::view;
-use crate::viewfeed::{ShellKey, Sight, VIEW_PAGE_BYTES, ViewFeed, WallKey};
+use crate::viewfeed::{EntityList, ShellKey, Sight, VIEW_PAGE_BYTES, ViewFeed, WallKey};
 
 /// The full name of the entity-kind enum, for its lower-case wire spelling
 /// (decisions-log item 80).
@@ -156,7 +171,7 @@ impl Surface {
                 index: 0,
                 entities: None,
             };
-            return Ok(render(at_ms, &[], &[], caught_up, true));
+            return Ok(render(at_ms, &[], (&[], &[]), caught_up, true));
         }
 
         let unfogged = match viewer {
@@ -199,6 +214,7 @@ impl Surface {
             // by the world's tick.
             now: host.runner().tick(),
             in_push: phase == MatchPhase::Push,
+            in_lull: phase == MatchPhase::Lull,
             by_report: own::told_by_report(viewer, phase, fog),
             last_told,
             every: None,
@@ -210,7 +226,7 @@ impl Surface {
             let cursor = cursor_of(asked.as_deref(), view_id)?;
             views.refresh(viewer, told_sight, voxels, vision)?;
             return view_page_of(views, &told, cursor, voxels, at_ms, |views| {
-                visible_entities(views, &told)
+                listed(views, &told)
             });
         };
         let feed = unreported
@@ -229,8 +245,8 @@ impl Surface {
             ..told
         };
         view_page_of(feed, &shown, cursor, voxels, at_ms, |feed| {
-            visible_entities(views, &told)?;
-            visible_entities(feed, &shown)
+            listed(views, &told)?;
+            listed(feed, &shown)
         })
     }
 
@@ -335,8 +351,8 @@ fn cursor_of(asked: Option<&str>, view_id: u64) -> Result<Option<ViewCursor>, Er
 }
 
 /// One page of `views` for the viewer of `reading`, which has been refreshed:
-/// its chunks, and, once they are all sent, its entities. A fresh list of them,
-/// `list`'s, is taken when the chunks end; a cursor into the entities pages the
+/// its chunks, and, once they are all sent, its entities and what the seat
+/// remembers. A fresh list of them, `list`'s, is taken when the chunks end; a cursor into the entities pages the
 /// list held for its listing (S3's `outcap`), each page cut from one list.
 ///
 /// # Errors
@@ -348,12 +364,12 @@ fn view_page_of<V: Vision>(
     cursor: Option<ViewCursor>,
     voxels: &pharmakos_sim::voxels::VoxelStore,
     at_ms: i32,
-    list: impl FnOnce(&mut ViewFeed) -> Result<Vec<Json>, Error>,
+    list: impl FnOnce(&mut ViewFeed) -> Result<EntityList, Error>,
 ) -> Result<Json, Error> {
     let viewer = reading.viewer;
     let page = views.page(viewer, cursor, voxels)?;
     if !page.complete {
-        return Ok(render(at_ms, &page.chunks, &[], page.next, false));
+        return Ok(render(at_ms, &page.chunks, (&[], &[]), page.next, false));
     }
     let entities = match cursor.and_then(|asked| asked.entities.map(|place| (asked, place))) {
         Some((asked, place)) => Entities {
@@ -362,7 +378,7 @@ fn view_page_of<V: Vision>(
             held: Some(place.list),
         },
         None => Entities {
-            list: std::sync::Arc::from(list(views)?),
+            list: list(views)?,
             offset: 0,
             held: None,
         },
@@ -391,6 +407,7 @@ struct Reading<'a, V: Vision> {
     viewer: Viewer,
     now: Tick,
     in_push: bool,
+    in_lull: bool,
     /// Whether the viewer is told its own things by their last reports
     /// ([`own::told_by_report`]).
     by_report: bool,
@@ -486,9 +503,61 @@ impl<V: Vision> Reading<'_, V> {
     ///
     /// As [`extend`] and [`age_ms`].
     fn reported(&self, mut listed: Json, tick: u32) -> Result<Json, Error> {
-        let age = wire_age(age_ms(self.now.raw(), tick)?)?;
-        extend(&mut listed, vec![(String::from("last_report_age_ms"), age)])?;
+        let age = age_ms(self.now.raw(), tick)?;
+        let mut fields = vec![(String::from("last_report_age_ms"), wire_age(age)?)];
+        push_step(age, &mut fields);
+        extend(&mut listed, fields)?;
         Ok(listed)
+    }
+
+    /// The marks this viewer is told of, in the order they were posted, each
+    /// with the row of its Stake: only to the seat whose marks they are, and to
+    /// a spectator with no fog (S4's slice 3). A mark whose Stake is gone names
+    /// nothing: the sim drops it at its next beat.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for a mark whose Stake is another
+    /// seat's: a live poster is always the mark's own seat's.
+    fn marks(&self) -> Result<Vec<(MarkRow, usize)>, Error> {
+        let beacons = self.world.beacons();
+        let mut marks = Vec::new();
+        for mark in self.world.marks().rows() {
+            if !private_to(self.viewer, Some(mark.seat)) {
+                continue;
+            }
+            let Ok(row) = beacons.row_of(mark.poster) else {
+                continue;
+            };
+            if beacons.seats().get(row.index()) != Some(&mark.seat) {
+                return Err(Error::internal(said!(
+                    "seat {}'s mark names beacon {} of another seat as its Stake",
+                    mark.seat,
+                    mark.poster.raw()
+                )));
+            }
+            marks.push((*mark, row.index()));
+        }
+        Ok(marks)
+    }
+
+    /// [`Reading::marks`], less those a seat has had no news of: the marks of
+    /// its Stakes out of touch, in every phase. In a Lull a seat knows its own
+    /// Stakes as they stand, and still not what one out of touch saw
+    /// (decisions-log item 351 (4)). Every mark where the seat's fog is lifted,
+    /// and for a spectator.
+    ///
+    /// # Errors
+    ///
+    /// As [`Reading::marks`].
+    fn marks_heard(&self) -> Result<Vec<(MarkRow, usize)>, Error> {
+        let mut marks = self.marks()?;
+        if let Viewer::Seat(seat) = self.viewer
+            && !self.filter.policy().unfogged(seat)
+        {
+            marks.retain(|(_, row)| own::stake_out(self.world, *row).is_none());
+        }
+        Ok(marks)
     }
 }
 
@@ -503,7 +572,7 @@ struct Listing {
 /// The entity list a page is cut from: the list, where the page starts in
 /// it, and the serial it is held by when it is a held one.
 struct Entities {
-    list: std::sync::Arc<[Json]>,
+    list: EntityList,
     offset: u32,
     held: Option<u64>,
 }
@@ -527,8 +596,9 @@ fn entities_that_fit(rest: &[Json], spent: usize, page_empty: bool) -> usize {
     taken
 }
 
-/// The page whose chunks are `page`'s and whose entities are the ones of
-/// `list` from `offset` that fit after them (S3's `outcap`). The last page
+/// The page whose chunks are `page`'s and whose entities, and what the seat
+/// remembers after them, are the items of `list` from `offset` that fit after
+/// the chunks (S3's `outcap`). The last page
 /// of the list completes the listing and lets go of a held list; any other
 /// holds the list, if it was fresh, and hands back an entity cursor.
 ///
@@ -548,13 +618,14 @@ fn entity_page(
     let Entities { list, offset, held } = entities;
     let past_the_end = || Error::invalid("that cursor pages past the end of its entity list");
     let start = usize::try_from(offset).map_err(|_| past_the_end())?;
-    let rest = list.get(start..).ok_or_else(past_the_end)?;
+    let total = list.items().len();
+    let rest = list.items().get(start..).ok_or_else(past_the_end)?;
     let taken = entities_that_fit(rest, page.spent, page.chunks.is_empty());
-    let shown = rest
-        .get(..taken)
-        .ok_or_else(|| Error::internal("a page took more entities than its list holds"))?;
     let end = start.saturating_add(taken);
-    if end == list.len() {
+    let shown = list
+        .split(start, end)
+        .ok_or_else(|| Error::internal("a page took more entities than its list holds"))?;
+    if end == total {
         // The listing's end: a held list is let go, and the cursor is the
         // listing's end, as a page with no entities to page leaves it.
         if let Some(serial) = held {
@@ -563,14 +634,19 @@ fn entity_page(
         return Ok(render(at_ms, &page.chunks, shown, page.next, true));
     }
     let next_offset = u32::try_from(end)
-        .map_err(|_| Error::internal(said!("an entity list of {} entities", list.len())))?;
-    let shown = shown.to_vec();
+        .map_err(|_| Error::internal(said!("an entity list of {} entities", total)))?;
     let place = match held {
         Some(serial) => crate::feed::EntityPlace {
             list: serial,
             offset: next_offset,
         },
-        None => views.hold_entities(viewer, listing.from_seq, listing.to_seq, list, next_offset),
+        None => views.hold_entities(
+            viewer,
+            listing.from_seq,
+            listing.to_seq,
+            list.clone(),
+            next_offset,
+        ),
     };
     let next = ViewCursor {
         view_id: listing.view_id,
@@ -579,7 +655,7 @@ fn entity_page(
         index: 0,
         entities: Some(place),
     };
-    Ok(render(at_ms, &page.chunks, &shown, next, false))
+    Ok(render(at_ms, &page.chunks, shown, next, false))
 }
 
 /// One byte per kind of sensor, so that a sphere and a unit's vision of the
@@ -667,6 +743,33 @@ struct Look {
     size: [u32; 3],
 }
 
+impl Look {
+    /// How a structure of `kind` is drawn.
+    const fn of_structure(kind: StructureKind) -> Look {
+        Look {
+            shape: view::structure_shape(kind),
+            size: view::STRUCTURE_SIZE,
+        }
+    }
+
+    /// The message.
+    fn json(self) -> Json {
+        let [x, y, z] = self.size;
+        Json::Object(vec![
+            (
+                String::from("shape"),
+                Json::String(pharmakos_proto::scope::wire_name(
+                    view::SHAPE_ENUM,
+                    self.shape.proto_name(),
+                )),
+            ),
+            (String::from("x"), Json::Number(x.to_string())),
+            (String::from("y"), Json::Number(y.to_string())),
+            (String::from("z"), Json::Number(z.to_string())),
+        ])
+    }
+}
+
 /// Whether this viewer is told an asset's private facts -- a beacon's sphere,
 /// a structure going up -- which S2's plan's decision 5 shows only on a seat's
 /// own assets (the owner's "Own seat only", decisions-log item 168 (11)): its
@@ -741,22 +844,283 @@ impl Titles {
 /// [`crate::error::Code::Internal`] when a table row lacks a column the
 /// table's own constructor gives every row, or a hit-point figure does not fit
 /// the wire's `uint32`.
+///
+/// `drawn` is given every beacon, unit and structure listed as it stands, by its
+/// raw asset id, so that no list of what is remembered names one of them
+/// ([`remembered`]).
 fn visible_entities<V: Vision>(
     views: &mut ViewFeed,
     reading: &Reading<'_, V>,
+    titles: &Titles,
+    drawn: &mut BTreeSet<u32>,
 ) -> Result<Vec<Json>, Error> {
-    let titles = Titles::new();
     let mut out: Vec<Json> = Vec::new();
     views.begin_listing(reading.viewer)?;
-    visible_beacons(views, reading, &mut out)?;
-    visible_units(views, reading, &mut out)?;
-    visible_structures(views, reading, &titles, &mut out)?;
-    visible_walls(views, reading, &titles, &mut out)?;
+    visible_beacons(views, reading, drawn, &mut out)?;
+    visible_units(views, reading, drawn, &mut out)?;
+    visible_structures(views, reading, titles, drawn, &mut out)?;
+    visible_walls(views, reading, titles, &mut out)?;
     visible_wrecks(views, reading, &mut out)?;
     visible_shells(views, reading, &mut out)?;
-    visible_cables(views, reading, &titles, &mut out)?;
+    visible_cables(views, reading, titles, &mut out)?;
     views.end_listing(reading.viewer, reading.now)?;
     Ok(out)
+}
+
+/// What one listing of the viewer's pages: every entity it may see
+/// ([`visible_entities`]) and, after them, every contact it remembers and does
+/// not see ([`remembered`]).
+///
+/// # Errors
+///
+/// As [`visible_entities`] and [`remembered`].
+fn listed<V: Vision>(views: &mut ViewFeed, reading: &Reading<'_, V>) -> Result<EntityList, Error> {
+    let titles = Titles::new();
+    let mut drawn = BTreeSet::new();
+    let entities = visible_entities(views, reading, &titles, &mut drawn)?;
+    let remembered = remembered(views, reading, &titles, &drawn)?;
+    Ok(EntityList::new(entities, remembered))
+}
+
+/// `GetViewResponse.remembered` (M7's `sense2-seen`): the contacts of other
+/// seats the seat's picture holds and does not have in sight, and those a Stake
+/// of its own holds a mark of, freshest first.
+///
+/// `drawn` is every beacon, unit and structure the entities list, and none of
+/// them is here, so a contact is in one list or the other: in the test switch's
+/// view too, whose entities hold what the seat was not told. A unit the seat
+/// remembers is left out for no other reason: a place in sight with nobody in
+/// it says nothing of where the unit went (decisions-log item 351 (6)). A Stake
+/// or a structure stands still, so it is also left out where its place is in
+/// sight, and what stands there, if anything does, is an entity
+/// ([`super::seen::out_of_sight`]).
+///
+/// **A mark is a report as a look is**, so a contact the seat holds both of is
+/// told by the fresher ([`fresher`]), and names its Stakes either way. Only the
+/// marks of Stakes in touch ([`Reading::marks_heard`]), with the test switch on
+/// too: what is remembered is what the seat was told.
+///
+/// In an order that is a function of the rows' own fields, so that neither it
+/// nor a handle first given here says more than they do.
+///
+/// # Errors
+///
+/// As [`super::seen::out_of_sight`], and [`crate::error::Code::Internal`] for
+/// an age past the wire's `int32`.
+fn remembered<V: Vision>(
+    views: &mut ViewFeed,
+    reading: &Reading<'_, V>,
+    titles: &Titles,
+    drawn: &BTreeSet<u32>,
+) -> Result<Vec<Json>, Error> {
+    let Reading { world, viewer, .. } = *reading;
+    let Viewer::Seat(seat) = viewer else {
+        return Ok(Vec::new());
+    };
+    // Fog lifted shows the seat all that stands, so what it does not see is
+    // gone.
+    if reading.filter.policy().unfogged(seat) {
+        return Ok(Vec::new());
+    }
+    let mut marks: BTreeMap<u32, Vec<(MarkRow, usize)>> = BTreeMap::new();
+    for (mark, row) in reading.marks_heard()? {
+        marks.entry(mark.contact).or_default().push((mark, row));
+    }
+    let mut looks = sightings_of(world, seat)?;
+    // The unit kinds the marks name: a look keeps none.
+    let mut named: BTreeMap<u32, UnitKind> = BTreeMap::new();
+    for (contact, marks) in &marks {
+        let Some(best) = best_mark(world, marks) else {
+            continue;
+        };
+        if let ContactKind::Unit(kind) = best.kind {
+            named.insert(*contact, kind);
+        }
+        let marked = marked_look(world, reading.now, best)?;
+        match looks.iter_mut().find(|look| look.asset.raw() == *contact) {
+            Some(look) => *look = fresher(*look, marked),
+            None => looks.push(marked),
+        }
+    }
+    let mut contacts = super::seen::out_of_sight(world, &reading.filter, seat, looks)?;
+    contacts.retain(|look| !drawn.contains(&look.asset.raw()));
+    contacts.sort_unstable_by_key(|look| {
+        (
+            look.age_ms,
+            look.owner.raw(),
+            (look.at.x, look.at.y, look.at.z),
+            look.kind.id(),
+            look.asset.raw(),
+        )
+    });
+    contacts
+        .iter()
+        .map(|look| {
+            let contact = look.asset.raw();
+            let marked_by = match marks.get(&contact) {
+                Some(marks) => stakes_of(views, reading, marks)?.0,
+                None => Vec::new(),
+            };
+            let kind = named.get(&contact).copied();
+            remembered_contact(views, viewer, titles, look, kind, marked_by)
+        })
+        .collect()
+}
+
+/// Of the seat's own look at a contact and the mark of it, `marked`, the one the
+/// view tells, whole: its place, its ages and its word together, so that no
+/// row dates one report by another. By the picture's own rule
+/// (`docs/design/sensing.md`, section 3.3), so the view and the briefing's known
+/// guns and Stakes tell one look: the fresher, by when it was seen, and of two
+/// as fresh the trusted one, so a doubtful mark takes nothing from a trusted
+/// look as fresh. Of two alike in both, the mark, whose place its machine has
+/// followed since, and the look where the places are one, since it says when
+/// the seat was told.
+fn fresher(look: Remembered, marked: Remembered) -> Remembered {
+    let by = |told: &Remembered| (told.age_ms, told.unconfirmed);
+    match by(&look).cmp(&by(&marked)) {
+        std::cmp::Ordering::Less => look,
+        std::cmp::Ordering::Equal if look.at == marked.at => look,
+        std::cmp::Ordering::Equal | std::cmp::Ordering::Greater => marked,
+    }
+}
+
+/// Of the marks the seat's Stakes hold of one contact, the one that speaks for
+/// them: one of a Stake not in doubt before any other, as a gun takes no other
+/// (decisions-log item 368 (1)), then the last marked, then the first posted.
+/// `None` for no marks.
+fn best_mark<'a>(world: &World, marks: &'a [(MarkRow, usize)]) -> Option<&'a MarkRow> {
+    marks.iter().map(|(mark, _)| mark).min_by_key(|mark| {
+        (
+            world.beacons().is_in_doubt(mark.poster),
+            std::cmp::Reverse(mark.seen),
+        )
+    })
+}
+
+/// What the mark `mark` says of its contact, as a look: what it is and whose,
+/// where the machine that marked it last saw it, when it was last marked, and
+/// unconfirmed where its Stake is in doubt. A Stake in touch tells what it marks
+/// as it marks it.
+///
+/// # Errors
+///
+/// As [`age_ms`].
+fn marked_look(world: &World, now: Tick, mark: &MarkRow) -> Result<Remembered, Error> {
+    use pharmakos_sim::knowledge::{AssetId, AssetKind};
+    let age_ms = age_ms(now.raw(), mark.seen)?;
+    let (kind, blueprint) = match mark.kind {
+        ContactKind::Unit(UnitKind::Commander) => (AssetKind::Commander, None),
+        ContactKind::Unit(_) => (AssetKind::Unit, None),
+        ContactKind::Structure(kind) => (AssetKind::Structure, Some(kind)),
+        ContactKind::Stake => (AssetKind::Beacon, None),
+    };
+    Ok(Remembered {
+        asset: AssetId::new(mark.contact),
+        kind,
+        blueprint,
+        owner: SeatId::new(mark.contact_seat),
+        at: view::voxel_of(mark.at),
+        age_ms,
+        told: Tick::new(mark.seen),
+        told_age_ms: age_ms,
+        unconfirmed: world.beacons().is_in_doubt(mark.poster),
+    })
+}
+
+/// One `gp.api.v1.RememberedContact`: `look`, a unit of `kind` where a mark
+/// says so, marked by the Stakes `marked_by`.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a look of a structure of no kind or of
+/// a thing that is no unit, Stake or structure, and for an age past the wire's
+/// `int32`.
+fn remembered_contact(
+    views: &mut ViewFeed,
+    viewer: Viewer,
+    titles: &Titles,
+    look: &Remembered,
+    kind: Option<UnitKind>,
+    marked_by: Vec<String>,
+) -> Result<Json, Error> {
+    use pharmakos_sim::knowledge::AssetKind;
+    let id = look.asset.index();
+    let of_unit = |kind: UnitKind| (view::unit_subtype(kind), strings::unit_title(kind));
+    let (handle, name, words, drawn) = match look.kind {
+        AssetKind::Commander => (
+            views.unit_handle(viewer, id)?,
+            "UNIT",
+            of_unit(UnitKind::Commander),
+            None,
+        ),
+        AssetKind::Unit => (
+            views.unit_handle(viewer, id)?,
+            "UNIT",
+            match kind {
+                Some(kind) => of_unit(kind),
+                // No mark names it and a look keeps none: the row says so.
+                None => ("", strings::VIEW_UNIT),
+            },
+            None,
+        ),
+        AssetKind::Beacon => (
+            views.seen_beacon_name(viewer, super::knowledge::beacon_of(look)?)?,
+            "BEACON",
+            ("", strings::VIEW_BEACON),
+            None,
+        ),
+        AssetKind::Structure => {
+            let kind = look.blueprint.ok_or_else(|| {
+                Error::internal("a seat remembers a structure and not what it was")
+            })?;
+            (
+                views.structure_handle(viewer, id)?,
+                "STRUCTURE",
+                (view::structure_subtype(kind), titles.structure(kind)?),
+                Some(Look::of_structure(kind)),
+            )
+        }
+        AssetKind::Wreck | AssetKind::Unknown => {
+            return Err(Error::internal(
+                "a seat remembers a contact that is no unit, Stake or structure",
+            ));
+        }
+    };
+    let (subtype, title) = words;
+    let text = |value: &str| Json::String(value.to_owned());
+    let mut fields = vec![
+        (String::from("id"), Json::String(handle)),
+        (
+            String::from("kind"),
+            Json::String(pharmakos_proto::scope::wire_name(KIND_ENUM, name)),
+        ),
+        (String::from("subtype"), text(subtype)),
+        (
+            String::from("owner"),
+            Json::String(view::owner_text(look.owner)),
+        ),
+        (String::from("at"), voxel(look.at)),
+        (String::from("title"), text(title)),
+    ];
+    fields.extend(drawn.map(|look| (String::from("look"), look.json())));
+    let held = look.held();
+    fields.push((String::from("seen_age_ms"), wire_age(held.seen_ms)?));
+    if let Some(told) = held.told_later() {
+        fields.push((String::from("told_age_ms"), wire_age(told)?));
+    }
+    push_step(held.seen_ms, &mut fields);
+    // Written only where true, as `ViewEntity`'s is.
+    if held.unconfirmed {
+        fields.push((String::from("unconfirmed"), Json::Bool(true)));
+    }
+    if !marked_by.is_empty() {
+        fields.push((
+            String::from("marked_by"),
+            Json::Array(marked_by.into_iter().map(Json::String).collect()),
+        ));
+    }
+    Ok(Json::Object(fields))
 }
 
 /// A listed beacon's trust (S4's slice 2; `holdfast.md`, section 13): its
@@ -951,6 +1315,7 @@ fn house_line_field(world: &World, id: u32) -> Result<(String, Json), Error> {
 fn visible_beacons<V: Vision>(
     views: &mut ViewFeed,
     reading: &Reading<'_, V>,
+    drawn: &mut BTreeSet<u32>,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
     let Reading { world, viewer, .. } = *reading;
@@ -1058,13 +1423,10 @@ fn visible_beacons<V: Vision>(
                 );
             }
         }
-        let asset = if armed {
-            Some(asset_of(pharmakos_sim::knowledge::AssetId::of_beacon(
-                beacon,
-            ))?)
-        } else {
-            None
-        };
+        let contact = asset_of(pharmakos_sim::knowledge::AssetId::of_beacon(beacon))?;
+        drawn.insert(contact.raw());
+        extend(&mut listed, marks_of(views, reading, contact)?)?;
+        let asset = armed.then_some(contact);
         let fired = fire_slot(world, asset)?;
         tell_fired(views, reading, fired, &mut listed)?;
         out.push(Reading::<V>::marked(listed, shown)?);
@@ -1200,11 +1562,11 @@ fn unit_kind(raw: u8) -> Result<UnitKind, Error> {
 fn visible_units<V: Vision>(
     views: &mut ViewFeed,
     reading: &Reading<'_, V>,
+    drawn: &mut BTreeSet<u32>,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
     let Reading { world, viewer, .. } = *reading;
     let units = world.units();
-    let mut drawn: BTreeSet<u32> = BTreeSet::new();
     for row in 0..units.ids().len() {
         let hp = column(units.hit_points().get(row), "unit", "hit-point")?;
         if column(units.frees().get(row), "unit", "free")? || !hp.is_alive() {
@@ -1220,9 +1582,7 @@ fn visible_units<V: Vision>(
         if matches!(shown, Shown::Hidden | Shown::LastReport(_)) {
             continue;
         }
-        if report.is_some() {
-            drawn.insert(id);
-        }
+        drawn.insert(id);
         let heading = column(units.headings().get(row), "unit", "heading")?;
         let condition = Condition {
             hp: Some((
@@ -1241,35 +1601,50 @@ fn visible_units<V: Vision>(
             at,
             condition,
         );
-        let (marked_by, confirmed) = marks_of(views, reading, id)?;
-        if !marked_by.is_empty() {
-            let mut fields = vec![(
-                String::from("marked_by"),
-                Json::Array(marked_by.into_iter().map(Json::String).collect()),
-            )];
-            if !confirmed {
-                fields.push((String::from("unconfirmed"), Json::Bool(true)));
-            }
-            extend(&mut listed, fields)?;
-        }
+        let contact = asset_of(pharmakos_sim::knowledge::AssetId::of_unit(UnitId::new(id)))?;
+        extend(&mut listed, marks_of(views, reading, contact)?)?;
         if kind == UnitKind::Commander
             && private_to(viewer, Some(owner))
             && let Some(work) = hand_work_field(views, world, viewer, SeatId::new(owner))?
         {
             extend(&mut listed, vec![(String::from("hand_work"), work)])?;
         }
-        let asset = if world.rules().unit(kind).weapon.is_some() {
-            Some(asset_of(pharmakos_sim::knowledge::AssetId::of_unit(
-                UnitId::new(id),
-            ))?)
-        } else {
-            None
-        };
+        if let Some(out_ms) = out_ms(reading, owner, UnitId::new(id))? {
+            extend(&mut listed, vec![(String::from("out_ms"), out_ms)])?;
+        }
+        let asset = world.rules().unit(kind).weapon.is_some().then_some(contact);
         let fired = fire_slot(world, asset)?;
         tell_fired(views, reading, fired, &mut listed)?;
         out.push(Reading::<V>::marked(listed, shown)?);
     }
-    reported_units(views, reading, &drawn, out)
+    reported_units(views, reading, drawn, out)
+}
+
+/// `ViewEntity.out_ms` (M7's `sense2-seen`): how long the viewer's own living
+/// unit `unit` has been out in a Lull, counted as the briefing's `units_out`
+/// counts it, from the last tick it stood at a Stake that speaks for its seat.
+/// `None` for one that is not out, for a commander, which has no last report,
+/// for another seat's, and in every other phase.
+///
+/// # Errors
+///
+/// As [`age_ms`] and [`wire_age`].
+fn out_ms<V: Vision>(
+    reading: &Reading<'_, V>,
+    owner: u8,
+    unit: UnitId,
+) -> Result<Option<Json>, Error> {
+    if !reading.in_lull || !reading.is_own(Some(owner)) {
+        return Ok(None);
+    }
+    let now = reading.now.raw();
+    reading
+        .world
+        .last_reports()
+        .of(unit)
+        .filter(|report| report.left < now)
+        .map(|report| wire_age(age_ms(now, report.left)?))
+        .transpose()
 }
 
 /// The work `owner`'s commander has under way at an enemy's gun or key-core
@@ -1339,8 +1714,8 @@ fn hand_work_field(
     ])))
 }
 
-/// An asset's id, for [`tell_fired`]; a row whose id makes no asset id is the sim and the
-/// gateway disagreeing about its tables.
+/// An asset's id, for [`tell_fired`] and [`marks_of`]; a row whose id makes no asset id is the
+/// sim and the gateway disagreeing about its tables.
 ///
 /// # Errors
 ///
@@ -1348,7 +1723,7 @@ fn hand_work_field(
 fn asset_of(
     asset: Result<pharmakos_sim::knowledge::AssetId, pharmakos_sim::ids::IdError>,
 ) -> Result<pharmakos_sim::knowledge::AssetId, Error> {
-    asset.map_err(|_| Error::internal("an armed row the view lists has no asset id"))
+    asset.map_err(|_| Error::internal("a row the view lists has no asset id"))
 }
 
 /// The asset id of structure `id`, of `kind`, when it has a weapon to tell `fired` of, for
@@ -1435,51 +1810,59 @@ fn extend(listed: &mut Json, fields: Vec<(String, Json)>) -> Result<(), Error> {
     Ok(())
 }
 
-/// The Stakes, by this viewer's names, whose machines hold a mark of the
-/// unit `unit` now, in the order the marks were posted, each once: told only
-/// to the seat whose marks they are, and to a spectator with no fog (S4's
-/// slice 3; `ViewEntity.marked_by`). A mark whose Stake is gone names
-/// nothing: the sim drops it at its next beat. One whose Stake is out of touch
-/// is no news its seat has had, and is left out of every view but the test
-/// switch's (M7's `sense2-push`). And whether one of them is not
-/// in doubt, so that the contact counts for a card (`ViewEntity.unconfirmed`;
-/// M6's `tamp4a`).
+/// `marked_by` and `unconfirmed` for the unit, structure or Stake `contact`,
+/// which the entities list (S4's slice 3 and M6's `tamp4a`; a structure's and a
+/// Stake's from M7's `sense2-seen`): the Stakes whose machines hold a mark of it
+/// now ([`Reading::marks_heard`]), and whether every one of them is in doubt.
+/// Nothing where none does. A mark whose Stake is out of touch is no news its
+/// seat has had, in a Push or a Lull, and is left out of a fogged seat's every
+/// view but the test switch's (M7's `sense2-push`).
 ///
 /// # Errors
 ///
-/// As [`visible_entities`].
+/// As [`Reading::marks`] and [`visible_entities`].
 fn marks_of<V: Vision>(
     views: &mut ViewFeed,
     reading: &Reading<'_, V>,
-    unit: u32,
+    contact: pharmakos_sim::knowledge::AssetId,
+) -> Result<Vec<(String, Json)>, Error> {
+    let mut marks = if reading.every.is_some() {
+        reading.marks()?
+    } else {
+        reading.marks_heard()?
+    };
+    marks.retain(|(mark, _)| mark.contact == contact.raw());
+    let (marked_by, confirmed) = stakes_of(views, reading, &marks)?;
+    let mut fields = Vec::new();
+    if !marked_by.is_empty() {
+        fields.push((
+            String::from("marked_by"),
+            Json::Array(marked_by.into_iter().map(Json::String).collect()),
+        ));
+        if !confirmed {
+            fields.push((String::from("unconfirmed"), Json::Bool(true)));
+        }
+    }
+    Ok(fields)
+}
+
+/// The Stakes that hold `marks`, by this viewer's names, each once in the order
+/// the marks were posted; and whether one of them is not in doubt, so that the
+/// contact counts for a card.
+///
+/// # Errors
+///
+/// As [`ViewFeed::beacon_name`].
+fn stakes_of<V: Vision>(
+    views: &mut ViewFeed,
+    reading: &Reading<'_, V>,
+    marks: &[(MarkRow, usize)],
 ) -> Result<(Vec<String>, bool), Error> {
-    let Reading { world, viewer, .. } = *reading;
     let mut names: Vec<String> = Vec::new();
     let mut confirmed = false;
-    for mark in world.marks().rows() {
-        if mark.contact != unit || !private_to(viewer, Some(mark.seat)) {
-            continue;
-        }
-        // A mark whose Stake is gone names nothing: the sim drops it at its
-        // next beat. A live poster is always the mark's own seat's.
-        let Ok(row) = world.beacons().row_of(mark.poster) else {
-            continue;
-        };
-        if world.beacons().seats().get(row.index()) != Some(&mark.seat) {
-            return Err(Error::internal(said!(
-                "seat {}'s mark names beacon {} of another seat as its Stake",
-                mark.seat,
-                mark.poster.raw()
-            )));
-        }
-        if reading.by_report
-            && reading.every.is_none()
-            && own::stake_out(world, row.index()).is_some()
-        {
-            continue;
-        }
-        confirmed |= !world.beacons().is_in_doubt(mark.poster);
-        let name = views.beacon_name(viewer, world, row.index())?;
+    for (mark, row) in marks {
+        confirmed |= !reading.world.beacons().is_in_doubt(mark.poster);
+        let name = views.beacon_name(reading.viewer, reading.world, *row)?;
         if !names.contains(&name) {
             names.push(name);
         }
@@ -1716,6 +2099,7 @@ fn visible_structures<V: Vision>(
     views: &mut ViewFeed,
     reading: &Reading<'_, V>,
     titles: &Titles,
+    drawn: &mut BTreeSet<u32>,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
     let Reading { world, viewer, .. } = *reading;
@@ -1794,10 +2178,7 @@ fn visible_structures<V: Vision>(
             building,
             arc_reach,
             reach,
-            look: Some(Look {
-                shape: view::structure_shape(kind),
-                size: view::STRUCTURE_SIZE,
-            }),
+            look: Some(Look::of_structure(kind)),
             holdfast: None,
         };
         let mut listed = entity(
@@ -1810,6 +2191,14 @@ fn visible_structures<V: Vision>(
         );
         if !ruined && private_to(viewer, owner) {
             extend(&mut listed, own_structure_fields(world, row, kind, id)?)?;
+        }
+        let contact = asset_of(pharmakos_sim::knowledge::AssetId::of_structure(
+            pharmakos_sim::tables::StructureId::new(id),
+        ))?;
+        drawn.insert(contact.raw());
+        // A ruin is nobody's contact: a mark is of what stands.
+        if !ruined {
+            extend(&mut listed, marks_of(views, reading, contact)?)?;
         }
         let asset = structure_asset(world, kind, ruined, id)?;
         let fired = fire_slot(world, asset)?;
@@ -2472,22 +2861,7 @@ fn entity(
         entries.push((String::from("building"), Json::Bool(true)));
     }
     if let Some(look) = condition.look {
-        let [x, y, z] = look.size;
-        entries.push((
-            String::from("look"),
-            Json::Object(vec![
-                (
-                    String::from("shape"),
-                    Json::String(pharmakos_proto::scope::wire_name(
-                        view::SHAPE_ENUM,
-                        look.shape.proto_name(),
-                    )),
-                ),
-                (String::from("x"), Json::Number(x.to_string())),
-                (String::from("y"), Json::Number(y.to_string())),
-                (String::from("z"), Json::Number(z.to_string())),
-            ]),
-        ));
+        entries.push((String::from("look"), look.json()));
     }
     entries.push((String::from("title"), Json::String(title.to_owned())));
     if let Some(holdfast) = condition.holdfast {
@@ -2526,11 +2900,12 @@ fn voxel(at: Voxel) -> Json {
 /// One `gp.api.v1.GetViewResponse`.
 ///
 /// Each chunk is [`crate::viewfeed::chunk_json`], the shape the page's cut
-/// measured it in ([`crate::viewfeed::listed_bytes`]).
+/// measured it in ([`crate::viewfeed::listed_bytes`]). `remembered` is left out
+/// where the page holds none, as proto3 JSON writes an empty list.
 fn render(
     at_ms: i32,
     chunks: &[(Voxel, Vec<u8>)],
-    entities: &[Json],
+    (entities, remembered): (&[Json], &[Json]),
     next: ViewCursor,
     complete: bool,
 ) -> Json {
@@ -2538,13 +2913,17 @@ fn render(
         .iter()
         .map(|(origin, bytes)| crate::viewfeed::chunk_json(*origin, bytes))
         .collect();
-    Json::Object(vec![
+    let mut fields = vec![
         (String::from("at_ms"), Json::Number(at_ms.to_string())),
         (String::from("chunks"), Json::Array(chunks)),
         (String::from("entities"), Json::Array(entities.to_vec())),
         (String::from("next_cursor"), Json::String(next.render())),
         (String::from("complete"), Json::Bool(complete)),
-    ])
+    ];
+    if !remembered.is_empty() {
+        fields.push((String::from("remembered"), Json::Array(remembered.to_vec())));
+    }
+    Json::Object(fields)
 }
 
 #[cfg(test)]

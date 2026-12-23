@@ -262,8 +262,9 @@ pub struct Entity {
     pub holdfast: Option<Holdfast>,
     /// A cable's line, as sent (S4's slice 3); `None` on everything else.
     pub cable: Option<CableLine>,
-    /// On a unit, the Stakes whose marks name it, by this viewer's names, as sent (S4's slice
-    /// 3; `ViewEntity.marked_by`). Empty on a unit no mark names, and on everything else.
+    /// On a unit, a structure or a beacon, the Stakes whose marks name it, by this viewer's
+    /// names, as sent (S4's slice 3, and M7's `sense2-seen`; `ViewEntity.marked_by`). Empty on one
+    /// no mark names, and on everything else.
     pub marked_by: Vec<String>,
     /// On a ward, its guarantors, by this viewer's names, as sent (M4's surety;
     /// `ViewEntity.guarantors`), so a badge and a line to each are drawn and never worked out.
@@ -294,7 +295,7 @@ pub struct Tampering {
     /// On a gun, or a core for its own gun: a commander's work left it stripped of the rote its
     /// Stake installed.
     pub stripped: bool,
-    /// On a marked unit: every Stake that marked it is in doubt.
+    /// On a marked unit, structure or beacon: every Stake that marked it is in doubt.
     pub unconfirmed: bool,
     /// On a commander at work on another seat's gun or key-core: that work.
     pub hand_work: Option<HandWork>,
@@ -996,19 +997,18 @@ fn reaches_of(
     Ok((arc, danger))
 }
 
-/// Whether a view entity's marks and weapon fit its kind: a mark names a unit, and a shot is a
-/// unit's, a structure's or a core's; either on anything else is drawn nowhere
-/// the gateway said.
+/// Whether a view entity's marks and weapon fit its kind: a mark names a unit, a structure or a
+/// beacon, and a shot is a unit's, a structure's or a core's; either on anything else is drawn
+/// nowhere the gateway said.
 fn marks_and_weapon_fit(entity: &ViewEntity, kind: EntityKind) -> Result<(), &'static str> {
-    if !entity.marked_by.is_empty() && kind != EntityKind::Unit {
-        return Err("is said to be marked and is no unit");
+    let stands = matches!(
+        kind,
+        EntityKind::Unit | EntityKind::Structure | EntityKind::Beacon
+    );
+    if !entity.marked_by.is_empty() && !stands {
+        return Err("is said to be marked and is no unit, structure or beacon");
     }
-    if entity.fired.is_some()
-        && !matches!(
-            kind,
-            EntityKind::Unit | EntityKind::Structure | EntityKind::Beacon
-        )
-    {
+    if entity.fired.is_some() && !stands {
         return Err("is said to have fired and is no unit, structure or beacon");
     }
     Ok(())
@@ -3117,8 +3117,8 @@ mod tests {
     /// A cable and a mark are carried as sent (S4's slice 3): a cable's two ends, whether it
     /// is whole and its first gap where it is not; a unit's marking Stakes. A cable's fields on
     /// anything but a cable, a cable without two different ends or without whether it is whole,
-    /// a cut on a whole cable, and a mark on anything but a unit refuse the page rather than
-    /// drawing a line nobody sent.
+    /// a cut on a whole cable, and a mark on what stands nowhere (a ruin, a shell) refuse the
+    /// page rather than drawing a line nobody sent.
     #[test]
     fn a_cable_and_a_mark_are_carried_as_sent_and_misplaced_ones_are_refused() {
         let cable = |id: &str, ends: &[&str], whole: Option<bool>, cut: Option<[i32; 3]>| {
@@ -3128,12 +3128,17 @@ mod tests {
             one.cut_at = cut.map(|[x, y, z]| Voxel { x, y, z });
             one
         };
-        let mut marked = entity("u_1", view_entity::Kind::Unit, "seat.1");
-        marked.marked_by = vec!["b_00".to_owned(), "b_02".to_owned()];
+        let marked_as = |id: &str, kind| {
+            let mut one = entity(id, kind, "seat.1");
+            one.marked_by = vec!["b_00".to_owned(), "b_02".to_owned()];
+            one
+        };
         let page = decode_page(&with_entities(vec![
             cable("c_1", &["b_00", "b_02"], Some(true), None),
             cable("c_2", &["b_02", "b_03"], Some(false), Some([4, 5, 6])),
-            marked,
+            marked_as("e_01", view_entity::Kind::Beacon),
+            marked_as("s_1", view_entity::Kind::Structure),
+            marked_as("u_1", view_entity::Kind::Unit),
         ]))
         .expect("decodes");
         let lines: Vec<Option<CableLine>> =
@@ -3152,24 +3157,24 @@ mod tests {
                     cut_at: Some([4, 5, 6]),
                 }),
                 None,
+                None,
+                None,
             ]
         );
-        assert_eq!(
-            page.entities.last().map(|one| one.marked_by.clone()),
-            Some(vec!["b_00".to_owned(), "b_02".to_owned()])
-        );
+        for marked in page.entities.iter().rev().take(3) {
+            assert_eq!(marked.marked_by, ["b_00", "b_02"], "{}", marked.id);
+        }
 
         let mut ends_on_a_beacon = entity("b_09", view_entity::Kind::Beacon, "seat.0");
         ends_on_a_beacon.cable_ends = vec!["b_00".to_owned(), "b_02".to_owned()];
-        let mut mark_on_a_beacon = entity("b_08", view_entity::Kind::Beacon, "seat.0");
-        mark_on_a_beacon.marked_by = vec!["b_00".to_owned()];
         for refused in [
             cable("c_3", &["b_00"], Some(true), None),
             cable("c_4", &["b_00", "b_00"], Some(true), None),
             cable("c_5", &["b_00", "b_02"], None, None),
             cable("c_6", &["b_00", "b_02"], Some(true), Some([1, 1, 1])),
             ends_on_a_beacon,
-            mark_on_a_beacon,
+            marked_as("s_2", view_entity::Kind::Ruin),
+            marked_as("p_1", view_entity::Kind::Shell),
         ] {
             let id = refused.id.clone();
             let error = decode_page(&with_entities(vec![refused])).expect_err(&id);
