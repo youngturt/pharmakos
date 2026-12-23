@@ -804,6 +804,14 @@ fn a_structure_marks_value_says_a_structure_and_an_older_value_reads_as_a_unit()
     );
 }
 
+/// The gun of the saved network that did not post its one mark.
+fn the_other_gun(save: &Snapshot) -> u32 {
+    let asset = |id: &u32| AssetId::of_structure(StructureId::new(*id)).expect("an asset");
+    let mut guns = save.structure_id.iter().map(|id| asset(id).raw());
+    guns.find(|gun| *gun != save.mark_marker[0])
+        .expect("two guns")
+}
+
 /// The columns one mark takes in a save, changed one at a time.
 type MarkChange = (&'static str, fn(&mut Snapshot));
 
@@ -840,6 +848,20 @@ const BROKEN_MARKS: &[MarkChange] = &[
             .expect("an asset")
             .raw();
     }),
+    ("a marker of another Stake", |s| {
+        s.mark_marker[0] = the_other_gun(s);
+    }),
+    ("a marker that runs no rote", |s| {
+        let marker = AssetId::new(s.mark_marker[0]).index();
+        let row = s.structure_id.iter().position(|id| *id == marker);
+        s.structure_kind[row.expect("its row")] = StructureKind::Generator.id();
+    }),
+    ("a poster never raised", |s| {
+        s.mark_poster[0] = 9_999;
+        s.mark_marker[0] = AssetId::of_beacon(BeaconId::new(9_999))
+            .expect("an asset")
+            .raw();
+    }),
     ("a marker that is a unit", |s| {
         s.mark_marker[0] = s.mark_contact[0];
     }),
@@ -868,7 +890,14 @@ fn a_restore_refuses_a_mark_no_run_posts() {
     for (what, change) in BROKEN_MARKS {
         let mut broken = save.clone();
         change(&mut broken);
-        assert!(restore(&broken).is_err(), "{what}");
+        let refused = restore(&broken).expect_err(what);
+        assert!(
+            matches!(
+                refused,
+                SnapshotError::OutOfRange("mark") | SnapshotError::Ragged("mark")
+            ),
+            "{what}: {refused}"
+        );
     }
     let mut older = save;
     older.version = 29;

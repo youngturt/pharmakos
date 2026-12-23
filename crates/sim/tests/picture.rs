@@ -1072,12 +1072,23 @@ fn a_stake_its_seat_recycles_leaves_no_last_report() {
 }
 
 /// A match with a cut-off Stake fallen in this Push, its save and that row.
+/// A Stake the seat cabled to its core, two rows after it, fell in touch and
+/// left none.
 fn a_fallen_stake_saved() -> (Runner, Snapshot) {
     let Field {
         mut runner, post, ..
     } = a_post(false, false);
+    let home = core(runner.world(), OURS);
+    let [x, y, _] = runner.world().beacons().positions()[row_of(runner.world(), home)];
+    let at = on(runner.world(), x.floor_voxels() - 12, y.floor_voxels());
+    let told = stake(runner.world_mut(), OURS, at);
+    assert_eq!(told.raw(), post.raw() + 2);
+    assert!(runner.world_mut().lay_cable_directly(OURS, home, told));
     play(&mut runner, 5, &mut Vec::new());
-    strike(&mut runner, DamageTarget::Beacon(post));
+    assert_eq!(stake_reported(runner.world(), told), now(&runner));
+    for fallen in [post, told] {
+        strike(&mut runner, DamageTarget::Beacon(fallen));
+    }
     play(&mut runner, 5, &mut Vec::new());
     let save = Snapshot::capture(runner.world()).expect("between ticks");
     assert_eq!(save.fallen_stakes.len(), 1);
@@ -1097,7 +1108,7 @@ fn a_fallen_stakes_report_round_trips_is_hashed_and_refused_when_malformed() {
         save
     );
     let moved: [(&str, MoveFallen); 4] = [
-        ("which Stake", |row| row.0 += 1 << 16),
+        ("which Stake", |row| row.0 += 2),
         ("whose", |row| row.1 = THEIRS.raw()),
         ("when", |row| row.2 -= 1),
         ("where", |row| row.3[2] += 1),
@@ -1130,7 +1141,7 @@ fn a_fallen_stakes_report_round_trips_is_hashed_and_refused_when_malformed() {
 type MoveFallen = fn(&mut FallenStakeRow);
 
 /// Fallen Stakes' last reports no run writes.
-const BROKEN_FALLEN: [Broken; 6] = [
+const BROKEN_FALLEN: [Broken; 8] = [
     (
         "one Stake twice",
         |s| s.fallen_stakes.push(s.fallen_stakes[0]),
@@ -1146,6 +1157,16 @@ const BROKEN_FALLEN: [Broken; 6] = [
         |s| s.fallen_stakes[0].0 = u32::MAX,
         range,
     ),
+    (
+        "a Stake its row never held",
+        |s| s.fallen_stakes[0].0 += 1 << 12,
+        range,
+    ),
+    (
+        "a row no Stake ever took",
+        |s| s.fallen_stakes[0].0 = u32::try_from(s.beacon_id.len()).expect("a row"),
+        range,
+    ),
     ("an absent seat", |s| s.fallen_stakes[0].1 = 9, range),
     (
         "a report no earlier than the save",
@@ -1155,9 +1176,12 @@ const BROKEN_FALLEN: [Broken; 6] = [
     (
         "more than a seat's room",
         |s| {
+            // Its row given sixty times over since.
             let row = s.fallen_stakes[0];
-            s.fallen_stakes = (1..=60)
-                .map(|issue| (row.0 + (issue << 16), row.1, row.2, row.3))
+            let held = s.beacon_id.iter_mut().find(|id| **id == row.0);
+            *held.expect("its row") += 60 << 12;
+            s.fallen_stakes = (0..60)
+                .map(|issue| (row.0 + (issue << 12), row.1, row.2, row.3))
                 .collect();
         },
         |error| matches!(error, SnapshotError::OverFallenRoom { seat: 0, .. }),
@@ -1420,7 +1444,7 @@ const BROKEN_STRIKES: [Broken; 6] = [
 ];
 
 /// Last reports no run writes, a Stake's and a unit's.
-const BROKEN_REPORTS: [Broken; 14] = [
+const BROKEN_REPORTS: [Broken; 15] = [
     (
         "a living unit with no last report",
         |s| {
@@ -1505,12 +1529,23 @@ const BROKEN_REPORTS: [Broken; 14] = [
         range,
     ),
     (
-        "more lost units than a seat's room",
+        "a lost unit its row never held",
         |s| {
             let row = *lost_of(s);
-            let next = s.last_reports.last().expect("a row").0 + 1;
             s.last_reports
-                .extend((0..400).map(|more| (next + more, row.1, row.2, 0, 0, row.5, 1)));
+                .push((row.0 + (1 << 12), row.1, row.2, 0, 0, row.5, 1));
+        },
+        range,
+    ),
+    (
+        "more lost units than a seat's room",
+        |s| {
+            // Its row given four hundred times over since.
+            let row = *lost_of(s);
+            let held = s.unit_id.iter_mut().find(|id| **id == row.0);
+            *held.expect("its row") += 400 << 12;
+            s.last_reports
+                .extend((1..=400).map(|more| (row.0 + (more << 12), row.1, row.2, 0, 0, row.5, 1)));
         },
         |error| matches!(error, SnapshotError::OverReportRoom { seat: 0, .. }),
     ),

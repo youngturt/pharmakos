@@ -368,6 +368,16 @@ pub type LastReportRow = (u32, u8, u8, u32, u32, [i32; 3], u8);
 /// (three raw Q16.16 coordinates; [`crate::reports::FallenStake`]).
 pub type FallenStakeRow = (u32, u8, u32, [i32; 3]);
 
+/// Whether the table whose rows last held `ids` has given `id`: its row holds
+/// that generation or a later one.
+fn given(ids: &[u32], id: u32) -> bool {
+    let Ok((row, generation)) = crate::ids::unpack(id) else {
+        return false;
+    };
+    let latest = ids.get(row.index()).map(|held| crate::ids::unpack(*held));
+    matches!(latest, Some(Ok((_, latest))) if latest >= generation)
+}
+
 /// Whether the mark `row` is one a run could have written, against the tables
 /// it names things of.
 ///
@@ -375,9 +385,11 @@ pub type FallenStakeRow = (u32, u8, u32, [i32; 3]);
 ///   own, and its id is one its table has given. One that still stands is of
 ///   the kind and seat the mark says; a structure left a ruin is nobody's, and
 ///   of its kind still.
-/// * It was marked by a gun of its poster's: a structure's, or its poster's
-///   own beacon, which is a core's gun. A gun that has fallen since leaves its
-///   mark, which lapses; one that stands is the mark's seat's, or a ruin.
+/// * Its poster is a Stake its table has given an id, and it was marked by a
+///   machine of that Stake's: a gun structure, or the Stake itself, which is a
+///   core's gun. A gun that has fallen since leaves its mark, which lapses; one
+///   the table still holds runs a rote, is homed to the poster, and is the
+///   mark's seat's or a ruin.
 fn mark_agrees(
     row: &crate::marks::MarkRow,
     beacons: &crate::tables::BeaconTable,
@@ -409,24 +421,33 @@ fn mark_agrees(
         }
         _ => None,
     };
-    // An id its table has given: its row holds that generation or a later one.
-    let given = |asset: AssetId| {
+    let asset_given = |asset: AssetId| {
         let ids = match asset.tag() {
             AssetId::TAG_UNIT => units.ids(),
             AssetId::TAG_STRUCTURE => structures.ids(),
             AssetId::TAG_BEACON => beacons.ids(),
             _ => return false,
         };
-        let (Ok(row), Ok(generation)) = (asset.row(), asset.generation()) else {
-            return false;
+        given(ids, asset.index())
+    };
+    // A structure's Stake, which a ruin keeps, and whether it runs a rote.
+    let mans_poster = |asset: AssetId| {
+        let id = StructureId::new(asset.index());
+        // One gone from the table is checked by its id alone.
+        let Ok(at) = structures.row_of(id) else {
+            return true;
         };
-        let latest = ids.get(row.index()).map(|id| crate::ids::unpack(*id));
-        matches!(latest, Some(Ok((_, latest))) if latest >= generation)
+        structures.homes().get(at.index()) == Some(&row.poster)
+            && structures
+                .kinds()
+                .get(at.index())
+                .and_then(|kind| crate::tables::StructureKind::from_id(*kind))
+                .is_some_and(|kind| crate::rote::Machine::of_kind(kind).is_some())
     };
     let is_ruin = |asset: AssetId, seat: u8| {
         asset.tag() == AssetId::TAG_STRUCTURE && !SeatId::new(seat).is_some()
     };
-    let contact_agrees = given(contact)
+    let contact_agrees = asset_given(contact)
         && row.contact_seat != row.seat
         && held(contact).is_none_or(|(seat, kind)| {
             kind == row.kind.id() && (seat == row.contact_seat || is_ruin(contact, seat))
@@ -434,12 +455,13 @@ fn mark_agrees(
     let marker_agrees = match marker.tag() {
         AssetId::TAG_BEACON => marker.index() == row.poster.raw(),
         AssetId::TAG_STRUCTURE => {
-            given(marker)
+            asset_given(marker)
+                && mans_poster(marker)
                 && held(marker).is_none_or(|(seat, _)| seat == row.seat || is_ruin(marker, seat))
         }
         _ => false,
     };
-    contact_agrees && marker_agrees
+    contact_agrees && marker_agrees && given(beacons.ids(), row.poster.raw())
 }
 
 /// `words`' unconfirmed rows, ascending.
@@ -3097,7 +3119,7 @@ impl Snapshot {
 
     /// When each unit left and its last report (M7's `sense1b2`), refused
     /// where no run could have written it: rows not ascending by unit or past
-    /// their room, a unit id outside the id layout, a seat the match has not
+    /// their room, a unit id the unit table never gave, a seat the match has not
     /// got, a kind that is no unit's or a commander's, a byte that is no flag,
     /// a tick not yet played or a last report before the unit left, a row that
     /// does not agree with the unit table, which holds every unit not lost,
@@ -3141,7 +3163,7 @@ impl Snapshot {
                         && units.seats().get(row.index()) == Some(seat)
                         && units.kinds().get(row.index()) == Some(kind)
                 }
-                None => lost && crate::ids::unpack(*unit).is_ok(),
+                None => lost && given(units.ids(), *unit),
             };
             if !fielded || !agrees || left > reported || *reported > self.tick {
                 return Err(SnapshotError::OutOfRange(WHAT));
@@ -3202,8 +3224,8 @@ impl Snapshot {
 
     /// The last report of each Stake that fell out of touch (M7's
     /// `sense1b2-marks`), refused where no run could have written it: rows not
-    /// ascending by Stake or past their seat's room, a Stake id outside the id
-    /// layout, one that stands, one still in the beacon table under another
+    /// ascending by Stake or past their seat's room, a Stake id the beacon
+    /// table never gave, one that stands, one still in the table under another
     /// seat, a seat the match has not got, or a last report not before the tick
     /// the save was made on, since the Stake fell on a later tick than it.
     ///
@@ -3225,7 +3247,7 @@ impl Snapshot {
                 Ok(row) => {
                     !beacons.stands(row.index()) && beacons.seats().get(row.index()) == Some(seat)
                 }
-                Err(_) => crate::ids::unpack(*beacon).is_ok(),
+                Err(_) => given(beacons.ids(), *beacon),
             };
             if !fell || *reported >= self.tick {
                 return Err(SnapshotError::OutOfRange(WHAT));
