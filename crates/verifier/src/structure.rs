@@ -112,7 +112,7 @@ use crate::report::{
 };
 use crate::size;
 use crate::strings;
-use crate::walk::{self, AreaOf, Carrier, List, Slot, Visit};
+use crate::walk::{self, AreaOf, Carrier, Holder, List, Slot, Visit};
 use pharmakos_proto::json::grammar::Said;
 
 use std::collections::BTreeMap;
@@ -967,7 +967,13 @@ impl Visit for Sites<'_> {
         );
     }
 
-    fn mandate(&mut self, at: &str, settings: &MandateSettings, carrier: Carrier) {
+    fn mandate(
+        &mut self,
+        at: &str,
+        settings: &MandateSettings,
+        carrier: Carrier,
+        _holder: Holder<'_>,
+    ) {
         // A `set_mandate_settings` row edits the current mandate: a field it
         // leaves out is one it does not write, not one it sets to the default,
         // and writing the default out would add a field the sim charges for.

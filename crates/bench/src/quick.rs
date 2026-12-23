@@ -726,7 +726,10 @@ pub fn stake_snapshot() -> Result<Vec<u8>, Error> {
 
 /// The cases checked against [`stake_snapshot`], as
 /// `crates/verifier/tests/verifier.rs` lists them in `STAKE_CASES`.
-pub const STAKE_CASES: &[&str] = &["i0008_a_mortar_that_spares_its_own"];
+pub const STAKE_CASES: &[&str] = &[
+    "i0008_a_mortar_that_spares_its_own",
+    "w0723_a_wall_above_a_guns_eye",
+];
 
 /// [`fixture_scope`] as a seat that has seen its enemy sees it, for M6's
 /// tampering cases, as
@@ -837,6 +840,7 @@ pub const TAMPER_CASES: &[&str] = &[
     "w0512_a_stake_in_doubt_no_row_scans",
     "w0513_a_stake_whose_only_gun_is_stood_down",
     "w0719_a_strip_in_a_sentrys_arc",
+    "w0722_a_mortar_on_marks_over_its_own_raid",
 ];
 
 /// Everything one QUICK call is a function of, apart from the playbook.

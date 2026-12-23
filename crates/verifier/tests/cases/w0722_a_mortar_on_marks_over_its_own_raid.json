@@ -1,0 +1,104 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "s1",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "press": {
+                "kind": "SCAN"
+              }
+            },
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.far",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "shell what is marked",
+                      "when": {
+                        "marked_in_range": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 86,
+                      "y": 14,
+                      "z": 55
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s2",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_02"
+          },
+          "rows": [
+            {
+              "set_mandate": {
+                "roe": "FREE_FIRE",
+                "attack": {
+                  "target": {
+                    "beacon": {
+                      "beacon_id": "e_01"
+                    }
+                  },
+                  "retarget": "NONE",
+                  "staging": {
+                    "x": 110,
+                    "y": 30,
+                    "z": 58
+                  },
+                  "launch": {
+                    "segment_ms": 0
+                  },
+                  "after_action": "RETURN_HOME",
+                  "waves": 1
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

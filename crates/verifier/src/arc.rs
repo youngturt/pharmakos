@@ -211,6 +211,12 @@
 //! row's time, and the ground goes unwatched. A core's gun is no structure
 //! and is offered none.
 //!
+//! # The sensing warnings
+//!
+//! The guns this pass reads are handed on to [`crate::sensing`] (M7's
+//! `sense2a`), with whether the route may leave each a card that fires on a
+//! marked place.
+//!
 //! # Cost
 //!
 //! A playbook past the size budget (`E0110`) is not read: a Build target
@@ -332,6 +338,28 @@ impl Gun {
         }
     }
 
+    /// How high the gun's eye stands above its ground, in voxels (M7's
+    /// `sense2a`): a core's gun looks from the key-core.
+    pub(crate) const fn eye(self, limits: &Limits) -> i32 {
+        match self {
+            Gun::Sentry => limits.sentry_eye_voxels(),
+            Gun::Autocannon => limits.autocannon_eye_voxels(),
+            Gun::Mortar => limits.mortar_eye_voxels(),
+            Gun::Core => limits.stake_eye_voxels(),
+        }
+    }
+
+    /// How far the gun sees, in voxels: a core's gun looks as far as it
+    /// reaches (`docs/design/sensing.md`, section 2).
+    pub(crate) const fn sight(self, limits: &Limits) -> i32 {
+        match self {
+            Gun::Sentry => limits.sentry_vision_voxels(),
+            Gun::Autocannon => limits.autocannon_vision_voxels(),
+            Gun::Mortar => limits.mortar_vision_voxels(),
+            Gun::Core => limits.core_range_voxels(),
+        }
+    }
+
     /// Whether the gun's shell bursts round where it lands, so that a rote
     /// that never aims at the seat's own may still hit them (`I0008`).
     pub(crate) const fn splashes(self, limits: &Limits) -> bool {
@@ -447,6 +475,9 @@ pub(crate) fn run(
     if let Ok(snapshot) = snapshot {
         stood_down(playbook, scope, snapshot, limits, &facings, &rotes, out);
     }
+    let replacements = written.replacements(&standing, snapshot.as_ref().ok());
+    let guns = read_guns(facings.iter().chain(&replacements), &standing, &rotes);
+    crate::sensing::run(playbook, scope, snapshot, limits, &guns, out);
     // S4's slice 2: a gun whose Stake spares the seat's own units is no
     // hazard to them, on any facing; and a facing a row writes once its
     // Stake's sparing rote is installed runs that rote, and every rote
@@ -530,6 +561,48 @@ fn stood_down(
         })
         .collect();
     crate::tampering::stood_down(playbook, scope, snapshot, &left, &rotes.quiet, out);
+}
+
+/// Every gun this pass has read, once each and by column, for the sensing
+/// warnings ([`crate::sensing`]; M7's `sense2a`): one that stands and that no
+/// row of the route recycles, where the snapshot has it, and one the file
+/// raises, where its target says, on a recycled gun's column too
+/// ([`Written::replacements`]).
+fn read_guns<'a>(
+    facings: impl Iterator<Item = &'a Facing>,
+    standing: &BTreeMap<Column, Standing>,
+    rotes: &StakeRotes,
+) -> Vec<crate::sensing::ReadGun> {
+    let mut guns: BTreeMap<Column, crate::sensing::ReadGun> = BTreeMap::new();
+    for facing in facings {
+        // A gun the route recycles is gone, whatever row turned it or set it
+        // again before.
+        let stood = standing
+            .get(&facing.column)
+            .filter(|stood| stood.recycled.is_none());
+        let raised = match (&facing.source, stood) {
+            (Source::Raised(at), _) => Some(match at.strip_suffix("/rotation_quarter_turns") {
+                Some(target) => target.to_owned(),
+                None => at.clone(),
+            }),
+            (_, Some(_)) => None,
+            // A turn of a gun the file raises, whose own target is read
+            // before any turn, or a facing of a gun the route recycles.
+            (_, None) => continue,
+        };
+        guns.entry(facing.column)
+            .or_insert_with(|| crate::sensing::ReadGun {
+                gun: facing.gun,
+                column: facing.column,
+                at: match stood {
+                    Some(stood) => Some(stood.at),
+                    None => facing.at,
+                },
+                raised,
+                fires_on_marks: rotes.left_on_marks(facing),
+            });
+    }
+    guns.into_values().collect()
 }
 
 /// One facing a gun may be left with. A gun with no arc has one, 0: it fires
@@ -616,6 +689,8 @@ struct Standing {
     /// A row of the route re-faces or recycles it, so the facing it has is
     /// not one it is left with.
     silenced: bool,
+    /// The place of the first row of the route that recycles it.
+    recycled: Option<Place>,
 }
 
 /// The seat's own guns in the snapshot, by column: each Sentry, autocannon
@@ -652,6 +727,7 @@ fn standing(
                         .and_then(|row| snapshot.beacon_stripped.get(row))
                         .is_some_and(|flag| *flag != 0),
                     silenced: false,
+                    recycled: None,
                 },
             );
         }
@@ -700,6 +776,7 @@ fn standing(
                     .get(row)
                     .is_some_and(|flag| *flag != 0),
                 silenced: false,
+                recycled: None,
             },
         );
     }
@@ -729,6 +806,17 @@ fn row_in_route(at: &str) -> Option<Place> {
         None => rest,
     };
     Some((step.parse().ok()?, row.parse().ok()?))
+}
+
+/// Whether what the JSON Pointer `at` writes may be written after the row at
+/// `place` has run: a later row of its visit, a later step, or a rule's
+/// response, which fires when it fires.
+fn may_follow(at: &str, place: Place) -> bool {
+    match (row_in_route(at), step_in_route(at)) {
+        (Some(written), _) => written > place,
+        (None, Some(step)) => step > place.0,
+        (None, None) => true,
+    }
 }
 
 /// A gun's Build target the playbook writes.
@@ -767,6 +855,7 @@ struct Recycled {
     column: Column,
     /// The column of the beacon its visit names by its handle, when it does.
     beacon: Option<Column>,
+    place: Place,
 }
 
 /// A Build site the playbook writes: its column, and the column of the beacon
@@ -908,6 +997,11 @@ struct StakeRotes {
     spared: BTreeSet<(u32, Gun)>,
     until: BTreeMap<(u32, Gun), Until>,
     firing: BTreeMap<(u32, Gun), Firing>,
+    /// The Stakes and guns a rote they may be left with, read as
+    /// [`Firing::left`] reads them, holds a card that fires on a marked place
+    /// for (M7's `sense2a`). A rote whose cards the build cannot read shows
+    /// none.
+    on_marks: BTreeSet<(u32, Gun)>,
     unspared: BTreeMap<(u32, Gun), Vec<String>>,
     raw: BTreeMap<(u32, Gun), Raw>,
     /// The last rote a row of the route installs at each Stake for each gun,
@@ -950,6 +1044,23 @@ impl StakeRotes {
             .home
             .and_then(|home| self.firing.get(&(home, facing.gun)))
             .is_none_or(|firing| firing.left)
+    }
+
+    /// Whether a facing's gun may be left with a card that fires on a marked
+    /// place (M7's `sense2a`): never one stripped that no row mends, whose
+    /// basic rote holds none, nor a gun at no Stake this pass read, whose
+    /// rote is not known.
+    fn left_on_marks(&self, facing: &Facing) -> bool {
+        if self.raw(facing).is_some_and(|raw| raw.mend.is_none()) {
+            return fires_on_marks(
+                facing.gun.machine(),
+                facing.gun.machine().basic(),
+                pharmakos_sim::holdfast::Grade::Commissioned,
+            );
+        }
+        facing
+            .home
+            .is_some_and(|home| self.on_marks.contains(&(home, facing.gun)))
     }
 
     /// Whether a facing runs only rotes that spare the seat's own units: its
@@ -1235,6 +1346,9 @@ impl Written<'_> {
             Some(last) => last.fires(left),
             None => running.is_none_or(|cards| fires(machine, cards, left)),
         };
+        if may_be_left_on_marks(machine, running, last, &installs, left) {
+            rotes.on_marks.insert((id, gun));
+        }
         rotes.firing.insert(
             (id, gun),
             Firing {
@@ -1331,8 +1445,48 @@ impl Written<'_> {
             }
             if self.reaches(snapshot, recycle.beacon, stood.home) {
                 stood.silenced = true;
+                // The rows are walked in the route's order, so the first to
+                // reach it is the one that takes it down.
+                stood.recycled.get_or_insert(recycle.place);
             }
         }
+    }
+
+    /// The guns the file raises on the columns of standing guns the route
+    /// recycles, for the sensing warnings (M7's `sense2a`): each gun's Build
+    /// target there that may be written once the recycle row has run, since
+    /// that row takes the old target with it and "a replacement is written
+    /// after the row" (`World::recycle_structure_at`). One written before it
+    /// waits on a claimed column and is taken down with the gun.
+    /// [`Written::facings`] reads a standing gun's column for that gun alone,
+    /// so the arc warnings do not speak of these.
+    fn replacements(
+        &self,
+        standing: &BTreeMap<Column, Standing>,
+        snapshot: Option<&Snapshot>,
+    ) -> Vec<Facing> {
+        self.targets
+            .iter()
+            .filter(|target| {
+                standing
+                    .get(&target.column)
+                    .and_then(|stood| stood.recycled)
+                    .is_some_and(|recycled| may_follow(&target.path, recycled))
+            })
+            .map(|target| {
+                let home = self.placed(snapshot, target.holder);
+                Facing {
+                    column: target.column,
+                    gun: target.gun,
+                    at: target.voxel,
+                    turns: target.facing,
+                    home,
+                    visit: home,
+                    stripped: false,
+                    source: Source::Raised(target.path.clone()),
+                }
+            })
+            .collect()
     }
 
     /// Every facing the playbook's rows may leave a Sentry with (the module
@@ -1512,8 +1666,8 @@ impl Visit for Written<'_> {
 
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
         let beacon = beacon(interface.beacon.as_ref(), self.scope);
-        if step_in_route(at).is_some() {
-            for row in &interface.rows {
+        if let Some(step) = step_in_route(at) {
+            for (index, row) in interface.rows.iter().enumerate() {
                 if let Some(interface_row::Row::RecycleStructure(recycle)) = row.row.as_ref()
                     && let Some(voxel) = recycle.structure
                     && in_the_map(&voxel, self.limits)
@@ -1521,6 +1675,7 @@ impl Visit for Written<'_> {
                     self.recycles.push(Recycled {
                         column: (voxel.x, voxel.y),
                         beacon,
+                        place: (step, index),
                     });
                 }
             }
@@ -1707,6 +1862,48 @@ fn fires(
     cards.iter().any(|&card| {
         pharmakos_sim::rote::lock(machine, card, grade, pharmakos_sim::rote::Algs::ALL).is_ok()
             && card.act.fires()
+    })
+}
+
+/// Whether a rote a Stake's guns may be left with fires on a marked place, at
+/// `grade`: the last one a row installs there by name, else the one they run
+/// now, or one a row the Push may run elsewhere or later installs.
+fn may_be_left_on_marks(
+    machine: Machine,
+    running: Option<&[pharmakos_sim::rote::Card]>,
+    last: Option<&&Install>,
+    installs: &[&Install],
+    grade: pharmakos_sim::holdfast::Grade,
+) -> bool {
+    let shells = |install: &Install| {
+        install
+            .cards
+            .as_deref()
+            .is_some_and(|cards| fires_on_marks(machine, cards, grade))
+    };
+    let by_name = match last {
+        Some(last) => shells(last),
+        None => running.is_some_and(|cards| fires_on_marks(machine, cards, grade)),
+    };
+    by_name
+        || installs
+            .iter()
+            .any(|install| !install.sure() && shells(install))
+}
+
+/// Whether `cards`, at `grade`, hold a card the machine may act on that fires
+/// on a marked place (M7's `sense2a`). The alg arm is read as held, as
+/// [`spares`] reads it.
+fn fires_on_marks(
+    machine: Machine,
+    cards: &[pharmakos_sim::rote::Card],
+    grade: pharmakos_sim::holdfast::Grade,
+) -> bool {
+    cards.iter().any(|&card| {
+        card.when == pharmakos_sim::rote::Reading::MarkedInRange
+            && card.act.fires()
+            && pharmakos_sim::rote::lock(machine, card, grade, pharmakos_sim::rote::Algs::ALL)
+                .is_ok()
     })
 }
 

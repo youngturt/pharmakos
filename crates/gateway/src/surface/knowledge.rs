@@ -1470,10 +1470,11 @@ impl Surface {
         let name = pharmakos_sim::tables::foreign_beacon_name(handle);
         self.verifier_sightings(seat)?
             .into_iter()
-            .find(|(sighting, _)| {
+            .map(|look| look.sighting)
+            .find(|sighting| {
                 matches!(&sighting.what, pharmakos_verifier::Sighted::Beacon(held) if *held == name)
             })
-            .map(|(sighting, _)| sighting.at)
+            .map(|sighting| sighting.at)
             .ok_or_else(|| {
                 Error::not_found(said!(
                     "{} names `{}`, which this seat has not seen",
@@ -1696,17 +1697,17 @@ impl Surface {
     ///
     /// Each sighting comes with the seat that owns what was seen, which the
     /// scope's [`pharmakos_verifier::KnownBeacon`] for a sighted enemy beacon
-    /// names (the register's S3-04; [`Surface::verifier_scope`]).
+    /// names (the register's S3-04; [`Surface::verifier_scope`]), and with how
+    /// long ago the seat was told of it (M7's `sense2a`;
+    /// `docs/design/sensing.md`, section 7): as it sees it, for one in sight,
+    /// and otherwise at the tick its report or its join came.
     ///
     /// # Errors
     ///
     /// [`crate::error::Code::Internal`] for a sighted beacon this seat holds
     /// no handle for, which [`Surface::name_sightings`] gives it before any
     /// verification; and as [`sightings_of`] and [`Surface::live_beacon`].
-    pub(crate) fn verifier_sightings(
-        &self,
-        seat: SeatId,
-    ) -> Result<Vec<(pharmakos_verifier::Sighting, SeatId)>, Error> {
+    pub(crate) fn verifier_sightings(&self, seat: SeatId) -> Result<Vec<VerifierLook>, Error> {
         let viewer = Viewer::Seat(seat);
         let world = self.host()?.world();
         let vision = crate::host::LiveVision::of(world);
@@ -1719,20 +1720,21 @@ impl Surface {
                 ))
             })
         };
-        let mut out: Vec<(pharmakos_verifier::Sighting, SeatId)> = Vec::new();
+        let mut out: Vec<VerifierLook> = Vec::new();
         let beacons = world.beacons();
         for row in 0..beacons.ids().len() {
             if let Some((id, at, owner, Seen::Live { .. })) =
                 self.live_beacon(viewer, &vision, row)?
             {
-                out.push((
-                    pharmakos_verifier::Sighting {
+                out.push(VerifierLook {
+                    sighting: pharmakos_verifier::Sighting {
                         what: pharmakos_verifier::Sighted::Beacon(handle(id)?),
                         at,
                         age_ms: 0,
                     },
                     owner,
-                ));
+                    told_age_ms: 0,
+                });
             }
         }
         out.extend(self.commanders_in_sight(seat, &vision)?);
@@ -1753,14 +1755,15 @@ impl Surface {
                 | pharmakos_sim::knowledge::AssetKind::Wreck
                 | pharmakos_sim::knowledge::AssetKind::Unknown => continue,
             };
-            out.push((
-                pharmakos_verifier::Sighting {
+            out.push(VerifierLook {
+                sighting: pharmakos_verifier::Sighting {
                     what,
                     at: remembered.at,
                     age_ms: remembered.age_ms,
                 },
-                remembered.owner,
-            ));
+                owner: remembered.owner,
+                told_age_ms: remembered.told_age_ms,
+            });
         }
         Ok(out)
     }
@@ -1775,7 +1778,7 @@ impl Surface {
         &self,
         seat: SeatId,
         vision: &crate::host::LiveVision,
-    ) -> Result<Vec<(pharmakos_verifier::Sighting, SeatId)>, Error> {
+    ) -> Result<Vec<VerifierLook>, Error> {
         let viewer = Viewer::Seat(seat);
         let world = self.host()?.world();
         let mut found = Vec::new();
@@ -1839,14 +1842,15 @@ impl Surface {
                         .top,
                 },
             ) {
-                found.push((
-                    pharmakos_verifier::Sighting {
+                found.push(VerifierLook {
+                    sighting: pharmakos_verifier::Sighting {
                         what: pharmakos_verifier::Sighted::Commander(owner),
                         at,
                         age_ms: 0,
                     },
                     owner,
-                ));
+                    told_age_ms: 0,
+                });
             }
         }
         Ok(found)
@@ -2593,6 +2597,17 @@ impl Remembered {
             unconfirmed: self.unconfirmed,
         }
     }
+}
+
+/// A look the verifier reads ([`Surface::verifier_sightings`]).
+pub(crate) struct VerifierLook {
+    /// What was seen, where, and how long ago.
+    pub sighting: pharmakos_verifier::Sighting,
+    /// The seat that owns what was seen.
+    pub owner: SeatId,
+    /// Game milliseconds since the seat was told of it: never more than the
+    /// look's own age.
+    pub told_age_ms: u32,
 }
 
 /// Every sighting `seat` holds, in the table's own `(seat, asset)` order: only
