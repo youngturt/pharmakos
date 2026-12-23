@@ -679,7 +679,9 @@ row's headroom in the recap's record, and round 1's files hold no recap. M6's `t
 else: the new member is the recap's record of tampering, and round 1's files hold no recap.
 M7's `sense2-wire` made it version 16, moving the stamp's `format_version` and adding each
 saved feed line's `seen_ms`, `null` on every line of round 1's `lull` file, which are all
-public.
+public. M7's `sense1b3-news` made it version 17, moving the stamp's `format_version` and
+`snapshot_version`, the `snapshot` line and the reports' hashes, and adding each saved feed
+line's `told_at`, `null` in round 1, and the lines held for a seat (`held`), none in round 1.
 
 A save file, whole: the stamp, the config line, the boundary, the snapshot and
 each seat's seal with the `plan_fingerprint` stamped beside it. A save is a format

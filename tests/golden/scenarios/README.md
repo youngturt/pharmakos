@@ -591,6 +591,29 @@ chain first differs on the tick of its first strike:
 Every other assertion of the nine held, and the determinism chain, the nightly
 result and the arena result did not move.
 
+**M7's `sense1b3-news` moved eleven chains, and no other.** Three rules, each
+hashed state:
+
+* **A look keeps the kind of the unit it is of** (decisions-log item 372 (7)).
+  Each of these first differs on the tick of its first look at an enemy unit
+  other than a commander: `survey-finds-the-enemy` at 3666,
+  `survey-keeps-a-core-fresh` at 3751, `against-easy-three-rounds` at 5366,
+  `raid-on-a-mortar` at 5756, `breach-and-raze` and `breach-at-a-corner` at
+  5931, `breach-at-a-slant` at 6241, `hunt-the-commander` at 6366 and
+  `spire-lost` at 21581.
+* **What a unit or a group out of touch saw its seat lose is news it carries**
+  (`docs/design/sensing.md`, section 7). `brownout-by-recycle` first differs so,
+  at 4296; the news is hashed later in five that already differ:
+  `raid-on-a-mortar` from 5797, `breach-and-raze` and `breach-at-a-corner` from
+  6300, `breach-at-a-slant` from 6805 and `spire-lost` from 22324.
+* **The tick of a Stake's last scan is kept** (section 6). `a-house-at-the-core`
+  first differs at 4391, where its Stake is scanned.
+
+Every other assertion of the eleven held, no events log moved, and the
+determinism chain, the nightly result and the arena result did not move. The
+runner now reads an assertion's events from the sim's bus and not the gateway's
+feed, which tells a line about a machine out of touch only when its seat is told.
+
 `expand-east-segment` carries one more thing worth knowing before its chain is
 read. The playbook it seals **does not qualify against either seat's own frozen
 snapshot** on this map: `E0401` for `b_01`, which since S1 names each seat's own
