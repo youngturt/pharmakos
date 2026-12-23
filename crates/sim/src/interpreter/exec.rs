@@ -1189,14 +1189,16 @@ fn run_visit(
     Outcome::Complete
 }
 
-/// Where the seat walks to strip the Stake `beacon`: where it last saw it, its
-/// own memory, as an Attack's pinned target is sought. A beacon never moves,
-/// and one that fell out of the seat's sight is walked to as one still standing
-/// is, so the step's start says nothing of which it is.
+/// Where the seat walks to strip the Stake `beacon`: where its commander's
+/// picture last saw it, as an Attack's pinned target is sought. A beacon never
+/// moves, and one that fell where nothing of the commander's saw it is walked
+/// to as one still standing is, so the step's start says nothing of which it is.
 ///
-/// A Stake standing that the seat holds no sighting of is walked to where it
-/// stands. In practice only an unfogged match names one: under fog a seat is
-/// given a handle by a sighting, and a full table alone makes it forget one.
+/// One the picture holds no look of is walked to where it stands, if it stands.
+/// A picture forgets a Stake for room, or once a machine sees its place empty
+/// (M7's `sense1b3`, decisions-log item 351 (6)): that one has fallen, so there
+/// is no place to walk to and the step fails `NoTarget` as it starts, which
+/// tells the seat only what its machine saw.
 fn stake_place(world: &World, seat: SeatId, beacon: BeaconId) -> Option<[Fx; 3]> {
     let asset = AssetId::of_beacon(beacon).ok()?;
     // The commander's own knowledge (M7's `sense1b`): its list in the field,
