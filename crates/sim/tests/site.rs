@@ -1620,6 +1620,9 @@ fn duel_evidence(seat0: BuildSettings) -> (Vec<u64>, Vec<pharmakos_sim::Event>) 
 /// pictures are hashed; the hash moved and the duel did not.
 /// Re-blessed by M7's `sense1b2`: the units' and the Stakes' last reports are
 /// hashed; the hash moved and the duel did not.
+/// Re-blessed by M7's `sense1b3-news`: a look keeps its unit's kind, which is
+/// hashed; the hash moved and the duel did not (with the kind left out, the
+/// old values hold).
 fn pinned_around(
     chain: &[u64],
     events: &[pharmakos_sim::Event],
@@ -1675,12 +1678,12 @@ fn a_mortar_duel_repairs_and_salvages() {
             &[EventKind::ShellLanded, EventKind::AssetRepaired]
         ),
         vec![
-            (120, 0x7a30_6887_f388_5308),
-            (121, 0x19ed_d81a_357d_949c),
-            (122, 0x321a_412f_ffd4_1644),
-            (181, 0xc41a_6382_afa9_e77b),
-            (182, 0x51ab_26cf_ba70_12ef),
-            (183, 0x9699_db39_f84b_2242)
+            (120, 0xe59c_b947_5ae5_7680),
+            (121, 0xfa9a_aa77_2c16_873e),
+            (122, 0x5fba_60e1_7a28_02f6),
+            (181, 0x66bb_da82_02d8_a288),
+            (182, 0x5f00_206e_e0f9_2ca0),
+            (183, 0xbb18_8d57_d4d2_860f)
         ],
         "the duel's chain at its first shell and its first repair"
     );
@@ -1707,12 +1710,12 @@ fn a_mortar_duel_refills_its_craters() {
             &[EventKind::ShellLanded, EventKind::GroundRefilled]
         ),
         vec![
-            (120, 0x7829_acb8_eb1c_3c05),
-            (121, 0x0659_febc_5fd8_6fe0),
-            (122, 0x9783_6703_28e7_3223),
-            (141, 0x0da8_4e42_e97a_6a51),
-            (142, 0x7343_b9f8_959a_2409),
-            (143, 0x1fe3_36f2_5175_cf21)
+            (120, 0xb17a_ecbe_bc0a_eda0),
+            (121, 0x3407_76ac_a438_b795),
+            (122, 0x0ce1_9e64_a0f4_331d),
+            (141, 0xfdbe_7ece_8df5_feba),
+            (142, 0x309f_c036_6c70_c213),
+            (143, 0xdc2e_7415_6937_0606)
         ],
         "the duel's chain at its first shell and its first refill"
     );

@@ -495,7 +495,8 @@ impl World {
             self.forget_cable_targets();
             self.network.mark_dirty();
         }
-        if self.network.is_dirty() {
+        let dug = self.network.is_dirty();
+        if dug {
             self.read_cables(tell);
         }
         // A cable never whole that no target names is forgotten once its
@@ -546,6 +547,7 @@ impl World {
         // whole. A restore keeps the groups its file holds.
         if tell {
             self.regroup();
+            self.settle_news(dug);
         }
         // The tick's applied edits have been read for what cut a cable.
         self.applied.clear();
@@ -692,6 +694,16 @@ impl World {
                 .at(at)
                 .value(value);
             self.emit(self.tick, emission);
+            if kind == EventKind::CableCut {
+                self.pictures.news.cut_now.push(crate::news::News {
+                    kind: crate::news::NewsKind::CableCut,
+                    subject: near_asset.raw(),
+                    actor: crate::news::NO_ACTOR,
+                    detail: far_asset.raw(),
+                    at: at.to_array(),
+                    seen: self.tick.raw(),
+                });
+            }
         }
         self.network = network;
     }

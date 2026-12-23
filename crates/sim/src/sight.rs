@@ -186,9 +186,9 @@ impl Target {
     }
 
     /// The place a seat remembers a thing at, by what the sighting kept of it
-    /// (its [`AssetKind`] and, for a structure, its blueprint). A sighting
-    /// keeps no unit's kind, so a unit's place is drawn to at the lowest top
-    /// any unit kind has: a sensor that would see the shortest unit there
+    /// (its [`AssetKind`] and, for a structure, its blueprint). A unit's place
+    /// is drawn to at the lowest top any unit kind has, whatever kind the
+    /// sighting says it was: a sensor that would see the shortest unit there
     /// sees the place empty of any. An asset of no kind this build names, or
     /// a structure of no blueprint it names, is no target at all (`None`):
     /// nobody sees what the memory cannot say the height of.
@@ -320,7 +320,7 @@ pub fn open_face<C: Columns + ?Sized>(columns: &C, x: i32, y: i32) -> Option<Fac
 
 /// The told rule (the module docs): whether `sensor`, whose looks go to
 /// `holder`, tells `seat` what it sees as it sees it.
-fn tells(sensor: &Sensor, holder: Option<Holder>, seat: SeatId) -> bool {
+pub(crate) fn tells(sensor: &Sensor, holder: Option<Holder>, seat: SeatId) -> bool {
     sensor.seat == seat
         && (speaks_for(holder, seat) || sensor.kind == SensorKind::Unit(UnitKind::Commander))
 }

@@ -324,7 +324,26 @@ impl Mark {
     const HAND_SEEN: i64 = 1;
     const LOG_ANOMALY: i64 = 2;
 
-    /// The line's value.
+    /// The value of a line told `carried` ticks after the mark's cause was
+    /// seen: [`Mark::encode`], and that time in bits 32-62 in game
+    /// milliseconds, as a [`crate::events::SightingLine`] carries one (M7's
+    /// `sense1b3`). 0 for a hand its Stake's own sensors saw, as every line
+    /// written before it.
+    #[must_use]
+    pub fn told(self, carried: u32) -> i64 {
+        self.encode() | crate::events::carried_bits(carried)
+    }
+
+    /// How long the mark's cause was carried before it was told, in game
+    /// milliseconds: bits 32-62 of a line's value. `None` for a negative value,
+    /// which no line writes.
+    #[must_use]
+    pub fn carried_ms(value: i64) -> Option<u32> {
+        crate::events::SightingLine::of_value(value).map(|line| line.carried_ms)
+    }
+
+    /// The mark's own bits of a line's value: its cause in bits 0-7, the
+    /// machine's kind in bits 8-15 and a hand's seat plus one in bits 16-23.
     #[must_use]
     pub fn encode(self) -> i64 {
         let kind = |machine: Option<StructureKind>| {
@@ -343,8 +362,11 @@ impl Mark {
     /// does not use.
     #[must_use]
     pub fn of_value(value: i64) -> Option<Mark> {
-        let [cause, kind, seat, rest @ ..] = value.to_le_bytes();
-        if rest.iter().any(|byte| *byte != 0) {
+        // Bits 32-62 are how long it was carried ([`Mark::carried_ms`]).
+        let [cause, kind, seat, 0, ..] = value.to_le_bytes() else {
+            return None;
+        };
+        if value < 0 {
             return None;
         }
         let machine = match kind {

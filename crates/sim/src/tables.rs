@@ -1537,6 +1537,9 @@ pub struct TargetTable {
     wall_done: Reserved<bool>,
     blocked: Reserved<u8>,
     cable: Reserved<[BeaconId; 2]>,
+    /// How far along each cable target's run its crew has looked for a cut
+    /// (M7's `sense1b3`; [`TargetTable::searched`]).
+    searched: Reserved<u16>,
     capacity: u32,
 }
 
@@ -1562,6 +1565,7 @@ impl TargetTable {
         self.wall_done.reserve_total(n);
         self.blocked.reserve_total(n);
         self.cable.reserve_total(n);
+        self.searched.reserve_total(n);
     }
 
     /// How many rows the table holds, as a column index: the length of its
@@ -1593,6 +1597,7 @@ impl TargetTable {
             wall_done: Reserved::with_capacity(n),
             blocked: Reserved::with_capacity(n),
             cable: Reserved::with_capacity(n),
+            searched: Reserved::with_capacity(n),
             capacity,
         }
     }
@@ -1806,6 +1811,23 @@ impl TargetTable {
         &self.cable
     }
 
+    /// How many columns of each cable target's run, from its own Stake's end,
+    /// its crew has walked and looked at for a cut nobody has told its Stake of
+    /// (M7's `sense1b3`; `sensing.md`, section 6): zero while the cable is
+    /// whole or its cut is known, and on every row that is no cable. Hashed, as
+    /// a block that writes nothing while every row is zero.
+    #[must_use]
+    pub fn searched(&self) -> &[u16] {
+        &self.searched
+    }
+
+    /// Set how far row `slot`'s crew has looked.
+    pub(crate) fn set_searched(&mut self, slot: usize, columns: u16) {
+        if let Some(held) = self.searched.get_mut(slot) {
+            *held = columns;
+        }
+    }
+
     /// Write row `slot` as a cable between `ends`. The row was added by
     /// [`TargetTable::add_bound`] a moment before, so it is a Build row;
     /// `false` for a slot the table does not hold.
@@ -1974,6 +1996,7 @@ impl TargetTable {
         self.wall_done.insert(slot, false);
         self.blocked.insert(slot, 0);
         self.cable.insert(slot, NO_CABLE);
+        self.searched.insert(slot, 0);
         self.count = self.count.saturating_add(1);
         Ok(slot)
     }
@@ -1998,6 +2021,7 @@ impl TargetTable {
         self.wall_done.remove(slot);
         self.blocked.remove(slot);
         self.cable.remove(slot);
+        self.searched.remove(slot);
         self.count = self.count.saturating_sub(1);
     }
 
@@ -2126,6 +2150,7 @@ impl TargetTable {
         self.wall_top = columns.wall_top.into();
         self.wall_done = columns.wall_done.into();
         self.cable = columns.cable.into();
+        self.searched = columns.searched.into();
         self.blocked = columns.blocked.into();
         true
     }
@@ -2168,6 +2193,7 @@ impl TargetColumns {
             self.wall_done.len(),
             self.blocked.len(),
             self.cable.len(),
+            self.searched.len(),
         ]
         .iter()
         .all(|len| *len == n)
@@ -2176,15 +2202,17 @@ impl TargetColumns {
 
 /// Whether a restored target table's cable ends stand on a cable's Build
 /// row and on no other, two different beacons each, with no structure built
-/// for it (S4's slice 3): a file pairing them otherwise describes no table
-/// this sim builds.
+/// for it (S4's slice 3), and only a cable's crew has looked along a run (M7's
+/// `sense1b3`): a file pairing them otherwise describes no table this sim
+/// builds.
 fn cables_agree(columns: &TargetColumns) -> bool {
     columns
         .kind
         .iter()
         .zip(&columns.blueprint)
         .zip(columns.cable.iter().zip(&columns.built))
-        .all(|((kind, blueprint), (ends, built))| {
+        .zip(&columns.searched)
+        .all(|(((kind, blueprint), (ends, built)), searched)| {
             let cable = *kind == TargetKind::Build.id() && *blueprint == StructureKind::Cable.id();
             if cable {
                 ends[0] != BeaconId::NONE
@@ -2192,7 +2220,7 @@ fn cables_agree(columns: &TargetColumns) -> bool {
                     && ends[0] != ends[1]
                     && !built.is_some()
             } else {
-                *ends == NO_CABLE
+                *ends == NO_CABLE && *searched == 0
             }
         })
 }
@@ -2232,6 +2260,9 @@ pub struct TargetColumns {
     pub blocked: Vec<u8>,
     /// Each cable target's two ends as written, or [`NO_CABLE`].
     pub cable: Vec<[BeaconId; 2]>,
+    /// How far along each cable target's run its crew has looked
+    /// ([`TargetTable::searched`]).
+    pub searched: Vec<u16>,
 }
 
 /// What [`SightingTable::see`] did with one sighting.
@@ -2295,8 +2326,8 @@ pub struct SightingTable {
     asset: Reserved<u32>,
     owner: Reserved<u8>,
     kind: Reserved<u8>,
-    /// The blueprint a structure was seen as, or [`NO_BLUEPRINT`] (S3's
-    /// `pred`).
+    /// What a structure or a unit was seen as, or [`NO_BLUEPRINT`]
+    /// ([`SightingTable::blueprints`]).
     blueprint: Reserved<u8>,
     at: Reserved<[Fx; 3]>,
     seen_at: Reserved<u32>,
@@ -2313,8 +2344,8 @@ pub struct SightingTable {
     seats: u32,
 }
 
-/// What a sighting of anything but a structure carries in its blueprint
-/// column: no [`StructureKind::id`] is zero.
+/// What a sighting of anything but a structure or a unit carries in its
+/// blueprint column: no [`StructureKind::id`] and no [`UnitKind::id`] is zero.
 pub const NO_BLUEPRINT: u8 = 0;
 
 impl SightingTable {
@@ -2444,8 +2475,10 @@ impl SightingTable {
         &self.kind
     }
 
-    /// The blueprint column: the [`StructureKind::id`] a structure was seen
-    /// as, [`NO_BLUEPRINT`] for any other sighting (S3's `pred`). A seat that
+    /// The blueprint column: the [`StructureKind::id`] a structure was seen as
+    /// (S3's `pred`), the [`UnitKind::id`] a unit was (M7's `sense1b3`), and
+    /// [`NO_BLUEPRINT`] for any other sighting, a commander's among them, whose
+    /// [`crate::knowledge::AssetKind`] already says what it is. A seat that
     /// saw a structure knows what it was, so `enemy_structure_near` reads it
     /// here rather than in the structure table, which would tell it whether the
     /// structure still stands.
@@ -2766,7 +2799,7 @@ pub struct SightingColumns {
     pub owner: Vec<u8>,
     /// [`crate::knowledge::AssetKind::id`] per row.
     pub kind: Vec<u8>,
-    /// The blueprint each structure was seen as, or [`NO_BLUEPRINT`].
+    /// What each structure or unit was seen as, or [`NO_BLUEPRINT`].
     pub blueprint: Vec<u8>,
     /// Where it was when it was seen.
     pub at: Vec<[Fx; 3]>,
@@ -3741,6 +3774,9 @@ pub struct BeaconColumns {
     /// Each Stake's last report ([`BeaconTable::reported_at`]; M7's
     /// `sense1b2`).
     pub reported_at: Vec<u32>,
+    /// The tick of each Stake's last scan ([`BeaconTable::scanned_at`]; M7's
+    /// `sense1b3`).
+    pub scanned_at: Vec<u32>,
 }
 
 /// Every column of a restored [`StructureTable`]. Same reasoning as
@@ -3811,12 +3847,18 @@ pub struct BeaconTable {
     /// The last tick each Stake reported to its seat (M7's `sense1b2`;
     /// [`BeaconTable::reported_at`]).
     reported_at: Reserved<u32>,
+    /// The tick of each Stake's last scan, or zero (M7's `sense1b3`;
+    /// [`BeaconTable::scanned_at`]).
+    scanned_at: Reserved<u32>,
 }
 
 impl BeaconTable {
     /// The last-report column's tag in the state hash, after the unconfirmed
     /// looks' 25 to 27 and the units' last reports' 28 (M7's `sense1b2`).
     pub const REPORTED_HASH_TAG: u8 = 29;
+    /// The last-scan column's tag, after the news' 34 to 36 (M7's `sense1b3`;
+    /// [`crate::news::NewsBlocks::SEAT_HASH_TAG`]).
+    pub const SCANNED_HASH_TAG: u8 = 37;
 
     /// Whether row `row` holds a beacon that stands: the row held and its hit
     /// points above nothing. A beacon that has fallen keeps its row while
@@ -3860,6 +3902,7 @@ impl BeaconTable {
             grown: Reserved::with_capacity(n),
             pressed: Reserved::with_capacity(n),
             reported_at: Reserved::with_capacity(n),
+            scanned_at: Reserved::with_capacity(n),
         }
     }
 
@@ -3986,6 +4029,7 @@ impl BeaconTable {
         put(&mut self.grown, row, false);
         put(&mut self.pressed, row, 0);
         put(&mut self.reported_at, row, start.placed_at);
+        put(&mut self.scanned_at, row, 0);
         if !at.reused {
             // An appended row is the table's last, at most `Row::MAX`.
             self.count = row.raw().saturating_add(1);
@@ -4058,6 +4102,9 @@ impl BeaconTable {
             *slot = 0;
         }
         if let Some(slot) = self.reported_at.get_mut(index) {
+            *slot = 0;
+        }
+        if let Some(slot) = self.scanned_at.get_mut(index) {
             *slot = 0;
         }
         self.id
@@ -4177,6 +4224,7 @@ impl BeaconTable {
         self.grown.reserve(n);
         self.pressed.reserve(n);
         self.reported_at.reserve(n);
+        self.scanned_at.reserve(n);
         self.site.reserve(n);
         self.free.reserve(n);
     }
@@ -4522,6 +4570,19 @@ impl BeaconTable {
         &mut self.reported_at
     }
 
+    /// The tick of each Stake's last scan by its own commander, or zero for one
+    /// never scanned (M7's `sense1b3`): news of a hand seen before it makes no
+    /// mark against the Stake. A Stake that falls and a freed row are cleared.
+    #[must_use]
+    pub fn scanned_at(&self) -> &[u32] {
+        &self.scanned_at
+    }
+
+    /// The last-scan column, to write into (`crates/sim/src/world/tamper.rs`).
+    pub(crate) fn scanned_at_mut(&mut self) -> &mut [u32] {
+        &mut self.scanned_at
+    }
+
     /// The Common settings column, to write into: a committed settings row
     /// and a mandate switch.
     pub fn commons_mut(&mut self) -> &mut [Common] {
@@ -4566,6 +4627,7 @@ impl BeaconTable {
             || columns.grown.len() != n
             || columns.pressed.len() != n
             || columns.reported_at.len() != n
+            || columns.scanned_at.len() != n
             || columns.site.len() != n
             || columns.free.len() != n
             || !ids_name_their_rows(&columns.id)
@@ -4637,6 +4699,7 @@ impl BeaconTable {
         self.grown = columns.grown.into();
         self.pressed = columns.pressed.into();
         self.reported_at = columns.reported_at.into();
+        self.scanned_at = columns.scanned_at.into();
         true
     }
 }

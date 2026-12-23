@@ -97,6 +97,7 @@ pub mod mapgen;
 pub mod marks;
 pub mod math;
 pub mod mining;
+pub mod news;
 pub mod pathing;
 pub mod picture;
 pub mod power;

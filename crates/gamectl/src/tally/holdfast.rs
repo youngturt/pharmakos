@@ -628,6 +628,8 @@ mod tests {
                 subject: None,
                 at: None,
                 value: 0,
+                told_at: None,
+                knower: None,
             },
         }
     }

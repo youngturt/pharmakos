@@ -662,6 +662,8 @@ mod tests {
                 subject: Some(AssetId::new(subject)),
                 at: None,
                 value,
+                told_at: None,
+                knower: None,
             },
         }
     }

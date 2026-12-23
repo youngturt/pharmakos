@@ -423,6 +423,8 @@ mod tests {
                 subject: None,
                 at: None,
                 value,
+                told_at: None,
+                knower: None,
             },
         }
     }

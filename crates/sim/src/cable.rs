@@ -365,7 +365,7 @@ pub fn column_holds(voxels: &VoxelStore, seat: SeatId, column: [i32; 2]) -> bool
 /// column between its two Stakes. A Stake's own column is its footing,
 /// which no edit reaches, and the cable meets the key-core there, so a run
 /// is whole when every column between the two holds the seat's cable.
-pub fn laid_columns(from: [i32; 2], to: [i32; 2]) -> impl Iterator<Item = [i32; 2]> {
+pub fn laid_columns(from: [i32; 2], to: [i32; 2]) -> impl Iterator<Item = [i32; 2]> + Clone {
     Run::new(from, to).filter(move |column| *column != from && *column != to)
 }
 

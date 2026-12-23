@@ -484,11 +484,15 @@ pub enum TargetBlocked {
     Walled,
     /// The column holds no ground a structure can stand on.
     NoGround,
+    /// A cable the target lays was whole and is cut, and nothing has told the
+    /// Stake where (M7's `sense1b3`; `sensing.md`, section 6). It names no
+    /// column: the crew walks the run and looks.
+    CutUnseen,
 }
 
 impl TargetBlocked {
     /// Every reason, in ascending [`TargetBlocked::id`] order.
-    pub const ALL: [TargetBlocked; 9] = [
+    pub const ALL: [TargetBlocked; 10] = [
         TargetBlocked::OwnBuildingOnColumn,
         TargetBlocked::OtherBuildingOnColumn,
         TargetBlocked::OutsideSphere,
@@ -498,6 +502,7 @@ impl TargetBlocked {
         TargetBlocked::ColumnClaimed,
         TargetBlocked::Walled,
         TargetBlocked::NoGround,
+        TargetBlocked::CutUnseen,
     ];
 
     /// The reason's id, from 1: what an event's value and the target
@@ -514,6 +519,7 @@ impl TargetBlocked {
             TargetBlocked::ColumnClaimed => 7,
             TargetBlocked::Walled => 8,
             TargetBlocked::NoGround => 9,
+            TargetBlocked::CutUnseen => 10,
         }
     }
 
@@ -531,6 +537,7 @@ impl TargetBlocked {
             7 => Some(TargetBlocked::ColumnClaimed),
             8 => Some(TargetBlocked::Walled),
             9 => Some(TargetBlocked::NoGround),
+            10 => Some(TargetBlocked::CutUnseen),
             _ => None,
         }
     }
@@ -556,6 +563,7 @@ impl TargetBlocked {
             TargetBlocked::ColumnClaimed => "column_claimed",
             TargetBlocked::Walled => "walled",
             TargetBlocked::NoGround => "no_ground",
+            TargetBlocked::CutUnseen => "cut_unseen",
         }
     }
 }

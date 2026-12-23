@@ -185,8 +185,9 @@ pub struct Look {
     pub owner: u8,
     /// Its [`crate::knowledge::AssetKind::id`].
     pub kind: u8,
-    /// The blueprint a structure was seen as, or
-    /// [`crate::tables::NO_BLUEPRINT`].
+    /// What a structure or a unit was seen as, its own kind's id, or
+    /// [`crate::tables::NO_BLUEPRINT`]
+    /// ([`crate::tables::SightingTable::blueprints`]).
     pub blueprint: u8,
     /// Where it stood when it was seen.
     pub at: [Fx; 3],
@@ -1212,6 +1213,9 @@ pub struct Pictures {
     pub(crate) moved: Reserved<Look>,
     /// Scratch: the struck rows one report moves.
     pub(crate) moved_struck: Reserved<Struck>,
+    /// What each holder knows beside its looks (M7's `sense1b3`;
+    /// [`crate::news`]).
+    pub(crate) news: crate::news::NewsTables,
 }
 
 /// A standing Stake as a unit comes to it: its row, its seat, where it stands
@@ -1235,17 +1239,12 @@ impl Pictures {
     /// than the other, after [`Blocks::UNIT_STRIKE_HASH_TAG`].
     pub const SEAT_STRIKE_HASH_TAG: u8 = 32;
 
-    /// Pictures for `seats` seats of `seat_room` looks each, `beacon_rows`
-    /// beacon rows and `unit_rows` unit rows of `unit_room` looks each, every
-    /// holder empty.
+    /// Pictures for `news.seats` seats of `seat_room` looks each,
+    /// `news.beacons` beacon rows and `news.units` unit rows of `unit_room`
+    /// looks each, every
+    /// holder empty; the news' rooms are `news`'s.
     #[must_use]
-    pub fn new(
-        seats: u32,
-        seat_room: u32,
-        beacon_rows: u32,
-        unit_rows: u32,
-        unit_room: u32,
-    ) -> Pictures {
+    pub fn new(seat_room: u32, unit_room: u32, news: crate::news::NewsRooms) -> Pictures {
         let mut pictures = Pictures {
             group_of: Reserved::default(),
             at_stake: Reserved::default(),
@@ -1259,22 +1258,23 @@ impl Pictures {
             gather_struck: Reserved::default(),
             moved: Reserved::default(),
             moved_struck: Reserved::default(),
+            news: crate::news::NewsTables::new(news),
         };
-        pictures.reserve(seats, seat_room, beacon_rows, unit_rows, unit_room);
+        pictures.reserve(seat_room, unit_room, news);
         pictures
     }
 
     /// The rooms [`Pictures::new`] gives, kept for what is held: the world's
     /// one statement of its tables' rooms calls it at construction and at a
     /// restore.
-    pub fn reserve(
-        &mut self,
-        seats: u32,
-        seat_room: u32,
-        beacon_rows: u32,
-        unit_rows: u32,
-        unit_room: u32,
-    ) {
+    pub fn reserve(&mut self, seat_room: u32, unit_room: u32, news: crate::news::NewsRooms) {
+        let crate::news::NewsRooms {
+            seats,
+            beacons: beacon_rows,
+            units: unit_rows,
+            ..
+        } = news;
+        self.news.reserve(news);
         let beacons = crate::math::index::row(beacon_rows);
         let units = crate::math::index::row(unit_rows);
         self.group_of.reserve_total(beacons);
@@ -1372,6 +1372,12 @@ impl Pictures {
         self.seat_struck
             .restore(seat_struck)
             .map_err(|why| ("picture_seat_struck", why))
+    }
+
+    /// What each holder knows beside its looks.
+    #[must_use]
+    pub const fn news(&self) -> &crate::news::NewsTables {
+        &self.news
     }
 
     /// The groups' pictures.

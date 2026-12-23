@@ -499,6 +499,22 @@ pub enum BuildJob {
     },
     /// One voxel of its class.
     Voxel(VoxelJob),
+    /// Walk a cut cable's run and look for the cut (M7's `sense1b3`).
+    Search(SearchJob),
+}
+
+/// A crew's next look along a cut cable nobody has told its Stake where to mend
+/// (M7's `sense1b3`; `sensing.md`, section 6).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SearchJob {
+    /// The cable target, by its row.
+    pub target: usize,
+    /// The column to look from, or `None` where the drone can stand beside none
+    /// of the stretch, which it then passes over.
+    pub from: Option<[i32; 2]>,
+    /// The stretch of the run it looks over, by its columns' places in the run:
+    /// from the first to before the second.
+    pub over: [u16; 2],
 }
 
 /// What a repair drone repairs: a unit, a structure or a beacon, by row
@@ -1157,7 +1173,8 @@ fn wall_voxel(
 /// sphere or a protected area, or is not terrain a dig may take or the air
 /// a cut left ([`layable`]), or the drone cannot reach it. Once the cable
 /// has been whole, a cut length is laid again only under
-/// `rebuild_destroyed`, as a wall's.
+/// `rebuild_destroyed`, as a wall's, and only where the beacon's group knows
+/// it to be cut ([`Laying`]).
 fn cable_voxel(
     world: &World,
     beacon: BeaconId,
@@ -1174,6 +1191,10 @@ fn cable_voxel(
     if cable.ever_whole && !settings.rebuild_destroyed {
         return None;
     }
+    let laying = laying_of(world, beacon, &cable);
+    if laying == Laying::Unseen {
+        return None;
+    }
     let material = Material::cable(seat)?;
     let sphere = crate::mandate::Sphere::of(world, beacon)?;
     // The run is the named cable's, from its lower id end, whichever end the
@@ -1181,7 +1202,7 @@ fn cable_voxel(
     // other way, and wholeness reads this one.
     let near = world.beacon_column(cable.ends[0])?;
     let far = world.beacon_column(cable.ends[1])?;
-    for [x, y] in crate::cable::laid_columns(near, far) {
+    for [x, y] in due_columns(world, laying, near, far) {
         if class.is_some_and(|drone| class_of(x, y, drone.count) != drone.rank) {
             continue;
         }
@@ -1214,6 +1235,120 @@ fn cable_voxel(
     None
 }
 
+/// What of a cable's run its layer has to lay, as far as its Stake's group
+/// knows (M7's `sense1b3`; `sensing.md`, section 6).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Laying {
+    /// All of it: the cable was never whole, and its layer knows what it laid.
+    Whole,
+    /// It was whole and is cut at this column, and what is bare beside it, as
+    /// far as a crew there sees.
+    Cut([i32; 2]),
+    /// It was whole, and nothing has told the group where it is cut.
+    Unseen,
+}
+
+fn laying_of(world: &World, beacon: BeaconId, cable: &crate::cable::Cable) -> Laying {
+    if !cable.ever_whole {
+        return Laying::Whole;
+    }
+    world
+        .known_cut(beacon, cable)
+        .map_or(Laying::Unseen, Laying::Cut)
+}
+
+/// The columns of the run from `near` to `far` that `laying` names, in the run's
+/// order.
+fn due_columns(
+    world: &World,
+    laying: Laying,
+    near: [i32; 2],
+    far: [i32; 2],
+) -> impl Iterator<Item = [i32; 2]> {
+    let run = crate::cable::laid_columns(near, far);
+    let sees = super::news::crew_sees(world.rules());
+    let span = match laying {
+        Laying::Whole => 0..usize::MAX,
+        Laying::Unseen => 0..0,
+        Laying::Cut(column) => run
+            .clone()
+            .position(|other| other == column)
+            // E7: rule: a cut off the run is no column of it
+            .map_or(0..0, |at| {
+                at.saturating_sub(sees)..at.saturating_add(sees).saturating_add(1)
+            }),
+    };
+    run.enumerate()
+        .filter(move |(at, _)| span.contains(at))
+        .map(|(_, column)| column)
+}
+
+/// The next stretch of the cut cable at the target `row` for the crew of
+/// `beacon` to look over, or `None` when it has none to look for: the cable is
+/// whole or was never whole, the writ does not rebuild, the cut is known, or
+/// everything inside the holding was looked at. The run is walked from its lower
+/// end, a drone's sight at a time, and `drone` looks from the first column of
+/// the stretch it can stand beside, the furthest first.
+fn cable_search(
+    world: &World,
+    beacon: BeaconId,
+    seat: SeatId,
+    row: usize,
+    settings: BuildSettings,
+    drone: Option<Drone>,
+) -> Option<SearchJob> {
+    let ends = world.targets().cable_ends().get(row).copied()?;
+    let named = world
+        .cables()
+        .find(seat, crate::cable::ends_of(ends[0], ends[1]))?;
+    let cable = world.cables().rows().get(named).copied()?;
+    if !settings.rebuild_destroyed
+        || cable.reported_whole
+        || laying_of(world, beacon, &cable) != Laying::Unseen
+    {
+        return None;
+    }
+    let sphere = crate::mandate::Sphere::of(world, beacon)?;
+    let run = crate::cable::laid_columns(
+        world.beacon_column(cable.ends[0])?,
+        world.beacon_column(cable.ends[1])?,
+    );
+    let held = run.clone().enumerate().filter(|(_, [x, y])| {
+        let point = world.standing_point([*x, *y, 0]);
+        sphere.holds_point(point) && !crate::mandate::protected(world, beacon, point)
+    });
+    let looked = usize::from(*world.targets().searched().get(row)?);
+    let first = held.clone().map(|(at, _)| at).find(|at| *at >= looked)?;
+    let sees = super::news::crew_sees(world.rules());
+    let furthest = first.saturating_add(sees);
+    let mut from: Option<(usize, [i32; 2])> = None;
+    for (at, column) in held {
+        let stands = drone.is_none_or(|drone| drone.reaches(world, column[0], column[1]));
+        if at >= first && at <= furthest && stands {
+            from = Some((at, column));
+        }
+    }
+    // From where it stands it sees as far again; where it can stand nowhere, it
+    // passes the stretch over.
+    let end = from
+        .map_or(furthest, |(at, _)| at.saturating_add(sees))
+        .saturating_add(1);
+    Some(SearchJob {
+        target: row,
+        from: from.map(|(_, column)| column),
+        over: [u16::try_from(first).ok()?, u16::try_from(end).ok()?],
+    })
+}
+
+/// Whether the crew of `beacon` has no stretch left to look over along the cut
+/// cable at the target `row` ([`cable_search`]).
+pub(super) fn has_looked_all_along(world: &World, beacon: BeaconId, row: usize) -> bool {
+    let (Some(seat), Some(site)) = (seat_of(world, beacon), settings_of(world, beacon)) else {
+        return true;
+    };
+    cable_search(world, beacon, seat, row, site.settings, None).is_none()
+}
+
 /// A cable target's wait: its reason, and the voxel at its first gap where
 /// that is a point ([`cable_blocked`]).
 pub(crate) type CableWait = (crate::mandate::TargetBlocked, Option<[Fx; 3]>);
@@ -1223,7 +1358,10 @@ pub(crate) type CableWait = (crate::mandate::TargetBlocked, Option<[Fx; 3]>);
 /// have a voxel to lay ([`cable_voxel`]), while its cable is whole, and once
 /// it was whole and the writ does not rebuild. Otherwise every column left to
 /// lay was refused, and the reason told is the run's first gap's, from the
-/// near end ([`cable_gap`]).
+/// near end ([`cable_gap`]). A cable that was whole and is cut where nothing has
+/// told its Stake's group waits as `cut_unseen`, which names no column, whether
+/// or not its crew could mend it there (M7's `sense1b3`; `sensing.md`,
+/// section 6).
 ///
 /// The run is judged without its drones' reach, as a wall's box and a
 /// structure's levelling are: a column no stand of whose class's drone can
@@ -1260,7 +1398,16 @@ pub(crate) fn cable_blocked(
     }
     let near = world.beacon_column(cable.ends[0]).ok_or(stale)?;
     let far = world.beacon_column(cable.ends[1]).ok_or(stale)?;
-    let Some(gap) = crate::cable::first_gap(world.voxels(), seat, near, far) else {
+    if crate::cable::first_gap(world.voxels(), seat, near, far).is_none() {
+        return Ok(None);
+    }
+    let laying = laying_of(world, beacon, &cable);
+    if laying == Laying::Unseen {
+        return Ok(Some((crate::mandate::TargetBlocked::CutUnseen, None)));
+    }
+    let Some(gap) = due_columns(world, laying, near, far)
+        .find(|column| !crate::cable::column_holds(world.voxels(), seat, *column))
+    else {
         return Ok(None);
     };
     let sphere = crate::mandate::Sphere::of(world, beacon).ok_or(stale)?;
@@ -1449,6 +1596,12 @@ pub fn build_job(world: &World, unit: usize) -> Option<BuildJob> {
             if let Some(job) = cable_voxel(world, home, seat, row, site.settings, Some(drone)) {
                 return Some(BuildJob::Voxel(job));
             }
+            // One drone of the crew looks for a cut nobody has seen.
+            if drone.rank == 0
+                && let Some(job) = cable_search(world, home, seat, row, site.settings, Some(drone))
+            {
+                return Some(BuildJob::Search(job));
+            }
             continue;
         }
         if crate::mandate::protected(world, home, *anchor) {
@@ -1509,7 +1662,8 @@ pub fn build_job(world: &World, unit: usize) -> Option<BuildJob> {
 
 /// How much voxel work `beacon` has for build drones, as fabrication counts
 /// it (item 22): each wall target with a voxel left to fill, each cable target
-/// with a voxel left to lay (S4's slice 3), and the refill as
+/// with a voxel left to lay (S4's slice 3) or a cut to look for (M7's
+/// `sense1b3`), and the refill as
 /// one item when there is any. A structure's levelling is counted with its
 /// structure, which the mandate already counts while it goes up.
 #[must_use]
@@ -1536,14 +1690,16 @@ pub fn voxel_work(world: &World, beacon: BeaconId) -> u32 {
         {
             work = work.saturating_add(1);
         }
-        // Each cable target with a voxel left to lay (S4's slice 3).
+        // Each cable target with a voxel left to lay (S4's slice 3), or a cut
+        // left to look for.
         if *owner == beacon
             && *kind == TargetKind::Build.id()
             && targets
                 .cable_ends()
                 .get(row)
                 .is_some_and(|ends| *ends != crate::tables::NO_CABLE)
-            && cable_voxel(world, beacon, seat, row, site.settings, None).is_some()
+            && (cable_voxel(world, beacon, seat, row, site.settings, None).is_some()
+                || cable_search(world, beacon, seat, row, site.settings, None).is_some())
         {
             work = work.saturating_add(1);
         }
@@ -2487,7 +2643,26 @@ pub(crate) fn run_build_drone(world: &mut World, unit: u32) {
             let seat = seat_of(world, home);
             work_voxel(world, unit, here, home, seat, job, Fund::Build);
         }
+        Some(BuildJob::Search(job)) => {
+            clear_busy(world, row);
+            search(world, unit, here, home, job);
+        }
     }
+}
+
+/// Look along a cut cable: walk to the column `job` looks from, and once beside
+/// it tell what is bare of the stretch, as a unit tells what it sees, and count
+/// the stretch looked at.
+fn search(world: &mut World, unit: u32, here: [Fx; 3], home: BeaconId, job: SearchJob) {
+    if let Some([x, y]) = job.from {
+        if !beside(world, here, x, y) {
+            go_to_voxel(world, unit, here, [x, y, 0]);
+            return;
+        }
+        world.park_unit(unit);
+        world.look_for_cut(unit, home, job);
+    }
+    world.targets.set_searched(job.target, job.over[1]);
 }
 
 /// Raise a structure going up: walk to it, then add a tick's hit points

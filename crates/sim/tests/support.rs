@@ -1745,6 +1745,10 @@ fn collapse_credits_the_blast() {
     // the first decision after its Stake falls; the hash moved and the run
     // did not (with the strike left out, the old values hold, and the events
     // are the same).
+    // Re-blessed by M7's `sense1b3-news`: a look keeps its unit's kind, and a
+    // unit out of touch that sees a thing of its seat's fall keeps news of it,
+    // both hashed; the hash moved and the run did not (with both left out, the
+    // old values hold).
     let pinned: Vec<(u32, u64)> = first
         .iter()
         .copied()
@@ -1753,9 +1757,9 @@ fn collapse_credits_the_blast() {
     assert_eq!(
         pinned,
         vec![
-            (CUT_TICK - 1, 0xa162_1c55_e313_f72f),
-            (CUT_TICK, 0x9dbb_b870_91db_3035),
-            (CUT_TICK + 1, 0x9d1b_3df7_ec9e_b9a7),
+            (CUT_TICK - 1, 0x74f2_c54f_b8ef_b211),
+            (CUT_TICK, 0xe8a9_7a49_a2d6_7009),
+            (CUT_TICK + 1, 0x9e34_ac7d_1437_a7d3),
         ],
         "the staged blast's chain at the cut"
     );
