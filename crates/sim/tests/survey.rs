@@ -28,7 +28,8 @@ use pharmakos_sim::survey::{REFRESH_INTERVAL, cell_of};
 use pharmakos_sim::tables::{
     AreaKind, BeaconId, ColumnBox, PRIORITY_NORMAL, SeatId, UnitId, UnitKind,
 };
-use pharmakos_sim::world::{DamageOrder, DamageTarget, World, WorldConfig};
+use pharmakos_sim::voxels::{Material, VoxelEdit};
+use pharmakos_sim::world::{DamageOrder, DamageTarget, FileRefused, World, WorldConfig};
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
 use std::path::PathBuf;
 
@@ -179,6 +180,37 @@ fn destroy(world: &mut World, beacon: BeaconId) {
             source: None,
         })
         .expect("the order is filed");
+}
+
+/// Raise a ridge halfway between a post at `from` and `place`, 16 columns east
+/// or west of it, so that the post sees no more of `place`: any machine that
+/// sees an old contact's place empty strikes it off (M7's `sense1b3`), and
+/// what these tests are about is the re-check of a place only a scout can see.
+fn wall_off(runner: &mut Runner, from: [Fx; 3], place: [Fx; 3], feed: &mut Vec<Event>) {
+    let [x, y] = column(from);
+    let ridge = x + 8 * (column(place)[0] - x).signum();
+    for row in (y - 3)..=(y + 5) {
+        let top = runner
+            .world()
+            .voxels()
+            .top_solid_z(ridge, row)
+            .expect("ground");
+        for z in (top + 1)..=(top + 12) {
+            let edit = VoxelEdit::Set {
+                at: [ridge, row, z],
+                material: Material::STONE,
+                by: None,
+            };
+            while let Err(refused) = runner.world_mut().request_voxel_edit(edit) {
+                assert!(
+                    matches!(refused, FileRefused::QueueFull { .. }),
+                    "the edit: {refused:?}"
+                );
+                play(runner, 1, feed);
+            }
+        }
+    }
+    play(runner, 1, feed);
 }
 
 fn pushing(world: World) -> Runner {
@@ -563,11 +595,13 @@ fn the_stalest_sighting_is_refreshed_next() {
     let mut feed = Vec::new();
     play(&mut runner, 10, &mut feed);
     away(runner.world_mut(), first);
+    wall_off(&mut runner, at, east, &mut feed);
     play(&mut runner, 190, &mut feed);
     let second_at = ground(runner.world(), at, -16, 0);
     let second = passer_by(runner.world_mut(), second_at);
     play(&mut runner, 10, &mut feed);
     away(runner.world_mut(), second);
+    wall_off(&mut runner, at, second_at, &mut feed);
 
     let first = AssetId::of_unit(first).unwrap();
     let second = AssetId::of_unit(second).unwrap();
@@ -618,7 +652,10 @@ fn enemy_beacons_come_first() {
     let mut feed = Vec::new();
     play(&mut runner, 10, &mut feed);
     away(runner.world_mut(), raider);
+    wall_off(&mut runner, at, west, &mut feed);
     play(&mut runner, 190, &mut feed);
+    let theirs_at = beacon_at(runner.world(), theirs);
+    wall_off(&mut runner, at, theirs_at, &mut feed);
     destroy(runner.world_mut(), theirs);
     play(&mut runner, 10, &mut feed);
 
@@ -665,6 +702,7 @@ fn the_refresh_pass_takes_over_before_the_lull() {
     let mut feed = Vec::new();
     play(&mut runner, 10, &mut feed);
     away(runner.world_mut(), raider);
+    wall_off(&mut runner, at, east, &mut feed);
     let raider = AssetId::of_unit(raider).unwrap();
     let (place, seen) = remembered(runner.world(), post, raider).expect("seen");
 

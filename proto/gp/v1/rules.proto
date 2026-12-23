@@ -1421,10 +1421,10 @@ message RulesTable {
     // PLACEHOLDER: a unit's room, 32 — owner, at S4's stage demo, measured again by `sense1b`.
     uint32 unit_room = 2;                     // 32
 
-    // How long a unit's place must be seen empty before the machine that
-    // sees it strikes the unit off; a Stake or a building is struck off at
+    // How old a look of a unit must be before a machine that sees its place
+    // empty strikes the unit off; a Stake or a building is struck off at
     // once (the owner's answer to question 6, decisions-log item 351, which
-    // changes item 152 (1), point 6). Read from `sense1b`.
+    // changes item 152 (1), point 6). Read from `sense1b3`.
     uint32 unit_strike_off_ms = 3;            // 60000
 
     // Clusters of ground mended a tick, between all the seats, the oldest

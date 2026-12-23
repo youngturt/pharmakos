@@ -63,6 +63,13 @@ section collects what lands, and the next tag's own pull request renames it to t
   Stakes cabled to the gun's can see.
 - **You learn that a cut-off Stake fell when the news reaches you** (decisions-log item 368), at the
   latest in the next Lull, and so for all that fell with it.
+- **What is seen to be gone leaves the map** (decisions-log item 371). Any of your machines that
+  sees an old contact's place empty takes the contact off, not only a scout: a Stake or a building
+  at once, and a unit once your last look of it is a minute old.
+- **The game now keeps for the map what you remember** (decisions-log item 372): each enemy unit,
+  Stake and building you were told of and do not see now, where and when it was last seen. Marked
+  buildings and Stakes are told as marked units are, and in a Lull a unit still out says for how
+  long. The map itself draws them in a later build.
 - **The Ledger warns you of what your machines may not know** (decisions-log item 369): a raid
   that picks its own target from a Stake with no cable home (`W0721`), a mortar on marks that may
   shell your own raid (`W0722`), and a wall as high as a gun's eye, which may hide what is behind it

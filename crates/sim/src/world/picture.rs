@@ -359,41 +359,46 @@ impl World {
     /// Every look `holder` keeps, in asset order, to `each`. Allocates
     /// nothing.
     pub(crate) fn for_each_look(&self, holder: Holder, mut each: impl FnMut(Look)) {
-        match holder {
+        self.first_look(holder, None, |look| {
+            each(look);
+            None::<()>
+        });
+    }
+
+    /// What `of` answers for the first look `holder` keeps, in asset order and
+    /// past the asset `after` where it names one, that it answers for; `None`
+    /// when it answers for none. It reads no look past that one, so a walk that
+    /// writes the picture between two answers and goes on from the last one's
+    /// asset reads each look once. Allocates nothing.
+    pub(crate) fn first_look<T>(
+        &self,
+        holder: Holder,
+        after: Option<u32>,
+        of: impl FnMut(Look) -> Option<T>,
+    ) -> Option<T> {
+        let passed = |asset: u32| after.is_some_and(|after| asset <= after);
+        let (blocks, row) = match holder {
             Holder::Seat(seat) => {
-                for slot in self.sightings.rows_of(seat) {
-                    if let Some(look) = self.sightings.look(slot) {
-                        each(look);
-                    }
-                }
+                let rows = self.sightings.rows_of(seat);
+                let skip = self
+                    .sightings
+                    .assets()
+                    .get(rows.clone())?
+                    .partition_point(|asset| passed(*asset));
+                return rows
+                    .skip(skip)
+                    .filter_map(|slot| self.sightings.look(slot))
+                    .find_map(of);
             }
-            Holder::Group(row) => {
-                if self
-                    .block_key(holder)
-                    .is_some_and(|key| self.pictures.groups.is_for(row, key))
-                {
-                    self.pictures
-                        .groups
-                        .looks(row)
-                        .iter()
-                        .copied()
-                        .for_each(each);
-                }
-            }
-            Holder::Unit(row) => {
-                if self
-                    .block_key(holder)
-                    .is_some_and(|key| self.pictures.units.is_for(row, key))
-                {
-                    self.pictures
-                        .units
-                        .looks(row)
-                        .iter()
-                        .copied()
-                        .for_each(each);
-                }
-            }
+            Holder::Group(row) => (&self.pictures.groups, row),
+            Holder::Unit(row) => (&self.pictures.units, row),
+        };
+        if !blocks.is_for(row, self.block_key(holder)?) {
+            return None;
         }
+        let looks = blocks.looks(row);
+        let skip = looks.partition_point(|look| passed(look.asset));
+        looks.get(skip..)?.iter().copied().find_map(of)
     }
 
     /// How many looks `holder` keeps: what [`World::look_at`] counts to.
