@@ -24,8 +24,8 @@ use pharmakos_gateway::surface::{InProcess, Surface};
 use pharmakos_gateway::token::{Handle, Subject, Token};
 use pharmakos_proto::gp::api::v1::view_entity::Kind;
 use pharmakos_proto::gp::api::v1::{
-    BeaconSummary, GetBriefingResponse, GetRecapResponse, GetViewResponse, ListBeaconsResponse,
-    ViewEntity,
+    BeaconSummary, GetBeaconResponse, GetBriefingResponse, GetRecapResponse, GetViewResponse,
+    ListBeaconsResponse, ViewEntity,
 };
 use pharmakos_proto::json::Json;
 use pharmakos_sim::encoding::Enc;
@@ -1014,7 +1014,7 @@ fn an_outpost() -> (Surface, BeaconId) {
 struct OwnThings {
     drawn: Vec<ViewEntity>,
     listed: Vec<BeaconSummary>,
-    pages: Vec<BeaconSummary>,
+    pages: Vec<GetBeaconResponse>,
     counted: String,
     covered: Vec<bool>,
 }
@@ -1030,7 +1030,6 @@ impl OwnThings {
 }
 
 fn own_things(surface: &mut Surface, token: &Token) -> OwnThings {
-    use pharmakos_proto::gp::api::v1::GetBeaconResponse;
     let mut drawn = seen(surface, token);
     drawn.retain(|row| row.owner == "seat.0" && row.kind() != Kind::Unit);
     for row in &mut drawn {
@@ -1038,23 +1037,13 @@ fn own_things(surface: &mut Surface, token: &Token) -> OwnThings {
         // The commander walks home and enters its core.
         row.entered = None;
     }
-    let ageless = |mut row: BeaconSummary| {
+    let mut listed = own_rows(surface, token);
+    for row in &mut listed {
         row.last_report_age_ms = row.last_report_age_ms.map(|_| 0);
-        row
-    };
-    let listed: Vec<BeaconSummary> = own_rows(surface, token).into_iter().map(ageless).collect();
+    }
     let pages = ["b_00", "b_01", "b_02"]
         .into_iter()
-        .filter_map(|name| {
-            let params = format!(r#"{{"beacon_id":"{name}"}}"#);
-            let answer = call(surface, token, "get_beacon", &params);
-            let answer = answer.get("result")?;
-            let page: GetBeaconResponse = pharmakos_proto::json::decode_json(
-                &support::canonical_answer("gp.api.v1.GetBeaconResponse", answer),
-            )
-            .expect("a GetBeaconResponse");
-            page.summary.map(ageless)
-        })
+        .filter_map(|name| page_of(surface, token, name))
         .collect();
     OwnThings {
         drawn,
@@ -1063,6 +1052,24 @@ fn own_things(surface: &mut Surface, token: &Token) -> OwnThings {
         counted: units_told(surface, token),
         covered: covered(surface, token),
     }
+}
+
+/// Everything `get_beacon` answers of `name` but its last report's age, or
+/// `None` where it names nothing.
+fn page_of(surface: &mut Surface, token: &Token, name: &str) -> Option<GetBeaconResponse> {
+    let params = format!(r#"{{"beacon_id":"{name}"}}"#);
+    let answer = call(surface, token, "get_beacon", &params);
+    let mut page: GetBeaconResponse = pharmakos_proto::json::decode_json(
+        &support::canonical_answer("gp.api.v1.GetBeaconResponse", answer.get("result")?),
+    )
+    .expect("a GetBeaconResponse");
+    let summary = page.summary.as_mut().expect("a summary");
+    if let Some(age) = &mut summary.last_report_age_ms {
+        *age = 0;
+        // Its sentence says the age too.
+        page.prose.clear();
+    }
+    Some(page)
 }
 
 /// Which features the map summary says the reader's beacons cover.
@@ -1142,6 +1149,84 @@ fn a_stake_that_falls_cut_off_stays_drawn_until_its_fall_is_told() {
     begin(&mut surface);
     step(&mut surface, 5);
     assert_eq!(own_rows(&mut surface, &token).len(), 2, "it stays told");
+}
+
+/// The reader's core on `writ`, with two cut-off Stakes, `b_01` and `b_02`, on
+/// its list among others: protected before and after itself, or each the far
+/// end of a cable it is ordered to lay, between sites on its own ground.
+fn a_core_that_names_its_outposts(writ: MandateKind) -> (Surface, [BeaconId; 2]) {
+    let mut posts = None;
+    let surface = edited(LONG_PUSH_MS, |world| {
+        let home = core(world, ME);
+        let ours = [0, 14].map(|aside| {
+            let at = out(world, FAR, aside);
+            world
+                .place_beacon_directly(ME, at, MandateKind::Survey, PRIORITY_NORMAL)
+                .expect("room for a Stake")
+        });
+        world.set_writ(home, writ);
+        if writ == MandateKind::Defend {
+            let settings = pharmakos_sim::tables::DefendSettings::default();
+            assert!(world.set_defend(home, settings, &[ours[0], home, ours[1]]));
+        } else {
+            // Out of its sphere, so nothing is built and only a fall changes
+            // the list.
+            let site = |world: &mut World, aside: i32| {
+                let at = out(world, FAR - 20, aside);
+                let blueprint = StructureKind::Generator.id();
+                world.add_target(home, blueprint, at).expect("room");
+            };
+            site(world, -8);
+            world.add_cable_target_directly(home, [0, 1]).expect("room");
+            site(world, 0);
+            world.add_cable_target_directly(home, [2, 0]).expect("room");
+        }
+        steps(world, 2);
+        posts = Some(ours);
+    });
+    (surface, posts.expect("the posts"))
+}
+
+/// A Stake in touch whose list names a cut-off one names it still, in its
+/// place, until that one's fall is told: its protect list, and the cables it
+/// is ordered to lay (item 362 (8)). Two fall, one after the other.
+#[test]
+fn a_stakes_lists_name_a_fallen_one_until_its_fall_is_told() {
+    for writ in [MandateKind::Defend, MandateKind::Build] {
+        let (mut surface, posts) = a_core_that_names_its_outposts(writ);
+        let token = seat_token(&mut surface, 0);
+        begin(&mut surface);
+        step(&mut surface, 5);
+        let page = |surface: &mut Surface| page_of(surface, &token, "b_00").expect("the core");
+        let lines = |page: &GetBeaconResponse| -> Vec<String> {
+            let entries = page.lists.iter().flat_map(|list| list.entry_lines.iter());
+            let targets = page.build_target_lines.iter();
+            entries.chain(targets).cloned().collect()
+        };
+        let named = |page: &GetBeaconResponse| -> Vec<bool> {
+            let names = |line: &String| ["b_01", "b_02"].iter().any(|name| line.contains(name));
+            lines(page).iter().map(names).collect()
+        };
+        let before = page(&mut surface);
+        let expected = if writ == MandateKind::Defend {
+            vec![true, false, true]
+        } else {
+            vec![false, true, false, true]
+        };
+        assert_eq!(named(&before), expected, "{before:#?}");
+        for post in posts {
+            damage(&mut surface, DamageTarget::Beacon(post));
+            step(&mut surface, 5);
+            assert!(world_of(&surface).beacons().row_of(post).is_err());
+            assert_eq!(page(&mut surface), before, "{writ:?}, in the Push");
+        }
+        to_the_recap(&mut surface);
+        assert_eq!(page(&mut surface), before, "{writ:?}, in the recap");
+        next_lull(&mut surface);
+        let after = page(&mut surface);
+        assert!(!named(&after).contains(&true), "{after:#?}");
+        assert_eq!(lines(&after).len() + 2, lines(&before).len());
+    }
 }
 
 /// What a seat's beacons cover, in a Push, is what those it was last told of

@@ -626,7 +626,9 @@ impl Surface {
     /// setting its writ holds with what may be written there, and a Build
     /// beacon's targets in the order the Quartermaster reads them. One told at
     /// its last report carries none of it, nor does its prose say how it is
-    /// now ([`Seen::OwnReported`]). Another
+    /// now ([`Seen::OwnReported`]). One that names a Stake whose fall the seat
+    /// was not told names it still, on its protect list and in its cables
+    /// ([`crate::own::LastTold::fallen_lays_of`]). Another
     /// seat's beacon carries none of it, under every fog policy (decision 5).
     ///
     /// # Errors
@@ -691,7 +693,11 @@ impl Surface {
         let mut detail = Vec::new();
         let prose = match known.seen {
             Seen::Own { row } => {
-                let world = self.host()?.world();
+                let host = self.host()?;
+                let world = host.world();
+                let last_told =
+                    crate::own::told_by_report(viewer, host.runner().phase(), &self.fog)
+                        .then_some(&self.last_told);
                 let mandate = view::mandate_from_id(
                     world
                         .beacons()
@@ -702,7 +708,7 @@ impl Surface {
                             Error::internal(said!("the beacon table has no mandate in row {}", row))
                         })?,
                 )?;
-                detail = beacon_detail(world, row, mandate)?;
+                detail = beacon_detail(world, row, mandate, last_told)?;
                 let hp = self.beacon_hit_points(row, id)?;
                 strings::own_beacon(&known.name, view::mandate_name(mandate), hp.0)
             }
@@ -3582,6 +3588,10 @@ fn own_tally(
 ///   whatever it holds, empty included, as a `gp.api.v1.BeaconListRow`
 ///   ([`list_facts`], [`list_row`]); none for Mine or no writ.
 ///
+/// With `last_told`, the seat is told its own things by their last reports:
+/// the rows that went with a Stake whose fall it was not told are answered
+/// where they stood.
+///
 /// # Errors
 ///
 /// [`crate::error::Code::Internal`] when a column lacks the row, or holds a
@@ -3590,6 +3600,7 @@ fn beacon_detail(
     world: &pharmakos_sim::world::World,
     row: usize,
     mandate: pharmakos_sim::seams::MandateKind,
+    last_told: Option<&crate::own::LastTold>,
 ) -> Result<Vec<(String, Json)>, Error> {
     use pharmakos_sim::seams::MandateKind;
     let beacons = world.beacons();
@@ -3656,7 +3667,7 @@ fn beacon_detail(
         out.push((String::from("settings"), Json::Array(settings.rows)));
     }
     if mandate == MandateKind::Build {
-        let targets = build_targets(world, id)?;
+        let targets = build_targets(world, id, last_told)?;
         if !targets.is_empty() {
             // One sentence per target, in its order, from plan-core's words
             // for a Build target (S3's `fixq`, item 6), read off the target
@@ -3691,7 +3702,7 @@ fn beacon_detail(
             out.push((String::from("build_target_lines"), Json::Array(lines)));
         }
     }
-    if let Some(list) = list_facts(world, id, mandate)? {
+    if let Some(list) = list_facts(world, id, mandate, last_told)? {
         out.push((String::from("lists"), Json::Array(vec![list_row(list)])));
     }
     Ok(out)
@@ -3718,7 +3729,8 @@ struct ListFacts {
 /// * a Defend beacon's protect list: the seat's commander first when the list
 ///   holds it (the escort, which the guards serve first), then each protected
 ///   beacon in list order by its name, as the seat names its own beacons; a
-///   beacon that died has left the list (`DefendTable::forget`);
+///   beacon that died has left the list (`DefendTable::forget`), but for one
+///   whose fall `last_told` says the seat was not told, which keeps its place;
 /// * an Attack beacon's avoid areas, in list order, each by its columns.
 ///
 /// # Errors
@@ -3730,6 +3742,7 @@ fn list_facts(
     world: &pharmakos_sim::world::World,
     id: pharmakos_sim::tables::BeaconId,
     mandate: pharmakos_sim::seams::MandateKind,
+    last_told: Option<&crate::own::LastTold>,
 ) -> Result<Option<ListFacts>, Error> {
     use pharmakos_plan_core::render::{self, BeaconList};
     use pharmakos_sim::tables::TargetKind;
@@ -3763,11 +3776,8 @@ fn list_facts(
                     id.raw()
                 ))
             })?;
-            let mut lines = Vec::new();
-            if row.settings.escort {
-                lines.push(render::protected_commander_line());
-            }
             let beacons = world.beacons();
+            let mut names = Vec::new();
             for protected in defend.protected_by(id) {
                 let ordinal = beacons
                     .row_of(protected)
@@ -3779,10 +3789,19 @@ fn list_facts(
                             protected.raw()
                         ))
                     })?;
-                lines.push(render::protected_beacon_line(
-                    &pharmakos_sim::tables::own_beacon_name(ordinal),
-                ));
+                names.push(pharmakos_sim::tables::own_beacon_name(ordinal));
             }
+            if let Some(last_told) = last_told {
+                for (place, protected) in last_told.fallen_protected_by(id) {
+                    let name = told_stake_name(last_told, protected)?;
+                    names.insert(place.min(names.len()), name);
+                }
+            }
+            let mut lines = Vec::new();
+            if row.settings.escort {
+                lines.push(render::protected_commander_line());
+            }
+            lines.extend(names.iter().map(|name| render::protected_beacon_line(name)));
             lines
         }
     };
@@ -4189,7 +4208,8 @@ impl Settings {
 
 /// A Build beacon's targets, in the Quartermaster's order (ascending `order`,
 /// then the table's), each a `gp.v1.BuildTarget` with its anchor as it was
-/// written.
+/// written, and why it waits. A cable ordered to a Stake whose fall
+/// `last_told` says the seat was not told is among them still.
 ///
 /// # Errors
 ///
@@ -4198,6 +4218,7 @@ impl Settings {
 fn build_targets(
     world: &pharmakos_sim::world::World,
     beacon: pharmakos_sim::tables::BeaconId,
+    last_told: Option<&crate::own::LastTold>,
 ) -> Result<Vec<(Json, Option<pharmakos_sim::mandate::TargetBlocked>)>, Error> {
     type Found = (
         u32,
@@ -4267,22 +4288,7 @@ fn build_targets(
             Some([near, _]) => beacon_ref(near),
             None => target_anchor(table, row, description, &features)?,
         };
-        let mut entries = vec![
-            (
-                String::from("blueprint_id"),
-                Json::String(view::structure_subtype(blueprint).to_owned()),
-            ),
-            (String::from("anchor"), anchor),
-        ];
-        if rotation != 0 {
-            entries.push((
-                String::from("rotation_quarter_turns"),
-                Json::Number(rotation.to_string()),
-            ));
-        }
-        if order != 0 {
-            entries.push((String::from("order"), Json::Number(order.to_string())));
-        }
+        let mut entries = target_entries(blueprint, anchor, rotation, order);
         if blueprint == pharmakos_sim::tables::StructureKind::Wall {
             entries.push((String::from("wall_box"), wall_box(table, row)?));
         }
@@ -4292,10 +4298,56 @@ fn build_targets(
         found.push((order, row, Json::Object(entries), wait));
     }
     found.sort_by_key(|(order, row, _, _)| (*order, *row));
-    Ok(found
+    let mut listed: Vec<_> = found
         .into_iter()
-        .map(|(_, _, target, wait)| (target, wait))
+        .map(|(order, _, target, wait)| (order, target, wait))
+        .collect();
+    if let Some(last_told) = last_told {
+        for (place, lay) in last_told.fallen_lays_of(beacon) {
+            let [near, far] = [
+                told_stake_name(last_told, lay.ends[0])?,
+                told_stake_name(last_told, lay.ends[1])?,
+            ];
+            let cable = pharmakos_sim::tables::StructureKind::Cable;
+            let mut entries = target_entries(cable, beacon_ref(&near), lay.rotation, lay.order);
+            entries.push((String::from("cable_to"), beacon_ref_body(&far)));
+            let told = (lay.order, Json::Object(entries), wait_of(lay.wait)?);
+            listed.insert(place.min(listed.len()), told);
+        }
+        // A list its seat has written since still reads in its order.
+        listed.sort_by_key(|(order, _, _)| *order);
+    }
+    Ok(listed
+        .into_iter()
+        .map(|(_, target, wait)| (target, wait))
         .collect())
+}
+
+/// What every Build target says of itself first: its blueprint, its anchor,
+/// and its rotation and its order where they are not zero.
+fn target_entries(
+    blueprint: pharmakos_sim::tables::StructureKind,
+    anchor: Json,
+    rotation: u8,
+    order: u32,
+) -> Vec<(String, Json)> {
+    let mut entries = vec![
+        (
+            String::from("blueprint_id"),
+            Json::String(view::structure_subtype(blueprint).to_owned()),
+        ),
+        (String::from("anchor"), anchor),
+    ];
+    if rotation != 0 {
+        entries.push((
+            String::from("rotation_quarter_turns"),
+            Json::Number(rotation.to_string()),
+        ));
+    }
+    if order != 0 {
+        entries.push((String::from("order"), Json::Number(order.to_string())));
+    }
+    entries
 }
 
 /// A cable target's two Stakes by `b_NN`, near end first as it was written,
@@ -4761,6 +4813,26 @@ fn own_stake_name(
     Ok(pharmakos_sim::tables::own_beacon_name(ordinal))
 }
 
+/// An own Stake's `b_NN` as its seat was last told of it, standing or fallen
+/// untold.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a Stake the seat knows is gone, which
+/// no row [`crate::own::LastTold`] keeps names.
+fn told_stake_name(
+    last_told: &crate::own::LastTold,
+    beacon: pharmakos_sim::tables::BeaconId,
+) -> Result<String, Error> {
+    let held = last_told.known_stake(beacon).ok_or_else(|| {
+        Error::internal(said!(
+            "a kept list row names beacon {}, whose fall was told",
+            beacon.raw()
+        ))
+    })?;
+    Ok(pharmakos_sim::tables::own_beacon_name(held.ordinal))
+}
+
 /// `{"beacon_id": "<name>"}`, a `gp.v1.BeaconRef` by name.
 fn beacon_ref_body(name: &str) -> Json {
     Json::Object(vec![(
@@ -4779,8 +4851,8 @@ fn beacon_ref(name: &str) -> Json {
 ///
 /// # Errors
 ///
-/// [`crate::error::Code::Internal`] when the column lacks the row, or holds an
-/// id no reason the sim defines has.
+/// [`crate::error::Code::Internal`] when the column lacks the row, and as
+/// [`wait_of`].
 fn target_wait_of(
     table: &pharmakos_sim::tables::TargetTable,
     row: usize,
@@ -4792,15 +4864,23 @@ fn target_wait_of(
             row
         ))
     })?;
+    wait_of(waited)
+}
+
+/// The reason a target's wait column names, or `None` for 0, which is none.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for an id no reason the sim defines has.
+fn wait_of(waited: u8) -> Result<Option<pharmakos_sim::mandate::TargetBlocked>, Error> {
     match waited {
         0 => Ok(None),
         id => pharmakos_sim::mandate::TargetBlocked::from_id(id)
             .map(Some)
             .ok_or_else(|| {
                 Error::internal(said!(
-                    "the target table holds wait {} in row {}, which the sim does not define",
-                    id,
-                    row
+                    "a Build target holds wait {}, which the sim does not define",
+                    id
                 ))
             }),
     }
