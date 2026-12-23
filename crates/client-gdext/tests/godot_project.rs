@@ -303,6 +303,7 @@ const SCRIPTS: &[&str] = &[
     "lobby.gd",
     "lobby_shot.gd",
     "mesher_rules.gd",
+    "out_of_touch_shot.gd",
     "picker_shot.gd",
     "playtest.gd",
     "playtest_shot.gd",
@@ -315,6 +316,7 @@ const SCRIPTS: &[&str] = &[
     "sound.gd",
     "strings.gd",
     "templates_shot.gd",
+    "test_view_shot.gd",
     "value_field.gd",
     "values.gd",
     "vista.gd",
@@ -1958,6 +1960,51 @@ fn the_panel_draws_the_this_round_sentence_the_bridge_holds() {
     );
 }
 
+/// The units still out (M7's `sense4-own`): the panel draws whatever sentence the bridge holds,
+/// and hides the heading only when there is none.
+#[test]
+fn the_panel_draws_the_sentence_of_the_units_still_out() {
+    let editor = read("scripts/editor.gd");
+    let state = gd_code(&editor, "_draw_state");
+    assert!(
+        state.contains(&"_draw_units_out(String(state.get(\"units_out\", \"\")))"),
+        "every redraw draws the bridge's sentence: {state:?}"
+    );
+    let draw = gd_code(&editor, "_draw_units_out");
+    assert!(
+        draw.contains(&"_units_out.text = sentence")
+            && draw.contains(&"_units_out_box.visible = sentence != \"\""),
+        "{draw:?}"
+    );
+}
+
+/// The Test view button and its banner follow the view and never the press (M7's `sense4-own`):
+/// the view's word is written in one place, from a view, and cleared in one, when a match is let
+/// go; and a press only asks.
+#[test]
+fn the_test_views_button_and_banner_follow_the_view() {
+    let lobby = read("scripts/lobby.gd");
+    let writes: Vec<&str> = lobby
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("_test_view = "))
+        .collect();
+    assert_eq!(
+        writes,
+        [
+            "_test_view = null",
+            "_test_view = view.get(\"test_view\", null)"
+        ]
+    );
+    assert_eq!(
+        gd_code(&lobby, "_on_test_view_pressed"),
+        [
+            "vista.bridge.watch_command(\"test_view\", 0 if _test_view == true else 1)",
+            "_draw_test_view()"
+        ]
+    );
+}
+
 /// **G, Save as offers the text's own file** (S1's stage demo): Load hands the bridge the
 /// path it read, Save hands it the path it wrote, and Save and Save as read the text's file
 /// back from the bridge's editor, which forgets it for a template's playbook and a carried
@@ -3356,6 +3403,14 @@ fn the_probation_fixtures_are_the_gateways_goldens() {
         ),
         ("scripts/ring_shot.gd", "res://fixtures/view_built.jsonl"),
         ("scripts/ring_shot.gd", "res://fixtures/view_keyframe.jsonl"),
+        (
+            "scripts/out_of_touch_shot.gd",
+            "res://fixtures/view_out_of_touch.jsonl",
+        ),
+        (
+            "scripts/test_view_shot.gd",
+            "res://fixtures/view_test_switch.jsonl",
+        ),
         (
             "scripts/templates_shot.gd",
             "res://fixtures/list_templates_guided.json",

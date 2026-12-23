@@ -83,6 +83,11 @@
 # vista, plays each frame the cues the bridge heard, in 3D; the strip's Volume slider and Mute
 # set the Master bus, for this run only (nothing is remembered).
 #
+# THE TEST VIEW (M7's sense4-own; docs/design/sensing.md, section 7): the strip's Test view button
+# is there only while the view says the match has the gateway's test switch, and a press asks for
+# it to be turned. Whether the button is down, and the banner across the top in a Push, are what
+# the last view said, never the press.
+#
 # BEFORE A MATCH (F6, decisions-log item 126 (3)): the chooser alone. The watch strip (the
 # speed buttons, Skip, Ready, Continue, Director, Follow, Whole map) and the editor's panel are hidden
 # until the host has announced a match, and the status line names the watch speed only in
@@ -118,6 +123,13 @@ const CAPTION_FONT_SIZE := 30
 const CAPTION_OUTLINE := 8
 const CAPTION_BOTTOM := 72.0
 const CAPTION_MARGIN := 160.0
+## The test view's banner: its height, type size and colours. PLACEHOLDER: the test view's banner — OWNER, at S6.
+const BANNER_HEIGHT := 34.0
+const BANNER_FONT_SIZE := 20
+const BANNER_COLOUR := Color(0.93, 0.93, 0.93)
+const BANNER_TEXT := Color(0.10, 0.10, 0.10)
+## Where the column stands, clear of the window's corner.
+const COLUMN_AT := Vector2(12, 12)
 ## The one file the lobby writes: the config line of the last match it started,
 ## with no token in it. It is written whole or not at all, by the bridge's `file_write` (an
 ## atomic replace, `crates/client-gdext/src/write.rs`, S3's `fixq-c`); its format is unchanged.
@@ -139,6 +151,12 @@ var _director: Button
 ## The caption over the vista: the narrator's one line, the gateway's words as sent (the
 ## watch pass's W4, decisions-log item 286).
 var _caption: Label
+## The test switch as the last view said it stands: true or false, or null where there is none.
+var _test_view: Variant = null
+var _test_view_button: Button
+var _banner: Label
+## The column of the status line, the strip and the events, which stands under the banner.
+var _column: VBoxContainer
 ## Whether the match is in a Push, as the last phase change said: the toggle takes a press then.
 var _in_push := false
 ## Whether the player switched the director off with its toggle in this match: later Pushes then
@@ -486,6 +504,24 @@ func director_on() -> bool:
 	return _director != null and _director.button_pressed and vista.bridge.director_on()
 
 
+## The player pressed Test view: the gateway is asked to turn it to the other of what the last
+## view said, and the button goes back to that until a view says otherwise.
+func _on_test_view_pressed() -> void:
+	vista.bridge.watch_command("test_view", 0 if _test_view == true else 1)
+	_draw_test_view()
+
+
+## The Test view button and its banner, from the last view's word.
+func _draw_test_view() -> void:
+	_test_view_button.visible = _test_view != null
+	_test_view_button.set_pressed_no_signal(_test_view == true)
+	# It changes a Push's view and no other.
+	_banner.visible = _test_view == true and _in_push
+	# Clear of the editor's panel while it is open, as the caption is.
+	_banner.offset_right = -(editor.PANEL_WIDTH if editor.visible else 0.0)
+	_column.position = COLUMN_AT + Vector2(0.0, BANNER_HEIGHT if _banner.visible else 0.0)
+
+
 ## The status line for the watch state `state`: the round and phase, the timer, the speed, and
 ## what the lobby and the bridge have to say (a forgotten or unremembered match, a close on a
 ## message, the preset, a refused zero), joined.
@@ -720,6 +756,8 @@ func _offer_chooser(resume_too: bool) -> void:
 	_recap.visible = false
 	_caption.visible = false
 	editor.visible = false
+	_test_view = null
+	_draw_test_view()
 	_resume_button.visible = resume_too and remembered_line() != ""
 	if _remembered_unreadable != "":
 		_status.text += "  " + _remembered_unreadable
@@ -733,6 +771,7 @@ func _on_received(answer: Dictionary) -> void:
 		var view: Dictionary = answer["view"]
 		var first: bool = vista.marker_count() == 0
 		vista.take_view(view)
+		_test_view = view.get("test_view", null)
 		if first and view.get("complete", false):
 			if not vista.open_on_own_commander(editor.PANEL_WIDTH):
 				vista.frame_whole_map()
@@ -744,6 +783,7 @@ func _on_received(answer: Dictionary) -> void:
 		_in_push = answer.get("phase", "") == "push"
 		_director.disabled = not _in_push
 		set_director(_in_push and not _director_declined and not _follow.button_pressed)
+	_draw_test_view()
 	if answer.get("phase_changed", false) and answer.get("phase", "") == "ended":
 		# An ended match keeps its save and its id stays taken (item 113 (11)): the lobby
 		# forgets it, so Resume does not replay its last Push.
@@ -766,9 +806,26 @@ func _build_ui() -> void:
 	# and take the clicks meant for its buttons (F1). The containers here ignore the mouse;
 	# their buttons still take it.
 	var column := VBoxContainer.new()
-	column.position = Vector2(12, 12)
+	column.position = COLUMN_AT
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(column)
+	_column = column
+	# The test view's banner, across the top; it passes the mouse through.
+	_banner = Label.new()
+	_banner.text = Strings.text("lobby_test_view_banner")
+	_banner.accessibility_name = _banner.text
+	_banner.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_banner.offset_bottom = BANNER_HEIGHT
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_banner.add_theme_font_size_override("font_size", BANNER_FONT_SIZE)
+	_banner.add_theme_color_override("font_color", BANNER_TEXT)
+	var backing := StyleBoxFlat.new()
+	backing.bg_color = BANNER_COLOUR
+	_banner.add_theme_stylebox_override("normal", backing)
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.visible = false
+	layer.add_child(_banner)
 	# The caption: large, centred low across the vista as a subtitle, growing upwards when it
 	# wraps, outlined so it reads over ash and ground alike, and passing the mouse through.
 	_caption = Label.new()
@@ -853,6 +910,10 @@ func _build_ui() -> void:
 	_follow = _button(buttons, Strings.text("lobby_follow"), _toggle_follow)
 	_follow.toggle_mode = true
 	_button(buttons, Strings.text("lobby_whole_map"), _whole_map)
+	_test_view_button = _button(buttons, Strings.text("lobby_test_view"), _on_test_view_pressed)
+	_test_view_button.toggle_mode = true
+	_test_view_button.tooltip_text = Strings.text("lobby_test_view_hint")
+	_test_view_button.visible = false
 	var volume_label := Label.new()
 	volume_label.text = Strings.text("lobby_volume")
 	buttons.add_child(volume_label)

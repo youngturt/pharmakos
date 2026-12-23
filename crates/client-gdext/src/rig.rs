@@ -35,6 +35,7 @@
 //! | `get_status` until the phase is known | a keyframe, or the next page of one |
 //! | `end_lull` once the Lull is ready to end | `set_ready`, once the human says so |
 //! | `end_recap` once the human continues | the editor's planning calls, in a Lull |
+//! | `set_unreported_view`, when the human turns a test switch the view offers | |
 //! | `advance_push`, when the pacer says | `get_economy_forecast`, for the meter |
 //! | | `get_recap`, once a recap opens or the match ends |
 //! | | `get_status`, at its open, each Lull's opening and after an accepted seal |
@@ -112,7 +113,7 @@ use crate::enums;
 use crate::error::BridgeError;
 use crate::pacer::{CLOCK_REPORT_US, ClockPhase, KEEPALIVE_US, Timing, clock_text};
 use crate::variant::proto3_integer;
-use crate::view::{read_status, split_footer};
+use crate::view::{TestSwitch, read_status, split_footer};
 
 /// Seat calls the rig sends between two moves of the gateway's clock.
 ///
@@ -193,6 +194,8 @@ enum Purpose {
     Meter,
     /// `get_recap`, for the recap's lines.
     Recap,
+    /// `set_unreported_view`, the test switch (M7's `sense4-own`).
+    TestView,
 }
 
 impl Purpose {
@@ -211,6 +214,7 @@ impl Purpose {
             Self::Plan => "plan",
             Self::Meter => "meter",
             Self::Recap => "recap",
+            Self::TestView => "test_view",
         }
     }
 }
@@ -941,7 +945,8 @@ pub struct Answer {
 /// What the seat connection owes the view and the feed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 struct Due {
-    /// A keyframe: at the start, after a reconnect, and after a refused cursor.
+    /// A keyframe: at the start, after a reconnect, after a refused cursor, and after a turn of
+    /// the test switch.
     keyframe: bool,
     /// A `get_view` from the cursor, because the match moved.
     view: bool,
@@ -968,6 +973,8 @@ struct Wants {
     end_lull: bool,
     end_recap: bool,
     ready: bool,
+    /// What the test switch is to be turned to. No phase's: it is kept over a phase change.
+    test_view: Option<bool>,
 }
 
 /// Whether the phase has a countdown, as the admin connection's latest footer says
@@ -1148,6 +1155,8 @@ pub struct Rig {
     /// The preset the lobby wrote on a new match's config line, to hold the gateway's answer
     /// to; `None` for a Resume, which repeats a remembered line.
     asked_preset: Option<MatchPreset>,
+    /// The test switch as the last view page said it stands ([`Rig::view_told`]).
+    test_switch: TestSwitch,
 }
 
 impl Default for Rig {
@@ -1209,6 +1218,7 @@ impl Rig {
             status_retries: 0,
             status_retry_owed: false,
             asked_preset: None,
+            test_switch: TestSwitch::None,
         }
     }
 
@@ -1496,6 +1506,13 @@ impl Rig {
         }
         if self.wants.end_recap && self.phase == Phase::Recap {
             return Some((Purpose::EndRecap, "end_recap", object(Vec::new())));
+        }
+        if let Some(on) = self.wants.test_view {
+            return Some((
+                Purpose::TestView,
+                "set_unreported_view",
+                object(vec![("on", Json::Bool(on))]),
+            ));
         }
         if self.phase == Phase::Push
             && let Some(ask) = self.timing.pacer.next_ask()
@@ -1876,6 +1893,7 @@ impl Rig {
             }
             Purpose::EndLull => self.wants.end_lull = false,
             Purpose::EndRecap => self.wants.end_recap = false,
+            Purpose::TestView => self.test_view_turned(),
             Purpose::Ready => {
                 // Answered: the line follows the answer.
                 self.wants.ready = false;
@@ -1917,6 +1935,13 @@ impl Rig {
             Purpose::Status => self.take_status(link, result)?,
         }
         Ok(())
+    }
+
+    /// The test switch was turned: how it stands is the next view's word, and a cursor from
+    /// before the turn is refused, so a keyframe is asked for.
+    fn test_view_turned(&mut self) {
+        self.wants.test_view = None;
+        self.due.keyframe = true;
     }
 
     /// Takes in a `get_status` answer's body: what the gateway hosts, and on the seat
@@ -2086,6 +2111,13 @@ impl Rig {
                 self.wants.end_recap = false;
                 if lost {
                     self.admin_reread = Some(purpose.word());
+                }
+            }
+            Purpose::TestView => {
+                self.wants.test_view = None;
+                // A lost answer may have turned it: the view says.
+                if lost {
+                    self.due.keyframe = true;
                 }
             }
             Purpose::Meter => {}
@@ -2487,6 +2519,22 @@ impl Rig {
         if self.phase == Phase::Recap {
             self.wants.end_recap = true;
         }
+    }
+
+    /// A view page said how the test switch stands (M7's `sense4-own`).
+    pub fn view_told(&mut self, test_switch: TestSwitch) {
+        self.test_switch = test_switch;
+    }
+
+    /// The human turned the test switch: asks the gateway for it `on` or off, where the last
+    /// view page said there is one. Answers whether it was asked; what the view then says is
+    /// what is drawn.
+    pub fn ask_test_view(&mut self, on: bool) -> bool {
+        if self.test_switch == TestSwitch::None {
+            return false;
+        }
+        self.wants.test_view = Some(on);
+        true
     }
 
     /// The phase, as the admin connection last heard it.
@@ -3080,6 +3128,75 @@ mod tests {
         assert_eq!(method_of(end), "end_lull");
     }
 
+    /// The admin request `polled` sent of `method`, when it sent one.
+    fn admin_call(sent: &[Outgoing], method: &str) -> Option<Outgoing> {
+        sent.iter()
+            .find(|frame| frame.link == ADMIN && method_of(frame) == method)
+            .cloned()
+    }
+
+    /// The test switch (M7's `sense4-own`): nothing is asked until a view says there is one;
+    /// then a turn is one `set_unreported_view`, and its answer asks for a keyframe, whose word
+    /// is what is drawn.
+    #[test]
+    fn the_test_switch_is_asked_for_only_where_the_view_says_there_is_one() {
+        let mut rig = in_lull();
+        settle(&mut rig, 1);
+        assert!(!rig.ask_test_view(true), "no view said there is one");
+        assert_eq!(rig.wants.test_view, None);
+        rig.view_told(TestSwitch::Off);
+        for on in [true, false] {
+            assert!(rig.ask_test_view(on));
+            let asked = admin_call(&rig.polled(2), "set_unreported_view").expect("asked");
+            assert!(
+                asked.text.contains(&format!("\"on\": {on}")),
+                "{}",
+                asked.text
+            );
+            rig.receive(
+                ADMIN,
+                &answer(id_of(&asked), &format!(r#"{{"on":{on}}}"#), "lull"),
+            )
+            .expect("reads");
+            assert_eq!(rig.test_switch, TestSwitch::Off, "the view's word alone");
+            assert!(rig.due.keyframe, "the view is read afresh for it");
+            let sent = rig.polled(3);
+            assert!(admin_call(&sent, "set_unreported_view").is_none(), "once");
+            settle(&mut rig, 4);
+        }
+        rig.view_told(TestSwitch::None);
+        assert!(!rig.ask_test_view(true), "a view that says there is none");
+    }
+
+    /// A turn the gateway refused is said and not asked again; one whose answer was lost asks
+    /// for a keyframe, which says how the switch stands.
+    #[test]
+    fn a_turn_of_the_test_switch_that_failed_is_not_asked_again() {
+        for (unread, reads_afresh) in [(false, false), (true, true)] {
+            let mut rig = in_lull();
+            settle(&mut rig, 1);
+            rig.view_told(TestSwitch::Off);
+            assert!(rig.ask_test_view(true));
+            let asked = admin_call(&rig.polled(2), "set_unreported_view").expect("asked");
+            let id = id_of(&asked);
+            if unread {
+                rig.receive(ADMIN, &format!(r#"{{"jsonrpc":"2.0","id":{id}}}"#))
+                    .expect_err("neither a result nor an error");
+            } else {
+                rig.receive(
+                    ADMIN,
+                    &format!(
+                        r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32004,"message":"no test switch","data":{{"code":"NOT_FOUND"}}}}}}"#
+                    ),
+                )
+                .expect("a refusal reads");
+                assert_eq!(rig.last_error(), Some("NOT_FOUND: no test switch"));
+            }
+            assert_eq!(rig.wants.test_view, None);
+            assert_eq!(rig.due.keyframe, reads_afresh);
+        }
+    }
+
     #[test]
     fn a_push_is_paced_and_the_seat_follows_each_advance() {
         let mut rig = in_lull();
@@ -3450,6 +3567,7 @@ mod tests {
                     line: None,
                     tampering: crate::view::Tampering::default(),
                     fired: false,
+                    news: crate::view::News::default(),
                 }]);
             }
         };

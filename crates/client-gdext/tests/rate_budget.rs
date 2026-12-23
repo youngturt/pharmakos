@@ -76,6 +76,7 @@ fn own_commander() -> Entity {
         line: None,
         tampering: pharmakos_client_gdext::view::Tampering::default(),
         fired: false,
+        news: pharmakos_client_gdext::view::News::default(),
     }
 }
 

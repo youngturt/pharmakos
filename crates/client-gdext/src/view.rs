@@ -26,9 +26,11 @@
 //!
 //! **No fog logic.** A chunk the seat may not see change is simply never re-sent, and the
 //! client keeps its copy; a chunk that is re-sent replaces the copy. There is no reveal
-//! toggle and no "last known" state here, because the server decides what each viewer is
-//! entitled to (item 107 (5)) and the full-map unlock at elimination or match end is the
-//! server's policy change, arriving as ordinary deltas under the same token.
+//! toggle here, because the server decides what each viewer is entitled to (item 107 (5)) and
+//! the full-map unlock at elimination or match end is the server's policy change, arriving as
+//! ordinary deltas under the same token. An own thing out of touch is an entity the gateway
+//! sends at its last report, and the test switch is asked for and drawn as the view says it
+//! stands ([`News`] and [`TestSwitch`], M7's `sense4-own`): neither is worked out here.
 //!
 //! **No entity bookkeeping.** A listing's entities, joined over its pages (a list past one page
 //! is paged, S3's `outcap`), are the complete visible list once its completing page arrives, so
@@ -50,7 +52,9 @@ use pharmakos_mesher::{
     LightParams, MeshBuffers, Mesher, chunk_view, gpu_surface_bytes,
 };
 use pharmakos_proto::chunk_rle;
-use pharmakos_proto::gp::api::v1::{GetViewResponse, Status, ViewEntity, stake_study, view_entity};
+use pharmakos_proto::gp::api::v1::{
+    GetViewResponse, Status, ViewEntity, remembered_contact, stake_study, view_entity,
+};
 use pharmakos_proto::gp::v1::{build_target, tamper_row};
 use pharmakos_proto::json::{self, Json};
 
@@ -283,6 +287,87 @@ pub struct Entity {
     /// viewer's last listing, in which it was listed too, as sent (`ViewEntity.fired`; the watch
     /// pass's W3b): the gateway's word, never worked out here.
     pub fired: bool,
+    /// What the view says of the seat's news of it, as sent (M7's `sense4-own`).
+    pub news: News,
+}
+
+/// What the view says of a seat's news of one entity, as sent (M7's `sense4-own`;
+/// `docs/design/sensing.md`, section 7): one state, since the gateway never sends two of them on
+/// one entity.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum News {
+    /// Nothing said: the entity is drawn as it stands.
+    #[default]
+    Told,
+    /// An own unit, structure or Stake out of touch, drawn at its last report
+    /// (`ViewEntity.last_report_age_ms` and `age_step`).
+    LastReport(LastReport),
+    /// Drawn by the test switch and not told to the seat (`ViewEntity.unreported`).
+    Unreported,
+    /// An own unit still out in a Lull, drawn as it stands: how long, game milliseconds
+    /// (`ViewEntity.out_ms`).
+    StillOut(NonZeroU32),
+}
+
+/// How old an own thing's last report is, as sent.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LastReport {
+    /// Its age, game milliseconds.
+    pub age_ms: NonZeroU32,
+    /// The step of that age the gateway draws it by: never worked out from the age here.
+    pub step: AgeStep,
+}
+
+/// How old a report is, as a client draws it (`RememberedContact.AgeStep`), youngest first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AgeStep {
+    /// `FRESH`.
+    Fresh,
+    /// `A_MINUTE`.
+    AMinute,
+    /// `THREE_MINUTES`.
+    ThreeMinutes,
+    /// `OLDER`.
+    Older,
+}
+
+impl AgeStep {
+    /// The wire's step, or `None` for one this build has no name for, the unset value among
+    /// them.
+    #[must_use]
+    pub fn of_wire(step: i32) -> Option<Self> {
+        match remembered_contact::AgeStep::try_from(step) {
+            Ok(remembered_contact::AgeStep::Fresh) => Some(Self::Fresh),
+            Ok(remembered_contact::AgeStep::AMinute) => Some(Self::AMinute),
+            Ok(remembered_contact::AgeStep::ThreeMinutes) => Some(Self::ThreeMinutes),
+            Ok(remembered_contact::AgeStep::Older) => Some(Self::Older),
+            Ok(remembered_contact::AgeStep::Unspecified) | Err(_) => None,
+        }
+    }
+
+    /// Its name as the bridge hands it to GDScript, the wire's own lower-case spelling.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Fresh => "fresh",
+            Self::AMinute => "a_minute",
+            Self::ThreeMinutes => "three_minutes",
+            Self::Older => "older",
+        }
+    }
+}
+
+/// The Push view's test switch as the view says it stands
+/// (`GetViewResponse.unreported_view_available` and `unreported_view_on`; M7's `sense4-own`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum TestSwitch {
+    /// The match has none for this viewer.
+    #[default]
+    None,
+    /// It has one, off.
+    Off,
+    /// It has one, on.
+    On,
 }
 
 /// What the view says of tampering on one entity, as sent (M6's `tamp4a`; `study.md`, sections
@@ -630,6 +715,8 @@ pub struct Page {
     pub next_cursor: String,
     /// Whether this is the last page of the view.
     pub complete: bool,
+    /// The test switch, which every page says.
+    pub test_switch: TestSwitch,
 }
 
 /// Splits the `_status` footer off a result object.
@@ -675,8 +762,10 @@ pub fn read_status(footer: &Json) -> Result<Status, BridgeError> {
 ///
 /// [`BridgeError::Schema`] when the result is not a `GetViewResponse`, and
 /// [`BridgeError::View`] when a chunk has no origin, an origin that is not on the chunk
-/// grid, or a run list `chunk_rle` refuses. A refused chunk refuses the page: a page drawn
-/// with a hole in it is indistinguishable from a map with one.
+/// grid, a run list `chunk_rle` refuses, an entity [`entity_of`] refuses, or a test switch
+/// said to be on where there is none. A refused chunk refuses the page: a page drawn with a
+/// hole in it is indistinguishable from a map with one. An entity said to be unreported in a
+/// view whose switch is not on refuses it too, so nothing untold is drawn without its banner.
 pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
     let (body, _) = split_footer(result);
     let response: GetViewResponse =
@@ -708,12 +797,36 @@ pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
         .iter()
         .map(entity_of)
         .collect::<Result<Vec<Entity>, BridgeError>>()?;
+    let test_switch = match (
+        response.unreported_view_available,
+        response.unreported_view_on,
+    ) {
+        (false, false) => TestSwitch::None,
+        (true, false) => TestSwitch::Off,
+        (true, true) => TestSwitch::On,
+        (false, true) => {
+            return Err(BridgeError::View(
+                "the view says its test switch is on and that it has none".to_owned(),
+            ));
+        }
+    };
+    if test_switch != TestSwitch::On
+        && let Some(entity) = entities
+            .iter()
+            .find(|entity| entity.news == News::Unreported)
+    {
+        return Err(BridgeError::View(format!(
+            "the entity {:?} is said to be unreported and the test switch is not on",
+            entity.id
+        )));
+    }
     Ok(Page {
         at_ms: response.at_ms,
         chunks: decoded,
         entities,
         next_cursor: response.next_cursor,
         complete: response.complete,
+        test_switch,
     })
 }
 
@@ -803,6 +916,7 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
     let line = line_of(entity, kind).map_err(refused)?;
     marks_and_weapon_fit(entity, kind).map_err(refused)?;
     let tampering = tampering_of(entity, kind).map_err(refused)?;
+    let news = news_of(entity, kind).map_err(refused)?;
     Ok(Entity {
         id: entity.id.clone(),
         kind,
@@ -825,7 +939,84 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         line,
         tampering,
         fired: entity.fired == Some(true),
+        news,
     })
+}
+
+/// What a view entity says of the seat's news of it (M7's `sense4-own`): the schema sends a
+/// last report on a unit, a structure or a Stake, with its age and the step of it together and
+/// nothing of how the thing is now; time out on a unit; neither on a commander; and never two of
+/// the three words on one entity, nor `unreported` false.
+///
+/// # Errors
+///
+/// Why the news is drawn nowhere the gateway said: an age or a time out of zero or less; an age
+/// without its step, a step without its age, or one this build has no name for; either on
+/// another kind or a commander; a last report beside anything of how the thing is now; two words
+/// at once; `unreported` false.
+fn news_of(entity: &ViewEntity, kind: EntityKind) -> Result<News, &'static str> {
+    let above_zero = |ms: i32, why: &'static str| {
+        u32::try_from(ms)
+            .map_err(|_| why)
+            .and_then(|ms| NonZeroU32::new(ms).ok_or(why))
+    };
+    let commander = kind == EntityKind::Unit && entity.subtype == "commander";
+    let last_report = match (entity.last_report_age_ms, entity.age_step) {
+        (None, 0) => None,
+        (None, _) => return Err("has a last report's step and no age"),
+        (Some(age), step) => Some(LastReport {
+            age_ms: above_zero(age, "has a last report of no age")?,
+            step: AgeStep::of_wire(step)
+                .ok_or("has a last report with no step this build names")?,
+        }),
+    };
+    let still_out = entity
+        .out_ms
+        .map(|out| above_zero(out, "is said to be out for no time"))
+        .transpose()?;
+    match (last_report, entity.unreported, still_out) {
+        (None, None, None) => Ok(News::Told),
+        (Some(report), None, None) => {
+            if commander
+                || !matches!(
+                    kind,
+                    EntityKind::Unit | EntityKind::Structure | EntityKind::Beacon
+                )
+            {
+                return Err("is drawn at a last report and is no unit, structure or Stake");
+            }
+            if says_how_it_is_now(entity, kind) {
+                return Err("is drawn at its last report and says how it is now");
+            }
+            Ok(News::LastReport(report))
+        }
+        (None, Some(true), None) => Ok(News::Unreported),
+        (None, Some(false), None) => Err("is told unreported false, which the view never sends"),
+        (None, None, Some(out)) => {
+            if kind != EntityKind::Unit || commander {
+                return Err("is said to be still out and is no unit that reports");
+            }
+            Ok(News::StillOut(out))
+        }
+        _ => Err("carries two words of the seat's news of it"),
+    }
+}
+
+/// Whether a view entity carries any field the schema leaves unset on a thing drawn at its last
+/// report (`ViewEntity.last_report_age_ms`). A Sentry's heading is not one: it never turns.
+fn says_how_it_is_now(entity: &ViewEntity, kind: EntityKind) -> bool {
+    entity.hp.is_some()
+        || (kind == EntityKind::Unit && entity.heading.is_some())
+        || entity.sphere_radius_voxels.is_some()
+        || entity.study.is_some()
+        || entity.pressed != 0
+        || entity.entered.is_some()
+        || entity.underwritten.is_some()
+        || !entity.guarantors.is_empty()
+        || entity.building.is_some()
+        || entity.stripped.is_some()
+        || entity.in_doubt.is_some()
+        || entity.fired.is_some()
 }
 
 /// What a view entity says of tampering (M6's `tamp4a`): the schema sends a doubt on a Stake
@@ -1212,6 +1403,8 @@ pub struct Applied {
     /// Whether the chunk grid was established or re-established by it — the renderer is
     /// rebuilt when it is.
     pub grid_changed: bool,
+    /// The test switch as the page said it stands.
+    pub test_switch: TestSwitch,
 }
 
 /// The columns of a cable's run from `from` to `to`, both ends included, as the sim walks one
@@ -1563,6 +1756,7 @@ impl ViewModel {
             chunks,
             queued,
             grid_changed,
+            test_switch: page.test_switch,
         })
     }
 
@@ -2730,6 +2924,261 @@ mod tests {
         }
     }
 
+    /// A page of `entities` whose view has the test switch, `on` or off.
+    fn with_switch(entities: Vec<ViewEntity>, on: bool) -> Json {
+        let response = GetViewResponse {
+            entities,
+            complete: true,
+            unreported_view_available: true,
+            unreported_view_on: on,
+            ..GetViewResponse::default()
+        };
+        json::encode_json(&response).expect("encodes")
+    }
+
+    /// `one` at a last report `age` old, drawn by `step`.
+    fn reported(one: &mut ViewEntity, age: i32, step: remembered_contact::AgeStep) {
+        one.last_report_age_ms = Some(age);
+        one.age_step = step.into();
+    }
+
+    /// The seat's news of a thing is carried as sent (M7's `sense4-own`): a last report's age
+    /// and its step, a thing untold, and a unit still out; and nothing on a thing drawn as it
+    /// stands.
+    #[test]
+    fn the_seats_news_is_carried_as_sent() {
+        use remembered_contact::AgeStep as Wire;
+        use view_entity::Kind;
+        let ms = |ms: u32| NonZeroU32::new(ms).expect("above zero");
+        let mut sentry = told("s_1", Kind::Structure, |one| one.heading = Some(16_384));
+        reported(&mut sentry, 60_000, Wire::AMinute);
+        let mut stake = told("b_03", Kind::Beacon, |one| one.reach_voxels = Some(40));
+        reported(&mut stake, 180_000, Wire::ThreeMinutes);
+        let entities = [
+            told("u_1", Kind::Unit, |one| reported(one, 1, Wire::Fresh)),
+            sentry,
+            stake,
+            told("u_2", Kind::Unit, |one| {
+                reported(one, i32::MAX, Wire::Older);
+            }),
+            told("u_3", Kind::Unit, |one| one.out_ms = Some(41_000)),
+            told("u_4", Kind::Unit, |_| ()),
+        ];
+        let page = decode_page(&with_entities(entities.to_vec())).expect("decodes");
+        let news: Vec<News> = page.entities.iter().map(|one| one.news).collect();
+        let at = |age, step| {
+            News::LastReport(LastReport {
+                age_ms: ms(age),
+                step,
+            })
+        };
+        assert_eq!(
+            news,
+            [
+                at(1, AgeStep::Fresh),
+                at(60_000, AgeStep::AMinute),
+                at(180_000, AgeStep::ThreeMinutes),
+                at(2_147_483_647, AgeStep::Older),
+                News::StillOut(ms(41_000)),
+                News::Told,
+            ]
+        );
+        for kind in [
+            Kind::Unit,
+            Kind::Structure,
+            Kind::Beacon,
+            Kind::Shell,
+            Kind::Wreck,
+            Kind::Ruin,
+        ] {
+            let untold = told("x_1", kind, |one| one.unreported = Some(true));
+            let page = decode_page(&with_switch(vec![untold], true)).expect("decodes");
+            assert_eq!(
+                page.entities.first().map(|one| one.news),
+                Some(News::Unreported),
+                "{kind:?}"
+            );
+        }
+    }
+
+    /// The test switch is carried as the view says it stands, and one on where there is none, or
+    /// a thing untold in a view whose switch is not on, refuses the page.
+    #[test]
+    fn the_test_switch_is_the_views_word() {
+        let stands = |page: &Json| decode_page(page).expect("decodes").test_switch;
+        assert_eq!(stands(&with_entities(Vec::new())), TestSwitch::None);
+        assert_eq!(stands(&with_switch(Vec::new(), false)), TestSwitch::Off);
+        assert_eq!(stands(&with_switch(Vec::new(), true)), TestSwitch::On);
+        let on_alone = GetViewResponse {
+            unreported_view_on: true,
+            ..GetViewResponse::default()
+        };
+        let untold = || {
+            vec![told("u_1", view_entity::Kind::Unit, |one| {
+                one.unreported = Some(true);
+            })]
+        };
+        for page in [
+            json::encode_json(&on_alone).expect("encodes"),
+            with_entities(untold()),
+            with_switch(untold(), false),
+        ] {
+            let error = decode_page(&page).expect_err("no gateway sends it");
+            assert!(matches!(error, BridgeError::View(_)), "{error}");
+        }
+    }
+
+    /// Holds each entity to refusing its page, in a view whose test switch is on, with the words
+    /// beside it.
+    fn refused_for(refused: Vec<(ViewEntity, &str)>) {
+        for (one, why) in refused {
+            let said = format!("{one:?}");
+            let error = decode_page(&with_switch(vec![one], true)).expect_err(&said);
+            assert!(
+                matches!(&error, BridgeError::View(words) if words.contains(why)),
+                "{said}: {error}"
+            );
+        }
+    }
+
+    /// Each last report the gateway never sends refuses the page, with its own reason.
+    #[test]
+    fn a_last_report_the_view_never_sends_is_refused() {
+        use remembered_contact::AgeStep as Wire;
+        use view_entity::Kind;
+        const NOW: &str = "says how it is now";
+        const KIND: &str = "is no unit, structure or Stake";
+        let fresh = |kind, write: fn(&mut ViewEntity)| {
+            let mut one = told("x_1", kind, |one| reported(one, 5_000, Wire::Fresh));
+            write(&mut one);
+            one
+        };
+        refused_for(vec![
+            (
+                fresh(Kind::Unit, |one| one.last_report_age_ms = Some(0)),
+                "no age",
+            ),
+            (
+                fresh(Kind::Unit, |one| one.last_report_age_ms = Some(-1)),
+                "no age",
+            ),
+            (
+                fresh(Kind::Unit, |one| one.last_report_age_ms = None),
+                "step and no age",
+            ),
+            (fresh(Kind::Unit, |one| one.age_step = 0), "no step"),
+            (fresh(Kind::Unit, |one| one.age_step = 99), "no step"),
+            (fresh(Kind::Shell, |_| ()), KIND),
+            (fresh(Kind::Wreck, |_| ()), KIND),
+            (fresh(Kind::Ruin, |_| ()), KIND),
+            (
+                fresh(Kind::Unit, |one| one.subtype = "commander".to_owned()),
+                KIND,
+            ),
+            (
+                fresh(Kind::Unit, |one| {
+                    one.hp = Some(1);
+                    one.max_hp = Some(2);
+                }),
+                NOW,
+            ),
+            (fresh(Kind::Unit, |one| one.heading = Some(0)), NOW),
+            (fresh(Kind::Unit, |one| one.fired = Some(true)), NOW),
+            (
+                fresh(Kind::Beacon, |one| one.sphere_radius_voxels = Some(32)),
+                NOW,
+            ),
+            (fresh(Kind::Beacon, |one| one.in_doubt = Some(true)), NOW),
+            (fresh(Kind::Beacon, |one| one.entered = Some(false)), NOW),
+            (
+                fresh(Kind::Beacon, |one| one.underwritten = Some(true)),
+                NOW,
+            ),
+            (
+                fresh(Kind::Beacon, |one| {
+                    one.pressed = view_entity::Grade::Vouched.into();
+                }),
+                NOW,
+            ),
+            (
+                fresh(Kind::Beacon, |one| {
+                    one.grade = view_entity::Grade::Vouched.into();
+                    one.guarantors = vec!["b_01".to_owned()];
+                }),
+                NOW,
+            ),
+            (
+                fresh(Kind::Beacon, |one| {
+                    one.study = Some(pharmakos_proto::gp::api::v1::StakeStudy::default());
+                }),
+                NOW,
+            ),
+            (fresh(Kind::Structure, |one| one.building = Some(true)), NOW),
+            (
+                fresh(Kind::Structure, |one| {
+                    one.reach_voxels = Some(40);
+                    one.stripped = Some(true);
+                }),
+                NOW,
+            ),
+        ]);
+    }
+
+    /// Two words of a seat's news at once, `unreported` false, and time out on what never reports
+    /// or of no length each refuse the page, with their own reason.
+    #[test]
+    fn news_the_view_never_sends_is_refused() {
+        use remembered_contact::AgeStep as Wire;
+        use view_entity::Kind;
+        const TWO: &str = "two words";
+        refused_for(vec![
+            (
+                told("x_1", Kind::Unit, |one| {
+                    reported(one, 5_000, Wire::Fresh);
+                    one.unreported = Some(true);
+                }),
+                TWO,
+            ),
+            (
+                told("x_1", Kind::Unit, |one| {
+                    reported(one, 5_000, Wire::Fresh);
+                    one.out_ms = Some(1);
+                }),
+                TWO,
+            ),
+            (
+                told("x_1", Kind::Unit, |one| {
+                    one.out_ms = Some(1);
+                    one.unreported = Some(true);
+                }),
+                TWO,
+            ),
+            (
+                told("x_1", Kind::Unit, |one| one.unreported = Some(false)),
+                "unreported false",
+            ),
+            (
+                told("x_1", Kind::Unit, |one| one.out_ms = Some(0)),
+                "for no time",
+            ),
+            (
+                told("x_1", Kind::Unit, |one| one.out_ms = Some(-1)),
+                "for no time",
+            ),
+            (
+                told("x_1", Kind::Structure, |one| one.out_ms = Some(1)),
+                "no unit that reports",
+            ),
+            (
+                told("x_1", Kind::Unit, |one| {
+                    one.out_ms = Some(1);
+                    one.subtype = "commander".to_owned();
+                }),
+                "no unit that reports",
+            ),
+        ]);
+    }
+
     /// Cases the view's damage property plays.
     const DAMAGE_CASES: u64 = 3_000;
 
@@ -2839,8 +3288,9 @@ mod tests {
     }
 
     /// The view's decoder of an answer from outside the client, under damage, over a page that
-    /// holds a guarantor, a ward, a unit and a pressed Stake: only the typed error escapes,
-    /// never a panic, and a page it does read holds no surety the view never sends (the global
+    /// holds a guarantor, a ward, a unit, a pressed Stake, and a unit and a Stake at their last
+    /// reports, a unit untold and one still out: only the typed error escapes, never a panic,
+    /// and a page it does read holds no surety and no news the view never sends (the global
     /// verification rule for a decoder of outside input; `sur4`'s review). Each field is bounded
     /// by the transport's frame cap, as `marked_by` is, so no count of its own is read.
     #[test]
@@ -2859,7 +3309,28 @@ mod tests {
         unit.marked_by = vec!["b_01".to_owned()];
         unit.unconfirmed = Some(true);
         pressed.in_doubt = Some(true);
-        let whole = with_entities(vec![guarantor, ward, pressed, unit, at_work(|_| ())]);
+        let mut away = entity("u_2", view_entity::Kind::Unit, "seat.0");
+        reported(&mut away, 5_000, remembered_contact::AgeStep::Fresh);
+        let mut cut_off = entity("b_04", view_entity::Kind::Beacon, "seat.0");
+        reported(&mut cut_off, 200_000, remembered_contact::AgeStep::Older);
+        let mut untold = entity("u_3", view_entity::Kind::Unit, "seat.1");
+        untold.unreported = Some(true);
+        let mut out = entity("u_4", view_entity::Kind::Unit, "seat.0");
+        out.out_ms = Some(41_000);
+        let whole = with_switch(
+            vec![
+                guarantor,
+                ward,
+                pressed,
+                unit,
+                at_work(|_| ()),
+                away,
+                cut_off,
+                untold,
+                out,
+            ],
+            true,
+        );
         if let Err(error) = decode_page(&whole) {
             panic!("the whole page decodes: {error}");
         }
@@ -2879,6 +3350,22 @@ mod tests {
                             holdfast.grade == Grade::Vouched && holdfast.pressed.is_none()
                         });
                         let told = &one.tampering;
+                        let stands_now = one.hp.is_some()
+                            || one.ring.is_some()
+                            || one.fired
+                            || told.in_doubt
+                            || told.stripped
+                            || (one.kind == EntityKind::Unit && one.heading.is_some());
+                        assert!(
+                            match one.news {
+                                News::Told => true,
+                                News::LastReport(_) => !stands_now && one.subtype != "commander",
+                                News::Unreported => page.test_switch == TestSwitch::On,
+                                News::StillOut(_) =>
+                                    one.kind == EntityKind::Unit && one.subtype != "commander",
+                            },
+                            "case {case}: news read where the view never sends it: {one:?}"
+                        );
                         assert!(
                             (!told.in_doubt || one.kind == EntityKind::Beacon)
                                 && (!told.unconfirmed || !one.marked_by.is_empty())

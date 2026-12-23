@@ -10,9 +10,9 @@
 # complete visible list the last completing page of the view carried: an id absent from
 # it is gone, so the markers are replaced, never merged (decisions-log item 107 (5)).
 #
-# There is no visibility rule in this file, and no switch that shows more: the full-map
-# unlock at elimination or match end is the gateway's policy change and arrives as
-# ordinary view pages under the same token. The source-text test
+# There is no visibility rule in this file: the full-map unlock at elimination or match end
+# is the gateway's policy change and arrives as ordinary view pages under the same token, and
+# so does what its test switch (the lobby's Test view button) adds. The source-text test
 # `crates/client-gdext/tests/unlock.rs` holds every script in godot/ to that.
 #
 # Entities are placeholder primitives until the art pass (skeleton plan T16). Positions
@@ -50,6 +50,12 @@
 # beacon is sent no radius, so it carries no ring. The ring is a view of a number: it computes
 # no reach and nothing reads it back. It follows the view through a Push as in a Lull, and is
 # redrawn when the radius the view sends changes.
+#
+# M7 (sense4-own; docs/design/fog-brief.md, parts 2, 5 and 6): what the view says of the seat's news
+# of a thing is drawn as sent. An own thing out of touch stands at its last report under ash, more
+# of it at each step the gateway names (`REPORT_ASH`); a thing the seat was not told, which only the
+# gateway's test switch sends, has a white dashed outline and a tag; and a unit still out in a Lull
+# has a tag. Nothing here compares an age or knows whether the switch is on.
 
 extends Node3D
 
@@ -152,6 +158,23 @@ const STRIPPED_COLOUR := Color(1.0, 0.30, 0.25)
 const UNCONFIRMED_LINE_COLOUR := Color(1.0, 0.30, 0.85, 0.35)
 const WORK_COLOUR := Color(1.0, 0.90, 0.55)
 const WORK_PIXEL := 0.03
+## An own thing out of touch, at its last report (M7's sense4-own): how much ash each step the
+## gateway names lays on it, as a share of its figure's colour, and of the height of a Stake's post,
+## whose glow is left alone. The oldest step stays under 1, so a figure stays readable. A unit and a
+## structure keep an outline in their owner's colour.
+## PLACEHOLDER: the ash colours a step — OWNER, at S6.
+const REPORT_ASH := {"fresh": 0.25, "a_minute": 0.5, "three_minutes": 0.75, "older": 0.92}
+const ASH_COLOUR := Color(0.56, 0.55, 0.53)
+const OUTLINE_WIDTH := 0.12
+const ASH_SLEEVE := 0.15
+const NEWS_PIXEL := 0.03
+const REPORT_COLOUR := Color(0.82, 0.81, 0.78)
+## A thing the seat was not told, as the test switch's view sends it: a white dashed outline, its
+## dashes' length in voxels, and how far off the body it stands; and the tags' colour.
+## PLACEHOLDER: the test view's outline and the tags' looks — OWNER, at S6.
+const UNTOLD_COLOUR := Color(1.0, 1.0, 1.0)
+const UNTOLD_DASH := 0.3
+const UNTOLD_GAP := 0.2
 const ARC_LIFT := 0.12
 const ARC_HALF_TURN := PI / 4.0
 const ARC_SEGMENTS := 24
@@ -207,8 +230,11 @@ var _markers := {}
 
 ## The cables the view sent (S4's slice 3), drawn as lines between two beacon markers and never
 ## as markers of their own: id -> {"ends": Array of two beacon ids, "whole": bool, "cut_at":
-## Vector3i, or null where the view sent none}.
+## Vector3i, or null where the view sent none, "unreported": bool}.
 var _cables := {}
+
+## The tag of each cable the view says the seat was not told is cut (M7's sense4-own), by its id.
+var _cable_tags := {}
 
 ## Each cable's ground, by its id: the voxel a thing would stand in over each column of its run,
 ## walked as the sim walks one, in order from its first end (`bridge.view_ground_line`); empty
@@ -334,7 +360,8 @@ func marker_count() -> int:
 
 ## The beacons drawn: `id` (the `b_NN` id `get_beacon` takes), `owner`, and `position`, the
 ## middle of the marker in the world, for the editor to pick by screen distance; `at`, the voxel
-## the view names; `in_doubt` and `stripped` where sent (M6's tamp4a); and its
+## the view names; `in_doubt` and `stripped` where sent (M6's tamp4a); `last_report` where the
+## Stake is out of touch (M7's sense4-own); and its
 ## holdfast as the view sent it, `grade`, `pressed`, `entered`, `underwritten` and `guarantors`,
 ## each only where sent (S4's slice 2; M4's surety), which is how the editor knows a Stake's
 ## words and which presses to offer; and `study`, a Stake's study as sent, where sent (M5's
@@ -360,6 +387,8 @@ func beacon_of(id: String) -> Dictionary:
 	for key in ["in_doubt", "stripped"]:
 		if (marker["tampering"] as Dictionary).has(key):
 			beacon[key] = marker["tampering"][key]
+	if (marker["news"] as Dictionary).has("last_report"):
+		beacon["last_report"] = marker["news"]["last_report"]
 	if not (marker["study"] as Dictionary).is_empty():
 		beacon["study"] = (marker["study"] as Dictionary).duplicate(true)
 	return beacon
@@ -470,6 +499,8 @@ func _draw_links() -> void:
 			var centre := _cut_centre(cable["cut_at"], ground, from, to)
 			_line(points, colours, centre - Vector3(CUT_ARM, 0.0, CUT_ARM), centre + Vector3(CUT_ARM, 0.0, CUT_ARM), CUT_COLOUR)
 			_line(points, colours, centre - Vector3(CUT_ARM, 0.0, -CUT_ARM), centre + Vector3(CUT_ARM, 0.0, -CUT_ARM), CUT_COLOUR)
+		if cable["unreported"]:
+			_dashes(points, colours, from + lift, to + lift, UNTOLD_COLOUR)
 	# A surety's line, from each guarantor the view names to its ward, both drawn as beacons.
 	for id in _markers:
 		var ward: Dictionary = _markers[id]
@@ -668,19 +699,20 @@ static func _line(points: PackedVector3Array, colours: PackedColorArray, from: V
 
 
 ## A dashed line from `from` to `to` in `colour`: dashes of `DASH` with gaps of `DASH`, the first
-## starting `shift` along it (0 to two dashes), so a shift that grows makes the dashes run.
-static func _dashes(points: PackedVector3Array, colours: PackedColorArray, from: Vector3, to: Vector3, colour: Color, shift: float = 0.0) -> void:
+## starting `shift` along it (0 to two dashes), so a shift that grows makes the dashes run; or of
+## `dash` where one is given.
+static func _dashes(points: PackedVector3Array, colours: PackedColorArray, from: Vector3, to: Vector3, colour: Color, shift: float = 0.0, dash: float = DASH) -> void:
 	var length := from.distance_to(to)
 	if length <= 0.0:
 		return
 	var along := (to - from) / length
-	var start := shift - DASH * 2.0
+	var start := shift - dash * 2.0
 	while start < length:
 		var begin := maxf(start, 0.0)
-		var end := minf(start + DASH, length)
+		var end := minf(start + dash, length)
 		if end > begin:
 			_line(points, colours, from + along * begin, from + along * end, colour)
-		start += DASH * 2.0
+		start += dash * 2.0
 
 
 func _show(entities: Array, snap: bool) -> void:
@@ -691,7 +723,7 @@ func _show(entities: Array, snap: bool) -> void:
 		var at: Vector3i = entity["at"]
 		# A cable is a line between two beacons, drawn by `_draw_links` (S4's slice 3).
 		if String(entity["kind"]) == "cable":
-			_cables[id] = {"ends": entity.get("cable_ends", []), "whole": entity.get("whole", false), "cut_at": entity.get("cut_at", null)}
+			_cables[id] = {"ends": entity.get("cable_ends", []), "whole": entity.get("whole", false), "cut_at": entity.get("cut_at", null), "unreported": entity.get("unreported", false)}
 			continue
 		# The sim's axes are x east, y north, z up; the world's are x, y up, z north. A
 		# marker stands on the voxel it names, centred in it.
@@ -732,6 +764,8 @@ func _show(entities: Array, snap: bool) -> void:
 				"line": String(entity.get("line", "")),
 				"name": named.text if named != null else "",
 				"tampering": {},
+				"news": {},
+				"colour": _fill_of(node).albedo_color,
 				"marked_by": [],
 			}
 		var marker: Dictionary = _markers[id]
@@ -746,6 +780,7 @@ func _show(entities: Array, snap: bool) -> void:
 		_set_holdfast(marker, entity)
 		_set_study(marker, entity)
 		_set_tampering(marker, entity)
+		_set_news(marker, entity)
 		if snap:
 			marker["node"].position = goal
 	for id in _markers.keys():
@@ -771,6 +806,7 @@ func _show(entities: Array, snap: bool) -> void:
 	_ground_keys = keys
 	_ground_stale = false
 	_build_ribbons()
+	_tag_cables()
 
 
 ## Whether a drawn marker still has the shape and colour `entity` asks for: its kind, its
@@ -1108,6 +1144,158 @@ static func _tampering(sent: Dictionary) -> Node3D:
 		var work: Dictionary = sent["hand_work"]
 		marks.add_child(_mark("Work", Strings.text("hand_work", {"title": work["title"], "left": work["left"]}), WORK_COLOUR, WORK_PIXEL, 0.0))
 	return marks
+
+
+## Draws what the view sent of the seat's news of one marker (M7's sense4-own): `last_report`,
+## `unreported` or `still_out`, never two of them (the bridge refuses the page), redrawn when it
+## changes and taken away when the view sends none. Only the words change while a last report's age
+## grows within its step.
+func _set_news(marker: Dictionary, entity: Dictionary) -> void:
+	var sent := {}
+	for key in ["last_report", "unreported", "still_out"]:
+		if entity.has(key):
+			sent[key] = entity[key]
+	if sent == marker["news"]:
+		return
+	var node: Node3D = marker["node"]
+	var drawn := node.get_node_or_null("News")
+	var was := String((marker["news"] as Dictionary).get("last_report", {}).get("step", ""))
+	marker["news"] = sent
+	var beacon: bool = marker["kind"] == "beacon"
+	var step := String((sent.get("last_report", {}) as Dictionary).get("step", ""))
+	if drawn != null and step != "" and step == was:
+		(drawn.get_node("Words") as Label3D).text = _news_words(String(entity["id"]), beacon, sent)
+		return
+	if drawn != null:
+		node.remove_child(drawn)
+		drawn.queue_free()
+	var body: MeshInstance3D = node.get_node("Body")
+	var fill := _fill_of(node)
+	fill.albedo_color = marker["colour"]
+	if sent.is_empty():
+		return
+	var news := Node3D.new()
+	news.name = "News"
+	var words := _mark("Words", _news_words(String(entity["id"]), beacon, sent), REPORT_COLOUR if step != "" else UNTOLD_COLOUR, NEWS_PIXEL, 0.0)
+	# Over a marker's other marks and words: a body's middle stands half its height over its feet.
+	words.position.y = TAMPER_LIFT + BOOK_LIFT if beacon else body.position.y * 2.0 + BAR_LIFT + NAME_LIFT * 3.0
+	news.add_child(words)
+	if step != "":
+		if not REPORT_ASH.has(step):
+			push_warning(Strings.text("report_step_unnamed", {"step": step}))
+		else:
+			var ash: float = REPORT_ASH[step]
+			if beacon:
+				news.add_child(_sleeve(body, ash))
+			else:
+				fill.albedo_color = (marker["colour"] as Color).lerp(ASH_COLOUR, ash)
+				news.add_child(_outline(body, marker["colour"]))
+	elif sent.has("unreported"):
+		news.add_child(_untold_outline(body))
+	node.add_child(news)
+
+
+## The words over a marker whose news the view sent, each time as the bridge handed it over.
+static func _news_words(id: String, beacon: bool, sent: Dictionary) -> String:
+	if sent.has("last_report"):
+		return Strings.text("report_stake" if beacon else "report_unit", {"name": id, "age": sent["last_report"]["age"]})
+	return Strings.text("report_untold" if sent.has("unreported") else "report_still_out")
+
+
+## The paint of a marker's body, which its nose shares.
+static func _fill_of(node: Node3D) -> StandardMaterial3D:
+	return ((node.get_node("Body") as MeshInstance3D).mesh as PrimitiveMesh).material
+
+
+## Ash on a Stake's post, from its foot up `share` of its height: over the post's glow, never a
+## dimmer glow, which is a brownout's look.
+static func _sleeve(body: MeshInstance3D, share: float) -> MeshInstance3D:
+	var post := (body.mesh as BoxMesh).size
+	var ash := BoxMesh.new()
+	ash.size = Vector3(post.x + ASH_SLEEVE, post.y * share, post.z + ASH_SLEEVE)
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = ASH_COLOUR
+	ash.material = paint
+	var sleeve := MeshInstance3D.new()
+	sleeve.name = "Ash"
+	sleeve.mesh = ash
+	sleeve.position = Vector3(0.0, ash.size.y * 0.5, 0.0)
+	return sleeve
+
+
+## An outline round `body` in `colour`: the body's own mesh grown a little, seen from inside.
+static func _outline(body: MeshInstance3D, colour: Color) -> MeshInstance3D:
+	var size := body.mesh.get_aabb().size
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color(colour.r, colour.g, colour.b)
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.cull_mode = BaseMaterial3D.CULL_FRONT
+	var outline := MeshInstance3D.new()
+	outline.name = "Outline"
+	outline.mesh = body.mesh
+	outline.material_override = paint
+	outline.position = body.position
+	outline.scale = (size + Vector3.ONE * OUTLINE_WIDTH * 2.0) / size
+	return outline
+
+
+## A white dashed outline round `body`, along the edges of the box that holds it.
+static func _untold_outline(body: MeshInstance3D) -> MeshInstance3D:
+	var box := body.mesh.get_aabb().grow(UNTOLD_GAP)
+	var points := PackedVector3Array()
+	var colours := PackedColorArray()
+	for from in 8:
+		for axis in [1, 2, 4]:
+			if (from & axis) == 0:
+				_dashes(points, colours, box.get_endpoint(from), box.get_endpoint(from | axis), UNTOLD_COLOUR, 0.0, UNTOLD_DASH)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	var lines := ArrayMesh.new()
+	lines.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = UNTOLD_COLOUR
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lines.surface_set_material(0, paint)
+	var outline := MeshInstance3D.new()
+	outline.name = "Untold"
+	outline.mesh = lines
+	outline.position = body.position
+	return outline
+
+
+## Tags each cable the view says the seat was not told is cut, over its cut, or its middle where
+## the view sent no cut; its dashes are `_draw_links`'.
+func _tag_cables() -> void:
+	for id in _cable_tags:
+		(_cable_tags[id] as Node).queue_free()
+	_cable_tags = {}
+	for id in _cables:
+		var cable: Dictionary = _cables[id]
+		var ends: Array = cable["ends"]
+		if not cable["unreported"] or ends.size() != 2 or not _is_kind(String(ends[0]), "beacon") or not _is_kind(String(ends[1]), "beacon"):
+			continue
+		var from: Vector3 = _markers[String(ends[0])]["target"]
+		var to: Vector3 = _markers[String(ends[1])]["target"]
+		var over := from.lerp(to, 0.5)
+		if cable["cut_at"] is Vector3i:
+			over = _cut_centre(cable["cut_at"], _cable_ground.get(id, []), from, to)
+		var tag := _mark("Untold", Strings.text("report_untold"), UNTOLD_COLOUR, NEWS_PIXEL, 0.0)
+		tag.position = over + Vector3(0.0, MARK_TO_LIFT, 0.0)
+		_holder.add_child(tag)
+		_cable_tags[id] = tag
+
+
+## The news of the thing the view calls `id`, as sent; empty for none.
+func news_of(id: String) -> Dictionary:
+	if not _markers.has(id):
+		return {}
+	return (_markers[id]["news"] as Dictionary).duplicate(true)
+
+
+## The cables tagged as untold, by id, for a check.
+func untold_cables() -> Array:
+	return _cable_tags.keys()
 
 
 ## One mark of words, facing the camera, `across` voxels east of the marks' middle.

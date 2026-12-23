@@ -349,6 +349,7 @@ func _check_the_view(failures: Array[String]) -> void:
 	_check_the_logs(failures)
 	await _check_the_playtest_lobby(failures)
 	await _check_the_director(failures)
+	await _check_the_test_switch(failures)
 	await _check_the_narrator(failures)
 	await _check_the_sound(failures)
 	await _check_playtest_off_costs_nothing(failures)
@@ -1179,6 +1180,8 @@ func _check_the_rig_backed_panel(stage: SubViewport, editor: CanvasLayer, failur
 	await _check_the_roll_and_the_network(editor, bridge, failures)
 	await _check_a_surety(editor, bridge, failures)
 	await _check_tampering(editor, bridge, failures)
+	_check_own_out_of_touch(editor.vista, failures)
+	await _check_units_still_out(editor, bridge, failures)
 	_check_a_cable_is_a_ribbon_over_the_ground(editor.vista, failures)
 	await _check_the_ready_line_through_the_rig(bridge, failures)
 	await _check_load_through_its_button(stage, editor, bridge, failures)
@@ -2176,6 +2179,177 @@ func _check_a_surety(editor: CanvasLayer, bridge: Node, failures: Array[String])
 	vista._draw_links()
 
 
+## **A seat's own things out of touch** (M7's `sense4-own`), from the shot's page through the
+## bridge: each stands at its last report, under more ash at each step the page names, with an
+## outline in the seat's colour and its age in words; the cut-off Stake keeps its glow and its
+## panel says so; and nothing in touch changes. Then an age that grows within its step redraws the
+## words alone, and a page that says nothing of the news takes all of it away.
+func _check_own_out_of_touch(vista: Node3D, failures: Array[String]) -> void:
+	vista.configure()
+	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
+		vista.bridge.view_apply(line)
+	vista.take_view({"entities": []})
+	var page := FileAccess.get_file_as_string("res://fixtures/view_out_of_touch.jsonl")
+	var view: Dictionary = vista.bridge.view_apply(page)
+	vista.take_view(view)
+	vista.settle_markers()
+	var paint := func(id: String) -> StandardMaterial3D: return ((vista.marker_node(id).get_node("Body") as MeshInstance3D).mesh as PrimitiveMesh).material
+	var own: Color = vista.OWN_COLOUR
+	var last := 0.0
+	for case in [["u_3", "fresh", "0:20"], ["u_4", "a_minute", "1:20"], ["u_5", "three_minutes", "3:40"], ["u_6", "older", "6:40"]]:
+		var id: String = case[0]
+		if vista.news_of(id) != {"last_report": {"step": case[1], "age": case[2]}}:
+			failures.append("out of touch: %s's news is %s, not %s" % [id, vista.news_of(id), case])
+			continue
+		var share: float = vista.REPORT_ASH[case[1]]
+		var words: Label3D = vista.marker_node(id).get_node("News/Words")
+		var outline: MeshInstance3D = vista.marker_node(id).get_node("News/Outline")
+		if share <= last or share >= 1.0 or not (paint.call(id) as StandardMaterial3D).albedo_color.is_equal_approx(own.lerp(vista.ASH_COLOUR, share)):
+			failures.append("out of touch: %s at `%s` is not under more ash than the step before" % [id, case[1]])
+		if words.text != "last report %s ago" % case[2] or (outline.material_override as StandardMaterial3D).albedo_color != own:
+			failures.append("out of touch: %s says `%s`, or has no outline in its seat's colour" % [id, words.text])
+		last = share
+	# Where the page says each stands, and nowhere else.
+	var count := 0
+	for entity in view["entities"]:
+		if entity["kind"] == "cable":
+			continue
+		count += 1
+		var at: Vector3i = entity["at"]
+		var feet: Vector3 = vista.marker_node(entity["id"]).position
+		if Vector3i(int(floor(feet.x)), int(floor(feet.z)), int(round(feet.y))) != at:
+			failures.append("out of touch: %s stands at %s, not at %s" % [entity["id"], feet, at])
+		if not entity.has("last_report") and vista.marker_node(entity["id"]).has_node("News"):
+			failures.append("out of touch: %s is in touch and drawn as if not" % entity["id"])
+	if vista.marker_count() != count:
+		failures.append("out of touch: %d markers for the page's %d things" % [vista.marker_count(), count])
+	var post: StandardMaterial3D = paint.call("b_02")
+	var lit: StandardMaterial3D = paint.call("b_01")
+	if not post.emission_enabled or post.emission != lit.emission or post.emission_energy_multiplier != lit.emission_energy_multiplier or post.albedo_color != lit.albedo_color:
+		failures.append("out of touch: the cut-off Stake's glow is not the one it had")
+	var ash: MeshInstance3D = vista.marker_node("b_02").get_node_or_null("News/Ash")
+	var tall := ((vista.marker_node("b_02").get_node("Body") as MeshInstance3D).mesh as BoxMesh).size.y
+	if ash == null or not is_equal_approx((ash.mesh as BoxMesh).size.y, tall * float(vista.REPORT_ASH["three_minutes"])) or vista.ring_of("b_02") > 0:
+		failures.append("out of touch: the cut-off Stake's post has no ash of its step, or a ring no view sent")
+	var panel := EditorPanel.beacon_panel(vista.beacon_of("b_02"), "")
+	if not panel.ends_with("; no word for 3:40") or "no word" in EditorPanel.beacon_panel(vista.beacon_of("b_01"), ""):
+		failures.append("out of touch: the cut-off Stake's panel says `%s`" % panel)
+	var kept: Node = vista.marker_node("u_4").get_node("News/Outline")
+	vista.take_view(vista.bridge.view_apply(page.replace("\"last_report_age_ms\": 80000", "\"last_report_age_ms\": 81000")))
+	if (vista.marker_node("u_4").get_node("News/Words") as Label3D).text != "last report 1:21 ago" or vista.marker_node("u_4").get_node("News/Outline") != kept:
+		failures.append("out of touch: a report a second older is not drawn by its words alone")
+	var found := RegEx.create_from_string(",\"last_report_age_ms\": [0-9]+,\"age_step\": \"[a-z_]+\"")
+	vista.take_view(vista.bridge.view_apply(found.sub(page, "", true)))
+	for id in ["u_3", "u_4", "u_5", "u_6", "s_2", "b_02"]:
+		if vista.marker_node(id).has_node("News") or not vista.news_of(id).is_empty() or (id != "b_02" and (paint.call(id) as StandardMaterial3D).albedo_color != own):
+			failures.append("out of touch: %s is back in touch and still drawn as if not" % id)
+	vista.take_view({"entities": []})
+	vista.settle_markers()
+	print("[client-check] out of touch: four steps of ash, a cut-off Stake with its glow, each at its last report")
+
+
+## **The units still out in a Lull** (M7's `sense4-own`): the panel shows the gateway's sentence
+## of them as the briefing worded it, and nothing when it told none; and a unit the view says is
+## still out stands where it is with its tag, in its own colour.
+func _check_units_still_out(editor: CanvasLayer, bridge: Node, failures: Array[String]) -> void:
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return String(state.get("units_out", "")) != "")
+	editor._draw_state(bridge.editor_state())
+	if editor.units_out_text() != UNITS_OUT:
+		failures.append("units still out: the panel says `%s`, not the gateway's `%s`" % [editor.units_out_text(), UNITS_OUT])
+	editor._draw_units_out("")
+	if editor.units_out_text() != "" or editor._units_out_box.visible:
+		failures.append("units still out: the box stays with nothing to say")
+	editor._draw_state(bridge.editor_state())
+	var vista: Node3D = editor.vista
+	var view := func(out: String) -> Dictionary: return vista.bridge.view_apply("{\"entities\":[{\"id\":\"u_3\",\"kind\":\"unit\",\"subtype\":\"mining_drone\",\"owner\":\"seat.0\",\"at\":{\"x\":42,\"y\":186,\"z\":30},\"title\":\"Mining drone\"%s}],\"next_cursor\":\"c9\",\"complete\":true,\"_status\":{\"phase\":\"lull\",\"phase_remaining_ms\":180000,\"round\":2}}" % out)
+	vista.take_view(view.call(",\"out_ms\":41000"))
+	vista.settle_markers()
+	var unit: Node3D = vista.marker_node("u_3")
+	var paint: StandardMaterial3D = ((unit.get_node("Body") as MeshInstance3D).mesh as PrimitiveMesh).material
+	if not unit.has_node("News/Words") or (unit.get_node("News/Words") as Label3D).text != Strings.text("report_still_out") or unit.get_node("News").get_child_count() != 1 or paint.albedo_color != vista.OWN_COLOUR or unit.position != Vector3(42.5, 30.0, 186.5):
+		failures.append("units still out: the unit is not drawn as it stands, at %s, with its tag alone" % unit.position)
+	vista.take_view(view.call(""))
+	if vista.marker_node("u_3").has_node("News"):
+		failures.append("units still out: the tag stays once the unit has reported")
+	vista.take_view({"entities": []})
+	vista.settle_markers()
+	print("[client-check] units still out: `%s`, and the unit's tag" % UNITS_OUT)
+
+
+## **The test switch** (M7's `sense4-own`), in the real lobby: there is no button, no banner and no
+## request while the view says the match has none; a press asks the gateway and changes nothing
+## drawn; the button, the banner and the white dashed outlines follow the view that says it is on,
+## in a Push alone; and a match let go takes them away.
+func _check_the_test_switch(failures: Array[String]) -> void:
+	var lobby: Node = LobbyScene.instantiate()
+	add_child(lobby)
+	await get_tree().process_frame
+	var bridge: Node = lobby.vista.bridge
+	var vista: Node3D = lobby.vista
+	var button: Button = lobby._test_view_button
+	await _rig_begin(bridge)
+	var asked := func() -> Array:
+		var out := []
+		for frame in bridge.watch_outbox():
+			var request: Dictionary = JSON.parse_string(String(frame[1]))
+			if request.get("method", "") == "set_unreported_view":
+				out.append(request["params"])
+			bridge.watch_receive(int(frame[0]), _answer(String(frame[1]), ""))
+		return out
+	# A press as the engine makes one: a toggle turns, then says it was pressed.
+	var press := func() -> void:
+		button.set_pressed_no_signal(not button.button_pressed)
+		button.pressed.emit()
+	var ground: Dictionary = {}
+	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
+		ground = bridge.view_apply(line)
+	lobby._on_received({"view": ground, "phase_changed": true, "phase": "push", "events": []})
+	if button.visible or lobby._banner.visible or bridge.watch_command("test_view", 1) or not (asked.call() as Array).is_empty():
+		failures.append("the test switch: it is offered, or asked for, where the view says there is none")
+	var on := FileAccess.get_file_as_string("res://fixtures/view_test_switch.jsonl")
+	var off := on.replace("\"unreported_view_on\": true", "\"unreported_view_on\": false").replace(",\"unreported\": true", "")
+	lobby._on_received({"view": bridge.view_apply(off), "events": []})
+	if not button.visible or button.button_pressed or lobby._banner.visible:
+		failures.append("the test switch: a view that says it is off draws the button %s, down %s, the banner %s" % [button.visible, button.button_pressed, lobby._banner.visible])
+	press.call()
+	var sent: Array = asked.call()
+	if sent != [{"on": true}] or button.button_pressed or lobby._banner.visible:
+		failures.append("the test switch: a press sent %s, and what is drawn follows the press and not the view" % [sent])
+	lobby._on_received({"view": bridge.view_apply(on), "events": []})
+	vista.settle_markers()
+	if not button.button_pressed or not lobby._banner.visible or lobby._banner.text != Strings.text("lobby_test_view_banner"):
+		failures.append("the test switch: a view that says it is on draws no banner")
+	var outlined := ["b_01", "b_02", "u_1", "u_2", "u_3", "u_7", "u_8", "s_1", "s_3"].filter(func(id: String) -> bool: return vista.marker_node(id).has_node("News/Untold") and (vista.marker_node(id).get_node("News/Words") as Label3D).text == Strings.text("report_untold"))
+	if outlined != ["b_02", "u_3", "u_7", "s_3"] or vista.untold_cables() != ["c_1"]:
+		failures.append("the test switch: the untold things drawn are %s and %s" % [outlined, vista.untold_cables()])
+	vista._draw_links()
+	var white := 0
+	for colour in (vista._links.mesh as ImmediateMesh).surface_get_arrays(0)[Mesh.ARRAY_COLOR]:
+		if colour == vista.UNTOLD_COLOUR:
+			white += 1
+	if white <= 2:
+		failures.append("the test switch: the untold cable has no white dashes")
+	lobby._on_received({"phase_changed": true, "phase": "recap", "events": []})
+	if lobby._banner.visible or not button.button_pressed:
+		failures.append("the test switch: its banner stands outside a Push")
+	lobby._on_received({"phase_changed": true, "phase": "push", "events": []})
+	press.call()
+	sent = asked.call()
+	if sent != [{"on": false}]:
+		failures.append("the test switch: a press while it is on sent %s" % [sent])
+	lobby._on_received({"view": bridge.view_apply(off), "events": []})
+	vista._draw_links()
+	if button.button_pressed or lobby._banner.visible or vista.marker_node("u_7").has_node("News") or not vista.untold_cables().is_empty():
+		failures.append("the test switch: off again, its banner or an outline stays")
+	lobby._on_received({"view": bridge.view_apply(on), "events": []})
+	lobby._offer_chooser(false)
+	if button.visible or lobby._banner.visible:
+		failures.append("the test switch: a match let go leaves its button or its banner")
+	lobby.queue_free()
+	await get_tree().process_frame
+	print("[client-check] the test switch: offered, drawn and turned as the view says")
+
+
 ## **Tampering, drawn and asked for** (M6's `tamp4b`). The gateway's own pages through the bridge:
 ## a commander's work with its clock, a Stake in doubt, a stripped Sentry, an unconfirmed contact.
 ## Then each drawn: the marks over each thing, the stripped gun's name, the panel's words, the work's
@@ -2536,6 +2710,8 @@ func _check_the_tall_entry_list(stage: SubViewport, editor: CanvasLayer, failure
 
 ## The Lull footer every answer carries.
 const LULL_FOOTER := {"phase": "lull", "phase_remaining_ms": 180000, "round": 1}
+## The gateway's sentence of the units still out, as the stand-in's briefing words it.
+const UNITS_OUT := "Still out, their news not in yet: 2 mining drones of b_02, the first gone 41 s ago."
 ## The playbook the rig-backed checks open: any text, since this stand-in answers every check.
 const RIG_TEXT := "{\"declarative\":{\"route\":[]}}"
 
@@ -2644,9 +2820,11 @@ func _answer(text: String, error: String) -> String:
 		"get_status":
 			body = "\"preset\":\"custom\",\"sealed_this_round\":%s," % ("true" if _sealed else "false")
 		"get_briefing":
+			# Two units still out, counted and said (M7's sense4-own).
+			body = "\"prose\":\"Round 1 of 3, the Lull. %s\",\"units_out\":[{\"beacon_id\":\"b_02\",\"subtype\":\"mining_drone\",\"count\":2,\"longest_out_ms\":41000}]," % UNITS_OUT
 			# An enemy gun in live sight, which the view draws, and one seen 45 s ago (M6); and so
 			# an enemy Stake (known2).
-			body = "\"notes\":\"\",\"known_guns\":[{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":1,\"y\":2,\"z\":3},\"sighting_age_ms\":0,\"in_sight\":true},{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":4,\"y\":5,\"z\":6},\"sighting_age_ms\":45000}],\"known_stakes\":[{\"owner\":\"seat.9\",\"name\":\"e_02\",\"at\":{\"x\":7,\"y\":8,\"z\":9},\"sighting_age_ms\":0,\"in_sight\":true},{\"owner\":\"seat.9\",\"name\":\"e_03\",\"at\":{\"x\":10,\"y\":11,\"z\":12},\"sighting_age_ms\":90000}],"
+			body += "\"notes\":\"\",\"known_guns\":[{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":1,\"y\":2,\"z\":3},\"sighting_age_ms\":0,\"in_sight\":true},{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":4,\"y\":5,\"z\":6},\"sighting_age_ms\":45000}],\"known_stakes\":[{\"owner\":\"seat.9\",\"name\":\"e_02\",\"at\":{\"x\":7,\"y\":8,\"z\":9},\"sighting_age_ms\":0,\"in_sight\":true},{\"owner\":\"seat.9\",\"name\":\"e_03\",\"at\":{\"x\":10,\"y\":11,\"z\":12},\"sighting_age_ms\":90000}],"
 		"list_drafts":
 			body = "\"drafts\":[],"
 		"list_templates":

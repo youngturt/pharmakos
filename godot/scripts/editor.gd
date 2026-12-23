@@ -333,6 +333,8 @@ var _meter_answers := -1
 var _forecast: Label
 var _this_round: Label
 var _this_round_box: VBoxContainer
+var _units_out: Label
+var _units_out_box: VBoxContainer
 ## The seat's own Steward's draft this Lull (M4's `draft2`): its words, Redraft and Last
 ## round's orders.
 var _steward: Label
@@ -702,6 +704,11 @@ func forecast_text() -> String:
 ## The Lull's "this round" line as drawn.
 func this_round_text() -> String:
 	return _this_round.text
+
+
+## The sentence of the units still out as drawn, "" while it is hidden.
+func units_out_text() -> String:
+	return _units_out.text if _units_out_box.visible else ""
 
 
 ## The chips as drawn, one line each.
@@ -1168,6 +1175,9 @@ static func beacon_heading(beacon: Dictionary) -> String:
 		said = Strings.text("beacon_in_doubt", {"said": said})
 	if beacon.get("stripped", false) == true:
 		said = Strings.text("beacon_stripped", {"said": said})
+	# Out of touch, in a Push (M7's sense4-own): its last report's age as sent.
+	if beacon.has("last_report"):
+		said = Strings.text("beacon_last_report", {"said": said, "age": beacon["last_report"]["age"]})
 	return said
 
 
@@ -1331,6 +1341,7 @@ func _draw_state(state: Dictionary) -> void:
 	_draw_number_field(state.get("field", {}))
 	_fill_visit_menu(state)
 	_draw_this_round(String(state.get("this_round", "")))
+	_draw_units_out(String(state.get("units_out", "")))
 	var steward: Dictionary = state.get("steward_draft", {})
 	_steward.text = steward_text(steward)
 	_steward.accessibility_name = _steward.text
@@ -1459,6 +1470,14 @@ func _draw_this_round(sentence: String) -> void:
 	_this_round.text = sentence
 	_this_round.accessibility_name = sentence
 	_this_round_box.visible = sentence != ""
+
+
+## The gateway's sentence of the seat's units still out, in a Lull; hidden where it told none
+## (M7's sense4-own).
+func _draw_units_out(sentence: String) -> void:
+	_units_out.text = sentence
+	_units_out.accessibility_name = sentence
+	_units_out_box.visible = sentence != ""
 
 
 ## One line per chip, each put together from the gateway's answer through strings.gd's
@@ -2869,6 +2888,11 @@ func _build_panel() -> void:
 	column.add_child(_this_round_box)
 	_heading(_this_round_box, "this_round_heading")
 	_this_round = _label(_this_round_box)
+	_units_out_box = VBoxContainer.new()
+	_units_out_box.visible = false
+	column.add_child(_units_out_box)
+	_heading(_units_out_box, "units_out_heading")
+	_units_out = _label(_units_out_box)
 
 	_heading(column, "forecast_heading")
 	_forecast = _label(column)
