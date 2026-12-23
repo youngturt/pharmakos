@@ -1091,8 +1091,9 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "W0721",
         message: "no whole cable joins {stake} to the Stakes that report to your seat, so its \
-                  raid picks {target} from what that Stake and any cabled to it have been told, \
-                  which may not be what your seat knows; the force waits until they know of one.",
+                  raid picks {target} from what that Stake and any cabled to it have seen or \
+                  been told, which may not be what your seat knows; the force waits until they \
+                  {known}.",
         beginner: "A Stake with no cable home hears only what reaches it on foot. Lay a cable to \
                    a Stake that reports to your seat, or name the target yourself: an order \
                    brings what it names.",
@@ -2057,6 +2058,14 @@ pub const THE_NEAREST_ENEMY_BEACON: &str = "the nearest enemy beacon";
 
 /// W0721's `{target}` for an enemy commander with no seat named.
 pub const THE_NEAREST_ENEMY_COMMANDER: &str = "the nearest enemy commander";
+
+/// W0721's `{known}` for an enemy beacon: any look of one sends the raid,
+/// however old (decisions-log item 355 (1)).
+pub const KNOWS_A_BEACON: &str = "know of one";
+
+/// W0721's `{known}` for an enemy commander, which moves: a raid on one waits
+/// for a look inside the reach window (item 356 (2)).
+pub const KNOWS_A_COMMANDER_SEEN_RECENTLY: &str = "know of one seen recently";
 
 /// W0709's `{what}`: no enemy beacon has been sighted.
 pub const NO_BEACON_SIGHTED: &str = "the seat has no sighting of an enemy beacon";

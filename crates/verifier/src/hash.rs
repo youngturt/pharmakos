@@ -97,7 +97,8 @@ use crate::scope::Scope;
 /// enemy Stakes in its live vision, which the Ledger's tampering warnings
 /// read. `/10` from M7's `sense2a`: the view gained how long ago the seat was
 /// told of each look it was told of later than the look was taken, which the
-/// words of the warnings on an old look say.
+/// words of the warnings on an old look say, and which of the seat's own names
+/// are of Stakes that are gone, which `W0721` reads.
 pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/10";
 
 /// The domain separator of the one report that is about no playbook bytes:

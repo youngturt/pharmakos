@@ -650,7 +650,8 @@ catalogue gains `E0532`.
 **The Ledger reads the seat's picture as its machines will (`VERIFIER_VERSION` 0.1.0-s4.19,
 `REPORT_HASH_DOMAIN` `/10`; M7's `sense2a`).** Every `report_hash` moved, by the version (input 4)
 and by the domain, which went from `gp.api.v1/report/9` to `/10` because the seat's view gained when
-the seat was told of each look it holds (`Scope::encode`; an empty list is bytes too). The snapshot's
+the seat was told of each look it holds, and which of its own names are of Stakes that are gone
+(`Scope::encode`; an empty list is bytes too). The snapshot's
 encoding and the rules hash are unchanged. Two reports moved in more than that:
 `w0708_a_seatless_hunt_with_no_sighting` gains a `W0721`, because the Stake that hunts is one its
 step places, which no cable joins to the seat; and

@@ -93,7 +93,7 @@ do not. The form is decided.*
 - **A Stake that stands alone is a group of one.** A forward Stake often is, since cable is laid only
   inside a Build holding. Its guns and defenders work as ever; its seat hears of it when a unit
   walks in, or when a run of cabled Stakes reaches it. A raid of its own picks its target from what
-  it has been told, and the Ledger says so (`W0721`, section 4).
+  it has seen or been told, and the Ledger says so (`W0721`, section 4).
 
 ### 3.2 What a unit carries
 

@@ -25,7 +25,9 @@
 //! beacon, its place is the seat's own look of it, never where the snapshot
 //! says it stands. The guns are the ones the arc pass has read
 //! ([`crate::arc`]): every gun of the seat's that stands and that no row of
-//! the route recycles, and every one a Build target of the file raises.
+//! the route recycles, and every one a Build target of the file raises, one
+//! raised in place of a recycled gun among them. A column is read for one gun,
+//! the first the file raises there.
 //!
 //! They warn and never predict (AGENTS.md section 3, rule 2): no line of sight
 //! is walked, no ground is read, and neither says a shell will fall or a unit

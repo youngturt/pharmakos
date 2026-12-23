@@ -1041,19 +1041,22 @@ struct Semantics<'a> {
 }
 
 /// The Stake that speaks for the seat, as the sim chooses it: its own standing
-/// Stake with the lowest number, which is its core while that stands. A handle
-/// is `b_` and the number, two digits or more, so the shorter handle is the
-/// lower number and handles of one length compare as they are written.
+/// Stake with the lowest number, which is its core while that stands. The view
+/// also lists the names of Stakes that are gone, `b_00` among them once the
+/// core has fallen, and none of those speaks ([`Scope::gone`]). A handle is
+/// `b_` and the number, two digits or more, so the shorter handle is the lower
+/// number and handles of one length compare as they are written.
 fn speaker(scope: &Scope) -> Option<&str> {
     scope
         .own_beacons()
+        .filter(|known| !scope.gone(&known.beacon_id))
         .map(|known| known.beacon_id.as_str())
         .min_by_key(|id| (id.len(), *id))
 }
 
-/// Every one of the seat's own Stakes joined to `speaker` by cable: one the
-/// view was told is whole, or one a Build target of the view's or of the file
-/// (`written`, by its two ends) lays.
+/// Every one of the seat's own standing Stakes joined to `speaker` by cable:
+/// one the view was told is whole, or one a Build target of the view's or of
+/// the file (`written`, by its two ends) lays.
 fn joined_to(
     speaker: &str,
     scope: &Scope,
@@ -1076,6 +1079,7 @@ fn joined_to(
         scope
             .beacon(id)
             .is_some_and(|known| known.side == Ownership::Own)
+            && !scope.gone(id)
     };
     let mut heard = std::collections::BTreeSet::from([speaker.to_owned()]);
     let mut next = vec![speaker];
@@ -1545,7 +1549,7 @@ impl Semantics<'_> {
     /// one, and is warned without one (`W0709`) or when the freshest is older
     /// than the window (`W0720`). A target the sim chooses at a Stake that
     /// does not report to the seat is chosen from what that Stake's own group
-    /// has been told, so it is warned of that instead (`W0721`;
+    /// knows, so it is warned of that instead (`W0721`;
     /// [`Semantics::hears_alone`]). Where the seat was told of a look later
     /// than it was taken, the words give both times, and only the look's own
     /// is compared (`docs/design/sensing.md`, section 7).
@@ -1687,7 +1691,8 @@ impl Semantics<'_> {
             self.out.emit(
                 Diag::new("W0721", pointer::child(target_at, "enemy_commander"))
                     .arg("stake", stake)
-                    .arg("target", strings::THE_NEAREST_ENEMY_COMMANDER),
+                    .arg("target", strings::THE_NEAREST_ENEMY_COMMANDER)
+                    .arg("known", strings::KNOWS_A_COMMANDER_SEEN_RECENTLY),
             );
         }
     }
@@ -1703,13 +1708,14 @@ impl Semantics<'_> {
 
     /// The Stake a settings block is set at, for `W0721`, when it does not
     /// report to the seat, so the sim chooses its Attack target from what its
-    /// own group of Stakes has been told (M7's `sense2a`;
-    /// `docs/design/sensing.md`, sections 3.1 and 4): `None` for one that
-    /// does, or that the file does not name.
+    /// own group of Stakes knows (M7's `sense2a`; `docs/design/sensing.md`,
+    /// sections 3.1 and 4): `None` for one that does, or that the file does
+    /// not name, and for the name of a Stake that is gone, where no raid is
+    /// set and no cable would change anything.
     ///
     /// The groups are read from the view as the sim makes them
-    /// (`World::regroup`): Stakes joined by whole cable are one, and the
-    /// seat's is the one its lowest-numbered Stake is in. A cable not whole
+    /// (`World::regroup`): standing Stakes joined by whole cable are one, and
+    /// the seat's is the one its lowest-numbered of them is in. A cable not whole
     /// that a Build target of the view's or of this file lays may be whole
     /// before the raid launches, so it joins too and the check stays silent,
     /// as `network.rs` reads a cable. The view tells the seat its own Stakes
@@ -1730,7 +1736,7 @@ impl Semantics<'_> {
         let Some(beacon_ref::Ref::BeaconId(id)) = reference.r#ref.as_ref() else {
             return None;
         };
-        if self.scope.beacon(id)?.side != Ownership::Own {
+        if self.scope.beacon(id)?.side != Ownership::Own || self.scope.gone(id) {
             return None;
         }
         let heard = self
@@ -1768,7 +1774,8 @@ impl Semantics<'_> {
             self.out.emit(
                 Diag::new("W0721", here)
                     .arg("stake", stake)
-                    .arg("target", strings::THE_NEAREST_ENEMY_BEACON),
+                    .arg("target", strings::THE_NEAREST_ENEMY_BEACON)
+                    .arg("known", strings::KNOWS_A_BEACON),
             );
             return;
         }

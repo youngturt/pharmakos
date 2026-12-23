@@ -475,7 +475,8 @@ pub(crate) fn run(
     if let Ok(snapshot) = snapshot {
         stood_down(playbook, scope, snapshot, limits, &facings, &rotes, out);
     }
-    let guns = read_guns(&facings, &standing, &rotes);
+    let replacements = written.replacements(&standing, snapshot.as_ref().ok());
+    let guns = read_guns(facings.iter().chain(&replacements), &standing, &rotes);
     crate::sensing::run(playbook, scope, snapshot, limits, &guns, out);
     // S4's slice 2: a gun whose Stake spares the seat's own units is no
     // hazard to them, on any facing; and a facing a row writes once its
@@ -563,16 +564,22 @@ fn stood_down(
 }
 
 /// Every gun this pass has read, once each and by column, for the sensing
-/// warnings ([`crate::sensing`]; M7's `sense2a`): one that stands, where the
-/// snapshot has it, and one the file raises, where its target says.
-fn read_guns(
-    facings: &[Facing],
+/// warnings ([`crate::sensing`]; M7's `sense2a`): one that stands and that no
+/// row of the route recycles, where the snapshot has it, and one the file
+/// raises, where its target says, on a recycled gun's column too
+/// ([`Written::replacements`]).
+fn read_guns<'a>(
+    facings: impl Iterator<Item = &'a Facing>,
     standing: &BTreeMap<Column, Standing>,
     rotes: &StakeRotes,
 ) -> Vec<crate::sensing::ReadGun> {
     let mut guns: BTreeMap<Column, crate::sensing::ReadGun> = BTreeMap::new();
     for facing in facings {
-        let stood = standing.get(&facing.column);
+        // A gun the route recycles is gone, whatever row turned it or set it
+        // again before.
+        let stood = standing
+            .get(&facing.column)
+            .filter(|stood| stood.recycled.is_none());
         let raised = match (&facing.source, stood) {
             (Source::Raised(at), _) => Some(match at.strip_suffix("/rotation_quarter_turns") {
                 Some(target) => target.to_owned(),
@@ -580,7 +587,7 @@ fn read_guns(
             }),
             (_, Some(_)) => None,
             // A turn of a gun the file raises, whose own target is read
-            // before any turn.
+            // before any turn, or a facing of a gun the route recycles.
             (_, None) => continue,
         };
         guns.entry(facing.column)
@@ -682,6 +689,8 @@ struct Standing {
     /// A row of the route re-faces or recycles it, so the facing it has is
     /// not one it is left with.
     silenced: bool,
+    /// The place of the first row of the route that recycles it.
+    recycled: Option<Place>,
 }
 
 /// The seat's own guns in the snapshot, by column: each Sentry, autocannon
@@ -718,6 +727,7 @@ fn standing(
                         .and_then(|row| snapshot.beacon_stripped.get(row))
                         .is_some_and(|flag| *flag != 0),
                     silenced: false,
+                    recycled: None,
                 },
             );
         }
@@ -766,6 +776,7 @@ fn standing(
                     .get(row)
                     .is_some_and(|flag| *flag != 0),
                 silenced: false,
+                recycled: None,
             },
         );
     }
@@ -795,6 +806,17 @@ fn row_in_route(at: &str) -> Option<Place> {
         None => rest,
     };
     Some((step.parse().ok()?, row.parse().ok()?))
+}
+
+/// Whether what the JSON Pointer `at` writes may be written after the row at
+/// `place` has run: a later row of its visit, a later step, or a rule's
+/// response, which fires when it fires.
+fn may_follow(at: &str, place: Place) -> bool {
+    match (row_in_route(at), step_in_route(at)) {
+        (Some(written), _) => written > place,
+        (None, Some(step)) => step > place.0,
+        (None, None) => true,
+    }
 }
 
 /// A gun's Build target the playbook writes.
@@ -833,6 +855,7 @@ struct Recycled {
     column: Column,
     /// The column of the beacon its visit names by its handle, when it does.
     beacon: Option<Column>,
+    place: Place,
 }
 
 /// A Build site the playbook writes: its column, and the column of the beacon
@@ -1422,8 +1445,48 @@ impl Written<'_> {
             }
             if self.reaches(snapshot, recycle.beacon, stood.home) {
                 stood.silenced = true;
+                // The rows are walked in the route's order, so the first to
+                // reach it is the one that takes it down.
+                stood.recycled.get_or_insert(recycle.place);
             }
         }
+    }
+
+    /// The guns the file raises on the columns of standing guns the route
+    /// recycles, for the sensing warnings (M7's `sense2a`): each gun's Build
+    /// target there that may be written once the recycle row has run, since
+    /// that row takes the old target with it and "a replacement is written
+    /// after the row" (`World::recycle_structure_at`). One written before it
+    /// waits on a claimed column and is taken down with the gun.
+    /// [`Written::facings`] reads a standing gun's column for that gun alone,
+    /// so the arc warnings do not speak of these.
+    fn replacements(
+        &self,
+        standing: &BTreeMap<Column, Standing>,
+        snapshot: Option<&Snapshot>,
+    ) -> Vec<Facing> {
+        self.targets
+            .iter()
+            .filter(|target| {
+                standing
+                    .get(&target.column)
+                    .and_then(|stood| stood.recycled)
+                    .is_some_and(|recycled| may_follow(&target.path, recycled))
+            })
+            .map(|target| {
+                let home = self.placed(snapshot, target.holder);
+                Facing {
+                    column: target.column,
+                    gun: target.gun,
+                    at: target.voxel,
+                    turns: target.facing,
+                    home,
+                    visit: home,
+                    stripped: false,
+                    source: Source::Raised(target.path.clone()),
+                }
+            })
+            .collect()
     }
 
     /// Every facing the playbook's rows may leave a Sentry with (the module
@@ -1603,8 +1666,8 @@ impl Visit for Written<'_> {
 
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
         let beacon = beacon(interface.beacon.as_ref(), self.scope);
-        if step_in_route(at).is_some() {
-            for row in &interface.rows {
+        if let Some(step) = step_in_route(at) {
+            for (index, row) in interface.rows.iter().enumerate() {
                 if let Some(interface_row::Row::RecycleStructure(recycle)) = row.row.as_ref()
                     && let Some(voxel) = recycle.structure
                     && in_the_map(&voxel, self.limits)
@@ -1612,6 +1675,7 @@ impl Visit for Written<'_> {
                     self.recycles.push(Recycled {
                         column: (voxel.x, voxel.y),
                         beacon,
+                        place: (step, index),
                     });
                 }
             }

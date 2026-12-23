@@ -415,6 +415,16 @@ fn a_target_the_sim_chooses_at_a_stake_out_of_touch_is_warned() {
         "{}",
         found.message
     );
+    // What the Stake sees for itself counts too, and any look sends a raid on
+    // a beacon, which stands still.
+    assert!(
+        found.message.ends_with(
+            "from what that Stake and any cabled to it have seen or been told, which may not be \
+             what your seat knows; the force waits until they know of one."
+        ),
+        "{}",
+        found.message
+    );
     assert!(
         found.suggestions.is_empty(),
         "choosing a beacon would be ranking"
@@ -440,9 +450,12 @@ fn the_nearest_commander_at_a_stake_out_of_touch_is_warned_beside_w0708() {
     });
     assert_eq!(freshness(&hunt, &seen), ["W0721"]);
     let found = full("W0721", &hunt, &seen, &Frozen::default());
+    // A commander moves, so the force waits for a recent look of one.
+    let message = &only(&found).message;
     assert!(
-        only(&found).message.contains("the nearest enemy commander"),
-        "{found:?}"
+        message.contains("the nearest enemy commander")
+            && message.ends_with("the force waits until they know of one seen recently."),
+        "{message}"
     );
     // One seat's commander is named, not chosen.
     assert!(freshness(&visit("b_01", &raid(ONE_COMMANDER, FAR)), &seen).is_empty());
@@ -536,9 +549,16 @@ fn a_named_target_and_an_unnamed_stake_are_silent() {
 #[test]
 fn the_lowest_numbered_stake_speaks_for_the_seat() {
     for (speaks, other) in [("b_01", "b_02"), ("b_09", "b_10"), ("b_99", "b_100")] {
+        // The fallen core stays a name in the view, as the gateway lists it:
+        // at the place of a Stake that stands, and marked as gone.
+        let mut fallen = stake("b_00", CORE);
+        fallen.is_core = false;
         let scope = bare()
             .with_beacon(stake(other, POST))
-            .with_beacon(stake(speaks, CORE));
+            .with_beacon(stake(speaks, CORE))
+            .with_beacon(fallen)
+            .with_gone("b_00")
+            .expect("the name is the seat's own");
         assert_eq!(
             freshness(&visit(speaks, &raid(NEAREST, FAR)), &scope),
             ["W0709"],
@@ -549,7 +569,60 @@ fn the_lowest_numbered_stake_speaks_for_the_seat() {
             ["W0721"],
             "{other} does not"
         );
+        let joined = scope
+            .clone()
+            .with_cable(cable(speaks, other, true, &[]))
+            .expect("both ends are the seat's");
+        assert_eq!(
+            freshness(&visit(other, &raid(NEAREST, FAR)), &joined),
+            ["W0709"],
+            "{other} is cabled to {speaks}"
+        );
+        // A gone Stake carries nothing between two that stand.
+        let through = scope
+            .clone()
+            .with_cable(cable("b_00", speaks, true, &[]))
+            .and_then(|scope| scope.with_cable(cable("b_00", other, true, &[])))
+            .expect("the ends are the seat's");
+        assert_eq!(
+            freshness(&visit(other, &raid(NEAREST, FAR)), &through),
+            ["W0721"],
+            "through a gone Stake"
+        );
+        // A raid set at the gone Stake's name is set nowhere, so the Ledger
+        // speaks of the seat's own looks, as at a Stake it cannot place.
+        assert_eq!(
+            freshness(&visit("b_00", &raid(NEAREST, FAR)), &scope),
+            ["W0709"],
+            "a gone name"
+        );
     }
+}
+
+/// The mark is of one of the seat's own names, and a report is a function of
+/// it: two views that differ in it alone have two hashes, and marking a name
+/// twice changes nothing.
+#[test]
+fn a_gone_mark_is_of_the_seats_own_name_and_is_hashed() {
+    assert_eq!(
+        scope().with_gone("b_07"),
+        Err(ScopeError::UnknownBeacon("b_07".to_owned()))
+    );
+    assert_eq!(
+        scope().with_gone("e_01"),
+        Err(ScopeError::NotOwnBeacon("e_01".to_owned()))
+    );
+    let once = scope().with_gone("b_02").expect("the seat's own");
+    assert!(once.gone("b_02") && !once.gone("b_01"));
+    assert_eq!(once.clone().with_gone("b_02"), Ok(once.clone()));
+    let rules = rules();
+    let text = playbook(r#"{"label":"wait","hold":{"ms":1000}}"#);
+    let bytes = Frozen::default().bytes();
+    let hash = |scope: &Scope| {
+        let input = Input::new(text.as_bytes(), &bytes, scope, &rules).expect("the input");
+        verify(&input, Depth::Quick).report_hash
+    };
+    assert_ne!(hash(&once), hash(&scope()));
 }
 
 // ---------------------------------------------------------------------------
@@ -854,6 +927,40 @@ fn a_wall_as_high_as_a_guns_eye_is_warned_within_its_sight() {
     }
 }
 
+/// Each kind's eye is its own row of the rules table: on a table that gives
+/// the four guns four heights, each gun is blinded from its own.
+#[test]
+fn each_guns_eye_is_its_own_row() {
+    let mut message = rules().message().clone();
+    let structures = message.structures.as_mut().expect("the structures");
+    let eyes = [
+        &mut structures.beacon,
+        &mut structures.sentry,
+        &mut structures.autocannon,
+        &mut structures.mortar,
+    ];
+    for (row, eye) in eyes.into_iter().zip([6, 3, 4, 5]) {
+        row.as_mut().expect("the row").eye_height_voxels = eye;
+    }
+    let rules = RulesTable::from_message(&message).expect("the edited table loads");
+    for ((frozen, at, _, words), eye) in each_gun().into_iter().zip([6_i16, 3, 4, 5]) {
+        let warned = |top: i16| {
+            let text = playbook(&wall_at(at.0 + 4, top));
+            let (bytes, scope) = (frozen.bytes(), scope());
+            let input = Input::new(text.as_bytes(), &bytes, &scope, &rules).expect("the input");
+            verify(&input, Depth::Full)
+                .diagnostics
+                .iter()
+                .any(|found| found.code == "W0723" && found.message.contains(words))
+        };
+        // A wall whose highest voxel is one below the eye's height has its
+        // top there.
+        let level = at.2 + eye - 1;
+        assert!(warned(level), "{words}: level with an eye of {eye}");
+        assert!(!warned(level - 1), "{words}: below an eye of {eye}");
+    }
+}
+
 /// The Fix lowers the wall below the lowest eye it was warned for, so it
 /// clears every gun of the warning, and it is offered only where the lowered
 /// box is still one the Ledger takes.
@@ -1018,6 +1125,89 @@ fn a_wall_on_the_guns_own_column_and_a_recycled_gun_are_silent() {
         ),
     );
     assert!(full("W0723", &recycled, &scope(), &frozen).is_empty());
+}
+
+const RECYCLE: &str = r#"{"recycle_structure":{"structure":{"x":128,"y":60,"z":40}}}"#;
+
+/// A Sentry the route turns, or sets again, and then recycles is gone too.
+#[test]
+fn a_gun_turned_and_then_recycled_is_silent() {
+    let frozen = Frozen {
+        guns: vec![Own(0, StructureKind::Sentry, (128, 60, 40), 2, false)],
+        ..Frozen::default()
+    };
+    let turn = r#"{"install_rote":{"rote":{"id":"sentry.hold","machine":"sentry","cards":[{"when":{"motion_in_arc":{}},"act":{"hold_fire":{}}}]},"turn":{"tower":{"x":128,"y":60,"z":40},"rotation_quarter_turns":1}}}"#;
+    let wall = wall((131, 60, 39), (131, 62, 43), (131, 60, 40));
+    let turned = visit("b_01", &format!("{turn},{wall}"));
+    assert_eq!(full("W0723", &turned, &scope(), &frozen).len(), 1);
+    let gone = visit("b_01", &format!("{turn},{RECYCLE},{wall}"));
+    assert!(full("W0723", &gone, &scope(), &frozen).is_empty());
+}
+
+/// A gun raised where the route recycles one is read as any gun the file
+/// raises, by its own kind and its own ground: its row stands after the
+/// recycle, which takes the old target with the old gun. One written before
+/// the recycle waits on a claimed column and goes with it.
+#[test]
+fn a_gun_raised_in_place_of_a_recycled_one_is_read() {
+    let frozen = |kind| Frozen {
+        guns: vec![Own(0, kind, (128, 60, 40), 2, false)],
+        ..Frozen::default()
+    };
+    let wall = wall((131, 60, 39), (131, 62, 43), (131, 60, 40));
+    let new = raise("autocannon", (128, 60, 40));
+    for (route, warns, why) in [
+        (
+            visit("b_01", &format!("{RECYCLE},{new},{wall}")),
+            true,
+            "in one visit",
+        ),
+        (
+            format!(
+                "{},{}",
+                visit("b_01", RECYCLE),
+                visit("b_01", &format!("{new},{wall}"))
+            ),
+            true,
+            "in a later step",
+        ),
+        (
+            visit("b_01", &format!("{new},{RECYCLE},{wall}")),
+            false,
+            "written before the recycle",
+        ),
+    ] {
+        let found = full("W0723", &route, &scope(), &frozen(StructureKind::Sentry));
+        assert_eq!(found.len(), usize::from(warns), "{why}: {found:?}");
+        assert!(
+            found.iter().all(|found| found
+                .message
+                .contains("the autocannon this playbook raises at (128, 60, 40)")),
+            "{why}: {found:?}"
+        );
+    }
+
+    // A mortar on marks, raised anew at the same Stake, runs that Stake's
+    // rote, and fires on marks as the old one did.
+    let marks = Frozen {
+        on_marks: vec![2],
+        ..frozen(StructureKind::Mortar)
+    };
+    let close = visit("b_00", &raid(NAMED, (132, 60, 40)));
+    let again = visit(
+        "b_01",
+        &format!("{RECYCLE},{}", raise("mortar", (128, 60, 40))),
+    );
+    let route = format!("{again},{close}");
+    let found = full("W0722", &route, &scope_seen(), &marks);
+    assert!(
+        only(&found)
+            .message
+            .starts_with("the mortar this target raises"),
+        "{found:?}"
+    );
+    let gone = format!("{},{close}", visit("b_01", RECYCLE));
+    assert!(full("W0722", &gone, &scope_seen(), &marks).is_empty());
 }
 
 /// Neither of the two that read the guns is a QUICK check, and neither reads a

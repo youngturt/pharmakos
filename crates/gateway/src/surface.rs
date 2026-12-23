@@ -6042,7 +6042,8 @@ fn push_own_guarantors(
 /// # Errors
 ///
 /// [`crate::error::Code::Internal`] when the beacon table lacks a column for
-/// one of the seat's rows, or the seat table its placement counter.
+/// one of the seat's rows, or the seat table its placement counter; and as
+/// [`pharmakos_verifier::Scope::set_gone`], which finds the name just pushed.
 fn push_own_beacons(
     world: &pharmakos_sim::world::World,
     seat: SeatId,
@@ -6145,8 +6146,9 @@ fn push_own_beacons(
         {
             continue;
         }
+        let name = pharmakos_sim::tables::own_beacon_name(ordinal);
         scope.push_beacon(pharmakos_verifier::KnownBeacon {
-            beacon_id: pharmakos_sim::tables::own_beacon_name(ordinal),
+            beacon_id: name.clone(),
             owner: seat,
             side: pharmakos_verifier::Ownership::Own,
             mandate: crate::view::mandate_of(pharmakos_sim::seams::MandateKind::None),
@@ -6154,6 +6156,11 @@ fn push_own_beacons(
             at: crate::view::voxel_of(at),
             is_core: false,
         });
+        // M7's `sense2a`: marked, so the Ledger never takes it for the Stake
+        // that speaks for the seat (`W0721`).
+        scope
+            .set_gone(&name)
+            .map_err(|error| scope_refused(&error))?;
     }
     Ok(())
 }

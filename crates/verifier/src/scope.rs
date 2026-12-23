@@ -65,7 +65,10 @@
 //! `reach1`, decisions-log item 355 (1): a Stake stands still); the enemy
 //! commander with no seat named, which the sim chooses at launch, is only
 //! warned of without one (`W0708`), and the nearest known enemy beacon
-//! without one (`W0709`) or with only looks past the window (`W0720`). An
+//! without one (`W0709`) or with only looks past the window (`W0720`); at a
+//! Stake that does not report to the seat, whose raid the sim chooses from
+//! other looks than these, `W0721` stands in for those two and beside `W0708`
+//! (M7's `sense2a`). An
 //! enemy beacon's handle anywhere but an Attack target is `E0421` (S3's
 //! `vfy6`, which retired `W0703`, the warning such a handle
 //! resting on an old sighting had).
@@ -84,6 +87,15 @@
 //! ([`Scope::set_told_age`]; `docs/design/sensing.md`, section 7). It is a
 //! setter of its own, so [`Sighting`]'s fields and every literal stay as they
 //! were. Every check compares the look's own age; the told one is only said.
+//!
+//! # Names of Stakes that are gone (M7's `sense2a`)
+//!
+//! A `b_NN` the seat placed stays a name it may write after its Stake is gone,
+//! so the view lists it among the seat's own beacons, at a standing Stake's
+//! place. [`Scope::set_gone`] marks it, for the one check that must tell it
+//! from a Stake that stands: which Stake speaks for the seat (`W0721`). In a
+//! Lull, when a playbook is judged, a seat knows all its own (decisions-log
+//! item 351 (4)), so the mark tells it nothing new.
 //!
 //! # Licences, grown spheres and standing Spires (S3's `vfy5`)
 //!
@@ -567,6 +579,9 @@ pub struct Scope {
     /// look was taken, in ascending [`Sighted`] order (M7's `sense2a`;
     /// [`Scope::set_told_age`]).
     told_ages: Vec<(Sighted, u32)>,
+    /// The seat's own names whose Stakes are gone, ascending (M7's `sense2a`;
+    /// [`Scope::set_gone`]).
+    gone: Vec<String>,
     licences: Vec<Licence>,
     sphere_radii: Vec<(String, NonZeroU32)>,
     spires: Vec<String>,
@@ -621,6 +636,7 @@ impl Scope {
             commander: None,
             sightings: Vec::new(),
             told_ages: Vec::new(),
+            gone: Vec::new(),
             licences: Vec::new(),
             sphere_radii: Vec::new(),
             spires: Vec::new(),
@@ -1245,6 +1261,45 @@ impl Scope {
         self.enters_at_once
     }
 
+    /// Mark one of the seat's own names as a Stake that is gone (M7's
+    /// `sense2a`; the module doc): it stands nowhere, speaks for nobody and
+    /// joins nothing. Marking one twice changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_sphere_radius`].
+    pub fn set_gone(&mut self, beacon_id: &str) -> Result<(), ScopeError> {
+        self.own(beacon_id)?;
+        // item 62: the key is the beacon id, unique in the list.
+        if let Err(index) = self
+            .gone
+            .binary_search_by(|held| held.as_str().cmp(beacon_id))
+        {
+            self.gone.insert(index, beacon_id.to_owned());
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_gone`].
+    pub fn with_gone(mut self, beacon_id: &str) -> Result<Scope, ScopeError> {
+        self.set_gone(beacon_id)?;
+        Ok(self)
+    }
+
+    /// Whether the view says this name is one of the seat's own whose Stake is
+    /// gone.
+    #[must_use]
+    pub fn gone(&self, beacon_id: &str) -> bool {
+        // item 62: the key is the beacon id, unique in the list.
+        self.gone
+            .binary_search_by(|held| held.as_str().cmp(beacon_id))
+            .is_ok()
+    }
+
     /// Record one of the seat's own cables (S4's slice 3), kept in ascending
     /// order of its two ends; a cable already held between the same two
     /// Stakes is replaced.
@@ -1415,6 +1470,9 @@ impl Scope {
         for (beacon_id, _) in &self.holdfast {
             self.own(beacon_id)?;
         }
+        for beacon_id in &self.gone {
+            self.own(beacon_id)?;
+        }
         for cable in &self.cables {
             self.own(&cable.from)?;
             self.own(&cable.to)?;
@@ -1471,8 +1529,8 @@ impl Scope {
     /// radii and Spires in S3 (task `vfy5`), the holdfast in S4's slice 2,
     /// and the roll and the cables in its slice 3, a Stake's ward in M4's
     /// `sur0`, a Stake's doubt, the enemy guns seen and the enemy grades
-    /// in live vision in M6's `tamp2`, and the ages looks were told at in M7's
-    /// `sense2a`, and `REPORT_HASH_DOMAIN`
+    /// in live vision in M6's `tamp2`, and the ages looks were told at and the
+    /// names of Stakes that are gone in M7's `sense2a`, and `REPORT_HASH_DOMAIN`
     /// moved each time, so every `report_hash` moved once each time, the
     /// view's content otherwise unchanged.
     ///
@@ -1627,6 +1685,11 @@ impl Scope {
         for (what, told_age_ms) in &self.told_ages {
             encode_sighted(enc, what)?;
             enc.u32(*told_age_ms);
+        }
+        // The seat's own names whose Stakes are gone (M7's `sense2a`).
+        enc.len(length("the view's gone Stakes", self.gone.len())?);
+        for beacon_id in &self.gone {
+            encode_str(enc, "a gone Stake's id", beacon_id)?;
         }
         Ok(())
     }

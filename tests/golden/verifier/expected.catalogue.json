@@ -1244,7 +1244,7 @@
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "semantics",
-    "message": "no whole cable joins {stake} to the Stakes that report to your seat, so its raid picks {target} from what that Stake and any cabled to it have been told, which may not be what your seat knows; the force waits until they know of one.",
+    "message": "no whole cable joins {stake} to the Stakes that report to your seat, so its raid picks {target} from what that Stake and any cabled to it have seen or been told, which may not be what your seat knows; the force waits until they {known}.",
     "beginner": "A Stake with no cable home hears only what reaches it on foot. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names."
   },
   {

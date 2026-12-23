@@ -1705,3 +1705,61 @@ fn the_ledger_warns_of_a_stake_out_of_touch_as_the_sim_groups_it() {
         assert_eq!(out_of_touch, !whole);
     }
 }
+
+/// The same once the core has fallen: the oldest Stake that stands speaks for
+/// the seat (decisions-log item 351 (1)), so the Ledger reads it, and one
+/// cabled to it, by the seat's own looks, and warns only at a Stake no cable
+/// joins to them. The fallen core stays a name in the seat's view and speaks
+/// for nobody.
+#[test]
+fn the_ledger_hears_the_oldest_stake_once_the_core_falls() {
+    let mut ids = None;
+    let mut surface = edited(PUSH_MS, |world| {
+        let place = |world: &mut World, d: i32, aside: i32| {
+            let at = out(world, d, aside);
+            world
+                .place_beacon_directly(ME, at, MandateKind::Build, PRIORITY_NORMAL)
+                .expect("room for a Stake")
+        };
+        let oldest = place(world, POST, 0);
+        let far = place(world, FAR + 26, 0);
+        let alone = place(world, FAR, -FAR);
+        assert!(world.lay_cable_directly(ME, oldest, far), "it is laid");
+        steps(world, 2);
+        ids = Some([("b_01", oldest), ("b_02", far), ("b_03", alone)]);
+    });
+    let stakes = ids.expect("the scene was made");
+    let token = seat_token(&mut surface, 0);
+    // No enemy beacon is known, so a Stake that reports to the seat is warned
+    // of that (`W0709`), and any other of itself.
+    let codes = |surface: &mut Surface, stake: &str| {
+        let mut found: Vec<String> = raid_from(surface, &token, stake, NEAREST)
+            .into_iter()
+            .map(|(code, _)| code)
+            .collect();
+        found.retain(|code| ["W0709", "W0720", "W0721"].contains(&code.as_str()));
+        found
+    };
+    let judged = |surface: &mut Surface| {
+        stakes.map(|(name, beacon)| {
+            let world = surface.host().expect("a match").world();
+            let row = world.beacons().row_of(beacon).expect("it stands").index();
+            let in_touch = world.pictures().group_of(row) == HOLDER_SEAT;
+            let expected = if in_touch { "W0709" } else { "W0721" };
+            assert_eq!(codes(surface, name), [expected], "{name}");
+            in_touch
+        })
+    };
+    assert_eq!(judged(&mut surface), [false; 3], "while the core stands");
+    assert_eq!(codes(&mut surface, "b_00"), ["W0709"], "the core");
+
+    begin(&mut surface);
+    let home = core(surface.host().expect("a match").world(), ME);
+    fell(&mut surface, home);
+    next_lull(&mut surface);
+    assert_eq!(
+        judged(&mut surface),
+        [true, true, false],
+        "the oldest speaks"
+    );
+}

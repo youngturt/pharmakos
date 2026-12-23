@@ -71,7 +71,7 @@
       "severity": "warning",
       "path": "/declarative/route/1/place_beacon/initial/mandate/attack/target/beacon/nearest",
       "related_paths": [],
-      "message": "no whole cable joins the Stake this step places to the Stakes that report to your seat, so its raid picks the nearest enemy beacon from what that Stake and any cabled to it have been told, which may not be what your seat knows; the force waits until they know of one.",
+      "message": "no whole cable joins the Stake this step places to the Stakes that report to your seat, so its raid picks the nearest enemy beacon from what that Stake and any cabled to it have seen or been told, which may not be what your seat knows; the force waits until they know of one.",
       "beginner": "A Stake with no cable home hears only what reaches it on foot. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names.",
       "suggestions": [],
       "map_refs": []
@@ -87,7 +87,7 @@
       "map_refs": []
     }
   ],
-  "report_hash": "8GBCWeMUJ/I=",
+  "report_hash": "quthNMcewZE=",
   "rules_hash": "ew5zBKM5nac=",
   "plan_fingerprint": "OHThS+KGLvY=",
   "verifier_version": "0.1.0-s4.19",

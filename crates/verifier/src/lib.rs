@@ -53,8 +53,10 @@
 //! the force until a fresh sighting exists (S2's `vfy4`), and so does the
 //! nearest known enemy beacon, `nearest` with the filter `side: ENEMY_KNOWN`
 //! and nothing else, with `W0709` (S2's `atk2`) while the seat remembers
-//! none, and `W0720` while its freshest look is older than the window. A
-//! `wall` target's
+//! none, and `W0720` while its freshest look is older than the window. At a
+//! Stake that does not report to the seat the sim reads neither of those
+//! looks, so there `W0721` stands in for both, and beside `W0708` (M7's
+//! `sense2a`). A `wall` target's
 //! box is required, unturned, anchored inside itself, tall enough and inside
 //! its beacon's sphere
 //! (`E0101`, `E0511`, `E0417`, `E0512`, `E0416`). The sim's handler ceiling is

@@ -1903,7 +1903,7 @@ W0720  WARNING  schedule, conflicts and staleness  raised at: semantics
   Your side's look at the enemy beacon this raid goes to is old. The raid still goes, but the beacon may have fallen or gained guns since; a scout's fresh look tells you.
 
 W0721  WARNING  schedule, conflicts and staleness  raised at: semantics
-  no whole cable joins {stake} to the Stakes that report to your seat, so its raid picks {target} from what that Stake and any cabled to it have been told, which may not be what your seat knows; the force waits until they know of one.
+  no whole cable joins {stake} to the Stakes that report to your seat, so its raid picks {target} from what that Stake and any cabled to it have seen or been told, which may not be what your seat knows; the force waits until they {known}.
   A Stake with no cable home hears only what reaches it on foot. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names.
 
 W0722  WARNING  schedule, conflicts and staleness  raised at: lint
