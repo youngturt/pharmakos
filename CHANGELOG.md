@@ -63,6 +63,10 @@ section collects what lands, and the next tag's own pull request renames it to t
   Stakes cabled to the gun's can see.
 - **You learn that a cut-off Stake fell when the news reaches you** (decisions-log item 368), at the
   latest in the next Lull, and so for all that fell with it.
+- **The Ledger warns you of what your machines may not know** (decisions-log item 369): a raid
+  that picks its own target from a Stake with no cable home (`W0721`), a mortar on marks that may
+  shell your own raid (`W0722`), and a wall as high as a gun's eye, which may hide what is behind it
+  (`W0723`). Its words on an old look say when the thing was seen and when you were told.
 - **A match saved by an earlier build does not load** (decisions-log item 368): the rules table is
   at revision 22 and the save's world has changed.
 
