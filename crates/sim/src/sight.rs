@@ -628,6 +628,13 @@ impl World {
             .is_some_and(|sensor| self.sensor_sees(&sensor, target))
     }
 
+    /// Whether the unit in `row` sees the ground of the column at `(x, y)`
+    /// through its own eyes ([`Sensor::sees_ground`]).
+    pub(crate) fn unit_row_sees_ground(&self, row: usize, x: i32, y: i32) -> bool {
+        self.unit_sensor(row)
+            .is_some_and(|sensor| sensor.sees_ground(self.ground().surface, x, y))
+    }
+
     /// Whether the party homed to `home` sees `target` (M7's `sense1a`;
     /// `sensing.md`, section 4): one of the units homed there whose sensor is
     /// on, an Attack beacon's force or a Defend beacon's guards and pickets.

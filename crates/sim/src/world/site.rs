@@ -509,9 +509,9 @@ pub enum BuildJob {
 pub struct SearchJob {
     /// The cable target, by its row.
     pub target: usize,
-    /// The column to look from, or `None` where the drone can stand beside none
-    /// of the stretch, which it then passes over.
-    pub from: Option<[i32; 2]>,
+    /// The column to look from and its place in the run, or `None` where the
+    /// drone can stand beside none of the stretch, which it then passes over.
+    pub from: Option<(u16, [i32; 2])>,
     /// The stretch of the run it looks over, by its columns' places in the run:
     /// from the first to before the second.
     pub over: [u16; 2],
@@ -1287,8 +1287,8 @@ fn due_columns(
 /// `beacon` to look over, or `None` when it has none to look for: the cable is
 /// whole or was never whole, the writ does not rebuild, the cut is known, or
 /// everything inside the holding was looked at. The run is walked from its lower
-/// end, a drone's sight at a time, and `drone` looks from the first column of
-/// the stretch it can stand beside, the furthest first.
+/// end, and `drone` looks from the first column not looked at that it can stand
+/// beside, as far as it sees from there.
 fn cable_search(
     world: &World,
     beacon: BeaconId,
@@ -1321,21 +1321,20 @@ fn cable_search(
     let first = held.clone().map(|(at, _)| at).find(|at| *at >= looked)?;
     let sees = super::news::crew_sees(world.rules());
     let furthest = first.saturating_add(sees);
-    let mut from: Option<(usize, [i32; 2])> = None;
-    for (at, column) in held {
-        let stands = drone.is_none_or(|drone| drone.reaches(world, column[0], column[1]));
-        if at >= first && at <= furthest && stands {
-            from = Some((at, column));
-        }
-    }
-    // From where it stands it sees as far again; where it can stand nowhere, it
-    // passes the stretch over.
+    let from = held
+        .filter(|(at, _)| (first..=furthest).contains(at))
+        .find(|(_, [x, y])| drone.is_none_or(|drone| drone.reaches(world, *x, *y)));
+    // Where it can stand nowhere, it passes the stretch over.
     let end = from
         .map_or(furthest, |(at, _)| at.saturating_add(sees))
         .saturating_add(1);
+    let from = match from {
+        Some((at, column)) => Some((u16::try_from(at).ok()?, column)),
+        None => None,
+    };
     Some(SearchJob {
         target: row,
-        from: from.map(|(_, column)| column),
+        from,
         over: [u16::try_from(first).ok()?, u16::try_from(end).ok()?],
     })
 }
@@ -2650,19 +2649,28 @@ pub(crate) fn run_build_drone(world: &mut World, unit: u32) {
     }
 }
 
-/// Look along a cut cable: walk to the column `job` looks from, and once beside
-/// it tell what is bare of the stretch, as a unit tells what it sees, and count
-/// the stretch looked at.
+/// Look along a cut cable: walk up to the column `job` looks from until the
+/// drone sees it or stands next to it, then tell what is bare of what it sees of
+/// the stretch, and count that as looked at.
 fn search(world: &mut World, unit: u32, here: [Fx; 3], home: BeaconId, job: SearchJob) {
-    if let Some([x, y]) = job.from {
-        if !beside(world, here, x, y) {
+    let mut looked = job.over[1];
+    if let Some((_, [x, y])) = job.from {
+        let sees = world.unit_row_sees_ground(crate::math::index::row(unit), x, y);
+        let there = beside(world, here, x, y) && (sees || next_to(here, x, y));
+        if !there && stand_beside(world, here, x, y).is_some() {
             go_to_voxel(world, unit, here, [x, y, 0]);
             return;
         }
         world.park_unit(unit);
-        world.look_for_cut(unit, home, job);
+        looked = world.look_for_cut(unit, home, job);
     }
-    world.targets.set_searched(job.target, job.over[1]);
+    world.targets.set_searched(job.target, looked);
+}
+
+/// Whether `here` is in the column `(x, y)` or one of the eight about it.
+fn next_to(here: [Fx; 3], x: i32, y: i32) -> bool {
+    let [hx, hy] = crate::targeting::column_of(here);
+    hx.abs_diff(x).max(hy.abs_diff(y)) <= 1
 }
 
 /// Raise a structure going up: walk to it, then add a tick's hit points

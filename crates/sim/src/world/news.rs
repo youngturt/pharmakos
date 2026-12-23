@@ -579,35 +579,52 @@ impl World {
             .map(|held| crate::targeting::column_of(held.at))
     }
 
-    /// The build drone `unit` stands beside the run of the cable its beacon
-    /// `home`'s target lays, and looks over the stretch `job` names: it learns of
-    /// the first bare column there is ([`World::learn`]).
-    pub(super) fn look_for_cut(&mut self, unit: u32, home: BeaconId, job: super::site::SearchJob) {
+    /// The build drone `unit` looks over the stretch `job` names of the cable its
+    /// beacon `home`'s target lays: it learns of the first bare column it sees
+    /// ([`World::learn`]), and knows the column it came to as well, which it
+    /// would mend from where it stands. Answers the place in the run up to which
+    /// it looked: past the column it came to, to the first it cannot see, or the
+    /// whole stretch once it found a cut.
+    pub(super) fn look_for_cut(
+        &mut self,
+        unit: u32,
+        home: BeaconId,
+        job: super::site::SearchJob,
+    ) -> u16 {
         let row = crate::math::index::row(unit);
+        let [first, end] = job.over;
+        // E7: rule: a stretch no drone can stand beside is passed over
+        let from = job.from.map_or(end, |(at, _)| at);
         let ends = self.targets.cable_ends().get(job.target).copied();
         let cable = ends.and_then(|ends| {
             let ends = crate::cable::ends_of(ends[0], ends[1]);
             let at = self.cables.find(self.seat_of_beacon(home), ends)?;
             self.cables.rows().get(at).copied()
         });
-        let Some(cable) = cable else {
-            return;
+        let Some((cable, run)) =
+            cable.and_then(|cable| Some((cable, run_of(&self.beacons, &cable)?)))
+        else {
+            return end;
         };
         let seat = SeatId::new(cable.seat);
-        let [first, end] = job.over.map(usize::from);
-        let bare = run_of(&self.beacons, &cable).and_then(|run| {
-            run.enumerate()
-                .filter(|(at, _)| (first..end).contains(at))
-                .map(|(_, column)| column)
-                .find(|column| !crate::cable::column_holds(&self.voxels, seat, *column))
-        });
+        let mut bare = None;
+        for (at, [x, y]) in (first..end).zip(run.skip(usize::from(first))) {
+            let sees = self.unit_row_sees_ground(row, x, y);
+            if !sees && at > from {
+                return at;
+            }
+            if (sees || at == from) && !crate::cable::column_holds(&self.voxels, seat, [x, y]) {
+                bare = Some([x, y]);
+                break;
+            }
+        }
         let (Some([x, y]), Ok(near), Ok(far), Some(holder)) = (
             bare,
             AssetId::of_beacon(cable.ends[0]),
             AssetId::of_beacon(cable.ends[1]),
             self.holder_of_unit_row(row),
         ) else {
-            return;
+            return end;
         };
         let news = News {
             kind: NewsKind::CableCut,
@@ -618,6 +635,7 @@ impl World {
             seen: self.tick.raw(),
         };
         self.learn(holder, news, How::Seen);
+        end
     }
 
     /// A crew looks along a cable only while the cable is cut and its Stake does

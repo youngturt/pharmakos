@@ -356,7 +356,8 @@ the cable's are built in `sense1b3-news`.
   network, not in the group.
 - **A cut cable** is told by item 288's rule, with the seat's picture for "its seat sees the column".
   The crew that mends it walks the run and looks, and while the cut is unseen the wait reason names no
-  column (left to this milestone by item 290 (4)). A cut told late has a line of its own
+  column (left to this milestone by item 290 (4)). It finds what its own eyes see, and what it has
+  walked right up to; what ground or a wall hides from it it walks on to (decided). A cut told late has a line of its own
   (`cable_cut_found`), so the seat learns at once that a link is down and later where.
 - **The Sensor Spire.** Its pulse tells its own Stake's group. Its licence is earned by losing a beacon
   or a licensed building to a unit the seat had no word of within memory: neither the lost thing's

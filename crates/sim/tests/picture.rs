@@ -28,6 +28,7 @@ use pharmakos_sim::picture::{Glimpse, Look, Word};
 use pharmakos_sim::reports::{FallenStake, LastReport};
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::sight::Target;
 use pharmakos_sim::site::{BuildSettings, Terraform};
 use pharmakos_sim::snapshot::{
     FallenStakeRow, LastReportRow, Snapshot, SnapshotError, UnconfirmedRow,
@@ -2178,9 +2179,18 @@ fn a_cut_a_scout_saw_is_placed_when_the_scout_is_home() {
 /// Decided (`sensing.md`, section 6): a cable cut where nothing of its Stake's
 /// group sees waits as `cut_unseen`, which names no column; the crew walks the
 /// run, finds the gap and lays it again. A stretch it could not reach it looks
-/// at once the ground lets it.
+/// at once the ground lets it. Ground and walls hide a cut from the crew as from
+/// anyone, wherever along the run it is.
 #[test]
 fn a_cut_nobody_saw_names_no_column_until_the_crew_does() {
+    for along in [0, 1, 3, 5, 10] {
+        a_crew_finds_a_hidden_cut(along);
+    }
+}
+
+/// The scene of [`a_cut_nobody_saw_names_no_column_until_the_crew_does`], its gap
+/// and the ridges about it `along` columns further from the crew's Stake.
+fn a_crew_finds_a_hidden_cut(along: i32) {
     let Field {
         mut runner,
         post,
@@ -2206,11 +2216,11 @@ fn a_cut_nobody_saw_names_no_column_until_the_crew_does() {
     assert!(world.lay_cable_directly(OURS, crew, post), "laid");
     play(&mut runner, 5, &mut Vec::new());
     assert!(runner.world().is_cable_whole(0));
-    // Ten columns from the crew's Stake and behind a ridge from it, and past
-    // the post's own sight.
-    let gap = [x - 30, y];
-    raise_ridge(&mut runner, x - 34, y);
-    raise_ridge(&mut runner, x - 26, y);
+    // Ten columns from the crew's Stake, or more, and behind a ridge from it and
+    // from the post.
+    let gap = [x - 30 + along, y];
+    raise_ridge(&mut runner, x - 34 + along, y);
+    raise_ridge(&mut runner, x - 26 + along, y);
     let world = runner.world_mut();
     world
         .add_cable_target_directly(crew, [2, 1])
@@ -2244,20 +2254,33 @@ fn a_cut_nobody_saw_names_no_column_until_the_crew_does() {
     play(&mut runner, 400, &mut feed);
     assert!(
         known(&runner).is_empty(),
-        "the ridges and the strip's own walls shut the crew out"
+        "the ridges and the strip's own walls shut the crew out, {along} along"
     );
     let level = runner.world().voxels().top_solid_z(x, y).expect("ground");
-    let lanes =
-        ((x - 42)..=(x - 20)).flat_map(|column| [-4, -3, -2, 2, 3, 4].map(|row| [column, y + row]));
+    let lanes = ((x - 42)..=(x - 20 + along))
+        .flat_map(|column| [-4, -3, -2, 2, 3, 4].map(|row| [column, y + row]));
     level_ground(&mut runner, lanes, level);
     assert!(
         known(&runner).is_empty(),
-        "nothing at the Stake sees it still"
+        "nothing at the Stake sees it still, {along} along"
     );
+    let in_sight = |runner: &Runner, at: [Fx; 3]| {
+        let world = runner.world();
+        let sensor = AssetId::of_unit(drone)
+            .ok()
+            .and_then(|id| world.sensor_of(id));
+        sensor.is_some_and(|sensor| world.sensor_sees(&sensor, Target::place(at)))
+    };
     let mut found = None;
     for _ in 0..2_000 {
         play(&mut runner, 1, &mut feed);
-        found = found.or_else(|| known(&runner).first().copied());
+        if found.is_none() {
+            found = known(&runner).first().copied();
+            assert!(
+                found.is_none_or(|found| in_sight(&runner, found.at)),
+                "the crew sees what it finds, {along} along"
+            );
+        }
         if runner.world().is_cable_whole(0) {
             break;
         }
