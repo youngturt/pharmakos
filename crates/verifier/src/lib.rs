@@ -516,7 +516,10 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// one when the freshest look is that old, qualifies with a warning
 /// (`W0720`), in place of `E0418` for a named one and of `W0709` for the
 /// nearest known one, and `W0709` and `E0418` say so in their words. Its reports are not comparable with `0.1.0-s4.16`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.17";
+/// `0.1.0-s4.18` reads a structure in sight (M7's `sense1b2-marks`): a card
+/// that does anything but mark one is refused (`E0532`). Its reports are not
+/// comparable with `0.1.0-s4.17`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.18";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

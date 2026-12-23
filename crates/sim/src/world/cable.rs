@@ -222,19 +222,34 @@ impl World {
             .map(|_| ())
     }
 
-    /// Post a mark of the unit `unit` (its raw id) for `seat`, as if the
-    /// machine of the Stake `poster` had marked it on this tick
-    /// ([`crate::marks::MarkTable::post`]): `false` when `poster` is no live
-    /// Stake of the seat, or the seat holds its room of marks.
+    /// Post a mark for `seat` of the contact `contact` (its raw asset id,
+    /// which is a unit's own), where it stands, as if the machine of the Stake
+    /// `poster` had marked it on this tick
+    /// ([`crate::marks::MarkTable::post`]). The Stake itself is the marking
+    /// machine, as a core's gun is, so the place follows the contact while the
+    /// Stake's own sphere sees it. `false` when `contact` is no standing unit,
+    /// structure or Stake of another seat, when `poster` is no live Stake of
+    /// the seat, or when the seat holds its room of marks.
     ///
     /// Fixture API: a machine posts a mark through a rote's `mark` card.
-    pub fn post_mark_directly(&mut self, seat: SeatId, unit: u32, poster: BeaconId) -> bool {
+    pub fn post_mark_directly(&mut self, seat: SeatId, contact: u32, poster: BeaconId) -> bool {
+        let (Some(contact), Ok(machine)) = (
+            self.contact_of(AssetId::new(contact)),
+            AssetId::of_beacon(poster),
+        ) else {
+            return false;
+        };
         let is_theirs = self.is_seats_beacon(seat, poster);
         let beacons = &self.beacons;
+        let marker = crate::marks::Marker {
+            machine,
+            stake: poster,
+        };
         is_theirs
+            && contact.seat != seat
             && self
                 .marks
-                .post(seat, unit, poster, self.tick.raw(), |stake| {
+                .post(seat, contact, marker, self.tick.raw(), |stake| {
                     beacons.is_in_doubt(stake)
                 })
                 != crate::marks::Posted::Full

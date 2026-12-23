@@ -765,6 +765,14 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    a Stake not in doubt marks it, or your commander scans the doubtful one.",
     },
     Text {
+        code: "E0532",
+        message: "a card of a rote for `{id}` acts with `{act}` on `structure_in_sight`; an enemy \
+                  structure in sight may only be marked.",
+        beginner: "No gun fires on an enemy building or Stake because it sees one. A machine may \
+                   mark it instead, and a mortar the mark reaches by cable shells the place it \
+                   names.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
@@ -1760,6 +1768,9 @@ pub const FIX_HOLD_FIRE_ON_IT: &str = "Hold fire on it instead";
 /// `E0531`'s Fix for a card that marks what the network marked.
 pub const FIX_MARK_WHAT_ITS_SENSOR_FINDS: &str =
     "Mark a contact that did not answer this machine instead";
+
+/// `E0532`'s Fix (M7's `sense1b2-marks`).
+pub const FIX_MARK_THE_STRUCTURE: &str = "Mark it for the network instead";
 
 /// `E0525`'s fix: the check the card's gun fits.
 pub const FIX_THE_CHECK_ITS_GUN_FITS: &str = "Hold the shot to the check its gun fits";

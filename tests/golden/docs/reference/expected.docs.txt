@@ -62,7 +62,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-177 messages. A field's name is the one the canonical form writes, which is
+178 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -538,6 +538,7 @@ gp.v1.Reading
   unanswered_in_reach          6   gp.v1.UnansweredInReach
   stranger_in_holding          7   gp.v1.StrangerInHolding
   unconfirmed_in_range         8   gp.v1.UnconfirmedInRange
+  structure_in_sight           9   gp.v1.StructureInSight
 
 gp.v1.RecycleRow
 
@@ -1010,6 +1011,8 @@ gp.v1.StewardPool
 
 gp.v1.StrangerInHolding
 
+gp.v1.StructureInSight
+
 gp.v1.SurveySettings
   oneof: _scout_count
   probe_areas                  1   repeated gp.v1.Area
@@ -1188,6 +1191,7 @@ gp.v1.Licence
   CLEAR_BLAST                      4
   TARGET_CHOICE                    5
   KIN_TAG                          6
+  KIN_NETWORK                      7
 
 gp.v1.MandateSettings.Roe
   ROE_UNSPECIFIED                  0
@@ -1273,7 +1277,7 @@ gp.v1.TamperRow.Act
 
 ## Diagnostics
 
-163 codes. A code is language-neutral, append-only and never
+164 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1733,6 +1737,10 @@ E0530  ERROR  settings and recycle  raised at: structure
 E0531  ERROR  settings and recycle  raised at: structure
   a card of a rote for `{id}` acts with `{act}` on `{reading}`; a machine marks only what its own sensor finds, and fires at nothing that only Stakes in doubt marked.
   A machine marks only what it found for itself, so no card marks a contact because another Stake did. A contact is unconfirmed while only Stakes in doubt have marked it, and a card may only hold its fire on one. It counts again once a Stake not in doubt marks it, or your commander scans the doubtful one.
+
+E0532  ERROR  settings and recycle  raised at: structure
+  a card of a rote for `{id}` acts with `{act}` on `structure_in_sight`; an enemy structure in sight may only be marked.
+  No gun fires on an enemy building or Stake because it sees one. A machine may mark it instead, and a mortar the mark reaches by cable shells the place it names.
 
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.

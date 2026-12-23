@@ -172,18 +172,19 @@ fn a_finished_line_is_told_as_finished() {
     let mut surface = resumed(|snapshot| {
         let core = core_id(snapshot);
         snapshot.study_stake = vec![(0, core, 0, 0)];
-        snapshot.study_line = vec![(0, Line::Kin.id(), 1, 0, 0)];
-        snapshot.licence_seat.push(0);
-        snapshot.licence_kind.push(
-            u8::try_from(i32::from(pharmakos_proto::gp::v1::Licence::KinTag)).expect("a byte"),
-        );
-        snapshot.licence_round.push(1);
+        snapshot.study_line = vec![(0, Line::Kin.id(), 2, 0, 0)];
+        for step in Line::Kin.steps() {
+            snapshot.licence_seat.push(0);
+            let kind = u8::try_from(i32::from(*step)).expect("a byte");
+            snapshot.licence_kind.push(kind);
+            snapshot.licence_round.push(1);
+        }
     });
     let study = briefing(&mut surface, 0).study;
     assert_eq!(study.len(), 1, "{study:?}");
     let line = &study[0];
     assert_eq!(line.line(), WireLine::Kin);
-    assert_eq!((line.steps_held, line.steps), (1, 1));
+    assert_eq!((line.steps_held, line.steps), (2, 2));
     assert_eq!(line.next, "");
     assert_eq!(
         (
@@ -197,7 +198,7 @@ fn a_finished_line_is_told_as_finished() {
     assert_eq!((line.steps_if_online, line.steps_if_witnessed), (0, 0));
     assert_eq!(
         line.prose,
-        "The kin line is complete: its one step is held."
+        "The kin line is complete: both of its steps are held."
     );
 }
 

@@ -528,7 +528,7 @@ pub fn cable_scope() -> Result<Scope, Error> {
         .map_err(|error| Error::Drift(format!("the cable fixture's holdfast: {error}")))
 }
 
-/// [`map_scope`] with every alg held, as `crates/verifier/tests/verifier.rs`
+/// [`map_scope`] with every alg and part held, as `crates/verifier/tests/verifier.rs`
 /// writes it in `alg_scope` (decisions-log item 334).
 ///
 /// # Errors
@@ -542,6 +542,7 @@ pub fn alg_scope() -> Result<Scope, Error> {
         Licence::ClearBlast,
         Licence::TargetChoice,
         Licence::KinTag,
+        Licence::KinNetwork,
     ]
     .into_iter()
     .try_fold(map_scope(), Scope::with_licence)

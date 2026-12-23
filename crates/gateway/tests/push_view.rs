@@ -18,18 +18,19 @@
 mod support;
 
 use pharmakos_gateway::limit::IN_PROCESS_LIMITS;
+use pharmakos_gateway::probation::Preset;
 use pharmakos_gateway::scopes::{Scope, ScopeSet};
 use pharmakos_gateway::surface::{InProcess, Surface};
 use pharmakos_gateway::token::{Handle, Subject, Token};
 use pharmakos_proto::gp::api::v1::view_entity::Kind;
 use pharmakos_proto::gp::api::v1::{
-    BeaconSummary, GetBriefingResponse, GetRecapResponse, GetViewResponse, ListBeaconsResponse,
-    ViewEntity,
+    BeaconSummary, GetBeaconResponse, GetBriefingResponse, GetRecapResponse, GetViewResponse,
+    ListBeaconsResponse, ViewEntity,
 };
 use pharmakos_proto::json::Json;
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::math::fixed::Fx;
-use pharmakos_sim::math::quantity::Damage;
+use pharmakos_sim::math::quantity::{Damage, Ms};
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::study::Line;
 use pharmakos_sim::tables::{
@@ -862,19 +863,73 @@ fn a_structures_loss_the_commander_sees_is_told_at_once() {
     assert_eq!(losses_told(&mut surface, &token).0, 1);
 }
 
-/// A structure fallen untold is no longer drawn once its Stake is known to have
-/// fallen: what the seat knew it by is gone.
+/// A structure fallen untold, and one its Stake's fall ruined, go with that
+/// Stake: drawn while its fall is untold, and gone once it is told, here by the
+/// commander, who walks home past it and sees where it stood.
 #[test]
 fn a_fallen_structure_goes_with_its_stake() {
-    let (mut surface, post, gun) = a_post_with_a_sentry(false);
+    let mut ids = None;
+    let surface = edited(LONG_PUSH_MS, |world| {
+        let post = stake(world, ME, FAR, 0);
+        let guns = [-5, 5].map(|aside| {
+            let at = out(world, FAR - 5, aside);
+            world
+                .raise_structure(ME, post, StructureKind::Sentry, at)
+                .expect("room for a Sentry")
+        });
+        let commander = world.commander_of(ME).expect("a commander");
+        let beyond = out(world, FAR + 50, 0);
+        assert!(world.place_unit_directly(commander, beyond));
+        steps(world, 1);
+        ids = Some((post, guns));
+    });
+    let (post, guns) = ids.expect("the post");
+    let mut surface = surface.with_preset(Preset::Probation, Some(ME));
     let token = seat_token(&mut surface, 0);
     begin(&mut surface);
     step(&mut surface, 5);
-    damage(&mut surface, DamageTarget::Structure(gun));
-    assert_eq!(sentries(&mut surface, &token).len(), 1);
+    damage(&mut surface, DamageTarget::Structure(guns[0]));
     damage(&mut surface, DamageTarget::Beacon(post));
+    assert_eq!(sentries(&mut surface, &token).len(), 2, "both untold");
+    assert_eq!(own_rows(&mut surface, &token).len(), 2, "and the Stake");
+    for untold in ["beacon_destroyed", "ledger_memo"] {
+        assert!(lines(&mut surface, &token, untold).is_empty(), "{untold}");
+    }
+    let mut walked = 0;
+    while own_rows(&mut surface, &token).len() == 2 {
+        assert_eq!(step(&mut surface, 10), 10, "the commander passes it");
+        walked += 1;
+    }
+    assert!(walked > 2, "it had to walk there: {walked}");
+    assert!(sentries(&mut surface, &token).is_empty(), "told with it");
+    assert_eq!(lines(&mut surface, &token, "ledger_memo").len(), 1);
+    let stakes = owned(&seen(&mut surface, &token), Kind::Beacon, "", ME);
+    assert_eq!(stakes.len(), 1, "{stakes:?}");
+    to_the_recap(&mut surface);
+    assert!(sentries(&mut surface, &token).is_empty(), "it stays told");
+    let (losses, prose) = losses_told(&mut surface, &token);
+    assert_eq!(losses, 3, "the Stake and its Sentries: {prose}");
+}
+
+/// A Stake that falls out of touch where the commander sees it is told at
+/// once, and what its fall ruined with it: its line is in the feed, and neither
+/// is drawn, listed or left out of the recap's count.
+#[test]
+fn a_stakes_fall_the_commander_sees_is_told_at_once() {
+    let (mut surface, post, _) = a_post_with_a_sentry(true);
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    step(&mut surface, 2);
+    damage(&mut surface, DamageTarget::Beacon(post));
+    assert!(
+        world_of(&surface).fallen_stakes().of(post).is_some(),
+        "it was out of touch"
+    );
+    assert_eq!(lines(&mut surface, &token, "beacon_destroyed").len(), 1);
+    assert_eq!(own_rows(&mut surface, &token).len(), 1);
     assert!(sentries(&mut surface, &token).is_empty());
     to_the_recap(&mut surface);
+    assert_eq!(own_rows(&mut surface, &token).len(), 1, "it stays told");
     let (losses, prose) = losses_told(&mut surface, &token);
     assert_eq!(losses, 2, "the Stake and its Sentry: {prose}");
 }
@@ -907,28 +962,325 @@ fn a_recap_counts_no_loss_its_seat_was_not_told() {
     assert_eq!(losses, 1, "{prose}");
 }
 
-/// **Until `sense1b2-marks`** (M7, run 5): the sim frees the row of a Stake
-/// that falls while cut off, and its last report with it, so the seat is told
-/// of that fall at once: its line is in the feed, and it is neither drawn nor
-/// listed. `sense1b2-marks` keeps the report of a fallen Stake, and turns this
-/// test round: the Stake then stays at its last report until its fall is told.
+/// Two cut-off Stakes of the reader's cabled to each other, `FAR` out, the
+/// first with a Sentry and a standing wall it ordered: everything the view
+/// draws that goes with a Stake.
+fn an_outpost() -> (Surface, BeaconId) {
+    use pharmakos_sim::site::WallBox;
+    use pharmakos_sim::tables::ColumnBox;
+    let mut post = None;
+    let surface = edited(LONG_PUSH_MS, |world| {
+        // A Survey fields nothing here, so nothing but the fall moves.
+        let [ours, other] = [0, 14].map(|aside| {
+            let at = out(world, FAR, aside);
+            world
+                .place_beacon_directly(ME, at, MandateKind::Survey, PRIORITY_NORMAL)
+                .expect("room for a Stake")
+        });
+        assert!(world.lay_cable_directly(ME, ours, other));
+        let at = out(world, FAR + 6, 0);
+        world
+            .raise_structure(ME, ours, StructureKind::Sentry, at)
+            .expect("room for a Sentry");
+        let at = out(world, FAR, -6);
+        let [x, y, z] = at.map(Fx::floor_voxels);
+        let coordinate = |value: i32| i16::try_from(value).expect("on the map");
+        let column = [coordinate(x), coordinate(y)];
+        let wall = WallBox {
+            columns: ColumnBox::new(column, column).expect("a box"),
+            floor: coordinate(z - 1),
+            top: coordinate(z + 1),
+        };
+        world.add_wall_target(ours, at, wall).expect("room");
+        for z in z..=z + 1 {
+            world
+                .request_voxel_edit(VoxelEdit::Set {
+                    at: [x, y, z],
+                    material: Material::wall(ME, false).expect("a wall"),
+                    by: Some(ME),
+                })
+                .expect("the wall is filed");
+        }
+        steps(world, 2);
+        post = Some(ours);
+    });
+    (surface, post.expect("the post"))
+}
+
+/// Everything the reader is told of its own things but their ages and its
+/// units, which move: the view's rows, the beacon reads, the briefing's
+/// counts and what its beacons cover.
+#[derive(PartialEq, Debug)]
+struct OwnThings {
+    drawn: Vec<ViewEntity>,
+    listed: Vec<BeaconSummary>,
+    pages: Vec<GetBeaconResponse>,
+    counted: String,
+    covered: Vec<bool>,
+}
+
+impl OwnThings {
+    /// Read by read, and row by row, so that a failure names the row.
+    fn assert_same(&self, before: &OwnThings, when: &str) {
+        for (now, then) in self.drawn.iter().zip(&before.drawn) {
+            assert_eq!(now, then, "{when}");
+        }
+        assert_eq!(self, before, "{when}");
+    }
+}
+
+fn own_things(surface: &mut Surface, token: &Token) -> OwnThings {
+    let mut drawn = seen(surface, token);
+    drawn.retain(|row| row.owner == "seat.0" && row.kind() != Kind::Unit);
+    for row in &mut drawn {
+        row.last_report_age_ms = row.last_report_age_ms.map(|_| 0);
+        // The commander walks home and enters its core.
+        row.entered = None;
+    }
+    let mut listed = own_rows(surface, token);
+    for row in &mut listed {
+        row.last_report_age_ms = row.last_report_age_ms.map(|_| 0);
+    }
+    let pages = ["b_00", "b_01", "b_02"]
+        .into_iter()
+        .filter_map(|name| page_of(surface, token, name))
+        .collect();
+    OwnThings {
+        drawn,
+        listed,
+        pages,
+        counted: units_told(surface, token),
+        covered: covered(surface, token),
+    }
+}
+
+/// Everything `get_beacon` answers of `name` but its last report's age, or
+/// `None` where it names nothing.
+fn page_of(surface: &mut Surface, token: &Token, name: &str) -> Option<GetBeaconResponse> {
+    let params = format!(r#"{{"beacon_id":"{name}"}}"#);
+    let answer = call(surface, token, "get_beacon", &params);
+    let mut page: GetBeaconResponse = pharmakos_proto::json::decode_json(
+        &support::canonical_answer("gp.api.v1.GetBeaconResponse", answer.get("result")?),
+    )
+    .expect("a GetBeaconResponse");
+    let summary = page.summary.as_mut().expect("a summary");
+    if let Some(age) = &mut summary.last_report_age_ms {
+        *age = 0;
+        // Its sentence says the age too.
+        page.prose.clear();
+    }
+    Some(page)
+}
+
+/// Which features the map summary says the reader's beacons cover.
+fn covered(surface: &mut Surface, token: &Token) -> Vec<bool> {
+    let answer = call(surface, token, "get_map_summary", "{}");
+    array_of(&result(&answer, "get_map_summary"), "features")
+        .iter()
+        .map(|feature| feature.get("covered") == Some(&Json::Bool(true)))
+        .collect()
+}
+
+/// Ruled (item 362 (8)): a Stake that falls while cut off stays at its last
+/// report until its fall is told, here by the next Lull, and every read says
+/// so: what the view draws of it, of its Sentry, its wall and its cable, in
+/// their order; the beacon reads; the briefing's counts; what it covers; the
+/// feed, which has no line of it; and the recap's losses. Who sees everything
+/// is told at once.
 #[test]
-fn a_stake_that_falls_cut_off_is_told_at_once_until_sense1b2_marks() {
+fn a_stake_that_falls_cut_off_stays_drawn_until_its_fall_is_told() {
+    let (mut surface, post) = an_outpost();
+    let token = seat_token(&mut surface, 0);
+    let watcher = spectator_token(&mut surface, true);
+    begin(&mut surface);
+    step(&mut surface, 5);
+    let before = own_things(&mut surface, &token);
+    let drawn = |things: &OwnThings, kind: Kind, subtype: &str| {
+        owned(&things.drawn, kind, subtype, ME).len()
+    };
+    let parts = [
+        (Kind::Beacon, "", 3),
+        (Kind::Structure, "sentry", 1),
+        (Kind::Structure, "wall", 1),
+        (Kind::Cable, "", 1),
+    ];
+    for (kind, subtype, many) in parts {
+        assert_eq!(drawn(&before, kind, subtype), many, "{before:#?}");
+    }
+    assert_eq!((before.listed.len(), before.pages.len()), (3, 3));
+    let age = |surface: &mut Surface| own_rows(surface, &token)[1].last_report_age_ms;
+    let aged = age(&mut surface).expect("cut off");
+
+    damage(&mut surface, DamageTarget::Beacon(post));
+    step(&mut surface, 5);
+    assert!(
+        world_of(&surface).beacons().row_of(post).is_err(),
+        "it fell"
+    );
+    assert_eq!(lines(&mut surface, &watcher, "beacon_destroyed").len(), 1);
+    own_things(&mut surface, &token).assert_same(&before, "in the Push");
+    // A tick on: a seat's calls in one are counted.
+    step(&mut surface, 1);
+    assert_eq!(age(&mut surface), Some(aged + 7 * 50), "but the ages");
+    for kind in ["beacon_destroyed", "structure_ruined"] {
+        assert!(lines(&mut surface, &token, kind).is_empty(), "{kind}");
+    }
+
+    to_the_recap(&mut surface);
+    own_things(&mut surface, &token).assert_same(&before, "in the recap");
+    let (losses, prose) = losses_told(&mut surface, &token);
+    assert_eq!(losses, 0, "{prose}");
+    assert!(prose.contains("lost no assets"), "{prose}");
+
+    assert!(surface.end_recap().expect("the recap ends"));
+    surface.open_lull().expect("the next Lull");
+    // Host time passes: a seat's calls in one tick are counted.
+    surface
+        .set_host_clock(Ms::new(1_000), Ms::new(1_000))
+        .expect("a Lull");
+    let after = own_things(&mut surface, &token);
+    assert_eq!((after.listed.len(), after.pages.len()), (2, 2));
+    assert_eq!(drawn(&after, Kind::Beacon, ""), 2);
+    assert_eq!(drawn(&after, Kind::Structure, "sentry"), 0);
+    assert_eq!(drawn(&after, Kind::Cable, ""), 0);
+    assert_ne!(after.counted, before.counted);
+    let (losses, prose) = losses_told(&mut surface, &token);
+    assert_eq!(losses, 2, "the Stake and its Sentry: {prose}");
+    begin(&mut surface);
+    step(&mut surface, 5);
+    assert_eq!(own_rows(&mut surface, &token).len(), 2, "it stays told");
+}
+
+/// The reader's core on `writ`, with two cut-off Stakes, `b_01` and `b_02`, on
+/// its list among others: protected before and after itself, or each the far
+/// end of a cable it is ordered to lay, between sites on its own ground.
+fn a_core_that_names_its_outposts(writ: MandateKind) -> (Surface, [BeaconId; 2]) {
+    let mut posts = None;
+    let surface = edited(LONG_PUSH_MS, |world| {
+        let home = core(world, ME);
+        let ours = [0, 14].map(|aside| {
+            let at = out(world, FAR, aside);
+            world
+                .place_beacon_directly(ME, at, MandateKind::Survey, PRIORITY_NORMAL)
+                .expect("room for a Stake")
+        });
+        world.set_writ(home, writ);
+        if writ == MandateKind::Defend {
+            let settings = pharmakos_sim::tables::DefendSettings::default();
+            assert!(world.set_defend(home, settings, &[ours[0], home, ours[1]]));
+        } else {
+            // Out of its sphere, so nothing is built and only a fall changes
+            // the list.
+            let site = |world: &mut World, aside: i32| {
+                let at = out(world, FAR - 20, aside);
+                let blueprint = StructureKind::Generator.id();
+                world.add_target(home, blueprint, at).expect("room");
+            };
+            site(world, -8);
+            world.add_cable_target_directly(home, [0, 1]).expect("room");
+            site(world, 0);
+            world.add_cable_target_directly(home, [2, 0]).expect("room");
+        }
+        steps(world, 2);
+        posts = Some(ours);
+    });
+    (surface, posts.expect("the posts"))
+}
+
+/// A Stake in touch whose list names a cut-off one names it still, in its
+/// place, until that one's fall is told: its protect list, and the cables it
+/// is ordered to lay (item 362 (8)). Two fall, one after the other.
+#[test]
+fn a_stakes_lists_name_a_fallen_one_until_its_fall_is_told() {
+    for writ in [MandateKind::Defend, MandateKind::Build] {
+        let (mut surface, posts) = a_core_that_names_its_outposts(writ);
+        let token = seat_token(&mut surface, 0);
+        begin(&mut surface);
+        step(&mut surface, 5);
+        let page = |surface: &mut Surface| page_of(surface, &token, "b_00").expect("the core");
+        let lines = |page: &GetBeaconResponse| -> Vec<String> {
+            let entries = page.lists.iter().flat_map(|list| list.entry_lines.iter());
+            let targets = page.build_target_lines.iter();
+            entries.chain(targets).cloned().collect()
+        };
+        let named = |page: &GetBeaconResponse| -> Vec<bool> {
+            let names = |line: &String| ["b_01", "b_02"].iter().any(|name| line.contains(name));
+            lines(page).iter().map(names).collect()
+        };
+        let before = page(&mut surface);
+        let expected = if writ == MandateKind::Defend {
+            vec![true, false, true]
+        } else {
+            vec![false, true, false, true]
+        };
+        assert_eq!(named(&before), expected, "{before:#?}");
+        for post in posts {
+            damage(&mut surface, DamageTarget::Beacon(post));
+            step(&mut surface, 5);
+            assert!(world_of(&surface).beacons().row_of(post).is_err());
+            assert_eq!(page(&mut surface), before, "{writ:?}, in the Push");
+        }
+        to_the_recap(&mut surface);
+        assert_eq!(page(&mut surface), before, "{writ:?}, in the recap");
+        next_lull(&mut surface);
+        let after = page(&mut surface);
+        assert!(!named(&after).contains(&true), "{after:#?}");
+        assert_eq!(lines(&after).len() + 2, lines(&before).len());
+    }
+}
+
+/// What a seat's beacons cover, in a Push, is what those it was last told of
+/// do: a cut-off Stake over a vent or a seam covers it until its fall is told.
+#[test]
+fn a_fallen_stake_covers_what_it_did_until_its_fall_is_told() {
     let mut post = None;
     let mut surface = edited(LONG_PUSH_MS, |world| {
-        post = Some(stake(world, ME, FAR, 0));
+        let [cx, cy] = column_of_beacon(world, core(world, ME));
+        let far = |[x, y]: [i32; 2]| (x - cx).pow(2) + (y - cy).pow(2) > FAR.pow(2);
+        let anchor = world
+            .ground()
+            .features
+            .features()
+            .iter()
+            .map(|feature| feature.anchor)
+            .find(|anchor| far(*anchor))
+            .expect("a feature in the field");
+        let at = world.standing_point([anchor[0] + 3, anchor[1], 0]);
+        post = world.place_beacon_directly(ME, at, MandateKind::Build, PRIORITY_NORMAL);
         steps(world, 1);
     });
-    let post = post.expect("the post");
+    let post = post.expect("room for a Stake");
     let token = seat_token(&mut surface, 0);
     begin(&mut surface);
     step(&mut surface, 5);
-    assert_eq!(own_rows(&mut surface, &token).len(), 2);
+    let before = covered(&mut surface, &token);
     damage(&mut surface, DamageTarget::Beacon(post));
-    assert_eq!(lines(&mut surface, &token, "beacon_destroyed").len(), 1);
-    assert_eq!(own_rows(&mut surface, &token).len(), 1);
-    let stakes = owned(&seen(&mut surface, &token), Kind::Beacon, "", ME);
-    assert_eq!(stakes.len(), 1, "{stakes:?}");
+    step(&mut surface, 5);
+    assert_eq!(covered(&mut surface, &token), before);
+    next_lull(&mut surface);
+    let after = covered(&mut surface, &token);
+    let many = |covered: &[bool]| covered.iter().filter(|held| **held).count();
+    assert!(many(&after) < many(&before), "{before:?} {after:?}");
+}
+
+/// The Ledger's memo on a dark Stake comes when the fall is told: at once where
+/// the commander saw it, when it comes to see the empty place, and otherwise as
+/// the next Lull opens; and once.
+#[test]
+fn no_memo_tells_a_fall_its_seat_was_not_told() {
+    for beside in [false, true] {
+        let (surface, post, _) = a_post_with_a_sentry(beside);
+        let mut surface = surface.with_preset(Preset::Probation, Some(ME));
+        let token = seat_token(&mut surface, 0);
+        begin(&mut surface);
+        step(&mut surface, 2);
+        damage(&mut surface, DamageTarget::Beacon(post));
+        let memos = lines(&mut surface, &token, "ledger_memo");
+        assert_eq!(memos.len(), usize::from(beside), "{memos:?}");
+        next_lull(&mut surface);
+        let memos = lines(&mut surface, &token, "ledger_memo");
+        assert_eq!(memos.len(), 1, "{memos:?}");
+    }
 }
 
 /// How a study runs at a Stake out of touch is how that Stake is now: in a

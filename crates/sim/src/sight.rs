@@ -927,15 +927,16 @@ impl World {
     /// targets times sensors per tick; G3'-real's tick-time gate measures it.
     ///
     /// What the seat's whole picture gates (the owner's answer of 2026-10-20,
-    /// narrowed by M7's `sense1a`, decisions-log item 354): a mortar's marked
-    /// contact, a breach's aim, the threats a Defend beacon answers and the
+    /// narrowed by M7's `sense1a`, decisions-log item 354, and by
+    /// `sense1b2-marks`, from which a mortar shells the place a mark names): a
+    /// breach's aim, the threats a Defend beacon answers and the
     /// beacons an Attack retargets to. A gun or a raider chooses by its own
     /// eyes ([`World::sensor_of`]) and a force follows by its own
     /// ([`World::party_sees`]). Range is still the weapon's own
-    /// squared-distance test. The friendly-fire tests stay on ground truth
-    /// until `sense1b`, since they are about the firer's own assets, and a
-    /// shell already in flight lands whatever is seen. Walked sensor by sensor, so nothing
-    /// allocates inside the tick.
+    /// squared-distance test. The friendly-fire tests read the friends the gun
+    /// knows of (`sensing.md`, section 4.1) and never the seat's whole picture,
+    /// and a shell already in flight lands whatever is seen. Walked sensor by
+    /// sensor, so nothing allocates inside the tick.
     #[must_use]
     pub fn seen_by(&self, seat: SeatId, target: Target) -> bool {
         self.seen_by_metered(seat, target, &())

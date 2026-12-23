@@ -603,6 +603,10 @@ pub struct World {
     /// When each of a seat's units left, and its last report (M7's `sense1b2`;
     /// [`crate::reports`]). Hashed.
     last_reports: crate::reports::LastReports,
+    /// The last reports of the Stakes that fell out of touch since the Push
+    /// opened (M7's `sense1b2-marks`; [`crate::reports::FallenStakes`]).
+    /// Hashed.
+    fallen_stakes: crate::reports::FallenStakes,
     /// Per-seat kill-credit counters, at most three per asset (item 17).
     /// Hashed **from the day it exists**, even though nothing fills it until
     /// combat lands at S2: a field that affects behaviour and is not hashed is
@@ -716,6 +720,9 @@ pub struct World {
     /// How many lost units' last reports were refused for room
     /// ([`World::last_reports_refused`]). Diagnostic; never hashed.
     last_reports_refused: u64,
+    /// How many fallen Stakes' last reports were refused for room
+    /// ([`World::fallen_stakes_refused`]). Diagnostic; never hashed.
+    fallen_stakes_refused: u64,
     /// What S2's `site` dropped, by reason ([`crate::site::SiteDrops`]).
     /// Diagnostic; never hashed.
     site_drops: crate::site::SiteDrops,
@@ -1483,6 +1490,7 @@ pub(crate) struct RestoredTables {
     pub(crate) sightings: SightingTable,
     pub(crate) pictures: crate::picture::Pictures,
     pub(crate) last_reports: crate::reports::LastReports,
+    pub(crate) fallen_stakes: crate::reports::FallenStakes,
     pub(crate) credit: CreditTable,
     pub(crate) shells: ShellTable,
     pub(crate) defend: crate::tables::DefendTable,
@@ -1729,6 +1737,7 @@ impl World {
                 config.rules.sensing().unit_room.get(),
             ),
             last_reports: last_reports_of(config.seats, unit_ceiling),
+            fallen_stakes: fallen_stakes_of(config.seats),
             credit: CreditTable::with_capacity(
                 unit_ceiling
                     .saturating_add(beacon_limit)
@@ -1769,6 +1778,7 @@ impl World {
             damage_drops: DamageDrops::default(),
             sighting_drops: SightingDrops::for_seats(config.seats),
             last_reports_refused: 0,
+            fallen_stakes_refused: 0,
             site_drops: crate::site::SiteDrops::default(),
             footing_refusals: crate::footing::FootingRefusals::default(),
             bore: generated.bore,
@@ -2095,6 +2105,7 @@ impl World {
             self.rules.sensing().unit_room.get(),
         );
         self.last_reports.reserve_rows();
+        self.fallen_stakes.reserve_rows();
         self.credit.reserve_rows(
             self.unit_limit
                 .saturating_add(self.beacon_limit)
@@ -5290,9 +5301,14 @@ impl World {
         if let Some(slot) = self.beacons.hit_points_mut().get_mut(row) {
             *slot = Hp::ZERO;
         }
+        let tick = self.tick;
+        // Its seat's own hand took it down, so its seat knows: it reports as it
+        // goes, and leaves no last report behind (`World::keep_reports`).
+        if let Some(slot) = self.beacons.reported_at_mut().get_mut(row) {
+            *slot = tick.raw();
+        }
         self.credit_treasury(seat, refund);
         let at = self.beacons.positions().get(row).copied();
-        let tick = self.tick;
         let mut emission = Emission::of(EventKind::BeaconRecycled)
             .seat(seat)
             .subject_of(AssetId::of_beacon(beacon))
@@ -5966,6 +5982,9 @@ impl World {
         }
         if cards.iter().any(|card| card.misuses_a_mark()) {
             return Err(crate::rote::RoteRefusal::MisusesAMark);
+        }
+        if cards.iter().any(|card| card.acts_on_a_structure()) {
+            return Err(crate::rote::RoteRefusal::ActsOnAStructure);
         }
         self.rotes.install(beacon, machine, cards)?;
         self.mend(beacon, machine, &());
@@ -8205,6 +8224,9 @@ impl World {
         self.encode_sighting_words(enc);
         self.pictures.encode_words(enc);
         self.last_reports.encode(enc);
+        // M7's `sense1b2-marks`: the last reports of the Stakes that fell out
+        // of touch, by the same rule.
+        self.fallen_stakes.encode(enc);
         self.encode_stake_reports(enc);
         self.pictures.encode_strikes(enc);
     }
@@ -8935,6 +8957,8 @@ impl World {
         self.pictures = restored.pictures;
         self.last_reports = restored.last_reports;
         self.last_reports_refused = 0;
+        self.fallen_stakes = restored.fallen_stakes;
+        self.fallen_stakes_refused = 0;
         // A count a seat of the restored match, none yet: as the decision
         // figures above, sized from the seats the file seats, so a seat the
         // restored table holds rows for has a count to file a forgotten
@@ -9256,6 +9280,13 @@ fn fill_unit_table(
 /// seat as many lost ones as its share of [`UNIT_TABLE_ROOM`].
 pub(crate) fn last_reports_of(seats: u32, unit_limit: u32) -> crate::reports::LastReports {
     crate::reports::LastReports::with_room(seats, unit_limit, room_per_seat(UNIT_TABLE_ROOM, seats))
+}
+
+/// The table of fallen Stakes' last reports a match of `seats` seats keeps
+/// ([`crate::reports::FallenStakes`]): for each seat its share of
+/// [`BEACON_TABLE_ROOM`].
+pub(crate) fn fallen_stakes_of(seats: u32) -> crate::reports::FallenStakes {
+    crate::reports::FallenStakes::with_room(seats, room_per_seat(BEACON_TABLE_ROOM, seats))
 }
 
 /// The core beacon of `seat` in a freshly generated map: its lowest-id row.
@@ -11281,7 +11312,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "695bd673477b143f",
+            "7b0e7304a3399da7",
             "the committed table's rules hash is the one every golden names"
         );
     }

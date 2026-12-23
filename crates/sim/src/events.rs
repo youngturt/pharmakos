@@ -389,7 +389,11 @@ pub enum EventKind {
     /// version 6. From M3 (decisions-log item 299) every gun runs a rote,
     /// and the machine is written at bit 32 ([`machine_bits`],
     /// [`FIRED_ON_CARD_MACHINE_SHIFT`]): a value without it is a Sentry's,
-    /// as every line before M3 was.
+    /// as every line before M3 was. From M7 a mortar may fire on a marked
+    /// structure or Stake: bit 41 or 42 then says which
+    /// ([`FIRED_ON_CARD_CLASS_SHIFT`]), and the kind in bits 8-15 is read as
+    /// [`ContactKind::at`] reads it. A value with neither bit is a unit's, as
+    /// every line before M7 was.
     FiredOnCard,
     /// A Build target began to wait, or was not written, for a reason
     /// ([`crate::mandate::TargetBlocked`]; decisions-log item 246: nothing
@@ -493,9 +497,10 @@ pub enum EventKind {
     /// A gun posted a new mark on its seat's network (S4's slice 3, every gun
     /// from M3; `holdfast.md`, sections 4 and 12): `seat` is the gun's seat,
     /// `subject` the gun (a structure, or the core's beacon), `at` its place,
-    /// and `value` a [`ChallengeRead`]: the contact's kind and seat, its first
-    /// bit set when the contact is of the gun's own seat (a card that marks
-    /// motion may mark one), and the machine. Told once a
+    /// and `value` a [`ChallengeRead`]: the contact's kind and seat, and the
+    /// machine. From M7 the contact may be a structure or a Stake
+    /// ([`ContactKind`]). Its first bit is never set: no gun marks one of its
+    /// own seat's. Told once a
     /// mark, when the seat first marks the contact; marking it again while
     /// the mark stands tells nothing. Private to the seat.
     MarkPosted,
@@ -708,6 +713,113 @@ impl OwnFire {
 
 /// Where a `fired_on_card` value writes its machine ([`machine_bits`]).
 pub const FIRED_ON_CARD_MACHINE_SHIFT: u32 = 32;
+
+/// Where a `fired_on_card` value writes its target's kind
+/// ([`ContactKind::at`]).
+pub const FIRED_ON_CARD_KIND_SHIFT: u32 = 8;
+
+/// Where a `fired_on_card` value writes which class its target is
+/// ([`ContactKind::at`]): above the machine and its written bit, in bits every
+/// line before M7 holds zero.
+pub const FIRED_ON_CARD_CLASS_SHIFT: u32 = 41;
+
+/// What a contact is (M7's `sense1b2`): a unit, a structure or a Stake. The
+/// three are told apart by type, so a structure's kind id is never read as a
+/// unit's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ContactKind {
+    /// A unit of this kind.
+    Unit(crate::tables::UnitKind),
+    /// A structure of this kind.
+    Structure(crate::tables::StructureKind),
+    /// A Stake: a beacon, which has one kind.
+    Stake,
+}
+
+impl ContactKind {
+    /// The kind's id in its own table: [`crate::tables::UnitKind::id`],
+    /// [`crate::tables::StructureKind::id`], and 0 for a Stake.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            ContactKind::Unit(kind) => kind.id(),
+            ContactKind::Structure(kind) => kind.id(),
+            ContactKind::Stake => 0,
+        }
+    }
+
+    /// The tag of an asset of this kind
+    /// ([`crate::knowledge::AssetId::tag`]).
+    #[must_use]
+    pub const fn tag(self) -> u8 {
+        use crate::knowledge::AssetId;
+        match self {
+            ContactKind::Unit(_) => AssetId::TAG_UNIT,
+            ContactKind::Structure(_) => AssetId::TAG_STRUCTURE,
+            ContactKind::Stake => AssetId::TAG_BEACON,
+        }
+    }
+
+    /// The kind an asset of `tag` and the kind id `id` are, or `None` for a
+    /// tag that is no contact's (a wreck's) or an id this build does not name.
+    #[must_use]
+    pub fn of_tag(tag: u8, id: u8) -> Option<ContactKind> {
+        use crate::knowledge::AssetId;
+        match tag {
+            AssetId::TAG_UNIT => crate::tables::UnitKind::from_id(id).map(ContactKind::Unit),
+            AssetId::TAG_STRUCTURE => {
+                crate::tables::StructureKind::from_id(id).map(ContactKind::Structure)
+            }
+            AssetId::TAG_BEACON => (id == 0).then_some(ContactKind::Stake),
+            _ => None,
+        }
+    }
+
+    /// What a line of sight to one standing at `at` is drawn to.
+    #[must_use]
+    pub const fn target(
+        self,
+        rules: &crate::rules::RulesTable,
+        at: [crate::math::fixed::Fx; 3],
+    ) -> crate::sight::Target {
+        match self {
+            ContactKind::Unit(kind) => crate::sight::Target::unit(rules, kind, at),
+            ContactKind::Structure(kind) => crate::sight::Target::structure(rules, kind, at),
+            ContactKind::Stake => crate::sight::Target::beacon(rules, at),
+        }
+    }
+
+    /// The kind as a line's value holds it: its id in the byte at `kind`, and
+    /// which of the three it is in the two bits at `class`. Neither bit is a
+    /// unit's, so a value written before M7, which holds both zero, still
+    /// reads as the unit's it was; the lower is a structure's and the higher a
+    /// Stake's.
+    #[must_use]
+    pub fn bits(self, kind: u32, class: u32) -> i64 {
+        let told = match self {
+            ContactKind::Unit(_) => 0,
+            ContactKind::Structure(_) => 1,
+            ContactKind::Stake => 2,
+        };
+        (i64::from(self.id()) << kind) | (told << class)
+    }
+
+    /// The kind a line's `value` holds at `kind` and `class`
+    /// ([`ContactKind::bits`]); `None` for both class bits at once, a Stake
+    /// with a kind id, or an id this build does not name.
+    #[must_use]
+    pub fn at(value: i64, kind: u32, class: u32) -> Option<ContactKind> {
+        use crate::knowledge::AssetId;
+        let id = u8::try_from((value >> kind) & 0xFF).ok()?;
+        let tag = match (value >> class) & 3 {
+            0 => AssetId::TAG_UNIT,
+            1 => AssetId::TAG_STRUCTURE,
+            2 => AssetId::TAG_BEACON,
+            _ => return None,
+        };
+        ContactKind::of_tag(tag, id)
+    }
+}
 
 /// A machine written into a line's value at `shift` (M3; decisions-log item
 /// 299): its id ([`crate::rote::Machine::id`], 0 for the core's gun) in the
@@ -1624,20 +1736,23 @@ impl Fabricated {
 }
 
 /// What a `challenge_read` line's value holds ([`EventKind::ChallengeRead`];
-/// decisions-log item 264).
+/// decisions-log item 264), and a `mark_posted` line's
+/// ([`EventKind::MarkPosted`]).
 ///
 /// The layout: 1 in bit 0 when the contact answered (it is of the machine's
-/// own seat) and 0 when it did not, the contact's kind
-/// ([`crate::tables::UnitKind::id`]) in bits 8-15, its seat in bits 16-23
-/// and, from M3, the machine in bits 24-32 ([`machine_bits`]; a line without
-/// them is a Sentry's). Bits 1-7 and 33-63 are zero, so the value is never
-/// negative.
+/// own seat) and 0 when it did not, the contact's kind in bits 8-15 with, from
+/// M7, which of a unit, a structure (bit 1) and a Stake (bit 2) it is
+/// ([`ContactKind::bits`]), its seat in bits 16-23 and, from M3, the machine
+/// in bits 24-32 ([`machine_bits`]; a line without them is a Sentry's). A line
+/// written before M7 holds bits 1 and 2 zero and is a unit's. Bits 3-7 and
+/// 33-63 are zero, so the value is never negative.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ChallengeRead {
     /// Whether the contact answered.
     pub answered: bool,
-    /// The contact's kind.
-    pub contact_kind: u8,
+    /// What the contact is: always a unit on a `challenge_read` line, since
+    /// only a unit is challenged.
+    pub contact: ContactKind,
     /// The contact's seat.
     pub contact_seat: SeatId,
     /// The machine that read it (M3).
@@ -1648,20 +1763,26 @@ impl ChallengeRead {
     /// Where the value writes its machine ([`machine_bits`]).
     const MACHINE_SHIFT: u32 = 24;
 
+    /// Where the value writes the contact's kind and which class it is
+    /// ([`ContactKind::bits`]).
+    const KIND_SHIFT: u32 = 8;
+    /// See [`ChallengeRead::KIND_SHIFT`].
+    const CLASS_SHIFT: u32 = 1;
+
     /// The bits a value may hold.
-    const USED: i64 = 1 | (0xFFFF << 8) | (0x1FF << 24);
+    const USED: i64 = 0b111 | (0xFFFF << 8) | (0x1FF << 24);
 
     /// The line's value.
     #[must_use]
     pub fn value(self) -> i64 {
         i64::from(self.answered)
-            | (i64::from(self.contact_kind) << 8)
+            | self.contact.bits(Self::KIND_SHIFT, Self::CLASS_SHIFT)
             | (i64::from(self.contact_seat.raw()) << 16)
             | machine_bits(self.machine, Self::MACHINE_SHIFT)
     }
 
     /// The value a line carries, read back; `None` when it holds bits the
-    /// layout does not use.
+    /// layout does not use or a contact this build does not name.
     #[must_use]
     pub fn of_value(value: i64) -> Option<ChallengeRead> {
         if value & !Self::USED != 0 {
@@ -1670,7 +1791,7 @@ impl ChallengeRead {
         let byte = |shift: u32| u8::try_from((value >> shift) & 0xFF).ok();
         Some(ChallengeRead {
             answered: value & 1 == 1,
-            contact_kind: byte(8)?,
+            contact: ContactKind::at(value, Self::KIND_SHIFT, Self::CLASS_SHIFT)?,
             contact_seat: SeatId::new(byte(16)?),
             machine: machine_at(value, Self::MACHINE_SHIFT)?,
         })
@@ -1889,33 +2010,44 @@ mod tests {
 
     #[test]
     fn a_challenge_read_value_reads_back_and_refuses_bits_it_does_not_use() {
+        use crate::tables::{StructureKind, UnitKind};
+        let contacts = [
+            super::ContactKind::Unit(UnitKind::MiningDrone),
+            super::ContactKind::Structure(StructureKind::Mortar),
+            super::ContactKind::Stake,
+        ];
         for answered in [false, true] {
-            for machine in crate::rote::MACHINES {
+            for (machine, contact) in crate::rote::MACHINES
+                .into_iter()
+                .flat_map(|machine| contacts.map(|contact| (machine, contact)))
+            {
                 let read = super::ChallengeRead {
                     answered,
-                    contact_kind: 3,
+                    contact,
                     contact_seat: crate::tables::SeatId::new(2),
                     machine,
                 };
                 assert_eq!(super::ChallengeRead::of_value(read.value()), Some(read));
-                assert_eq!(super::ChallengeRead::of_value(read.value() | 2), None);
-                assert_eq!(
-                    super::ChallengeRead::of_value(read.value() | (1 << 33)),
-                    None
-                );
+                for unused in [1 << 3, 1 << 33] {
+                    assert_eq!(super::ChallengeRead::of_value(read.value() | unused), None);
+                }
                 assert!(read.value() >= 0);
             }
+            // Both class bits name no contact, nor does a Stake with a kind.
+            let unit = i64::from(answered) | (3 << 8) | (2 << 16);
+            assert_eq!(super::ChallengeRead::of_value(unit | 0b110), None);
+            assert_eq!(super::ChallengeRead::of_value(unit | 0b100), None);
             // A line written before M3 names no machine, and was a Sentry's;
             // a machine byte without its written bit is no line this build
             // or an older one wrote.
-            let old = i64::from(answered) | (3 << 8) | (2 << 16);
             assert_eq!(
-                super::ChallengeRead::of_value(old).map(|read| read.machine),
-                Some(crate::rote::Machine::Structure(
-                    crate::tables::StructureKind::Sentry
+                super::ChallengeRead::of_value(unit).map(|read| (read.machine, read.contact)),
+                Some((
+                    crate::rote::Machine::Structure(StructureKind::Sentry),
+                    super::ContactKind::Unit(UnitKind::MiningDrone)
                 ))
             );
-            assert_eq!(super::ChallengeRead::of_value(old | (3 << 24)), None);
+            assert_eq!(super::ChallengeRead::of_value(unit | (3 << 24)), None);
         }
     }
 

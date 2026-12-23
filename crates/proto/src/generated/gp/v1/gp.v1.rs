@@ -1074,7 +1074,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.Card".into() }fn type_
 /// slice 3, the marks sent to it). One oneof, extended at the end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Reading {
-    #[prost(oneof="reading::Reading", tags="1, 2, 3, 4, 5, 6, 7, 8")]
+    #[prost(oneof="reading::Reading", tags="1, 2, 3, 4, 5, 6, 7, 8, 9")]
     pub reading: ::core::option::Option<reading::Reading>,
 }
 /// Nested message and enum types in `Reading`.
@@ -1135,6 +1135,11 @@ pub mod reading {
         /// Commissioned.
         #[prost(message, tag="8")]
         UnconfirmedInRange(super::UnconfirmedInRange),
+        /// A standing structure or Stake of another seat lies inside the machine's
+        /// own eyes, all round (M7; docs/design/sensing.md, section 4.1). A card
+        /// that reads it may only `mark` it (E0532). Needs Commissioned.
+        #[prost(message, tag="9")]
+        StructureInSight(super::StructureInSight),
     }
 }
 impl ::prost::Name for Reading {
@@ -1230,18 +1235,25 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.UnansweredInReach".int
 /// and it reaches every Stake the seat's network joins to that Stake, by
 /// buried cable, while the network joins them. It is read only from a later
 /// beat than the one it was posted on, and it lapses once the contact has
-/// gone unmarked for the rules table's `structures.mark_ms`, or once the
-/// contact is gone.
+/// gone unmarked for the rules table's `structures.mark_ms`, or, for a
+/// structure or a Stake, at once when the machine that marked it sees it gone
+/// from its place.
 ///
 /// A mark names a contact of another seat: a `mark` card whose reading finds
 /// one of the machine's own seat's units marks nothing.
 ///
-/// True while a marked contact lies inside the machine's weapon range, in
-/// any direction, its arc or not, and the machine itself sees it, or, for a
-/// mortar, its seat does: a mortar may fire on a mark it cannot see itself
-/// (M7; sensing.md, section 4.1). This is how a Sentry fires outside its own
-/// arc (holdfast.md, section 18). `fire` then
-/// takes the nearest such contact. A mark counts here only while a Stake that
+/// A mark names a place (M7; sensing.md, section 4.1): where the machine that
+/// marked the contact last saw it. The place moves with the contact while that
+/// machine sees it, and stands still from then on. Nobody is told where the
+/// contact went after, nor whether it still stands.
+///
+/// True while a marked contact lies inside the machine's weapon range, in any
+/// direction, its arc or not: for a mortar, by the place its mark names,
+/// whether it sees that place or not; for every other gun, while it sees the
+/// contact itself, a unit. This is how a Sentry fires outside its own arc
+/// (holdfast.md, section 18). `fire` then takes the nearest, and a mortar
+/// shells the mark's place. Only a mortar fires on a marked structure or
+/// Stake. A mark counts here only while a Stake that
 /// is not in doubt posted one of the contact, as `UnconfirmedInRange` says.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct MarkedInRange {
@@ -1259,11 +1271,11 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MarkedInRange".into() 
 /// marks and still fires on what its own sensors find.
 ///
 /// True while such a contact lies inside the machine's weapon range, in any
-/// direction, and the machine itself sees it, or, for a mortar, its seat does
-/// (M7; sensing.md, section 4.1). The one action a card may take on it is
-/// `hold_fire`. `fire` is refused, since no gun fires on a doubtful Stake's
-/// word alone, and `mark` is refused, since a machine marks only what its own
-/// sensor finds (E0531).
+/// direction, read as `MarkedInRange` reads one: by the mark's place for a
+/// mortar, and by its own sight for every other gun. The one action a card may
+/// take on it is `hold_fire`. `fire` is refused, since no gun fires on a
+/// doubtful Stake's word alone, and `mark` is refused, since a machine marks
+/// only what its own sensor finds (E0531).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UnconfirmedInRange {
 }
@@ -1271,6 +1283,20 @@ impl ::prost::Name for UnconfirmedInRange {
 const NAME: &'static str = "UnconfirmedInRange";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.UnconfirmedInRange".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.UnconfirmedInRange".into() }}
+/// True while a structure or a Stake of another seat stands inside the
+/// machine's own eyes: its vision radius and its line of sight, all round, its
+/// arc and its weapon's range or not (M7; sensing.md, section 4.1). A structure
+/// still going up counts; a ruin, which is nobody's, does not. `mark` then
+/// takes the nearest, ties to the lowest id, and is the one action a card may
+/// take on it (E0532): no gun fires on a structure by a card that sees it, and
+/// a mortar shells the place a mark of one names, through `marked_in_range`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StructureInSight {
+}
+impl ::prost::Name for StructureInSight {
+const NAME: &'static str = "StructureInSight";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StructureInSight".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StructureInSight".into() }}
 /// What a card does: only what its machine has. One oneof, extended at the
 /// end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1339,16 +1365,21 @@ pub mod fire {
     pub enum Check {
         /// No check: the raw words.
         Unspecified = 0,
-        /// Direct fire with no known friend near the line of fire: no unit of
-        /// the seat's own lies within the rules table's
+        /// Direct fire with no known friend near the line of fire: no friend the
+        /// gun knows of lies within the rules table's
         /// `study.clear_line_voxels` of the line from the gun to the contact,
-        /// the contact included. Needs `CLEAR_LINE`; refused on a gun whose
+        /// the contact included. A gun knows of the units of the seat's own that
+        /// it sees itself and, once the seat holds `KIN_NETWORK`, of each tagged
+        /// one that a Stake its own is joined to sees now (M7;
+        /// docs/design/sensing.md, section 4.1); the seat's Keybearer it knows of
+        /// always. Needs `CLEAR_LINE`; refused on a gun whose
         /// shell bursts (E0525).
         ClearLine = 1,
         /// A splash gun's fire with no known friend inside the blast at the
-        /// aimed point: no unit, structure or beacon of the seat's own stands
-        /// inside the shell's blast where it is aimed. Needs `CLEAR_BLAST`;
-        /// refused on a gun whose shot does not burst (E0525).
+        /// aimed point: no unit the gun knows of (`CLEAR_LINE`), and no structure
+        /// or beacon of the seat's own, stands inside the shell's blast where it is
+        /// aimed. Needs `CLEAR_BLAST`; refused on a gun whose shot does not burst
+        /// (E0525).
         ClearBlast = 2,
     }
     impl Check {
@@ -1378,9 +1409,10 @@ pub mod fire {
     pub enum Chooser {
         /// The nearest to the gun, ties as every gun's: the raw words.
         Unspecified = 0,
-        /// The one furthest from the seat's own units inside the gun's range:
-        /// the contact whose nearest such unit is furthest away, the nearest to
-        /// the gun on a tie or where none stands. Needs `TARGET_CHOICE`.
+        /// The one furthest from the seat's own units inside the gun's range that
+        /// the gun knows of (`CLEAR_LINE`): the contact whose nearest such unit is
+        /// furthest away, the nearest to the gun on a tie or where none stands.
+        /// Needs `TARGET_CHOICE`.
         FurthestFromOwn = 1,
         /// The one nearest the machine's Stake (its beacon). Needs
         /// `TARGET_CHOICE`.
@@ -1582,7 +1614,7 @@ pub mod build_target {
         Unspecified = 0,
         /// The judgement line: ARMING, CLEAR_LINE, CLEAR_BLAST, TARGET_CHOICE.
         Judgement = 1,
-        /// The kin line: KIN_TAG (kin on the network follows with sensing).
+        /// The kin line: KIN_TAG, KIN_NETWORK.
         Kin = 2,
     }
     impl Line {
@@ -3784,10 +3816,10 @@ pub enum Licence {
     // the step of its line (`BuildTarget.Line`) that the seat's entered proof
     // reaches (`rules_table.study`), in the line's order: the judgement line
     // is ARMING, CLEAR_LINE, CLEAR_BLAST and TARGET_CHOICE, and the kin line
-    // is KIN_TAG. The Ledger grants an alg and the seat holds it for the rest
-    // of the match; an eliminated seat's are voided. What each lets a card do
-    // is built with the alg's words (M5's `study1` and `study1k`), and a card
-    // may name an alg only where its seat holds it.
+    // is KIN_TAG and KIN_NETWORK. The Ledger grants an alg and the seat holds
+    // it for the rest of the match; an eliminated seat's are voided. What each
+    // lets a card do is built with the alg's words (M5's `study1` and
+    // `study1k`), and a card may name an alg only where its seat holds it.
 
     /// A stood-down gun arms itself while a stranger is inside its Stake's
     /// holding.
@@ -3803,6 +3835,11 @@ pub enum Licence {
     /// The kin tag, a part: units a beacon makes while its kin-tag setting is
     /// on carry the seat's kin mark outward.
     KinTag = 6,
+    /// Kin on the network, a part (M7; docs/design/sensing.md, section 4.1): the
+    /// place of a tagged unit that any Stake a gun's Stake is joined to sees now
+    /// is passed to the gun, whose clear line, clear blast and choice of target
+    /// spare it as they spare the friends the gun sees itself.
+    KinNetwork = 7,
 }
 impl Licence {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -3818,6 +3855,7 @@ impl Licence {
             Self::ClearBlast => "CLEAR_BLAST",
             Self::TargetChoice => "TARGET_CHOICE",
             Self::KinTag => "KIN_TAG",
+            Self::KinNetwork => "KIN_NETWORK",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3830,6 +3868,7 @@ impl Licence {
             "CLEAR_BLAST" => Some(Self::ClearBlast),
             "TARGET_CHOICE" => Some(Self::TargetChoice),
             "KIN_TAG" => Some(Self::KinTag),
+            "KIN_NETWORK" => Some(Self::KinNetwork),
             _ => None,
         }
     }
@@ -6445,13 +6484,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Licences".i
         /// 4800, 7200, 14400, 21600
         #[prost(uint32, repeated, tag="8")]
         pub judgement_thresholds: ::prost::alloc::vec::Vec<u32>,
-        /// The kin line's thresholds: the kin tag (kin on the network is a step
-        /// added with sensing). Exactly one, at least 1; refused at load
-        /// otherwise.
+        /// The kin line's thresholds, a step each, in the line's order: the kin
+        /// tag, kin on the network (M7). Exactly two, the first at least 1 and the
+        /// second above it; refused at load otherwise.
         ///
         /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///
-        /// 7200
+        /// 7200, 14400
         #[prost(uint32, repeated, tag="9")]
         pub kin_thresholds: ::prost::alloc::vec::Vec<u32>,
         /// The clear-line alg's width: a unit of the seat's own within this many

@@ -1,0 +1,50 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0532",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act",
+      "message": "a card of a rote for `sentry` acts with `fire` on `structure_in_sight`; an enemy structure in sight may only be marked.",
+      "beginner": "No gun fires on an enemy building or Stake because it sees one. A machine may mark it instead, and a mortar the mark reaches by cable shells the place it names.",
+      "suggestions": [
+        {
+          "title": "Mark it for the network instead",
+          "json_patch": "[{\"op\":\"replace\",\"path\":\"/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act\",\"value\":{\"mark\":{}}}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0505",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/install_rote",
+      "related_paths": [
+        "/declarative/route/0/interface/beacon/beacon_id"
+      ],
+      "message": "this rote's cards from card 1 on that need `b_01` to be Commissioned (1 in all) are skipped by the Sentries there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.",
+      "beginner": "Cards that mark, or read a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are."
+    }
+  ],
+  "report_hash": "njvXweEGsZc=",
+  "rules_hash": "ew5zBKM5nac=",
+  "plan_fingerprint": "qxq0Uf6gHLk=",
+  "verifier_version": "0.1.0-s4.18",
+  "size_units": 2,
+  "size_budget": 128
+}
+

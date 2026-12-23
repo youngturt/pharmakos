@@ -626,6 +626,9 @@ pub struct Surface {
     /// beacon its own seat recycled is no dark Stake (decision 4's reading).
     /// Cleared with each segment's feed.
     recycled: Vec<pharmakos_sim::knowledge::AssetId>,
+    /// The falls of Stakes out of touch, one a Stake, whose memo waits until
+    /// their seat is told of them ([`Surface::issue_held_memos`]).
+    held_memos: Vec<pharmakos_sim::events::Event>,
     /// True once the match's end has been put in the pending slot as an
     /// `ended` save ([`Surface::persist_end`]), so it is written once.
     end_saved: bool,
@@ -1187,6 +1190,7 @@ impl Surface {
             player_library: None,
             stewards: std::collections::BTreeMap::new(),
             recycled: Vec::new(),
+            held_memos: Vec::new(),
             end_saved: false,
         })
     }
@@ -1791,6 +1795,7 @@ impl Surface {
     pub fn begin_segment(&mut self, round: u32, segment: u32) {
         self.feed = SegmentFeed::new(self.match_seed, round, segment);
         self.recycled.clear();
+        self.held_memos.clear();
         // What the last segment's events counted for its recap was taken when
         // that segment ended. Anything still here is a segment's whose end
         // the bus dropped (`take_drops`), every event of its closing drain
@@ -2591,6 +2596,7 @@ impl Surface {
             }
         }
         self.eliminate_the_fallen();
+        self.issue_held_memos()?;
         let policy_moved =
             self.fog.unlocked_count() != unlocked_before || self.fog.ended() != ended_before;
 
@@ -2695,6 +2701,7 @@ impl Surface {
         }
         self.sync_time();
         self.absorb_events()?;
+        self.issue_held_memos()?;
         Ok(ended)
     }
 
@@ -3025,7 +3032,7 @@ impl Surface {
                 },
                 stamp,
             )?;
-            self.issue_memo(&event, at_ms, &eliminated)?;
+            self.issue_or_hold_memo(event, (stamp, out_of_touch), at_ms, &eliminated)?;
         }
         Ok(())
     }
@@ -3083,6 +3090,62 @@ impl Surface {
             if let Some(feed) = unreported.as_deref_mut() {
                 let seen = Witnesses::of(&EverySensor::of(world), theirs(), &audience)?;
                 feed.note_shot((slot, shot.asset.raw()), tick, seen.with(shot.seat)?)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// [`Surface::issue_memo`] for `event`, stamped with who witnessed it and
+    /// whether it is about a thing out of touch; or, for a Stake that fell so
+    /// where its seat did not see it, hold the event back, since the memo would
+    /// tell the seat of a fall it has not heard of
+    /// ([`Surface::issue_held_memos`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::issue_memo`].
+    fn issue_or_hold_memo(
+        &mut self,
+        event: pharmakos_sim::events::Event,
+        (witnesses, out_of_touch): (Witnesses, bool),
+        at_ms: Ms,
+        eliminated: &[SeatId],
+    ) -> Result<(), Error> {
+        let untold = out_of_touch && event.seat.is_some_and(|seat| !witnesses.contains(seat));
+        if untold && event.kind == pharmakos_sim::events::EventKind::BeaconDestroyed {
+            self.held_memos.push(event);
+            return Ok(());
+        }
+        self.issue_memo(&event, at_ms, eliminated)
+    }
+
+    /// Issue the memo of each fall held back from its seat
+    /// ([`Surface::issue_or_hold_memo`]) that the seat is told of by now: a sensor
+    /// that tells it sees the empty place, or the recap is over, or its fog is
+    /// lifted. At the time it is told, not that of the fall. None for a seat
+    /// that is out by then, as [`Surface::issue_memo`] says.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::host`] and [`Surface::issue_memo`].
+    fn issue_held_memos(&mut self) -> Result<(), Error> {
+        if self.held_memos.is_empty() {
+            return Ok(());
+        }
+        let runner = self.host()?.runner();
+        let phase = runner.phase();
+        let at_ms = Ms::from_ticks(runner.world().tick().since(self.feed_anchor));
+        let out = self.fog.eliminated();
+        for event in std::mem::take(&mut self.held_memos) {
+            let waits = event.seat.is_some_and(|seat| {
+                crate::own::told_by_report(Viewer::Seat(seat), phase, &self.fog)
+            }) && event
+                .subject
+                .is_some_and(|subject| self.last_told.fell_untold(subject));
+            if waits {
+                self.held_memos.push(event);
+            } else {
+                self.issue_memo(&event, at_ms, &out)?;
             }
         }
         Ok(())

@@ -325,7 +325,7 @@ fn rules_with(edit: impl FnOnce(&mut pharmakos_proto::gp::v1::RulesTable)) -> Ru
 fn every_step_cheap(message: &mut pharmakos_proto::gp::v1::RulesTable) {
     let study = message.study.as_mut().expect("the study block");
     study.judgement_thresholds = vec![100, 200, 300, 400];
-    study.kin_thresholds = vec![100];
+    study.kin_thresholds = vec![100, 200];
 }
 
 /// Every study drop count is still zero: no room filled and no counter
@@ -351,12 +351,13 @@ fn housed_both(rules: RulesTable) -> (World, BeaconId) {
     (world, home)
 }
 
-const STUDIED: [Licence; 5] = [
+const STUDIED: [Licence; 6] = [
     Licence::Arming,
     Licence::ClearLine,
     Licence::ClearBlast,
     Licence::TargetChoice,
     Licence::KinTag,
+    Licence::KinNetwork,
 ];
 
 fn saved(runner: &Runner) -> Snapshot {
@@ -382,7 +383,7 @@ fn a_save_after_the_ledger_grants_every_step_of_both_lines_restores() {
             "{licence:?}"
         );
     }
-    assert_eq!(runner.world().licences().rows().len(), 6);
+    assert_eq!(runner.world().licences().rows().len(), 7);
     assert_no_drops(runner.world());
 
     let file = saved(&runner);

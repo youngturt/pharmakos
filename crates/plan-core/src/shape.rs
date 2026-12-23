@@ -844,6 +844,7 @@ pub fn arm_title(full_name: &str, arm: &str) -> Option<&'static str> {
         ("gp.v1.Reading", "unanswered_in_reach") => Some(s::READING_UNANSWERED_IN_REACH),
         ("gp.v1.Reading", "stranger_in_holding") => Some(s::READING_STRANGER_IN_HOLDING),
         ("gp.v1.Reading", "unconfirmed_in_range") => Some(s::READING_UNCONFIRMED_IN_RANGE),
+        ("gp.v1.Reading", "structure_in_sight") => Some(s::READING_STRUCTURE_IN_SIGHT),
         ("gp.v1.CardAction", "fire") => Some(s::ACT_FIRE),
         ("gp.v1.CardAction", "hold_fire") => Some(s::ACT_HOLD_FIRE),
         ("gp.v1.CardAction", "mark") => Some(s::ACT_MARK),
@@ -1141,7 +1142,8 @@ mod tests {
                 "{\"motion_in_reach\":{}}",
                 "{\"unanswered_in_reach\":{}}",
                 "{\"stranger_in_holding\":{}}",
-                "{\"unconfirmed_in_range\":{}}"
+                "{\"unconfirmed_in_range\":{}}",
+                "{\"structure_in_sight\":{}}"
             ]
         );
         assert_eq!(

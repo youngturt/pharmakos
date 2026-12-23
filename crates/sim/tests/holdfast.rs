@@ -772,7 +772,7 @@ fn a_challenge_is_told_read_once_on_the_tick_it_has_run_its_time() {
             .expect("the contact was challenged");
         let wanted = ChallengeRead {
             answered,
-            contact_kind: kind.id(),
+            contact: pharmakos_sim::events::ContactKind::Unit(kind),
             contact_seat: seat,
             machine: pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
         };
@@ -1131,8 +1131,13 @@ fn a_mark_by_a_stake_not_in_doubt_confirms_the_contact() {
     let mut save = Snapshot::capture(runner.world()).expect("between ticks");
     let beat = save.mark_posted[0];
     save.mark_seat.push(SEAT.raw());
-    save.mark_unit.push(raider.raw());
+    save.mark_contact.push(raider.raw());
+    save.mark_contact_seat.push(save.mark_contact_seat[0]);
+    save.mark_contact_kind.push(save.mark_contact_kind[0]);
     save.mark_poster.push(home_of(runner.world(), b).raw());
+    save.mark_marker
+        .push(AssetId::of_structure(b).expect("an asset").raw());
+    save.mark_at.push(save.mark_at[0]);
     save.mark_posted.push(beat);
     save.mark_seen.push(save.mark_seen[0]);
     let mut runner = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
@@ -1157,12 +1162,16 @@ fn a_trusted_mark_is_held_though_a_stake_in_doubt_filled_the_room() {
         let mut runner = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
         let world = runner.world_mut();
         let here = field(world);
+        // A Stake of their own, so what they draw darkens no Stake the
+        // raider is homed to.
+        let far = ground(world, here, 14, 40);
+        let theirs = beacon(world, SeatId::new(1), far);
         let contacts: Vec<u32> = (0..4)
             .flat_map(|north| (0..4).map(move |east| (14 + east, -14 - north)))
             .map(|(dx, dy)| {
                 let spot = ground(world, here, dx, dy);
                 world
-                    .field_unit(SEAT, other, UnitKind::Scout, spot)
+                    .field_unit(SeatId::new(1), theirs, UnitKind::Scout, spot)
                     .expect("a unit that stands")
                     .raw()
             })
@@ -1190,12 +1199,12 @@ fn a_trusted_mark_is_held_though_a_stake_in_doubt_filled_the_room() {
         assert_eq!(held.len(), contacts.len(), "the room is full");
         assert_eq!(
             held.iter()
-                .any(|row| row.poster == trusted && row.unit == raider.raw()),
+                .any(|row| row.poster == trusted && row.contact == raider.raw()),
             doubt,
             "in doubt: {doubt}: {feed:?}"
         );
         assert_eq!(
-            held.iter().any(|row| row.unit == contacts[0]),
+            held.iter().any(|row| row.contact == contacts[0]),
             !doubt,
             "the oldest gives its room"
         );
@@ -1289,22 +1298,22 @@ fn a_hold_on_an_unconfirmed_contact_holds_only_while_it_is_one() {
 }
 
 #[test]
-fn a_card_that_misuses_a_mark_is_never_stored() {
+fn a_card_that_misuses_a_mark_or_acts_on_a_structure_is_never_stored() {
+    use pharmakos_sim::rote::RoteRefusal::{ActsOnAStructure, MisusesAMark};
     let (runner, _, a, _) = marking_pair(true);
     let home = home_of(runner.world(), a);
     let machine = pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry);
     let raw = Act::Fire(pharmakos_sim::rote::Shot::RAW);
-    for (when, act) in [
-        (Reading::UnconfirmedInRange, raw),
-        (Reading::UnconfirmedInRange, Act::Mark),
-        (Reading::MarkedInRange, Act::Mark),
+    for (when, act, refusal) in [
+        (Reading::UnconfirmedInRange, raw, MisusesAMark),
+        (Reading::UnconfirmedInRange, Act::Mark, MisusesAMark),
+        (Reading::MarkedInRange, Act::Mark, MisusesAMark),
+        (Reading::StructureInSight, raw, ActsOnAStructure),
+        (Reading::StructureInSight, Act::HoldFire, ActsOnAStructure),
     ] {
         let card = Card { when, act };
         let mut world = runner.world().clone();
-        assert_eq!(
-            world.install_rote(home, machine, &[card]),
-            Err(pharmakos_sim::rote::RoteRefusal::MisusesAMark)
-        );
+        assert_eq!(world.install_rote(home, machine, &[card]), Err(refusal));
         assert_eq!(
             world.state_hash(),
             runner.world().state_hash(),
@@ -1315,7 +1324,11 @@ fn a_card_that_misuses_a_mark_is_never_stored() {
         save.rote_reading[0] = when.id();
         save.rote_act[0] = act.id();
         assert!(resumed(&save).is_err(), "{when:?} {act:?}");
-        save.rote_act[0] = Act::HoldFire.id();
+        let allowed = match refusal {
+            ActsOnAStructure => Act::Mark,
+            _ => Act::HoldFire,
+        };
+        save.rote_act[0] = allowed.id();
         assert!(resumed(&save).is_ok());
     }
 }

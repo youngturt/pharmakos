@@ -167,6 +167,7 @@ fn place_machines(
                     crate::rote::RoteRefusal::NoRoom => LayoutMachine::RoteRoom,
                     crate::rote::RoteRefusal::CheckOffTheGun => LayoutMachine::CheckOffTheGun,
                     crate::rote::RoteRefusal::MisusesAMark => LayoutMachine::MisusesAMark,
+                    crate::rote::RoteRefusal::ActsOnAStructure => LayoutMachine::ActsOnAStructure,
                 })
             })?;
     }
@@ -388,6 +389,9 @@ fn check_layout_rotes(
         }
         if rote.cards.iter().any(|card| card.misuses_a_mark()) {
             return Err(refused(LayoutMachine::MisusesAMark));
+        }
+        if rote.cards.iter().any(|card| card.acts_on_a_structure()) {
+            return Err(refused(LayoutMachine::ActsOnAStructure));
         }
         if machines
             .rotes

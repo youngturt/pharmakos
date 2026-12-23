@@ -512,6 +512,13 @@ fn rote_refusal_cases() -> Vec<(&'static str, LayoutMachines, LayoutRefused)> {
                 why: LayoutMachine::CheckOffTheGun,
             },
         ),
+    ]
+}
+
+/// The rotes refused for a card that acts on what its reading found as no card
+/// may (`E0531`, `E0532`).
+fn card_refusal_cases() -> Vec<(&'static str, LayoutMachines, LayoutRefused)> {
+    vec![
         (
             "a card that marks what the network marked",
             LayoutMachines {
@@ -528,6 +535,24 @@ fn rote_refusal_cases() -> Vec<(&'static str, LayoutMachines, LayoutRefused)> {
             LayoutRefused::Rote {
                 index: 0,
                 why: LayoutMachine::MisusesAMark,
+            },
+        ),
+        (
+            "a card that fires on a structure in sight",
+            LayoutMachines {
+                licences: vec![],
+                structures: vec![],
+                rotes: vec![LayoutRote {
+                    cards: vec![Card {
+                        when: Reading::StructureInSight,
+                        act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
+                    }],
+                    ..rote(1)
+                }],
+            },
+            LayoutRefused::Rote {
+                index: 0,
+                why: LayoutMachine::ActsOnAStructure,
             },
         ),
     ]
@@ -641,6 +666,7 @@ fn a_machine_or_rote_the_world_cannot_take_is_refused_and_places_nothing() {
     let layout = layout(world.world());
     let mut cases = refusal_cases(&world, &layout);
     cases.extend(rote_refusal_cases());
+    cases.extend(card_refusal_cases());
     cases.extend(licence_refusal_cases());
     for (what, machines, refusal) in cases {
         let mut runner = runner();

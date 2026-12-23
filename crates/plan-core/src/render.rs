@@ -1753,6 +1753,7 @@ fn card_words(
                     reading::Reading::UnansweredInReach(_) => s::READING_UNANSWERED_IN_REACH,
                     reading::Reading::StrangerInHolding(_) => s::READING_STRANGER_IN_HOLDING,
                     reading::Reading::UnconfirmedInRange(_) => s::READING_UNCONFIRMED_IN_RANGE,
+                    reading::Reading::StructureInSight(_) => s::READING_STRUCTURE_IN_SIGHT,
                 },
                 when_at,
                 // The readings its machine's sensor reads (decisions-log

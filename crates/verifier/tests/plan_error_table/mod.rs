@@ -23,6 +23,11 @@ pub(crate) enum Row {
     Unreachable(&'static str),
 }
 
+/// A row the verifier refuses first, with one of `codes`.
+const fn refused(name: &'static str, codes: &'static [&'static str]) -> (&'static str, Row) {
+    (name, Row::Refused(codes))
+}
+
 /// Every variant, by name and row. No wildcard: a variant the sim adds does
 /// not compile here until it is classed.
 pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
@@ -37,9 +42,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::UnknownBlueprint(_) => ("UnknownBlueprint", Row::Refused(&["E0506"])),
         PlanError::BlueprintNeverStands(_) => ("BlueprintNeverStands", Row::Refused(&["E0514"])),
         PlanError::NoRadius(_) => ("NoRadius", Row::Refused(&["E0101"])),
-        PlanError::WindowUnderVisibleNow { .. } => {
-            ("WindowUnderVisibleNow", Row::Refused(&["E0210"]))
-        }
+        PlanError::WindowUnderVisibleNow { .. } => refused("WindowUnderVisibleNow", &["E0210"]),
         PlanError::NegativeDuration(_) => ("NegativeDuration", Row::Refused(&["E0109"])),
         PlanError::WaitWithoutTimeout => ("WaitWithoutTimeout", Row::Refused(&["E0302"])),
         PlanError::BackwardJump { .. } => ("BackwardJump", Row::Refused(&["E0301"])),
@@ -69,15 +72,9 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::AttackTargetNotEnemy => {
             ("AttackTargetNotEnemy", Row::Refused(&["E0414", "E0415"]))
         }
-        PlanError::CommanderSeatOutOfRange { .. } => {
-            ("CommanderSeatOutOfRange", Row::Refused(&["E0419"]))
-        }
-        PlanError::ForceBelowOutOfRange { .. } => {
-            ("ForceBelowOutOfRange", Row::Refused(&["E0510"]))
-        }
-        PlanError::EngagementOutOfRange { .. } => {
-            ("EngagementOutOfRange", Row::Refused(&["E0510"]))
-        }
+        PlanError::CommanderSeatOutOfRange { .. } => refused("CommanderSeatOutOfRange", &["E0419"]),
+        PlanError::ForceBelowOutOfRange { .. } => refused("ForceBelowOutOfRange", &["E0510"]),
+        PlanError::EngagementOutOfRange { .. } => refused("EngagementOutOfRange", &["E0510"]),
         PlanError::ScoutsOutOfRange { .. } => ("ScoutsOutOfRange", Row::Refused(&["E0508"])),
         PlanError::RetreatOutOfRange { .. } => ("RetreatOutOfRange", Row::Refused(&["E0501"])),
         PlanError::ClearRefused { .. } => ("ClearRefused", Row::Refused(&["E0515"])),
@@ -91,9 +88,10 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::TamperMachineUnread => ("TamperMachineUnread", Row::Refused(&["E0530"])),
         PlanError::CheckOffTheGun { .. } => ("CheckOffTheGun", Row::Refused(&["E0525"])),
         PlanError::MisusesAMark { .. } => ("MisusesAMark", Row::Refused(&["E0531"])),
+        PlanError::ActsOnAStructure { .. } => ("ActsOnAStructure", Row::Refused(&["E0532"])),
         PlanError::AreaInsideOut => ("AreaInsideOut", Row::Refused(&["E0406"])),
         PlanError::RepairThresholdOutOfRange { .. } => {
-            ("RepairThresholdOutOfRange", Row::Refused(&["E0501"]))
+            refused("RepairThresholdOutOfRange", &["E0501"])
         }
         PlanError::WallWithoutBox => ("WallWithoutBox", Row::Refused(&["E0101"])),
         PlanError::WallBoxInsideOut => ("WallBoxInsideOut", Row::Refused(&["E0406"])),
@@ -134,7 +132,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
 /// How many variants `PlanError` has: `classify`'s arms. A variant added to
 /// the sim fails `classify` to compile; this count then fails the test until
 /// the variant has its text or its unreachable sample below.
-pub(crate) const VARIANTS: usize = 53;
+pub(crate) const VARIANTS: usize = 54;
 
 /// One instance of each unreachable variant, so its row is asserted.
 pub(crate) fn unreachable_samples() -> Vec<PlanError> {
@@ -243,6 +241,7 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         "e0530_a_whole_strip_naming_a_machine",
         "e0531_a_card_that_fires_on_an_unconfirmed_contact",
         "e0531_a_card_that_marks_what_the_network_marked",
+        "e0532_a_card_that_fires_on_a_structure_in_sight",
         "e0101_a_strip_without_its_machine",
         "e0018_a_study_line_this_build_does_not_name",
     ]
@@ -346,6 +345,10 @@ pub(crate) fn every_variant() -> Vec<PlanError> {
             act: "x",
             reading: "x",
         },
+        PlanError::ActsOnAStructure {
+            machine: String::new(),
+            act: "x",
+        },
         PlanError::AreaInsideOut,
         PlanError::RepairThresholdOutOfRange { found: 0 },
         PlanError::WallWithoutBox,
@@ -430,6 +433,7 @@ pub(crate) fn rules_of(error: &PlanError) -> Rules {
         | PlanError::TamperNotEnemy
         | PlanError::TamperMachineUnread
         | PlanError::MisusesAMark { .. }
+        | PlanError::ActsOnAStructure { .. }
         | PlanError::AreaInsideOut
         | PlanError::RepairThresholdOutOfRange { .. }
         | PlanError::WallWithoutBox

@@ -1339,12 +1339,12 @@ message RulesTable {
     // PLACEHOLDER: tuning — owner, at S4's stage demo.
     repeated uint32 judgement_thresholds = 8; // 4800, 7200, 14400, 21600
 
-    // The kin line's thresholds: the kin tag (kin on the network is a step
-    // added with sensing). Exactly one, at least 1; refused at load
-    // otherwise.
+    // The kin line's thresholds, a step each, in the line's order: the kin
+    // tag, kin on the network (M7). Exactly two, the first at least 1 and the
+    // second above it; refused at load otherwise.
     //
     // PLACEHOLDER: tuning — owner, at S4's stage demo.
-    repeated uint32 kin_thresholds = 9;       // 7200
+    repeated uint32 kin_thresholds = 9;       // 7200, 14400
 
     // The clear-line alg's width: a unit of the seat's own within this many
     // voxels of the line from a gun to its contact, the contact included,

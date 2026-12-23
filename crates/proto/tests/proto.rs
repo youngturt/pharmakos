@@ -1233,7 +1233,7 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 21,
+        table.revision, 22,
         "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, and revision 21 M7's heights and sensing rows"
     );
     // Revision 20 (M6's `tamp1`; decisions-log item 341): what each stripped
@@ -1283,7 +1283,8 @@ fn the_rules_table_carries_s3s_rows() {
     assert_eq!(study.ramp_after_ms, [0, 60_000, 180_000, 480_000]);
     assert_eq!(study.ramp_pace, [1, 2, 3, 4]);
     assert_eq!(study.judgement_thresholds, [4800, 7200, 14_400, 21_600]);
-    assert_eq!(study.kin_thresholds, [7200]);
+    // Revision 22 (M7's `sense1b2-marks`): the line's second step.
+    assert_eq!(study.kin_thresholds, [7200, 14_400]);
     assert_eq!(table.scan.as_ref().expect("the scan block").base_ms, 3000);
     // Revision 15 (M4's `sur0`; decisions-log item 314 (2)): the underwrite
     // press, priced as the vouch is.

@@ -251,12 +251,9 @@ pub fn event_text(event: &Event) -> String {
         EventKind::FiredOnCard => {
             let fire = CardFire::of(event.value);
             let card = fire.card;
-            let kind = u8::try_from(fire.target_kind)
-                .ok()
-                .and_then(pharmakos_sim::tables::UnitKind::from_id);
-            let target = match kind {
-                Some(kind) => unit_noun(kind).to_owned(),
-                None => String::from("a unit this build does not name"),
+            let target = match fire.target {
+                Some(kind) => contact_noun(kind),
+                None => "a contact this build does not name",
             };
             let own = event
                 .seat
@@ -600,6 +597,10 @@ pub const READING_STRANGER_IN_HOLDING: &str = "a stranger in the holding";
 /// fires on one, so no fire line says it.
 pub const READING_UNCONFIRMED_IN_RANGE: &str = "an unconfirmed contact in range";
 
+/// The reading `structure_in_sight`, in the player's words (M7): no gun fires
+/// on one by a card that sees it, so no fire line says it.
+pub const READING_STRUCTURE_IN_SIGHT: &str = "an enemy building or Stake in sight";
+
 /// A card's reading, from the id a `fired_on_card` value carries in bits
 /// 24-31 (`pharmakos_sim::rote::Reading::id`), which the sim writes on every
 /// line; an id this build does not name, 0 among them, is said as the code
@@ -620,6 +621,7 @@ pub fn reading_words(reading: i64) -> String {
         Some(Reading::UnansweredInReach) => String::from(READING_UNANSWERED_IN_REACH),
         Some(Reading::StrangerInHolding) => String::from(READING_STRANGER_IN_HOLDING),
         Some(Reading::UnconfirmedInRange) => String::from(READING_UNCONFIRMED_IN_RANGE),
+        Some(Reading::StructureInSight) => String::from(READING_STRUCTURE_IN_SIGHT),
         None => format!("a reading this build does not name (code {reading})"),
     }
 }
@@ -684,10 +686,7 @@ fn challenge_read_line(event: &Event) -> String {
             event.value
         );
     };
-    let contact = match pharmakos_sim::tables::UnitKind::from_id(read.contact_kind) {
-        Some(kind) => unit_noun(kind).to_owned(),
-        None => String::from("a unit this build does not name"),
-    };
+    let contact = contact_noun(read.contact);
     let whose = if event.seat == Some(read.contact_seat) {
         "its own seat's"
     } else {
@@ -706,8 +705,8 @@ fn challenge_read_line(event: &Event) -> String {
 
 /// A `mark_posted` line (S4's slice 3): "A Sentry of seat 0 marked another
 /// seat's raider for its network." The contact was seen by the gun's seat,
-/// as every contact it marks is, so its kind is told; the machine is named
-/// (M3).
+/// as every contact it marks is, so its kind is told, a structure's and a
+/// Stake's as a unit's is (M7); the machine is named (M3).
 fn mark_posted_line(event: &Event) -> String {
     let seat = match event.seat {
         Some(id) => format!("seat {}", id.raw()),
@@ -720,10 +719,7 @@ fn mark_posted_line(event: &Event) -> String {
             event.value
         );
     };
-    let contact = match pharmakos_sim::tables::UnitKind::from_id(read.contact_kind) {
-        Some(kind) => unit_noun(kind).to_owned(),
-        None => String::from("a unit this build does not name"),
-    };
+    let contact = contact_noun(read.contact);
     let whose = if event.seat == Some(read.contact_seat) {
         "its own seat's"
     } else {
@@ -733,6 +729,17 @@ fn mark_posted_line(event: &Event) -> String {
         "{} marked {whose} {contact} for its network.",
         gun_of(Some(read.machine), &seat)
     )
+}
+
+/// A contact's name inside a sentence (M7): a unit's noun ([`unit_noun`]), a
+/// structure's title, or "Stake".
+fn contact_noun(kind: pharmakos_sim::events::ContactKind) -> &'static str {
+    use pharmakos_sim::events::ContactKind;
+    match kind {
+        ContactKind::Unit(kind) => unit_noun(kind),
+        ContactKind::Structure(kind) => pharmakos_plan_core::vocabulary::blueprint_title(kind),
+        ContactKind::Stake => "Stake",
+    }
 }
 
 /// A machine's name as a line says it (M3; decisions-log item 299): a
@@ -840,17 +847,20 @@ fn own_fire_line(event: &Event, seat: &str) -> String {
 
 /// What a `fired_on_card` event's value holds, by the sim's layout
 /// (`pharmakos_sim::events::EventKind::FiredOnCard`): the card in the low
-/// byte, the target's unit kind in the next and the target's seat in the
-/// third, and the card's reading in the fourth (S4's slice 2), and from M3
-/// the machine that fired ([`pharmakos_sim::events::machine_at`]). Each as
-/// the number it is; a reader that wants a `u8` asks for one.
+/// byte, the target's kind in the next and the target's seat in the third,
+/// and the card's reading in the fourth (S4's slice 2), and from M3 the
+/// machine that fired ([`pharmakos_sim::events::machine_at`]), and from M7
+/// which of a unit, a structure and a Stake the target is
+/// ([`pharmakos_sim::events::ContactKind::at`]). The numbers each as the
+/// number it is; a reader that wants a `u8` asks for one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CardFire {
     /// The card that fired: its place in the rote, from 1.
     pub card: i64,
-    /// The unit kind fired on, the sim's id.
-    pub target_kind: i64,
-    /// The seat of the unit fired on.
+    /// What was fired on: a unit on a line written before M7, and `None` for
+    /// a kind this build does not name.
+    pub target: Option<pharmakos_sim::events::ContactKind>,
+    /// The seat of what was fired on.
     pub target_seat: i64,
     /// The card's reading, `pharmakos_sim::rote::Reading::id`
     /// ([`reading_words`]).
@@ -866,7 +876,11 @@ impl CardFire {
     pub fn of(value: i64) -> CardFire {
         CardFire {
             card: value & 0xFF,
-            target_kind: (value >> 8) & 0xFF,
+            target: pharmakos_sim::events::ContactKind::at(
+                value,
+                pharmakos_sim::events::FIRED_ON_CARD_KIND_SHIFT,
+                pharmakos_sim::events::FIRED_ON_CARD_CLASS_SHIFT,
+            ),
             target_seat: (value >> 16) & 0xFF,
             reading: (value >> 24) & 0xFF,
             machine: pharmakos_sim::events::machine_at(
@@ -2842,8 +2856,8 @@ const fn cut_cause(cause: pharmakos_sim::events::CutCause) -> &'static str {
 pub fn study_line(line: &StudyLineWords<'_>) -> String {
     let name = capitalise(&line_name(i64::from(line.line.id())));
     let Some(next) = line.next else {
-        return if line.steps == 1 {
-            format!("{name} is complete: its one step is held.")
+        return if line.steps == 2 {
+            format!("{name} is complete: both of its steps are held.")
         } else {
             format!(
                 "{name} is complete: all {} of its steps are held.",
@@ -3655,6 +3669,55 @@ mod tests {
         );
     }
 
+    /// M7: a mark or a shot on a structure or a Stake names it, and never
+    /// reads its kind's id as a unit's.
+    #[test]
+    fn a_mark_or_a_shot_on_a_structure_names_the_structure() {
+        use pharmakos_sim::events::{ChallengeRead, ContactKind};
+        use pharmakos_sim::rote::Machine;
+        use pharmakos_sim::tables::{SeatId, StructureKind};
+        let mortar = ContactKind::Structure(StructureKind::Mortar);
+        let marked = |contact| {
+            let read = ChallengeRead {
+                answered: false,
+                contact,
+                contact_seat: SeatId::new(1),
+                machine: Machine::Structure(StructureKind::Sentry),
+            };
+            event_text(&event(EventKind::MarkPosted, Some(0), read.value()))
+        };
+        assert_eq!(
+            marked(mortar),
+            "A Sentry of seat 0 marked another seat's Mortar for its network."
+        );
+        assert_eq!(
+            marked(ContactKind::Stake),
+            "A Sentry of seat 0 marked another seat's Stake for its network."
+        );
+        let fired = |contact: ContactKind| {
+            let value = 1
+                | (1 << 16)
+                | (4 << 24)
+                | pharmakos_sim::events::machine_bits(
+                    Machine::Structure(StructureKind::Mortar),
+                    pharmakos_sim::events::FIRED_ON_CARD_MACHINE_SHIFT,
+                )
+                | contact.bits(
+                    pharmakos_sim::events::FIRED_ON_CARD_KIND_SHIFT,
+                    pharmakos_sim::events::FIRED_ON_CARD_CLASS_SHIFT,
+                );
+            event_text(&event(EventKind::FiredOnCard, Some(0), value))
+        };
+        for (contact, name) in [(mortar, "Mortar"), (ContactKind::Stake, "Stake")] {
+            let line = fired(contact);
+            assert!(
+                line.starts_with("A Mortar of seat 0 fired on card 1 (")
+                    && line.ends_with(&format!(") at another seat's {name}.")),
+                "{line}"
+            );
+        }
+    }
+
     /// Item 246: a Build target's wait says why in one sentence per reason,
     /// never whose or what another seat's building is; a target written on
     /// a claimed anchor says it was not written; and a reason this build
@@ -3787,16 +3850,27 @@ mod tests {
     /// and read as motion in the arc.
     #[test]
     fn a_card_fires_value_is_read_byte_by_byte() {
-        let fire = super::CardFire::of(3 | (6 << 8) | (1 << 16) | (3 << 24));
+        use pharmakos_sim::events::ContactKind;
+        use pharmakos_sim::tables::{StructureKind, UnitKind};
+        let value = 3 | (6 << 8) | (1 << 16) | (3 << 24);
+        let fire = super::CardFire::of(value);
+        let scout = Some(ContactKind::Unit(UnitKind::Scout));
         assert_eq!(
-            (fire.card, fire.target_kind, fire.target_seat, fire.reading),
-            (3, 6, 1, 3)
+            (fire.card, fire.target, fire.target_seat, fire.reading),
+            (3, scout, 1, 3)
         );
+        // From M7 two bits above the machine say a structure or a Stake.
+        let structure = StructureKind::from_id(6).map(ContactKind::Structure);
+        assert!(structure.is_some(), "the scout's id names a structure too");
+        assert_eq!(super::CardFire::of(value | (1 << 41)).target, structure);
+        let stake = super::CardFire::of(3 | (1 << 16) | (1 << 42));
+        assert_eq!(stake.target, Some(ContactKind::Stake));
+        assert_eq!(super::CardFire::of(value | (3 << 41)).target, None);
         assert_eq!(
             super::CardFire::of(0),
             super::CardFire {
                 card: 0,
-                target_kind: 0,
+                target: None,
                 target_seat: 0,
                 reading: 0,
                 machine: Some(pharmakos_sim::rote::Machine::Structure(
@@ -3807,7 +3881,8 @@ mod tests {
         assert!(super::reading_words(0).contains("code 0"));
         assert_eq!(super::reading_words(1), super::READING_MOTION_IN_ARC);
         assert_eq!(super::reading_words(3), super::READING_UNANSWERED_IN_ARC);
-        assert!(super::reading_words(9).contains("code 9"));
+        assert_eq!(super::reading_words(9), super::READING_STRUCTURE_IN_SIGHT);
+        assert!(super::reading_words(10).contains("code 10"));
     }
 
     /// S3's `gwr` (decision 4's copy): the first-licence memo says the rules

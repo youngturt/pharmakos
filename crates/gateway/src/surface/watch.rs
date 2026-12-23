@@ -942,7 +942,8 @@ fn house_line_field(world: &World, id: u32) -> Result<(String, Json), Error> {
     ))
 }
 
-/// The beacons of [`visible_entities`], in table order.
+/// The beacons of [`visible_entities`], in table order, and after them the
+/// viewer's own at their last reports ([`reported_beacons`]).
 ///
 /// # Errors
 ///
@@ -954,6 +955,7 @@ fn visible_beacons<V: Vision>(
 ) -> Result<(), Error> {
     let Reading { world, viewer, .. } = *reading;
     let beacons = world.beacons();
+    let mut at_last_report = Vec::new();
     for row in 0..beacons.ids().len() {
         let hp = column(beacons.hit_points().get(row), "beacon", "hit-point")?;
         if column(beacons.frees().get(row), "beacon", "free")? || !hp.is_alive() {
@@ -966,12 +968,11 @@ fn visible_beacons<V: Vision>(
         if shown == Shown::Hidden {
             continue;
         }
-        let id = column(beacons.ids().get(row), "beacon", "id")?;
         if let Shown::LastReport(tick) = shown {
-            let listed = reported_beacon(views, reading, row, (owner, id), at)?;
-            out.push(reading.reported(listed, tick)?);
+            at_last_report.push((row, tick));
             continue;
         }
+        let id = column(beacons.ids().get(row), "beacon", "id")?;
         let max = world.beacon_max_hp(BeaconId::new(id));
         // The sim's one radius, as `list_beacons` reads it, on the viewer's own
         // beacons only (S3's `probw`, item 1).
@@ -1068,29 +1069,54 @@ fn visible_beacons<V: Vision>(
         tell_fired(views, reading, fired, &mut listed)?;
         out.push(Reading::<V>::marked(listed, shown)?);
     }
-    Ok(())
+    reported_beacons(reading, at_last_report, out)
 }
 
-/// The viewer's own Stake `id`, in `row`, at its last report: its name, that it
-/// is a Stake and whose, where it stands, and what its pressed record holds,
-/// which only the seat's own commander writes, by hand (`ViewEntity.grade`).
-/// The grade in force, which the seat's roll moves, is not told.
+/// The viewer's own Stakes at their last reports: `standing`, the rows of those
+/// that stand out of touch and are not drawn as they stand, each with the tick
+/// of its report, and every one that fell so and
+/// whose loss the viewer was not told ([`own::LastTold::fallen_stakes_of`]). In
+/// the order of their ids, the fallen among the standing, so that no order and
+/// no field says which is which.
 ///
 /// # Errors
 ///
 /// As [`visible_entities`].
-fn reported_beacon<V: Vision>(
-    views: &mut ViewFeed,
+fn reported_beacons<V: Vision>(
     reading: &Reading<'_, V>,
-    row: usize,
-    (owner, id): (u8, u32),
-    at: Voxel,
-) -> Result<Json, Error> {
-    let Reading { world, viewer, .. } = *reading;
-    let pressed = world
-        .pressed_grade(BeaconId::new(id))
-        .ok_or_else(|| Error::internal("a beacon the view lists has no pressed record"))?;
-    let armed = crate::surface::knowledge::core_beacon_of(world, SeatId::new(owner)) == Some(id);
+    standing: Vec<(usize, u32)>,
+    out: &mut Vec<Json>,
+) -> Result<(), Error> {
+    let mut told = BTreeMap::new();
+    for (row, reported) in standing {
+        let held = reading.last_told.stake(row).ok_or_else(|| {
+            Error::internal("a Stake drawn at its last report is one its seat was never told")
+        })?;
+        told.insert(held.id, (*held, reported));
+    }
+    if let (true, None, Viewer::Seat(seat)) = (reading.by_report, reading.every, reading.viewer) {
+        for (held, reported) in reading.last_told.fallen_stakes_of(reading.world, seat) {
+            told.insert(held.id, (held, reported));
+        }
+    }
+    for (held, reported) in told.into_values() {
+        let listed = reported_beacon(reading.world, &held)?;
+        out.push(reading.reported(listed, reported)?);
+    }
+    Ok(())
+}
+
+/// The viewer's own Stake `held` at its last report: its name, that it is a
+/// Stake and whose, where it stands, and what its pressed record holds, which
+/// only the seat's own commander writes, by hand (`ViewEntity.grade`). The
+/// grade in force, which the seat's roll moves, is not told.
+///
+/// # Errors
+///
+/// As [`visible_entities`].
+fn reported_beacon(world: &World, held: &own::ToldStake) -> Result<Json, Error> {
+    let owner = SeatId::new(held.seat);
+    let armed = crate::surface::knowledge::core_beacon_of(world, owner) == Some(held.id);
     let condition = Condition {
         reach: if armed {
             Some(view::core_reach(world.rules())?)
@@ -1098,19 +1124,18 @@ fn reported_beacon<V: Vision>(
             None
         },
         holdfast: Some(Holdfast {
-            in_force: pressed,
+            in_force: held.pressed,
             pressed: None,
             entered: None,
         }),
         ..Condition::default()
     };
-    let name = views.beacon_name(viewer, world, row)?;
     Ok(entity(
-        &name,
+        &pharmakos_sim::tables::own_beacon_name(held.ordinal),
         "BEACON",
         ("", strings::VIEW_BEACON),
-        Some(owner),
-        at,
+        Some(held.seat),
+        view::voxel_of(held.at),
         condition,
     ))
 }
@@ -1432,7 +1457,7 @@ fn marks_of<V: Vision>(
     let mut names: Vec<String> = Vec::new();
     let mut confirmed = false;
     for mark in world.marks().rows() {
-        if mark.unit != unit || !private_to(viewer, Some(mark.seat)) {
+        if mark.contact != unit || !private_to(viewer, Some(mark.seat)) {
             continue;
         }
         // A mark whose Stake is gone names nothing: the sim drops it at its
@@ -1476,6 +1501,12 @@ fn marks_of<V: Vision>(
 /// own drones see, but an enemy's dig behind it would move the gap to a
 /// column the seat may not see.
 ///
+/// A cable that went with a Stake whose fall the viewer was not told
+/// ([`own::LastTold::fallen_cables_of`]) is listed as it was, since its going
+/// would tell the fall. Where a seat is told its own things by their last
+/// reports, its cables are listed in the order of their ends, so that no order
+/// says which one that is.
+///
 /// # Errors
 ///
 /// As [`visible_entities`].
@@ -1487,36 +1518,51 @@ fn visible_cables<V: Vision>(
 ) -> Result<(), Error> {
     let Reading { world, viewer, .. } = *reading;
     let kind = pharmakos_sim::tables::StructureKind::Cable;
-    for (at, cable) in world.cables().rows().iter().enumerate() {
-        if !private_to(viewer, Some(cable.seat)) {
-            continue;
+    let mut listed: Vec<(Option<usize>, u8, [BeaconId; 2])> = world
+        .cables()
+        .rows()
+        .iter()
+        .enumerate()
+        .filter(|(_, cable)| private_to(viewer, Some(cable.seat)))
+        .map(|(at, cable)| (Some(at), cable.seat, cable.ends))
+        .collect();
+    if let (true, None, Viewer::Seat(seat)) = (reading.by_report, reading.every, viewer) {
+        for cable in reading.last_told.fallen_cables_of(seat) {
+            if listed.iter().all(|(_, _, ends)| *ends != cable.ends) {
+                listed.push((None, seat.raw(), cable.ends));
+            }
         }
+        // item 62: a seat names one cable between two Stakes, and one kept
+        // twice is listed once, so the key is total.
+        listed.sort_unstable_by_key(|(_, _, ends)| *ends);
+        listed.dedup_by_key(|(_, _, ends)| *ends);
+    }
+    for (row, owner, ends) in listed {
         let mut names: Vec<String> = Vec::with_capacity(2);
         let mut places: Vec<[pharmakos_sim::math::fixed::Fx; 3]> = Vec::with_capacity(2);
-        for end in cable.ends {
-            let Ok(row) = world.beacons().row_of(end) else {
-                break;
-            };
-            places.push(column(
-                world.beacons().positions().get(row.index()),
-                "beacon",
-                "position",
-            )?);
-            names.push(views.beacon_name(viewer, world, row.index())?);
+        for end in ends {
+            if let Some((name, at)) = cable_end(views, reading, end, row.is_none())? {
+                names.push(name);
+                places.push(at);
+            }
         }
         // A cable one of whose ends is gone joins nothing, and the sim
         // forgets it at the tick's end.
         let ([from, to], 2) = (places.as_slice(), names.len()) else {
             continue;
         };
-        let whole = world.is_cable_whole(at);
         let column_of = pharmakos_sim::targeting::column_of;
         let gap = pharmakos_sim::cable::first_gap(
             world.voxels(),
-            SeatId::new(cable.seat),
+            SeatId::new(owner),
             column_of(*from),
             column_of(*to),
         );
+        // One the world holds no more is read off its run alone.
+        let whole = match row {
+            Some(at) => world.is_cable_whole(at),
+            None => gap.is_none(),
+        };
         // The column is what is told, at the first end's height: the ground's
         // height there may lie under the seat's fog, which no answer tells.
         // The network is read from the voxels at a tick's end, and nothing
@@ -1532,18 +1578,18 @@ fn visible_cables<V: Vision>(
             }
             (true, Some(_)) | (false, None) => {
                 return Err(Error::internal(said!(
-                    "the network reads cable {} as {} and its run says otherwise",
-                    at,
+                    "the network reads a cable of seat {} as {} and its run says otherwise",
+                    owner,
                     if whole { "whole" } else { "cut" }
                 )));
             }
         };
-        let handle = views.cable_handle(viewer, cable.ends)?;
+        let handle = views.cable_handle(viewer, ends)?;
         let mut listed = entity(
             &handle,
             "CABLE",
             (view::structure_subtype(kind), titles.structure(kind)?),
-            Some(cable.seat),
+            Some(owner),
             first,
             Condition::default(),
         );
@@ -1561,6 +1607,40 @@ fn visible_cables<V: Vision>(
         out.push(Reading::<V>::marked(listed, shown)?);
     }
     Ok(())
+}
+
+/// One end of a cable [`visible_cables`] lists: its viewer's name for the Stake
+/// and where that stands, or, of a cable `kept` past a fall its seat was not
+/// told, where the seat was last told it does; `None` for a Stake that is gone.
+///
+/// # Errors
+///
+/// As [`visible_entities`].
+fn cable_end<V: Vision>(
+    views: &mut ViewFeed,
+    reading: &Reading<'_, V>,
+    end: BeaconId,
+    kept: bool,
+) -> Result<Option<(String, [pharmakos_sim::math::fixed::Fx; 3])>, Error> {
+    let Reading { world, viewer, .. } = *reading;
+    if kept {
+        let known = reading.last_told.known_stake(end);
+        return Ok(known.map(|held| {
+            (
+                pharmakos_sim::tables::own_beacon_name(held.ordinal),
+                held.at,
+            )
+        }));
+    }
+    match world.beacons().row_of(end) {
+        Ok(row) => {
+            let row = row.index();
+            let at = column(world.beacons().positions().get(row), "beacon", "position")?;
+            Ok(Some((views.beacon_name(viewer, world, row)?, at)))
+        }
+        // Its Stake is gone.
+        Err(_) => Ok(None),
+    }
 }
 
 /// What [`gun_of`] answers: the three fields of [`Condition`] a gun fills.
@@ -1884,7 +1964,7 @@ fn visible_walls<V: Vision>(
         let theirs = of_seat(&standing, seat).into_iter();
         if private_to(viewer, Some(seat)) {
             let mine: BTreeSet<[i32; 3]> = theirs.collect();
-            let (held, orphans) = own_walls(wall_targets(world, seat)?, &mine);
+            let (held, orphans) = own_walls(reported_walls(reading, seat)?, &mine);
             targets_of.push((seat, held));
             groups.extend(wall_groups(&orphans).into_iter().map(|group| (seat, group)));
         } else {
@@ -2036,20 +2116,47 @@ fn wall_targets(world: &World, seat: u8) -> Result<Vec<WallTarget>, Error> {
             continue;
         }
         let area = column(targets.areas().get(row), "target", "area")?;
-        let [lx, ly] = area.min_column();
-        let [hx, hy] = area.max_column();
-        out.push((
-            WallKey {
-                seat,
-                min: [lx, ly],
-                max: [hx, hy],
-                top,
-            },
-            [i32::from(lx), i32::from(ly), 0],
-            [i32::from(hx), i32::from(hy), i32::from(top)],
-        ));
+        out.push(wall_target(seat, area, top));
     }
     Ok(out)
+}
+
+/// The wall `seat` ordered over `area`, up to `top`.
+fn wall_target(seat: u8, area: pharmakos_sim::tables::ColumnBox, top: i16) -> WallTarget {
+    let [lx, ly] = area.min_column();
+    let [hx, hy] = area.max_column();
+    (
+        WallKey {
+            seat,
+            min: [lx, ly],
+            max: [hx, hy],
+            top,
+        },
+        [i32::from(lx), i32::from(ly), 0],
+        [i32::from(hx), i32::from(hy), i32::from(top)],
+    )
+}
+
+/// [`wall_targets`], and, where the viewer is told its own things by their last
+/// reports, those of its Stakes whose fall it was not told: a wall that stands
+/// is always drawn, and one drawn otherwise than before, its order gone, would
+/// tell the fall. In the order of their boxes there, so that no order does
+/// either.
+///
+/// # Errors
+///
+/// As [`wall_targets`].
+fn reported_walls<V: Vision>(reading: &Reading<'_, V>, seat: u8) -> Result<Vec<WallTarget>, Error> {
+    let mut targets = wall_targets(reading.world, seat)?;
+    if let (true, None, Viewer::Seat(viewer)) = (reading.by_report, reading.every, reading.viewer)
+        && viewer.raw() == seat
+    {
+        let fallen = reading.last_told.fallen_walls_of(viewer);
+        targets.extend(fallen.map(|(area, top)| wall_target(seat, area, top)));
+        // item 62: two targets with one box and one top are one wall.
+        targets.sort_unstable_by_key(|(key, ..)| (key.min, key.max, key.top));
+    }
+    Ok(targets)
 }
 
 /// The owner's reading of its own walls (or a no-fog spectator's of any

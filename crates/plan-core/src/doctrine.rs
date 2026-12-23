@@ -408,6 +408,7 @@ fn reading_words(reading: Reading) -> Option<Said> {
             Licence::ClearBlast => words::HOLDS_CLEAR_BLAST,
             Licence::TargetChoice => words::HOLDS_TARGET_CHOICE,
             Licence::KinTag => words::HOLDS_KIN_TAG,
+            Licence::KinNetwork => words::HOLDS_KIN_NETWORK,
         })),
         Reading::HouseStands(line) => Some(Said::from(match line {
             Line::Judgement => words::HOUSE_STANDS_JUDGEMENT,

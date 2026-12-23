@@ -85,6 +85,28 @@ impl World {
         }
     }
 
+    /// The Stake, by its beacon row, whose sensor stands at position `at` of the
+    /// sensor walk ([`World::sensor_at`]): a beacon row is its own, a unit's
+    /// the Stake it stood at as the last tick left it, and a structure's its
+    /// home. `None` for a unit away from every Stake.
+    #[must_use]
+    pub(crate) fn stake_at_walk(&self, at: usize) -> Option<usize> {
+        let beacons = crate::math::index::row(self.beacons.len());
+        let units = crate::math::index::row(self.units.len());
+        if at < beacons {
+            Some(at)
+        } else if at < beacons.saturating_add(units) {
+            match self.pictures.at_stake(at.saturating_sub(beacons)) {
+                NO_HOLDER => None,
+                stake => usize::try_from(stake).ok(),
+            }
+        } else {
+            let row = at.saturating_sub(beacons.saturating_add(units));
+            let home = *self.structures.homes().get(row)?;
+            Some(self.beacons.row_of(home).ok()?.index())
+        }
+    }
+
     /// The word a look taken now carries from the sensor at position `at` of
     /// the sensor walk (`docs/design/sensing.md`, section 3.3, "Unconfirmed"):
     /// unconfirmed from a Stake's sphere, gun or building where that Stake's

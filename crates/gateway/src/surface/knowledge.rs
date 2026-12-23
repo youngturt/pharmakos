@@ -161,10 +161,11 @@ impl Surface {
 
         let host = self.host()?;
         let world = host.world();
-        let beacons = rows_of(world.beacons().seats(), seat);
         let by_report =
             crate::own::told_by_report(Viewer::Seat(seat), host.runner().phase(), &self.fog);
-        let units = units_fielded(world, seat, by_report.then_some(&self.last_told))?;
+        let last_told = by_report.then_some(&self.last_told);
+        let beacons = beacons_held(world, seat, last_told)?;
+        let units = units_fielded(world, seat, last_told)?;
         let living = u32::try_from(
             (0..world.seats().seats().len())
                 .filter(|row| world.seats().is_alive(*row))
@@ -625,7 +626,9 @@ impl Surface {
     /// setting its writ holds with what may be written there, and a Build
     /// beacon's targets in the order the Quartermaster reads them. One told at
     /// its last report carries none of it, nor does its prose say how it is
-    /// now ([`Seen::OwnReported`]). Another
+    /// now ([`Seen::OwnReported`]). One that names a Stake whose fall the seat
+    /// was not told names it still, on its protect list and in its cables
+    /// ([`crate::own::LastTold::fallen_lays_of`]). Another
     /// seat's beacon carries none of it, under every fog policy (decision 5).
     ///
     /// # Errors
@@ -661,15 +664,22 @@ impl Surface {
             ))
         };
         let id = match name {
-            pharmakos_sim::tables::BeaconName::Own(_) => {
+            pharmakos_sim::tables::BeaconName::Own(ordinal) => {
                 let world = self.host()?.world();
-                let row = self
-                    .views
-                    .beacon_row(viewer, world, wanted)
-                    .ok_or_else(absent)?;
-                world.beacons().ids().get(row).copied().ok_or_else(|| {
-                    Error::internal(said!("the beacon table has no id in row {}", row))
-                })?
+                match self.views.beacon_row(viewer, world, wanted) {
+                    Some(row) => world.beacons().ids().get(row).copied().ok_or_else(|| {
+                        Error::internal(said!("the beacon table has no id in row {}", row))
+                    })?,
+                    // One whose row is gone, its fall untold.
+                    None => self
+                        .own_fallen(viewer)?
+                        .into_iter()
+                        .find_map(|(id, _, _, seen)| match seen {
+                            Seen::OwnReported { ordinal: held, .. } if held == ordinal => Some(id),
+                            _ => None,
+                        })
+                        .ok_or_else(absent)?,
+                }
             }
             // By the handle's canonical spelling, so `e_7` and `e_07` name
             // the one beacon, as `parse_beacon_name` reads them.
@@ -683,7 +693,11 @@ impl Surface {
         let mut detail = Vec::new();
         let prose = match known.seen {
             Seen::Own { row } => {
-                let world = self.host()?.world();
+                let host = self.host()?;
+                let world = host.world();
+                let last_told =
+                    crate::own::told_by_report(viewer, host.runner().phase(), &self.fog)
+                        .then_some(&self.last_told);
                 let mandate = view::mandate_from_id(
                     world
                         .beacons()
@@ -694,7 +708,7 @@ impl Surface {
                             Error::internal(said!("the beacon table has no mandate in row {}", row))
                         })?,
                 )?;
-                detail = beacon_detail(world, row, mandate)?;
+                detail = beacon_detail(world, row, mandate, last_told)?;
                 let hp = self.beacon_hit_points(row, id)?;
                 strings::own_beacon(&known.name, view::mandate_name(mandate), hp.0)
             }
@@ -798,7 +812,9 @@ impl Surface {
     /// each a `gp.api.v1.MapFeature`.
     ///
     /// For a seat, `covered` is whether one of its own living beacons' spheres
-    /// holds the feature (the opposite of a pick's `UNCOVERED`). **In a Lull
+    /// holds the feature (the opposite of a pick's `UNCOVERED`); in a Push and
+    /// its recap, of the beacons and the spheres as the seat was last told of
+    /// them ([`crate::own::LastTold::covers`]). **In a Lull
     /// only**, `travel_ms` and `reachable` are the walk the router serves its
     /// commander, over the frozen planning world, from where it stands to the
     /// column "nearest" measures to, priced by the sim's own
@@ -828,6 +844,12 @@ impl Surface {
         let host = self.host()?;
         let world = host.world();
         let reads = crate::targeting::feature_reads(world, seat);
+        // The seat, where it is told its own things by their last reports.
+        let by_report = seat.filter(|seat| {
+            let phase = host.runner().phase();
+            crate::own::told_by_report(Viewer::Seat(*seat), phase, &self.fog)
+        });
+        let ground = world.ground();
         // `None` for a caller that is no seat, which is told none of the
         // seat's own members.
         let travel: Option<Travel> = match seat {
@@ -869,7 +891,12 @@ impl Surface {
                 };
                 entries.push((
                     String::from("covered"),
-                    Json::Bool(read.covered_by.is_some()),
+                    Json::Bool(match by_report {
+                        None => read.covered_by.is_some(),
+                        Some(seat) => ground
+                            .anchor_point(read.index)
+                            .is_some_and(|at| self.last_told.covers(world, seat, at)),
+                    }),
                 ));
                 if let Travel::Priced(walks) = travel {
                     let reached = match walks.iter().find(|(index, _)| *index == read.index) {
@@ -2008,8 +2035,11 @@ impl Surface {
             let beacons = world.beacons();
             for row in 0..beacons.ids().len() {
                 if let Some((id, at, owner, seen)) = self.live_beacon(viewer, vision, row)? {
-                    found.push((seen.own_row().is_none(), row, id, at, owner, seen));
+                    found.push((!seen.is_own(), row, id, at, owner, seen));
                 }
+            }
+            for (id, at, owner, seen) in self.own_fallen(viewer)? {
+                found.push((false, row_key(id)?, id, at, owner, seen));
             }
             if let Viewer::Seat(seat) = viewer {
                 for (id, at, owner, told) in self.remembered_stakes(seat, vision)? {
@@ -2027,9 +2057,12 @@ impl Surface {
         let mut named: Vec<(bool, u32, KnownBeacon)> = Vec::with_capacity(found.len());
         for (foreign, _, id, at, owner, seen) in found {
             let name = match seen {
-                Seen::Own { row } | Seen::OwnReported { row, .. } => {
+                Seen::Own { row } => {
                     let world = hosted(self.host.as_ref())?.world();
                     self.views.beacon_name(viewer, world, row)?
+                }
+                Seen::OwnReported { ordinal, .. } => {
+                    pharmakos_sim::tables::own_beacon_name(ordinal)
                 }
                 Seen::Live { .. } | Seen::Remembered { .. } => match viewer {
                     // A seat's handles are minted only where a Lull opens
@@ -2101,11 +2134,20 @@ impl Surface {
             // stands: the seat can only remember it.
             Err(_) => None,
         };
+        // Or it is one of the seat's own, whose fall it was not told.
+        let live = match live {
+            Some(live) => Some(live),
+            None => self
+                .own_fallen(viewer)?
+                .into_iter()
+                .find(|(held, ..)| *held == id),
+        };
         let world = hosted(self.host.as_ref())?.world();
         if let Some((id, at, owner, seen)) = live {
             let name = match seen {
-                Seen::Own { row } | Seen::OwnReported { row, .. } => {
-                    self.views.beacon_name(viewer, world, row)?
+                Seen::Own { row } => self.views.beacon_name(viewer, world, row)?,
+                Seen::OwnReported { ordinal, .. } => {
+                    pharmakos_sim::tables::own_beacon_name(ordinal)
                 }
                 Seen::Live { .. } | Seen::Remembered { .. } => {
                     match self.views.foreign_beacon_handle(viewer, id) {
@@ -2144,13 +2186,6 @@ impl Surface {
         }))
     }
 
-    /// The beacon in `row`, if it stands and `viewer` may see it now: its id,
-    /// its place, its owner and how it is seen.
-    ///
-    /// # Errors
-    ///
-    /// [`crate::error::Code::Internal`] when no match is hosted or the row
-    /// lacks a column.
     /// The row of `seat`'s own beacon `wanted` names, read as `get_beacon`
     /// reads a name (the view feed's [`crate::viewfeed`] `beacon_row`, then
     /// the standing beacon of that row, [`Surface::live_beacon`]), or `None`
@@ -2198,6 +2233,43 @@ impl Surface {
         })
     }
 
+    /// The viewer's own Stakes that fell out of touch and whose fall it was not
+    /// told, each as [`Surface::live_beacon`] answers a standing one out of
+    /// touch, in ascending id. None for a viewer that is told its own things as
+    /// they stand.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::host`] and [`age_ms`].
+    fn own_fallen(&self, viewer: Viewer) -> Result<Vec<(u32, Voxel, SeatId, Seen)>, Error> {
+        let host = self.host()?;
+        let Viewer::Seat(seat) = viewer else {
+            return Ok(Vec::new());
+        };
+        if !crate::own::told_by_report(viewer, host.runner().phase(), &self.fog) {
+            return Ok(Vec::new());
+        }
+        let world = host.world();
+        self.last_told
+            .fallen_stakes_of(world, seat)
+            .map(|(held, reported)| {
+                let seen = Seen::OwnReported {
+                    row: None,
+                    ordinal: held.ordinal,
+                    age_ms: age_ms(world.tick().raw(), reported)?,
+                };
+                Ok((held.id, view::voxel_of(held.at), seat, seen))
+            })
+            .collect()
+    }
+
+    /// The beacon in `row`, if it stands and `viewer` may see it now: its id,
+    /// its place, its owner and how it is seen.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] when no match is hosted or the row
+    /// lacks a column.
     fn live_beacon<V: Vision>(
         &self,
         viewer: Viewer,
@@ -2272,7 +2344,13 @@ impl Surface {
                 return Ok(None);
             };
             let age_ms = age_ms(world.tick().raw(), reported)?;
-            return Ok(Some((id, at, owner, Seen::OwnReported { row, age_ms })));
+            let ordinal = beacons.ordinals().get(row).copied();
+            let seen = Seen::OwnReported {
+                row: Some(row),
+                ordinal: ordinal.ok_or_else(|| missing("ordinal"))?,
+                age_ms,
+            };
+            return Ok(Some((id, at, owner, seen)));
         }
         let seen = match viewer {
             Viewer::Seat(seat) if seat == owner => Seen::Own { row },
@@ -2313,12 +2391,15 @@ enum Seen {
         /// Its row of the beacon table.
         row: usize,
     },
-    /// One of the viewer's own, standing in `row`, that is out of touch and
-    /// that no sensor telling the seat sees: known by its last report alone
-    /// (M7's `sense2-push`).
+    /// One of the viewer's own that is out of touch and that no sensor telling
+    /// the seat sees: known by its last report alone (M7's `sense2-push`). It
+    /// stands, or it fell so and the viewer was not told, which nothing it is
+    /// shown says.
     OwnReported {
-        /// Its row of the beacon table.
-        row: usize,
+        /// Its row of the beacon table, while it stands.
+        row: Option<usize>,
+        /// Its place in its seat's own names, `b_NN`.
+        ordinal: u32,
         /// Game milliseconds since that report.
         age_ms: u32,
     },
@@ -2338,13 +2419,19 @@ enum Seen {
 }
 
 impl Seen {
-    /// The row of one of the viewer's own, however it is known, and `None` for
-    /// another seat's.
+    /// The row of one of the viewer's own that stands, however it is known, and
+    /// `None` for another seat's.
     const fn own_row(self) -> Option<usize> {
         match self {
-            Seen::Own { row } | Seen::OwnReported { row, .. } => Some(row),
+            Seen::Own { row } => Some(row),
+            Seen::OwnReported { row, .. } => row,
             Seen::Live { .. } | Seen::Remembered { .. } => None,
         }
+    }
+
+    /// Whether it is one of the viewer's own.
+    const fn is_own(self) -> bool {
+        matches!(self, Seen::Own { .. } | Seen::OwnReported { .. })
     }
 }
 
@@ -3501,6 +3588,10 @@ fn own_tally(
 ///   whatever it holds, empty included, as a `gp.api.v1.BeaconListRow`
 ///   ([`list_facts`], [`list_row`]); none for Mine or no writ.
 ///
+/// With `last_told`, the seat is told its own things by their last reports:
+/// the rows that went with a Stake whose fall it was not told are answered
+/// where they stood.
+///
 /// # Errors
 ///
 /// [`crate::error::Code::Internal`] when a column lacks the row, or holds a
@@ -3509,6 +3600,7 @@ fn beacon_detail(
     world: &pharmakos_sim::world::World,
     row: usize,
     mandate: pharmakos_sim::seams::MandateKind,
+    last_told: Option<&crate::own::LastTold>,
 ) -> Result<Vec<(String, Json)>, Error> {
     use pharmakos_sim::seams::MandateKind;
     let beacons = world.beacons();
@@ -3575,7 +3667,7 @@ fn beacon_detail(
         out.push((String::from("settings"), Json::Array(settings.rows)));
     }
     if mandate == MandateKind::Build {
-        let targets = build_targets(world, id)?;
+        let targets = build_targets(world, id, last_told)?;
         if !targets.is_empty() {
             // One sentence per target, in its order, from plan-core's words
             // for a Build target (S3's `fixq`, item 6), read off the target
@@ -3610,7 +3702,7 @@ fn beacon_detail(
             out.push((String::from("build_target_lines"), Json::Array(lines)));
         }
     }
-    if let Some(list) = list_facts(world, id, mandate)? {
+    if let Some(list) = list_facts(world, id, mandate, last_told)? {
         out.push((String::from("lists"), Json::Array(vec![list_row(list)])));
     }
     Ok(out)
@@ -3637,7 +3729,8 @@ struct ListFacts {
 /// * a Defend beacon's protect list: the seat's commander first when the list
 ///   holds it (the escort, which the guards serve first), then each protected
 ///   beacon in list order by its name, as the seat names its own beacons; a
-///   beacon that died has left the list (`DefendTable::forget`);
+///   beacon that died has left the list (`DefendTable::forget`), but for one
+///   whose fall `last_told` says the seat was not told, which keeps its place;
 /// * an Attack beacon's avoid areas, in list order, each by its columns.
 ///
 /// # Errors
@@ -3649,6 +3742,7 @@ fn list_facts(
     world: &pharmakos_sim::world::World,
     id: pharmakos_sim::tables::BeaconId,
     mandate: pharmakos_sim::seams::MandateKind,
+    last_told: Option<&crate::own::LastTold>,
 ) -> Result<Option<ListFacts>, Error> {
     use pharmakos_plan_core::render::{self, BeaconList};
     use pharmakos_sim::tables::TargetKind;
@@ -3682,11 +3776,8 @@ fn list_facts(
                     id.raw()
                 ))
             })?;
-            let mut lines = Vec::new();
-            if row.settings.escort {
-                lines.push(render::protected_commander_line());
-            }
             let beacons = world.beacons();
+            let mut names = Vec::new();
             for protected in defend.protected_by(id) {
                 let ordinal = beacons
                     .row_of(protected)
@@ -3698,10 +3789,19 @@ fn list_facts(
                             protected.raw()
                         ))
                     })?;
-                lines.push(render::protected_beacon_line(
-                    &pharmakos_sim::tables::own_beacon_name(ordinal),
-                ));
+                names.push(pharmakos_sim::tables::own_beacon_name(ordinal));
             }
+            if let Some(last_told) = last_told {
+                for (place, protected) in last_told.fallen_protected_by(id) {
+                    let name = told_stake_name(last_told, protected)?;
+                    names.insert(place.min(names.len()), name);
+                }
+            }
+            let mut lines = Vec::new();
+            if row.settings.escort {
+                lines.push(render::protected_commander_line());
+            }
+            lines.extend(names.iter().map(|name| render::protected_beacon_line(name)));
             lines
         }
     };
@@ -4108,7 +4208,8 @@ impl Settings {
 
 /// A Build beacon's targets, in the Quartermaster's order (ascending `order`,
 /// then the table's), each a `gp.v1.BuildTarget` with its anchor as it was
-/// written.
+/// written, and why it waits. A cable ordered to a Stake whose fall
+/// `last_told` says the seat was not told is among them still.
 ///
 /// # Errors
 ///
@@ -4117,6 +4218,7 @@ impl Settings {
 fn build_targets(
     world: &pharmakos_sim::world::World,
     beacon: pharmakos_sim::tables::BeaconId,
+    last_told: Option<&crate::own::LastTold>,
 ) -> Result<Vec<(Json, Option<pharmakos_sim::mandate::TargetBlocked>)>, Error> {
     type Found = (
         u32,
@@ -4186,22 +4288,7 @@ fn build_targets(
             Some([near, _]) => beacon_ref(near),
             None => target_anchor(table, row, description, &features)?,
         };
-        let mut entries = vec![
-            (
-                String::from("blueprint_id"),
-                Json::String(view::structure_subtype(blueprint).to_owned()),
-            ),
-            (String::from("anchor"), anchor),
-        ];
-        if rotation != 0 {
-            entries.push((
-                String::from("rotation_quarter_turns"),
-                Json::Number(rotation.to_string()),
-            ));
-        }
-        if order != 0 {
-            entries.push((String::from("order"), Json::Number(order.to_string())));
-        }
+        let mut entries = target_entries(blueprint, anchor, rotation, order);
         if blueprint == pharmakos_sim::tables::StructureKind::Wall {
             entries.push((String::from("wall_box"), wall_box(table, row)?));
         }
@@ -4211,10 +4298,56 @@ fn build_targets(
         found.push((order, row, Json::Object(entries), wait));
     }
     found.sort_by_key(|(order, row, _, _)| (*order, *row));
-    Ok(found
+    let mut listed: Vec<_> = found
         .into_iter()
-        .map(|(_, _, target, wait)| (target, wait))
+        .map(|(order, _, target, wait)| (order, target, wait))
+        .collect();
+    if let Some(last_told) = last_told {
+        for (place, lay) in last_told.fallen_lays_of(beacon) {
+            let [near, far] = [
+                told_stake_name(last_told, lay.ends[0])?,
+                told_stake_name(last_told, lay.ends[1])?,
+            ];
+            let cable = pharmakos_sim::tables::StructureKind::Cable;
+            let mut entries = target_entries(cable, beacon_ref(&near), lay.rotation, lay.order);
+            entries.push((String::from("cable_to"), beacon_ref_body(&far)));
+            let told = (lay.order, Json::Object(entries), wait_of(lay.wait)?);
+            listed.insert(place.min(listed.len()), told);
+        }
+        // A list its seat has written since still reads in its order.
+        listed.sort_by_key(|(order, _, _)| *order);
+    }
+    Ok(listed
+        .into_iter()
+        .map(|(_, target, wait)| (target, wait))
         .collect())
+}
+
+/// What every Build target says of itself first: its blueprint, its anchor,
+/// and its rotation and its order where they are not zero.
+fn target_entries(
+    blueprint: pharmakos_sim::tables::StructureKind,
+    anchor: Json,
+    rotation: u8,
+    order: u32,
+) -> Vec<(String, Json)> {
+    let mut entries = vec![
+        (
+            String::from("blueprint_id"),
+            Json::String(view::structure_subtype(blueprint).to_owned()),
+        ),
+        (String::from("anchor"), anchor),
+    ];
+    if rotation != 0 {
+        entries.push((
+            String::from("rotation_quarter_turns"),
+            Json::Number(rotation.to_string()),
+        ));
+    }
+    if order != 0 {
+        entries.push((String::from("order"), Json::Number(order.to_string())));
+    }
+    entries
 }
 
 /// A cable target's two Stakes by `b_NN`, near end first as it was written,
@@ -4680,6 +4813,26 @@ fn own_stake_name(
     Ok(pharmakos_sim::tables::own_beacon_name(ordinal))
 }
 
+/// An own Stake's `b_NN` as its seat was last told of it, standing or fallen
+/// untold.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a Stake the seat knows is gone, which
+/// no row [`crate::own::LastTold`] keeps names.
+fn told_stake_name(
+    last_told: &crate::own::LastTold,
+    beacon: pharmakos_sim::tables::BeaconId,
+) -> Result<String, Error> {
+    let held = last_told.known_stake(beacon).ok_or_else(|| {
+        Error::internal(said!(
+            "a kept list row names beacon {}, whose fall was told",
+            beacon.raw()
+        ))
+    })?;
+    Ok(pharmakos_sim::tables::own_beacon_name(held.ordinal))
+}
+
 /// `{"beacon_id": "<name>"}`, a `gp.v1.BeaconRef` by name.
 fn beacon_ref_body(name: &str) -> Json {
     Json::Object(vec![(
@@ -4698,8 +4851,8 @@ fn beacon_ref(name: &str) -> Json {
 ///
 /// # Errors
 ///
-/// [`crate::error::Code::Internal`] when the column lacks the row, or holds an
-/// id no reason the sim defines has.
+/// [`crate::error::Code::Internal`] when the column lacks the row, and as
+/// [`wait_of`].
 fn target_wait_of(
     table: &pharmakos_sim::tables::TargetTable,
     row: usize,
@@ -4711,15 +4864,23 @@ fn target_wait_of(
             row
         ))
     })?;
+    wait_of(waited)
+}
+
+/// The reason a target's wait column names, or `None` for 0, which is none.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for an id no reason the sim defines has.
+fn wait_of(waited: u8) -> Result<Option<pharmakos_sim::mandate::TargetBlocked>, Error> {
     match waited {
         0 => Ok(None),
         id => pharmakos_sim::mandate::TargetBlocked::from_id(id)
             .map(Some)
             .ok_or_else(|| {
                 Error::internal(said!(
-                    "the target table holds wait {} in row {}, which the sim does not define",
-                    id,
-                    row
+                    "a Build target holds wait {}, which the sim does not define",
+                    id
                 ))
             }),
     }
@@ -5187,6 +5348,33 @@ fn units_fielded(
         .checked_add(unheard)
         .and_then(|units| u32::try_from(units).ok())
         .ok_or_else(|| Error::internal("a seat fields more units than a count holds"))
+}
+
+/// How many beacons `seat` holds, as the briefing's prose says it, on
+/// [`units_fielded`]'s rule: with `last_told`, its standing ones and every one
+/// that fell out of touch whose fall it has not been told, which is the number
+/// of its beacons the view lists; without, every one the seat has.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for more beacons than a `u32` counts.
+fn beacons_held(
+    world: &pharmakos_sim::world::World,
+    seat: SeatId,
+    last_told: Option<&crate::own::LastTold>,
+) -> Result<u32, Error> {
+    let beacons = world.beacons();
+    let Some(last_told) = last_told else {
+        return Ok(rows_of(beacons.seats(), seat));
+    };
+    let standing = (0..beacons.ids().len())
+        .filter(|row| beacons.seats().get(*row) == Some(&seat.raw()) && beacons.stands(*row))
+        .count();
+    let unheard = last_told.fallen_stakes_of(world, seat).count();
+    standing
+        .checked_add(unheard)
+        .and_then(|held| u32::try_from(held).ok())
+        .ok_or_else(|| Error::internal("a seat holds more beacons than a count holds"))
 }
 
 /// How many rows of a seat column belong to one seat.

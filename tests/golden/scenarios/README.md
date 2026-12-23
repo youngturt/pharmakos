@@ -563,6 +563,15 @@ beside its core first. Seat 1 of both chains is played by Easy:
 
 The determinism chain did not move: nobody plays Easy in it.
 
+**M7's `sense1b2-marks` moved four chains, and no other.** The rule: a Stake
+that falls out of touch leaves its last report in the hashed state until the next
+Push opens (decisions-log item 362 (8)). Each chain first differs on the tick
+such a Stake falls: `breach-and-raze` and `breach-at-a-corner` at 6300,
+`breach-at-a-slant` at 6805 and `spire-lost` at 22501. **No run changed**: with
+the new block left out of the hash, all four old chains held. The nightly and the
+arena results moved by the rules hash alone (revision 22), and the determinism
+chain did not move.
+
 `expand-east-segment` carries one more thing worth knowing before its chain is
 read. The playbook it seals **does not qualify against either seat's own frozen
 snapshot** on this map: `E0401` for `b_01`, which since S1 names each seat's own

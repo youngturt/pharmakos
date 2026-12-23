@@ -50,13 +50,14 @@ use crate::tables::SeatId;
 /// study's pass at the same settlement. The table's room is one row per seat
 /// per entry, so a licence the build can award and this list leaves out would
 /// fill the table past its room and refuse the save that holds it.
-pub const AWARDED: [Licence; 6] = [
+pub const AWARDED: [Licence; 7] = [
     Licence::ResonanceSpire,
     Licence::Arming,
     Licence::ClearLine,
     Licence::ClearBlast,
     Licence::TargetChoice,
     Licence::KinTag,
+    Licence::KinNetwork,
 ];
 
 /// The wire value of `licence` as the table stores it, or `None` for the

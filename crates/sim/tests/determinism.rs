@@ -577,18 +577,22 @@ fn the_sighting_order_is_total() {
     );
 }
 
+/// A save of the version before is refused as one of the version after is: no
+/// older layout is read.
 #[test]
 fn a_snapshot_from_another_version_refuses_to_load() {
     let world = world_with(rules());
-    let mut snapshot = Snapshot::capture(&world).expect("a world between ticks");
-    snapshot.version = SNAPSHOT_VERSION + 1;
-    let bytes = snapshot.to_bytes().expect("encoding a snapshot");
-    match Snapshot::from_bytes(&bytes) {
-        Err(SnapshotError::Version { found, expected }) => {
-            assert_eq!(found, SNAPSHOT_VERSION + 1);
-            assert_eq!(expected, SNAPSHOT_VERSION);
+    for version in [SNAPSHOT_VERSION - 1, SNAPSHOT_VERSION + 1] {
+        let mut snapshot = Snapshot::capture(&world).expect("a world between ticks");
+        snapshot.version = version;
+        let bytes = snapshot.to_bytes().expect("encoding a snapshot");
+        match Snapshot::from_bytes(&bytes) {
+            Err(SnapshotError::Version { found, expected }) => {
+                assert_eq!(found, version);
+                assert_eq!(expected, SNAPSHOT_VERSION);
+            }
+            other => panic!("a snapshot from version {version} loaded: {other:?}"),
         }
-        other => panic!("a snapshot from another version loaded: {other:?}"),
     }
 }
 
@@ -903,7 +907,7 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // not.
     assert_eq!(
         hex(rules().rules_hash()),
-        "695bd673477b143f",
+        "7b0e7304a3399da7",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }

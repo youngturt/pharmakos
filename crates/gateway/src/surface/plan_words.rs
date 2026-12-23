@@ -237,6 +237,12 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
             *act,
             *reading
         ),
+        E::ActsOnAStructure { machine, act } => said!(
+            "a card of a rote for `{}` acts with `{}` on `structure_in_sight`: an enemy structure \
+             in sight may only be marked",
+            quoted(machine),
+            *act
+        ),
         E::TooManyCards { found, limit } => {
             said!("a rote holds {} cards; the ceiling is {}", *found, *limit)
         }

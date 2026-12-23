@@ -27,16 +27,19 @@
 
 use core::num::NonZeroU8;
 
+use pharmakos_proto::gp::v1::Licence;
 use pharmakos_sim::arms::Threat;
 use pharmakos_sim::attack::{Aim, AttackSettings, Phase};
 use pharmakos_sim::events::{Event, EventKind, KillingShot};
+use pharmakos_sim::holdfast::{FirstRound, Grade, Press};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Hp};
-use pharmakos_sim::rote::{Machine, REACH_BASIC};
+use pharmakos_sim::rote::{Act, Card, Check, Chooser, Machine, REACH_BASIC, Reading, Shot};
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::Snapshot;
+use pharmakos_sim::study::Line;
 use pharmakos_sim::tables::{
     BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitId, UnitKind,
 };
@@ -3298,4 +3301,267 @@ fn a_raid_on_a_voxel_inside_a_seats_sphere_attacks_that_seat() {
     assert_eq!(shots.len(), 1, "{shots:?}");
     assert!(shots[0].2.victim_attacking, "a raid into seat 0's sphere");
     assert!(shots[0].2.victim_pursuing);
+}
+
+// --- Kin on the network (M7's `sense1b2-marks`; `sensing.md`, section 4.1). ---
+
+/// How a mortar's shell on a mark is set up beside a raider of its own.
+#[derive(Clone, Copy)]
+struct OnAMark {
+    /// The mortar's one card's shot.
+    shot: Shot,
+    /// Whether the seat holds kin on the network.
+    kin: bool,
+    /// Whether its raider was made with the seat's kin tag.
+    tagged: bool,
+    /// Whether the Stake that sees the raider is cabled into the mortar's
+    /// network.
+    cabled: bool,
+}
+
+/// A mortar whose Stake has marked two contacts neither sees any more, `near`
+/// with a raider of the mortar's own seat standing beside it and `far` with
+/// none, and a Stake of the seat's that sees the raider.
+struct Beside {
+    runner: Runner,
+    near: [Fx; 3],
+    far: [Fx; 3],
+    own: UnitId,
+}
+
+/// Build [`Beside`] and play until the first shell is fired, or 40 ticks.
+fn on_a_mark_beside_its_own(set: OnAMark) -> Beside {
+    let mut world = world(2);
+    let here = field(&world);
+    let stake = |world: &mut World, dx: i32, dy: i32| {
+        let at = ground(world, here, dx, dy);
+        let id = beacon(world, seat(0), at, HOLD_FIRE);
+        quiet(world, id);
+        assert!(world.press_directly(id, Press::Vouch));
+        assert!(world.press_directly(id, Press::Commission));
+        id
+    };
+    // The mortar's Stake is on the network through its partner, whatever the
+    // Stake that watches is cabled to.
+    let home = stake(&mut world, -6, 0);
+    let partner = stake(&mut world, -12, -6);
+    let watcher = stake(&mut world, 30, 6);
+    assert!(world.lay_cable_directly(seat(0), home, partner));
+    raise(&mut world, seat(0), home, StructureKind::Mortar, here);
+    if set.cabled {
+        assert!(world.lay_cable_directly(seat(0), partner, watcher));
+    }
+    let card = Card {
+        when: Reading::MarkedInRange,
+        act: Act::Fire(set.shot),
+    };
+    world
+        .install_rote(home, Machine::Structure(StructureKind::Mortar), &[card])
+        .expect("the rote installs");
+    for licence in [Licence::ClearBlast, Licence::TargetChoice] {
+        assert!(world.award_licence_directly(seat(0), licence, 0));
+    }
+    if set.kin {
+        assert!(world.award_licence_directly(seat(0), Licence::KinNetwork, 0));
+    }
+    let theirs_at = ground(&world, here, 34, 40);
+    let theirs = beacon(&mut world, seat(1), theirs_at, HOLD_FIRE);
+    quiet(&mut world, theirs);
+    let (near, far) = (ground(&world, here, 30, 0), ground(&world, here, 30, -16));
+    let contacts = [near, far].map(|at| unit(&mut world, seat(1), theirs, UnitKind::Raider, at));
+    let own_at = ground(&world, here, 30, 1);
+    let own = if set.tagged {
+        world.field_kin_unit(seat(0), watcher, UnitKind::Raider, own_at)
+    } else {
+        world.field_unit(seat(0), watcher, UnitKind::Raider, own_at)
+    }
+    .expect("a raider of the mortar's own seat");
+    let mut runner = pushing(world);
+    // The mortar is raised with its cooldown still to run.
+    let ready = runner.world().rules().structure(StructureKind::Mortar);
+    let ready = ready.and_then(|row| row.weapon).expect("a weapon");
+    let held = [(contacts[0], near), (contacts[1], far), (own, own_at)];
+    for tick in 0..ready.cooldown_ticks() + 40 {
+        for (unit, at) in held {
+            assert!(runner.world_mut().place_unit_directly(unit, at));
+        }
+        if tick == ready.cooldown_ticks() {
+            for contact in contacts {
+                let contact = AssetId::of_unit(contact).expect("an asset").raw();
+                assert!(
+                    runner
+                        .world_mut()
+                        .post_mark_directly(seat(0), contact, home)
+                );
+            }
+        }
+        play(&mut runner, 1, &mut Vec::new());
+        if !runner.world().shells().is_empty() {
+            break;
+        }
+    }
+    // What stands: the Stake that watches sees the raider, and neither the
+    // mortar nor its Stake does.
+    let world = runner.world();
+    let target = world.unit_target(world.units().row_of(own).expect("it").index());
+    let target = target.expect("a target");
+    let sees = |asset: AssetId| {
+        let eyes = world.sensor_of(asset).expect("its eyes");
+        world.sensor_sees(&eyes, target)
+    };
+    assert_eq!(
+        world.grade_in_force(watcher) == Some(Grade::Commissioned),
+        set.cabled,
+        "joined, or not"
+    );
+    assert!(sees(AssetId::of_beacon(watcher).expect("an asset")));
+    assert!(!sees(AssetId::of_beacon(home).expect("an asset")));
+    let mortar = world.structures().ids()[0];
+    assert!(!sees(
+        AssetId::of_structure(StructureId::new(mortar)).expect("an asset")
+    ));
+    Beside {
+        runner,
+        near,
+        far,
+        own,
+    }
+}
+
+/// A clear blast at the nearest.
+const CLEAR_BLAST: Shot = Shot {
+    check: Check::ClearBlast,
+    choose: Chooser::Nearest,
+};
+
+/// Once its seat holds kin on the network, a mortar's clear blast spares a
+/// tagged raider it cannot see and any Stake its own is cabled to does, and
+/// takes the next contact; an untagged one, or one only a Stake off its
+/// network sees, it does not know of.
+#[test]
+fn clear_blast_spares_a_tagged_friend_a_network_stake_sees() {
+    for (tagged, cabled) in [(true, true), (false, true), (true, false)] {
+        let beside = on_a_mark_beside_its_own(OnAMark {
+            shot: CLEAR_BLAST,
+            kin: true,
+            tagged,
+            cabled,
+        });
+        let spared = tagged && cabled;
+        let aim = if spared { beside.far } else { beside.near };
+        assert_eq!(
+            beside.runner.world().shells().aims(),
+            [aim],
+            "tagged: {tagged}; cabled: {cabled}"
+        );
+    }
+}
+
+/// Until its seat holds kin on the network, a mortar firing on a mark knows
+/// nothing of a raider of its own it does not see, tagged or not, whatever its
+/// check, and its shell hurts it (`sensing.md`, section 4.1).
+#[test]
+fn without_kin_on_the_network_a_mortar_on_a_mark_may_hit_its_own_raider() {
+    let Beside {
+        mut runner,
+        near,
+        own,
+        ..
+    } = on_a_mark_beside_its_own(OnAMark {
+        shot: CLEAR_BLAST,
+        kin: false,
+        tagged: true,
+        cabled: true,
+    });
+    assert_eq!(runner.world().shells().aims(), [near]);
+    let own_row = runner.world().units().row_of(own).expect("it").index();
+    let own_at = runner.world().units().positions()[own_row];
+    let mut feed = Vec::new();
+    while !runner.world().shells().is_empty() {
+        assert!(runner.world_mut().place_unit_directly(own, own_at));
+        play(&mut runner, 1, &mut feed);
+    }
+    play(&mut runner, 2, &mut feed);
+    assert!(
+        unit_hp(runner.world(), own) < runner.world().unit_max_hp(UnitKind::Raider).raw(),
+        "its own shell hurt it"
+    );
+    assert_eq!(count(&feed, EventKind::BlastHitOwn), 1, "and it is told");
+}
+
+/// The chooser that takes the contact furthest from its own reads the same
+/// friends: with none it knows of, the nearest; with a tagged raider the
+/// network tells it of, the one that raider does not stand beside.
+#[test]
+fn furthest_from_its_own_reads_the_friends_the_network_tells_of() {
+    for kin in [false, true] {
+        let beside = on_a_mark_beside_its_own(OnAMark {
+            shot: Shot {
+                check: Check::None,
+                choose: Chooser::FurthestFromOwn,
+            },
+            kin,
+            tagged: true,
+            cabled: true,
+        });
+        let aim = if kin { beside.far } else { beside.near };
+        assert_eq!(beside.runner.world().shells().aims(), [aim], "kin: {kin}");
+    }
+}
+
+/// The kin line's second step grants kin on the network, at the settlement
+/// whose entered proof reaches it, after the kin tag at the first.
+#[test]
+fn the_kin_lines_second_step_grants_kin_on_the_network() {
+    for (second, granted) in [(200, true), (1_000_000, false)] {
+        let table = edited(|message| {
+            let study = message.study.as_mut().expect("the study block");
+            study.kin_thresholds = vec![100, second];
+        });
+        let mut world = World::new(&WorldConfig {
+            match_seed: SEED,
+            seats: 2,
+            rules: table,
+            match_settings: MatchSettings {
+                segment_lengths_ms: vec![120_000],
+                round_limit: 3,
+                first_round: Some(FirstRound::WarmStart),
+            },
+        })
+        .unwrap_or_else(|error| panic!("generating the world: {error}"));
+        let home = core(&world, seat(0));
+        let at = ground(&world, beacon_at(&world, home), 5, 0);
+        world
+            .raise_house(seat(0), home, at, Line::Kin)
+            .expect("a House on the kin line");
+        let mut runner = pushing(world);
+        while runner.step().expect("the tick runs").is_some() {}
+        let held = runner.world().licences();
+        assert!(held.holds(seat(0), Licence::KinTag));
+        assert_eq!(held.holds(seat(0), Licence::KinNetwork), granted);
+    }
+}
+
+/// The kin line has two steps in this build, so a table with any other count
+/// of thresholds is refused at load by name.
+#[test]
+fn a_kin_line_without_its_two_thresholds_is_refused_at_load() {
+    for (kin, loads) in [
+        (vec![7_200, 14_400], true),
+        (vec![7_200], false),
+        (vec![7_200, 14_400, 21_600], false),
+    ] {
+        let read = try_edited(|message| {
+            let study = message.study.as_mut().expect("the study block");
+            study.kin_thresholds.clone_from(&kin);
+        });
+        match read {
+            Ok(_) => assert!(loads, "{kin:?} loaded"),
+            Err(pharmakos_sim::RulesError::OutOfRange { field, .. }) => {
+                assert!(!loads, "{kin:?} is refused");
+                assert_eq!(field, "study.kin_thresholds");
+            }
+            Err(other) => panic!("{kin:?}: {other:?}"),
+        }
+    }
 }

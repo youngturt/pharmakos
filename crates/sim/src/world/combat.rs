@@ -79,10 +79,12 @@
 //! Every weapon chooses only a target its own eyes see this tick (M7's
 //! `sense1a`; `sensing.md`, section 4): its own sensor, by radius and line of
 //! sight ([`World::sensor_of`]), never its seat's whole picture. Two orders
-//! are the exception until a mark names a place and a Stake's group holds a
-//! picture of its own (`sense1b`): a mortar's mark and a breach are gated on
-//! what its seat sees (`World::seen_by`), so a mortar may shell a marked
-//! contact it cannot see itself (ruled; `sensing.md`, section 4.1).
+//! are the exception, both of them a shell's, which flies over what hides its
+//! target. A mortar told of a mark shells the **mark's place**, whatever
+//! stands there now and whether or not it sees it ([`crate::marks`]; ruled,
+//! `sensing.md`, section 4.1). A breach is the Attack writ's order, and is
+//! asked of the picture its Stake's group holds
+//! ([`crate::attack::breach_aim`]).
 //!
 //! Ties everywhere are the squared distance, then the lowest id (E12). Wall
 //! voxels are no asset and no target: only a breach shells them (decision
@@ -116,7 +118,7 @@ use core::num::NonZeroU8;
 
 use super::{DamageDrop, DamageOrder, DamageTarget, World};
 use crate::arms::{Threat, WeaponRow};
-use crate::events::{Emission, EventKind};
+use crate::events::{ContactKind, Emission, EventKind};
 use crate::ids::Row;
 use crate::knowledge::{AssetId, Position};
 use crate::math::fixed::{Fx, Sq};
@@ -346,12 +348,34 @@ impl Mark {
     }
 }
 
+/// The one of two found contacts a gun takes: the lower rank
+/// ([`World::rank`]), then the nearer ([`Mark::key`]), and the one held where
+/// both are equal.
+fn first(held: Option<(i64, Found)>, found: (i64, Found)) -> (i64, Found) {
+    let key = |of: &(i64, Found)| (of.0, of.1.0.key());
+    match held {
+        Some(held) if key(&held) <= key(&found) => held,
+        _ => found,
+    }
+}
+
 /// The nearer of two marks by [`Mark::key`].
 fn nearer(held: Option<Mark>, found: Mark) -> Mark {
     match held {
         Some(held) if held.key() <= found.key() => held,
         _ => found,
     }
+}
+
+/// What an order names to hit `asset`, or `None` for a wreck, which nothing
+/// fires on.
+fn target_of(asset: AssetId) -> Option<DamageTarget> {
+    Some(match asset.tag() {
+        AssetId::TAG_UNIT => DamageTarget::Unit(UnitId::new(asset.index())),
+        AssetId::TAG_STRUCTURE => DamageTarget::Structure(StructureId::new(asset.index())),
+        AssetId::TAG_BEACON => DamageTarget::Beacon(BeaconId::new(asset.index())),
+        _ => return None,
+    })
 }
 
 /// What one firer is, read once.
@@ -422,6 +446,9 @@ enum Challenged {
     /// moving or not: `stranger_in_holding` (M5, the arming alg).
     Stranger,
 }
+
+/// A contact a card's reading found: the mark, what it is and its seat.
+type Found = (Mark, ContactKind, u8);
 
 /// What a seat's network says of a marked contact ([`World::word_of`]; M6,
 /// `study.md` section 3.7).
@@ -867,31 +894,14 @@ impl World {
         gun.eyes.is_some_and(|eyes| self.sensor_sees(&eyes, target))
     }
 
-    /// Whether `gun` may take a marked contact at `target`: a mortar while its
-    /// Stake's group sees it now (it may fire on a mark it cannot see itself,
-    /// ruled; M7's `sense1b` narrows the seat's eyes to the group's, until
-    /// `sense1b2` aims it at the place the group knows), any other gun while
-    /// its own eyes do (`sensing.md`, section 4.1).
-    fn sees_marked(&self, gun: &Gun, machine: Mount, target: Target) -> bool {
-        if machine.machine == crate::rote::Machine::Structure(StructureKind::Mortar) {
-            (gun.asset.tag() == AssetId::TAG_STRUCTURE)
-                .then(|| StructureId::new(gun.asset.index()))
-                .and_then(|structure| self.structures.row_of(structure).ok())
-                .and_then(|row| self.holder_of_structure_row(row.index()))
-                .is_some_and(|eyes| self.holder_sees(eyes, target))
-        } else {
-            self.gun_sees(gun, target)
-        }
-    }
-
     /// A machine reads its rote from the top and the first card whose reading
     /// is true acts (S4's slice 1; [`crate::rote`]). With no true card it
     /// rests: it holds its fire, and forgets what it was firing on
     /// ([`World::disengage`]), so the next shot it deals opens fire again and
     /// is announced. A machine whose Stake is dark or dormant on a ready beat
-    /// forgets it the same way ([`World::fire_one`]). It is reached only on a beat its gun stands ready
-    /// ([`World::gun_of`]), so a gun between two shots at one target has not
-    /// rested.
+    /// forgets it the same way ([`World::fire_one`]). It is reached only on a
+    /// beat its gun stands ready ([`World::gun_of`]), so a gun between two
+    /// shots at one target has not rested.
     ///
     /// Each card is read through the lock ([`crate::rote::lock`]). From S4's
     /// slice 2 a card that needs a grade above the one in force at the
@@ -918,7 +928,7 @@ impl World {
         let mut own = core::mem::take(&mut self.own_rows);
         own.clear();
         if self.rote_reads_own(machine, in_force, held) {
-            self.own_units_near(gun, &mut own);
+            self.own_units_near(gun, machine.home, &mut own);
         }
         self.run_cards(firer, gun, machine, rows, (in_force, held), &own);
         own.clear();
@@ -937,7 +947,7 @@ impl World {
         (in_force, held): (crate::holdfast::Grade, crate::rote::Algs),
         own: &[Row],
     ) {
-        let mut skipped: Option<(u8, crate::holdfast::Grade, u8, u8)> = None;
+        let mut skipped: Option<(u8, crate::holdfast::Grade, ContactKind, u8)> = None;
         let mut any_skipped = false;
         // Each card with its place in the list, from 1, as the recap says it.
         for (index, place) in (0..crate::rote::MAX_ROTE_CARDS).zip(1_u8..) {
@@ -1030,7 +1040,7 @@ impl World {
         rows: &mut Vec<Row>,
         in_force: crate::holdfast::Grade,
         aim: Option<Aim<'_>>,
-    ) -> Option<(Mark, u8, u8)> {
+    ) -> Option<Found> {
         match when {
             crate::rote::Reading::MotionInArc | crate::rote::Reading::MotionInReach => {
                 self.nearest_mover(gun, machine, rows, aim)
@@ -1068,6 +1078,12 @@ impl World {
                 }
                 self.nearest_marked(gun, machine, aim, Word::Unconfirmed)
             }
+            crate::rote::Reading::StructureInSight => {
+                if in_force < crate::holdfast::Grade::Commissioned {
+                    return None;
+                }
+                self.nearest_structure_in_sight(gun)
+            }
         }
     }
 
@@ -1094,17 +1110,17 @@ impl World {
                 == Some(network)
     }
 
-    /// What the network says of `seat`'s contact `unit` at a Stake on the
+    /// What the network says of `seat`'s contact `contact` at a Stake on the
     /// network component `network`, by `tick` (M6, `study.md` section 3.7):
     /// [`Word::Counts`] where a mark that reached it was posted by a Stake not
     /// in doubt, [`Word::Unconfirmed`] where only Stakes in doubt posted one,
     /// and `None` where no mark reached it. Derived from the marks and the
     /// Stakes' doubt each time it is asked, and never stored: a doubt, or a
     /// scan that ends one, changes it at once.
-    fn word_of(&self, unit: u32, seat: u8, network: u32, tick: u32) -> Option<Word> {
+    fn word_of(&self, contact: AssetId, seat: u8, network: u32, tick: u32) -> Option<Word> {
         let mut word = None;
         for posted in self.marks.rows() {
-            if posted.unit != unit || !self.mark_reached(posted, seat, network, tick) {
+            if posted.contact != contact.raw() || !self.mark_reached(posted, seat, network, tick) {
                 continue;
             }
             if !self.beacons.is_in_doubt(posted.poster) {
@@ -1117,81 +1133,176 @@ impl World {
 
     /// The nearest contact a mark that reached the machine's Stake names and
     /// whose `word` is the one asked for ([`World::word_of`]), inside its
-    /// weapon's range in any direction and seen by the machine itself (by its
-    /// seat, for a mortar: `World::sees_marked`), with its kind and
-    /// seat (S4's slice 3; `gp.v1.MarkedInRange`, and M6's
-    /// `gp.v1.UnconfirmedInRange`). A mark
-    /// reaches the Stake while the network joined both it and the Stake that
-    /// posted it into one network at the last tick's end, and only from a
-    /// later beat than the one it was first posted on. The machine's own
-    /// seat's Keybearer is never one while the rules spare it, nor, for a
-    /// card that fires a gun whose shell has a blast (`fires`), one the blast
-    /// rules pass over ([`World::blast_allowed`]).
+    /// weapon's range in any direction, with what it is and its seat (S4's
+    /// slice 3; `gp.v1.MarkedInRange`, and M6's `gp.v1.UnconfirmedInRange`).
+    /// A mark reaches the Stake while the network joined both it and the Stake
+    /// that posted it into one network at the last tick's end, and only from a
+    /// later beat than the one it was first posted on.
+    ///
+    /// Which mark a machine takes, and where it fires, is the machine's
+    /// ([`World::take_mark`]). Two marks of one contact at one distance are
+    /// told apart by the table's order, the earlier posted first. Nor, for a
+    /// card that fires, is one the blast rules or the shot's check pass over
+    /// ([`World::shot_allowed`]).
     fn nearest_marked(
         &self,
         gun: &Gun,
         machine: Mount,
         aim: Option<Aim<'_>>,
         word: Word,
-    ) -> Option<(Mark, u8, u8)> {
+    ) -> Option<Found> {
         let tick = self.tick.raw();
         let home = self.beacons.row_of(machine.home).ok()?.index();
         let network = self.network.component(home)?;
-        let spares_keybearer = !self.rules.sentry_fires_on_own_keybearer();
         let reach = Sq::of_radius(gun.weapon.range());
-        let mut best: Option<(Mark, i64, u8, u8)> = None;
+        let mut best: Option<(i64, Found)> = None;
         for posted in self.marks.rows() {
-            if !self.mark_reached(posted, gun.seat, network, tick) {
-                continue;
-            }
-            let id = UnitId::new(posted.unit);
-            let Ok(row) = self.units.row_of(id) else {
-                continue;
-            };
-            let index = row.index();
-            let (Some(seat), Some(hp), Some(kind), Some(at)) = (
-                self.units.seats().get(index).copied(),
-                self.units.hit_points().get(index).copied(),
-                self.units.kinds().get(index).copied(),
-                self.units.positions().get(index).copied(),
-            ) else {
-                continue;
-            };
-            if !hp.is_alive()
-                || (spares_keybearer && seat == gun.seat && kind == UnitKind::Commander.id())
-                || Sq::between(gun.at, at) > reach
-                || !self
-                    .unit_target(index)
-                    .is_some_and(|target| self.sees_marked(gun, machine, target))
-                || !self.shot_allowed(gun, aim, at, seat)
-                || self.word_of(posted.unit, gun.seat, network, tick) != Some(word)
+            // The word is the contact's, and the place is the mark's: one
+            // that counts is taken at a Stake's not in doubt, never at the
+            // place a Stake in doubt gives it.
+            let doubted = self.beacons.is_in_doubt(posted.poster);
+            if !self.mark_reached(posted, gun.seat, network, tick)
+                || doubted == (word == Word::Counts)
             {
                 continue;
             }
-            let Ok(asset) = AssetId::of_unit(id) else {
+            let Some(found) = self.take_mark(gun, machine, posted) else {
                 continue;
             };
-            let mark = Mark {
-                target: DamageTarget::Unit(id),
-                asset,
-                at,
-                d2: Sq::between(gun.at, at),
-            };
-            let rank = self.rank(gun, machine, aim, at, id.raw());
-            best = Some(match best {
-                Some((held, held_rank, held_kind, held_seat))
-                    if (held_rank, held.key()) <= (rank, mark.key()) =>
-                {
-                    (held, held_rank, held_kind, held_seat)
-                }
-                _ => (mark, rank, kind, seat),
-            });
+            let (mark, _, seat) = found;
+            if mark.d2 > reach
+                || !self.shot_allowed(gun, aim, mark.at, seat)
+                || self.word_of(mark.asset, gun.seat, network, tick) != Some(word)
+            {
+                continue;
+            }
+            let rank = self.rank(gun, machine, aim, &mark);
+            best = Some(first(best, (rank, found)));
         }
-        best.map(|(mark, _, kind, seat)| (mark, kind, seat))
+        best.map(|(_, found)| found)
     }
 
-    /// The mark pass (S4's slice 3; [`crate::marks`]): first every mark that
-    /// has lapsed, or whose contact is gone, is dropped; then each machine
+    /// The nearest standing structure or Stake of another seat inside the
+    /// machine's own eyes, in any direction (M7's
+    /// [`crate::rote::Reading::StructureInSight`]; `sensing.md`, section 4.1):
+    /// one still going up among them, and a ruin, which is nobody's, not. Its
+    /// weapon's range bounds nothing here, since the one card that reads it
+    /// marks. Ties as every gun's ([`Mark::key`]): the lowest id.
+    fn nearest_structure_in_sight(&self, gun: &Gun) -> Option<Found> {
+        let mut best: Option<(i64, Found)> = None;
+        self.for_each_enemy_site(gun.seat, |target, (kind, owner), asset, seen| {
+            if self.gun_sees(gun, seen) {
+                let mark = Mark {
+                    target,
+                    asset,
+                    at: seen.at,
+                    d2: Sq::between(gun.at, seen.at),
+                };
+                best = Some(first(best, (0, (mark, kind, owner))));
+            }
+        });
+        best.map(|(_, found)| found)
+    }
+
+    /// What `gun` takes of the mark `posted` (`sensing.md`, section 4.1).
+    ///
+    /// * A **mortar** takes the mark as it is told it: the place the marking
+    ///   machine last saw its contact at, and never where the contact is, nor
+    ///   whether it still stands, which nobody told it.
+    /// * **Any other gun** takes a contact its own eyes see now, where it sees
+    ///   it. A structure or a Stake is the mortar's alone: no direct-fire card
+    ///   fires on one (M7's plan, `sense1b2-marks`).
+    fn take_mark(
+        &self,
+        gun: &Gun,
+        machine: Mount,
+        posted: &crate::marks::MarkRow,
+    ) -> Option<Found> {
+        let asset = AssetId::new(posted.contact);
+        let mortar = machine.machine == crate::rote::Machine::Structure(StructureKind::Mortar);
+        let at = if mortar {
+            posted.at
+        } else {
+            if asset.tag() != AssetId::TAG_UNIT {
+                return None;
+            }
+            self.marked_now(posted)
+                .filter(|target| self.gun_sees(gun, *target))?
+                .at
+        };
+        let mark = Mark {
+            target: target_of(asset)?,
+            asset,
+            at,
+            d2: Sq::between(gun.at, at),
+        };
+        Some((mark, posted.kind, posted.contact_seat))
+    }
+
+    /// Where the contact a mark names stands now and how high, or `None` once
+    /// it no longer stands as its seat's: it has fallen, or its Stake's fall
+    /// left it a ruin. Asked only by what then asks a pair of eyes about the
+    /// answer: a mark itself never says it.
+    fn marked_now(&self, posted: &crate::marks::MarkRow) -> Option<Target> {
+        let contact = self.contact_of(AssetId::new(posted.contact))?;
+        (contact.seat.raw() == posted.contact_seat)
+            .then(|| contact.kind.target(&self.rules, contact.at))
+    }
+
+    /// The unit, structure or Stake `asset` as it stands now, whoever sees it:
+    /// `None` for one that has fallen, and for one of no seat, a ruin among
+    /// them.
+    pub(super) fn contact_of(&self, asset: AssetId) -> Option<crate::marks::Contact> {
+        let id = asset.index();
+        let (index, seats, hps, places, kinds) = match asset.tag() {
+            AssetId::TAG_UNIT => (
+                self.units.row_of(UnitId::new(id)).ok()?.index(),
+                self.units.seats(),
+                self.units.hit_points(),
+                self.units.positions(),
+                Some(self.units.kinds()),
+            ),
+            AssetId::TAG_STRUCTURE => (
+                self.structures.row_of(StructureId::new(id)).ok()?.index(),
+                self.structures.seats(),
+                self.structures.hit_points(),
+                self.structures.positions(),
+                Some(self.structures.kinds()),
+            ),
+            AssetId::TAG_BEACON => (
+                self.beacons.row_of(BeaconId::new(id)).ok()?.index(),
+                self.beacons.seats(),
+                self.beacons.hit_points(),
+                self.beacons.positions(),
+                None,
+            ),
+            _ => return None,
+        };
+        let kind = match kinds {
+            Some(kinds) => *kinds.get(index)?,
+            // A Stake has one kind ([`ContactKind::id`]).
+            None => ContactKind::Stake.id(),
+        };
+        let seat = SeatId::new(*seats.get(index)?);
+        (seat.is_some() && hps.get(index)?.is_alive()).then_some(crate::marks::Contact {
+            asset,
+            seat,
+            kind: ContactKind::of_tag(asset.tag(), kind)?,
+            at: *places.get(index)?,
+        })
+    }
+
+    /// The kind of the unit in `row`, or `None` for a row the table does not
+    /// hold, or a kind this build does not name, which no run writes and no
+    /// restore lets in.
+    pub(super) fn unit_kind_at(&self, row: usize) -> Option<UnitKind> {
+        UnitKind::from_id(*self.units.kinds().get(row)?)
+    }
+
+    /// The mark pass (S4's slice 3; [`crate::marks`]): first every mark
+    /// follows its contact where the machine that marked it sees it now; then
+    /// every mark that has lapsed, or whose structure that machine sees gone,
+    /// is dropped; then each machine
     /// that runs a rote, standing, finished and of a seat, at a live Stake,
     /// reads its cards from the top on every beat, its gun ready or not, and
     /// the first true card whose action is a signal acts: `mark` posts the
@@ -1202,16 +1313,24 @@ impl World {
         let tick = self.tick.raw();
         let lasts = self.rules.cable().mark_ticks.get();
         let mut marks = core::mem::replace(&mut self.marks, crate::marks::MarkTable::with_room(0));
+        let eyes = |row: &crate::marks::MarkRow| self.sensor_of(AssetId::new(row.marker));
+        marks.follow(|row| {
+            let now = self.marked_now(row)?;
+            let sees = self.sensor_sees(&eyes(row)?, now);
+            sees.then_some(now.at)
+        });
         marks.lapse(
             tick,
             lasts,
-            |unit| {
-                self.units.row_of(UnitId::new(unit)).is_ok_and(|row| {
-                    self.units
-                        .hit_points()
-                        .get(row.index())
-                        .is_some_and(|hp| hp.is_alive())
-                })
+            // A unit walks, so an empty place says nothing of one (item 351
+            // (6)); a structure or a Stake stands still, and one seen gone
+            // from its place is gone.
+            |row| {
+                row.kind.tag() != AssetId::TAG_UNIT
+                    && self.marked_now(row).is_none()
+                    && eyes(row).is_some_and(|eyes| {
+                        self.sensor_sees(&eyes, row.kind.target(&self.rules, row.at))
+                    })
             },
             |seat, poster| self.is_seats_beacon(SeatId::new(seat), poster),
         );
@@ -1260,9 +1379,6 @@ impl World {
             else {
                 continue;
             };
-            let DamageTarget::Unit(unit) = found.target else {
-                continue;
-            };
             // A mark names a contact that did not answer (`holdfast.md`,
             // section 6): a card that would mark one of the machine's own
             // seat's units marks nothing, and the next signal card is read.
@@ -1272,15 +1388,24 @@ impl World {
             let beacons = &self.beacons;
             let posted = self.marks.post(
                 SeatId::new(gun.seat),
-                unit.raw(),
-                machine.home,
+                crate::marks::Contact {
+                    asset: found.asset,
+                    seat: SeatId::new(seat),
+                    kind,
+                    at: found.at,
+                },
+                crate::marks::Marker {
+                    machine: gun.asset,
+                    stake: machine.home,
+                },
                 self.tick.raw(),
                 |stake| beacons.is_in_doubt(stake),
             );
             if posted == crate::marks::Posted::New {
                 let value = crate::events::ChallengeRead {
-                    answered: seat == gun.seat,
-                    contact_kind: kind,
+                    // A contact of the gun's own seat is passed over above.
+                    answered: false,
+                    contact: kind,
                     contact_seat: SeatId::new(seat),
                     machine: machine.machine,
                 }
@@ -1308,7 +1433,7 @@ impl World {
     fn tell_skip(
         &mut self,
         gun: &Gun,
-        (skipped, any_skipped): (Option<(u8, crate::holdfast::Grade, u8, u8)>, bool),
+        (skipped, any_skipped): (Option<(u8, crate::holdfast::Grade, ContactKind, u8)>, bool),
         in_force: crate::holdfast::Grade,
     ) {
         let machine = gun.asset;
@@ -1331,7 +1456,7 @@ impl World {
                 place,
                 needs,
                 in_force,
-                contact_kind: kind,
+                contact_kind: kind.id(),
                 contact_seat: SeatId::new(seat),
                 machine: mount.machine,
             }
@@ -1365,7 +1490,7 @@ impl World {
         machine: Mount,
         read: Challenged,
         aim: Option<Aim<'_>>,
-    ) -> Option<(Mark, u8, u8)> {
+    ) -> Option<Found> {
         let machine_id = gun.asset;
         let tick = self.tick.raw();
         let wait = self.rules.sentry_challenge_ticks().get();
@@ -1377,7 +1502,7 @@ impl World {
             Challenged::Stranger => Some(self.holding_of(machine.home)?),
             Challenged::Answered | Challenged::Unanswered => None,
         };
-        let mut best: Option<(Mark, i64, u8, u8)> = None;
+        let mut best: Option<(i64, Found)> = None;
         for challenge in self.holdfast.challenges_of(machine_id) {
             if challenge.since.saturating_add(wait) > tick {
                 continue;
@@ -1390,7 +1515,7 @@ impl World {
             let (Some(seat), Some(hp), Some(kind), Some(at)) = (
                 self.units.seats().get(index).copied(),
                 self.units.hit_points().get(index).copied(),
-                self.units.kinds().get(index).copied(),
+                self.unit_kind_at(index),
                 self.units.positions().get(index).copied(),
             ) else {
                 continue;
@@ -1399,7 +1524,7 @@ impl World {
             if !hp.is_alive() || own != answered {
                 continue;
             }
-            if spares_keybearer && own && kind == UnitKind::Commander.id() {
+            if spares_keybearer && own && kind == UnitKind::Commander {
                 continue;
             }
             if !machine.covers(gun.at, at)
@@ -1422,15 +1547,10 @@ impl World {
                 at,
                 d2: Sq::between(gun.at, at),
             };
-            let rank = self.rank(gun, machine, aim, at, id.raw());
-            best = match best {
-                Some((held, held_rank, ..)) if (held_rank, held.key()) <= (rank, mark.key()) => {
-                    best
-                }
-                _ => Some((mark, rank, kind, seat)),
-            };
+            let rank = self.rank(gun, machine, aim, &mark);
+            best = Some(first(best, (rank, (mark, ContactKind::Unit(kind), seat))));
         }
-        best.map(|(mark, _, kind, seat)| (mark, kind, seat))
+        best.map(|(_, found)| found)
     }
 
     /// The nearest of the machine's own seat's units that carry the kin tag
@@ -1448,16 +1568,16 @@ impl World {
         machine: Mount,
         rows: &mut Vec<Row>,
         aim: Option<Aim<'_>>,
-    ) -> Option<(Mark, u8, u8)> {
+    ) -> Option<Found> {
         self.units_within(gun.at, gun.weapon.range(), rows);
         let reach = Sq::of_radius(gun.weapon.range());
-        let mut best: Option<(Mark, i64, u8, u8)> = None;
+        let mut best: Option<(i64, Found)> = None;
         for row in rows.iter() {
             let index = row.index();
             let (Some(seat), Some(hp), Some(kind), Some(at), Some(tagged)) = (
                 self.units.seats().get(index).copied(),
                 self.units.hit_points().get(index).copied(),
-                self.units.kinds().get(index).copied(),
+                self.unit_kind_at(index),
                 self.units.positions().get(index).copied(),
                 self.units.kin_tags().get(index).copied(),
             ) else {
@@ -1487,15 +1607,10 @@ impl World {
                 at,
                 d2: Sq::between(gun.at, at),
             };
-            let rank = self.rank(gun, machine, aim, at, id.raw());
-            best = match best {
-                Some((held, held_rank, ..)) if (held_rank, held.key()) <= (rank, mark.key()) => {
-                    best
-                }
-                _ => Some((mark, rank, kind, seat)),
-            };
+            let rank = self.rank(gun, machine, aim, &mark);
+            best = Some(first(best, (rank, (mark, ContactKind::Unit(kind), seat))));
         }
-        best.map(|(mark, _, kind, seat)| (mark, kind, seat))
+        best.map(|(_, found)| found)
     }
 
     /// The nearer of two contacts by every gun's ranking (the chooser's rank,
@@ -1505,17 +1620,10 @@ impl World {
         gun: &Gun,
         machine: Mount,
         aim: Option<Aim<'_>>,
-        first: Option<(Mark, u8, u8)>,
-        second: Option<(Mark, u8, u8)>,
-    ) -> Option<(Mark, u8, u8)> {
-        let ranked = |found: &(Mark, u8, u8)| {
-            let raw = match found.0.target {
-                DamageTarget::Unit(id) => id.raw(),
-                DamageTarget::Structure(id) => id.raw(),
-                DamageTarget::Beacon(id) => id.raw(),
-            };
-            (self.rank(gun, machine, aim, found.0.at, raw), found.0.key())
-        };
+        first: Option<Found>,
+        second: Option<Found>,
+    ) -> Option<Found> {
+        let ranked = |found: &Found| (self.rank(gun, machine, aim, &found.0), found.0.key());
         match (first, second) {
             (Some(a), Some(b)) => Some(if ranked(&b) < ranked(&a) { b } else { a }),
             (a, b) => a.or(b),
@@ -1539,16 +1647,16 @@ impl World {
         machine: Mount,
         rows: &mut Vec<Row>,
         aim: Option<Aim<'_>>,
-    ) -> Option<(Mark, u8, u8)> {
+    ) -> Option<Found> {
         self.units_within(gun.at, gun.weapon.range(), rows);
         let spares_keybearer = !self.rules.sentry_fires_on_own_keybearer();
-        let mut best: Option<(Mark, i64, u8, u8)> = None;
+        let mut best: Option<(i64, Found)> = None;
         for row in rows.iter() {
             let index = row.index();
             let (Some(seat), Some(hp), Some(kind), Some(at)) = (
                 self.units.seats().get(index).copied(),
                 self.units.hit_points().get(index).copied(),
-                self.units.kinds().get(index).copied(),
+                self.unit_kind_at(index),
                 self.units.positions().get(index).copied(),
             ) else {
                 continue;
@@ -1556,7 +1664,7 @@ impl World {
             if !hp.is_alive() || !SeatId::new(seat).is_some() {
                 continue;
             }
-            if spares_keybearer && seat == gun.seat && kind == UnitKind::Commander.id() {
+            if spares_keybearer && seat == gun.seat && kind == UnitKind::Commander {
                 continue;
             }
             if !machine.covers(gun.at, at)
@@ -1580,15 +1688,10 @@ impl World {
                 at,
                 d2: Sq::between(gun.at, at),
             };
-            let rank = self.rank(gun, machine, aim, at, id.raw());
-            best = match best {
-                Some((held, held_rank, ..)) if (held_rank, held.key()) <= (rank, mark.key()) => {
-                    best
-                }
-                _ => Some((mark, rank, kind, seat)),
-            };
+            let rank = self.rank(gun, machine, aim, &mark);
+            best = Some(first(best, (rank, (mark, ContactKind::Unit(kind), seat))));
         }
-        best.map(|(mark, _, kind, seat)| (mark, kind, seat))
+        best.map(|(_, found)| found)
     }
 
     /// Whether the structure in `row`, a gun homed to `home`, holds a
@@ -1682,10 +1785,12 @@ impl World {
             })
     }
 
-    /// The living units of `gun`'s own seat within its range, grown by the
-    /// clear line's width and its shell's blast, into `out`: every unit a
-    /// shot's judgement or the furthest-from-own chooser reads.
-    fn own_units_near(&self, gun: &Gun, out: &mut Vec<Row>) {
+    /// The living units of `gun`'s own seat that the gun knows of
+    /// ([`World::knows_a_friend`]) within its range, grown by the clear line's
+    /// width and its shell's blast, into `out`: every unit a shot's judgement
+    /// or the furthest-from-own chooser reads. Asked inside the shot and
+    /// stored nowhere.
+    fn own_units_near(&self, gun: &Gun, home: BeaconId, out: &mut Vec<Row>) {
         let width = Fx::from_voxels(self.rules.study().clear_line_voxels());
         let blast = match gun.weapon.projectile {
             Some(shell) => shell.splash(),
@@ -1698,6 +1803,17 @@ impl World {
                 .saturating_add(width.raw())
                 .saturating_add(blast.raw()),
         );
+        // The network its Stake is joined into, once the seat holds the kin
+        // line's second step (M7).
+        let kin = self
+            .licences
+            .holds(
+                SeatId::new(gun.seat),
+                pharmakos_proto::gp::v1::Licence::KinNetwork,
+            )
+            .then(|| self.beacons.row_of(home).ok())
+            .flatten()
+            .and_then(|row| self.network.component(row.index()));
         self.units_within(gun.at, radius, out);
         out.retain(|row| {
             let index = row.index();
@@ -1707,16 +1823,63 @@ impl World {
                     .hit_points()
                     .get(index)
                     .is_some_and(|hp| hp.is_alive())
+                && self.knows_a_friend(gun, index, kin)
         });
+    }
+
+    /// Whether `gun` knows of the unit of its own seat in `row`, and so may
+    /// spare it (M7; `sensing.md`, section 4.1):
+    ///
+    /// * the seat's own Keybearer, always and where it truly stands, seen or
+    ///   not (items 300 and 301);
+    /// * a unit the gun's own eyes see now;
+    /// * with `kin`, the network the gun's Stake is joined into for a seat
+    ///   that holds kin on the network: a tagged unit that a sensor of any
+    ///   Stake on that network sees now. A Stake in doubt passes a place on as
+    ///   any other does, since its word here only ever holds a shot back.
+    fn knows_a_friend(&self, gun: &Gun, row: usize, kin: Option<u32>) -> bool {
+        if self.unit_kind_at(row) == Some(UnitKind::Commander) {
+            return true;
+        }
+        let Some(target) = self.unit_target(row) else {
+            return false;
+        };
+        self.gun_sees(gun, target)
+            || (self.units.kin_tags().get(row) == Some(&true)
+                && kin.is_some_and(|network| self.network_sees(network, target)))
+    }
+
+    /// Whether a sensor of a Stake joined into `network` sees `target` now:
+    /// the Stake's own sphere, a unit standing at it as the last tick left it,
+    /// or a finished structure homed to it. Only a Stake on the roll, Vouched
+    /// in force and joined by whole cable is of a network
+    /// ([`crate::cable::Network::component`]), and every Stake of one is one
+    /// seat's.
+    fn network_sees(&self, network: u32, target: Target) -> bool {
+        let mut at: usize = 0;
+        while let Some((sensor, next)) = self.sensor_at(at) {
+            let position = next.saturating_sub(1);
+            at = next;
+            let of_network = self
+                .stake_at_walk(position)
+                .and_then(|stake| self.network.component(stake))
+                == Some(network);
+            if of_network && self.sensor_sees(&sensor, target) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether a fire card's shot may take the contact at `at` of `seat`:
     /// every shot keeps the blast rules ([`World::blast_allowed`]), and a
     /// checked one its check (M5, `study.md` section 3.1): clear line, no
-    /// unit of the seat's own within the rules table's width of the line from
-    /// the gun to the contact, the contact included; clear blast, none of the
-    /// seat's own units, structures or beacons inside the blast where it is
-    /// aimed. A card that does not fire (`None`) takes what is there.
+    /// unit of the seat's own that the gun knows of
+    /// ([`World::knows_a_friend`]) within the rules table's width of the line
+    /// from the gun to the contact, the contact included; clear blast, no such
+    /// unit, and none of the seat's own structures or beacons, inside the
+    /// blast where it is aimed. A card that does not fire (`None`) takes what
+    /// is there.
     fn shot_allowed(&self, gun: &Gun, aim: Option<Aim<'_>>, at: [Fx; 3], seat: u8) -> bool {
         let Some(aim) = aim else {
             return true;
@@ -1749,7 +1912,9 @@ impl World {
 
     /// Whether any of `seat`'s own, its units among `own` or its living
     /// structures and beacons, stands within `splash` of `at`: the clear
-    /// blast's test, as the blast itself counts the seat's own.
+    /// blast's test. The units are those the gun knows of
+    /// ([`World::knows_a_friend`]), so the blast may still hold one it does
+    /// not; a seat always knows where its buildings and Stakes stand.
     fn own_in_blast(&self, seat: u8, own: &[Row], at: [Fx; 3], splash: Fx) -> bool {
         let limit = Sq::of_radius(splash);
         let near = |place: Option<&[Fx; 3]>| place.is_some_and(|p| Sq::between(*p, at) <= limit);
@@ -1780,15 +1945,17 @@ impl World {
             })
     }
 
-    /// How a fire card's chooser ranks the contact at `at` (`unit`'s id), the
-    /// lower first, before the nearest to the gun (M5, `study.md` section
-    /// 3.1): the nearest, 0 for every contact; furthest from own, the
-    /// distance to the nearest unit of the seat's own inside the gun's range,
-    /// counted down from the most, or 0 where none stands; nearest my Stake,
-    /// the distance to the machine's beacon; marked first, 0 for a contact a
-    /// mark that counts names ([`World::word_of`]) and 1 otherwise. A card that does not fire
-    /// ranks every contact alike.
-    fn rank(&self, gun: &Gun, machine: Mount, aim: Option<Aim<'_>>, at: [Fx; 3], unit: u32) -> i64 {
+    /// How a fire card's chooser ranks the contact `mark`, the lower first,
+    /// before the nearest to the gun (M5, `study.md` section 3.1): the
+    /// nearest, 0 for every contact; furthest from own, the distance to the
+    /// nearest unit of the seat's own inside the gun's range that the gun
+    /// knows of ([`World::knows_a_friend`]), counted down from the most, or 0
+    /// where none stands; nearest my Stake, the distance to the machine's
+    /// beacon; marked first, 0 for a contact a mark that counts names
+    /// ([`World::word_of`]) and 1 otherwise. A card that does not fire ranks
+    /// every contact alike.
+    fn rank(&self, gun: &Gun, machine: Mount, aim: Option<Aim<'_>>, mark: &Mark) -> i64 {
+        let at = mark.at;
         let Some(aim) = aim else {
             return 0;
         };
@@ -1827,7 +1994,7 @@ impl World {
                     .ok()
                     .and_then(|row| self.network.component(row.index()));
                 let marked = network.is_some_and(|network| {
-                    self.word_of(unit, gun.seat, network, tick) == Some(Word::Counts)
+                    self.word_of(mark.asset, gun.seat, network, tick) == Some(Word::Counts)
                 });
                 i64::from(!marked)
             }
@@ -1851,14 +2018,17 @@ impl World {
         gun: &Gun,
         mark: Mark,
         (place, reading, machine): (u8, crate::rote::Reading, crate::rote::Machine),
-        (kind, seat): (u8, u8),
+        (kind, seat): (ContactKind, u8),
     ) -> bool {
         if !self.fire_at(firer, gun, mark) {
             return false;
         }
         if self.set_engaged(firer, mark.asset) {
             let value = i64::from(place)
-                | (i64::from(kind) << 8)
+                | kind.bits(
+                    crate::events::FIRED_ON_CARD_KIND_SHIFT,
+                    crate::events::FIRED_ON_CARD_CLASS_SHIFT,
+                )
                 | (i64::from(seat) << 16)
                 | (i64::from(reading.id()) << 24)
                 | crate::events::machine_bits(machine, crate::events::FIRED_ON_CARD_MACHINE_SHIFT);
@@ -1880,7 +2050,7 @@ impl World {
                 let own = crate::events::OwnFire {
                     card: place,
                     reading: Some(reading),
-                    target_kind: kind,
+                    target_kind: kind.id(),
                     own: 1,
                     machine,
                 };
@@ -2271,14 +2441,8 @@ impl World {
         if !Self::may_target(gun.seat, asset, only) {
             return None;
         }
-        let target = match asset.tag() {
-            AssetId::TAG_UNIT => DamageTarget::Unit(UnitId::new(asset.index())),
-            AssetId::TAG_STRUCTURE => DamageTarget::Structure(StructureId::new(asset.index())),
-            AssetId::TAG_BEACON => DamageTarget::Beacon(BeaconId::new(asset.index())),
-            _ => return None,
-        };
         Some(Mark {
-            target,
+            target: target_of(asset)?,
             asset,
             at,
             d2: Sq::between(gun.at, at),
@@ -2425,7 +2589,7 @@ impl World {
     fn nearest_site(&self, gun: &Gun, range: Fx, only: Option<&[(u8, u32)]>) -> Option<Mark> {
         let limit = Sq::of_radius(range);
         let mut best: Option<Mark> = None;
-        self.for_each_enemy_site(gun.seat, |mark_target, asset, seen| {
+        self.for_each_enemy_site(gun.seat, |mark_target, _, asset, seen| {
             let at = seen.at;
             let d2 = Sq::between(gun.at, at);
             if d2 <= limit && Self::may_target(gun.seat, asset, only) && self.gun_sees(gun, seen) {
@@ -2444,8 +2608,13 @@ impl World {
     }
 
     /// Call `f` with every live enemy structure and beacon of `seat`'s, in
-    /// table and row order, with what a line of sight is drawn to for each.
-    fn for_each_enemy_site(&self, seat: u8, mut f: impl FnMut(DamageTarget, AssetId, Target)) {
+    /// table and row order, with what each is and its seat, and what a line of
+    /// sight is drawn to for each.
+    fn for_each_enemy_site(
+        &self,
+        seat: u8,
+        mut f: impl FnMut(DamageTarget, (ContactKind, u8), AssetId, Target),
+    ) {
         let structures = self
             .structures
             .ids()
@@ -2466,6 +2635,7 @@ impl World {
             if let Ok(asset) = AssetId::of_structure(id) {
                 f(
                     DamageTarget::Structure(id),
+                    (ContactKind::Structure(kind), *owner),
                     asset,
                     Target::structure(&self.rules, kind, *at),
                 );
@@ -2487,6 +2657,7 @@ impl World {
             if let Ok(asset) = AssetId::of_beacon(id) {
                 f(
                     DamageTarget::Beacon(id),
+                    (ContactKind::Stake, *owner),
                     asset,
                     Target::beacon(&self.rules, *at),
                 );

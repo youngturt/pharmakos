@@ -46,7 +46,7 @@ section collects what lands, and the next tag's own pull request renames it to t
   scout carried home, or your commander brought from a cut-off Stake, says both times in the feed,
   the recap and what you ask of an enemy Stake. A look only a Stake you have not vouched for, or one
   in doubt, had is told as unconfirmed. In a Lull the briefing says how many of your units are still
-  out and since when. Older saves still load.
+  out and since when.
 - **In a Push, your machines out of touch are shown where they last reported** (decisions-log item
   366), with how long ago, and so is a Stake cut off from your core. You learn that one was lost when
   the news reaches you, at the latest in the next Lull. Your commander is always shown live, and so
@@ -54,6 +54,17 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **Every built-in opponent sends scouts in its first round** (decisions-log item 364), before it
   builds outward, so it looks for you from the start. Your own Steward's draft does the same. The
   price is that Easy's first Generator usually comes a round later.
+- **A mark names a place, and a machine can mark a building** (decisions-log item 368). A mortar
+  shells the place a marked contact was last seen at, whether or not it is still there. A new
+  reading, `structure_in_sight`, lets a gun mark an enemy building or Stake for a mortar; its card
+  can do nothing else (`E0532`).
+- **A gun spares the friends it knows of** (decisions-log item 368): your units it can see, and your
+  commander always. A second step of the kin line, kin on the network, adds the tagged units that
+  Stakes cabled to the gun's can see.
+- **You learn that a cut-off Stake fell when the news reaches you** (decisions-log item 368), at the
+  latest in the next Lull, and so for all that fell with it.
+- **A match saved by an earlier build does not load** (decisions-log item 368): the rules table is
+  at revision 22 and the save's world has changed.
 
 ## 0.4.0-m6
 

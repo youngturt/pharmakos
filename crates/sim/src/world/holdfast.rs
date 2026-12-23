@@ -712,15 +712,15 @@ impl World {
         ) else {
             return;
         };
-        let (Some(contact_seat), Some(contact_kind)) = (
+        let (Some(contact_seat), Some(kind)) = (
             self.units.seats().get(unit.index()).copied(),
-            self.units.kinds().get(unit.index()).copied(),
+            self.unit_kind_at(unit.index()),
         ) else {
             return;
         };
         let value = crate::events::ChallengeRead {
             answered: contact_seat == challenger.seat,
-            contact_kind,
+            contact: crate::events::ContactKind::Unit(kind),
             contact_seat: SeatId::new(contact_seat),
             machine: challenger.machine,
         }
