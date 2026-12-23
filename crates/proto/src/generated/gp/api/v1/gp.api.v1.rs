@@ -691,6 +691,10 @@ pub struct KnownGun {
     /// stands still: this row is the newer look, and says nothing of the older.
     #[prost(bool, tag="7")]
     pub unconfirmed: bool,
+    /// How old `sighting_age_ms` is, as a client draws it: always set, and FRESH
+    /// for one in sight now (M7's `sense2-seen`).
+    #[prost(enumeration="remembered_contact::AgeStep", tag="8")]
+    pub age_step: i32,
 }
 impl ::prost::Name for KnownGun {
 const NAME: &'static str = "KnownGun";
@@ -730,6 +734,10 @@ pub struct KnownStake {
     /// stands still: this row is the newer look, and says nothing of the older.
     #[prost(bool, tag="7")]
     pub unconfirmed: bool,
+    /// How old `sighting_age_ms` is, as a client draws it: always set, and FRESH
+    /// for one in sight now (M7's `sense2-seen`).
+    #[prost(enumeration="remembered_contact::AgeStep", tag="8")]
+    pub age_step: i32,
 }
 impl ::prost::Name for KnownStake {
 const NAME: &'static str = "KnownStake";
@@ -4106,6 +4114,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetViewRequest".in
 /// What an entity does carry, and to whom, is ViewEntity's: from S2 its hit
 /// points and heading in live vision, and from S3 its name and look, and a
 /// beacon's sphere and a structure going up on the viewer's own assets only.
+/// What a seat remembers of what it does not see now is `remembered`'s, apart
+/// from `entities`, so that no reader takes an old look for a live one.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetViewResponse {
     /// Game milliseconds since the start of the current segment — the same epoch
@@ -4157,11 +4167,139 @@ pub struct GetViewResponse {
     /// ever true where `unreported_view_available` is.
     #[prost(bool, tag="7")]
     pub unreported_view_on: bool,
+    /// What the calling seat was told of other seats' units, Stakes and
+    /// structures and does not see now, each once, where and when it was last
+    /// seen (M7's `sense2-seen`; docs/design/sensing.md, section 7). In every
+    /// phase. A contact `entities` lists is not here, so a client draws each once,
+    /// and what only a unit out of touch saw is not here until its report is. The
+    /// freshest first, then by owner and place, which says nothing the rows do
+    /// not.
+    ///
+    /// After the entities, and paged with them: from the page the last entity is
+    /// on to the page where `complete` is true, under the same byte cap, each row
+    /// once, from the one list the listing took when its chunks ended. A client
+    /// joins the rows of a listing's pages as it joins the entities.
+    ///
+    /// Empty for a spectator, for the lobby, and for a seat whose fog is lifted,
+    /// to which `entities` shows everything there is.
+    #[prost(message, repeated, tag="8")]
+    pub remembered: ::prost::alloc::vec::Vec<RememberedContact>,
 }
 impl ::prost::Name for GetViewResponse {
 const NAME: &'static str = "GetViewResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetViewResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetViewResponse".into() }}
+/// Another seat's unit, Stake or structure as the calling seat last saw it
+/// (`GetViewResponse.remembered`): what it is, whose, where, when, and how sure
+/// the seat is of it. NOTHING OF HOW IT IS NOW, and nothing that says whether it
+/// still stands: no hit points, heading, grade, reach or work, since none was
+/// kept.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RememberedContact {
+    /// This viewer's handle for it, the one ViewEntity.id gives the same thing
+    /// while it is seen: `u_N`, `s_N`, and `e_NN` or `v_N` for a Stake.
+    #[prost(string, tag="1")]
+    pub id: ::prost::alloc::string::String,
+    /// UNIT, BEACON or STRUCTURE.
+    #[prost(enumeration="view_entity::Kind", tag="2")]
+    pub kind: i32,
+    /// What kind of thing within its Kind, as ViewEntity.subtype spells it. Empty
+    /// for a Stake, and for a unit whose kind the seat's picture does not hold: a
+    /// look keeps which unit it was and whether it was a commander, and of any
+    /// other no kind, which is then told only while a mark names it.
+    #[prost(string, tag="3")]
+    pub subtype: ::prost::alloc::string::String,
+    /// The seat that owned it when it was seen: "seat.1".
+    #[prost(string, tag="4")]
+    pub owner: ::prost::alloc::string::String,
+    /// Where it stood when it was last seen; of one `marked_by` names a Stake
+    /// for, the mark's own place, which is where the machine that marked it last
+    /// saw it and what a mortar fires on.
+    #[prost(message, optional, tag="5")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// Its name in the player's words, as ViewEntity.title: "Commander",
+    /// "Mortar", "Beacon", and "Unit" where `subtype` is empty for one.
+    #[prost(string, tag="6")]
+    pub title: ::prost::alloc::string::String,
+    /// How a structure is drawn, as ViewEntity.look. Set on every structure, and
+    /// on nothing else.
+    #[prost(message, optional, tag="7")]
+    pub look: ::core::option::Option<view_entity::Look>,
+    /// Game milliseconds since it was last seen there, on match game time across
+    /// Pushes, so a Lull and a recap add nothing to it. Of a marked one, the last
+    /// beat it was marked on, or the look of it at the mark's place where that is
+    /// later: a mark that followed its contact after that beat may be a little
+    /// newer than this says, never older.
+    #[prost(int32, tag="8")]
+    pub seen_age_ms: i32,
+    /// Game milliseconds since the seat was told the look `seen_age_ms` dates,
+    /// always the smaller of the two. Unset while the two are the same, and where
+    /// the mark is what dates it.
+    #[prost(int32, optional, tag="9")]
+    pub told_age_ms: ::core::option::Option<i32>,
+    /// How old `seen_age_ms` is, as a client draws it: always set.
+    #[prost(enumeration="remembered_contact::AgeStep", tag="10")]
+    pub age_step: i32,
+    /// True while the seat has no trusted word of it: every Stake `marked_by`
+    /// names is in doubt, or, where it names none, only a Stake below Vouched, or
+    /// one in doubt, had the look (docs/design/sensing.md, section 3.3).
+    #[prost(bool, tag="11")]
+    pub unconfirmed: bool,
+    /// The Stakes, by this viewer's names, whose machines hold a mark of it now,
+    /// as ViewEntity.marked_by names them on one in sight; never one that is
+    /// itself out of touch, whose marks are no news its seat has had. Empty on one
+    /// no mark names.
+    #[prost(string, repeated, tag="12")]
+    pub marked_by: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+/// Nested message and enum types in `RememberedContact`.
+pub mod remembered_contact {
+    /// How old a look is, in the steps a client draws age by. The gateway turns
+    /// them, so no client compares times. Values are added at the end.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum AgeStep {
+        Unspecified = 0,
+        /// Seen now, or less than a minute ago.
+        Fresh = 1,
+        /// A minute old or more.
+        AMinute = 2,
+        /// Three minutes old or more.
+        ThreeMinutes = 3,
+        /// Older than the step before it lasts.
+        Older = 4,
+    }
+    impl AgeStep {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "AGE_STEP_UNSPECIFIED",
+                Self::Fresh => "FRESH",
+                Self::AMinute => "A_MINUTE",
+                Self::ThreeMinutes => "THREE_MINUTES",
+                Self::Older => "OLDER",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "AGE_STEP_UNSPECIFIED" => Some(Self::Unspecified),
+                "FRESH" => Some(Self::Fresh),
+                "A_MINUTE" => Some(Self::AMinute),
+                "THREE_MINUTES" => Some(Self::ThreeMinutes),
+                "OLDER" => Some(Self::Older),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for RememberedContact {
+const NAME: &'static str = "RememberedContact";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.RememberedContact".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.RememberedContact".into() }}
 /// One 32x32x32 chunk of terrain, as materials.
 ///
 /// THE PAYLOAD FREEZES TWO FACTS OF THE SIM, so both are written out here and a
@@ -4259,7 +4397,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ViewChunk".into() 
 /// decisions-log item 144 (11) (the register's S2-11): in live vision, its
 /// kind, position, heading and exact HP. This list is live vision only (an id
 /// absent from it is gone or no longer visible), so a remembered asset is not
-/// here: its age is BeaconSummary.sighting_age_ms. Power state, build progress
+/// here: it is in GetViewResponse.remembered. Power state, build progress
 /// and a sphere's radius are never shown for another seat's asset (the owner's
 /// "Own seat only", decisions-log item 168 (11)); a spectator holding
 /// `spectate.nofog` is shown them on every asset.
@@ -4428,12 +4566,14 @@ pub struct ViewEntity {
     /// its link down (decisions-log item 288).
     #[prost(message, optional, tag="25")]
     pub cut_at: ::core::option::Option<super::super::v1::Voxel>,
-    /// On a unit: the Stakes, by this viewer's names, whose machines hold a mark
-    /// of it now (S4's slice 3; holdfast.md, section 4): a mark is a report the
-    /// seat's network carries, which the client draws as a line from each Stake
-    /// to the unit. Told only to the seat whose marks they are, and to a
-    /// spectator with no fog. Empty on a unit nobody's marks name, and on
-    /// everything else.
+    /// On a unit, a structure or a beacon: the Stakes, by this viewer's names,
+    /// whose machines hold a mark of it now (S4's slice 3; holdfast.md, section
+    /// 4; the last two from M7's `sense2-seen`, as docs/design/sensing.md,
+    /// section 4.1, lets one be marked): a mark is a report the seat's network
+    /// carries, which the client draws as a line from each Stake to the contact.
+    /// Told only to the seat whose marks they are, and to a spectator with no
+    /// fog. Empty on one nobody's marks name, a ruin included, and on everything
+    /// else. A marked contact out of sight is in GetViewResponse.remembered.
     #[prost(string, repeated, tag="26")]
     pub marked_by: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// On an armed unit, structure or core this viewer is sent, in a Push: true
@@ -4517,7 +4657,7 @@ pub struct ViewEntity {
     /// the gateway never writes it false.
     #[prost(bool, optional, tag="35")]
     pub stripped: ::core::option::Option<bool>,
-    /// On a unit `marked_by` names a Stake for: true while every Stake it names
+    /// On an entity `marked_by` names a Stake for: true while every Stake it names
     /// is in doubt (M6's `tamp4a`; `study.md`, section 3.7), so the marked
     /// contact is unconfirmed and no card fires on the mark; a gun still fires on
     /// what its own sensor finds. Told where `marked_by` is told. Unset on
@@ -4552,12 +4692,24 @@ pub struct ViewEntity {
     /// `in_doubt` and `fired` are all unset; a Stake's `grade` is the one its
     /// pressed record holds, which only the seat's own commander writes, as is a
     /// Sentry's `heading`; and a structure's age is its Stake's, or the time since
-    /// it was raised where that is less. A unit or a structure that has fallen
-    /// where its seat cannot know is still listed so, and nothing here says that
-    /// it fell. A Stake that has fallen is not listed. The seat's commander never
-    /// carries it. Unset on everything else.
+    /// it was raised where that is less. One that has fallen where its seat
+    /// cannot know is still listed so, and nothing here says that it fell. The
+    /// seat's commander never carries it. Unset on everything else.
     #[prost(int32, optional, tag="39")]
     pub last_report_age_ms: ::core::option::Option<i32>,
+    /// How old `last_report_age_ms` is, as a client draws it: set exactly where
+    /// that is (M7's `sense2-seen`).
+    #[prost(enumeration="remembered_contact::AgeStep", tag="40")]
+    pub age_step: i32,
+    /// On a unit of the viewer's own seat, in a Lull, that is out and has not
+    /// reported: how long ago it last stood at a Stake that speaks for its seat,
+    /// in game milliseconds, always above 0 (M7's `sense2-seen`). These are the
+    /// units `GetBriefingResponse.units_out` counts, timed as it times them. It is
+    /// drawn as it stands, since in a Lull a seat knows its own; what it has seen
+    /// is not known until it is back. Unset on a unit at such a Stake, on the
+    /// seat's commander, in every other phase, and on everything else.
+    #[prost(int32, optional, tag="41")]
+    pub out_ms: ::core::option::Option<i32>,
 }
 /// Nested message and enum types in `ViewEntity`.
 pub mod view_entity {

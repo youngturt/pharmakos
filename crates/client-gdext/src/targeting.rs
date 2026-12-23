@@ -1020,6 +1020,7 @@ mod tests {
             in_sight,
             told_age_ms: None,
             unconfirmed: false,
+            ..KnownGun::default()
         };
         // One in sight is the view's; one remembered is drawn, even at an age of 0, which a
         // sighting made on the tick the Lull began has out of sight too.
@@ -1064,6 +1065,7 @@ mod tests {
             in_sight,
             told_age_ms: None,
             unconfirmed: false,
+            ..KnownStake::default()
         };
         // One in sight is the view's; one remembered is drawn, even at an age of 0, which a
         // sighting made on the tick the Lull began has out of sight too.
