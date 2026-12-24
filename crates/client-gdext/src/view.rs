@@ -66,6 +66,10 @@ use crate::enums;
 use crate::error::BridgeError;
 use crate::rig::Phase;
 
+/// How many columns of the map one cell of [`SeenCells`] is wide, on both axes (`gateway.proto`'s
+/// `SeenCells`: the map's width in columns over 16).
+pub const CELL_COLUMNS: u32 = 16;
+
 /// The key of the envelope footer every gateway result carries (spec section 12,
 /// "Budgets"). A leading underscore is not a legal Protobuf identifier, which is exactly why
 /// the footer is split off before the result is read against its message.
@@ -772,6 +776,61 @@ pub struct PageChunk {
     pub materials: Vec<u8>,
 }
 
+/// Which of the map's cells the viewer has seen, as sent (`GetViewResponse.seen_cells`; M7's
+/// `sense4-ground`): the gateway's word, drawn as the veil's ([`crate::veil`]) and read by nothing
+/// else.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SeenCells {
+    width: usize,
+    seen: Vec<bool>,
+}
+
+impl SeenCells {
+    /// The cells a page carries: rows of `width`, a byte a cell, 1 for seen and 0 for not.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeError::View`] for no width, for cells that are not whole rows of it, one at least,
+    /// and for any other byte. Whether they are the map's is [`ViewModel::apply`]'s to say.
+    pub fn of_wire(width: u32, cells: &[u8]) -> Result<Self, BridgeError> {
+        let refused = |why: String| BridgeError::View(format!("the cells seen {why}"));
+        let width = chunk_slot(width);
+        if width == 0 || cells.is_empty() || cells.chunks(width).any(|row| row.len() != width) {
+            return Err(refused(format!(
+                "are {} bytes, which are not rows of {width}",
+                cells.len()
+            )));
+        }
+        let seen = cells
+            .iter()
+            .map(|cell| match cell {
+                0 => Ok(false),
+                1 => Ok(true),
+                other => Err(refused(format!("hold the byte {other}, neither 0 nor 1"))),
+            })
+            .collect::<Result<Vec<bool>, BridgeError>>()?;
+        Ok(Self { width, seen })
+    }
+
+    /// The cells in one row, along x.
+    #[must_use]
+    pub const fn width(&self) -> usize {
+        self.width
+    }
+
+    /// Whether each cell is seen, row by row from the lowest y, each row from the lowest x.
+    #[must_use]
+    pub fn seen(&self) -> &[bool] {
+        &self.seen
+    }
+
+    /// Whether these are the cells of a map of `extent` voxels, one for one.
+    fn are_of(&self, extent: [u32; 3]) -> bool {
+        let [x, y, _] = extent.map(|axis| chunk_slot(axis.div_ceil(CELL_COLUMNS)));
+        self.width == x && x.checked_mul(y) == Some(self.seen.len())
+    }
+}
+
 /// One `get_view` page, decoded.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Page {
@@ -787,6 +846,8 @@ pub struct Page {
     /// This page's part of the listing's remembered contacts, which the gateway pages after the
     /// entities and the model joins as it joins them.
     pub remembered: Vec<Remembered>,
+    /// Which of the map's cells the viewer has seen, which a completing page alone says.
+    pub seen_cells: Option<SeenCells>,
     /// Where to read from next.
     pub next_cursor: String,
     /// Whether this is the last page of the view.
@@ -841,11 +902,13 @@ pub fn read_status(footer: &Json) -> Result<Status, BridgeError> {
 /// [`BridgeError::Schema`] when the result is not a `GetViewResponse`, and
 /// [`BridgeError::View`] when a chunk has no origin, an origin that is not on the chunk
 /// grid, a run list `chunk_rle` refuses, an entity [`entity_of`] refuses, a remembered contact
-/// [`remembered_of`] refuses, or a test switch said to be on where there is none. A refused chunk refuses the page: a page drawn with a
-/// hole in it is indistinguishable from a map with one. An entity said to be unreported outside
-/// a Push, or in a view whose switch is not on, refuses it too: the lobby draws its banner for
-/// exactly the views of a Push whose switch is on, so nothing untold is drawn without it. Such
-/// a view draws everything as it stands, so a last report in one refuses the page as well.
+/// [`remembered_of`] refuses, cells seen [`SeenCells::of_wire`] refuses or on a page that does not
+/// complete its view, or a test switch said to be on where there is none. A refused chunk refuses
+/// the page: a page drawn with a hole in it is indistinguishable from a map with one. An entity
+/// said to be unreported outside a Push, or in a view whose switch is not on, refuses it too: the
+/// lobby draws its banner for exactly the views of a Push whose switch is on, so nothing untold is
+/// drawn without it. Such a view draws everything as it stands, so a last report in one refuses the
+/// page as well.
 pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
     let (body, footer) = split_footer(result);
     let phase = match footer {
@@ -921,11 +984,21 @@ pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
             entity.id
         )));
     }
+    let seen_cells = match &response.seen_cells {
+        Some(_) if !response.complete => {
+            return Err(BridgeError::View(
+                "the cells seen came on a page that does not complete its view".to_owned(),
+            ));
+        }
+        Some(cells) => Some(SeenCells::of_wire(cells.width, &cells.cells)?),
+        None => None,
+    };
     Ok(Page {
         at_ms: response.at_ms,
         chunks: decoded,
         entities,
         remembered,
+        seen_cells,
         next_cursor: response.next_cursor,
         complete: response.complete,
         test_switch,
@@ -1578,6 +1651,8 @@ pub struct Applied {
     pub test_switch: TestSwitch,
     /// The match's phase, as the page's own footer says it.
     pub phase: Phase,
+    /// The cells seen, where the page says them.
+    pub seen_cells: Option<SeenCells>,
 }
 
 /// The columns of a cable's run from `from` to `to`, both ends included, as the sim walks one
@@ -1879,8 +1954,9 @@ impl ViewModel {
     ///
     /// # Errors
     ///
-    /// [`BridgeError::View`] when a chunk's origin lies outside the map's extent, when the
-    /// grid cannot be built from the chunks held, or when the light bake refuses the map.
+    /// [`BridgeError::View`] when a chunk's origin lies outside the map's extent, when the cells
+    /// seen are not the map's, when the grid cannot be built from the chunks held, or when the light
+    /// bake refuses the map.
     /// A page with a chunk outside the map is refused whole, before anything is stored; so is a
     /// completing page whose listing remembers a contact twice, or one it lists as an entity.
     pub fn apply(&mut self, page: Page) -> Result<Applied, BridgeError> {
@@ -1888,6 +1964,16 @@ impl ViewModel {
             return Err(BridgeError::View(format!(
                 "a chunk's origin {:?} is outside the map's extent {:?}",
                 outside.origin, self.extent
+            )));
+        }
+        if let Some(cells) = &page.seen_cells
+            && !cells.are_of(self.extent)
+        {
+            return Err(BridgeError::View(format!(
+                "the cells seen are {} in rows of {}, not those of a map of {:?} voxels",
+                cells.seen.len(),
+                cells.width,
+                self.extent
             )));
         }
         // A look larger than the map on any axis is drawn nowhere the gateway could have meant
@@ -1952,6 +2038,7 @@ impl ViewModel {
             grid_changed,
             test_switch: page.test_switch,
             phase: page.phase,
+            seen_cells: page.seen_cells,
         })
     }
 
@@ -3763,6 +3850,124 @@ mod tests {
             decode_page(&json::read(text).expect("json")),
             Err(BridgeError::Schema { .. })
         ));
+    }
+
+    /// A page of one chunk that completes a view and says which cells are seen: `cells`, in rows of
+    /// `width`.
+    fn with_cells(width: u32, cells: Vec<u8>) -> Json {
+        let response = GetViewResponse {
+            chunks: vec![ViewChunk {
+                origin: Some(Voxel { x: 0, y: 0, z: 0 }),
+                voxels_rle: chunk_rle::encode(&floor(1, 1)),
+            }],
+            next_cursor: "c".to_owned(),
+            complete: true,
+            seen_cells: Some(pharmakos_proto::gp::api::v1::SeenCells { width, cells }),
+            ..GetViewResponse::default()
+        };
+        json::encode_json(&response).expect("encodes")
+    }
+
+    /// The gateway's own keyframe says its map's cells, as sent, on its completing page; a page
+    /// that says none carries none.
+    #[test]
+    fn the_seen_cells_are_carried_as_sent() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../godot/fixtures/view_keyframe.jsonl");
+        let text = std::fs::read_to_string(&path).expect("the keyframe fixture reads");
+        let line = text.lines().next_back().expect("a completing page");
+        let page = decode_page_text(line).expect("the gateway's page decodes");
+        let cells = page.seen_cells.clone().expect("the cells");
+        assert_eq!((cells.width(), cells.seen().len()), (24, 576));
+        let seen: Vec<usize> = cells
+            .seen()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, seen)| seen.then_some(index))
+            .collect();
+        assert_eq!(seen, [21, 22, 45, 46, 47, 69, 70], "round the core");
+        let mut model = ViewModel::new(params(), budget(), EXTENT).expect("the committed extent");
+        assert_eq!(model.apply(page).expect("applies").seen_cells, Some(cells));
+
+        let none = decode_page(&with_remembered(Vec::new(), Vec::new(), true)).expect("a page");
+        assert_eq!(none.seen_cells, None);
+    }
+
+    /// Cells that are not the map's are refused with nothing of their page stored: too few, too
+    /// many, and as many in rows of another width.
+    #[test]
+    fn a_seen_cell_list_of_another_size_is_refused() {
+        let mut model = ViewModel::new(params(), budget(), EXTENT).expect("the committed extent");
+        for (width, count) in [(24, 552), (24, 600), (12, 576), (48, 576), (1, 1)] {
+            let page = decode_page(&with_cells(width, vec![1; count])).expect("whole rows decode");
+            assert!(
+                matches!(model.apply(page), Err(BridgeError::View(_))),
+                "{count} cells in rows of {width}"
+            );
+        }
+        let page = decode_page(&with_cells(24, vec![1; 576])).expect("decodes");
+        model.apply(page).expect("the map's cells apply");
+        // A map whose side is no whole number of cells has one more, part of it past the edge.
+        let mut odd = ViewModel::new(params(), budget(), [33, 32, 64]).expect("an extent");
+        let page = decode_page(&with_cells(3, vec![0; 6])).expect("decodes");
+        odd.apply(page).expect("rounded up");
+    }
+
+    /// Cells of a shape the gateway never sends refuse their page: no width, none at all, rows cut
+    /// short, a byte that is neither 0 nor 1, and any on a page that does not complete its view.
+    #[test]
+    fn seen_cells_the_view_never_sends_are_refused() {
+        for (width, cells) in [
+            (0, vec![1; 4]),
+            (2, Vec::new()),
+            (3, vec![1; 4]),
+            (u32::MAX, vec![1; 4]),
+            (2, vec![1, 0, 2, 0]),
+            (2, vec![1, 0, 255, 0]),
+        ] {
+            assert!(
+                matches!(
+                    decode_page(&with_cells(width, cells.clone())),
+                    Err(BridgeError::View(_))
+                ),
+                "{cells:?} in rows of {width}"
+            );
+        }
+        let mut early = with_cells(2, vec![1; 4]);
+        if let Json::Object(entries) = &mut early {
+            entries.retain(|(key, _)| key != "complete");
+        }
+        assert!(matches!(decode_page(&early), Err(BridgeError::View(_))));
+    }
+
+    /// The cells seen under damage, as the contacts are below: only the typed error escapes, and
+    /// cells that are applied are the map's.
+    #[test]
+    fn only_the_typed_error_escapes_the_seen_cells() {
+        let whole = with_cells(24, [0, 1].repeat(288));
+        let mut read = 0_u64;
+        let mut refused = 0_u64;
+        for case in 0..DAMAGE_CASES {
+            let mut rng = Rng::new(case);
+            let mut at = rng.below(nodes(&whole));
+            let damaged = damage(&whole, &mut at, &mut rng);
+            let mut model = ViewModel::new(params(), budget(), EXTENT).expect("an extent");
+            match decode_page(&damaged).and_then(|page| model.apply(page)) {
+                Ok(applied) => {
+                    read += u64::from(applied.seen_cells.is_some());
+                    if let Some(cells) = applied.seen_cells {
+                        assert_eq!(
+                            (cells.width(), cells.seen().len()),
+                            (24, 576),
+                            "case {case}"
+                        );
+                    }
+                }
+                Err(BridgeError::View(_) | BridgeError::Schema { .. }) => refused += 1,
+                Err(other) => panic!("case {case}: an error of another kind: {other:?}"),
+            }
+        }
+        assert!(read > 0 && refused > 0, "read {read}, refused {refused}");
     }
 
     /// The remembered contacts under damage, as the entities are below: only the typed error

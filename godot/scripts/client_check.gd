@@ -353,6 +353,7 @@ func _check_the_view(failures: Array[String]) -> void:
 	await _check_the_narrator(failures)
 	await _check_the_sound(failures)
 	await _check_news_arriving(failures)
+	await _check_the_veil(failures)
 	await _check_playtest_off_costs_nothing(failures)
 	await _check_a_lost_release_counts_the_next_turn(failures)
 	await _check_a_bad_link_keeps_the_rig(failures)
@@ -3926,6 +3927,86 @@ func _check_news_arriving(failures: Array[String]) -> void:
 		failures.append("news arriving: of %d chunk(s) fading %d still are in a new match, and %d fade in at its first drawing" % [again, ended, afresh])
 	print("[client-check] news arriving: one ring, one knock and the camera at %s; %d chunk(s) cross-fade" % [stake, changed])
 	lobby.queue_free()
+	await get_tree().process_frame
+
+
+## **The veil** (M7's `sense4-ground`), over the map the opening keyframe says seven cells of are seen:
+## a seen cell is clear and one never seen is not, from the first page on; a cell newly seen clears
+## over the fade's time, and one no longer seen closes again; cells of another map leave the veil as
+## it is, and a full list clears all of it. The ground alone is on the layer the decal takes. The
+## motes hang over the ground, over each cell as thick as it is veiled, and a still picture holds
+## them where they start. A new match has none of it until its own cells are sent.
+func _check_the_veil(failures: Array[String]) -> void:
+	var vista: Node3D = VistaScene.instantiate()
+	add_child(vista)
+	vista.configure()
+	var bridge: Node = vista.bridge
+	# This check moves the frames by hand.
+	vista.set_process(false)
+	bridge.watch_begin()
+	var veil: Node3D = vista.get_node("Veil")
+	var decal: Decal = veil.get_node("Ash")
+	if veil.visible or vista.veiled_at(100, 100) != 0.0:
+		failures.append("the veil: it is drawn before any cell is sent")
+	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
+		vista.take_view(bridge.view_apply(line))
+	var core := Vector2i(358, 24)
+	var far := Vector2i(100, 100)
+	vista._process(0.0)
+	if not veil.visible or vista.veiled_at(core.x, core.y) != 0.0 or vista.veiled_at(far.x, far.y) != 1.0:
+		failures.append("the veil: the core's ground is %f veiled and ground never seen %f" % [vista.veiled_at(core.x, core.y), vista.veiled_at(far.x, far.y)])
+	var reach := AABB(decal.position - decal.size * 0.5, decal.size)
+	if not reach.encloses(AABB(Vector3.ZERO, MAP_EXTENT)):
+		failures.append("the veil: the decal covers %s, not the map" % reach)
+	# Every node the vista and the editor draw is on a layer the decal does not take.
+	vista.take_view(bridge.view_apply(FileAccess.get_file_as_string("res://fixtures/view_unconfirmed.jsonl")))
+	vista.settle_markers()
+	var veiled := vista.find_children("*", "GeometryInstance3D", true, false).filter(func(one: GeometryInstance3D) -> bool: return (one.layers & decal.cull_mask) != 0)
+	if not veiled.is_empty() or decal.cull_mask == 0:
+		failures.append("the veil: %d node(s) that are not the ground lie under it" % veiled.size())
+	# The motes: over the ground, as thick as their cell is veiled, and still.
+	var layers: Array = veil.get_node("Motes").get_children()
+	var hung := 0
+	var astray := 0
+	for motes in veil.motes():
+		for one in motes:
+			var at: Vector3 = one["at"]
+			var column := Vector2i(floori(at.x), floori(at.z))
+			hung += 1
+			if at.y < veil.MOTE_LOW or not is_equal_approx(one["share"], vista.veiled_at(column.x, column.y)):
+				astray += 1
+	if hung != 576 * veil.MOTES_A_CELL * layers.size() or astray != 0:
+		failures.append("the veil: %d of %d motes are not where the veil hangs" % [astray, hung])
+	vista._process(3.0)
+	if layers.any(func(motes: Node3D) -> bool: return motes.position != Vector3.ZERO):
+		failures.append("the veil: the motes drift in a still picture")
+	# Cells newly seen, and one no longer seen: what the commander alone had in sight.
+	var page := func(width: int, count: int, seen: int) -> Dictionary:
+		var cells := PackedByteArray()
+		cells.resize(count)
+		cells.fill(seen)
+		return bridge.view_apply("{\"next_cursor\":\"c\",\"complete\":true,\"seen_cells\":{\"width\":%d,\"cells\":\"%s\"},\"_status\":{\"phase\":\"lull\",\"round\":3}}" % [width, Marshalls.raw_to_base64(cells)])
+	vista.take_view(page.call(24, 576, 1))
+	vista._process(0.5)
+	var half: float = vista.veiled_at(far.x, far.y)
+	if half <= 0.3 or half >= 0.7 or layers.all(func(motes: Node3D) -> bool: return motes.position == Vector3.ZERO):
+		failures.append("the veil: half a second on, a cell newly seen is %f veiled" % half)
+	print("[client-check] the veil: two pages of cells that are not the map's are refused below, which is the check")
+	if not page.call(24, 552, 0).is_empty() or not page.call(12, 576, 0).is_empty():
+		failures.append("the veil: cells of another map were taken")
+	vista._process(0.6)
+	if veil.visible or vista.veiled_at(far.x, far.y) != 0.0 or vista.veiled_at(core.x, core.y) != 0.0:
+		failures.append("the veil: a map all of it seen is %f veiled" % vista.veiled_at(far.x, far.y))
+	vista.take_view(page.call(24, 576, 0))
+	vista._process(1.1)
+	if not veil.visible or vista.veiled_at(core.x, core.y) != 1.0:
+		failures.append("the veil: ground no longer seen is %f veiled" % vista.veiled_at(core.x, core.y))
+	bridge.watch_begin()
+	vista._process(0.0)
+	if veil.visible or vista.veiled_at(core.x, core.y) != 0.0:
+		failures.append("the veil: a new match begins under the last one's")
+	print("[client-check] the veil: clear over the core, whole over ground never seen, %f half a second after it is" % half)
+	vista.queue_free()
 	await get_tree().process_frame
 
 

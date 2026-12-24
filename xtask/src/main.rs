@@ -522,7 +522,9 @@ struct Shot {
 /// adds two, each from a view page written by hand under `godot/fixtures/`: a
 /// seat's own things out of touch, and the test view with its banner; and its
 /// `sense4-seen` two more, made the same way: what a seat remembers of the
-/// others in a Push, and unconfirmed contacts and marked buildings in a Lull.
+/// others in a Push, and unconfirmed contacts and marked buildings in a Lull;
+/// and its `sense4-ground` one, made the same way: a map half seen, the ground
+/// nobody has looked at under its veil.
 const SHOTS: &[Shot] = &[
     Shot {
         name: "vista",
@@ -613,6 +615,13 @@ const SHOTS: &[Shot] = &[
         scene: "res://scenes/unconfirmed_shot.tscn",
         golden: "tests/golden/vista/expected.unconfirmed.png",
         actual: "golden/vista/actual.unconfirmed.png",
+        min_variance: png::MIN_VARIANCE,
+    },
+    Shot {
+        name: "veil",
+        scene: "res://scenes/veil_shot.tscn",
+        golden: "tests/golden/vista/expected.veil.png",
+        actual: "golden/vista/actual.veil.png",
         min_variance: png::MIN_VARIANCE,
     },
 ];
@@ -8245,7 +8254,8 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
                 "out_of_touch",
                 "test_view",
                 "last_sightings",
-                "unconfirmed"
+                "unconfirmed",
+                "veil"
             ]
         );
         // Each shot's scene is in the project, and the screenshot job uploads

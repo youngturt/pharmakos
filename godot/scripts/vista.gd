@@ -68,6 +68,10 @@
 # remembered, or remembered at a new place, fades in; ground that changed cross-fades, which the
 # bridge draws (`view_fade`); and one ring goes out from each Stake news was told at. Drawing only:
 # all of it runs on the frame's delta, and a still picture ends it at once (`settle_markers`).
+#
+# M7 (sense4-ground; docs/design/fog-brief.md, part 1): the ground of each cell the view says nobody of
+# the seat's has seen lies under a veil (`scripts/veil.gd`), and a cell newly seen clears as changed
+# ground fades, on the bridge's one clock.
 
 extends Node3D
 
@@ -308,6 +312,7 @@ var ribbon_points := 0
 @onready var bridge: Node = $Bridge
 @onready var rig: Node3D = $CameraRig
 @onready var _holder: Node3D = $Entities
+@onready var _veil: Node3D = $Veil
 
 
 ## Reads the mesher's rules rows into the bridge. Returns whether it has a world to draw
@@ -323,6 +328,7 @@ func configure() -> bool:
 ## Takes what the bridge said about one view page. On a completing page the markers are
 ## replaced by its entity list.
 func take_view(view: Dictionary) -> void:
+	_veil.keep_still(false)
 	# New chunks may change the ground under a cable: its ribbon is read again.
 	var chunks: Variant = view.get("chunks", 0)
 	if (chunks is int and chunks > 0) or (chunks is Array and not (chunks as Array).is_empty()):
@@ -343,12 +349,14 @@ func ground_under(origin: Vector3, normal: Vector3) -> Dictionary:
 	return {"hit": true, "at": Vector3(at.x + 0.5, at.z, at.y + 0.5)}
 
 
-## Places every marker at once, with no easing, and ends every fade and ring: for a still frame.
+## Places every marker at once, with no easing, ends every fade and ring, and holds the veil's motes
+## until the next page: for a still frame.
 func settle_markers() -> void:
 	for id in _markers:
 		var marker: Dictionary = _markers[id]
 		marker["node"].position = marker["target"]
 	_draw_arrivals(INF)
+	_veil.keep_still(true)
 
 
 ## News was brought to the Stake at `at`, as the bridge said (M7's sense4-news): one ring goes out
@@ -376,7 +384,7 @@ func arriving() -> int:
 
 
 ## Moves what arrives on by `delta`, an infinite one to its end: the contacts fading in, the rings,
-## and the bridge's changed ground.
+## and the bridge's changed ground and veil.
 func _draw_arrivals(delta: float) -> void:
 	for id in _arriving.keys():
 		var share := minf(float(_arriving[id]) + delta / MARK_FADE, 1.0)
@@ -397,6 +405,7 @@ func _draw_arrivals(delta: float) -> void:
 			(one["node"] as Node).queue_free()
 	_news_rings = going
 	bridge.view_fade(delta)
+	_veil.take(bridge.view_veil(), bridge)
 
 
 ## Draws `ring` `share` of its way out: wider and fainter.
@@ -410,6 +419,11 @@ static func _draw_news_ring(ring: MeshInstance3D, share: float) -> void:
 static func _draw_share(figure: Node, share: float) -> void:
 	for part in figure.find_children("*", "GeometryInstance3D", true, false):
 		(part as GeometryInstance3D).transparency = 1.0 - share
+
+
+## How much of the ground of the column `x`, `y` (the sim's axes) is veiled, 0 to 1, for a check.
+func veiled_at(x: int, y: int) -> float:
+	return _veil.share_at(x, y)
 
 
 ## Looks at the whole map, once a keyframe has told the bridge how big it is.
@@ -540,6 +554,7 @@ func _process(delta: float) -> void:
 			node.rotation.y = lerp_angle(node.rotation.y, atan2(step.x, step.z), weight)
 		node.position = node.position.lerp(goal, weight)
 	_draw_arrivals(delta)
+	_veil.drift(delta)
 	_pulse = fmod(_pulse + MARK_PULSE_RATE * delta, DASH * 2.0)
 	_draw_links()
 

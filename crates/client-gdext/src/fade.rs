@@ -1,18 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! How far each changed chunk's cross-fade has come (M7's `sense4-news`;
-//! `docs/design/fog-brief.md`, part 6): easing on the walled side, over the wall time the client
-//! draws by, of ground the gateway has already sent. What is drawn is `engine`'s.
+//! How far each fade of the ground has come: a changed chunk's cross-fade (M7's `sense4-news`;
+//! `docs/design/fog-brief.md`, part 6) and a cell of the veil's (`crate::veil`, `sense4-ground`).
+//! Easing on the walled side, over the wall time the client draws by, of what the gateway has
+//! already sent. What is drawn is `engine`'s and `veil`'s.
 
 use std::collections::BTreeMap;
 
-/// How long a changed chunk takes to fade from its old mesh to its new one, in seconds.
+/// How long a changed chunk takes to fade from its old mesh to its new one, and a cell of the veil
+/// to clear or to close again, in seconds.
 ///
 /// PLACEHOLDER: a changed chunk's fade time — owner, at S4's stage demo.
 pub const CROSS_FADE: f32 = 1.0;
 
-/// The chunks fading, each with how much of its new mesh is drawn, 0 to 1.
+/// The chunks fading, each with how much of its new mesh is drawn, 0 to 1; or the veil's cells,
+/// each with how far it is on its way.
 #[derive(Clone, Debug, Default)]
 pub struct Fades {
     running: BTreeMap<usize, f32>,
@@ -25,7 +28,7 @@ impl Fades {
         self.running.contains_key(&chunk)
     }
 
-    /// Begins `chunk`'s fade.
+    /// Begins `chunk`'s fade, from the start again where it has one.
     pub fn begin(&mut self, chunk: usize) {
         self.running.insert(chunk, 0.0);
     }
