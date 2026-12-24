@@ -63,8 +63,9 @@
 //! raised by it, and each gun it raises with the walls the seat's Build orders
 //! already hold. Two that both stand are no order of this round's. A wall is
 //! read at the top its `wall_box` writes, whatever ground lies under it; and a
-//! gun raised `on` a feature stands on ground neither the file nor the
-//! snapshot's facts give, so it is not read.
+//! gun raised `on` a feature at the height the seat believes the feature
+//! stands at ([`Scope::feature_height`]), which the world's may differ from. A
+//! feature the snapshot holds no height for is not read.
 //!
 //! A wall is within a gun's sight when its nearest column, the gun's own
 //! apart, is within the radius the gun looks to: its kind's
@@ -113,7 +114,7 @@ pub(crate) struct ReadGun {
     pub(crate) gun: Gun,
     pub(crate) column: Column,
     /// Where it stands, with its ground's height: `None` for one raised `on`
-    /// a feature.
+    /// a feature the snapshot holds no height for.
     pub(crate) at: Option<Voxel>,
     /// The JSON Pointer of the Build target that raises it, or `None` for one
     /// that stands.

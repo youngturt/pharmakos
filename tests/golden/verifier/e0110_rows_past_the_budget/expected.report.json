@@ -77,10 +77,10 @@
       "beginner": "Not shown: 124 more `W0503`. Deal with the ones shown, then check again to see the rest."
     }
   ],
-  "report_hash": "3UgswnbJqYY=",
+  "report_hash": "iHphUx8pn2w=",
   "rules_hash": "ew5zBKM5nac=",
   "plan_fingerprint": "yR4Yp+ingpM=",
-  "verifier_version": "0.1.0-s4.19",
+  "verifier_version": "0.1.0-s4.20",
   "size_units": 129,
   "size_budget": 128,
   "left_out": [
