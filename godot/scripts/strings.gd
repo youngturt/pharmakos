@@ -668,7 +668,14 @@ const TEXT := {
 	"beacon_last_report": "{said}; no word for {age}",
 	"mark_doubt": "?",
 	"mark_stripped": "!",
-	"mark_unconfirmed": "?",
+	"mark_unconfirmed": "unconfirmed",
+	# A contact the seat remembers and does not see (M7's sense4-seen), each time as sent.
+	"seen_push": "{name}, seen {seen} ago",
+	"seen_push_told": "{name}, seen {seen} ago, told {told} ago",
+	"seen_lull": "{name}, last seen {seen} ago",
+	"seen_lull_told": "{name}, last seen {seen} ago, told {told} ago",
+	"remembered_stake": "Stake {name}",
+	"remembered_stake_unnamed": "Stake",
 	"hand_work": "{title}: {left}",
 	"holdfast_grade_unkeyed": "Unkeyed",
 	"holdfast_grade_vouched": "Vouched",
@@ -703,10 +710,7 @@ const TEXT := {
 	"choice_locked": "{title} (locked)",
 	"structure_heading": "Your structure at ({x}, {y})",
 	"enemy_gun_heading": "An enemy gun at ({x}, {y})",
-	# An enemy gun the seat remembers and does not see now, as this Lull's briefing tells it.
-	"remembered_gun": "{machine}, last seen {age} ago",
-	# An enemy Stake, not a core, the seat remembers and does not see now (known2).
-	"remembered_stake": "Stake {name}, last seen {age} ago",
+	# An enemy gun, by the machine the briefing names.
 	"machine_sentry": "Sentry",
 	"machine_autocannon": "Autocannon",
 	"machine_mortar": "Mortar",
@@ -792,6 +796,15 @@ static func write_words(answer: Dictionary) -> String:
 	if answer.has("stale"):
 		return text("write_stale", answer)
 	return ""
+
+
+## The words over a contact the seat remembers, `named`: how long ago it was `seen` and, where the
+## row holds both ages, how long ago the seat was `told`, each time as sent.
+static func seen_words(named: String, row: Dictionary, in_push: bool) -> String:
+	var key := "seen_push" if in_push else "seen_lull"
+	if row.has("told"):
+		key += "_told"
+	return text(key, {"name": named, "seen": row["seen"], "told": row.get("told", "")})
 
 
 ## A locked word's or value's tooltip (M5's study4b): the gateway's reason, and on its own line

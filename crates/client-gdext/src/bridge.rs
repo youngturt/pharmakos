@@ -75,7 +75,7 @@ use crate::director::Director;
 use crate::editor::Action;
 use crate::editor::{CardEdit, RuleEditRefusal, RuleNamed};
 use crate::editor_view::{
-    instance_dictionary, meter_dictionary, name_into, recap_dictionary, rows_array,
+    instance_dictionary, look_age_into, meter_dictionary, name_into, recap_dictionary, rows_array,
     rows_of_report_text, rule_list_dictionary, state_dictionary, target_of, vocabulary_dictionary,
 };
 use crate::engine::ChunkRenderer;
@@ -89,7 +89,10 @@ use crate::sound::Ear;
 use crate::surface::{ColourQuantisation, Surface, SurfaceProbe};
 use crate::upload::{DEFAULT_UPLOAD_PATH, ResidentSurface, UploadCounters, UploadPath, Uploader};
 use crate::variant::{int_variant, json_to_variant, text_or_empty};
-use crate::view::{self, Applied, Entity, News, Study, Tampering, TestSwitch, ViewModel};
+use crate::view::{
+    self, Applied, Entity, EntityKind, Look, News, Remembered, RememberedKind, Study, Tampering,
+    TestSwitch, ViewModel,
+};
 
 /// The bridge node. One per client; the scenes hold it and GDScript calls it.
 #[derive(GodotClass)]
@@ -2682,7 +2685,9 @@ impl PharmakosBridge {
             TestSwitch::Off => report.set(&"test_view".to_variant(), &false.to_variant()),
             TestSwitch::On => report.set(&"test_view".to_variant(), &true.to_variant()),
         }
-        report.set(&"in_push".to_variant(), &applied.in_push.to_variant());
+        for (key, phase) in [("in_push", Phase::Push), ("in_lull", Phase::Lull)] {
+            report.set(&key.to_variant(), &(applied.phase == phase).to_variant());
+        }
         if let Some(rig) = self.rig.as_mut() {
             rig.view_told(applied.test_switch);
         }
@@ -2692,6 +2697,11 @@ impl PharmakosBridge {
                 entities.push(&entity_dictionary(entity).to_variant());
             }
             report.set(&"entities".to_variant(), &entities.to_variant());
+            let mut remembered = VarArray::new();
+            for contact in model.remembered() {
+                remembered.push(&remembered_dictionary(contact).to_variant());
+            }
+            report.set(&"remembered".to_variant(), &remembered.to_variant());
             // Every route the editor draws starts where the seat's commander stands.
             if let Some(rig) = self.rig.as_mut() {
                 let seen = model.entities();
@@ -3052,13 +3062,7 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
     // and its size in the SIM's axes as sent; a shape this build cannot name refused the page
     // (`view.rs`). The title and the going-up flag as sent (S3's `fixq-c`).
     if let Some(look) = entity.look {
-        let mut drawn = VarDictionary::new();
-        drawn.set(&"shape".to_variant(), &look.shape.name().to_variant());
-        let [x, y, z] = look.size.map(|edge| i64::from(edge.get()));
-        for (key, edge) in [("x", x), ("y", y), ("z", z)] {
-            drawn.set(&key.to_variant(), &edge.to_variant());
-        }
-        dictionary.set(&"look".to_variant(), &drawn.to_variant());
+        dictionary.set(&"look".to_variant(), &look_dictionary(look).to_variant());
     }
     dictionary.set(&"title".to_variant(), &entity.title.to_variant());
     if entity.building {
@@ -3109,17 +3113,62 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
             dictionary.set(&"cut_at".to_variant(), &Vector3i::new(x, y, z).to_variant());
         }
     }
-    // The Stakes whose marks name a unit, as sent: an absent key is "draw no mark line".
-    if !entity.marked_by.is_empty() {
-        let mut marked_by = VarArray::new();
-        for stake in &entity.marked_by {
-            marked_by.push(&stake.to_variant());
-        }
-        dictionary.set(&"marked_by".to_variant(), &marked_by.to_variant());
-    }
+    // The Stakes whose marks name a thing, as sent: an absent key is "draw no mark line".
+    marks_into(&mut dictionary, &entity.marked_by);
     tampering_into(&mut dictionary, &entity.tampering);
     news_into(&mut dictionary, entity.news);
     dictionary
+}
+
+/// A look by name and size, in the sim's axes as sent.
+fn look_dictionary(look: Look) -> VarDictionary {
+    let mut drawn = VarDictionary::new();
+    drawn.set(&"shape".to_variant(), &look.shape.name().to_variant());
+    let [x, y, z] = look.size.map(|edge| i64::from(edge.get()));
+    for (key, edge) in [("x", x), ("y", y), ("z", z)] {
+        drawn.set(&key.to_variant(), &edge.to_variant());
+    }
+    drawn
+}
+
+/// The Stakes whose marks name a thing, as sent: no key where none does.
+fn marks_into(dictionary: &mut VarDictionary, stakes: &[String]) {
+    if stakes.is_empty() {
+        return;
+    }
+    let mut marked_by = VarArray::new();
+    for stake in stakes {
+        marked_by.push(&stake.to_variant());
+    }
+    dictionary.set(&"marked_by".to_variant(), &marked_by.to_variant());
+}
+
+/// One contact the seat remembers as a dictionary GDScript can read (M7's `sense4-seen`), its
+/// first keys an entity's, so the vista draws both by one reading: `id`, `kind`, `subtype`,
+/// `owner`, `at`, `title`, a structure's `look` and `marked_by`; and how old the look is
+/// ([`look_age_into`]).
+fn remembered_dictionary(contact: &Remembered) -> VarDictionary {
+    let (kind, subtype, look) = match &contact.kind {
+        RememberedKind::Unit(subtype) => (EntityKind::Unit, subtype.as_str(), None),
+        RememberedKind::Stake => (EntityKind::Beacon, "", None),
+        RememberedKind::Structure(subtype, look) => {
+            (EntityKind::Structure, subtype.as_str(), Some(*look))
+        }
+    };
+    let mut row = VarDictionary::new();
+    row.set(&"id".to_variant(), &contact.id.to_variant());
+    row.set(&"kind".to_variant(), &kind.name().to_variant());
+    row.set(&"subtype".to_variant(), &subtype.to_variant());
+    row.set(&"owner".to_variant(), &contact.owner.to_variant());
+    let [x, y, z] = contact.at;
+    row.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+    row.set(&"title".to_variant(), &contact.title.to_variant());
+    if let Some(look) = look {
+        row.set(&"look".to_variant(), &look_dictionary(look).to_variant());
+    }
+    marks_into(&mut row, &contact.marked_by);
+    look_age_into(&mut row, contact.look);
+    row
 }
 
 /// A sim heading as the yaw a marker turns to, in radians about the world's up axis.

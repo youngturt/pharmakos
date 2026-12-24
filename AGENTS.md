@@ -246,11 +246,15 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    `client_check.gd`'s `_check_a_stakes_study`; tampering drawn as sent, the enemy
    guns a Lull's briefing says the seat remembers, the strip's click, whose visit the gateway
    composes, and the scan's row (M6's `tamp4b`, decisions-log item 346), with the check
-   `client_check.gd`'s `_check_tampering`; and, last, a seat's own things out of touch drawn at
+   `client_check.gd`'s `_check_tampering`; a seat's own things out of touch drawn at
    their last reports, by the age step the gateway names, its units still out in the gateway's
    sentence, and the gateway's test switch, whose button and banner follow the view and never the
    press (M7's `sense4-own`, decisions-log item 374), with the checks `client_check.gd`'s
-   `_check_own_out_of_touch`, `_check_units_still_out` and `_check_the_test_switch`. The
+   `_check_own_out_of_touch`, `_check_units_still_out` and `_check_the_test_switch`; and, last,
+   what a seat remembers of the others, each contact drawn once where it was last seen, by the age
+   step the gateway names and with its ages as sent, an unconfirmed one hollow, and a marked
+   building's line (M7's `sense4-seen`, decisions-log item 376), with the checks
+   `client_check.gd`'s `_check_last_sightings` and `_check_a_marked_building`. The
    client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
@@ -445,7 +449,9 @@ For the chunk store there is a **fourth** place: a voxel write must *mark its ch
 `settle` refreshes the chunk's digest. Miss the mark and the bytes change while the digest does
 not — the hash is stale rather than missing, no golden moves, and nothing goes red until a replay
 disagrees. Only `set` and `crater` may reach a chunk after generation, and both mark; a new write
-path joins that pair and never bypasses it.
+path joins that pair and never bypasses it. A seat's ground (M7's `sense1c-ground`,
+`crates/sim/src/ground.rs`, decisions-log item 377) is the second case: a write to it must *mark its
+cluster*, and only `Sheet`'s own `set` and `take` may reach a column, and both mark.
 
 A table **derived** from the match's inputs is the exception that proves the rule: the feature table
 (vents and seams) is a pure function of the seed, the rules and the occupied seats, so it is not
@@ -1029,10 +1035,11 @@ passing its suite, merges their outputs (a file two shards wrote must be byte-id
    `PLACEHOLDER` marker off the register's grammar (below; decisions-log item 137).
 10. **Scenarios** — the `scenario` step validates every committed scenario file and plays each with
     `gamectl scenario run` (map seed + playbooks + assertions on events and hashes). The
-    `screenshot` step renders eleven shots (`SHOTS` in `xtask/src/main.rs`), the vista, the diagnostic
+    `screenshot` step renders thirteen shots (`SHOTS` in `xtask/src/main.rs`), the vista, the diagnostic
     rows, the wizard's first page, the ring, the lobby, the template list, Playtest mode, the rule list,
-    the condition picker, a seat's own things out of touch and the test view, the last eight drawn from
-    committed fixtures with no host (decisions-log items 218 and 374), windowed under xvfb with lavapipe, on Linux only (in CI, the `vista screenshot (linux)` job), and
+    the condition picker, a seat's own things out of touch, the test view, what a seat remembers of
+    the others, and unconfirmed contacts and marked buildings, the last ten drawn from
+    committed fixtures with no host (decisions-log items 218, 374 and 376), windowed under xvfb with lavapipe, on Linux only (in CI, the `vista screenshot (linux)` job), and
     compares each with its PNG golden (skeleton-plan decision 22; decisions-log item 116 (6)(a) and
     (h)); `--headless` selects Godot's dummy renderer, which cannot take a screenshot, so the step uses
     it only for the import. The headless watch check (`godot/scripts/watch_check.gd`, run against a real

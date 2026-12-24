@@ -520,7 +520,9 @@ struct Shot {
 /// list with its guided pick, Playtest mode and its survey, the rule list with
 /// its chips, and the condition picker with a locked entry. M7's `sense4-own`
 /// adds two, each from a view page written by hand under `godot/fixtures/`: a
-/// seat's own things out of touch, and the test view with its banner.
+/// seat's own things out of touch, and the test view with its banner; and its
+/// `sense4-seen` two more, made the same way: what a seat remembers of the
+/// others in a Push, and unconfirmed contacts and marked buildings in a Lull.
 const SHOTS: &[Shot] = &[
     Shot {
         name: "vista",
@@ -597,6 +599,20 @@ const SHOTS: &[Shot] = &[
         scene: "res://scenes/test_view_shot.tscn",
         golden: "tests/golden/vista/expected.test_view.png",
         actual: "golden/vista/actual.test_view.png",
+        min_variance: png::MIN_VARIANCE,
+    },
+    Shot {
+        name: "last_sightings",
+        scene: "res://scenes/last_sightings_shot.tscn",
+        golden: "tests/golden/vista/expected.last_sightings.png",
+        actual: "golden/vista/actual.last_sightings.png",
+        min_variance: png::MIN_VARIANCE,
+    },
+    Shot {
+        name: "unconfirmed",
+        scene: "res://scenes/unconfirmed_shot.tscn",
+        golden: "tests/golden/vista/expected.unconfirmed.png",
+        actual: "golden/vista/actual.unconfirmed.png",
         min_variance: png::MIN_VARIANCE,
     },
 ];
@@ -8227,7 +8243,9 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
                 "rule_list",
                 "picker",
                 "out_of_touch",
-                "test_view"
+                "test_view",
+                "last_sightings",
+                "unconfirmed"
             ]
         );
         // Each shot's scene is in the project, and the screenshot job uploads

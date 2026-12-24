@@ -56,6 +56,13 @@
 # of it at each step the gateway names (`REPORT_ASH`); a thing the seat was not told, which only the
 # gateway's test switch sends, has a white dashed outline and a tag; and a unit still out in a Lull
 # has a tag. Nothing here compares an age or knows whether the switch is on.
+#
+# M7 (sense4-seen; docs/design/fog-brief.md, parts 3 and 4): a contact the seat remembers and does not
+# see, a row of the view's own, stands where it was last seen in its kind's own shape, outlined in its
+# owner's colour, under the ash of the step the gateway names, with its ages in words as sent. One the
+# view calls unconfirmed, remembered or in sight, is hollow, the edges of its shape and no fill, with
+# the word over it: a hollow figure means that and nothing else. A row leaves when the view stops
+# sending it.
 
 extends Node3D
 
@@ -146,9 +153,10 @@ const BOOK_LIFT := 1.6
 const BOOK_SIZE := Vector3(1.4, 0.3, 1.0)
 ## What the view says of tampering (M6's tamp4a; study.md, sections 3.4, 3.5 and 3.7), each a
 ## mark over the thing it is said of: a Stake in doubt, over its book; a stripped gun, or a core
-## whose gun is; and a unit no Stake out of doubt has marked, whose mark lines are fainter too and
-## do not run. A commander at work by hand on another seat's gun or key-core has the gateway's
-## words and the time left over it, and a line to the work, in dashes until the work starts.
+## whose gun is; and a contact no Stake out of doubt has marked, which is hollow (M7's sense4-seen)
+## and whose mark lines are fainter too and do not run. A commander at work by hand on another seat's
+## gun or key-core has the gateway's words and the time left over it, and a line to the work, in dashes
+## until the work starts.
 ## PLACEHOLDER: the tampering marks' looks and colours — OWNER, at M6's demo.
 const TAMPER_LIFT := HOLDFAST_LIFT + BOOK_LIFT * 2.0
 const TAMPER_PIXEL := 0.06
@@ -176,6 +184,13 @@ const UNTOLD_COLOUR := Color(1.0, 1.0, 1.0)
 const UNTOLD_DASH := 0.4
 const UNTOLD_WIDTH := 0.18
 const UNTOLD_GAP := 0.2
+## An unconfirmed contact's edges: how wide they are drawn, in voxels, and how many sides a round
+## shape's are drawn with, an upright on every third; and how far over the words under it the word
+## "unconfirmed" stands, in the label's own pixels, so the two stay apart from every angle.
+## PLACEHOLDER: the hollow contact's edges and its word's place — OWNER, at S6.
+const HOLLOW_WIDTH := 0.1
+const HOLLOW_SIDES := 12
+const UNCONFIRMED_OFFSET := 48.0
 const ARC_LIFT := 0.12
 const ARC_HALF_TURN := PI / 4.0
 const ARC_SEGMENTS := 24
@@ -200,14 +215,15 @@ const CABLE_BROKEN_COLOUR := Color(0.35, 0.80, 1.0, 0.45)
 const CUT_COLOUR := Color(1.0, 0.35, 0.25)
 const CUT_ARM := 0.8
 const DASH := 1.2
-## A mark's line, from the top of the Stake whose machine marked a unit to the unit (S4's slice
-## 3): one line per Stake the view names, in dashes, redrawn every frame as the unit moves.
+## A mark's line, from the top of the Stake whose machine made the mark to what it marked, a unit, a
+## structure or a Stake, in sight or remembered: one line per Stake the view names, in dashes, redrawn
+## every frame as a unit moves (S4's slice 3).
 const MARK_LINE_COLOUR := Color(1.0, 0.30, 0.85, 0.85)
 const MARK_FROM_LIFT := 9.0
 const MARK_TO_LIFT := 2.0
 ## A cable as a ribbon draped over the ground of each column its line crosses (the watch pass's
 ## W5c, decisions-log item 284): its half-width and its lift over the ground, in voxels; and how
-## fast a mark's dashes run from the Stake to the unit, in voxels per second.
+## fast a mark's dashes run from the Stake to what it marked, in voxels per second.
 ## PLACEHOLDER: the ribbon's width and lift and the mark's pulse — OWNER, at the watch pass's demo.
 const RIBBON_HALF_WIDTH := 0.45
 const RIBBON_LIFT := 0.15
@@ -233,6 +249,11 @@ var _markers := {}
 ## as markers of their own: id -> {"ends": Array of two beacon ids, "whole": bool, "cut_at":
 ## Vector3i, or null where the view sent none, "unreported": bool}.
 var _cables := {}
+
+## The contacts the view says the seat remembers and does not see now (M7's sense4-seen), each drawn
+## for its handle: id -> {"node": Node3D, "row": Dictionary, as the bridge sent it}. They are no
+## markers: they never move, and `beacons()` and `structures()` list what is in sight.
+var _remembered := {}
 
 ## The tag of each cable the view says the seat was not told is cut (M7's sense4-own), by its id.
 var _cable_tags := {}
@@ -288,6 +309,7 @@ func take_view(view: Dictionary) -> void:
 		_ground_stale = true
 	if view.has("entities"):
 		_show(view["entities"], false)
+		_show_remembered(view.get("remembered", []), view.get("in_push", false), view.get("in_lull", false))
 
 
 ## The ground the view has under a ray, for the camera's wheel: `hit`, and `at` in the world's
@@ -462,11 +484,11 @@ func marked_by(id: String) -> Array:
 ## Redraws, each frame, what moves with the markers: the straight line of every cable whose run's
 ## ground the view does not hold (dashed when it is broken), the cross of every cut, over the
 ## column the view sent and on its ground when the run is held, and every mark's dashed line from
-## its Stake's top to its unit, its dashes running towards the unit, or fainter and still where
-## the view says the contact is unconfirmed; and the line from a commander at work by hand to its
-## work (M6's tamp4b). A cable whose run's ground is
-## held is a ribbon (`_build_ribbons`, once a view). A line whose end is not drawn as the kind it
-## names (a beacon, a unit) is not drawn either.
+## its Stake's top to what it marked, a unit, a structure or a Stake, in sight or remembered, its
+## dashes running towards it, or fainter and still where the view says the contact is unconfirmed; and
+## the line from a commander at work by hand to its work (M6's tamp4b). A cable whose run's ground is
+## held is a ribbon (`_build_ribbons`, once a view). A line from a Stake that is not drawn is not
+## drawn either.
 func _draw_links() -> void:
 	if _links == null:
 		_links = MeshInstance3D.new()
@@ -523,15 +545,10 @@ func _draw_links() -> void:
 				_line(points, colours, hand, machine, WORK_COLOUR)
 			else:
 				_dashes(points, colours, hand, machine, WORK_COLOUR)
-		if (marker["marked_by"] as Array).is_empty() or marker["kind"] != "unit":
-			continue
-		var unconfirmed: bool = (marker["tampering"] as Dictionary).get("unconfirmed", false)
-		var unit: Vector3 = (marker["node"] as Node3D).position + Vector3(0.0, MARK_TO_LIFT, 0.0)
-		for stake in marker["marked_by"]:
-			if not _is_kind(String(stake), "beacon"):
-				continue
-			var top: Vector3 = (_markers[String(stake)]["node"] as Node3D).position + Vector3(0.0, MARK_FROM_LIFT, 0.0)
-			_dashes(points, colours, top, unit, UNCONFIRMED_LINE_COLOUR if unconfirmed else MARK_LINE_COLOUR, 0.0 if unconfirmed else _pulse)
+		_mark_lines(points, colours, marker["marked_by"], marker["node"], (marker["tampering"] as Dictionary).get("unconfirmed", false))
+	for id in _remembered:
+		var row: Dictionary = _remembered[id]["row"]
+		_mark_lines(points, colours, row.get("marked_by", []), _remembered[id]["node"], row.get("unconfirmed", false))
 	var mesh: ImmediateMesh = _links.mesh
 	mesh.clear_surfaces()
 	link_points = points.size()
@@ -542,6 +559,17 @@ func _draw_links() -> void:
 		mesh.surface_set_color(colours[index])
 		mesh.surface_add_vertex(points[index])
 	mesh.surface_end()
+
+
+## The line of each mark `stakes` hold of what `node` draws, from each Stake's top to it.
+func _mark_lines(points: PackedVector3Array, colours: PackedColorArray, stakes: Array, node: Node3D, unconfirmed: bool) -> void:
+	var body: Vector3 = (node.get_node("Body") as Node3D).position
+	var to := node.transform * Vector3(body.x, MARK_TO_LIFT, body.z)
+	for stake in stakes:
+		if not _is_kind(String(stake), "beacon"):
+			continue
+		var top: Vector3 = (_markers[String(stake)]["node"] as Node3D).position + Vector3(0.0, MARK_FROM_LIFT, 0.0)
+		_dashes(points, colours, top, to, UNCONFIRMED_LINE_COLOUR if unconfirmed else MARK_LINE_COLOUR, 0.0 if unconfirmed else _pulse)
 
 
 ## Builds every cable's ribbon over its run's ground into one mesh, once a view (`_show`): the
@@ -808,6 +836,105 @@ func _show(entities: Array, snap: bool) -> void:
 	_ground_stale = false
 	_build_ribbons()
 	_tag_cables()
+
+
+## Draws the contacts the seat remembers, `rows` as the bridge sent them (M7's sense4-seen): the
+## complete list, so one that is not in it is gone, and nothing leaves by its age. A row that says
+## the same but for its ages and its marks keeps its figure, and only its words change. A Stake's
+## handle is said in a Lull alone: one first seen in a Push has no name to say until the next Lull.
+func _show_remembered(rows: Array, in_push: bool, in_lull: bool) -> void:
+	var drawn := {}
+	for row in rows:
+		var id := String(row["id"])
+		var node: Node3D = null
+		if _remembered.has(id) and _same_memory(_remembered[id]["row"], row):
+			node = _remembered[id]["node"]
+		else:
+			node = remembered_figure(row)
+			# A look this script cannot draw was said in the log.
+			if node == null:
+				continue
+			_holder.add_child(node)
+		var called := String(row["title"])
+		if row["kind"] == "beacon":
+			called = Strings.text("remembered_stake", {"name": id}) if in_lull else Strings.text("remembered_stake_unnamed")
+		(node.get_node("Words") as Label3D).text = Strings.seen_words(called, row, in_push)
+		drawn[id] = {"node": node, "row": row}
+	for id in _remembered:
+		if not drawn.has(id) or drawn[id]["node"] != _remembered[id]["node"]:
+			(_remembered[id]["node"] as Node).queue_free()
+	_remembered = drawn
+
+
+## Whether two rows of one remembered contact are drawn by the same figure: every word of them but
+## the ages, which are only said, and the marks, whose lines are drawn every frame.
+static func _same_memory(was: Dictionary, now: Dictionary) -> bool:
+	for key in ["kind", "subtype", "owner", "at", "title", "look", "step", "unconfirmed"]:
+		if was.get(key) != now.get(key):
+			return false
+	return true
+
+
+## The figure of a contact the seat remembers, from its `row`: its kind's own marker, where it was
+## seen, with none of what only a thing in sight has; null for a look this script cannot draw.
+func remembered_figure(row: Dictionary) -> Node3D:
+	var shape := {"id": row["id"], "kind": row["kind"], "subtype": row["subtype"], "owner": row["owner"]}
+	if row.has("look"):
+		shape["look"] = row["look"]
+	var node := _marker_for(shape)
+	if node != null:
+		dress_remembered(node, row)
+	return node
+
+
+## Dresses `node`, a figure with its `Body` in its owner's colour, as `row` is remembered: where it
+## was seen, `Words` over it to fill in, and the ash of its step inside an outline, or hollow with
+## the word where the row is unconfirmed.
+static func dress_remembered(node: Node3D, row: Dictionary) -> void:
+	var at: Vector3i = row["at"]
+	node.position = Vector3(at.x + 0.5, at.z, at.y + 0.5)
+	var body: MeshInstance3D = node.get_node("Body")
+	var fill := _fill_of(node)
+	var colour := fill.albedo_color
+	fill.emission_enabled = false
+	var words := _mark("Words", "", REPORT_COLOUR, NEWS_PIXEL, 0.0)
+	words.position = Vector3(body.position.x, body.position.y * 2.0 + BAR_LIFT + NAME_LIFT, body.position.z)
+	node.add_child(words)
+	if row.get("unconfirmed", false):
+		_set_hollow(node, colour, true)
+		var tag := _unconfirmed_tag(true)
+		tag.position = words.position
+		node.add_child(tag)
+		return
+	node.add_child(_outline(body, colour))
+	var step := String(row["step"])
+	if REPORT_ASH.has(step):
+		fill.albedo_color = colour.lerp(ASH_COLOUR, REPORT_ASH[step])
+	else:
+		push_warning(Strings.text("report_step_unnamed", {"step": step}))
+
+
+## The remembered contacts drawn, by handle, each row as sent, for a check.
+func remembered_rows() -> Dictionary:
+	var out := {}
+	for id in _remembered:
+		out[id] = (_remembered[id]["row"] as Dictionary).duplicate(true)
+	return out
+
+
+## The figure drawn for the remembered contact the view calls `id`, or null.
+func remembered_node(id: String) -> Node3D:
+	return _remembered[id]["node"] if _remembered.has(id) else null
+
+
+## The figure drawn for the Stake or the structure of `holder`'s the seat remembers at `at`, or null:
+## how the editor, whose briefing tells the same contact by its place, draws none of its own over it.
+func remembered_at(holder: String, at: Vector3i) -> Node3D:
+	for id in _remembered:
+		var row: Dictionary = _remembered[id]["row"]
+		if row["kind"] != "unit" and row["owner"] == holder and row["at"] == at:
+			return _remembered[id]["node"]
+	return null
 
 
 ## Whether a drawn marker still has the shape and colour `entity` asks for: its kind, its
@@ -1118,9 +1245,10 @@ func _set_tampering(marker: Dictionary, entity: Dictionary) -> void:
 	var named := node.get_node_or_null("Name") as Label3D
 	if named != null:
 		named.text = Strings.text("structure_stripped", {"title": marker["name"]}) if sent.get("stripped", false) else marker["name"]
+	_set_hollow(node, marker["colour"], sent.get("unconfirmed", false))
 	if sent.is_empty():
 		return
-	var marks := _tampering(sent)
+	var marks := _tampering(sent, named != null)
 	var body: Node3D = node.get_node("Body")
 	# Over a Stake's other marks; over anything else, clear of its bar and its name. A body's
 	# middle stands half its height over the marker's feet.
@@ -1128,10 +1256,11 @@ func _set_tampering(marker: Dictionary, entity: Dictionary) -> void:
 	node.add_child(marks)
 
 
-## The marks for one marker's `sent` tampering: a question mark for a Stake in doubt or an
-## unconfirmed contact, an exclamation mark for a stripped gun, beside the doubt where a core has
-## both, and the gateway's words for a commander's work with the time left.
-static func _tampering(sent: Dictionary) -> Node3D:
+## The marks for one marker's `sent` tampering: a question mark for a Stake in doubt, an exclamation
+## mark for a stripped gun, beside the doubt where a core has both, the word over an unconfirmed
+## contact, clear of its name (`has_name`) and of any other mark, and the gateway's words for a
+## commander's work with the time left.
+static func _tampering(sent: Dictionary, has_name: bool) -> Node3D:
 	var marks := Node3D.new()
 	marks.name = "Tampering"
 	var both: bool = sent.get("in_doubt", false) and sent.get("stripped", false)
@@ -1140,11 +1269,19 @@ static func _tampering(sent: Dictionary) -> Node3D:
 	if sent.get("stripped", false):
 		marks.add_child(_mark("Stripped", Strings.text("mark_stripped"), STRIPPED_COLOUR, TAMPER_PIXEL, TAMPER_SPACING if both else 0.0))
 	if sent.get("unconfirmed", false):
-		marks.add_child(_mark("Unconfirmed", Strings.text("mark_unconfirmed"), DOUBT_COLOUR, TAMPER_PIXEL, 0.0))
+		marks.add_child(_unconfirmed_tag(has_name or sent.size() > 1))
 	if sent.has("hand_work"):
 		var work: Dictionary = sent["hand_work"]
 		marks.add_child(_mark("Work", Strings.text("hand_work", {"title": work["title"], "left": work["left"]}), WORK_COLOUR, WORK_PIXEL, 0.0))
 	return marks
+
+
+## The word over an unconfirmed contact, `over_words` when others stand at its place or under it.
+static func _unconfirmed_tag(over_words: bool) -> Label3D:
+	var tag := _mark("Unconfirmed", Strings.text("mark_unconfirmed"), DOUBT_COLOUR, NEWS_PIXEL, 0.0)
+	if over_words:
+		tag.offset = Vector2(0.0, UNCONFIRMED_OFFSET)
+	return tag
 
 
 ## Draws what the view sent of the seat's news of one marker (M7's sense4-own): `last_report`,
@@ -1240,8 +1377,7 @@ static func _outline(body: MeshInstance3D, colour: Color) -> MeshInstance3D:
 	return outline
 
 
-## A white dashed outline round `body`, along the edges of the box that holds it: each dash two
-## strips crossed at right angles, so it has its width from every side.
+## A white dashed outline round `body`, along the edges of the box that holds it.
 static func _untold_outline(body: MeshInstance3D) -> MeshInstance3D:
 	var box := body.mesh.get_aabb().grow(UNTOLD_GAP)
 	var points := PackedVector3Array()
@@ -1250,30 +1386,85 @@ static func _untold_outline(body: MeshInstance3D) -> MeshInstance3D:
 		for axis in [1, 2, 4]:
 			if (from & axis) == 0:
 				_dashes(points, colours, box.get_endpoint(from), box.get_endpoint(from | axis), UNTOLD_COLOUR, 0.0, UNTOLD_DASH)
+	var outline := _strips(points, UNTOLD_WIDTH, UNTOLD_COLOUR)
+	outline.name = "Untold"
+	outline.position = body.position
+	return outline
+
+
+## The lines of `points`, two points a line, `width` wide in `colour`: each two strips crossed at
+## right angles, so it has its width from every side.
+static func _strips(points: PackedVector3Array, width: float, colour: Color) -> MeshInstance3D:
 	var strips := PackedVector3Array()
 	for i in range(0, points.size(), 2):
 		var from := points[i]
 		var to := points[i + 1]
 		var along := (to - from).normalized()
-		# The dashes run along the axes, so the next axis round is across them.
-		for across in [Vector3(along.y, along.z, along.x), Vector3(along.z, along.x, along.y)]:
-			var half: Vector3 = across * UNTOLD_WIDTH * 0.5
+		var side := along.cross(Vector3.RIGHT if absf(along.y) > 0.9 else Vector3.UP).normalized()
+		for across in [side, along.cross(side)]:
+			var half: Vector3 = across * width * 0.5
 			strips.append_array([from - half, from + half, to + half, from - half, to + half, to - half])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = strips
-	var dashes := ArrayMesh.new()
-	dashes.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var paint := StandardMaterial3D.new()
-	paint.albedo_color = UNTOLD_COLOUR
+	paint.albedo_color = colour
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
-	dashes.surface_set_material(0, paint)
-	var outline := MeshInstance3D.new()
-	outline.name = "Untold"
-	outline.mesh = dashes
-	outline.position = body.position
-	return outline
+	mesh.surface_set_material(0, paint)
+	var lines := MeshInstance3D.new()
+	lines.mesh = mesh
+	return lines
+
+
+## Makes `node` hollow, the edges of its body and its nose in `colour` with neither drawn, or solid
+## again.
+static func _set_hollow(node: Node3D, colour: Color, hollow: bool) -> void:
+	var drawn := node.get_node_or_null("Hollow")
+	if (drawn != null) == hollow:
+		return
+	var points := PackedVector3Array()
+	for part in ["Body", "Nose"]:
+		var solid := node.get_node_or_null(part) as MeshInstance3D
+		if solid == null:
+			continue
+		solid.visible = not hollow
+		for point in _edges(solid.mesh):
+			points.append(solid.position + point)
+	if hollow:
+		var frame := _strips(points, HOLLOW_WIDTH, Color(colour.r, colour.g, colour.b))
+		frame.name = "Hollow"
+		# The lowest edges lie on the ground, not half in it.
+		frame.position = Vector3(0.0, HOLLOW_WIDTH, 0.0)
+		node.add_child(frame)
+	else:
+		node.remove_child(drawn)
+		drawn.queue_free()
+
+
+## The edges of a marker's mesh about its own middle, two points an edge: a round one's two rims with
+## uprights between them, and any other's box.
+static func _edges(mesh: Mesh) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	if mesh is CylinderMesh:
+		var round_one: CylinderMesh = mesh
+		var top := Vector3(0.0, round_one.height * 0.5, 0.0)
+		for side in HOLLOW_SIDES:
+			var here := _on_sphere(TAU * float(side) / float(HOLLOW_SIDES), 0.0)
+			var next := _on_sphere(TAU * float(side + 1) / float(HOLLOW_SIDES), 0.0)
+			points.append_array([here * round_one.top_radius + top, next * round_one.top_radius + top])
+			points.append_array([here * round_one.bottom_radius - top, next * round_one.bottom_radius - top])
+			if side % 3 == 0:
+				points.append_array([here * round_one.bottom_radius - top, here * round_one.top_radius + top])
+		return points
+	var box := mesh.get_aabb()
+	for from in 8:
+		for axis in [1, 2, 4]:
+			if (from & axis) == 0:
+				points.append_array([box.get_endpoint(from), box.get_endpoint(from | axis)])
+	return points
 
 
 ## Tags each cable the view says the seat was not told is cut, over its cut, or its middle where
@@ -1510,14 +1701,17 @@ func ring_of(id: String) -> int:
 	return int(_markers[id]["ring"])
 
 
+## The colour a thing of `holder`'s is drawn in, "" for nobody's.
+func seat_colour(holder: String) -> Color:
+	if holder == "":
+		return NOBODY_COLOUR
+	return OWN_COLOUR if holder == my_seat else OTHER_COLOUR
+
+
 func _marker_for(entity: Dictionary) -> Node3D:
 	var kind := String(entity["kind"])
-	var holder := String(entity["owner"])
-	var colour := NOBODY_COLOUR
-	if holder != "":
-		colour = OWN_COLOUR if holder == my_seat else OTHER_COLOUR
 	var material := StandardMaterial3D.new()
-	material.albedo_color = colour
+	material.albedo_color = seat_colour(String(entity["owner"]))
 	var mesh: PrimitiveMesh = BoxMesh.new()
 	var size := Vector3(1.0, 1.0, 1.0)
 	# Where the body's middle sits over the marker's feet: half its height up, and for a look wider
@@ -1568,6 +1762,7 @@ func _marker_for(entity: Dictionary) -> Node3D:
 	if kind == "unit":
 		# The way it faces: a nose on its front, which is the marker's +z.
 		var nose := MeshInstance3D.new()
+		nose.name = "Nose"
 		var tip := BoxMesh.new()
 		tip.size = Vector3(0.3, 0.3, 0.5)
 		tip.material = material
