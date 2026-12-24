@@ -20,10 +20,11 @@
 //! re-minted).
 //!
 //! The stamp is the feed's own [`ViewFeed::seq`], bumped once per stepped
-//! tick, once per attach, phase change and fog-policy change, and once more
-//! inside [`ViewFeed::refresh`] whenever a viewer's own sight turns out to
-//! have moved since it last looked -- so that the delivery rule cannot be
-//! broken by a caller that forgot.
+//! tick, once per attach, phase change and fog-policy change. Each viewer adds a
+//! count of its own ([`ViewerState::stamp`]), moved inside [`ViewFeed::refresh`]
+//! whenever its own sight turns out to have moved since it last looked -- so
+//! that the delivery rule cannot be broken by a caller that forgot, and no
+//! viewer's stamp tells it that another's sight moved.
 //!
 //! It is deliberately **not** a sim tick: a Lull and a recap consume none, and
 //! a seat's view changes in both -- a beacon it may see comes into a sphere, a
@@ -33,10 +34,10 @@
 //! # The delta rule is about WIRE BYTES, and that is what makes it leak-proof
 //!
 //! For each viewer the feed keeps, **for modified chunks only**, the bytes
-//! that viewer is entitled to -- the current byte where the viewer is unfogged
-//! or its [`Vision`] reaches that voxel, and the **generated** byte everywhere
-//! else -- and the stamp at which those bytes last changed. A chunk is in a
-//! delta *if and only if its bytes for that viewer changed*.
+//! that viewer is entitled to and the stamp at which those bytes last changed:
+//! a column in sight of the viewer's [`Vision`] as it stands, and any other as
+//! the seat was last told it stood (below). A chunk is in a delta *if and only
+//! if its bytes for that viewer changed*.
 //!
 //! Three things follow, and they are the whole design:
 //!
@@ -52,28 +53,36 @@
 //! * a chunk nobody has ever written is the generated chunk for everybody, so
 //!   it is encoded once, at attach, and served from there.
 //!
-//! # The generated map is served whole (decisions-log item 107 (1))
+//! # Ground out of sight is drawn as the seat last knew it
 //!
-//! What is fogged is what *changes* the terrain and what *stands on* it, voxel
-//! by voxel. The generated map itself is not: `main` already serves the match
-//! seed to every seat as "not a secret", the map is a pure function of that
-//! seed and the rules table, and the travel estimator already prices every leg
-//! as known ground.
+//! The generated map is served whole (decisions-log item 107 (1)): the match
+//! seed is no secret, and the map is a pure function of it and the rules
+//! table. What is fogged is what has *changed* since and what *stands on* it.
 //!
-//! PLACEHOLDER: real terrain fog in the view — owner, at S4, with the knowledge store's mask (S3's plan, decision 2: S3-05 moved to S4).
-//! With the knowledge store, real terrain
-//! fog (never seen, last known, the x1.5 cost bound) arrives as **one** mask
-//! that feeds both this view and `RouteAdapter::with_unknown_columns`, so the
-//! camera and the editor's dashed legs cannot disagree. The wire is ready for
-//! it: `ViewChunk`'s comment says a decoder draws nothing for a material value
-//! it does not know.
+//! A changed column the seat does not see now is composed from the seat's own
+//! ground ([`SeatGround`]; M7's `sense2-ground`; `docs/design/sensing.md`,
+//! section 5): the generated column cut or filled to the height the seat was
+//! told, topped with what it was told lies there, a wall from its footing.
+//! What waits its turn in the seat's queue is laid over it, since the seat has
+//! been told of it. The world's own byte there is read for one thing: the
+//! seat's own walls and cables are drawn as they stand, wherever they are.
+//!
+//! So a crater a scout saw is drawn from its report on, whether anybody still
+//! looks at it, and a second blast there that nobody saw is not. What only the
+//! commander saw is drawn while it looks, since that is told as it is seen,
+//! and again once the commander has told it at a Stake or the Push is over.
+//!
+//! [`SeenCells`] is the other half: which cells of the map the seat has ever
+//! seen, so that a client can dim the rest.
 
 use pharmakos_proto::chunk_rle;
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
 use pharmakos_proto::said;
+use pharmakos_sim::ground::{Column, SeatGround};
+use pharmakos_sim::survey::{CELL_VOXELS, cell_of};
 use pharmakos_sim::tables::SeatId;
-use pharmakos_sim::voxels::VoxelStore;
+use pharmakos_sim::voxels::{Material, TerrainKind, VoxelStore};
 use std::collections::BTreeSet;
 
 use pharmakos_sim::math::quantity::Tick;
@@ -105,7 +114,9 @@ pub const MAX_FOREIGN_HANDLES: usize = 1_024;
 /// no item comes near the budget (the largest chunk is [`MAX_CHUNK_LISTED_BYTES`],
 /// held below it at compile time), so a page is at most the budget, and the
 /// answer at most the budget and its envelope, within
-/// `pharmakos_proto::transport::MAX_ANSWER_BYTES` (`tests/outgoing.rs`).
+/// `pharmakos_proto::transport::MAX_ANSWER_BYTES` (`tests/outgoing.rs`). A
+/// completing page's seen cells ([`SeenCells`]) are its envelope's: a byte for
+/// each cell of the map.
 ///
 /// PLACEHOLDER: a view page's 512 KiB of chunks and entities — owner, at hardening, with the rate limits.
 /// A working number: it keeps the committed whole-map keyframe (286 411
@@ -220,11 +231,21 @@ pub struct Sight {
     /// True when the fog policy has lifted for this viewer, so every voxel of
     /// every chunk is its own.
     pub unfogged: bool,
-    /// A digest of whatever else decides what the viewer sees -- every one
-    /// of its own sensors that tells it what it sees, by the sim's told rule.
-    /// When this changes, every modified chunk is recomputed for the viewer
-    /// rather than only the ones the world touched.
+    /// A digest of whatever else decides what the viewer is shown -- every one
+    /// of its own sensors that tells it what it sees, by the sim's told rule,
+    /// and the ground it was told of. When this changes, every modified chunk
+    /// is recomputed for the viewer rather than only the ones the world
+    /// touched.
     pub key: u64,
+}
+
+/// Which of the map's cells a viewer has seen (`gp.api.v1.SeenCells`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SeenCells {
+    /// The cells in one row, along x.
+    pub width: u32,
+    /// One byte a cell, 1 for seen and 0 for not, row by row.
+    pub cells: Vec<u8>,
 }
 
 /// One modified chunk's bytes as one viewer is entitled to them.
@@ -245,7 +266,12 @@ struct Entitled {
 struct ViewerState {
     viewer: Viewer,
     entitled: Vec<Entitled>,
+    /// The cells it has seen; `None` until it is first refreshed.
+    seen: Option<SeenCells>,
+    /// The feed's stamp when this viewer was last refreshed.
     refreshed_at: u64,
+    /// How many times its sight has moved between two refreshes.
+    sight_moves: u64,
     sight: Sight,
     /// Opaque handles, in the order this viewer first saw each thing.
     units: Vec<(u64, String)>,
@@ -287,7 +313,9 @@ impl ViewerState {
         ViewerState {
             viewer,
             entitled: Vec::new(),
+            seen: None,
             refreshed_at: 0,
+            sight_moves: 0,
             sight: Sight {
                 unfogged: false,
                 key: 0,
@@ -305,6 +333,12 @@ impl ViewerState {
             unnamed: Vec::new(),
             listed_at: None,
         }
+    }
+
+    /// This viewer's own stamp while the feed's is `seq`: what its chunks are
+    /// stamped with and its cursors carry.
+    const fn stamp(&self, seq: u64) -> u64 {
+        seq.saturating_add(self.sight_moves)
     }
 }
 
@@ -622,9 +656,9 @@ impl ViewFeed {
     /// change. Bumping too often costs a recomputation; bumping too seldom
     /// loses a change, so this is called from the places that cannot be missed
     /// rather than from the places that are interesting -- and
-    /// [`ViewFeed::refresh`] bumps once more on its own when a viewer's sight
-    /// has moved, which is the backstop for a caller that changed the policy
-    /// and did not.
+    /// [`ViewFeed::refresh`] moves a viewer's own stamp when its sight has
+    /// moved, which is the backstop for a caller that changed the policy and
+    /// did not.
     pub const fn bump(&mut self) {
         if self.view_id != 0 {
             self.seq = self.seq.saturating_add(1);
@@ -681,19 +715,24 @@ impl ViewFeed {
     /// cursor, and only a chunk whose bytes really change for the viewer is
     /// stamped, so a write it cannot see changes nothing it is sent.
     ///
-    /// # A sight change stamps the feed itself
+    /// `ground` is what the viewer's seat was told of the ground, and the key
+    /// of `sight` covers it, so news of the ground is sent when it is told.
+    /// `None` for a spectator, and for a seat told nothing.
     ///
-    /// A recomputed chunk is stamped with the feed's **current** stamp, and
+    /// # A sight change moves the viewer's own stamp
+    ///
+    /// A recomputed chunk is stamped with the viewer's **current** stamp, and
     /// [`ViewFeed::page`] delivers a chunk only when that stamp is strictly
     /// later than the cursor's. A viewer already caught up therefore carries
-    /// `from_seq == seq`, and a sight change that moved no stamp would
+    /// that very stamp, and a sight change that moved no stamp would
     /// recompute its chunks into `changed_at == from_seq` and deliver them
     /// **never**. Every caller does bump before it changes the policy, but an
     /// invariant that lives in three call sites is an invariant with a hole
     /// in it, so the bump is here as well: a sight that differs from the one
     /// this viewer was last refreshed at moves the stamp before anything is
-    /// stamped with it. The cost of the extra bump is nothing -- a stamp
-    /// nobody's bytes carry changes nobody's delta.
+    /// stamped with it. It is the viewer's own, since a cursor carries it: on a
+    /// shared one, a seat would read from its own cursors when another seat's
+    /// sensors moved or it was told of the ground.
     ///
     /// # Errors
     ///
@@ -705,18 +744,9 @@ impl ViewFeed {
         sight: Sight,
         voxels: &VoxelStore,
         vision: &V,
+        ground: Option<&SeatGround<'_>>,
     ) -> Result<(), Error> {
         let index = slot_of(&mut self.viewers, viewer);
-        // A viewer seeing this feed for the first time needs no bump: it has
-        // no cursor yet, and its keyframe is stamped with whatever the feed
-        // is on. A viewer whose sight *moved* does: see the note above.
-        let moved = self
-            .viewers
-            .get(index)
-            .is_some_and(|state| state.refreshed_at != 0 && state.sight != sight);
-        if moved {
-            self.bump();
-        }
         let ViewFeed {
             seq,
             generated,
@@ -728,6 +758,13 @@ impl ViewFeed {
         let state = viewers.get_mut(index).ok_or_else(|| {
             Error::internal("the view feed lost the viewer slot it had just made")
         })?;
+        // A viewer seeing this feed for the first time needs no new stamp: it
+        // has no cursor yet, and its keyframe is stamped with whatever the feed
+        // is on. A viewer whose sight *moved* does: see the note above.
+        if state.refreshed_at != 0 && state.sight != sight {
+            state.sight_moves = state.sight_moves.saturating_add(1);
+        }
+        let own = state.stamp(*seq);
         // Any write since this viewer last looked, wherever it landed.
         let mut ground_moved = false;
         for chunk in modified.iter() {
@@ -738,10 +775,18 @@ impl ViewFeed {
             ground_moved |= stamp > state.refreshed_at;
         }
         let whole = state.sight != sight || state.refreshed_at == 0 || ground_moved;
-        let seat = match viewer {
-            Viewer::Seat(seat) => Some(seat),
-            Viewer::Spectator { .. } | Viewer::Admin => None,
+        let eyes = Eyes {
+            seat: match viewer {
+                Viewer::Seat(seat) => Some(seat),
+                Viewer::Spectator { .. } | Viewer::Admin => None,
+            },
+            unfogged: sight.unfogged,
+            vision,
+            ground,
         };
+        if whole {
+            state.seen = Some(seen_cells(voxels, &eyes)?);
+        }
 
         for chunk in modified.iter() {
             let index = slot(*chunk)?;
@@ -756,13 +801,13 @@ impl ViewFeed {
                 .get(index)
                 .map(Vec::as_slice)
                 .ok_or_else(|| unmapped(*chunk))?;
-            let bytes = entitled_bytes(*chunk, voxels, base, seat, sight.unfogged, vision)?;
+            let bytes = entitled_bytes(*chunk, voxels, base, &eyes)?;
             if let Some(at) = state.entitled.iter().position(|held| held.chunk == *chunk) {
                 if let Some(held) = state.entitled.get_mut(at)
                     && held.bytes != bytes
                 {
                     held.bytes = bytes;
-                    held.changed_at = *seq;
+                    held.changed_at = own;
                 }
             } else {
                 // A chunk entering this viewer's list for the FIRST time has
@@ -773,7 +818,7 @@ impl ViewFeed {
                 // would say "something happened over there". So the stamp is
                 // zero unless the bytes really differ from the map everybody
                 // already has.
-                let changed_at = if bytes == base { 0 } else { *seq };
+                let changed_at = if bytes == base { 0 } else { own };
                 state.entitled.push(Entitled {
                     chunk: *chunk,
                     bytes,
@@ -788,6 +833,27 @@ impl ViewFeed {
         Ok(())
     }
 
+    /// Which of the map's cells `viewer` has seen, as it was last refreshed.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for a viewer never refreshed.
+    pub fn seen_cells(&self, viewer: Viewer) -> Result<&SeenCells, Error> {
+        self.refreshed(viewer)?.seen.as_ref().ok_or_else(unmade)
+    }
+
+    /// What the feed holds for `viewer`.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for a viewer never refreshed.
+    fn refreshed(&self, viewer: Viewer) -> Result<&ViewerState, Error> {
+        self.viewers
+            .iter()
+            .find(|state| state.viewer == viewer)
+            .ok_or_else(unmade)
+    }
+
     /// One page of the view for a viewer that has been refreshed.
     ///
     /// `cursor` is `None` for a keyframe. The listing is every chunk of the
@@ -796,16 +862,19 @@ impl ViewFeed {
     ///
     /// # Errors
     ///
-    /// [`crate::error::Code::Internal`] for a listed chunk the attached map
-    /// does not hold, or whose origin the store cannot place.
+    /// [`crate::error::Code::Internal`] for a viewer never refreshed, and for a
+    /// listed chunk the attached map does not hold, or whose origin the store
+    /// cannot place.
     pub fn page(
         &self,
         viewer: Viewer,
         cursor: Option<ViewCursor>,
         voxels: &VoxelStore,
     ) -> Result<ViewPage, Error> {
+        let state = self.refreshed(viewer)?;
+        let now = state.stamp(self.seq);
         let (from_seq, to_seq, start) = match cursor {
-            None => (0, self.seq, 0),
+            None => (0, now, 0),
             // A place in the listing's entities: its chunks are all sent.
             Some(held) if held.entities.is_some() => {
                 return Ok(ViewPage {
@@ -821,25 +890,19 @@ impl ViewFeed {
                     spent: 0,
                 });
             }
-            Some(held) if held.index == 0 => (held.from_seq, self.seq, 0),
+            Some(held) if held.index == 0 => (held.from_seq, now, 0),
             Some(held) => (held.from_seq, held.to_seq, held.index),
         };
-        let state = self.viewers.iter().find(|state| state.viewer == viewer);
 
         let listing: Vec<u32> = if from_seq == 0 {
             (start..voxels.chunk_count()).collect()
         } else {
-            // A viewer this feed has never refreshed holds no entitled bytes,
-            // so nothing has changed for it: an empty delta, which is exact.
-            match state {
-                Some(state) => state
-                    .entitled
-                    .iter()
-                    .filter(|held| held.changed_at > from_seq && held.chunk >= start)
-                    .map(|held| held.chunk)
-                    .collect(),
-                None => Vec::new(),
-            }
+            state
+                .entitled
+                .iter()
+                .filter(|held| held.changed_at > from_seq && held.chunk >= start)
+                .map(|held| held.chunk)
+                .collect()
         };
 
         let mut chunks: Vec<(Voxel, Vec<u8>)> = Vec::new();
@@ -1032,13 +1095,12 @@ impl ViewFeed {
     ///
     /// [`crate::error::Code::Internal`] for a chunk the attached map does not
     /// hold.
-    fn bytes_for(&self, state: Option<&ViewerState>, chunk: u32) -> Result<Vec<u8>, Error> {
-        if let Some(held) = state.and_then(|state| {
-            state
-                .entitled
-                .iter()
-                .find(|entitled| entitled.chunk == chunk)
-        }) {
+    fn bytes_for(&self, state: &ViewerState, chunk: u32) -> Result<Vec<u8>, Error> {
+        if let Some(held) = state
+            .entitled
+            .iter()
+            .find(|entitled| entitled.chunk == chunk)
+        {
             return Ok(held.bytes.clone());
         }
         self.generated
@@ -1826,17 +1888,91 @@ fn slot_of(viewers: &mut Vec<ViewerState>, viewer: Viewer) -> usize {
     viewers.len().saturating_sub(1)
 }
 
-/// One chunk's bytes as `seat` is entitled to them, run-length encoded.
+/// Who a view is composed for, and by what it is shown the ground.
+struct Eyes<'a, V: Vision> {
+    /// The viewer's seat; `None` for a spectator.
+    seat: Option<SeatId>,
+    unfogged: bool,
+    /// What the seat sees now.
+    vision: &'a V,
+    /// What the seat was told of the ground; `None` for a spectator, and for a
+    /// seat told nothing.
+    ground: Option<&'a SeatGround<'a>>,
+}
+
+impl<V: Vision> Eyes<'_, V> {
+    /// The column at `(x, y)` as the seat was last told it stood, what waits
+    /// its turn included; `None` for one it was told nothing of.
+    fn told(&self, x: i32, y: i32) -> Option<Column> {
+        let ground = self.ground?;
+        let column = ground.grid().column(x, y)?;
+        ground
+            .queued(column)
+            .or_else(|| ground.told(column))
+            .map(|learnt| learnt.what)
+    }
+}
+
+/// The map's cells as `eyes` has seen them: every one for a viewer the fog is
+/// lifted for; else those the seat was told it has seen, and those whose
+/// middle column it sees now, which is how the commander's are seen until it
+/// tells them.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a map with more cells than a cell's id
+/// can name.
+fn seen_cells<V: Vision>(voxels: &VoxelStore, eyes: &Eyes<'_, V>) -> Result<SeenCells, Error> {
+    let [size_x, size_y, _] = voxels.size();
+    let edge = CELL_VOXELS.unsigned_abs();
+    let (width, rows) = (size_x.div_ceil(edge), size_y.div_ceil(edge));
+    let half = CELL_VOXELS.div_euclid(2);
+    let middle = |cell: u32| {
+        i32::try_from(cell)
+            .ok()
+            .and_then(|cell| cell.checked_mul(CELL_VOXELS)?.checked_add(half))
+            .ok_or_else(|| Error::internal(said!("a map {} cells long", cell)))
+    };
+    let mut cells: Vec<u8> = Vec::new();
+    for row in 0..rows {
+        let y = middle(row)?;
+        for cell in 0..width {
+            let x = middle(cell)?;
+            let seen = match eyes.seat {
+                _ if eyes.unfogged => true,
+                None => false,
+                Some(seat) => {
+                    let id = cell_of([x, y])
+                        .ok_or_else(|| Error::internal("a cell of the map has no id"))?;
+                    eyes.ground.is_some_and(|ground| ground.has_seen(id))
+                        || eyes.vision.ground_shown_from(seat, x, y).is_some()
+                }
+            };
+            cells.push(u8::from(seen));
+        }
+    }
+    Ok(SeenCells { width, cells })
+}
+
+/// The voxels of one layer of a chunk, and so the step from a voxel of it to
+/// the one above (`x + 32y + 1024z`, item 92).
+const LAYER: usize = 1024;
+
+/// One chunk's bytes as `eyes` is entitled to them, run-length encoded.
 ///
 /// Built by **inclusion**: the answer starts from the generated map -- which
 /// every viewer is entitled to whole (decisions-log item 107 (1)) -- and a
-/// voxel is replaced by the world's current material only where this viewer
-/// may see it. Nothing is ever redacted out of a current byte, because a
-/// redaction has to know what it is hiding and a mistake in one is a leak.
+/// column is drawn over it only where the seat sees it now or was told of it.
+/// Nothing is ever redacted out of a current byte, because a redaction has to
+/// know what it is hiding and a mistake in one is a leak.
 ///
-/// A voxel whose current material equals the generated one is copied without
-/// asking the vision at all: identical bytes disclose nothing, and skipping
-/// the question is what keeps a chunk with one crater in it cheap.
+/// A column the seat sees is drawn as it stands from its open face up, by a
+/// line of sight to its top surface (M7's `sense1a`), so a wall is never drawn
+/// as a top with its foot hidden and a tunnel under ground nobody opened is
+/// never drawn. One it does not see is drawn as it was told it stood
+/// ([`as_told`]), and one it was told nothing of as the map made it. The vision
+/// is asked once a column, and only where the world or the seat's ground has it
+/// otherwise than the map made it.
 ///
 /// # Errors
 ///
@@ -1850,22 +1986,20 @@ fn entitled_bytes<V: Vision>(
     chunk: u32,
     voxels: &VoxelStore,
     generated: &[u8],
-    seat: Option<SeatId>,
-    unfogged: bool,
-    vision: &V,
+    eyes: &Eyes<'_, V>,
 ) -> Result<Vec<u8>, Error> {
     let world = voxels.chunk_bytes(chunk).ok_or_else(|| unmapped(chunk))?;
-    let Some(seat) = seat else {
+    let Some(seat) = eyes.seat else {
         // A spectator with no fog sees the world whole; one with fog, no
         // sight, and the policy has not lifted: the generated map and nothing
         // of what happened to it.
-        return Ok(if unfogged {
+        return Ok(if eyes.unfogged {
             chunk_rle::encode(world.as_slice())
         } else {
             generated.to_vec()
         });
     };
-    let base = chunk_rle::decode(generated).map_err(|error| {
+    let made = chunk_rle::decode(generated).map_err(|error| {
         Error::internal(said!(
             "chunk {}'s generated bytes, encoded at attach, do not decode: {}",
             pharmakos_proto::json::grammar::escaped(&format!("{chunk}")),
@@ -1874,86 +2008,142 @@ fn entitled_bytes<V: Vision>(
     })?;
     let [ox, oy, oz] = voxels.chunk_origin(chunk).ok_or_else(|| unmapped(chunk))?;
 
-    let mut out: Vec<u8> = Vec::with_capacity(chunk_rle::CHUNK_VOXELS);
-    // From which voxel up the seat is shown each of the chunk's 32 by 32
-    // columns, if at all, asked once a column and only for a column that
-    // changed: a changed column is shown from its open face up or not at all,
-    // by a line of sight to its top surface (M7's `sense1a`), so a wall is
-    // never drawn as a top with its foot hidden, and a tunnel under ground
-    // nobody opened is never drawn.
-    let mut columns: [Option<Option<i32>>; 1024] = [None; 1024];
-    // The store's chunk and the decoded generated chunk are both
-    // `CHUNK_VOXELS` long by construction (the store's array type, and the
-    // codec's refusal of a short run list), so the zip walks every voxel.
-    for (index, (current, pristine)) in world.iter().zip(base.iter()).enumerate() {
-        let (current, pristine) = (*current, *pristine);
-        if current == pristine {
-            out.push(current);
-            continue;
-        }
-        // A seat's own wall is its own, drawn to it wherever it stands, as its
-        // cable below is (the fog table's owner row; decisions-log item 361
-        // (3)): a wall beside a Stake no cable joins to the seat's group is
-        // still listed among its things, as that Stake is at its last report,
-        // and would otherwise be drawn as the ground it was built on. Only the
-        // wall's own voxels: what happened to the ground round it is told by
-        // sight, as ever.
-        if pharmakos_sim::voxels::Material::from_raw(current)
-            .wall_of()
-            .is_some_and(|(owner, _)| owner == seat)
-        {
-            out.push(current);
-            continue;
-        }
-        // Another seat's buried cable is never this seat's to see, wherever
-        // it looks (S4's slice 3; `holdfast.md`, sections 8 and 13: "It
-        // cannot be seen by an enemy"): the voxel is drawn as the map made
-        // it. The generated map holds no cable, so a cable voxel is always a
-        // change from it.
-        // A seat whose fog has lifted (a casual match, a seat out of the
-        // match, a match that has ended) still never sees it (decisions-log
-        // item 269 (1)).
-        match pharmakos_sim::voxels::Material::from_raw(current).cable_of() {
-            Some(owner) if owner != seat => {
-                out.push(pristine);
-                continue;
+    // The columns that stand otherwise than the map made them.
+    let mut changed = [false; LAYER];
+    for (now, made) in world.chunks(LAYER).zip(made.chunks(LAYER)) {
+        if now != made {
+            for (changed, (now, made)) in changed.iter_mut().zip(now.iter().zip(made)) {
+                *changed |= now != made;
             }
-            // A seat's own cable is its own, drawn to it wherever it lies, as
-            // every thing of its own is (the module's fog table: owned by the
-            // seat, yes), buried under ground it does not see included.
-            Some(_) => {
-                out.push(current);
-                continue;
-            }
-            None => {}
         }
-        if unfogged {
-            out.push(current);
-            continue;
-        }
-        // The voxel order inside a chunk is x + 32y + 1024z (item 92), so the
-        // address splits by a shift and a mask and never by a division. A
-        // chunk's index is under 32 768, and a chunk's origin plus 31 is a
-        // voxel of the map, so neither step can overflow.
-        let offset = i32::try_from(index)
-            .map_err(|_| Error::internal(said!("chunk {} has a voxel past i32", chunk)))?;
-        let (x, y, z) = (
+    }
+
+    let mut out = made.clone();
+    for (offset, (at, changed)) in (0_i32..).zip(changed.iter().enumerate()) {
+        // A chunk's origin plus 31 is a voxel of the map: neither sum overflows.
+        let (x, y) = (
             ox.saturating_add(offset & 31),
-            oy.saturating_add((offset >> 5_i32) & 31),
-            oz.saturating_add(offset >> 10_i32),
+            oy.saturating_add(offset >> 5_i32),
         );
-        let memo = usize::try_from(offset & 1023)
-            .ok()
-            .and_then(|column| columns.get_mut(column))
-            .ok_or_else(|| Error::internal(said!("chunk {} has a column past 1024", chunk)))?;
-        let floor = *memo.get_or_insert_with(|| vision.ground_shown_from(seat, x, y));
-        out.push(if floor.is_some_and(|floor| z >= floor) {
-            current
+        // Lifted fog shows every column as it stands.
+        let told = if eyes.unfogged { None } else { eyes.told(x, y) };
+        if !changed && told.is_none() {
+            continue;
+        }
+        let shown_from = if eyes.unfogged {
+            Some(i32::MIN)
         } else {
-            pristine
-        });
+            eyes.vision.ground_shown_from(seat, x, y)
+        };
+        let column = out.iter_mut().skip(at).step_by(LAYER);
+        let stands = world.iter().skip(at).step_by(LAYER);
+        for (z, (out, now)) in (oz..).zip(column.zip(stands)) {
+            let (now, made) = (Material::from_raw(*now), Material::from_raw(*out));
+            let shown = if is_of(now, seat) {
+                // A seat's own wall and its own cable are its own, drawn to it
+                // wherever they stand (decisions-log items 361 (3) and 288):
+                // each is listed among its things, and would otherwise be
+                // drawn as the ground it was built on.
+                now
+            } else {
+                match (shown_from, told) {
+                    (Some(floor), _) if z >= floor && now.cable_of().is_some() => {
+                        ground_of_cable(voxels, made, [x, y, z])?
+                    }
+                    (Some(floor), _) if z >= floor => now,
+                    (None, Some(told)) => as_told(told, seat, made, z),
+                    (Some(_), _) | (None, None) => made,
+                }
+            };
+            *out = shown.raw();
+        }
     }
     Ok(chunk_rle::encode(&out))
+}
+
+/// Whether `material` is a wall `seat` built or a cable it laid.
+fn is_of(material: Material, seat: SeatId) -> bool {
+    material.wall_of().is_some_and(|(owner, _)| owner == seat) || material.cable_of() == Some(seat)
+}
+
+/// The voxel at height `z` of a column `seat` was told stands as `told`, where
+/// the map made it `made`: the generated column cut or filled to its height,
+/// topped with what the seat was told lies there, and a wall from its footing.
+///
+/// A fill is dirt, which is what drones raise ground with; only its top was
+/// told. A wall or a cable of the seat's own is drawn where it stands and
+/// nowhere else, so one it was told of is left out here.
+fn as_told(told: Column, seat: SeatId, made: Material, z: i32) -> Material {
+    let (top, footing) = (i32::from(told.top), i32::from(told.footing));
+    let material = Material::from_raw(told.material);
+    let own = is_of(material, seat);
+    // The footing is the top where there is no wall.
+    if z > top || (own && z > footing) {
+        return Material::AIR;
+    }
+    if !own && z > footing {
+        return material;
+    }
+    if !own && z == top {
+        return ground_beside(material, made);
+    }
+    made_or_filled(made)
+}
+
+/// The ground where the map made `made`: that, or in raised ground the dirt it
+/// was raised with.
+fn made_or_filled(made: Material) -> Material {
+    if made.is_solid() {
+        made
+    } else {
+        Material::DIRT
+    }
+}
+
+/// The ground at a height the map made `made`, read from `beside`: the voxel
+/// there, or the one under another seat's cable that lies there.
+///
+/// Ground only falls, and only dirt is ever laid, so any other kind is never
+/// found higher than the map made it. Where `beside` would be, it is the ground
+/// under a cable, and drawn as such it would show the cable's run as a line of
+/// stone across a floor of dirt.
+fn ground_beside(beside: Material, made: Material) -> Material {
+    let kind = |material: Material| material.terrain().map(|(kind, _)| kind);
+    let may_lie_there = match (kind(beside), kind(made)) {
+        (Some(TerrainKind::Dirt), _) | (Some(_), Some(TerrainKind::Stone)) => true,
+        (beside, there) => made.is_solid() && beside == there,
+    };
+    if may_lie_there {
+        beside
+    } else {
+        made_or_filled(made)
+    }
+}
+
+/// What a seat is shown for another seat's cable in sight at `[x, y, z]`, where
+/// the map made the voxel `made` (S4's slice 3; `holdfast.md`, sections 8 and
+/// 13: "It cannot be seen by an enemy"), its fog lifted or not (decisions-log
+/// item 269 (1)): the ground the cable took the place of, as far as what lies
+/// under it tells ([`ground_beside`]). The seat's own ground holds what lies
+/// under it too ([`pharmakos_sim::ground::column_as_seen`]), so the voxel looks
+/// alike in sight and out of it.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a cable with no ground under it.
+fn ground_of_cable(
+    voxels: &VoxelStore,
+    made: Material,
+    [x, y, z]: [i32; 3],
+) -> Result<Material, Error> {
+    let under = (0..z).rev().find_map(|z| {
+        let under = voxels.get([x, y, z])?;
+        (under.is_solid() && under.cable_of().is_none()).then_some(under)
+    });
+    // The bottom of every column is bedrock, which nothing removes.
+    under
+        .map(|under| ground_beside(under, made))
+        .ok_or_else(|| Error::internal("a cable lies over no ground"))
 }
 
 /// A chunk index as a slot of the feed's per-chunk columns.
@@ -1965,6 +2155,11 @@ fn entitled_bytes<V: Vision>(
 fn slot(chunk: u32) -> Result<usize, Error> {
     usize::try_from(chunk)
         .map_err(|_| Error::internal(said!("chunk {} does not fit this host's usize", chunk)))
+}
+
+/// The refusal for a viewer the feed was never refreshed for.
+fn unmade() -> Error {
+    Error::internal("a view was paged for a viewer it was not made for")
 }
 
 /// The refusal for a chunk the feed or the store does not hold.
@@ -2014,7 +2209,7 @@ mod tests {
     fn a_keyframe_carries_every_chunk_of_the_map() {
         let (mut feed, store) = open();
         let viewer = Viewer::Seat(SeatId::new(0));
-        feed.refresh(viewer, sight(false), &store, &Blind)
+        feed.refresh(viewer, sight(false), &store, &Blind, None)
             .expect("refreshed");
         let page = feed.page(viewer, None, &store).expect("a page");
         assert!(page.complete);
@@ -2109,7 +2304,7 @@ mod tests {
         let (mut feed, mut store) = open();
         let seat = SeatId::new(0);
         let viewer = Viewer::Seat(seat);
-        feed.refresh(viewer, sight(false), &store, &Blind)
+        feed.refresh(viewer, sight(false), &store, &Blind, None)
             .expect("refreshed");
         let caught_up = feed.page(viewer, None, &store).expect("a page").next;
 
@@ -2121,7 +2316,7 @@ mod tests {
         feed.stamp(store.settled());
         assert_eq!(feed.modified(), 1);
 
-        feed.refresh(viewer, sight(false), &store, &Blind)
+        feed.refresh(viewer, sight(false), &store, &Blind, None)
             .expect("refreshed");
         let page = feed.page(viewer, Some(caught_up), &store).expect("a page");
         assert!(page.complete);
@@ -2142,7 +2337,7 @@ mod tests {
         let seat = SeatId::new(0);
         let viewer = Viewer::Seat(seat);
         let blind = KnownVoxels::new();
-        feed.refresh(viewer, sight(false), &store, &blind)
+        feed.refresh(viewer, sight(false), &store, &blind, None)
             .expect("refreshed");
         let start = feed.page(viewer, None, &store).expect("a page").next;
         let mut digests = pharmakos_sim::chunks::ChunkDigests::new(store.chunk_count());
@@ -2153,14 +2348,14 @@ mod tests {
             feed.stamp(store.settled());
         };
         write(&mut feed, &mut store, [4, 4, 1]);
-        feed.refresh(viewer, sight(false), &store, &blind)
+        feed.refresh(viewer, sight(false), &store, &blind, None)
             .expect("refreshed");
         let unseen = feed.page(viewer, Some(start), &store).expect("a page");
         assert!(unseen.chunks.is_empty(), "unseen when made");
         write(&mut feed, &mut store, [40, 4, 1]);
         let mut opened = KnownVoxels::new();
         opened.see(seat, &Voxel { x: 4, y: 4, z: 0 });
-        feed.refresh(viewer, sight(false), &store, &opened)
+        feed.refresh(viewer, sight(false), &store, &opened, None)
             .expect("refreshed");
         let page = feed
             .page(viewer, Some(unseen.next), &store)
@@ -2191,7 +2386,7 @@ mod tests {
         vision.see(seat, &Voxel { x: 4, y: 4, z: 0 });
         let cursor_after = |written: bool| {
             let (mut feed, mut store) = open();
-            feed.refresh(viewer, sight(false), &store, &vision)
+            feed.refresh(viewer, sight(false), &store, &vision, None)
                 .expect("refreshed");
             let start = feed.page(viewer, None, &store).expect("a page").next;
             let mut digests = pharmakos_sim::chunks::ChunkDigests::new(store.chunk_count());
@@ -2201,7 +2396,7 @@ mod tests {
             store.settle(&mut digests);
             feed.bump();
             feed.stamp(store.settled());
-            feed.refresh(viewer, sight(false), &store, &vision)
+            feed.refresh(viewer, sight(false), &store, &vision, None)
                 .expect("refreshed");
             let page = feed.page(viewer, Some(start), &store).expect("a page");
             assert!(page.chunks.is_empty(), "nothing this seat sees changed");
@@ -2221,7 +2416,7 @@ mod tests {
         let viewer = Viewer::Seat(seat);
         let mut vision = KnownVoxels::new();
         vision.see(seat, &Voxel { x: 4, y: 4, z: 0 });
-        feed.refresh(viewer, sight(false), &store, &vision)
+        feed.refresh(viewer, sight(false), &store, &vision, None)
             .expect("refreshed");
         let caught_up = feed.page(viewer, None, &store).expect("a page").next;
         let mut digests = pharmakos_sim::chunks::ChunkDigests::new(store.chunk_count());
@@ -2231,7 +2426,7 @@ mod tests {
         store.settle(&mut digests);
         feed.bump();
         feed.stamp(store.settled());
-        feed.refresh(viewer, sight(false), &store, &vision)
+        feed.refresh(viewer, sight(false), &store, &vision, None)
             .expect("refreshed");
         let page = feed.page(viewer, Some(caught_up), &store).expect("a page");
         let (_, bytes) = page.chunks.first().expect("the chunk");
@@ -2266,7 +2461,7 @@ mod tests {
         let mut vision = KnownVoxels::new();
         vision.see(seat, &place);
 
-        feed.refresh(viewer, sight(false), &store, &vision)
+        feed.refresh(viewer, sight(false), &store, &vision, None)
             .expect("refreshed");
         let caught_up = feed.page(viewer, None, &store).expect("a page").next;
 
@@ -2276,7 +2471,7 @@ mod tests {
         feed.bump();
         feed.stamp(store.settled());
 
-        feed.refresh(viewer, sight(false), &store, &vision)
+        feed.refresh(viewer, sight(false), &store, &vision, None)
             .expect("refreshed");
         let page = feed.page(viewer, Some(caught_up), &store).expect("a page");
         assert_eq!(page.chunks.len(), 1);
@@ -2296,7 +2491,7 @@ mod tests {
     fn the_full_map_unlock_is_the_viewer_becoming_unfogged() {
         let (mut feed, mut store) = open();
         let viewer = Viewer::Seat(SeatId::new(0));
-        feed.refresh(viewer, sight(false), &store, &Blind)
+        feed.refresh(viewer, sight(false), &store, &Blind, None)
             .expect("refreshed");
         let caught_up = feed.page(viewer, None, &store).expect("a page").next;
 
@@ -2305,7 +2500,7 @@ mod tests {
         store.settle(&mut digests);
         feed.bump();
         feed.stamp(store.settled());
-        feed.refresh(viewer, sight(false), &store, &Blind)
+        feed.refresh(viewer, sight(false), &store, &Blind, None)
             .expect("refreshed");
         assert!(
             feed.page(viewer, Some(caught_up), &store)
@@ -2317,7 +2512,7 @@ mod tests {
 
         // The policy lifts. Nothing about the world changed.
         feed.bump();
-        feed.refresh(viewer, sight(true), &store, &Blind)
+        feed.refresh(viewer, sight(true), &store, &Blind, None)
             .expect("refreshed");
         let page = feed.page(viewer, Some(caught_up), &store).expect("a page");
         assert_eq!(page.chunks.len(), 1, "only the modified chunk pages out");
@@ -2330,7 +2525,7 @@ mod tests {
     fn a_sight_change_moves_the_stamp_even_when_the_caller_did_not() {
         let (mut feed, mut store) = open();
         let viewer = Viewer::Seat(SeatId::new(0));
-        feed.refresh(viewer, sight(false), &store, &Blind)
+        feed.refresh(viewer, sight(false), &store, &Blind, None)
             .expect("refreshed");
         let caught_up = feed.page(viewer, None, &store).expect("a page").next;
 
@@ -2339,7 +2534,7 @@ mod tests {
         store.settle(&mut digests);
         feed.bump();
         feed.stamp(store.settled());
-        feed.refresh(viewer, sight(false), &store, &Blind)
+        feed.refresh(viewer, sight(false), &store, &Blind, None)
             .expect("refreshed");
         let caught_up = feed
             .page(viewer, Some(caught_up), &store)
@@ -2348,7 +2543,7 @@ mod tests {
         assert_eq!(caught_up.from_seq, feed.seq(), "the viewer is caught up");
 
         // No bump here, which is the whole point of the test.
-        feed.refresh(viewer, sight(true), &store, &Blind)
+        feed.refresh(viewer, sight(true), &store, &Blind, None)
             .expect("refreshed");
         let page = feed.page(viewer, Some(caught_up), &store).expect("a page");
         assert_eq!(
@@ -2547,7 +2742,7 @@ mod tests {
         let mut feed = ViewFeed::new();
         feed.attach(&store, "m-0001", 11).expect("attached");
         let viewer = Viewer::Seat(SeatId::new(0));
-        feed.refresh(viewer, sight(false), &store, &Blind)
+        feed.refresh(viewer, sight(false), &store, &Blind, None)
             .expect("refreshed");
 
         let mut pages = 0_u32;
@@ -2590,7 +2785,7 @@ mod tests {
     fn a_keyframe_pages_and_the_completing_cursor_is_the_stamp_it_started_at() {
         let (mut feed, store) = open();
         let viewer = Viewer::Seat(SeatId::new(0));
-        feed.refresh(viewer, sight(false), &store, &Blind)
+        feed.refresh(viewer, sight(false), &store, &Blind, None)
             .expect("refreshed");
         let started = feed.seq();
         let page = feed.page(viewer, None, &store).expect("a page");
@@ -2599,6 +2794,153 @@ mod tests {
         assert_eq!(page.next.to_seq, started);
         assert_eq!(page.next.index, 0);
         assert!(!page.next.is_keyframe());
+    }
+
+    /// A column out of sight is the generated one cut or filled to the height
+    /// the seat was told, topped with what lies there, a wall from its footing.
+    #[test]
+    fn a_column_out_of_sight_is_drawn_as_it_was_told() {
+        use super::as_told;
+        use pharmakos_sim::ground::Column;
+        let (me, them) = (SeatId::new(0), SeatId::new(1));
+        let stone = Material::STONE;
+        let (air, dirt) = (Material::AIR, Material::DIRT);
+        // Generated: stone up to 4 under a skin of dirt, air above 5.
+        let made = |z: i32| match z {
+            ..=4 => stone,
+            5 => dirt,
+            _ => air,
+        };
+        let drawn = |top: i16, footing: i16, material: Material| -> Vec<Material> {
+            let told = Column {
+                top,
+                footing,
+                material: material.raw(),
+                open: false,
+            };
+            (2..9)
+                .map(|z| as_told(told, me, made(z), z))
+                .collect::<Vec<_>>()
+        };
+        let cracked = Material::STONE_CRACKED_ONCE;
+        assert_eq!(
+            drawn(3, 3, cracked),
+            [stone, cracked, air, air, air, air, air],
+            "cut to its height"
+        );
+        let scorched = Material::DIRT_CRACKED_ONCE;
+        assert_eq!(
+            drawn(7, 7, scorched),
+            [stone, stone, stone, dirt, dirt, scorched, air],
+            "filled to its height"
+        );
+        for (top, z) in [(5, 3), (7, 5)] {
+            let column = drawn(top, top, cracked);
+            assert_eq!(
+                column.get(z),
+                Some(&dirt),
+                "stone never lies that high: it is what is under a cable"
+            );
+        }
+        let theirs = Material::wall(them, true).expect("a wall");
+        assert_eq!(
+            drawn(6, 3, theirs),
+            [stone, stone, theirs, theirs, theirs, air, air],
+            "a wall in a cut"
+        );
+        assert_eq!(
+            drawn(8, 6, theirs),
+            [stone, stone, stone, dirt, dirt, theirs, theirs],
+            "a wall on a fill"
+        );
+        let mine = Material::wall(me, false).expect("a wall");
+        assert_eq!(
+            drawn(8, 6, mine),
+            [stone, stone, stone, dirt, dirt, air, air],
+            "the seat's own wall is drawn where it stands and nowhere else"
+        );
+        let mine = Material::cable(me).expect("a cable");
+        assert_eq!(
+            drawn(5, 5, mine),
+            [stone, stone, stone, dirt, air, air, air],
+            "and so is its cable"
+        );
+        assert_eq!(drawn(-1, -1, air), [air; 7], "no ground at all");
+    }
+
+    /// Another seat's cable in sight is drawn as the ground it lies in,
+    /// whole, dug down to and raised, a chunk's top layer included: never as a
+    /// hole, as a patch of whole ground in a cracked pit, nor as the stone under
+    /// it across a floor of dirt.
+    #[test]
+    fn another_seats_cable_is_drawn_as_the_ground_it_lies_in() {
+        let them = Material::cable(SeatId::new(1)).expect("a cable");
+        let viewer = Viewer::Seat(SeatId::new(0));
+        let [x, y] = [3, 4];
+        for top in [10, 31] {
+            // The generated ground: stone, and dirt for the top two voxels.
+            let ground = |store: &mut VoxelStore| {
+                for z in 0..=top {
+                    let skin = z >= top - 1;
+                    let made = if skin {
+                        Material::DIRT
+                    } else {
+                        Material::STONE
+                    };
+                    assert!(store.set([x, y, z], made), "on the map");
+                }
+            };
+            let cracked = Material::STONE_CRACKED_ONCE;
+            let whole = vec![([x, y, top], them)];
+            let buried = vec![([x, y, top - 2], them)];
+            let dug = vec![
+                ([x, y, top], Material::AIR),
+                ([x, y, top - 1], Material::AIR),
+                ([x, y, top - 2], them),
+                ([x, y, top - 3], cracked),
+            ];
+            let skin = vec![([x, y, top], Material::AIR), ([x, y, top - 1], them)];
+            let raised = vec![([x, y, top + 1], Material::DIRT), ([x, y, top + 2], them)];
+            for (edits, at, want) in [
+                (whole, top, Material::DIRT),
+                (buried, top - 2, Material::STONE),
+                (dug, top - 2, cracked),
+                (skin, top - 1, Material::DIRT),
+                (raised, top + 2, Material::DIRT),
+            ] {
+                let mut store = VoxelStore::new([32, 32, 64]).expect("a two-chunk store");
+                ground(&mut store);
+                let mut feed = ViewFeed::new();
+                feed.attach(&store, "m-0001", 7).expect("attached");
+                let mut written: Vec<u32> = Vec::new();
+                for (at, material) in edits {
+                    assert!(store.set(at, material), "on the map");
+                    written.push(store.address(at).expect("on the map").0);
+                }
+                written.sort_unstable();
+                written.dedup();
+                feed.stamp(&written);
+                feed.bump();
+                let mut seen = KnownVoxels::new();
+                seen.see(SeatId::new(0), &Voxel { x, y, z: 0 });
+                for unfogged in [false, true] {
+                    feed.refresh(viewer, sight(unfogged), &store, &seen, None)
+                        .expect("refreshes");
+                    let page = feed.page(viewer, None, &store).expect("a page");
+                    let (chunk, index) = store.address([x, y, at]).expect("on the map");
+                    let (_, runs) = page
+                        .chunks
+                        .get(usize::try_from(chunk).expect("a slot"))
+                        .expect("the chunk");
+                    let bytes = chunk_rle::decode(runs).expect("whole");
+                    assert_eq!(
+                        bytes.get(index).copied().map(Material::from_raw),
+                        Some(want),
+                        "top {top}, cable at {at}, fog lifted: {unfogged}"
+                    );
+                }
+            }
+        }
     }
 }
 

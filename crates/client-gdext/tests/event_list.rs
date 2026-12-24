@@ -36,7 +36,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use pharmakos_client_gdext::enums;
-use pharmakos_client_gdext::rig::{EventRow, Speaker, event_rows};
+use pharmakos_client_gdext::rig::{EventRow, Speaker, event_rows, feed_rows_of_text};
 use pharmakos_client_gdext::view::split_footer;
 use pharmakos_proto::gp::api::v1::{GetSegmentFeedResponse, event};
 use pharmakos_proto::json;
@@ -114,12 +114,15 @@ fn a_memo_in_the_feed_is_the_ledgers_row_and_no_other_is() {
         &EventRow {
             caption: None,
             clock: "0:10".to_owned(),
+            at_ms: 10_000,
             kind: "ledger_memo".to_owned(),
             text: "Notice of licence. You ran Generators on two vents at settlement. You may \
                    now queue a Resonance Spire at any of your beacons."
                 .to_owned(),
             speaker: Speaker::Ledger,
             at: None,
+            late: false,
+            told_at: None,
         }
     );
 }
@@ -144,6 +147,48 @@ fn the_ledgers_row_follows_the_payload_not_the_kind() {
         [Speaker::Event, Speaker::Ledger]
     );
     assert_eq!(rows.get(1).map(|row| row.text.as_str()), Some("memo"));
+}
+
+/// A row is late because the gateway sent a time it was seen or the Stake it was brought to, a time
+/// before the segment and one of zero included; its words, its clock and its place are as sent.
+#[test]
+fn a_row_told_late_says_so_and_names_its_stake() {
+    let text = r#"{"result":{"events":[
+        {"at_ms":61000,"kind":"unit_destroyed","text":"now","at":{"x":1,"y":2,"z":3}},
+        {"at_ms":61000,"kind":"unit_destroyed","text":"seen before","seen_ms":-500,"at":{"x":1,"y":2,"z":3}},
+        {"at_ms":61000,"kind":"attack_ended","text":"seen at the start","seen_ms":0,"told_at":{"x":4,"y":5,"z":6}},
+        {"at_ms":61000,"kind":"loss_reported","text":"brought","told_at":{"x":4,"y":5}}
+    ],"next_cursor":"c"}}"#;
+    let rows = feed_rows_of_text(text).expect("a feed");
+    let said: Vec<_> = rows.iter().map(|row| (row.late, row.told_at)).collect();
+    assert_eq!(
+        said,
+        [
+            (false, None),
+            (true, None),
+            (true, Some([4, 5, 6])),
+            (true, Some([4, 5, 0])),
+        ]
+    );
+    assert!(rows.iter().all(|row| row.clock == "1:01"));
+    assert_eq!(rows.get(1).and_then(|row| row.at), Some([1, 2, 3]));
+}
+
+/// A late row the schema cannot hold is a typed refusal of the page.
+#[test]
+fn a_malformed_late_row_is_refused() {
+    for field in [
+        r#""seen_ms":"soon""#,
+        r#""seen_ms":2147483648"#,
+        r#""told_at":[4,5,6]"#,
+        r#""told_at":{"x":1.5}"#,
+        r#""told_at":{"w":1}"#,
+    ] {
+        let text = format!(
+            r#"{{"result":{{"events":[{{"at_ms":0,"kind":"k","text":"t",{field}}}],"next_cursor":"c"}}}}"#
+        );
+        assert!(feed_rows_of_text(&text).is_err(), "{field}");
+    }
 }
 
 #[test]

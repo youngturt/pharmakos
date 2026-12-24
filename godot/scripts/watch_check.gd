@@ -46,7 +46,7 @@
 #     seat's own base, which the live view must show); the shots it took are said, sights
 #     apart from drifts. It is switched off at the recap and then answers no shot;
 #   * THE SOUNDS (the watch pass's W3, decisions-log item 282): the live client's bank holds the
-#     eight sounds, each a wave of samples; through round 1's Push the cues the bridge hears from
+#     nine sounds, each a wave of samples; through round 1's Push the cues the bridge hears from
 #     this seat's feed and view are drained and said by sound, every one names a sound of the
 #     bank, and every kind the ear hears that the feed placed was heard as its sound;
 #   * THE WIZARD, for every template `list_templates` lists (generic: no template is named
@@ -400,6 +400,12 @@ func _option_cases() -> void:
 		if got["given"] != want["given"] or String(got["text"]) != String(want["text"]) or got["repeated"] != want["repeated"]:
 			_failures.append("prefixed_arg(%s, %s) answered %s, not %s" % [JSON.stringify(case[0]), case[1], JSON.stringify(got), JSON.stringify(want)])
 	print("[watch-check] the --gamectl= and --root= reader's table: %d case(s)" % cases.size())
+	# The test switch is on the host's command line only when the launch asks for it.
+	for case in [[[], false], [["--rounds=3"], false], [["--unreported-view", "--rounds=3"], true]]:
+		var got := HostLink.host_arguments("r", PackedStringArray(case[0]))
+		var want := PackedStringArray(["host", "--root", "r"] + (["--unreported-view"] if case[1] else []))
+		if got != want:
+			_failures.append("host_arguments(%s) answered %s, not %s" % [JSON.stringify(case[0]), got, want])
 
 
 func _process(_delta: float) -> void:
@@ -478,8 +484,8 @@ func _run() -> void:
 	var heard := {}
 	var bank: Array = vista.bridge.sound_bank()
 	var names := bank.map(func(entry: Dictionary) -> String: return String(entry["name"]))
-	if bank.size() != 8 or bank.any(func(entry: Dictionary) -> bool: return (entry["pcm"] as PackedByteArray).size() < 2000):
-		_failures.append("the live client's sound bank is not its eight waves: %s" % [names])
+	if bank.size() != 9 or bank.any(func(entry: Dictionary) -> bool: return (entry["pcm"] as PackedByteArray).size() < 2000):
+		_failures.append("the live client's sound bank is not its nine waves: %s" % [names])
 		_finish()
 		return
 	vista.bridge.sound_cues()
@@ -2062,7 +2068,8 @@ func _on_received(answer: Dictionary) -> void:
 			_captions_by_kind[String(row.get("kind", ""))] = String(row["caption"])
 			if String(row["caption"]).strip_edges() == "":
 				_failures.append("a feed row carries an empty caption: %s" % row)
-		if (row as Dictionary).has("at"):
+		# A row told late is not heard as its kind (M7's sense4-news).
+		if (row as Dictionary).has("at") and not (row as Dictionary).get("late", false):
 			var kind := String(row.get("kind", ""))
 			_placed[kind] = int(_placed.get(kind, 0)) + 1
 	if answer.has("view"):

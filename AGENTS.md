@@ -254,7 +254,10 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    what a seat remembers of the others, each contact drawn once where it was last seen, by the age
    step the gateway names and with its ages as sent, an unconfirmed one hollow, and a marked
    building's line (M7's `sense4-seen`, decisions-log item 376), with the checks
-   `client_check.gd`'s `_check_last_sightings` and `_check_a_marked_building`. The
+   `client_check.gd`'s `_check_last_sightings` and `_check_a_marked_building`; and how news
+   arrives, drawn and played as the gateway sent it: a homecoming's ring, knock and camera at the
+   Stake it was told at, a new mark's fade and changed ground's cross-fade (M7's `sense4-news`,
+   decisions-log item 379), with the check `client_check.gd`'s `_check_news_arriving`. The
    client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry

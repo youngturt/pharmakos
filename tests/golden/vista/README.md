@@ -249,6 +249,10 @@ in `xtask/src/png.rs` apply to them as to the other three.
   ground and the markers they cover, and the ring still shows through. Compared by eye by
   the main session with the golden it replaced: identical outside the spheres. The
   danger area's look is an art PLACEHOLDER for S6, as the ring's is.
+  **Re-rendered by M7's `sense2-ground`** (pull request #436) from workflow run 51594485478's
+  artefact at `88e9ae4a`, when `view_built.jsonl` began to draw ground out of sight as the
+  seat was last told of it: one mined voxel at the scrap seam's edge now shows dug out.
+  Compared with the golden it replaced: 38 pixels differ, all round that voxel.
   The camera is close over seat 0's core near the map's corner: the
   beacon's glowing yellow pillar with the seat's units beside it, a scrap seam
   and a heat vent near it, and the core's sphere drawn as a thin flat orange

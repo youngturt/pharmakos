@@ -560,8 +560,11 @@ pub enum Speaker {
 /// One event-list row, as the feed sent it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct EventRow {
-    /// The event's time in the segment, as the pacer's clock spells it.
+    /// The event's time in the segment, as the pacer's clock spells it: whole seconds.
     pub clock: String,
+    /// The same time as the gateway sent it (`gp.api.v1.Event.at_ms`), only ever compared for
+    /// being the same.
+    pub at_ms: u64,
     /// Its kind, as the gateway wrote it.
     pub kind: String,
     /// Its words: the gateway's text, or for a memo the memo's own text.
@@ -576,6 +579,14 @@ pub struct EventRow {
     /// (`gp.api.v1.Event.caption`; the watch pass's W4), carried as sent; `None` where the
     /// gateway sent none.
     pub caption: Option<String>,
+    /// Whether the gateway sent it with a seen time (`gp.api.v1.Event.seen_ms`) or the Stake it was
+    /// brought to (`told_at`), which it sends on a row told later than it was seen alone. The times
+    /// are not compared, and the row's words say them. A `loss_reported` told at no Stake carries
+    /// neither and reads as not late; its kind is no sight and no sound.
+    pub late: bool,
+    /// The voxel of the Stake a late row was brought to, as sent (`gp.api.v1.Event.told_at`), or
+    /// `None` where the feed told none: a mended cable brings news to no one Stake.
+    pub told_at: Option<[i32; 3]>,
 }
 
 impl EventRow {
@@ -2942,13 +2953,17 @@ pub fn event_rows(feed: &GetSegmentFeedResponse) -> Result<Vec<EventRow>, Bridge
                 Some(event::Payload::LedgerMemo(memo)) => (Speaker::Ledger, memo.text.clone()),
                 None => (Speaker::Event, event.text.clone()),
             };
+            let voxel = |place: pharmakos_proto::gp::v1::Voxel| [place.x, place.y, place.z];
             Ok(EventRow {
                 clock: clock_text(at_ms),
+                at_ms,
                 kind: event.kind.clone(),
                 text,
                 speaker,
-                at: event.at.map(|place| [place.x, place.y, place.z]),
+                at: event.at.map(voxel),
                 caption: event.caption.clone(),
+                late: event.seen_ms.is_some() || event.told_at.is_some(),
+                told_at: event.told_at.map(voxel),
             })
         })
         .collect()

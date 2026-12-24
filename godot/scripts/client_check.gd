@@ -352,6 +352,7 @@ func _check_the_view(failures: Array[String]) -> void:
 	await _check_the_test_switch(failures)
 	await _check_the_narrator(failures)
 	await _check_the_sound(failures)
+	await _check_news_arriving(failures)
 	await _check_playtest_off_costs_nothing(failures)
 	await _check_a_lost_release_counts_the_next_turn(failures)
 	await _check_a_bad_link_keeps_the_rig(failures)
@@ -3688,7 +3689,7 @@ func _check_the_logs(failures: Array[String]) -> void:
 
 
 ## **The match's sounds** (the watch pass's W3, decisions-log item 282): the lobby's sound node
-## has a pool for each of the bridge's eight sounds, as many players as its `voices` say, each an
+## has a pool for each of the bridge's nine sounds, as many players as its `voices` say, each an
 ## `AudioStreamWAV` of the bridge's samples on the SFX bus, and the SFX and Music buses are sent
 ## to Master, with a hard limiter on SFX. Outside a Push nothing is heard: two views through the
 ## bridge with a structure going up make no cue. Its rig answered with a Push footer, a third
@@ -3704,8 +3705,8 @@ func _check_the_sound(failures: Array[String]) -> void:
 	var sound: Node3D = lobby.sound()
 	var bridge: Node = lobby.vista.bridge
 	var bank: Array = bridge.sound_bank()
-	if bank.size() != 8 or sound.sounds().size() != 8:
-		failures.append("the sound bank holds %d sounds and the node plays %d, not 8" % [bank.size(), sound.sounds().size()])
+	if bank.size() != 9 or sound.sounds().size() != 9:
+		failures.append("the sound bank holds %d sounds and the node plays %d, not 9" % [bank.size(), sound.sounds().size()])
 	for entry in bank:
 		var name := String(entry["name"])
 		var players: Array = sound.players(name)
@@ -3793,6 +3794,137 @@ func _check_the_sound(failures: Array[String]) -> void:
 	lobby._mute.button_pressed = false
 	if AudioServer.is_bus_mute(master):
 		failures.append("Mute off left the Master bus silent")
+	lobby.queue_free()
+	await get_tree().process_frame
+
+
+## **News arriving** (M7's `sense4-news`), through the lobby's own frames. In a Push, three late rows
+## of one homecoming give one ring and one `knock` at the Stake the gateway named, no sound of what
+## they tell, and the camera to that Stake; the same rows read again give nothing. The contacts a
+## page remembers fade in, a page that says the same starts none again, and one at a new place fades
+## in alone, while one that walks out of sight does not; ground that changed cross-fades, and its
+## first drawing in a match does not. A still picture ends all of it, and a Lull fades nothing in.
+func _check_news_arriving(failures: Array[String]) -> void:
+	var lobby: Node = LobbyScene.instantiate()
+	add_child(lobby)
+	await get_tree().process_frame
+	var vista: Node3D = lobby.vista
+	var bridge: Node = vista.bridge
+	# This check moves the frames by hand.
+	lobby.set_process(false)
+	vista.set_process(false)
+	vista.my_seat = "seat.0"
+	bridge.watch_begin()
+	bridge.watch_opened(0)
+	bridge.watch_opened(1)
+	# The ground's first drawing.
+	var drain := func() -> void:
+		while int(bridge.view_drain(vista.rig.camera.global_position).get("pending", 0)) > 0:
+			pass
+	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
+		vista.take_view(bridge.view_apply(line))
+	drain.call()
+	var first: int = bridge.view_fade(0.0)
+	var stake := Vector3i(28, 182, 30)
+	var late := []
+	for case in [["unit_destroyed", 200], ["loss_reported", 240], ["killing_shot", 250]]:
+		late.append("{\"at_ms\":61000,\"kind\":\"%s\",\"text\":\"late\",\"seen_ms\":9000,\"at\":{\"x\":%d,\"y\":180,\"z\":30},\"told_at\":{\"x\":28,\"y\":182,\"z\":30}}" % case)
+	var fed := [0]
+	var turn := func() -> void:
+		for frame in bridge.watch_outbox():
+			var answer := _answer(String(frame[1]), "").replace("\"phase\":\"lull\"", "\"phase\":\"push\"")
+			# The match moved, so the feed is asked again.
+			if "\"advance_push\"" in String(frame[1]):
+				var asked := RegEx.create_from_string("\"ms\": *([0-9]+)").search(String(frame[1])).get_string(1)
+				answer = answer.replace("\"result\":{", "\"result\":{\"advanced_ms\":%s," % asked)
+			if "\"get_segment_feed\"" in String(frame[1]):
+				answer = answer.replace("\"result\":{", "\"result\":{\"events\":[%s],\"next_cursor\":\"f\"," % ",".join(late))
+				fed[0] += 1
+			lobby._on_received(bridge.watch_receive(int(frame[0]), answer))
+	for _frame in 240:
+		turn.call()
+		if fed[0] > 0 and bridge.director_on():
+			break
+		await get_tree().process_frame
+	if fed[0] == 0 or not bridge.director_on():
+		failures.append("news arriving: the check could not put its rig in a Push with a feed: %s" % bridge.watch_state())
+		lobby.queue_free()
+		return
+	var foot := Vector3(stake.x + 0.5, stake.z, stake.y + 0.5)
+	var rings: Array = vista.news_rings()
+	if rings.size() != 1 or not Vector2(rings[0].position.x, rings[0].position.z).is_equal_approx(Vector2(foot.x, foot.z)):
+		failures.append("news arriving: %d ring(s) went out, not one from the Stake" % rings.size())
+	var cues: Array = bridge.sound_cues()
+	if cues.size() != 1 or String(cues[0]["sound"]) != "knock" or cues[0]["at"] != stake:
+		failures.append("news arriving: the ear heard %s, not one knock at the Stake" % [cues])
+	var shot: Dictionary = bridge.director_shot()
+	if shot.get("at") != stake or shot.get("drift", true):
+		failures.append("news arriving: the camera's shot is %s, not the Stake" % shot)
+	# The same rows read again.
+	var read: int = fed[0]
+	for _frame in 240:
+		turn.call()
+		if fed[0] > read:
+			break
+		await get_tree().process_frame
+	if fed[0] == read or vista.news_rings().size() != 1 or not bridge.sound_cues().is_empty():
+		failures.append("news arriving: the feed read %d time(s) gave %d rings" % [fed[0], vista.news_rings().size()])
+	# The ground changes.
+	for line in FileAccess.get_file_as_string("res://fixtures/view_built.jsonl").split("\n", false):
+		vista.take_view(bridge.view_apply(line))
+	drain.call()
+	var changed: int = bridge.view_fade(0.0)
+	if first != 0 or changed < 1:
+		failures.append("news arriving: %d chunk(s) faded in at the first drawing and %d at a change" % [first, changed])
+	# The contacts.
+	var page := FileAccess.get_file_as_string("res://fixtures/view_last_sightings.jsonl")
+	var shown := func(id: String) -> float: return 1.0 - (vista.remembered_node(id).get_node("Body") as GeometryInstance3D).transparency
+	vista.settle_markers()
+	if bridge.view_fade(0.0) != 0 or not vista.news_rings().is_empty():
+		failures.append("news arriving: a still picture left a fade or a ring")
+	vista.take_view(bridge.view_apply(page))
+	if vista.arriving() != 7 or not is_zero_approx(shown.call("u_22")):
+		failures.append("news arriving: %d of 7 contacts are fading in, one %f drawn" % [vista.arriving(), shown.call("u_22")])
+	vista.news_came_home(stake)
+	var ring: MeshInstance3D = vista.news_rings()[0]
+	var wide := ring.scale.x
+	vista._draw_arrivals(vista.MARK_FADE * 0.5)
+	vista.take_view(bridge.view_apply(page))
+	if not is_equal_approx(shown.call("u_22"), 0.5) or ring.scale.x <= wide or vista.news_rings().size() != 1:
+		failures.append("news arriving: half the time on, a contact is %f drawn and the ring %f wide" % [shown.call("u_22"), ring.scale.x])
+	vista._draw_arrivals(vista.MARK_FADE)
+	if vista.arriving() != 0 or not is_equal_approx(shown.call("u_22"), 1.0) or not vista.news_rings().is_empty():
+		failures.append("news arriving: past its time %d contact(s) and %d ring(s) are not done" % [vista.arriving(), vista.news_rings().size()])
+	vista.take_view(bridge.view_apply(page.replace("{\"x\": 42,\"y\": 190", "{\"x\": 45,\"y\": 191")))
+	if vista.arriving() != 1 or not is_zero_approx(shown.call("u_22")):
+		failures.append("news arriving: a contact at a new place does not fade in alone: %d" % vista.arriving())
+	vista.settle_markers()
+	# One contact comes into sight and walks out of it again: no news.
+	var contact := "{\"id\": \"u_21\",\"kind\": \"unit\",\"subtype\": \"raider\",\"owner\": \"seat.1\",\"at\": {\"x\": 42,\"y\": 184,\"z\": 30},\"title\": \"Raider\""
+	var met := page.replace(contact + ",\"seen_age_ms\": 20000,\"age_step\": \"fresh\"},", "").replace("\"entities\": [", "\"entities\": [%s}," % contact)
+	vista.take_view(bridge.view_apply(met))
+	var in_sight: bool = vista.marker_node("u_21") != null and vista.remembered_node("u_21") == null
+	vista.settle_markers()
+	vista.take_view(bridge.view_apply(page))
+	if not in_sight or vista.arriving() != 0 or not is_equal_approx(shown.call("u_21"), 1.0):
+		failures.append("news arriving: a contact that walked out of sight (seen: %s) fades in as news: %d" % [in_sight, vista.arriving()])
+	vista.take_view(bridge.view_apply(FileAccess.get_file_as_string("res://fixtures/view_unconfirmed.jsonl")))
+	if vista.arriving() != 0:
+		failures.append("news arriving: %d contact(s) fade in in a Lull" % vista.arriving())
+	# A new match on the same vista: its ground is drawn at once, over a fade and over the old ground.
+	var ground := func(fixture: String) -> void:
+		for line in FileAccess.get_file_as_string(fixture).split("\n", false):
+			vista.take_view(bridge.view_apply(line))
+		drain.call()
+	ground.call("res://fixtures/view_keyframe.jsonl")
+	var again: int = bridge.view_fade(0.0)
+	bridge.watch_begin()
+	var ended: int = bridge.view_fade(0.0)
+	ground.call("res://fixtures/view_built.jsonl")
+	var afresh: int = bridge.view_fade(0.0)
+	if again < 1 or ended != 0 or afresh != 0:
+		failures.append("news arriving: of %d chunk(s) fading %d still are in a new match, and %d fade in at its first drawing" % [again, ended, afresh])
+	print("[client-check] news arriving: one ring, one knock and the camera at %s; %d chunk(s) cross-fade" % [stake, changed])
 	lobby.queue_free()
 	await get_tree().process_frame
 

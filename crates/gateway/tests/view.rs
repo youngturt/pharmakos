@@ -28,9 +28,13 @@ use pharmakos_gateway::surface::Surface;
 use pharmakos_gateway::token::Token;
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
+use pharmakos_sim::encoding::Enc;
+use pharmakos_sim::ground::Column;
+use pharmakos_sim::math::quantity::Damage;
 use pharmakos_sim::sight::SensorKind;
-use pharmakos_sim::tables::{BeaconId, SeatId, UnitKind};
-use pharmakos_sim::voxels::Material;
+use pharmakos_sim::tables::{BeaconId, SeatId, UnitId, UnitKind};
+use pharmakos_sim::voxels::{Material, VoxelEdit};
+use pharmakos_sim::world::{DamageOrder, DamageTarget, World};
 use std::collections::BTreeSet;
 use std::fs;
 
@@ -114,8 +118,9 @@ fn an_edit_a_seat_cannot_see_never_reaches_it_as_a_delta() {
     let (_, unseen) = seen_and_unseen_in_one_chunk(&surface, 0);
 
     // A quiet tick first, so the delta this test looks at can be compared with
-    // one that had nothing in it.
-    step(&mut surface, 1);
+    // one that had nothing in it: past the Push's first look, by which the seat
+    // is told of the cells it sees.
+    step(&mut surface, FIRST_LOOK);
     let (_, quiet_cursor) = view(&mut surface, &token, "");
     step(&mut surface, 1);
     let (quiet, after_quiet) = view(&mut surface, &token, &quiet_cursor);
@@ -637,6 +642,10 @@ fn no_view_ever_carries_a_destination_a_step_a_mandate_or_a_power_state() {
         // A chunk.
         "origin",
         "voxels_rle",
+        // M7's `sense2-ground`: the map's cells the viewer has seen.
+        "seen_cells",
+        "width",
+        "cells",
         // An entity.
         "id",
         "kind",
@@ -2863,7 +2872,7 @@ fn another_seats_walls_are_a_function_of_the_voxels_it_sees() {
     let voxels = wall_voxels(&surface);
     let saved = surface.lull_save().expect("a Lull saves");
     let mut live = surface;
-    let mut resumed = resumed_from(&saved);
+    let mut resumed = resumed_from(&saved, KIT_SEGMENT_MS, 2);
     assert_eq!(wall_voxels(&resumed), voxels, "the save holds the wall");
     // Every voxel, and then the two ends only: two separate walls.
     let ends: Vec<[i32; 3]> = [voxels.first(), voxels.last()]
@@ -2946,16 +2955,20 @@ fn wall_voxels_anywhere(surface: &Surface) -> Vec<[i32; 3]> {
     out
 }
 
-/// A Lull save of [`walled_lull`]'s match, resumed in a fresh host.
-fn resumed_from(saved: &pharmakos_gateway::save::SavedMatch) -> Surface {
+/// A Lull save of a match of Pushes of `segment_ms`, resumed in a fresh host.
+fn resumed_from(
+    saved: &pharmakos_gateway::save::SavedMatch,
+    segment_ms: i32,
+    round_limit: u32,
+) -> Surface {
     use pharmakos_gateway::host::{Host, Settings};
     let host = Host::open_from(
         &support::rules_json(),
         SEED,
         2,
         &Settings {
-            segment_lengths_ms: vec![KIT_SEGMENT_MS],
-            round_limit: 2,
+            segment_lengths_ms: vec![segment_ms],
+            round_limit,
             first_round: None,
         },
         Some(support::library_folder()),
@@ -3021,4 +3034,818 @@ fn the_wall_voxels_are_read_once_a_tick_for_every_viewer() {
         2,
         "one more for the next tick"
     );
+}
+
+// ---------------------------------------------------------------------------
+// The ground as the seat last knew it (M7's `sense2-ground`;
+// docs/design/sensing.md, section 5)
+// ---------------------------------------------------------------------------
+
+/// The reader of these tests, and the other seat.
+const ME: SeatId = SeatId::new(0);
+const THEM: SeatId = SeatId::new(1);
+
+/// A Push long enough for a scout to walk home from [`FAR`]: 1 200 ticks.
+const LONG_PUSH_MS: i32 = 60_000;
+
+/// How far out the ground lies that only what a test sends there sees.
+const FAR: i32 = 60;
+
+/// How far out a Stake of the reader's stands whose sight ends short of the
+/// core's.
+const POST: i32 = 34;
+
+/// The ticks by which every seat's sensors have looked at the ground once.
+const FIRST_LOOK: u32 = 5;
+
+fn world_of(surface: &Surface) -> &World {
+    surface.host().expect("a hosted match").world()
+}
+
+/// The column `d` voxels from the reader's core towards the other seat's, and
+/// `aside` voxels to the side of that line.
+fn out(world: &World, d: i32, aside: i32) -> [i32; 2] {
+    let place = |seat: SeatId| {
+        let row = world.beacons().row_of_ordinal(seat, 0).expect("a core");
+        let at = world.beacons().positions().get(row).copied();
+        let [x, y, _] = at.expect("its place");
+        [x.floor_voxels(), y.floor_voxels()]
+    };
+    let ([ax, ay], [bx, by]) = (place(ME), place(THEM));
+    let (dx, dy) = (bx - ax, by - ay);
+    if dx.abs() >= dy.abs() {
+        [ax + d * dx.signum(), ay + aside]
+    } else {
+        [ax + aside, ay + d * dy.signum()]
+    }
+}
+
+fn core_of(world: &World, seat: SeatId) -> BeaconId {
+    let row = world.beacons().row_of_ordinal(seat, 0).expect("a core");
+    BeaconId::new(world.beacons().ids().get(row).copied().expect("its id"))
+}
+
+/// A scout of the reader's, homed to its core, `d` out. It walks home.
+fn a_scout_out(world: &mut World, d: i32) -> UnitId {
+    let [x, y] = out(world, d, 0);
+    let (at, home) = (world.standing_point([x, y, 0]), core_of(world, ME));
+    world
+        .field_unit(ME, home, UnitKind::Scout, at)
+        .expect("room for a scout")
+}
+
+/// A Stake of the reader's `d` out, joined to its core by a cable, or not.
+fn a_post(world: &mut World, d: i32, joined: bool) -> BeaconId {
+    let [x, y] = out(world, d, 0);
+    let (at, home) = (world.standing_point([x, y, 0]), core_of(world, ME));
+    let post = world
+        .place_beacon_directly(
+            ME,
+            at,
+            pharmakos_sim::seams::MandateKind::Survey,
+            pharmakos_sim::tables::PRIORITY_NORMAL,
+        )
+        .expect("room for a Stake");
+    world.set_scouts(post, 0);
+    if joined {
+        assert!(world.lay_cable_directly(ME, home, post), "a cable");
+    }
+    post
+}
+
+/// The top solid voxel of the column at `[x, y]`.
+fn top_of(surface: &Surface, [x, y]: [i32; 2]) -> [i32; 3] {
+    let top = world_of(surface).voxels().top_solid_z(x, y);
+    [x, y, top.expect("ground")]
+}
+
+/// Set the voxel at `at` for the next tick.
+fn set_voxel(surface: &mut Surface, at: [i32; 3], material: Material) {
+    let host = surface.host_mut().expect("a hosted match");
+    host.file_voxel_edit(VoxelEdit::Set {
+        at,
+        material,
+        by: None,
+    })
+    .expect("the edit queue took the edit");
+}
+
+/// Whether the reader is shown the column at `[x, y]` as it stands.
+fn in_sight(surface: &Surface, [x, y, _]: [i32; 3]) -> bool {
+    world_of(surface).told_ground_shown_from(ME, x, y).is_some()
+}
+
+/// What the reader was told of the column at `[x, y]`, and whether that waits
+/// its turn.
+fn told_of(surface: &Surface, [x, y, _]: [i32; 3]) -> Option<(Column, bool)> {
+    let ground = world_of(surface).ground_of(ME).expect("a seat");
+    let column = ground.grid().column(x, y).expect("on the map");
+    let queued = ground.queued(column).map(|learnt| (learnt.what, true));
+    queued.or_else(|| ground.told(column).map(|learnt| (learnt.what, false)))
+}
+
+/// What a keyframe draws the reader at `at`.
+fn drawn_at(surface: &mut Surface, token: &Token, at: [i32; 3]) -> Material {
+    material_at(&view_pages(surface, token, ""), at).expect("a keyframe is the whole map")
+}
+
+/// The chunks of `pages`, by origin.
+fn origins(pages: &[Json]) -> Vec<(i32, i32, i32)> {
+    chunks_of(pages).into_iter().map(|(at, _)| at).collect()
+}
+
+fn chunk_with([x, y, z]: [i32; 3]) -> (i32, i32, i32) {
+    let low = |at: i32| at.div_euclid(32) * 32;
+    (low(x), low(y), low(z))
+}
+
+/// The cursor a page hands back.
+fn next_of(pages: &[Json]) -> String {
+    text_of(pages.last().expect("a page"), "next_cursor")
+}
+
+/// The stamp a cursor reaches (`feed.rs`'s `ViewCursor::render`).
+fn stamp_of(cursor: &str) -> u64 {
+    let stamp = cursor.get(32..48).expect("a stamp");
+    u64::from_str_radix(stamp, 16).expect("a stamp")
+}
+
+/// The seen cells of a listing: its width, and one byte a cell. On its last
+/// page, and on no other.
+fn seen_cells(pages: &[Json]) -> (u32, Vec<u8>) {
+    let (last, before) = pages.split_last().expect("a page");
+    for page in before {
+        assert_eq!(page.get("seen_cells"), None, "on the completing page only");
+    }
+    let seen = last.get("seen_cells").expect("the seen cells");
+    let cells = pharmakos_proto::json::base64::decode(&text_of(seen, "cells"));
+    let width = u32::try_from(number(seen, "width")).expect("a width");
+    (width, cells.expect("bytes"))
+}
+
+/// A Push in which a Stake of the reader's, joined to its core, sees ground
+/// nothing else of its does; and the top voxel of a column of that ground,
+/// which it goes on seeing when that voxel goes.
+fn a_post_that_sees() -> (Surface, Token, BeaconId, [i32; 3]) {
+    let mut post = None;
+    let mut surface = support::edited(LONG_PUSH_MS, |world| {
+        post = Some(a_post(world, POST, true));
+        // A tick, so the network joins the Stake.
+        world.step(&mut Enc::default()).expect("a tick");
+    });
+    let token = seat_token(&mut surface, 0);
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    step(&mut surface, 1);
+    let at = {
+        let column = out(world_of(&surface), POST + 12, 0);
+        top_of(&surface, column)
+    };
+    assert!(in_sight(&surface, at), "the post sees it");
+    (surface, token, post.expect("the post"), at)
+}
+
+/// Knock one Stake down, and step until what it saw is out of sight.
+fn fell_the_post(surface: &mut Surface, post: BeaconId, at: [i32; 3]) {
+    let host = surface.host_mut().expect("a hosted match");
+    host.file_damage(DamageOrder {
+        target: DamageTarget::Beacon(post),
+        amount: Damage::new(i64::from(i32::MAX)).expect("a positive amount"),
+        by: SeatId::NEUTRAL,
+        source: None,
+    })
+    .expect("the damage queue took the order");
+    step(surface, 2);
+    assert!(
+        !in_sight(surface, at),
+        "nothing of the reader's sees it now"
+    );
+}
+
+/// Dig `at` in the post's sight, and step until the reader was told of it.
+fn dig_in_sight(surface: &mut Surface, at: [i32; 3]) {
+    erase(surface, at);
+    for _ in 0..40 {
+        step(surface, 1);
+        if told_of(surface, at).is_some() {
+            assert!(in_sight(surface, at), "it is seen still");
+            return;
+        }
+    }
+    panic!("the post never told of the pit");
+}
+
+/// A crater the seat saw stays on its map once nothing of its sees it any more:
+/// nothing about it is sent again, and a keyframe draws it.
+#[test]
+fn a_crater_seen_and_left_stays_drawn() {
+    let (mut surface, token, post, at) = a_post_that_sees();
+    dig_in_sight(&mut surface, at);
+    assert_eq!(
+        drawn_at(&mut surface, &token, at),
+        Material::AIR,
+        "in sight"
+    );
+    let (_, cursor) = view(&mut surface, &token, "");
+    fell_the_post(&mut surface, post, at);
+    let pages = view_pages(&mut surface, &token, &cursor);
+    assert_ne!(
+        material_at(&pages, at),
+        Some(Material::DIRT),
+        "the pit does not close"
+    );
+    assert_eq!(
+        drawn_at(&mut surface, &token, at),
+        Material::AIR,
+        "it stays"
+    );
+    step(&mut surface, 40);
+    assert_eq!(
+        drawn_at(&mut surface, &token, at),
+        Material::AIR,
+        "and once its turn has come"
+    );
+}
+
+/// A scout's report is sent when it is told: the crater it saw far out is in
+/// the first view after the report, though nothing was written since, and it
+/// is the only ground sent.
+#[test]
+fn a_crater_told_by_a_scouts_report_is_sent_with_no_other_change() {
+    let mut surface = support::edited(LONG_PUSH_MS, |world| {
+        a_scout_out(world, FAR);
+    });
+    let token = seat_token(&mut surface, 0);
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    let at = {
+        let column = out(world_of(&surface), FAR + 3, 0);
+        top_of(&surface, column)
+    };
+    erase(&mut surface, at);
+    step(&mut surface, 1);
+    let (_, mut cursor) = view(&mut surface, &token, "");
+    for _ in 0..1_200 {
+        assert_eq!(step(&mut surface, 1), 1, "the scout never came home");
+        let told = told_of(&surface, at).is_some();
+        let pages = view_pages(&mut surface, &token, &cursor);
+        cursor = next_of(&pages);
+        if told {
+            assert!(!in_sight(&surface, at), "from the report alone");
+            assert!(
+                world_of(&surface).voxels().settled().is_empty(),
+                "nothing was written on this tick"
+            );
+            assert_eq!(origins(&pages), [chunk_with(at)], "the one chunk");
+            assert_eq!(material_at(&pages, at), Some(Material::AIR), "the pit");
+            return;
+        }
+        // Its own drones dig at home meanwhile, which it sees.
+        assert!(!origins(&pages).contains(&chunk_with(at)), "not before it");
+    }
+    panic!("the scout never came home");
+}
+
+/// News waits its turn before the seat walks on it, and is drawn from the tick
+/// it is told: no crater of several told at once is closed while it waits.
+#[test]
+fn a_crater_waiting_its_turn_stays_drawn() {
+    let mut surface = support::edited(LONG_PUSH_MS, |world| {
+        a_scout_out(world, FAR);
+    });
+    let token = seat_token(&mut surface, 0);
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    // One pit in each of the four clusters about a corner by the scout.
+    let corner = out(world_of(&surface), FAR, 0).map(|at| (at + 16).div_euclid(32) * 32);
+    let pits = [[-3, -3], [3, -3], [-3, 3], [3, 3]]
+        .map(|[dx, dy]| top_of(&surface, [corner[0] + dx, corner[1] + dy]));
+    for pit in pits {
+        erase(&mut surface, pit);
+    }
+    let (mut waited, mut turned) = (0, false);
+    while !turned {
+        assert_eq!(step(&mut surface, 1), 1, "the scout never came home");
+        let told = pits.map(|pit| told_of(&surface, pit));
+        if told.iter().all(Option::is_none) {
+            continue;
+        }
+        let pages = view_pages(&mut surface, &token, "");
+        for (pit, told) in pits.into_iter().zip(told) {
+            let drawn = material_at(&pages, pit).expect("a keyframe is the whole map");
+            assert_eq!(drawn.is_air(), told.is_some(), "{pit:?}: {told:?}");
+            waited += usize::from(told.is_some_and(|(_, waits)| waits));
+        }
+        turned =
+            told.iter().flatten().any(|_| true) && told.iter().flatten().all(|(_, waits)| !waits);
+    }
+    assert!(waited > 0, "one of them waited");
+}
+
+/// The commander's own sight is told as it is seen, and what it saw is not the
+/// seat's until it tells it: a crater it walks away from closes, and opens
+/// again when it is home, or, where the Push is over first, in the Lull.
+#[test]
+fn a_crater_only_the_commander_saw_closes_until_it_tells() {
+    for (push_ms, by_the_lull) in [(LONG_PUSH_MS, false), (15_000, true)] {
+        let mut surface = support::edited(push_ms, |world| {
+            let commander = world.commander_of(ME).expect("a commander");
+            let [x, y] = out(world, FAR, 0);
+            let at = world.standing_point([x, y, 0]);
+            assert!(world.place_unit_directly(commander, at), "put");
+        });
+        let token = seat_token(&mut surface, 0);
+        assert!(surface.begin_push().expect("a hosted match"), "the Push");
+        // It walks home from there (its safe playbook), away from the pit.
+        let at = {
+            let column = out(world_of(&surface), FAR + 5, 0);
+            top_of(&surface, column)
+        };
+        erase(&mut surface, at);
+        let mut states = Vec::new();
+        for _ in 0..1_200 {
+            if step(&mut surface, 1) == 0 {
+                break;
+            }
+            let state = (in_sight(&surface, at), told_of(&surface, at).is_some());
+            if states.last() == Some(&state) {
+                continue;
+            }
+            states.push(state);
+            if state.1 && !by_the_lull {
+                break;
+            }
+            assert_eq!(
+                drawn_at(&mut surface, &token, at).is_air(),
+                state.0 || state.1,
+                "in sight, told: {state:?}"
+            );
+        }
+        assert_eq!(
+            states,
+            [(true, false), (false, false), (false, true)],
+            "seen, left, and told (by the Lull: {by_the_lull})"
+        );
+        if by_the_lull {
+            assert!(surface.end_recap().expect("a hosted match"), "it is over");
+            surface.open_lull().expect("the next Lull");
+            assert!(!in_sight(&surface, at), "it is far away");
+            assert_eq!(drawn_at(&mut surface, &token, at), Material::AIR);
+        }
+    }
+}
+
+/// The test switch's view draws the ground every sensor of the seat's own sees,
+/// told or not, over the ground the seat was told of: a pit seen and left stays
+/// drawn there too, and one only a scout in the field sees is drawn there and
+/// nowhere else.
+#[test]
+fn the_test_switch_draws_every_sensors_ground_over_the_ground_told() {
+    let mut post = None;
+    let mut surface = support::edited(LONG_PUSH_MS, |world| {
+        post = Some(a_post(world, POST, true));
+        a_scout_out(world, FAR + 20);
+        // A tick, so the network joins the Stake.
+        world.step(&mut Enc::default()).expect("a tick");
+    });
+    let token = seat_token(&mut surface, 0);
+    let (tick, held) = (surface.time().tick, surface.match_id().to_owned());
+    let (client, handle) = surface
+        .tokens()
+        .mint(
+            pharmakos_gateway::token::Subject::Seat(ME),
+            &held,
+            pharmakos_gateway::scopes::ScopeSet::of(&[pharmakos_gateway::scopes::Scope::Observe]),
+            tick,
+        )
+        .expect("minted");
+    surface.offer_unreported_view(handle);
+    let admin = admin_token(&mut surface);
+    let on = call(
+        &mut surface,
+        &admin,
+        "set_unreported_view",
+        r#"{"on":true}"#,
+    );
+    let _on = result(&on, "set_unreported_view");
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    step(&mut surface, 1);
+
+    let [told, untold] = [POST + 12, FAR + 23].map(|d| {
+        let column = out(world_of(&surface), d, 0);
+        top_of(&surface, column)
+    });
+    dig_in_sight(&mut surface, told);
+    fell_the_post(&mut surface, post.expect("the post"), told);
+    erase(&mut surface, untold);
+    step(&mut surface, 1);
+    assert_eq!(told_of(&surface, untold), None, "the scout has told nobody");
+    assert_eq!(drawn_at(&mut surface, &client, untold), Material::AIR);
+    assert!(drawn_at(&mut surface, &token, untold).is_solid());
+    for reader in [&client, &token] {
+        assert_eq!(drawn_at(&mut surface, reader, told), Material::AIR);
+    }
+}
+
+/// News of the ground is sent when it is told, though nothing the seat sees by
+/// has moved and nothing was written: the commander stands still in the field,
+/// out of sight of a pit it passed, and tells of it as the Push closes.
+#[test]
+fn news_of_the_ground_is_sent_with_no_sensor_moved() {
+    let mut surface = support::edited(20_000, |world| {
+        let commander = world.commander_of(ME).expect("a commander");
+        let [x, y] = out(world, FAR, 0);
+        let at = world.standing_point([x, y, 0]);
+        assert!(world.place_unit_directly(commander, at), "put");
+    });
+    let token = seat_token(&mut surface, 0);
+    let at = {
+        let column = out(world_of(&surface), FAR + 5, 0);
+        top_of(&surface, column)
+    };
+    let [x, y, z] = {
+        let column = out(world_of(&surface), FAR - 14, 0);
+        top_of(&surface, column)
+    };
+    let route = format!(
+        "{{\"schema_version\": {{\"major\": 1}}, \
+          \"meta\": {{\"title\": \"Stand\", \"author_kind\": \"HUMAN\"}}, \
+          \"declarative\": {{\"route\": [\
+          {{\"label\": \"off\", \"move\": {{\"to\": {{\"voxel\": {{\"x\": {x}, \"y\": {y}, \"z\": \
+          {}}}}}, \"pace\": \"DIRECT\"}}, \"timeout_ms\": 20000, \"on_fail\": {{\"action\": \
+          \"SKIP\"}}}}, \
+          {{\"label\": \"stand\", \"hold\": {{\"ms\": 20000}}}}]}}, \
+          \"fallback\": {{\"hold\": {{\"at\": {{\"beacon_anchor\": {{\"safest\": {{}}}}}}}}}}, \
+          \"kind\": \"PLAYBOOK\"}}",
+        z + 1
+    );
+    seal_and_push(&mut surface, &token, FIRST_LULL_MS, &route);
+    erase(&mut surface, at);
+    let sees_by = |surface: &Surface| {
+        let world = world_of(surface);
+        let mut from = 0;
+        let mut told = Vec::new();
+        while let Some((sensor, next)) = world.told_sensor_at(ME, from) {
+            told.push(sensor);
+            from = next;
+        }
+        told
+    };
+    let (_, mut cursor) = view(&mut surface, &token, "");
+    let mut before = sees_by(&surface);
+    while step(&mut surface, 1) == 1 {
+        let pages = view_pages(&mut surface, &token, &cursor);
+        cursor = next_of(&pages);
+        if told_of(&surface, at).is_some() {
+            assert!(!in_sight(&surface, at), "it is told and not seen");
+            assert_eq!(sees_by(&surface), before, "nothing moved");
+            assert!(world_of(&surface).voxels().settled().is_empty(), "or dug");
+            assert_eq!(material_at(&pages, at), Some(Material::AIR), "sent");
+            return;
+        }
+        before = sees_by(&surface);
+    }
+    panic!("the commander never told of the pit");
+}
+
+/// What a scout in the field has learnt, and what a Stake out of touch keeps,
+/// is on nobody's map. The seat is sent what it is sent in a match where
+/// nothing was dug, byte for byte, on every tick: no crater, no seen cell, and
+/// no cursor that steps otherwise.
+#[test]
+fn what_a_unit_has_learnt_and_not_reported_is_not_drawn() {
+    let scene = || {
+        let mut ids = None;
+        let mut surface = support::edited(LONG_PUSH_MS, |world| {
+            let scout = a_scout_out(world, FAR);
+            ids = Some((scout, a_post(world, FAR + 40, false)));
+        });
+        let token = seat_token(&mut surface, 0);
+        assert!(surface.begin_push().expect("a hosted match"), "the Push");
+        (surface, token, ids.expect("the scene"))
+    };
+    let (mut surface, token, (scout, post)) = scene();
+    let (mut whole, whole_token, _) = scene();
+    let pits = [FAR + 3, FAR + 42].map(|d| {
+        let column = out(world_of(&surface), d, 0);
+        top_of(&surface, column)
+    });
+    for pit in pits {
+        erase(&mut surface, pit);
+    }
+    let mut cursor = String::new();
+    let mut learnt = [false; 2];
+    for _ in 0..40 {
+        step(&mut surface, 1);
+        step(&mut whole, 1);
+        let pages = view_pages(&mut surface, &token, &cursor);
+        assert_eq!(pages, view_pages(&mut whole, &whole_token, &cursor));
+        cursor = next_of(&pages);
+
+        let world = world_of(&surface);
+        let grid = world.ground_of(ME).expect("a seat").grid();
+        let lists = [world.ground_carried_by(scout), world.ground_kept_at(post)];
+        for ((learnt, list), [x, y, _]) in learnt.iter_mut().zip(lists).zip(pits) {
+            let column = grid.column(x, y).expect("on the map");
+            *learnt |= list.is_some_and(|list| {
+                let cell = pharmakos_sim::survey::cell_of([x, y]).expect("a cell");
+                list.has_seen(cell) && list.columns().iter().any(|row| row.column == column)
+            });
+        }
+    }
+    assert_eq!(learnt, [true; 2], "each has learnt of its pit and its cell");
+    let pages = view_pages(&mut surface, &token, "");
+    let (width, cells) = seen_cells(&pages);
+    for at in pits {
+        assert_eq!(told_of(&surface, at), None, "and told nobody");
+        let drawn = material_at(&pages, at).expect("a keyframe is the whole map");
+        assert!(drawn.is_solid(), "{at:?} is drawn as generated");
+        let [cx, cy] = [at[0], at[1]].map(|at| usize::try_from(at.div_euclid(16)).expect("a cell"));
+        let cell = cy * usize::try_from(width).expect("a width") + cx;
+        assert_eq!(cells.get(cell), Some(&0), "and its cell is unseen");
+    }
+}
+
+/// A second blast in a crater the seat saw and left is not told by anything it
+/// is sent: no chunk, and no more of a step of the stamp than a quiet tick's.
+#[test]
+fn a_second_blast_nobody_saw_sends_no_chunk() {
+    let (mut surface, token, post, at) = a_post_that_sees();
+    dig_in_sight(&mut surface, at);
+    fell_the_post(&mut surface, post, at);
+    // Past its turn.
+    step(&mut surface, 40);
+    let (_, first) = view(&mut surface, &token, "");
+    step(&mut surface, 1);
+    let (_, second) = view(&mut surface, &token, &first);
+
+    let under = [at[0], at[1], at[2] - 1];
+    erase(&mut surface, under);
+    let beside = top_of(&surface, [at[0] + 1, at[1]]);
+    erase(&mut surface, beside);
+    step(&mut surface, 1);
+    let pages = view_pages(&mut surface, &token, &second);
+    assert_eq!(
+        world_of(&surface).voxels().get(under),
+        Some(Material::AIR),
+        "the blast landed"
+    );
+    assert_eq!(origins(&pages), [], "no chunk is sent");
+    assert_eq!(
+        stamp_of(&next_of(&pages)) - stamp_of(&second),
+        stamp_of(&second) - stamp_of(&first),
+        "nor a sign of it"
+    );
+    assert!(drawn_at(&mut surface, &token, under).is_solid());
+}
+
+/// A column out of sight is drawn from what the seat was told and the generated
+/// map, and never from the world: whatever is done to the ground there, dug,
+/// raised, walled, cabled or put back as it was made, the seat is sent nothing,
+/// and a keyframe is the same byte for byte. Told ground and untold alike.
+#[test]
+fn a_column_out_of_sight_is_never_read_from_the_world() {
+    let (mut surface, token, post, at) = a_post_that_sees();
+    let made = world_of(&surface).voxels().get(at).expect("on the map");
+    dig_in_sight(&mut surface, at);
+    fell_the_post(&mut surface, post, at);
+    step(&mut surface, 40);
+    let columns: Vec<[i32; 2]> = (-2..=2)
+        .flat_map(|dx| (-2..=2).map(move |dy| [at[0] + dx, at[1] + dy]))
+        .collect();
+    let hidden = |surface: &Surface| {
+        for [x, y] in &columns {
+            assert!(!in_sight(surface, [*x, *y, 0]), "nobody looks");
+        }
+    };
+    hidden(&surface);
+    assert!(told_of(&surface, at).is_some(), "one it was told of");
+    assert_eq!(told_of(&surface, [at[0] + 1, at[1], 0]), None, "one not");
+    let before = view_pages(&mut surface, &token, "");
+    let mut cursor = next_of(&before);
+
+    let wall = Material::wall(THEM, false).expect("a wall");
+    let cable = Material::cable(THEM).expect("a cable");
+    // From the top down for air, and from the bottom up for ground, so that
+    // nothing is left hanging.
+    for (material, heights) in [
+        (Material::AIR, [1, 0, -1, -2]),
+        (Material::STONE_CRACKED_TWICE, [-2, -1, 0, 1]),
+        (Material::ORE_RICH, [-2, -1, 0, 1]),
+        (wall, [-2, -1, 0, 1]),
+        (cable, [-2, -1, 0, 1]),
+        (Material::DIRT, [-2, -1, 0, 1]),
+    ] {
+        for height in heights {
+            for [x, y] in &columns {
+                set_voxel(&mut surface, [*x, *y, at[2] + height], material);
+            }
+            step(&mut surface, 1);
+            hidden(&surface);
+            let stands = world_of(&surface)
+                .voxels()
+                .get([at[0], at[1], at[2] + height]);
+            assert_eq!(stands, Some(material), "it was done");
+            let pages = view_pages(&mut surface, &token, &cursor);
+            assert_eq!(origins(&pages), [], "{material:?} at {height}");
+            cursor = next_of(&pages);
+        }
+        assert_eq!(
+            chunks_of(&view_pages(&mut surface, &token, "")),
+            chunks_of(&before),
+            "{material:?}"
+        );
+    }
+    // Filled in as it was made: the seat has the pit it saw.
+    set_voxel(&mut surface, at, made);
+    step(&mut surface, 2);
+    assert_eq!(drawn_at(&mut surface, &token, at), Material::AIR);
+}
+
+/// Another seat's cable is not to be told from the ground it lies in, where
+/// that ground is dug down to it: a pit's floor is drawn as the map made it, the
+/// columns the cable crosses among them, in sight and once nothing of the
+/// seat's sees it (`holdfast.md`, section 13).
+#[test]
+fn another_seats_cable_is_not_told_from_a_pits_floor() {
+    let (mut surface, token, post, _) = a_post_that_sees();
+    let made = view_pages(&mut surface, &token, "");
+    let depth = world_of(&surface).rules().cable().depth_voxels;
+    let cable = Material::cable(THEM).expect("a cable");
+    // From close by the post, whose sight goes over the near rim. The cable
+    // crosses it from side to side.
+    let mut pit = Vec::new();
+    for (d, aside) in (4..=11).flat_map(|d| (-2..=2).map(move |aside| (POST + d, aside))) {
+        let column = out(world_of(&surface), d, aside);
+        let [x, y, top] = top_of(&surface, column);
+        let floor = [x, y, top - depth];
+        let crossed = d == POST + 10;
+        if crossed {
+            set_voxel(&mut surface, floor, cable);
+        }
+        pit.push((floor, crossed));
+    }
+    step(&mut surface, 1);
+    for ([x, y, floor], _) in &pit {
+        for z in (floor + 1)..=(floor + depth) {
+            set_voxel(&mut surface, [*x, *y, z], Material::AIR);
+        }
+    }
+    step(&mut surface, 40);
+    // The rim hides some of the floor from the post.
+    pit.retain(|(at, _)| in_sight(&surface, *at));
+    let crossed = pit.iter().filter(|(_, crossed)| *crossed).count();
+    assert!(crossed > 0 && crossed < pit.len(), "{crossed} of {pit:?}");
+    let voxels = world_of(&surface).voxels();
+    for (at, crossed) in &pit {
+        assert_eq!(voxels.get(*at) == Some(cable), *crossed, "it lies there");
+    }
+    let floor: Vec<[i32; 3]> = pit.iter().map(|(at, _)| *at).collect();
+    let as_made = |surface: &mut Surface, when: &str| {
+        let pages = view_pages(surface, &token, "");
+        for at in &floor {
+            assert_eq!(material_at(&made, *at), Some(Material::DIRT), "the skin");
+            assert_eq!(material_at(&pages, *at), Some(Material::DIRT), "{when}");
+            let [x, y, z] = *at;
+            let over = material_at(&pages, [x, y, z + 1]);
+            assert_eq!(over, Some(Material::AIR), "{when}");
+        }
+    };
+    as_made(&mut surface, "in sight");
+    fell_the_post(&mut surface, post, *floor.first().expect("a floor"));
+    for at in &floor {
+        assert!(!in_sight(&surface, *at), "nobody looks");
+        assert!(told_of(&surface, *at).is_some(), "it was told");
+    }
+    as_made(&mut surface, "out of sight");
+}
+
+/// Another seat's news moves nothing this seat is sent, its cursor among it:
+/// with both reading every tick, ground dug where only the other sees it leaves
+/// every cursor of this seat's as it is in a match where nothing was dug.
+#[test]
+fn another_seats_news_of_the_ground_moves_no_cursor_of_this_seats() {
+    let play = |dug: bool| {
+        let mut surface = support::edited(LONG_PUSH_MS, |_| ());
+        let (me, them) = (seat_token(&mut surface, 0), seat_token(&mut surface, 1));
+        assert!(surface.begin_push().expect("a hosted match"), "the Push");
+        step(&mut surface, 1);
+        let at = {
+            let world = world_of(&surface);
+            let row = world.beacons().row_of_ordinal(THEM, 0).expect("a core");
+            let place = world.beacons().positions().get(row).copied();
+            let [x, y, _] = place.expect("its place");
+            top_of(&surface, [x.floor_voxels() + 8, y.floor_voxels() + 8])
+        };
+        let mut mine = Vec::new();
+        let mut theirs = Vec::new();
+        for tick in 0..40 {
+            if dug && tick == 10 {
+                erase(&mut surface, at);
+            }
+            step(&mut surface, 1);
+            theirs.push(next_of(&view_pages(&mut surface, &them, "")));
+            mine.push(next_of(&view_pages(&mut surface, &me, "")));
+        }
+        assert!(!in_sight(&surface, at), "this seat does not see it");
+        (mine, theirs)
+    };
+    let ((mine, theirs), (mine_dug, theirs_dug)) = (play(false), play(true));
+    assert_eq!(mine, mine_dug);
+    assert_ne!(theirs, theirs_dug, "the other seat was told");
+}
+
+/// The seen cells are the map's cells, a byte each and no more: the ones the
+/// seat was told it has seen, and the ones its commander has in sight.
+#[test]
+fn the_seen_cells_are_the_maps_and_no_more() {
+    let mut surface = support::edited(LONG_PUSH_MS, |world| {
+        a_scout_out(world, FAR + 30);
+        let commander = world.commander_of(ME).expect("a commander");
+        let [x, y] = out(world, FAR, 0);
+        let at = world.standing_point([x, y, 0]);
+        assert!(world.place_unit_directly(commander, at), "put");
+    });
+    let token = seat_token(&mut surface, 0);
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    step(&mut surface, 20);
+    let (width, cells) = seen_cells(&view_pages(&mut surface, &token, ""));
+    let world = world_of(&surface);
+    let [size_x, size_y, _] = world.voxels().size();
+    assert_eq!(width, size_x.div_ceil(16));
+    assert_eq!(
+        cells.len(),
+        usize::try_from(width * size_y.div_ceil(16)).expect("a count")
+    );
+    let ground = world.ground_of(ME).expect("a seat");
+    let (mut told, mut sighted) = (0, 0);
+    for (number, seen) in (0_u32..).zip(cells) {
+        let id = ground.grid().cell_id(number).expect("a cell");
+        let [x, y] = [number % width, number.div_euclid(width)]
+            .map(|cell| i32::try_from(cell).expect("a cell") * 16 + 8);
+        let by_word = ground.has_seen(id);
+        let by_sight = in_sight(&surface, [x, y, 0]);
+        assert_eq!(
+            seen,
+            u8::from(by_word || by_sight),
+            "the cell about {x}, {y}"
+        );
+        told += usize::from(by_word);
+        sighted += usize::from(by_sight && !by_word);
+    }
+    assert!(told > 0 && sighted > 0, "{told} told, {sighted} in sight");
+    assert!(told + sighted < 576, "and most of the map unseen");
+
+    // The lobby is shown no world, and so no cells of it.
+    let admin = admin_token(&mut surface);
+    let (page, _) = view(&mut surface, &admin, "");
+    assert_eq!(page.get("seen_cells"), None);
+}
+
+/// Every cell is seen to a seat whose fog is lifted, in a casual match and once
+/// it is out of one, and to a spectator with no fog.
+#[test]
+fn a_lifted_fog_is_sent_as_every_cell_seen() {
+    let whole = |surface: &mut Surface, token: &Token| {
+        let (_, cells) = seen_cells(&view_pages(surface, token, ""));
+        cells.iter().all(|seen| *seen == 1)
+    };
+    let mut casual = hosted_casual(2, SEGMENT_MS, 3);
+    let token = seat_token(&mut casual, 0);
+    assert!(whole(&mut casual, &token), "a casual match");
+
+    let mut surface = hosted(3, SEGMENT_MS, 3);
+    let seat = seat_token(&mut surface, 0);
+    let spectator = spectator_token(&mut surface, true);
+    assert!(whole(&mut surface, &spectator), "a spectator with no fog");
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    step(&mut surface, 1);
+    let (page, cursor) = view(&mut surface, &seat, "");
+    assert!(!whole(&mut surface, &seat), "a seat in the match");
+    assert!(page.get("seen_cells").is_some());
+    fell(&mut surface, 0);
+    step(&mut surface, 2);
+    let (_, cells) = seen_cells(&view_pages(&mut surface, &seat, &cursor));
+    assert!(cells.iter().all(|seen| *seen == 1), "and once it is out");
+}
+
+/// A match resumed from its Lull draws the seat the same ground, the crater it
+/// saw and left among it, and the same cells seen: both are the sim's, and
+/// saved.
+#[test]
+fn a_resumed_view_draws_the_same_ground() {
+    let (mut surface, token, post, at) = a_post_that_sees();
+    dig_in_sight(&mut surface, at);
+    fell_the_post(&mut surface, post, at);
+    erase(&mut surface, [at[0], at[1], at[2] - 1]);
+    while step(&mut surface, 1) == 1 {}
+    assert!(surface.end_recap().expect("the recap ends"));
+    surface.open_lull().expect("the next Lull");
+    assert!(!in_sight(&surface, at));
+    let before = view_pages(&mut surface, &token, "");
+    assert_eq!(material_at(&before, at), Some(Material::AIR), "the pit");
+
+    let saved = surface.lull_save().expect("a Lull saves");
+    let mut resumed = resumed_from(&saved, LONG_PUSH_MS, 3);
+    let token = seat_token(&mut resumed, 0);
+    let after = view_pages(&mut resumed, &token, "");
+    assert_eq!(chunks_of(&after), chunks_of(&before));
+    assert_eq!(seen_cells(&after), seen_cells(&before));
 }

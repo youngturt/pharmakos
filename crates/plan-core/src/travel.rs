@@ -16,8 +16,9 @@
 //! Lane `p3fix` amended the last sentence, and the owner approved it on
 //! 2026-11-21: a clear query, near pair or far, is priced at the walk the
 //! router would serve, plus an allowance per extra route the walk needs,
-//! which refines but still never steps and never forks; a query under a fog
-//! mask keeps the abstract search. The sim's function now answers
+//! which refines but still never steps and never forks. Since M7's
+//! `sense1c-graph` a query under a fog mask is priced at that walk too, each
+//! step over ground never seen at the fog price (decisions-log item 381). The sim's function now answers
 //! `Result<Option<Estimate>, EstimateError>` (a walk it could not price is
 //! an error, never "no route"); this seam is unchanged, and the gateway's
 //! adapter raises such an error as a fault.
