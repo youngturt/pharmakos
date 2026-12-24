@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 /// How long a changed chunk takes to fade from its old mesh to its new one, and a cell of the veil
 /// to clear or to close again, in seconds.
 ///
-/// PLACEHOLDER: a changed chunk's fade time — owner, at S4's stage demo.
+/// PLACEHOLDER: a changed chunk's and a veiled cell's fade time — owner, at S4's stage demo.
 pub const CROSS_FADE: f32 = 1.0;
 
 /// The chunks fading, each with how much of its new mesh is drawn, 0 to 1; or the veil's cells,

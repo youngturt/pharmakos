@@ -20,7 +20,8 @@ const VEIL_COLOUR := Color(0.25, 0.25, 0.255)
 const VEIL_SHARE := 0.75
 ## The motes: how many of a layer hang over a cell, and how many turns a second each layer drifts by;
 ## how wide one is and how high over the ground it hangs, in voxels; their colour; how far a layer
-## drifts, in voxels; and how far from the camera they begin to thin out and are gone, in voxels.
+## drifts, in voxels, and what share of that it rises and sinks by; and how far from the camera they
+## begin to thin out and are gone, in voxels.
 ## PLACEHOLDER: the motes' number, size, colour and drift — OWNER, at S6.
 const MOTES_A_CELL := 4
 const MOTE_TURNS := [0.021, 0.029, 0.037]
@@ -29,6 +30,7 @@ const MOTE_LOW := 1.0
 const MOTE_HIGH := 9.0
 const MOTE_COLOUR := Color(0.74, 0.72, 0.68, 0.55)
 const MOTE_DRIFT := 2.5
+const MOTE_BOB := 0.3
 const MOTE_NEAR := 70.0
 const MOTE_FAR := 150.0
 ## Where the motes hang is chosen by this seed, the same in every match and every shot.
@@ -116,7 +118,9 @@ func take(sent: Dictionary, bridge: Node) -> void:
 
 
 ## Lays the decal and the motes over the map the bridge holds, whose cells are `_across` by `down`
-## less the border, on the layer the ground is drawn on.
+## less the border, on the layer the ground is drawn on. A mote hangs over the ground of its own
+## column; where the bridge holds none, or past the map's edge, its transform is all zeros but for
+## the place, and `_thin` draws nothing of it.
 func _lay(down: int, ground_layer: int, bridge: Node) -> void:
 	var extent: Vector3i = bridge.view_extent()
 	_ash.texture_albedo = _texture
@@ -129,21 +133,21 @@ func _lay(down: int, ground_layer: int, bridge: Node) -> void:
 	for layer in MOTE_TURNS.size():
 		var specks := PackedFloat32Array()
 		for row in down - 2:
-			# The ground along the middle of the row, column by column; none past the map's edge.
-			var middle := floori((row + 0.5) * _cell)
-			var ground: Array = bridge.view_ground_line(Vector2i(0, middle), Vector2i(extent.x - 1, middle))
 			for mote in (_across - 2) * MOTES_A_CELL:
 				var x := (floori(float(mote) / MOTES_A_CELL) + chance.randf()) * _cell
-				var foot := float(ground[floori(x)].z) if floori(x) < ground.size() else 0.0
-				var up := foot + chance.randf_range(MOTE_LOW, MOTE_HIGH)
+				var over := chance.randf_range(MOTE_LOW, MOTE_HIGH)
 				var y := (row + chance.randf()) * _cell
-				specks.append_array([1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, up, 0.0, 0.0, 1.0, y, MOTE_COLOUR.r, MOTE_COLOUR.g, MOTE_COLOUR.b, 0.0])
+				var column := Vector2i(floori(x), floori(y))
+				var ground: Array = bridge.view_ground_line(column, column) if column.x < extent.x and column.y < extent.z else []
+				var hung := 0.0 if ground.is_empty() else 1.0
+				var up: float = over if ground.is_empty() else ground[0].z + over
+				specks.append_array([hung, 0.0, 0.0, x, 0.0, hung, 0.0, up, 0.0, 0.0, hung, y, MOTE_COLOUR.r, MOTE_COLOUR.g, MOTE_COLOUR.b, 0.0])
 		_specks.append(specks)
 		_motes.get_child(layer).multimesh.instance_count = floori(float(specks.size()) / SPECK_FLOATS)
 
 
 ## Draws the motes over each cell as thick as it is veiled, where that is not what it was `before`,
-## or everywhere where there is none before.
+## or everywhere where there is none before; nothing of a mote with no ground under it.
 func _thin(before: PackedByteArray) -> void:
 	for layer in _specks.size():
 		var specks: PackedFloat32Array = _specks[layer]
@@ -154,7 +158,8 @@ func _thin(before: PackedByteArray) -> void:
 					continue
 				var first := (row * (_across - 2) + cell) * MOTES_A_CELL
 				for mote in MOTES_A_CELL:
-					specks[(first + mote + 1) * SPECK_FLOATS - 1] = MOTE_COLOUR.a * _shares[at] / 255.0
+					var speck := (first + mote) * SPECK_FLOATS
+					specks[speck + SPECK_FLOATS - 1] = specks[speck] * MOTE_COLOUR.a * _shares[at] / 255.0
 		_specks[layer] = specks
 		_motes.get_child(layer).multimesh.buffer = specks
 
@@ -179,7 +184,7 @@ func keep_still(still: bool) -> void:
 func _place() -> void:
 	for layer in _motes.get_child_count():
 		var turn: float = _drifted * MOTE_TURNS[layer] * TAU
-		_motes.get_child(layer).position = Vector3(sin(turn), 0.3 * sin(turn * 2.0), cos(turn) - 1.0) * MOTE_DRIFT
+		_motes.get_child(layer).position = Vector3(sin(turn), MOTE_BOB * sin(turn * 2.0), cos(turn) - 1.0) * MOTE_DRIFT
 
 
 ## Each layer's motes, for a check: `at`, where one hangs, and `share`, how much of it is drawn.

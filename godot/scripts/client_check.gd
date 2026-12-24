@@ -3933,9 +3933,10 @@ func _check_news_arriving(failures: Array[String]) -> void:
 ## **The veil** (M7's `sense4-ground`), over the map the opening keyframe says seven cells of are seen:
 ## a seen cell is clear and one never seen is not, from the first page on; a cell newly seen clears
 ## over the fade's time, and one no longer seen closes again; cells of another map leave the veil as
-## it is, and a full list clears all of it. The ground alone is on the layer the decal takes. The
-## motes hang over the ground, over each cell as thick as it is veiled, and a still picture holds
-## them where they start. A new match has none of it until its own cells are sent.
+## it is, and a full list clears all of it. The ground alone is on the layer the decal takes, with
+## an editor open and its marks drawn. The motes hang over the ground of their own columns, over each
+## cell as thick as it is veiled, and a still picture holds them where they start. A new match has
+## none of it until its own cells are sent, and no mote hangs where the client holds no ground.
 func _check_the_veil(failures: Array[String]) -> void:
 	var vista: Node3D = VistaScene.instantiate()
 	add_child(vista)
@@ -3948,10 +3949,30 @@ func _check_the_veil(failures: Array[String]) -> void:
 	var decal: Decal = veil.get_node("Ash")
 	if veil.visible or vista.veiled_at(100, 100) != 0.0:
 		failures.append("the veil: it is drawn before any cell is sent")
-	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
-		vista.take_view(bridge.view_apply(line))
 	var core := Vector2i(358, 24)
 	var far := Vector2i(100, 100)
+	var page := func(width: int, count: int, seen: int, chunks := "") -> Dictionary:
+		var cells := PackedByteArray()
+		cells.resize(count)
+		cells.fill(seen)
+		return bridge.view_apply("{\"next_cursor\":\"c\",\"complete\":true,\"chunks\":[%s],\"seen_cells\":{\"width\":%d,\"cells\":\"%s\"},\"_status\":{\"phase\":\"lull\",\"round\":3}}" % [chunks, width, Marshalls.raw_to_base64(cells)])
+	# The ground of one chunk alone, the first of the keyframe's: a mote over it, and none elsewhere.
+	var keyframe := FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl")
+	var chunk := RegEx.create_from_string("\\{\\s*\"origin\":\\s*\\{[^}]*\\}[^}]*\\}").search(keyframe).get_string()
+	vista.take_view(page.call(24, 576, 0, chunk))
+	vista._process(0.0)
+	var held := 0
+	var bare := 0
+	for motes in veil.motes():
+		for one in motes:
+			var known: bool = one["at"].x < 32.0 and one["at"].z < 32.0
+			held += int(known)
+			bare += int(is_equal_approx(one["share"], 1.0) != known or (not known and one["share"] != 0.0))
+	if vista.veiled_at(far.x, far.y) != 1.0 or held == 0 or bare != 0:
+		failures.append("the veil: %d motes are wrong where one chunk's ground is held, under %d" % [bare, held])
+	bridge.watch_begin()
+	for line in keyframe.split("\n", false):
+		vista.take_view(bridge.view_apply(line))
 	vista._process(0.0)
 	if not veil.visible or vista.veiled_at(core.x, core.y) != 0.0 or vista.veiled_at(far.x, far.y) != 1.0:
 		failures.append("the veil: the core's ground is %f veiled and ground never seen %f" % [vista.veiled_at(core.x, core.y), vista.veiled_at(far.x, far.y)])
@@ -3961,10 +3982,24 @@ func _check_the_veil(failures: Array[String]) -> void:
 	# Every node the vista and the editor draw is on a layer the decal does not take.
 	vista.take_view(bridge.view_apply(FileAccess.get_file_as_string("res://fixtures/view_unconfirmed.jsonl")))
 	vista.settle_markers()
+	var editor: CanvasLayer = CanvasLayer.new()
+	editor.set_script(EditorPanel)
+	add_child(editor)
+	editor.setup(vista)
+	editor.set_process(false)
+	var place := Vector3i(far.x, far.y, 30)
+	var corner := place + Vector3i(4, 0, 4)
+	editor._draw_build([{"step": 1, "blueprint": "wall", "anchor": "voxel", "at": place, "has_box": true, "box_min": place, "box_max": corner}])
+	editor._draw_attack([{"step": 2, "aim": "voxel", "at": place}])
+	editor._draw_route({"current": true, "points": [place, corner], "legs": PackedInt64Array([1000])}, true, "")
+	editor._draw_ghost({"at": place, "state": "legal"})
+	if editor.build_marks().size() != 1 or editor._attack_marks.get_child_count() != 1 or editor._route_labels.get_child_count() != 1 or not editor._ghost.visible or [editor._route_mesh, editor._build_boxes].any(func(drawn: MeshInstance3D) -> bool: return drawn.mesh.get_surface_count() != 1):
+		failures.append("the veil: the editor's marks are not all drawn over it")
 	var veiled := vista.find_children("*", "GeometryInstance3D", true, false).filter(func(one: GeometryInstance3D) -> bool: return (one.layers & decal.cull_mask) != 0)
 	if not veiled.is_empty() or decal.cull_mask == 0:
 		failures.append("the veil: %d node(s) that are not the ground lie under it" % veiled.size())
-	# The motes: over the ground, as thick as their cell is veiled, and still.
+	editor.queue_free()
+	# The motes: over the ground of their own columns, as thick as their cell is veiled, and still.
 	var layers: Array = veil.get_node("Motes").get_children()
 	var hung := 0
 	var astray := 0
@@ -3973,7 +4008,9 @@ func _check_the_veil(failures: Array[String]) -> void:
 			var at: Vector3 = one["at"]
 			var column := Vector2i(floori(at.x), floori(at.z))
 			hung += 1
-			if at.y < veil.MOTE_LOW or not is_equal_approx(one["share"], vista.veiled_at(column.x, column.y)):
+			var ground: Array = bridge.view_ground_line(column, column)
+			var over: float = at.y - ground[0].z if ground.size() == 1 else INF
+			if over < veil.MOTE_LOW - 0.001 or over > veil.MOTE_HIGH + 0.001 or not is_equal_approx(one["share"], vista.veiled_at(column.x, column.y)):
 				astray += 1
 	if hung != 576 * veil.MOTES_A_CELL * layers.size() or astray != 0:
 		failures.append("the veil: %d of %d motes are not where the veil hangs" % [astray, hung])
@@ -3981,11 +4018,6 @@ func _check_the_veil(failures: Array[String]) -> void:
 	if layers.any(func(motes: Node3D) -> bool: return motes.position != Vector3.ZERO):
 		failures.append("the veil: the motes drift in a still picture")
 	# Cells newly seen, and one no longer seen: what the commander alone had in sight.
-	var page := func(width: int, count: int, seen: int) -> Dictionary:
-		var cells := PackedByteArray()
-		cells.resize(count)
-		cells.fill(seen)
-		return bridge.view_apply("{\"next_cursor\":\"c\",\"complete\":true,\"seen_cells\":{\"width\":%d,\"cells\":\"%s\"},\"_status\":{\"phase\":\"lull\",\"round\":3}}" % [width, Marshalls.raw_to_base64(cells)])
 	vista.take_view(page.call(24, 576, 1))
 	vista._process(0.5)
 	var half: float = vista.veiled_at(far.x, far.y)
