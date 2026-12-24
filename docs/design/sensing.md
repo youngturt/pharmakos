@@ -312,9 +312,11 @@ decided.*
   of 20 at the most on one decision tick; homecomings and joins come in larger lumps, which is what the
   queue is for. Mending takes 0.9 ms for a crater inside a cluster (p99 1.0), and 2.7 for one over a
   border, which is wrong in two (p99 4.4): the same work a crater costs today. Finding the columns that
-  differ, for every seat on each tick that changes the ground, takes 0.3 ms (p99 1.0) at the gate's load, and a
-  seat's sensors, asked about them once a decision interval, 2.5 ms (at most 5.2) (`sense1c-ground`, development
-  figures); there no cluster waited longer than five ticks. Lending one graph to each walk and mending
+  differ, for every seat on each tick that changes the ground, takes 0.16 ms (p99 0.53, at most 1.8) at the
+  gate's load, and a seat's sensors, asked about them once a decision interval, 1.5 ms (at most 4.3); there no
+  cluster waited longer than five ticks. The two and the rest of `sense1c-ground` add about 1 ms to the tick's
+  mean, 6.9 to 7.8, and raise its p99 from about 20 to 21 (release builds, development figures), which leaves the lanes
+  after it some 4 ms under the 25 ms bar, and 2 in the worst run seen. Lending one graph to each walk and mending
   it twice was measured and dropped: 7 ms a walk with four clusters wrong, where the bar is 5.
 - **A unit that meets what it did not expect learns what it sees.** When its step is refused it takes in
   the columns that step read, in its sight or not, since it has bumped into them, and every column in its

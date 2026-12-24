@@ -6670,8 +6670,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".int
         pub unit_ground_room: u32,
         /// The columns a group cut off from the core keeps of what its own units
         /// told it of the ground (section 5). Read from `sense1c`, which found at
-        /// most 43 kept at once over the same matches, and the room full under
-        /// the tick budget's gate, which craters the ground all segment long.
+        /// most 43 kept at once over the same matches. Under the tick budget's
+        /// gate, which craters the ground all segment long, one group filled the
+        /// room and let go of 152,574 columns over the 9,600 ticks.
         ///
         /// PLACEHOLDER: a group's ground room, 256 — owner, at S4's stage demo, measured again by `sense1c-raid`.
         ///
