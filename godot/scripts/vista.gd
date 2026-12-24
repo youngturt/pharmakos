@@ -61,7 +61,8 @@
 # see, a row of the view's own, stands where it was last seen in its kind's own shape, outlined in its
 # owner's colour, under the ash of the step the gateway names, with its ages in words as sent. One the
 # view calls unconfirmed, remembered or in sight, is hollow, the edges of its shape and no fill, with
-# the word over it. Hollow means that and nothing else. A row leaves when the view stops sending it.
+# the word over it: a hollow figure means that and nothing else. A row leaves when the view stops
+# sending it.
 
 extends Node3D
 
@@ -184,9 +185,12 @@ const UNTOLD_DASH := 0.4
 const UNTOLD_WIDTH := 0.18
 const UNTOLD_GAP := 0.2
 ## An unconfirmed contact's edges: how wide they are drawn, in voxels, and how many sides a round
-## shape's are drawn with, an upright on every third.
+## shape's are drawn with, an upright on every third; and how far over the words under it the word
+## "unconfirmed" stands, in the label's own pixels, so the two stay apart from every angle.
+## PLACEHOLDER: the hollow contact's edges and its word's place — OWNER, at S6.
 const HOLLOW_WIDTH := 0.1
 const HOLLOW_SIDES := 12
+const UNCONFIRMED_OFFSET := 48.0
 const ARC_LIFT := 0.12
 const ARC_HALF_TURN := PI / 4.0
 const ARC_SEGMENTS := 24
@@ -211,14 +215,15 @@ const CABLE_BROKEN_COLOUR := Color(0.35, 0.80, 1.0, 0.45)
 const CUT_COLOUR := Color(1.0, 0.35, 0.25)
 const CUT_ARM := 0.8
 const DASH := 1.2
-## A mark's line, from the top of the Stake whose machine marked a unit to the unit (S4's slice
-## 3): one line per Stake the view names, in dashes, redrawn every frame as the unit moves.
+## A mark's line, from the top of the Stake whose machine made the mark to what it marked, a unit, a
+## structure or a Stake, in sight or remembered: one line per Stake the view names, in dashes, redrawn
+## every frame as a unit moves (S4's slice 3).
 const MARK_LINE_COLOUR := Color(1.0, 0.30, 0.85, 0.85)
 const MARK_FROM_LIFT := 9.0
 const MARK_TO_LIFT := 2.0
 ## A cable as a ribbon draped over the ground of each column its line crosses (the watch pass's
 ## W5c, decisions-log item 284): its half-width and its lift over the ground, in voxels; and how
-## fast a mark's dashes run from the Stake to the unit, in voxels per second.
+## fast a mark's dashes run from the Stake to what it marked, in voxels per second.
 ## PLACEHOLDER: the ribbon's width and lift and the mark's pulse — OWNER, at the watch pass's demo.
 const RIBBON_HALF_WIDTH := 0.45
 const RIBBON_LIFT := 0.15
@@ -304,7 +309,7 @@ func take_view(view: Dictionary) -> void:
 		_ground_stale = true
 	if view.has("entities"):
 		_show(view["entities"], false)
-		_show_remembered(view.get("remembered", []), view.get("in_push", false))
+		_show_remembered(view.get("remembered", []), view.get("in_push", false), view.get("in_lull", false))
 
 
 ## The ground the view has under a ray, for the camera's wheel: `hit`, and `at` in the world's
@@ -835,8 +840,9 @@ func _show(entities: Array, snap: bool) -> void:
 
 ## Draws the contacts the seat remembers, `rows` as the bridge sent them (M7's sense4-seen): the
 ## complete list, so one that is not in it is gone, and nothing leaves by its age. A row that says
-## the same but for its ages and its marks keeps its figure, and only its words change.
-func _show_remembered(rows: Array, in_push: bool) -> void:
+## the same but for its ages and its marks keeps its figure, and only its words change. A Stake's
+## handle is said in a Lull alone: one first seen in a Push has no name to say until the next Lull.
+func _show_remembered(rows: Array, in_push: bool, in_lull: bool) -> void:
 	var drawn := {}
 	for row in rows:
 		var id := String(row["id"])
@@ -849,7 +855,9 @@ func _show_remembered(rows: Array, in_push: bool) -> void:
 			if node == null:
 				continue
 			_holder.add_child(node)
-		var called := Strings.text("remembered_stake", {"name": id}) if row["kind"] == "beacon" else String(row["title"])
+		var called := String(row["title"])
+		if row["kind"] == "beacon":
+			called = Strings.text("remembered_stake", {"name": id}) if in_lull else Strings.text("remembered_stake_unnamed")
 		(node.get_node("Words") as Label3D).text = Strings.seen_words(called, row, in_push)
 		drawn[id] = {"node": node, "row": row}
 	for id in _remembered:
@@ -894,8 +902,8 @@ static func dress_remembered(node: Node3D, row: Dictionary) -> void:
 	node.add_child(words)
 	if row.get("unconfirmed", false):
 		_set_hollow(node, colour, true)
-		var tag := _mark("Unconfirmed", Strings.text("mark_unconfirmed"), DOUBT_COLOUR, NEWS_PIXEL, 0.0)
-		tag.position = words.position + Vector3(0.0, NAME_LIFT * 3.0, 0.0)
+		var tag := _unconfirmed_tag(true)
+		tag.position = words.position
 		node.add_child(tag)
 		return
 	node.add_child(_outline(body, colour))
@@ -1240,7 +1248,7 @@ func _set_tampering(marker: Dictionary, entity: Dictionary) -> void:
 	_set_hollow(node, marker["colour"], sent.get("unconfirmed", false))
 	if sent.is_empty():
 		return
-	var marks := _tampering(sent)
+	var marks := _tampering(sent, named != null)
 	var body: Node3D = node.get_node("Body")
 	# Over a Stake's other marks; over anything else, clear of its bar and its name. A body's
 	# middle stands half its height over the marker's feet.
@@ -1250,8 +1258,9 @@ func _set_tampering(marker: Dictionary, entity: Dictionary) -> void:
 
 ## The marks for one marker's `sent` tampering: a question mark for a Stake in doubt, an exclamation
 ## mark for a stripped gun, beside the doubt where a core has both, the word over an unconfirmed
-## contact, and the gateway's words for a commander's work with the time left.
-static func _tampering(sent: Dictionary) -> Node3D:
+## contact, clear of its name (`has_name`) and of any other mark, and the gateway's words for a
+## commander's work with the time left.
+static func _tampering(sent: Dictionary, has_name: bool) -> Node3D:
 	var marks := Node3D.new()
 	marks.name = "Tampering"
 	var both: bool = sent.get("in_doubt", false) and sent.get("stripped", false)
@@ -1260,11 +1269,19 @@ static func _tampering(sent: Dictionary) -> Node3D:
 	if sent.get("stripped", false):
 		marks.add_child(_mark("Stripped", Strings.text("mark_stripped"), STRIPPED_COLOUR, TAMPER_PIXEL, TAMPER_SPACING if both else 0.0))
 	if sent.get("unconfirmed", false):
-		marks.add_child(_mark("Unconfirmed", Strings.text("mark_unconfirmed"), DOUBT_COLOUR, NEWS_PIXEL, 0.0))
+		marks.add_child(_unconfirmed_tag(has_name or sent.size() > 1))
 	if sent.has("hand_work"):
 		var work: Dictionary = sent["hand_work"]
 		marks.add_child(_mark("Work", Strings.text("hand_work", {"title": work["title"], "left": work["left"]}), WORK_COLOUR, WORK_PIXEL, 0.0))
 	return marks
+
+
+## The word over an unconfirmed contact, `over_words` when others stand at its place or under it.
+static func _unconfirmed_tag(over_words: bool) -> Label3D:
+	var tag := _mark("Unconfirmed", Strings.text("mark_unconfirmed"), DOUBT_COLOUR, NEWS_PIXEL, 0.0)
+	if over_words:
+		tag.offset = Vector2(0.0, UNCONFIRMED_OFFSET)
+	return tag
 
 
 ## Draws what the view sent of the seat's news of one marker (M7's sense4-own): `last_report`,

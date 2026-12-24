@@ -2685,7 +2685,9 @@ impl PharmakosBridge {
             TestSwitch::Off => report.set(&"test_view".to_variant(), &false.to_variant()),
             TestSwitch::On => report.set(&"test_view".to_variant(), &true.to_variant()),
         }
-        report.set(&"in_push".to_variant(), &applied.in_push.to_variant());
+        for (key, phase) in [("in_push", Phase::Push), ("in_lull", Phase::Lull)] {
+            report.set(&key.to_variant(), &(applied.phase == phase).to_variant());
+        }
         if let Some(rig) = self.rig.as_mut() {
             rig.view_told(applied.test_switch);
         }
@@ -3111,7 +3113,7 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
             dictionary.set(&"cut_at".to_variant(), &Vector3i::new(x, y, z).to_variant());
         }
     }
-    // The Stakes whose marks name a unit, as sent: an absent key is "draw no mark line".
+    // The Stakes whose marks name a thing, as sent: an absent key is "draw no mark line".
     marks_into(&mut dictionary, &entity.marked_by);
     tampering_into(&mut dictionary, &entity.tampering);
     news_into(&mut dictionary, entity.news);

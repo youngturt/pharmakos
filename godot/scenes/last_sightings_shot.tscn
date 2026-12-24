@@ -7,13 +7,13 @@
 script = ExtResource("1_shot")
 page = "res://fixtures/view_last_sightings.jsonl"
 words = {
-"e_02": "Stake e_02, seen 6:20 ago",
 "s_31": "Mortar, seen 4:00 ago, told 1:00 ago",
 "u_21": "Raider, seen 0:20 ago",
 "u_22": "Raider, seen 1:20 ago",
 "u_23": "Raider, seen 3:40 ago, told 1:00 ago",
 "u_24": "Raider, seen 6:40 ago",
-"u_25": "Unit, seen 2:10 ago"
+"u_25": "Commander, seen 2:10 ago",
+"v_1": "Stake, seen 6:20 ago"
 }
 
 [node name="Vista" parent="." instance=ExtResource("2_vista")]

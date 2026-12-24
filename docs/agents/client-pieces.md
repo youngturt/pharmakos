@@ -99,8 +99,8 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    structure or a beacon (decisions-log item 372); the bridge's `cable_ends`, `whole`, `cut_at` and `marked_by` keys; `vista.gd`'s `_cables`,
    `_links`, `_draw_links`, `_line`, `_dashes`, `_is_kind`, `cables`, `marked_by` and
    `planned_cable`, which draw a cable's line between two beacon markers the view lists, a
-   cut's cross on that line and a mark's line from a beacon marker to a unit marker, and decide
-   nothing, with `editor.gd`'s `_draw_build` cable branch (its `build_cable` line);
+   cut's cross on that line and a mark's line from a beacon marker to what it marked (a unit, a
+   structure or a Stake, in sight or remembered), and decide nothing, with `editor.gd`'s `_draw_build` cable branch (its `build_cable` line);
    `targeting.rs`'s `BuildAnchor::Cable`, `PressKind` and `planned_presses`, lax readers of the
    player's file, with `Editor::planned_commissions`, `planned_strikes` and `editor_view.rs`'s
    `planned_commissions`, `planned_strikes`, `from` and `to` keys; `editor.rs`'s `PickOn::Cable`
@@ -365,18 +365,21 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    report is and which step that is, what the seat was not told and whether a match has the switch
    being the gateway's and the sim's; and, from M7's `sense4-seen`, what a seat remembers of the others,
    each piece drawing what the gateway sent: `view.rs`'s `Remembered`, `RememberedKind`, `LookAge`,
-   `remembered_of` and `look_age_of`, carried as sent, with their refusals (a contact with no id, owner,
-   title or place, of a kind that is no unit, Stake or structure, or with a look or a subtype its kind
-   never has; an age below zero; no step, or one this build has no name for), the two ages never
-   compared; `ViewModel`'s `remembered`, joined over a listing's pages as its entities are, and
-   `each_contact_once`, which refuses a listing that tells one contact twice; the bridge's
-   `remembered` rows (`remembered_dictionary`, `look_dictionary`, `marks_into`, and `editor_view.rs`'s
+   `remembered_of`, `look_age_of` and `look_of`, which reads an entity's look too, carried as sent, with
+   their refusals (a contact with no id, owner, title or place, of a kind that is no unit, Stake or
+   structure, or with a look or a subtype its kind never has; a look of a shape this build has no name
+   for, or with an edge of zero; an age below zero; no step, or one this build has no name for), the two
+   ages never compared; `ViewModel`'s `remembered`, joined over a listing's pages as its entities are,
+   with `ViewModel::apply`'s refusal of a look past the map's extent, and `each_contact_once`, which
+   refuses a listing that tells one contact twice; `Page::phase` and the bridge's `in_lull` key, by
+   which a remembered Stake's handle is said in a Lull alone; the bridge's `remembered`
+   rows (`remembered_dictionary`, `look_dictionary`, `marks_into`, and `editor_view.rs`'s
    `look_age_into`, each age as `clock_text` draws it); `vista.gd`'s `_show_remembered`,
    `_same_memory`, `remembered_figure`, `dress_remembered`, `remembered_rows`, `remembered_node`,
    `remembered_at` and `seat_colour`, one figure a contact, in its kind's own shape, under the ash
    `REPORT_ASH` gives the step sent; `_set_hollow`, `_edges` and `_strips`, the edges an unconfirmed
-   contact is drawn by, remembered or in sight, with the word over it; `_mark_lines`, the line to each
-   marked unit, structure and Stake, in sight or remembered; `strings.gd`'s `seen_words`, each time as
+   contact is drawn by, remembered or in sight, with the word over it
+   (`_unconfirmed_tag`); `_mark_lines`, the line to each marked unit, structure and Stake, in sight or remembered; `strings.gd`'s `seen_words`, each time as
    sent; the briefing's guns and Stakes in the same look (`targeting.rs`'s `RememberedGun` and
    `RememberedStake` with their `LookAge`; `editor.gd`'s `_remembered_gun`, `_remembered_stake`,
    `_draw_memories`, `_hide_memories_drawn`, which

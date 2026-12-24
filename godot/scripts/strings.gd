@@ -675,6 +675,7 @@ const TEXT := {
 	"seen_lull": "{name}, last seen {seen} ago",
 	"seen_lull_told": "{name}, last seen {seen} ago, told {told} ago",
 	"remembered_stake": "Stake {name}",
+	"remembered_stake_unnamed": "Stake",
 	"hand_work": "{title}: {left}",
 	"holdfast_grade_unkeyed": "Unkeyed",
 	"holdfast_grade_vouched": "Vouched",

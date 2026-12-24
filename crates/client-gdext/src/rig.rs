@@ -134,10 +134,10 @@ pub const ADMIN: usize = 0;
 /// The seat connection's index.
 pub const SEAT: usize = 1;
 
-/// The match phase, as the admin connection's latest footer says.
+/// The match phase, as an answer's footer says: the admin connection's latest, or a view page's own.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
-    /// No admin answer has been read yet.
+    /// No footer has said one.
     Unknown,
     /// Before the match: not a phase this host serves, carried for completeness.
     Lobby,
@@ -165,7 +165,8 @@ impl Phase {
         }
     }
 
-    fn of(wire: i32) -> Self {
+    /// The phase a footer holds, `Unknown` for one the schema does not name.
+    pub(crate) fn of(wire: i32) -> Self {
         match status::Phase::try_from(wire) {
             Ok(status::Phase::Lobby) => Self::Lobby,
             Ok(status::Phase::Lull) => Self::Lull,

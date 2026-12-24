@@ -56,7 +56,7 @@ use pharmakos_mesher::{
 use pharmakos_proto::chunk_rle;
 use pharmakos_proto::gp::api::v1::{
     GetViewResponse, RememberedContact, Status, ViewEntity, remembered_contact, stake_study,
-    status, view_entity,
+    view_entity,
 };
 use pharmakos_proto::gp::v1::{build_target, tamper_row};
 use pharmakos_proto::json::{self, Json};
@@ -64,6 +64,7 @@ use pharmakos_proto::json::{self, Json};
 use crate::chunks;
 use crate::enums;
 use crate::error::BridgeError;
+use crate::rig::Phase;
 
 /// The key of the envelope footer every gateway result carries (spec section 12,
 /// "Budgets"). A leading underscore is not a legal Protobuf identifier, which is exactly why
@@ -792,8 +793,8 @@ pub struct Page {
     pub complete: bool,
     /// The test switch, which every page says.
     pub test_switch: TestSwitch,
-    /// Whether the page's footer says the match is in a Push.
-    pub in_push: bool,
+    /// The match's phase, as the page's footer says it.
+    pub phase: Phase,
 }
 
 /// Splits the `_status` footer off a result object.
@@ -847,10 +848,11 @@ pub fn read_status(footer: &Json) -> Result<Status, BridgeError> {
 /// a view draws everything as it stands, so a last report in one refuses the page as well.
 pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
     let (body, footer) = split_footer(result);
-    let in_push = match footer {
-        Some(footer) => read_status(&footer)?.phase == i32::from(status::Phase::Push),
-        None => false,
+    let phase = match footer {
+        Some(footer) => Phase::of(read_status(&footer)?.phase),
+        None => Phase::Unknown,
     };
+    let in_push = phase == Phase::Push;
     let response: GetViewResponse =
         json::decode_json(&enums::canonical("gp.api.v1.GetViewResponse", &body))?;
     let mut decoded: Vec<PageChunk> = Vec::with_capacity(response.chunks.len());
@@ -927,7 +929,7 @@ pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
         next_cursor: response.next_cursor,
         complete: response.complete,
         test_switch,
-        in_push,
+        phase,
     })
 }
 
@@ -1574,8 +1576,8 @@ pub struct Applied {
     pub grid_changed: bool,
     /// The test switch as the page said it stands.
     pub test_switch: TestSwitch,
-    /// Whether the page is a Push's, by its own footer.
-    pub in_push: bool,
+    /// The match's phase, as the page's own footer says it.
+    pub phase: Phase,
 }
 
 /// The columns of a cable's run from `from` to `to`, both ends included, as the sim walks one
@@ -1949,7 +1951,7 @@ impl ViewModel {
             queued,
             grid_changed,
             test_switch: page.test_switch,
-            in_push: page.in_push,
+            phase: page.phase,
         })
     }
 
@@ -3244,15 +3246,24 @@ mod tests {
         .expect("encodes");
         recap = in_phase(recap, "recap");
         let page = decode_page(&recap).expect("a recap's page");
-        assert_eq!((page.test_switch, page.in_push), (TestSwitch::On, false));
+        assert_eq!(
+            (page.test_switch, page.phase),
+            (TestSwitch::On, Phase::Recap)
+        );
+        let phase = |page: &Json| decode_page(page).expect("decodes").phase;
+        assert_eq!(
+            phase(&in_phase(with_entities(Vec::new()), "lull")),
+            Phase::Lull
+        );
+        assert_eq!(
+            phase(&with_entities(Vec::new())),
+            Phase::Unknown,
+            "no footer"
+        );
         let error = decode_page(&in_phase(split_footer(&recap).0, "push"))
             .expect_err("a Push with the switch on draws a thing as it stands");
         assert!(matches!(error, BridgeError::View(_)), "{error}");
-        assert!(
-            decode_page(&with_switch(Vec::new(), true))
-                .expect("a Push's page")
-                .in_push
-        );
+        assert_eq!(phase(&with_switch(Vec::new(), true)), Phase::Push);
         let on_alone = GetViewResponse {
             unreported_view_on: true,
             ..GetViewResponse::default()
@@ -3925,10 +3936,11 @@ mod tests {
                                 News::LastReport(_) => {
                                     !stands_now
                                         && one.subtype != "commander"
-                                        && !(page.test_switch == TestSwitch::On && page.in_push)
+                                        && !(page.test_switch == TestSwitch::On
+                                            && page.phase == Phase::Push)
                                 }
                                 News::Unreported => {
-                                    page.test_switch == TestSwitch::On && page.in_push
+                                    page.test_switch == TestSwitch::On && page.phase == Phase::Push
                                 }
                                 News::StillOut(_) =>
                                     one.kind == EntityKind::Unit && one.subtype != "commander",

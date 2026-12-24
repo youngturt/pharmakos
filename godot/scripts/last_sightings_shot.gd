@@ -6,7 +6,7 @@
 # shape, since no gateway golden holds one. Two scenes draw one each:
 #
 #   * `scenes/last_sightings_shot.tscn`, `fixtures/view_last_sightings.jsonl`: a page of a Push, four
-#     raiders at the four steps of age, a unit of no told kind, a mortar and a Stake;
+#     raiders at the four steps of age, a commander, a mortar and a Stake;
 #   * `scenes/unconfirmed_shot.tscn`, `fixtures/view_unconfirmed.jsonl`: a page of a Lull, unconfirmed
 #     contacts, remembered and in sight, beside trusted ones, and two marked buildings.
 #
