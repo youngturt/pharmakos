@@ -63,6 +63,11 @@
 # view calls unconfirmed, remembered or in sight, is hollow, the edges of its shape and no fill, with
 # the word over it: a hollow figure means that and nothing else. A row leaves when the view stops
 # sending it.
+#
+# M7 (sense4-news; docs/design/fog-brief.md, part 6): how news arrives. In a Push a contact newly
+# remembered, or remembered at a new place, fades in; ground that changed cross-fades, which the
+# bridge draws (`view_fade`); and one ring goes out from each Stake news was told at. Drawing only:
+# all of it runs on the frame's delta, and a still picture ends it at once (`settle_markers`).
 
 extends Node3D
 
@@ -191,6 +196,17 @@ const UNTOLD_GAP := 0.2
 const HOLLOW_WIDTH := 0.1
 const HOLLOW_SIDES := 12
 const UNCONFIRMED_OFFSET := 48.0
+## News arriving (M7's sense4-news): how long a new mark fades in, how long the ring from the Stake
+## goes out, each on the wall clock, how far it goes, in voxels, and its colour. A changed chunk's
+## fade time is `CROSS_FADE` in crates/client-gdext/src/fade.rs.
+## PLACEHOLDER: a new mark's fade time and the news ring's time — owner, at S4's stage demo.
+const MARK_FADE := 1.0
+const NEWS_RING_LASTS := 1.5
+## PLACEHOLDER: the news ring's reach, band and colour — OWNER, at S6.
+const NEWS_RING_REACH := 14.0
+## The band's outer edge for an inner edge of one voxel.
+const NEWS_RING_BAND := 1.08
+const NEWS_RING_COLOUR := Color(1.0, 0.92, 0.70)
 const ARC_LIFT := 0.12
 const ARC_HALF_TURN := PI / 4.0
 const ARC_SEGMENTS := 24
@@ -254,6 +270,10 @@ var _cables := {}
 ## for its handle: id -> {"node": Node3D, "row": Dictionary, as the bridge sent it}. They are no
 ## markers: they never move, and `beacons()` and `structures()` list what is in sight.
 var _remembered := {}
+## How much of each contact fading in is drawn, by handle, 0 to 1 (M7's sense4-news).
+var _arriving := {}
+## The rings going out from the Stakes news was told at: each `{node, share}`, `share` 0 to 1.
+var _news_rings: Array[Dictionary] = []
 
 ## The tag of each cable the view says the seat was not told is cut (M7's sense4-own), by its id.
 var _cable_tags := {}
@@ -322,11 +342,73 @@ func ground_under(origin: Vector3, normal: Vector3) -> Dictionary:
 	return {"hit": true, "at": Vector3(at.x + 0.5, at.z, at.y + 0.5)}
 
 
-## Places every marker at once, with no easing: for a still frame.
+## Places every marker at once, with no easing, and ends every fade and ring: for a still frame.
 func settle_markers() -> void:
 	for id in _markers:
 		var marker: Dictionary = _markers[id]
 		marker["node"].position = marker["target"]
+	_draw_arrivals(INF)
+
+
+## News was brought to the Stake at `at`, as the bridge said (M7's sense4-news): one ring goes out
+## from it.
+func news_came_home(at: Vector3i) -> void:
+	var ring := _ring(1)
+	ring.name = "NewsRing"
+	var band: TorusMesh = ring.mesh
+	band.outer_radius = NEWS_RING_BAND
+	(band.material as StandardMaterial3D).albedo_color = NEWS_RING_COLOUR
+	ring.position = Vector3(at.x + 0.5, at.z + RING_LIFT, at.y + 0.5)
+	add_child(ring)
+	_news_rings.append({"node": ring, "share": 0.0})
+	_draw_news_ring(ring, 0.0)
+
+
+## The rings going out now, for a check.
+func news_rings() -> Array:
+	return _news_rings.map(func(one: Dictionary) -> MeshInstance3D: return one["node"])
+
+
+## How many contacts are still fading in, for a check.
+func arriving() -> int:
+	return _arriving.size()
+
+
+## Moves what arrives on by `delta`, an infinite one to its end: the contacts fading in, the rings,
+## and the bridge's changed ground.
+func _draw_arrivals(delta: float) -> void:
+	for id in _arriving.keys():
+		var share := minf(float(_arriving[id]) + delta / MARK_FADE, 1.0)
+		if _remembered.has(id):
+			_draw_share(_remembered[id]["node"], share)
+		if share < 1.0 and _remembered.has(id):
+			_arriving[id] = share
+		else:
+			_arriving.erase(id)
+	var going: Array[Dictionary] = []
+	for one in _news_rings:
+		var share := minf(float(one["share"]) + delta / NEWS_RING_LASTS, 1.0)
+		if share < 1.0:
+			one["share"] = share
+			_draw_news_ring(one["node"], share)
+			going.append(one)
+		else:
+			(one["node"] as Node).queue_free()
+	_news_rings = going
+	bridge.view_fade(delta)
+
+
+## Draws `ring` `share` of its way out: wider and fainter.
+static func _draw_news_ring(ring: MeshInstance3D, share: float) -> void:
+	var reach := lerpf(1.0, NEWS_RING_REACH, share)
+	ring.scale = Vector3(reach, ring.scale.y, reach)
+	((ring.mesh as TorusMesh).material as StandardMaterial3D).albedo_color.a = 1.0 - share
+
+
+## Draws `share` of every part of `figure`.
+static func _draw_share(figure: Node, share: float) -> void:
+	for part in figure.find_children("*", "GeometryInstance3D", true, false):
+		(part as GeometryInstance3D).transparency = 1.0 - share
 
 
 ## Looks at the whole map, once a keyframe has told the bridge how big it is.
@@ -456,6 +538,7 @@ func _process(delta: float) -> void:
 		elif Vector2(step.x, step.z).length() > TURN_AFTER:
 			node.rotation.y = lerp_angle(node.rotation.y, atan2(step.x, step.z), weight)
 		node.position = node.position.lerp(goal, weight)
+	_draw_arrivals(delta)
 	_pulse = fmod(_pulse + MARK_PULSE_RATE * delta, DASH * 2.0)
 	_draw_links()
 
@@ -842,6 +925,7 @@ func _show(entities: Array, snap: bool) -> void:
 ## complete list, so one that is not in it is gone, and nothing leaves by its age. A row that says
 ## the same but for its ages and its marks keeps its figure, and only its words change. A Stake's
 ## handle is said in a Lull alone: one first seen in a Push has no name to say until the next Lull.
+## In a Push a new contact, or one at a new place, fades in; one drawn afresh meanwhile keeps its fade.
 func _show_remembered(rows: Array, in_push: bool, in_lull: bool) -> void:
 	var drawn := {}
 	for row in rows:
@@ -855,6 +939,10 @@ func _show_remembered(rows: Array, in_push: bool, in_lull: bool) -> void:
 			if node == null:
 				continue
 			_holder.add_child(node)
+			if in_push and (not _remembered.has(id) or _remembered[id]["row"]["at"] != row["at"]):
+				_arriving[id] = 0.0
+			if _arriving.has(id):
+				_draw_share(node, _arriving[id])
 		var called := String(row["title"])
 		if row["kind"] == "beacon":
 			called = Strings.text("remembered_stake", {"name": id}) if in_lull else Strings.text("remembered_stake_unnamed")
@@ -863,6 +951,8 @@ func _show_remembered(rows: Array, in_push: bool, in_lull: bool) -> void:
 	for id in _remembered:
 		if not drawn.has(id) or drawn[id]["node"] != _remembered[id]["node"]:
 			(_remembered[id]["node"] as Node).queue_free()
+		if not drawn.has(id):
+			_arriving.erase(id)
 	_remembered = drawn
 
 

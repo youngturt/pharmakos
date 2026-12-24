@@ -576,6 +576,13 @@ pub struct EventRow {
     /// (`gp.api.v1.Event.caption`; the watch pass's W4), carried as sent; `None` where the
     /// gateway sent none.
     pub caption: Option<String>,
+    /// Whether the seat was told it later than it was seen: the gateway sent it with a seen time
+    /// (`gp.api.v1.Event.seen_ms`) or the Stake it was brought to (`told_at`), and sends either on
+    /// such a row alone. The times are not compared, and the row's words say them.
+    pub late: bool,
+    /// The voxel of the Stake a late row was brought to, as sent (`gp.api.v1.Event.told_at`), or
+    /// `None` where the feed told none: a mended cable brings news to no one Stake.
+    pub told_at: Option<[i32; 3]>,
 }
 
 impl EventRow {
@@ -2942,13 +2949,16 @@ pub fn event_rows(feed: &GetSegmentFeedResponse) -> Result<Vec<EventRow>, Bridge
                 Some(event::Payload::LedgerMemo(memo)) => (Speaker::Ledger, memo.text.clone()),
                 None => (Speaker::Event, event.text.clone()),
             };
+            let voxel = |place: pharmakos_proto::gp::v1::Voxel| [place.x, place.y, place.z];
             Ok(EventRow {
                 clock: clock_text(at_ms),
                 kind: event.kind.clone(),
                 text,
                 speaker,
-                at: event.at.map(|place| [place.x, place.y, place.z]),
+                at: event.at.map(voxel),
                 caption: event.caption.clone(),
+                late: event.seen_ms.is_some() || event.told_at.is_some(),
+                told_at: event.told_at.map(voxel),
             })
         })
         .collect()

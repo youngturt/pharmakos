@@ -387,4 +387,23 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    one lands, the click still composed from the briefing's lists); and the checks `client_check.gd`'s
    `_check_last_sightings` and `_check_a_marked_building`, what is remembered, how old it is, which
    step that is, when it is struck off and whether it is unconfirmed being the gateway's and the
-   sim's.
+   sim's; and, from M7's `sense4-news`, how news arrives, each piece drawing or playing what the
+   gateway sent: `rig.rs`'s `EventRow::late` and `EventRow::told_at`, a row late because the gateway
+   sent it with a seen time or the Stake it was brought to, the two times never compared, and the
+   bridge's `late` and `told_at` keys; `homecoming.rs`'s `Homecomings` and `Homecoming`, the rows
+   brought to one Stake at one time of telling, as spelt, taken as one, once a Push (`once.rs`'s
+   `Once`, by which the ear also hears a row once) and only from a Push watched without skipping, its
+   place that of its weightiest row (`director.rs`'s `news_rank`, over `RULES`' `events` and `news`);
+   `director.rs`'s `homecomings` and `then`, which wait below every sight and go to the Stake and
+   then the place, and its `rows` and `view`, which take no late row and no loss of hit points told
+   by a last report for a sight; `sound.rs`'s `homecomings` and `KNOCK`, its `rows` and `view`
+   likewise deaf to both, and `synth.rs`'s `knock` recipe; `narrator.rs`'s rank of a homecoming's
+   caption, below every live one; `fade.rs`'s `Fades` and `engine.rs`'s `advance`, `draw_fade`,
+   `FadeMaterial` and `FADE_SHADER`, a changed chunk's cross-fade, moved on by the bridge's
+   `view_fade`; the bridge's `homecomings` key, handed by `lobby.gd`'s `_on_received` to `vista.gd`'s
+   `news_came_home`; `vista.gd`'s `_draw_arrivals`, `_draw_news_ring`, `_draw_share`, `news_rings` and
+   `arriving`, the ring from the Stake and the fade of a mark new in a Push or at a new place, easing
+   on the frame's delta that a still picture ends at once (`settle_markers`); `host_link.gd`'s
+   `UNREPORTED_VIEW_ARG` and `host_arguments`, the launch option that starts the host with the
+   gateway's test switch, off unless asked; and the check `client_check.gd`'s `_check_news_arriving`,
+   what is told late, when it was seen and which Stake it came to being the gateway's and the sim's.

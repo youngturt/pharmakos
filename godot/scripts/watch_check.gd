@@ -46,7 +46,7 @@
 #     seat's own base, which the live view must show); the shots it took are said, sights
 #     apart from drifts. It is switched off at the recap and then answers no shot;
 #   * THE SOUNDS (the watch pass's W3, decisions-log item 282): the live client's bank holds the
-#     eight sounds, each a wave of samples; through round 1's Push the cues the bridge hears from
+#     nine sounds, each a wave of samples; through round 1's Push the cues the bridge hears from
 #     this seat's feed and view are drained and said by sound, every one names a sound of the
 #     bank, and every kind the ear hears that the feed placed was heard as its sound;
 #   * THE WIZARD, for every template `list_templates` lists (generic: no template is named
@@ -484,8 +484,8 @@ func _run() -> void:
 	var heard := {}
 	var bank: Array = vista.bridge.sound_bank()
 	var names := bank.map(func(entry: Dictionary) -> String: return String(entry["name"]))
-	if bank.size() != 8 or bank.any(func(entry: Dictionary) -> bool: return (entry["pcm"] as PackedByteArray).size() < 2000):
-		_failures.append("the live client's sound bank is not its eight waves: %s" % [names])
+	if bank.size() != 9 or bank.any(func(entry: Dictionary) -> bool: return (entry["pcm"] as PackedByteArray).size() < 2000):
+		_failures.append("the live client's sound bank is not its nine waves: %s" % [names])
 		_finish()
 		return
 	vista.bridge.sound_cues()
@@ -2068,7 +2068,8 @@ func _on_received(answer: Dictionary) -> void:
 			_captions_by_kind[String(row.get("kind", ""))] = String(row["caption"])
 			if String(row["caption"]).strip_edges() == "":
 				_failures.append("a feed row carries an empty caption: %s" % row)
-		if (row as Dictionary).has("at"):
+		# A row told late is not heard as its kind (M7's sense4-news).
+		if (row as Dictionary).has("at") and not (row as Dictionary).get("late", false):
 			var kind := String(row.get("kind", ""))
 			_placed[kind] = int(_placed.get(kind, 0)) + 1
 	if answer.has("view"):

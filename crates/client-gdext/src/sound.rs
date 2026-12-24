@@ -13,7 +13,10 @@
 //! shot is heard at the gun that fired, which the seat was sent. `godot/scripts/sound.gd` plays the cues in 3D, so a
 //! far one is quiet and the camera is the listener.
 //!
-//! **It plays only what is happening now.** It hears while the match is in a Push and is not
+//! **It plays only what is happening now.** A row told later than it was seen
+//! ([`EventRow::late`]) is not heard, nor a hit on a thing out of touch or a structure going up
+//! there, which the view draws at its last report; news brought home is one [`KNOCK`] at the Stake
+//! it was told at, whatever it tells (M7's `sense4-news`). It hears while the match is in a Push and is not
 //! skipping; otherwise it still remembers what it is sent, so nothing it missed is played later
 //! as a burst. A row heard once in a Push is never heard again (a feed read again from its start
 //! after a refusal sends the same rows), a structure going up is heard once in a match, and after
@@ -27,8 +30,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use crate::homecoming::Homecoming;
+use crate::once::Once;
 use crate::rig::{EventRow, Speaker};
-use crate::view::{Entity, EntityKind};
+use crate::view::{Entity, EntityKind, News};
 
 /// Which feed kind sounds as which sound, each placed where the sim tells it: a kind not listed
 /// is not heard. A gun's shots are the view's to hear, every one this seat saw (`ViewEntity.fired`), so
@@ -61,16 +66,16 @@ pub const VOICES: &[(&str, usize)] = &[
     ("chime", 2),
     ("thunk", 2),
     ("zap", 2),
+    ("knock", 2),
 ];
+
+/// The sound of news brought home, at the Stake it was told at.
+pub const KNOCK: &str = "knock";
 
 /// The most cues that wait for the client; past it the oldest is dropped and counted.
 ///
 /// PLACEHOLDER: the cue queue's length — OWNER, at the watch pass's demo.
 pub const MAX_QUEUED: usize = 64;
-
-/// The most rows a Push remembers as heard, so one read again is not heard again; past it the
-/// oldest is forgotten. A Push's feed is far shorter.
-const MAX_ROWS_REMEMBERED: usize = 8_192;
 
 /// One sound to play somewhere.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -95,6 +100,8 @@ pub struct Unheard {
 struct Seen {
     kind: EntityKind,
     hp: Option<u32>,
+    /// Whether the view drew it at its last report.
+    out_of_touch: bool,
 }
 
 /// A feed row as heard: its kind, its place and its time, as sent.
@@ -110,30 +117,36 @@ pub struct Ear {
     seen: Option<BTreeMap<String, Seen>>,
     /// The structures going up already heard in this match, by id.
     heard_ids: BTreeSet<String>,
-    /// The rows heard in this Push, oldest first, and the same as a set.
-    rows_heard: VecDeque<RowKey>,
-    rows_set: BTreeSet<RowKey>,
+    /// The rows heard in this Push.
+    rows_heard: Once<RowKey>,
 }
 
 impl Ear {
     /// The feed's rows came: each told at a place, of a kind [`EVENT_SOUNDS`] lists, and not
     /// heard before in this Push, is a cue when `hearing`; otherwise it is only remembered. A
-    /// Ledger memo is never one.
+    /// Ledger memo is never one, nor a row told late.
     pub fn rows(&mut self, rows: &[EventRow], hearing: bool) {
         for row in rows {
             let Some(at) = row.at else {
                 continue;
             };
-            if row.speaker == Speaker::Ledger {
+            if row.speaker == Speaker::Ledger || row.late {
                 continue;
             }
             let Some((_, sound)) = EVENT_SOUNDS.iter().find(|(kind, _)| *kind == row.kind) else {
                 continue;
             };
             let key = (row.kind.clone(), at, row.clock.clone());
-            if self.remember_row(key) && hearing {
+            if self.rows_heard.take(key) && hearing {
                 self.cue(sound, at);
             }
+        }
+    }
+
+    /// News came home: one [`KNOCK`] at each homecoming's Stake.
+    pub fn homecomings(&mut self, homecomings: &[Homecoming]) {
+        for home in homecomings {
+            self.cue(KNOCK, home.stake);
         }
     }
 
@@ -141,7 +154,8 @@ impl Ear {
     /// gun, the gateway having said it only where this seat saw it fire, a gun just come into
     /// sight included; on an entity of the same kind as in the last complete view, a hit-point
     /// drop is a `hit`; and a structure going up not heard
-    /// before in this match is a `hammer`. Whether hearing or not, the view is remembered; after
+    /// before in this match is a `hammer`; neither where a view drew the thing at its last report.
+    /// Whether hearing or not, the view is remembered; after
     /// [`Ear::rebase`] it is only remembered.
     pub fn view(&mut self, entities: &[Entity], hearing: bool) {
         let mut now = BTreeMap::new();
@@ -151,6 +165,7 @@ impl Ear {
             let seen = Seen {
                 kind: entity.kind,
                 hp: entity.hp.map(|health| health.hp),
+                out_of_touch: matches!(entity.news, News::LastReport(_)),
             };
             let was = self
                 .seen
@@ -159,7 +174,8 @@ impl Ear {
                 .filter(|was| was.kind == entity.kind)
                 .copied();
             let going_up = entity.kind == EntityKind::Structure && entity.building;
-            if going_up && self.heard_ids.insert(entity.id.clone()) && compare {
+            if going_up && self.heard_ids.insert(entity.id.clone()) && compare && !seen.out_of_touch
+            {
                 found.push(("hammer", entity.at));
             }
             if compare && entity.fired {
@@ -169,9 +185,12 @@ impl Ear {
                 && let (
                     Some(hp),
                     Some(Seen {
-                        hp: Some(before), ..
+                        hp: Some(before),
+                        out_of_touch: false,
+                        ..
                     }),
                 ) = (seen.hp, was)
+                && !seen.out_of_touch
                 && hp < before
             {
                 found.push(("hit", entity.at));
@@ -193,7 +212,6 @@ impl Ear {
     /// A Push began: the rows heard are forgotten, so a row of this Push is heard once.
     pub fn push_began(&mut self) {
         self.rows_heard.clear();
-        self.rows_set.clear();
     }
 
     /// A new match: everything is forgotten but the counts.
@@ -213,21 +231,6 @@ impl Ear {
     #[must_use]
     pub const fn unheard(&self) -> Unheard {
         self.unheard
-    }
-
-    /// Remembers a row as heard in this Push; `false` when it already was.
-    fn remember_row(&mut self, key: RowKey) -> bool {
-        if self.rows_set.contains(&key) {
-            return false;
-        }
-        if self.rows_heard.len() >= MAX_ROWS_REMEMBERED
-            && let Some(oldest) = self.rows_heard.pop_front()
-        {
-            self.rows_set.remove(&oldest);
-        }
-        self.rows_set.insert(key.clone());
-        self.rows_heard.push_back(key);
-        true
     }
 
     /// Queues `sound` at `at`, unless the same sound at the same voxel already waits; past
@@ -256,10 +259,11 @@ pub fn voices(sound: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{EVENT_SOUNDS, Ear, MAX_QUEUED, VOICES, voices};
+    use super::{EVENT_SOUNDS, Ear, KNOCK, MAX_QUEUED, VOICES, voices};
+    use crate::homecoming::Homecoming;
     use crate::rig::{EventRow, Speaker};
     use crate::synth;
-    use crate::view::{Entity, EntityKind, Health};
+    use crate::view::{AgeStep, Entity, EntityKind, Health, LastReport, News};
     use std::num::NonZeroU32;
 
     fn row(kind: &str, at: Option<[i32; 3]>, clock: &str) -> EventRow {
@@ -270,6 +274,8 @@ mod tests {
             text: String::new(),
             speaker: Speaker::Event,
             at,
+            late: false,
+            told_at: None,
         }
     }
 
@@ -321,7 +327,50 @@ mod tests {
                 recipe.name
             );
         }
+        assert!(synth::recipe(KNOCK).is_some());
         assert_eq!(VOICES.len(), synth::BANK.len(), "a pool for every sound");
+    }
+
+    /// What is told late is not heard as it happened: it knocks once at the Stake it came to, if it
+    /// came to one.
+    #[test]
+    fn a_late_line_plays_no_live_sound() {
+        let mut ear = Ear::default();
+        for (kind, _) in EVENT_SOUNDS {
+            let mut late = row(kind, Some([5, 6, 7]), "0:02");
+            late.late = true;
+            ear.rows(std::slice::from_ref(&late), true);
+            late.told_at = Some([1, 2, 3]);
+            ear.rows(&[late], true);
+        }
+        assert!(ear.drain().is_empty(), "nothing is happening");
+        ear.homecomings(&[Homecoming {
+            stake: [1, 2, 3],
+            place: Some([5, 6, 7]),
+        }]);
+        assert_eq!(sounds(&mut ear), vec![(KNOCK, [1, 2, 3])]);
+    }
+
+    /// A thing drawn at its last report: what it lost, or what went up there, was before it was
+    /// told of.
+    #[test]
+    fn what_a_last_report_tells_is_not_heard() {
+        let mut ear = Ear::default();
+        let out = |mut one: Entity| {
+            one.news = News::LastReport(LastReport {
+                age_ms: NonZeroU32::new(9_000).expect("not zero"),
+                step: AgeStep::Fresh,
+            });
+            one
+        };
+        let post = |hp, building| entity("n", EntityKind::Structure, [3, 3, 9], Some(hp), building);
+        ear.view(&[], true);
+        ear.view(&[out(post(50, true))], true);
+        ear.view(&[out(post(40, true))], true);
+        ear.view(&[post(30, true)], true);
+        assert!(ear.drain().is_empty(), "told late");
+        ear.view(&[post(20, true)], true);
+        assert_eq!(sounds(&mut ear), vec![("hit", [3, 3, 9])]);
     }
 
     #[test]

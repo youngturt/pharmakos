@@ -124,6 +124,8 @@ pub mod director;
 pub mod editor;
 pub mod enums;
 pub mod error;
+pub mod fade;
+pub mod homecoming;
 pub mod narrator;
 pub mod opponents;
 pub mod pacer;
@@ -149,6 +151,7 @@ mod bridge;
 mod editor_view;
 mod engine;
 mod entry;
+mod once;
 mod variant;
 
 pub use crate::bridge::{PharmakosBridge, SelfCheck, self_check};

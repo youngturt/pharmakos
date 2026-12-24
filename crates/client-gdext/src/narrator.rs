@@ -17,13 +17,17 @@
 //! item 287). A caption it does not show is counted by why ([`Unshown`]), never dropped
 //! unsaid.
 //!
+//! News brought home carries the homecoming's caption on one of its rows, whatever that row's kind
+//! (M7's `sense4-news`), so the narrator ranks it as the camera does, below everything happening
+//! now.
+//!
 //! It shows captions only from a Push watched without skipping ([`Watching`]), as the ear
 //! hears, since a caption is for watching the Push. The feed's rows for a Push's last ticks
 //! are read after the match has moved on to its recap or its end, so a Push left while it
 //! was watched keeps being watched until the next Lull or Push: its last kill and the
 //! match's end are shown, and stay on screen into the recap for their hold.
 
-use crate::director::rank_of;
+use crate::director::{RULES as DIRECTOR, rank_of};
 use crate::pacer::waited_at_least;
 use crate::rig::{EventRow, Phase};
 
@@ -188,7 +192,11 @@ impl Narrator {
                 self.count(Unshown::NotWatching);
                 continue;
             }
-            let Some(rank) = rank_of(&row.kind) else {
+            let rank = match row.told_at {
+                Some(_) => Some(DIRECTOR.homecoming),
+                None => rank_of(&row.kind),
+            };
+            let Some(rank) = rank else {
                 self.count(Unshown::Unranked);
                 continue;
             };
@@ -312,7 +320,23 @@ mod tests {
             speaker: Speaker::Event,
             at: None,
             caption: caption.map(str::to_owned),
+            late: false,
+            told_at: None,
         }
+    }
+
+    /// A homecoming's caption is shown whatever the kind of the row that carries it, and gives way
+    /// at once to one of what is happening now.
+    #[test]
+    fn a_homecomings_caption_is_shown_below_every_live_one() {
+        let mut narrator = Narrator::new(RULES);
+        let mut home = row("loss_reported", Some("News came home to b_01."));
+        home.late = true;
+        home.told_at = Some([1, 2, 3]);
+        narrator.rows(0, &[home], true);
+        assert_eq!(narrator.caption(0, true), Some("News came home to b_01."));
+        narrator.rows(1, &[row("unit_fabricated", Some("A raider is up."))], true);
+        assert_eq!(narrator.caption(1, true), Some("A raider is up."));
     }
 
     /// One caption at a time: held for its time, outranked at once by a higher one, the
