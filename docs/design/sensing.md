@@ -307,7 +307,9 @@ decided.*
   so how long a seat waits tells it nothing of the others. The longest wait is that of a seat told of
   all 144 clusters of today's map at once: the last is taken within 216 ticks, 10.8 s, with three
   seats, and within 144, 7.2 s, with two. A cluster's heights and its part of the graph change together, so no save ever holds a graph
-  that is half mended, and until its turn a cluster is drawn and walked as it was. At the gate's load,
+  that is half mended, and until its turn a cluster is walked as it was. It is drawn as the news has it
+  from the tick the seat is told, or a crater its player had seen would close while the news waits
+  (decided). At the gate's load,
   if every sensor told its seat at once, the seats would be told of 1.4 clusters a tick between them and
   of 20 at the most on one decision tick; homecomings and joins come in larger lumps, which is what the
   queue is for. Mending takes 0.9 ms for a crater inside a cluster (p99 1.0), and 2.7 for one over a
