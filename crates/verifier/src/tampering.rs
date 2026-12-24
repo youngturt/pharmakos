@@ -221,7 +221,8 @@ fn doubts(visits: &Visits, scope: &Scope, out: &mut Builder) {
 /// core with no other gun is not stood down, and is not warned on. `guns` is
 /// the arc pass's one list of the seat's guns ([`crate::arc`]), which holds
 /// none at a Stake the route recycles and one raised in place of a recycled
-/// gun, so a Stake that goes is not warned on and covers nothing. `quiet` names, by a Stake's snapshot id and a gun, the row that installs the rote
+/// gun, so a Stake that goes is not warned on and covers nothing. `quiet`
+/// names, by a Stake's snapshot id and a gun, the row that installs the rote
 /// that gun is left holding its fire on, where this playbook does.
 pub(crate) fn stood_down(
     scope: &Scope,

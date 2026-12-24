@@ -1603,8 +1603,9 @@ impl Scope {
     /// `sur0`, a Stake's doubt, the enemy guns seen and the enemy grades
     /// in live vision in M6's `tamp2`, the ages looks were told at and the
     /// names of Stakes that are gone in M7's `sense2a`, and the features'
-    /// heights in M7's `sense2b`, and `REPORT_HASH_DOMAIN` moved each time, so every `report_hash` moved once each time, the
-    /// view's content otherwise unchanged.
+    /// heights in M7's `sense2b`, and `REPORT_HASH_DOMAIN` moved each time,
+    /// so every `report_hash` moved once each time, the view's content
+    /// otherwise unchanged.
     ///
     /// # Errors
     ///

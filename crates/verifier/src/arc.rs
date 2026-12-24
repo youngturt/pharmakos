@@ -59,12 +59,27 @@
 //! warnings here, `W0513` ([`crate::tampering`]) and the sensing warnings
 //! ([`crate::sensing`]) all read it, so none knows of a gun another misses.
 //!
-//! A gun leaves the list by a `recycle_structure` row that reaches it, or with
-//! its Stake, whose recycle takes its structures and its Build list along. The
-//! row that takes a gun down takes the column's old target too, so a target
-//! written before it raises nothing, and one that may be written after it
-//! raises a gun on a free column. Such a gun is read as any raised gun is: by
-//! its own kind and facing, and by the rotes of the Stake whose list holds it.
+//! The rows of the route that take a gun down are the sim's:
+//!
+//! * a `recycle_structure` row on its column;
+//! * the `recycle` of its Stake, which takes its structures and its Build list
+//!   along;
+//! * a `remove_build_target` row that names the target it stands for;
+//! * a Build settings row at its Stake's own name whose list drops that target
+//!   or writes another kind on its column. A list with a target of the gun's
+//!   kind that the Push places may keep it, so it is not sure to.
+//!
+//! The last two act on the target a gun stands for: a gun with none, as a
+//! `set_mandate` row leaves each of its Stake's, stands through them.
+//!
+//! A gun the file raises is taken down the same way, by a later row: a
+//! `recycle_structure` row only in a later step, since in the same visit
+//! nothing stands there yet. The row that takes a gun down frees its column: a
+//! target written before it raises nothing, and one that may be written after
+//! it, that row's own list among them, raises a gun there. Such a gun is read
+//! as any raised gun is: by its own kind and facing, and by the rotes of the
+//! Stake whose list holds it. A Stake the file places is a new one, on a
+//! recycled Stake's column too, and runs no rote the snapshot shows.
 //!
 //! # Which facings
 //!
@@ -84,9 +99,9 @@
 //!   turns it, decisions-log item 239 (6)). The row is then warned on the
 //!   facing it writes. A row of a rule's response re-faces it only if the
 //!   rule fires, so it is warned on its own facing and silences nothing.
-//!   A `recycle_structure` row of the route on its column, at the beacon it
-//!   is homed to, takes it off the list, on every facing (decisions-log item
-//!   249). Each of these rows reaches the Sentry only at a visit to its
+//!   A row of the route that takes it down ("One list of guns") takes it off
+//!   the list, on every facing (decisions-log item 249). Each of these rows
+//!   reaches the Sentry only at a visit to its
 //!   home beacon, or one the file leaves to the Push (a selector); a row at
 //!   another beacon, one the snapshot places or not, acts on nothing of it
 //!   and is not read (decisions-log item 250).
@@ -241,23 +256,24 @@
 //! decisions-log item 254, so the turns read are at most the budget's too;
 //! one that names no Sentry costs a lookup and nothing more. A place off the map
 //! is `E0402`'s and is not read, and a leg is walked only where it runs
-//! beside the Sentry, at most the arc's width in columns.
+//! beside the Sentry, at most the arc's width in columns. Each gun reads the
+//! rows that may take one down once, so at most the budget's for each.
 
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
 use pharmakos_proto::gp::v1::{
-    BeaconRef, BuildTarget, InterfaceStep, Location, Playbook, Voxel, beacon_ref, feature_ref,
-    interface_row, location, step,
+    BeaconRef, BuildTarget, InterfaceStep, Location, MandateSettings, Playbook, Voxel, beacon_ref,
+    feature_ref, interface_row, location, mandate_settings, step,
 };
 use pharmakos_proto::json::Json;
 use pharmakos_proto::json::grammar::Said;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::rote::Machine;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
-use pharmakos_sim::tables::{NOT_RUINED, QuarterTurns, StructureKind, UnitKind};
+use pharmakos_sim::tables::{NOT_RUINED, QuarterTurns, StructureKind, TargetKind, UnitKind};
+use pharmakos_sim::targeting::NO_FEATURE;
 
 use crate::limits::Limits;
 use crate::pointer;
@@ -450,7 +466,7 @@ pub(crate) fn run(
         targets: Vec::new(),
         turns: Vec::new(),
         sites: Vec::new(),
-        recycles: Vec::new(),
+        changes: Vec::new(),
         stakes_recycled: Vec::new(),
         installs: Vec::new(),
         vouches: Vec::new(),
@@ -696,9 +712,11 @@ struct Standing {
     /// A row of the route re-faces it, so the facing it has is not one it is
     /// left with.
     refaced: bool,
-    /// The place of the first row of the route that takes it down, on its own
-    /// or with its Stake.
-    recycled: Option<Place>,
+    /// The Build target it stands for, `None` where it stands for none.
+    link: Option<Link>,
+    /// The first row of the route that takes it down, on its own or with its
+    /// Stake.
+    recycled: Option<Down>,
 }
 
 /// The seat's own guns in the snapshot, by column: each Sentry, autocannon
@@ -735,11 +753,13 @@ fn standing(
                         .and_then(|row| snapshot.beacon_stripped.get(row))
                         .is_some_and(|flag| *flag != 0),
                     refaced: false,
+                    link: None,
                     recycled: None,
                 },
             );
         }
     }
+    let links = links(snapshot);
     for (row, kind) in snapshot.structure_kind.iter().enumerate() {
         let free = snapshot.structure_free.get(row).copied();
         let owner = snapshot.structure_seat.get(row).copied();
@@ -784,11 +804,36 @@ fn standing(
                     .get(row)
                     .is_some_and(|flag| *flag != 0),
                 refaced: false,
+                link: snapshot
+                    .structure_id
+                    .get(row)
+                    .and_then(|id| links.get(&(home, *id)))
+                    .copied(),
                 recycled: None,
             },
         );
     }
     found
+}
+
+/// The structures that stand for a Build target of their own Stake's in the
+/// snapshot, by the Stake's id and the structure's.
+fn links(snapshot: &Snapshot) -> BTreeMap<(u32, u32), Link> {
+    snapshot
+        .target_beacon
+        .iter()
+        .zip(&snapshot.target_kind)
+        .zip(snapshot.target_built.iter().zip(&snapshot.target_feature))
+        .filter(|((_, kind), _)| **kind == TargetKind::Build.id())
+        .map(|((beacon, _), (built, feature))| {
+            let link = if *feature == NO_FEATURE {
+                Link::Voxel
+            } else {
+                Link::Feature
+            };
+            ((*beacon, *built), link)
+        })
+        .collect()
 }
 
 /// The step of the route a JSON Pointer lies in, from 0, or `None` for a
@@ -844,16 +889,74 @@ struct Target {
     added: bool,
     /// The route step it is written in, or `None` in a rule's response.
     step: Option<usize>,
-    /// The column of the beacon whose list holds it, when the file names one.
-    holder: Option<Column>,
+    /// The Stake whose list holds it.
+    holder: Home,
+    /// How it names its place.
+    link: Link,
 }
 
-/// The guns this playbook raises, by column: the step that raises each, the
-/// column of the beacon whose list does, and its kind. A seat holds one point
-/// target per column, at any height, and its structure stands on the column's
-/// ground, so a gun is matched by its column and never by the height a row
-/// writes (decisions-log item 247).
-type Raised = BTreeMap<Column, (Option<usize>, Option<Column>, Gun)>;
+/// The Stake whose list holds a target the file writes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Home {
+    /// The Stake a visit names by its handle, on this column.
+    Named(Column),
+    /// A Stake this playbook places, which no row of it can name: never one
+    /// the snapshot holds, though it may stand on the column of one the route
+    /// has recycled.
+    New,
+    /// One the file does not name.
+    Unnamed,
+}
+
+impl Home {
+    /// Whether a row at the beacon on `row`'s column acts on what this Stake
+    /// holds, as [`Written::reaches`] reads it for a gun that stands: a row
+    /// whose beacon the file does not name may.
+    fn reached_by(self, row: Option<Column>) -> bool {
+        row.is_none_or(|row| self == Home::Named(row))
+    }
+}
+
+/// How the Build target a gun stands for names its place, which is what a
+/// `remove_build_target` row finds it by: one at a voxel finds the target on
+/// its column, and one `on` a feature only a target bound to that feature.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Link {
+    Voxel,
+    Feature,
+}
+
+/// A row of the route that takes a gun down.
+#[derive(Clone, Copy)]
+struct Down {
+    place: Place,
+    /// It is a list, which writes its own targets once it has dropped the old
+    /// ones.
+    lists: bool,
+}
+
+impl Down {
+    /// Whether what the JSON Pointer `at` writes may find the gun gone.
+    fn before(self, at: &str) -> bool {
+        may_follow(at, self.place) || (self.lists && row_in_route(at) == Some(self.place))
+    }
+}
+
+/// A gun this playbook raises on a column.
+struct Claim {
+    /// The route step it is raised in, or `None` in a rule's response.
+    step: Option<usize>,
+    holder: Home,
+    gun: Gun,
+    /// The first row of the route that takes it down.
+    down: Option<Down>,
+}
+
+/// The guns this playbook raises, by column, the last the route leaves each
+/// with. A seat holds one point target per column, at any height, and its
+/// structure stands on the column's ground, so a gun is matched by its column
+/// and never by the height a row writes (decisions-log item 247).
+type Raised = BTreeMap<Column, Claim>;
 
 /// An install row's turn.
 struct Turn {
@@ -866,12 +969,69 @@ struct Turn {
     beacon: Option<Column>,
 }
 
-/// A `recycle_structure` row of the route, on the map.
-struct Recycled {
-    column: Column,
+/// A row of the route that may take a gun down, apart from a Stake's recycle.
+struct Change {
     /// The column of the beacon its visit names by its handle, when it does.
     beacon: Option<Column>,
     place: Place,
+    what: What,
+}
+
+/// What a [`Change`] does.
+enum What {
+    /// A `recycle_structure` row on this column.
+    Recycle(Column),
+    /// A `remove_build_target` row, by how it names its target, on this
+    /// column.
+    Remove(Column, Link),
+    /// A Build settings row that writes a list, which recycles what the old
+    /// list's dropped targets stand for.
+    Edit(Listed),
+    /// A `set_mandate` row, which clears the old list and recycles nothing.
+    Switch(Listed),
+}
+
+/// The point targets a settings row's Build list writes.
+#[derive(Default)]
+struct Listed {
+    /// Each whose column the file says, by its column and its kind's id.
+    at: BTreeMap<(Column, u8), Link>,
+    /// The kinds, by id, of those the Push places.
+    picked: BTreeSet<u8>,
+}
+
+impl Listed {
+    fn of(settings: &MandateSettings, scope: &Scope, limits: &Limits) -> Listed {
+        let mut listed = Listed::default();
+        let Some(mandate_settings::Mandate::Build(build)) = settings.mandate.as_ref() else {
+            return listed;
+        };
+        for target in &build.targets {
+            let Some(kind) = StructureKind::from_blueprint_id(&target.blueprint_id) else {
+                continue;
+            };
+            match named(target.anchor.as_ref(), scope, limits) {
+                Some((column, link)) => {
+                    listed.at.entry((column, kind.id())).or_insert(link);
+                }
+                None => {
+                    listed.picked.insert(kind.id());
+                }
+            }
+        }
+        listed
+    }
+}
+
+/// A gun as the rows that may take it down find it ([`Written::taken_down`]).
+struct Stood<'a> {
+    column: Column,
+    gun: Gun,
+    /// The target it stands for.
+    link: Option<Link>,
+    /// The JSON Pointer of the target that raises it, `None` for a gun that
+    /// stands now.
+    raised: Option<&'a str>,
 }
 
 /// A Build site the playbook writes: its column, and the column of the beacon
@@ -881,14 +1041,16 @@ struct Site {
     holder: Option<Column>,
 }
 
-/// The walk that finds the targets, the turns, the sites and the recycles.
+/// The walk that finds the targets, the turns, the sites and the rows that
+/// take a gun down.
 struct Written<'a> {
     scope: &'a Scope,
     limits: &'a Limits,
     targets: Vec<Target>,
     turns: Vec<Turn>,
     sites: Vec<Site>,
-    recycles: Vec<Recycled>,
+    /// The rows that may take a gun down, in the route's order.
+    changes: Vec<Change>,
     /// The column of each Stake a `recycle` row of the route takes down at
     /// its own name, and the row's place.
     stakes_recycled: Vec<(Column, Place)>,
@@ -1462,33 +1624,143 @@ impl Written<'_> {
         gone
     }
 
-    /// Mark each standing gun the route takes down: one homed to a Stake of
-    /// `gone`, and one a `recycle_structure` row names on its column at a
-    /// beacon that reaches it ([`Written::reaches`]). A row of a rule's
-    /// response recycles it only if the rule fires, and was not collected.
+    /// Read the rows of `interface`, a visit of the route's step `step` to the
+    /// beacon on `beacon`, that may take a gun down.
+    fn take_downs(&mut self, step: usize, beacon: Option<Column>, interface: &InterfaceStep) {
+        for (index, row) in interface.rows.iter().enumerate() {
+            let place = (step, index);
+            let what = match row.row.as_ref() {
+                Some(interface_row::Row::RecycleStructure(recycle)) => recycle
+                    .structure
+                    .filter(|voxel| in_the_map(voxel, self.limits))
+                    .map(|voxel| What::Recycle((voxel.x, voxel.y))),
+                Some(interface_row::Row::RemoveBuildTarget(remove))
+                    if remove.cable_to.is_none() =>
+                {
+                    named(remove.anchor.as_ref(), self.scope, self.limits)
+                        .map(|(column, by)| What::Remove(column, by))
+                }
+                // A list is written only where the row names a target.
+                Some(interface_row::Row::SetMandateSettings(settings)) => writes_a_list(settings)
+                    .then(|| What::Edit(Listed::of(settings, self.scope, self.limits))),
+                Some(interface_row::Row::SetMandate(settings)) => {
+                    Some(What::Switch(Listed::of(settings, self.scope, self.limits)))
+                }
+                Some(interface_row::Row::Recycle(_)) => {
+                    if let Some(beacon) = beacon {
+                        self.stakes_recycled.push((beacon, place));
+                    }
+                    None
+                }
+                Some(_) | None => None,
+            };
+            if let Some(what) = what {
+                self.changes.push(Change {
+                    beacon,
+                    place,
+                    what,
+                });
+            }
+        }
+    }
+
+    /// Mark each standing gun the route takes down (the module doc's "One
+    /// list of guns"): one homed to a Stake of `gone`, or one a row takes down
+    /// first. A row of a rule's response does only if the rule fires, and was
+    /// not collected. The sim recycles a structure, and a core's gun is none:
+    /// a row on the core's column takes nothing down there.
     fn recycled(
         &self,
         standing: &mut BTreeMap<Column, Standing>,
         snapshot: &Snapshot,
         gone: &BTreeMap<u32, Place>,
     ) {
-        for stood in standing.values_mut() {
-            stood.recycled = gone.get(&stood.home).copied();
-        }
-        for recycle in &self.recycles {
-            let Some(stood) = standing.get_mut(&recycle.column) else {
-                continue;
+        for (column, stood) in standing {
+            let with_its_stake = gone.get(&stood.home).map(|place| Down {
+                place: *place,
+                lists: false,
+            });
+            let alone = if stood.gun == Gun::Core {
+                None
+            } else {
+                let gun = Stood {
+                    column: *column,
+                    gun: stood.gun,
+                    link: stood.link,
+                    raised: None,
+                };
+                self.taken_down(&gun, |beacon| self.reaches(snapshot, beacon, stood.home))
             };
-            // The sim recycles a structure, and a core's gun is none: a row
-            // on the core's column takes nothing down there.
-            if stood.gun == Gun::Core || !self.reaches(snapshot, recycle.beacon, stood.home) {
+            stood.recycled = with_its_stake
+                .into_iter()
+                .chain(alone)
+                .min_by_key(|down| down.place);
+        }
+    }
+
+    /// The first row of the route that takes `gun` down, its Stake's recycle
+    /// apart, where `reaches` says whether a visit's beacon reaches it. The
+    /// rows are read in order, since a `set_mandate` row leaves the gun
+    /// standing for no target, and a list that names it again gives it one.
+    fn taken_down(
+        &self,
+        gun: &Stood<'_>,
+        reaches: impl Fn(Option<Column>) -> bool,
+    ) -> Option<Down> {
+        let Machine::Structure(kind) = gun.gun.machine() else {
+            return None;
+        };
+        let kind = kind.id();
+        let mut link = gun.link;
+        for change in &self.changes {
+            let (follows, stands) = match gun.raised {
+                None => (true, true),
+                Some(at) => match (row_in_route(at), step_in_route(at)) {
+                    (Some(row), _) => (change.place > row, change.place.0 > row.0),
+                    (None, Some(step)) => (change.place.0 > step, change.place.0 > step),
+                    // A rule may fire after the row, so the gun may be left.
+                    (None, None) => return None,
+                },
+            };
+            if !follows || !reaches(change.beacon) {
                 continue;
             }
-            stood.recycled = Some(match stood.recycled {
-                Some(first) => first.min(recycle.place),
-                None => recycle.place,
-            });
+            let down = |lists| {
+                Some(Down {
+                    place: change.place,
+                    lists,
+                })
+            };
+            match &change.what {
+                What::Recycle(column) => {
+                    if stands && *column == gun.column {
+                        return down(false);
+                    }
+                }
+                What::Remove(column, by) => {
+                    if *column == gun.column
+                        && link.is_some_and(|link| *by == Link::Voxel || link == Link::Feature)
+                    {
+                        return down(false);
+                    }
+                }
+                // A list at a beacon the file does not name may be another's.
+                What::Edit(_) | What::Switch(_) if change.beacon.is_none() => {}
+                What::Edit(listed) => match listed.at.get(&(gun.column, kind)) {
+                    Some(kept) => link = Some(*kept),
+                    None if link.is_some() && !listed.picked.contains(&kind) => return down(true),
+                    None => {}
+                },
+                What::Switch(listed) => {
+                    link = listed.at.get(&(gun.column, kind)).copied();
+                    // Its target goes before anything is raised for it.
+                    if link.is_none() && !stands {
+                        return down(true);
+                    }
+                }
+            }
         }
+        None
     }
 
     /// The seat's guns as the file leaves them (the module doc's "One list of
@@ -1511,21 +1783,23 @@ impl Written<'_> {
         let mut facings = Vec::new();
         let mut raised = Raised::new();
         for target in &self.targets {
-            let holder = self.placed(snapshot, target.holder);
+            let holder = match target.holder {
+                Home::Named(column) => self.placed(snapshot, Some(column)),
+                Home::New | Home::Unnamed => None,
+            };
             // A list that goes with its Stake raises nothing, and claims no
             // column from another Stake's.
             if holder.is_some_and(|holder| gone.contains_key(&holder)) {
                 continue;
             }
-            // Where the route recycles the gun that stands here, a target
-            // written before that row waits on a claimed column and goes with
-            // the gun, and one that may be written after it raises a gun on a
-            // free one ("a replacement is written after the row",
-            // `World::recycle_structure_at`).
-            let recycled = standing
-                .get(&target.column)
-                .and_then(|stood| stood.recycled);
-            if recycled.is_some_and(|row| !may_follow(&target.path, row)) {
+            let stood = standing.get_mut(&target.column);
+            // The gun that stands here goes: a target written before that goes
+            // with it.
+            if stood
+                .as_ref()
+                .and_then(|stood| stood.recycled)
+                .is_some_and(|down| !down.before(&target.path))
+            {
                 continue;
             }
             // On a standing Sentry's column, at any height: an added target
@@ -1536,41 +1810,51 @@ impl Written<'_> {
             // On any other gun's column, or a target for another kind on a
             // Sentry's, nothing is turned: it is not read, and the gun that
             // stands there is warned on as it stands.
-            let source = if let Some(stood) = standing
-                .get_mut(&target.column)
-                .filter(|stood| stood.recycled.is_none())
-            {
-                if target.added
-                    || target.gun != Gun::Sentry
-                    || stood.gun != Gun::Sentry
-                    || snapshot
-                        .is_some_and(|snapshot| !self.reaches(snapshot, target.holder, stood.home))
-                {
-                    continue;
-                }
-                if target.step.is_some() {
-                    stood.refaced = true;
-                }
-                Source::Reset(target.path.clone())
-            } else {
-                match raised.entry(target.column) {
-                    // The column is claimed by an earlier row of this file:
-                    // an added target is not written.
-                    Entry::Occupied(_) => {
-                        if target.added {
-                            continue;
-                        }
+            let (source, home, stripped) =
+                if let Some(stood) = stood.filter(|stood| stood.recycled.is_none()) {
+                    if target.added
+                        || target.gun != Gun::Sentry
+                        || stood.gun != Gun::Sentry
+                        || !self.held_at(snapshot, target.holder, stood.home)
+                    {
+                        continue;
                     }
-                    Entry::Vacant(free) => {
-                        free.insert((target.step, target.holder, target.gun));
+                    if target.step.is_some() {
+                        stood.refaced = true;
                     }
-                }
-                Source::Raised(target.path.clone())
-            };
-            let home = match &source {
-                Source::Reset(_) => standing.get(&target.column).map(|stood| stood.home),
-                Source::Standing(_) | Source::Raised(_) | Source::Turned(_) => holder,
-            };
+                    let source = Source::Reset(target.path.clone());
+                    (source, Some(stood.home), stood.stripped)
+                } else {
+                    let gun = Stood {
+                        column: target.column,
+                        gun: target.gun,
+                        link: Some(target.link),
+                        raised: Some(&target.path),
+                    };
+                    let down = self.taken_down(&gun, |beacon| target.holder.reached_by(beacon));
+                    // An earlier row of this file claims the column until a
+                    // row takes its gun down: an added target is not written.
+                    let free = raised.get(&target.column).is_none_or(|claim| {
+                        claim.down.is_some_and(|down| down.before(&target.path))
+                    });
+                    if free {
+                        raised.insert(
+                            target.column,
+                            Claim {
+                                step: target.step,
+                                holder: target.holder,
+                                gun: target.gun,
+                                down,
+                            },
+                        );
+                    } else if target.added {
+                        continue;
+                    }
+                    if down.is_some() {
+                        continue;
+                    }
+                    (Source::Raised(target.path.clone()), holder, false)
+                };
             facings.push(Facing {
                 column: target.column,
                 gun: target.gun,
@@ -1578,15 +1862,24 @@ impl Written<'_> {
                 turns: target.facing,
                 home,
                 visit: holder,
-                stripped: matches!(source, Source::Reset(_))
-                    && standing
-                        .get(&target.column)
-                        .is_some_and(|stood| stood.stripped),
+                stripped,
                 source,
             });
         }
         self.turned(standing, snapshot, &gone, &raised, &mut facings);
         facings
+    }
+
+    /// Whether a list of the Stake `holder` may be the one the standing gun
+    /// homed to `home` is written in.
+    fn held_at(&self, snapshot: Option<&Snapshot>, holder: Home, home: u32) -> bool {
+        match holder {
+            Home::Named(column) => {
+                snapshot.is_none_or(|snapshot| self.reaches(snapshot, Some(column), home))
+            }
+            Home::New => false,
+            Home::Unnamed => true,
+        }
     }
 
     /// Every facing the playbook's turns may leave a Sentry with, onto
@@ -1610,7 +1903,7 @@ impl Written<'_> {
             let column = (turn.tower.x, turn.tower.y);
             let recycled = standing.get(&column).and_then(|stood| stood.recycled);
             // It turns the gun the route then recycles.
-            if recycled.is_some_and(|row| !may_follow(&turn.rotation_at, row)) {
+            if recycled.is_some_and(|down| !down.before(&turn.rotation_at)) {
                 continue;
             }
             let stood = standing
@@ -1634,16 +1927,14 @@ impl Written<'_> {
                 None => match raised.get(&column) {
                     // Raised in an earlier step of the route, or one of the
                     // two rows is in a rule's response.
-                    Some((raised_in, holder, Gun::Sentry)) => {
-                        let later = match (raised_in, turn.step) {
-                            (Some(raised_in), Some(turned_in)) => turned_in > *raised_in,
+                    Some(claim) if claim.gun == Gun::Sentry && claim.down.is_none() => {
+                        let later = match (claim.step, turn.step) {
+                            (Some(raised_in), Some(turned_in)) => turned_in > raised_in,
                             _ => true,
                         };
-                        let elsewhere = matches!(
-                            (holder, turn.beacon),
-                            (Some(holder), Some(visited)) if *holder != visited
-                        );
-                        (later && !elsewhere, turn.tower)
+                        let here =
+                            claim.holder == Home::Unnamed || claim.holder.reached_by(turn.beacon);
+                        (later && here, turn.tower)
                     }
                     Some(_) | None => (false, turn.tower),
                 },
@@ -1681,13 +1972,21 @@ impl Visit for Written<'_> {
         let Some((column, voxel)) = anchor(target.anchor.as_ref(), self.scope, self.limits) else {
             return;
         };
-        let holder = match holder {
+        let from = match holder {
             Holder::Site(site) => Some((site.x, site.y)),
             Holder::Visited(reference) => beacon(Some(reference), self.scope),
             Holder::Unnamed => None,
         }
         .filter(|held| on_the_map(*held, self.limits));
-        self.sites.push(Site { column, holder });
+        self.sites.push(Site {
+            column,
+            holder: from,
+        });
+        let holder = match (holder, from) {
+            (Holder::Site(_), _) => Home::New,
+            (Holder::Visited(_), Some(column)) => Home::Named(column),
+            (Holder::Visited(_) | Holder::Unnamed, _) => Home::Unnamed,
+        };
         let Some(gun) =
             StructureKind::from_blueprint_id(&target.blueprint_id).and_then(Gun::of_kind)
         else {
@@ -1712,33 +2011,14 @@ impl Visit for Written<'_> {
             added: at.ends_with("/add_build_target/target"),
             step: step_in_route(at),
             holder,
+            link: link(target.anchor.as_ref()),
         });
     }
 
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
         let beacon = beacon(interface.beacon.as_ref(), self.scope);
         if let Some(step) = step_in_route(at) {
-            for (index, row) in interface.rows.iter().enumerate() {
-                match row.row.as_ref() {
-                    Some(interface_row::Row::RecycleStructure(recycle)) => {
-                        if let Some(voxel) = recycle.structure
-                            && in_the_map(&voxel, self.limits)
-                        {
-                            self.recycles.push(Recycled {
-                                column: (voxel.x, voxel.y),
-                                beacon,
-                                place: (step, index),
-                            });
-                        }
-                    }
-                    Some(interface_row::Row::Recycle(_)) => {
-                        if let Some(beacon) = beacon {
-                            self.stakes_recycled.push((beacon, (step, index)));
-                        }
-                    }
-                    Some(_) | None => {}
-                }
-            }
+            self.take_downs(step, beacon, interface);
         }
         for (index, row) in interface.rows.iter().enumerate() {
             let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref() else {
@@ -2132,6 +2412,29 @@ pub(crate) fn anchor(
         | location::Place::Covering(_)
         | location::Place::Toward(_) => None,
     }
+}
+
+/// The column a point target is anchored on, or a removal names, and how, as
+/// [`anchor`] reads it.
+fn named(at: Option<&Location>, scope: &Scope, limits: &Limits) -> Option<(Column, Link)> {
+    anchor(at, scope, limits).map(|(column, _)| (column, link(at)))
+}
+
+/// How an anchor names its place: `on` a feature, or by its voxel.
+fn link(at: Option<&Location>) -> Link {
+    match at.and_then(|at| at.place.as_ref()) {
+        Some(location::Place::On(_)) => Link::Feature,
+        _ => Link::Voxel,
+    }
+}
+
+/// Whether a settings row writes a Build list: one with no target leaves the
+/// Stake's list as it is.
+fn writes_a_list(settings: &MandateSettings) -> bool {
+    matches!(
+        settings.mandate.as_ref(),
+        Some(mandate_settings::Mandate::Build(build)) if !build.targets.is_empty()
+    )
 }
 
 /// Where a route step walks to, when the file and the snapshot name it: a
