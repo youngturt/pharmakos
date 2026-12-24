@@ -360,7 +360,15 @@ use serde::{Deserialize, Serialize};
 /// in what order, the cells each seat has seen, and what each unit and each
 /// group cut off from its core learnt and explored ([`GroundFile`]). A
 /// version-31 file is refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 32;
+///
+/// **Version 33 is the units' ways** (M7's `sense1c-walk`;
+/// `docs/design/sensing.md`, section 5). It adds the borders each unit takes for
+/// closed, the units shut in and since when, those that have learnt something
+/// since they last asked for a way, and each seat's place in the looks round
+/// ([`WaysFile`]); and a unit may wait for its look round
+/// ([`crate::pathing::router::WalkState::Looking`]). A version-32 file is
+/// refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 33;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
 /// was seen on, its top, its footing, its top's material and whether a vent or
@@ -484,6 +492,33 @@ impl GroundFile {
             seen: parts.seen,
             units: GroundBlocksFile::of(parts.units),
             groups: GroundBlocksFile::of(parts.groups),
+        }
+    }
+}
+
+/// [`crate::pathing::ways::Ways`] as the snapshot carries it
+/// ([`crate::pathing::ways::WaysParts`]).
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct WaysFile {
+    /// Each border a unit takes for closed, `(unit row, border)`, ascending.
+    pub closed: Vec<(u32, u32)>,
+    /// Each unit shut in and the tick it came to be, ascending.
+    pub shut: Vec<(u32, u32)>,
+    /// Each unit that has learnt something since it last asked, ascending.
+    pub news: Vec<u32>,
+    /// For each seat, the unit row its next look round is looked for from.
+    pub next: Vec<u32>,
+}
+
+impl WaysFile {
+    /// `ways` as the snapshot carries them.
+    fn of(ways: &crate::pathing::ways::Ways) -> WaysFile {
+        let parts = ways.parts();
+        WaysFile {
+            closed: parts.closed,
+            shut: parts.shut,
+            news: parts.news,
+            next: parts.next,
         }
     }
 }
@@ -1480,6 +1515,8 @@ pub struct Snapshot {
     /// What each seat knows of the ground, and what its machines learnt of it
     /// (M7's `sense1c-ground`).
     pub ground: GroundFile,
+    /// The units' ways (M7's `sense1c-walk`).
+    pub ways: WaysFile,
     /// Each unconfirmed sighting, by its row, ascending (M7's `sense1b2`).
     pub sighting_unconfirmed: Vec<UnconfirmedRow>,
     /// Each Stake's last report to its seat, one tick a beacon row (M7's
@@ -1736,6 +1773,7 @@ impl Default for Snapshot {
             sighting_told: Vec::new(),
             pictures: PicturesFile::default(),
             ground: GroundFile::default(),
+            ways: WaysFile::default(),
             sighting_unconfirmed: Vec::new(),
             beacon_reported_at: Vec::new(),
             last_reports: Vec::new(),
@@ -2634,6 +2672,7 @@ impl Snapshot {
                 news_seats: NewsFile::of(world.pictures().news().seats()),
             },
             ground: GroundFile::of(world.grounds()),
+            ways: WaysFile::of(world.ways()),
             beacon_scanned_at: beacons.scanned_at().to_vec(),
             target_searched: targets.searched().to_vec(),
             sighting_unconfirmed: unconfirmed_of(sightings.words().iter()),
@@ -3037,6 +3076,7 @@ impl Snapshot {
         }
         let pictures = self.restore_pictures(world, seat_count, &sightings)?;
         let grounds = self.restore_grounds(world, seat_count, made)?;
+        let ways = self.restore_ways(world, seat_count, &units)?;
         let last_reports = self.restore_last_reports(world, seat_count, &units)?;
         let fallen_stakes = self.restore_fallen_stakes(seat_count, &beacons)?;
         let study = self.restore_study(seat_count, &beacons, &licences)?;
@@ -3057,6 +3097,7 @@ impl Snapshot {
             sightings,
             pictures,
             grounds,
+            ways,
             last_reports,
             fallen_stakes,
             credit,
@@ -3476,6 +3517,43 @@ impl Snapshot {
                 }
             })?;
         Ok(grounds)
+    }
+
+    /// The units' ways (M7's `sense1c-walk`), refused where no run writes them
+    /// ([`crate::pathing::ways::Ways::restore`]), for a row no unit holds, and
+    /// for a unit that is shut in with no word of since when.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`].
+    fn restore_ways(
+        &self,
+        world: &World,
+        seat_count: u32,
+        units: &UnitTable,
+    ) -> Result<crate::pathing::ways::Ways, SnapshotError> {
+        use crate::pathing::router::WalkState;
+        let file = &self.ways;
+        let parts = crate::pathing::ways::WaysParts {
+            closed: file.closed.clone(),
+            shut: file.shut.clone(),
+            news: file.news.clone(),
+            next: file.next.clone(),
+        };
+        let held =
+            |unit: u32| crate::ids::Row::new(unit).is_some_and(|row| units.id_of(row).is_some());
+        let named = file.closed.iter().chain(&file.shut).map(|(unit, _)| *unit);
+        let mut ways =
+            crate::pathing::ways::Ways::new(world.ways().borders(), world.unit_limit(), seat_count);
+        let restored = named.chain(file.news.iter().copied()).all(held)
+            && ways.restore(&parts, units.len(), self.tick)
+            && (0_u32..)
+                .zip(&self.unit_walk_state)
+                .filter(|(_, state)| **state == WalkState::Sealed.id())
+                .all(|(unit, _)| ways.shut_since(unit).is_some());
+        restored
+            .then_some(ways)
+            .ok_or(SnapshotError::OutOfRange("unit_ways"))
     }
 
     /// When each unit left and its last report (M7's `sense1b2`), refused

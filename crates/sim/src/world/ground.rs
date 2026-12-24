@@ -13,7 +13,7 @@
 //!
 //! Survey asks a seat's ground which cells are explored ([`crate::survey`]),
 //! and what the seat is told of a way is asked of the graph over it
-//! ([`crate::pathing::graph`]). No unit walks by it yet.
+//! ([`crate::pathing::graph`]).
 
 use super::World;
 use crate::events::{Emission, EventKind};
@@ -283,6 +283,7 @@ impl World {
                 && let Some(graph) = self.seat_graphs.get_mut(usize::from(seat))
             {
                 graph.take(&self.grounds, SeatId::new(seat), cluster);
+                self.wake_those_near(SeatId::new(seat), cluster);
             }
         }
         let truth = Graph::clear(&self.surface, &self.clusters);
@@ -405,21 +406,33 @@ impl World {
     /// `holder` learns `row`: a unit or a group into its list, and a seat into
     /// its queue. `false` where a list had no room for it, or made room by
     /// letting another column go.
+    ///
+    /// A unit, or those that stand with the group, have news of their way where
+    /// the column stands higher or lower than the holder knew
+    /// ([`World::has_news`]).
     fn list_learns(&mut self, holder: Holder, row: Learnt) -> bool {
-        match holder {
-            Holder::Unit(b) => {
-                let wrote = self.grounds.unit_learns(b, row);
-                matches!(wrote, Wrote::Learnt | Wrote::Known)
-            }
-            Holder::Group(b) => {
-                let wrote = self.grounds.group_learns(b, row);
-                matches!(wrote, Wrote::Learnt | Wrote::Known)
-            }
+        let known = self
+            .claimed(holder)
+            .and_then(|(blocks, b)| blocks.of(b, row.column))
+            .map(|held| held.what);
+        let wrote = match holder {
+            Holder::Unit(b) => self.grounds.unit_learns(b, row),
+            Holder::Group(b) => self.grounds.group_learns(b, row),
             Holder::Seat(seat) => {
                 self.lay_ground(seat, row);
-                true
+                return true;
             }
+        };
+        let known = known.or_else(|| {
+            let seat = self.seat_of_holder(holder)?;
+            Some(self.grounds.ground(seat, row.column))
+        });
+        if matches!(wrote, Wrote::Learnt | Wrote::LearntOverOldest)
+            && known.is_some_and(|known| known.top != row.what.top)
+        {
+            self.has_news(holder);
         }
+        matches!(wrote, Wrote::Learnt | Wrote::Known)
     }
 
     /// `holder` learns how the column at `at` stands now, where that is
@@ -766,6 +779,7 @@ impl World {
             .copied()
             .is_some_and(|home| self.carries_explored(row, home));
         self.grounds.unit_told(row, keeps);
+        self.begin_again(row);
     }
 
     /// What `holder`, a unit's list or a group's, knows of the ground, told to

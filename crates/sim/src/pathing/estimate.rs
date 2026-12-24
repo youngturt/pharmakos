@@ -149,7 +149,7 @@ use crate::math::quantity::TICK_HZ;
 use crate::pathing::MAX_ROUTE_NODES;
 use crate::pathing::clusters::Clusters;
 use crate::pathing::graph::Graph;
-use crate::pathing::route::{AbstractResult, NoPath, RouteOutcome, Surcharge, route_and_abstract};
+use crate::pathing::route::{AbstractResult, NoPath, RouteOutcome, Terms, route_and_abstract};
 use crate::pathing::search::{Scratch, Tally, Unanswered};
 use crate::pathing::surface::{Node, Surface};
 
@@ -670,7 +670,7 @@ fn served_walk(
     let mut over: i64 = 0;
     let mut fogged = false;
     let walked = walk_chain(pair, cheapest, &mut served, |pair, out| {
-        let answer = route_and_abstract(world, clusters, scratch, pair, Surcharge::NONE, out)?;
+        let answer = route_and_abstract(world, clusters, scratch, pair, Terms::PLAIN, out)?;
         if matches!(price.fog(), Fog::Unknown(_)) {
             let (cost, unseen) = price
                 .walk(world, out, &mut scratch.visits)

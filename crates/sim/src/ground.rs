@@ -1373,6 +1373,25 @@ impl GroundTables {
             .or_else(|| self.told.get(seat, column))
     }
 
+    /// What `seat` was told of `column`, its turn having come.
+    pub(crate) fn told(&self, seat: SeatId, column: u32) -> Option<Learnt> {
+        self.told.get(seat, column)
+    }
+
+    /// What `seat` was told of `column` that still waits.
+    pub(crate) fn queued(&self, seat: SeatId, column: u32) -> Option<Learnt> {
+        self.queued.get(seat, column)
+    }
+
+    /// The columns of `cluster` that `seat` has waiting.
+    pub(crate) fn queued_in(&self, seat: SeatId, cluster: u32) -> impl Iterator<Item = u32> {
+        (self.queued.held(seat, cluster) > 0)
+            .then(|| self.grid.columns_of(cluster))
+            .into_iter()
+            .flatten()
+            .filter(move |column| self.queued.get(seat, *column).is_some())
+    }
+
     /// `seat` is told `row`: laid into its queue unless it was told a word seen
     /// as late or later. `true` when it was laid.
     pub(crate) fn lay(&mut self, seat: SeatId, row: Learnt) -> bool {
@@ -1638,6 +1657,11 @@ impl GroundTables {
     /// Whether unit row `b`'s list is full.
     pub(crate) fn unit_is_full(&self, b: usize) -> bool {
         self.units.full_since(b).is_some()
+    }
+
+    /// The unit in row `b` forgets what it learnt of `column`.
+    pub(crate) fn unit_forgets(&mut self, b: usize, column: u32) {
+        self.units.remove(b, column);
     }
 
     /// Mark the cell numbered `cell` seen by the unit in row `b`.

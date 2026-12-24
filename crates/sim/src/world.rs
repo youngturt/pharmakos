@@ -84,6 +84,7 @@ use crate::pathing::repair::{RepairReport, Repairer, repair_served};
 use crate::pathing::router::{Router, ServeReport, WalkState};
 use crate::pathing::search::Scratch;
 use crate::pathing::surface::{StepCosts, Surface};
+use crate::pathing::ways::Ways;
 use crate::reserved::Reserved;
 use crate::rules::RulesTable;
 use crate::runner::{MatchEndReason, MatchPhase, MatchSettings, MatchState};
@@ -642,6 +643,8 @@ pub struct World {
     /// [`crate::ground`]). Hashed, but for the map as it was generated and the
     /// two sets of differing columns, which a restore works out again.
     grounds: crate::ground::GroundTables,
+    /// Each unit's ways ([`crate::pathing::ways`]).
+    ways: Ways,
     /// When each of a seat's units left, and its last report (M7's `sense1b2`;
     /// [`crate::reports`]). Hashed.
     last_reports: crate::reports::LastReports,
@@ -1540,6 +1543,7 @@ pub(crate) struct RestoredTables {
     pub(crate) sightings: SightingTable,
     pub(crate) pictures: crate::picture::Pictures,
     pub(crate) grounds: crate::ground::GroundTables,
+    pub(crate) ways: Ways,
     pub(crate) last_reports: crate::reports::LastReports,
     pub(crate) fallen_stakes: crate::reports::FallenStakes,
     pub(crate) credit: CreditTable,
@@ -1792,6 +1796,7 @@ impl World {
                 made,
                 ground_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
             ),
+            ways: Ways::new(clusters.border_count(), unit_ceiling, config.seats),
             last_reports: last_reports_of(config.seats, unit_ceiling),
             fallen_stakes: fallen_stakes_of(config.seats),
             credit: CreditTable::with_capacity(
@@ -2615,6 +2620,7 @@ impl World {
         }
         self.router.clear(unit);
         self.router.request(unit);
+        self.begin_a_way(unit);
     }
 
     /// Deploy a beacon for `seat` at `at`, carrying `mandate`.
@@ -5957,6 +5963,7 @@ impl World {
         }
         self.shots.clear();
         self.work.reset();
+        self.ways.begin_tick();
         self.repairer.start_tick();
         self.open_phase = Some(0);
         Ok(())
@@ -6864,10 +6871,18 @@ impl World {
     /// run by the time this phase does, and nothing is left for it here.
     /// Every step of a route is still validated against the live columns as
     /// it is walked.
+    ///
+    /// The units that look for a way on do it here, before the serving: one shut
+    /// in that may ask again asks ([`World::wake_the_shut_in`]), and those whose
+    /// turn it is look round ([`World::take_looks`]). One that finds nothing
+    /// asks on the same tick. What the serving finds no route for is settled
+    /// after it ([`World::settle_the_sealed`]).
     fn phase_pathing(&mut self) {
+        self.wake_the_shut_in();
         self.gather_route_zones();
-        let zones = &self.route_zones;
-        let spans = &self.route_spans;
+        self.take_looks();
+        let zones = (self.route_zones.as_slice(), self.route_spans.as_slice());
+        let ways = &self.ways;
         let multiplier = self.rules.attack().step_multiplier;
         let graphs = Graphs {
             surface: &self.surface,
@@ -6882,19 +6897,9 @@ impl World {
             &mut self.scratch,
             (self.units.positions(), self.units.destinations()),
             self.rules.repath_cap_per_tick(),
-            |unit| {
-                let (start, end) = spans
-                    .get(crate::math::index::row(unit))
-                    .copied()
-                    // E7: rule: a unit with no span pays no surcharge
-                    .unwrap_or((0, 0));
-                let zones = zones
-                    .get(crate::math::index::row(start)..crate::math::index::row(end))
-                    // E7: cannot miss: every span was cut from this list this tick
-                    .unwrap_or(&[]);
-                crate::pathing::route::Surcharge::new(zones, multiplier)
-            },
+            |unit| (surcharge_in(zones, multiplier, unit), ways.closed(unit)),
         );
+        self.settle_the_sealed();
     }
 
     /// Repair the clusters this tick's edits marked and re-arm the units the
@@ -6938,7 +6943,8 @@ impl World {
         self.repair_report = report;
     }
 
-    /// The route surcharges of every unit waiting for a route (S2's `atk`;
+    /// The route surcharges of every unit waiting for a route, or for its turn
+    /// to look for a way round (S2's `atk`;
     /// register S2-03): every Attack beacon's avoid areas, in the table's
     /// order, then, for each commander walking an `AVOID_KNOWN_THREATS` step,
     /// its seat's known threats' reaches (decision 12); and each waiting
@@ -6987,7 +6993,10 @@ impl World {
     /// One unit's span of the route zones, appending its seat's threats for
     /// a commander that avoids them.
     fn route_span_of(&self, unit: u32, zones: &mut Vec<crate::pathing::route::Zone>) -> (u32, u32) {
-        if self.router.state(unit) != WalkState::Waiting {
+        if !matches!(
+            self.router.state(unit),
+            WalkState::Waiting | WalkState::Looking
+        ) {
             return (0, 0);
         }
         let index = crate::math::index::row(unit);
@@ -7294,6 +7303,7 @@ impl World {
                     }
                     self.forget_unit_row(row.index());
                     self.router.reset(row.raw());
+                    self.ways.reset(row.raw());
                 }
             }
             if let Some(id) = self.beacons.id_of(row) {
@@ -7369,15 +7379,9 @@ impl World {
 
     /// Item 60's report half: one `unit_sealed_in` per unit this tick parked.
     fn report_sealed_units(&mut self) {
-        if self.router.sealed_this_tick().is_empty() {
-            return;
-        }
         let tick = self.tick;
         let mut at: usize = 0;
-        while at < self.router.sealed_this_tick().len() {
-            let Some(unit) = self.router.sealed_this_tick().get(at).copied() else {
-                break;
-            };
+        while let Some(unit) = self.ways.shut_now().get(at).copied() {
             at = at.saturating_add(1);
             let index = crate::math::index::row(unit);
             let (Some(seat), Some(id)) = (
@@ -8428,6 +8432,10 @@ impl World {
         // cells it has seen, and what the units and the groups learnt, each
         // writing nothing while it holds nothing (item 136's block rule).
         self.grounds.encode(enc);
+        // M7's `sense1c-walk`: the borders each unit takes for closed, the units
+        // shut in, those with news and each seat's place in the looks round,
+        // each writing nothing while it holds nothing (item 136's block rule).
+        self.ways.encode(enc);
     }
 
     /// The Stakes' last-scan block (M7's `sense1b3`): nothing while no Stake
@@ -9189,6 +9197,7 @@ impl World {
         self.sightings = restored.sightings;
         self.pictures = restored.pictures;
         self.grounds = restored.grounds;
+        self.ways = restored.ways;
         self.last_reports = restored.last_reports;
         self.last_reports_refused = 0;
         self.news_dropped = 0;
@@ -9542,6 +9551,25 @@ fn core_of_generated(generated: &crate::mapgen::GeneratedMap, seat: SeatId) -> B
         }
     }
     best.map_or(BeaconId::NONE, BeaconId::new)
+}
+
+/// What `unit` pays for a route: `zones` are every waiting unit's, and each
+/// unit's span of them ([`World::gather_route_zones`]).
+fn surcharge_in<'a>(
+    (zones, spans): (&'a [crate::pathing::route::Zone], &[(u32, u32)]),
+    multiplier: i32,
+    unit: u32,
+) -> crate::pathing::route::Surcharge<'a> {
+    let (start, end) = spans
+        .get(crate::math::index::row(unit))
+        .copied()
+        // E7: rule: a unit with no span pays no surcharge
+        .unwrap_or((0, 0));
+    let zones = zones
+        .get(crate::math::index::row(start)..crate::math::index::row(end))
+        // E7: cannot miss: every span was cut from this list this tick
+        .unwrap_or(&[]);
+    crate::pathing::route::Surcharge::new(zones, multiplier)
 }
 
 /// The seat of the unit in row `unit`, off its table's seat column.

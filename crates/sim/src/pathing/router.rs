@@ -67,9 +67,10 @@ use crate::math::quantity::{Hp, TICK_HZ};
 use crate::pathing::MAX_ROUTE_NODES;
 use crate::pathing::clusters::Clusters;
 use crate::pathing::graph::Graph;
-use crate::pathing::route::{NoPath, RouteOutcome};
+use crate::pathing::route::{NoPath, RouteOutcome, Surcharge, Terms};
 use crate::pathing::search::{Misfit, Scratch};
 use crate::pathing::surface::{Node, Surface};
+use crate::pathing::ways::Closed;
 use crate::reserved::Reserved;
 use crate::tables::UnitKind;
 
@@ -83,9 +84,12 @@ pub enum WalkState {
     Waiting,
     /// Following a route.
     Walking,
-    /// Parked: the oracle says no route exists. Re-armed when the graph that
-    /// refused it is repaired.
+    /// Shut in: it knows of no way on. It stands until it has something new to
+    /// ask with ([`crate::pathing::ways`]).
     Sealed,
+    /// The ground refused its step, or its seat knows of no way: it waits for
+    /// its turn to look round for one ([`crate::pathing::look`]).
+    Looking,
 }
 
 impl WalkState {
@@ -98,6 +102,7 @@ impl WalkState {
             WalkState::Waiting => 1,
             WalkState::Walking => 2,
             WalkState::Sealed => 3,
+            WalkState::Looking => 4,
         }
     }
 
@@ -109,6 +114,7 @@ impl WalkState {
             1 => Some(WalkState::Waiting),
             2 => Some(WalkState::Walking),
             3 => Some(WalkState::Sealed),
+            4 => Some(WalkState::Looking),
             _ => None,
         }
     }
@@ -456,6 +462,39 @@ impl Router {
         self.set_state(unit, WalkState::Waiting);
     }
 
+    /// A unit waits for its turn to look round for a way. It keeps the route it
+    /// has, which it looks for its way back to.
+    pub(crate) fn look(&mut self, unit: u32) {
+        self.set_state(unit, WalkState::Looking);
+    }
+
+    /// A unit is shut in: it stands, and its route is forgotten.
+    pub(crate) fn seal(&mut self, unit: u32) {
+        self.set_state(unit, WalkState::Sealed);
+        self.set_route_len(unit, 0, 0, 0, false);
+    }
+
+    /// A unit walks `way`, which starts where it stands: on to its route from
+    /// the place `rejoin` of it, or, with none, as a route of its own, whole
+    /// when it ends at the goal.
+    pub(crate) fn take_way(&mut self, unit: u32, way: &[Node], rejoin: Option<usize>, whole: bool) {
+        let mut buffer = core::mem::take(&mut self.buffer);
+        buffer.clear();
+        buffer.extend_from_slice(way);
+        let mut partial = !whole;
+        if let Some(rejoin) = rejoin {
+            let after = self.route(unit).get(rejoin.saturating_add(1)..);
+            // E7: cannot miss: the place is one of the route's
+            let after = after.unwrap_or(&[]);
+            let room = crate::math::index::row(MAX_ROUTE_NODES).saturating_sub(buffer.len());
+            partial = self.route_partial(unit) || after.len() > room;
+            buffer.extend(after.iter().take(room));
+        }
+        self.write_route(unit, &buffer, partial);
+        self.buffer = buffer;
+        self.set_state(unit, WalkState::Walking);
+    }
+
     /// Put a unit back to idle and forget its route.
     pub fn clear(&mut self, unit: u32) {
         self.set_state(unit, WalkState::Idle);
@@ -535,7 +574,7 @@ impl Router {
             scratch,
             (positions, destinations),
             cap,
-            |_| crate::pathing::route::Surcharge::NONE,
+            |_| Surcharge::NONE,
         )
     }
 
@@ -552,7 +591,7 @@ impl Router {
         scratch: &mut Scratch,
         (positions, destinations): (&[[Fx; 3]], &[[Fx; 3]]),
         cap: u32,
-        costs: impl Fn(u32) -> crate::pathing::route::Surcharge<'z>,
+        costs: impl Fn(u32) -> Surcharge<'z>,
     ) -> Result<ServeReport, Misfit> {
         if !scratch.serves(surface, clusters) {
             return Err(Misfit);
@@ -563,13 +602,14 @@ impl Router {
             scratch,
             (positions, destinations),
             cap,
-            costs,
+            |unit| (costs(unit), Closed::NONE),
         ))
     }
 
-    /// [`Router::serve_costed`] over the graph `graph_of` gives each unit, in a
-    /// scratch already held to [`Scratch::serves`]: behind that door, or the
-    /// world's own, which a tick holds to its graph as it opens
+    /// [`Router::serve_costed`] over the graph `graph_of` gives each unit, at
+    /// that graph's price and across none of the borders the unit takes for
+    /// closed, in a scratch already held to [`Scratch::serves`]: behind that
+    /// door, or the world's own, which a tick holds to its graph as it opens
     /// (`World::begin_tick`). A unit it gives none is unplaced.
     pub(crate) fn serve_in<'g, 'z>(
         &mut self,
@@ -577,7 +617,7 @@ impl Router {
         scratch: &mut Scratch,
         (positions, destinations): (&[[Fx; 3]], &[[Fx; 3]]),
         cap: u32,
-        costs: impl Fn(u32) -> crate::pathing::route::Surcharge<'z>,
+        costs: impl Fn(u32) -> (Surcharge<'z>, Closed<'z>),
     ) -> ServeReport {
         self.served_this_tick.clear();
         self.sealed_this_tick.clear();
@@ -618,12 +658,13 @@ impl Router {
                 continue;
             };
             let mut buffer = core::mem::take(&mut self.buffer);
+            let (surcharge, closed) = costs(unit);
             let outcome = crate::pathing::route::route_served(
                 graph.surface,
                 graph.clusters,
                 scratch,
                 (start, goal),
-                costs(unit),
+                Terms::new(surcharge, graph.price, closed),
                 &mut buffer,
             );
             match outcome {

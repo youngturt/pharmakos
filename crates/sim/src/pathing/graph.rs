@@ -123,6 +123,13 @@ impl SeatGraph {
         }
     }
 
+    /// Hold `column` at the height `top` while one unit looks for its way over
+    /// what it has learnt, or at the seat's own again once it has. The
+    /// decomposition stays the seat's.
+    pub(crate) fn lay(&mut self, column: Node, top: i16) {
+        self.surface.set_top(column, top);
+    }
+
     /// Mend the clusters [`SeatGraph::take`] marked. `truth` is the settled
     /// graph of the true ground: a cluster that stands there as the seat knows
     /// it is copied from it, not searched again

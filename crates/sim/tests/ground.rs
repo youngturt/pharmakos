@@ -21,6 +21,7 @@ use pharmakos_sim::ground::{Learnt, SeatGround};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Damage;
+use pharmakos_sim::pathing::router::WalkState;
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::{GroundRow, Snapshot};
@@ -1324,6 +1325,31 @@ fn a_restore_refuses_a_ground_no_run_writes() {
     refused("a column told twice", "ground_told", &|save| {
         let row = save.ground.told[0];
         save.ground.told.insert(0, row);
+    });
+}
+
+/// A save whose units' ways no run writes is refused: a row no unit holds, a
+/// unit shut in since no tick. (What the ways refuse of themselves is
+/// `pathing/ways.rs`'s `parts_no_run_writes_are_refused`.)
+#[test]
+fn a_restore_refuses_the_ways_of_a_unit_no_table_holds() {
+    let (runner, save) = a_full_save();
+    let past = runner.world().units().len();
+    let refused = |what: &str, bend: &dyn Fn(&mut Snapshot)| {
+        let mut save = save.clone();
+        bend(&mut save);
+        let Err(error) = resumed(&save, 2) else {
+            panic!("{what} was restored");
+        };
+        assert!(error.contains("unit_ways"), "{what}: {error}");
+    };
+    refused("a border closed to no unit", &|save| {
+        save.ways.closed.push((past, 0));
+    });
+    refused("news of no unit", &|save| save.ways.news.push(past));
+    refused("a unit shut in since no tick", &|save| {
+        save.unit_walk_state[0] = WalkState::Sealed.id();
+        save.ways.shut.clear();
     });
 }
 
