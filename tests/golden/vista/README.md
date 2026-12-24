@@ -154,6 +154,13 @@ and compared by eye by the main session with the golden it replaced: identical b
 see-through red sphere round seat 0's core, the core gun's reach of 24 voxels that the
 fixture now carries, which the higher ground hides in part.
 
+**Re-rendered by M7's `sense4-ground`** (pull request #438) when the ground of every cell the
+seat has never seen went under the veil: taken from the `vista-screenshot` artefact of workflow
+run 51657421965 at `82987d64` (red-channel variance **501**, since most of the map is now one
+drained tone). The fixture says seven cells of 576 are seen, those round seat 0's core: they keep
+their colour, with a soft edge, and the rest of the map is a darker, greyer version of itself, its
+contour lines, seams and vents still there. The mesher's goldens did not move.
+
 It shows **the whole generated map of the golden seed** (`0x00000000ca5caded`,
 384 x 384 x 64 voxels, 12 x 2 x 12 chunks) from above its north-east corner, as
 a diamond on the ash-grey sky of the Pall: open dirt terrain with the generator's
@@ -253,6 +260,9 @@ in `xtask/src/png.rs` apply to them as to the other three.
   artefact at `88e9ae4a`, when `view_built.jsonl` began to draw ground out of sight as the
   seat was last told of it: one mined voxel at the scrap seam's edge now shows dug out.
   Compared with the golden it replaced: 38 pixels differ, all round that voxel.
+  **Re-rendered by M7's `sense4-ground`** (pull request #438) from the same run and head as the
+  vista (variance **3288**): the ground away from the core lies under the veil, with a few ash motes
+  over the nearest of it, and the pillar, the ring, the spheres and the units are as they were.
   The camera is close over seat 0's core near the map's corner: the
   beacon's glowing yellow pillar with the seat's units beside it, a scrap seam
   and a heat vent near it, and the core's sphere drawn as a thin flat orange
@@ -298,7 +308,7 @@ in `xtask/src/png.rs` apply to them as to the other three.
 All but the ring are flat UI panels on the placeholder theme, so a font, theme
 or layout change in Godot moves them as surely as a change to their input does.
 
-### What M7's four goldens show
+### What M7's five goldens show
 
 `expected.out_of_touch.png` and `expected.test_view.png` are the shots M7's `sense4-own`
 (pull request #429) added, committed from the `vista screenshot (linux)` job (xvfb + lavapipe,
@@ -342,6 +352,20 @@ with its orange ring and the commander in the seat's teal are the seat's own, in
   is not, "last seen 0:45 ago", is solid under its ash. Pink dashes run from the seat's Stake to the
   red Generator in sight and to the ashen one, "Generator, last seen 3:20 ago", and a fainter line to
   the hollow raider in sight.
+
+`expected.veil.png` is the shot M7's `sense4-ground` (pull request #438) added, from workflow run
+51657421965 at `82987d64`, taken and looked at the same way; red-channel variance **1887**. It draws
+`godot/fixtures/view_half_seen.jsonl`, a page of a Lull that says half the map is seen, over the same
+ground from half as far again. The ground at the top and the right, round the seat's glowing Stake and its
+commander, is in its own colour; the near half is darker and drained towards ash, the edge between them soft
+and a cell wide, and small pale motes hang over it. The things over veiled ground are as bright as
+those over seen ground: the raider "last seen 1:20 ago", the mortar "last seen 1:40 ago" with the pink
+dashes to it, their words, and the Stake's orange ring.
+
+The same lane re-rendered the four above from the same run, because their fixtures now say which cells
+are seen, those round what each page shows: the ground in the top right corner and along the frame's
+edges is veiled, with motes, and everything else is as described. Red-channel variance: out of
+touch **2112**, test view **2235**, last sightings **1856**, unconfirmed **1907**.
 
 ### What a diff in the PNG means
 
