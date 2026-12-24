@@ -64,11 +64,18 @@ fn a_short_sensing_run_measures_every_figure() {
     let news = report.news;
     assert!(news.clusters >= news.most_clusters && news.most_clusters > 0);
     assert!(news.wrong_at_end > 0, "a seat is wrong somewhere");
+    let kept = report.kept;
+    assert!(kept.finds > 0 && kept.finding.max_ns > 0 && kept.look.max_ns > 0);
+    assert!(kept.most_waiting > 0 && kept.longest_wait <= kept.worst_wait);
+    assert_eq!(
+        kept.worst_wait, 216,
+        "144 clusters, three seats, two a tick"
+    );
     let held = report.holders;
     assert!(held.one_stake > 0 && held.seat_stakes >= held.one_stake);
     assert!(held.seat_units >= held.one_unit && held.seat_contacts >= held.one_stake);
     assert!(report.moved.columns > 0 && report.moved.clusters > 0);
-    assert_eq!(sensing::report_lines(&report, "here").len(), 7);
+    assert_eq!(sensing::report_lines(&report, "here").len(), 8);
 
     for on_border in [false, true] {
         let figures = patch_figures(&root, P3_SEEDS[0], &[1, 4], on_border, 2);

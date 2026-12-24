@@ -4,7 +4,7 @@
 //! What M7's sensing will cost, measured before any of its rules change
 //! (`docs/design/sensing.md`, section 8; S4's lane `sight0`).
 //!
-//! Four questions, each answered on the sim's own code or the hosted gate's
+//! Five questions, each answered on the sim's own code or the hosted gate's
 //! own world, and each the source of a room or a bound the design sets:
 //!
 //! * **Lines to things** ([`Peak`]). Every decision tick of the gate's segment,
@@ -22,6 +22,12 @@
 //!   design keeps it: the generated map's heights until one of the seat's
 //!   sensors has a clear line to a column of another height. How many clusters
 //!   that tells the seats of, and how many lines it takes.
+//! * **The seats' own grounds** ([`Kept`]). What the sim does for them
+//!   ([`pharmakos_sim::ground`]): the finding of the columns that differ, timed
+//!   on a copy of each tick that wrote ground; each seat's look, on a copy of
+//!   each minute's last tick; the longest any cluster waited for its turn,
+//!   beside the longest one can; and the most columns a unit and a cut-off group
+//!   held, beside their rooms, with what the full ones could not keep.
 //! * **Reports and their holders** ([`Holders`]). Every decision tick, what
 //!   each unit away from its seat's Stakes has seen since it left, and what
 //!   each Stake has seen or been told, as if no Stake were cabled to another:
@@ -45,7 +51,7 @@ use pharmakos_sim::math::fixed::{Fx, Sq};
 use pharmakos_sim::pathing::surface::{Node, Surface};
 use pharmakos_sim::sight::line::{End, clear};
 use pharmakos_sim::sight::{Sensor, SensorKind};
-use pharmakos_sim::tables::{BeaconId, StructureKind, UnitKind};
+use pharmakos_sim::tables::{BeaconId, StructureKind, UnitId, UnitKind};
 use pharmakos_sim::world::World;
 
 use crate::error::Error;
@@ -54,7 +60,7 @@ use crate::g3::segment::{GateLoad, open_gate};
 use crate::g3::sight::{Asset, assets};
 use crate::g3::stream::CRATERS_PER_SECOND;
 use crate::hosted;
-use crate::stats::micros;
+use crate::stats::{Summary, micros};
 
 /// The eye height the lines are measured at, in voxels over the ground: one
 /// that clears the lowest wall, as the design asks of a gun. A stand-in until
@@ -142,6 +148,37 @@ pub struct News {
     pub wrong_at_end: u64,
 }
 
+/// What the sim did for the seats' own grounds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Kept {
+    /// Finding the columns that differ, over the ticks that wrote ground.
+    pub finding: Summary,
+    /// Those ticks.
+    pub finds: u64,
+    /// One seat's look at the ground with every sensor of its, at the minutes'
+    /// ends.
+    pub look: Summary,
+    /// The most ticks a cluster waited for its turn, those that wait still among
+    /// them.
+    pub longest_wait: u64,
+    /// The most ticks one can: a seat told of every cluster at once.
+    pub worst_wait: u64,
+    /// The most clusters waiting for one seat.
+    pub most_waiting: usize,
+    /// The most columns one unit carried, and the room it has.
+    pub one_unit: usize,
+    /// `sensing.unit_ground_room`.
+    pub unit_room: u32,
+    /// The most columns one group cut off from its core kept.
+    pub one_group: usize,
+    /// `sensing.group_ground_room`.
+    pub group_room: u32,
+    /// Columns a full unit could not learn, over the segment.
+    pub unlearnt: u64,
+    /// Columns a full group let go, over the segment.
+    pub dropped: u64,
+}
+
 /// The most rows held at one moment, as the module docs count them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Holders {
@@ -185,6 +222,8 @@ pub struct SensingReport {
     pub ground: Vec<Ground>,
     /// What the seats were told of it.
     pub news: News,
+    /// What the sim did for their grounds.
+    pub kept: Kept,
     /// The most held.
     pub holders: Holders,
     /// The ground at the end.
@@ -483,6 +522,96 @@ impl Grounds {
     }
 }
 
+/// The sim's own grounds, followed over the segment.
+#[derive(Debug, Default)]
+struct Watched {
+    /// Each find of the columns that differ.
+    finds: Vec<u128>,
+    /// Each seat's look at each minute's end.
+    looks: Vec<u128>,
+    /// The tick each cluster that waits began to, by seat and cluster.
+    since: BTreeMap<(u8, u32), u64>,
+    longest_wait: u64,
+    most_waiting: usize,
+    one_unit: usize,
+    one_group: usize,
+}
+
+impl Watched {
+    /// Read `world` as `tick` left it.
+    fn read(&mut self, world: &World, tick: u64) -> Result<(), Error> {
+        if !world.voxels().settled().is_empty() {
+            let mut copy = world.clone();
+            let started = Instant::now();
+            copy.compare_ground_directly();
+            self.finds.push(started.elapsed().as_nanos());
+        }
+        let mut since = BTreeMap::new();
+        for seat in hosted::seat_ids(GATE_SEATS)? {
+            let ground = world
+                .ground_of(seat)
+                .ok_or_else(|| Error::Drift("a seat with no ground".to_owned()))?;
+            let waiting = ground.waiting();
+            self.most_waiting = self.most_waiting.max(waiting.len());
+            for cluster in waiting {
+                let key = (seat.raw(), *cluster);
+                // One that was not waiting on the tick before began to on this.
+                let from = match self.since.get(&key) {
+                    Some(from) => *from,
+                    None => tick,
+                };
+                since.insert(key, from);
+            }
+        }
+        for from in self.since.values() {
+            self.longest_wait = self.longest_wait.max(tick - from);
+        }
+        self.since = since;
+        for unit in world.units().ids() {
+            if let Some(list) = world.ground_carried_by(UnitId::new(*unit)) {
+                self.one_unit = self.one_unit.max(list.columns().len());
+            }
+        }
+        for stake in world.beacons().ids() {
+            if let Some(list) = world.ground_kept_at(BeaconId::new(*stake)) {
+                self.one_group = self.one_group.max(list.columns().len());
+            }
+        }
+        Ok(())
+    }
+
+    /// Time each seat's look at `world`'s ground.
+    fn look(&mut self, world: &World) -> Result<(), Error> {
+        for seat in hosted::seat_ids(GATE_SEATS)? {
+            let mut copy = world.clone();
+            let started = Instant::now();
+            copy.look_at_ground_directly(seat);
+            self.looks.push(started.elapsed().as_nanos());
+        }
+        Ok(())
+    }
+
+    /// The figures, `world` being the segment's last.
+    fn done(self, world: &World) -> Result<Kept, Error> {
+        let sensing = world.rules().sensing();
+        let turns = u64::from(world.grounds().grid().clusters()) * u64::from(GATE_SEATS);
+        Ok(Kept {
+            finds: count(self.finds.len())?,
+            finding: Summary::of(self.finds)?,
+            look: Summary::of(self.looks)?,
+            longest_wait: self.longest_wait,
+            worst_wait: turns.div_ceil(u64::from(sensing.ground_clusters_per_tick.get())),
+            most_waiting: self.most_waiting,
+            one_unit: self.one_unit,
+            unit_room: sensing.unit_ground_room.get(),
+            one_group: self.one_group,
+            group_room: sensing.group_ground_room.get(),
+            unlearnt: world.grounds().unlearnt(),
+            dropped: world.grounds().dropped(),
+        })
+    }
+}
+
 /// What one holder holds: the things, by their place in [`assets`]' naming.
 type Held = BTreeSet<(u8, u32)>;
 
@@ -679,6 +808,7 @@ pub fn measure(root: &Path, seed: u64, segment_ms: i32) -> Result<SensingReport,
         .ok_or_else(|| Error::Rules("a decision shorter than a tick".to_owned()))?;
     let mut books = Books::default();
     let mut grounds = Grounds::new(hosted::world(&surface)?)?;
+    let mut watched = Watched::default();
     let (mut sightings, mut guns) = (Peak::default(), Peak::default());
     let mut ground: Vec<Ground> = Vec::new();
     let (mut played, mut samples) = (0_u64, 0_u64);
@@ -695,6 +825,7 @@ pub fn measure(root: &Path, seed: u64, segment_ms: i32) -> Result<SensingReport,
         let Some(report) = report else { break };
         played += 1;
         let world = hosted::world(&surface)?;
+        watched.read(world, played)?;
         if played.is_multiple_of(cadence) {
             books.read(world)?;
             grounds.read(world, played)?;
@@ -704,6 +835,7 @@ pub fn measure(root: &Path, seed: u64, segment_ms: i32) -> Result<SensingReport,
             samples += 1;
         }
         if played.is_multiple_of(TICKS_PER_MINUTE) || report.segment_ended {
+            watched.look(world)?;
             ground.push(Ground {
                 minute: played.div_ceil(TICKS_PER_MINUTE),
                 still: sweep(world, true)?,
@@ -725,6 +857,7 @@ pub fn measure(root: &Path, seed: u64, segment_ms: i32) -> Result<SensingReport,
         guns,
         ground,
         news: grounds.news,
+        kept: watched.done(hosted::world(&surface)?)?,
         holders: books.most,
         moved: moved(hosted::world(&surface)?),
     })
@@ -793,6 +926,28 @@ pub fn report_lines(report: &SensingReport, os: &str) -> Vec<String> {
         "news of the ground after the first second: {clusters} clusters told, at most \
          {most_clusters} on one decision tick, over at most {most_lines} lines; a seat wrong \
          about at most {wrong_at_end} columns at the end",
+    ));
+    let kept = &report.kept;
+    text.push(format!(
+        "the seats' own grounds: the columns that differ found on {} ticks, p50 {}, p99 {}, at \
+         most {}; one seat's look p50 {}, at most {}; at most {} clusters waiting for a seat, the \
+         longest {} ticks where the worst is {}; one unit held at most {} columns of {}, one \
+         cut-off group {} of {}; {} columns no full unit could learn, {} a full group let go",
+        kept.finds,
+        micros(kept.finding.p50_ns),
+        micros(kept.finding.p99_ns),
+        micros(kept.finding.max_ns),
+        micros(kept.look.p50_ns),
+        micros(kept.look.max_ns),
+        kept.most_waiting,
+        kept.longest_wait,
+        kept.worst_wait,
+        kept.one_unit,
+        kept.unit_room,
+        kept.one_group,
+        kept.group_room,
+        kept.unlearnt,
+        kept.dropped,
     ));
     text.push(format!(
         "holders, the most at once: one unit {one_unit} rows, a seat's units {seat_units} over \
