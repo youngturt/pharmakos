@@ -4192,11 +4192,42 @@ pub struct GetViewResponse {
     /// to which `entities` shows everything there is.
     #[prost(message, repeated, tag="8")]
     pub remembered: ::prost::alloc::vec::Vec<RememberedContact>,
+    /// Which of the map's cells the viewer has seen (M7's `sense2-ground`;
+    /// docs/design/sensing.md, section 5). On every page where `complete` is true
+    /// and on no other, the whole map each time, so a client takes the last one it
+    /// was sent. Absent where the view shows nothing: for the lobby, and for a
+    /// spectator with fog.
+    #[prost(message, optional, tag="9")]
+    pub seen_cells: ::core::option::Option<SeenCells>,
 }
 impl ::prost::Name for GetViewResponse {
 const NAME: &'static str = "GetViewResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetViewResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetViewResponse".into() }}
+/// Which of the map's cells a viewer has seen.
+///
+/// A cell is 16 columns square. A seat has seen one where it was told that a
+/// sensor of its own saw the ground of its middle column, and it stays seen; one
+/// its commander alone has in sight is seen while it is, as the ground there is
+/// drawn. What a unit in the field or a Stake out of touch saw is not here until
+/// it is reported. Every cell is seen to a spectator with no fog and to a seat
+/// whose fog is lifted.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SeenCells {
+    /// The cells in one row, along x: the map's width in columns over 16, rounded
+    /// up.
+    #[prost(uint32, tag="1")]
+    pub width: u32,
+    /// One byte a cell, 1 for seen and 0 for not, row by row from the lowest y,
+    /// each row from the lowest x. Its length is `width` times the rows.
+    /// A DECODER REFUSES any other length, and any other byte.
+    #[prost(bytes="vec", tag="2")]
+    pub cells: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for SeenCells {
+const NAME: &'static str = "SeenCells";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SeenCells".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SeenCells".into() }}
 /// Another seat's unit, Stake or structure as the calling seat last saw it
 /// (`GetViewResponse.remembered`): what it is, whose, where, when, and how sure
 /// the seat is of it. NOTHING OF HOW IT IS NOW, and nothing that says whether it
@@ -4371,7 +4402,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.RememberedContact"
 ///      33  bedrock
 ///
 ///     And a buried cable (S4's slice 3), by the seat that laid it. A seat is
-///     sent only its own: another seat's is drawn as the map made that voxel,
+///     sent only its own: another seat's is drawn as the ground it lies in,
 ///     which the gateway's fog does wherever the seat looks:
 ///
 ///      34  cable, seat 0                     36  cable, seat 2
@@ -4382,6 +4413,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.RememberedContact"
 ///     which is what lets a material be added without breaking a client built
 ///     against this list, and what leaves room for a future "not seen" value if
 ///     the owner ever fogs generated terrain.
+///
+/// 3. AS THE VIEWER KNOWS IT. A seat is sent a column it sees now as it stands,
+///     from its open face up, and any other as it was last told the column stood:
+///     its height, what its top is made of and, for a wall, what it stands on
+///     (M7's `sense2-ground`; docs/design/sensing.md, section 5). A column it was
+///     told nothing of is as the map made it. Its own walls and cables are drawn
+///     as they stand, wherever they are.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ViewChunk {
     /// The chunk's lowest voxel on each axis. This is the chunk's key: a client
