@@ -71,10 +71,10 @@
           "map_refs": []
         }
       ],
-      "report_hash": "u7vwJiqNs9Q=",
+      "report_hash": "vMIiMckCpT0=",
       "rules_hash": "ew5zBKM5nac=",
       "plan_fingerprint": "yGrjiBy2rKQ=",
-      "verifier_version": "0.1.0-s4.19",
+      "verifier_version": "0.1.0-s4.20",
       "size_units": 6,
       "size_budget": 128
     },

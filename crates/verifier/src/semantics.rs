@@ -1751,11 +1751,11 @@ impl Semantics<'_> {
     /// and `W0721` in place of both at a Stake that does not report to the
     /// seat (M7's `sense2a`). Any other selector says nothing here.
     ///
-    /// Advice, and an approximation of the sim's choice on one side only:
-    /// the view carries no "seen gone" mark, so a sighting of a beacon the
-    /// seat has since seen destroyed silences the warning although the sim,
-    /// which skips such a beacon, holds the force. The verdict is the same
-    /// either way: the file qualifies.
+    /// Advice, on the looks the sim chooses from. A machine that sees a
+    /// beacon's place empty strikes its look off on the next decision tick
+    /// (decisions-log item 371), so the snapshot holds none of a beacon seen
+    /// gone. One that fell where the seat saw nothing is still held, and the
+    /// sim sends the force to it as to any other.
     fn nearest_known_beacon(
         &mut self,
         beacon: &BeaconRef,

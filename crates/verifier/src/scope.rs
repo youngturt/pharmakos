@@ -97,6 +97,14 @@
 //! Lull, when a playbook is judged, a seat knows all its own (decisions-log
 //! item 351 (4)), so the mark tells it nothing new.
 //!
+//! # The height a feature stands at (M7's `sense2b`)
+//!
+//! A vent or a seam is named by its column, and a gun raised `on` one stands
+//! on that column's ground. [`Scope::set_feature_height`] says how high the
+//! seat believes that is, which may not be how the world has it: ground dug or
+//! raised where the seat saw nothing is no fact of its view. A setter of its
+//! own, so [`KnownFeature`]'s fields and every literal stay as they were.
+//!
 //! # Licences, grown spheres and standing Spires (S3's `vfy5`)
 //!
 //! From S3 the view carries three more facts, each through a setter of its
@@ -362,6 +370,9 @@ pub enum ScopeError {
         /// The radius, in voxels.
         radius: u32,
     },
+    /// The view holds no feature with this id: a feature's height is set after
+    /// the feature it is about (M7's `sense2b`).
+    UnknownFeature(String),
     /// The view holds no sighting of this: a told age is set after the look it
     /// is about (M7's `sense2a`).
     NotSighted(Sighted),
@@ -417,6 +428,10 @@ impl core::fmt::Display for ScopeError {
             ScopeError::UnknownBeacon(id) => write!(
                 formatter,
                 "the view holds no beacon `{id}`, so it can carry no fact about one"
+            ),
+            ScopeError::UnknownFeature(id) => write!(
+                formatter,
+                "the view holds no feature `{id}`, so it can carry no height for one"
             ),
             ScopeError::NotOwnBeacon(id) => write!(
                 formatter,
@@ -573,6 +588,9 @@ pub struct Scope {
     economy: SeatEconomy,
     beacons: Vec<KnownBeacon>,
     features: Vec<KnownFeature>,
+    /// The height the seat believes each feature stands at, in ascending
+    /// `feature_id` order (M7's `sense2b`; [`Scope::set_feature_height`]).
+    feature_heights: Vec<(String, i32)>,
     commander: Option<Voxel>,
     sightings: Vec<Sighting>,
     /// How long ago the seat was told each look it was told of later than the
@@ -633,6 +651,7 @@ impl Scope {
             economy,
             beacons: Vec::new(),
             features: Vec::new(),
+            feature_heights: Vec::new(),
             commander: None,
             sightings: Vec::new(),
             told_ages: Vec::new(),
@@ -852,6 +871,59 @@ impl Scope {
     pub fn with_feature(mut self, feature: KnownFeature) -> Scope {
         self.push_feature(feature);
         self
+    }
+
+    /// Say the height the seat believes a feature stands at (M7's `sense2b`;
+    /// `docs/design/sensing.md`, section 5): the voxel a machine raised `on` it
+    /// would stand in, one above the ground, as a named anchor's `z` is. It is
+    /// what the seat was told of the column, never how the world has it now, so
+    /// a playbook is judged by what its author could know. A feature nothing is
+    /// said of has no height, and no check guesses one.
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeError::UnknownFeature`] for a feature the view does not hold.
+    pub fn set_feature_height(&mut self, feature_id: &str, z: i32) -> Result<(), ScopeError> {
+        if self.feature(feature_id).is_none() {
+            return Err(ScopeError::UnknownFeature(feature_id.to_owned()));
+        }
+        // item 62: the key is the feature id, unique in the list.
+        match self
+            .feature_heights
+            .binary_search_by(|(held, _)| held.as_str().cmp(feature_id))
+        {
+            Ok(index) => {
+                if let Some((_, slot)) = self.feature_heights.get_mut(index) {
+                    *slot = z;
+                }
+            }
+            Err(index) => self
+                .feature_heights
+                .insert(index, (feature_id.to_owned(), z)),
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_feature_height`].
+    pub fn with_feature_height(mut self, feature_id: &str, z: i32) -> Result<Scope, ScopeError> {
+        self.set_feature_height(feature_id, z)?;
+        Ok(self)
+    }
+
+    /// The height the seat believes a feature stands at, where the view says
+    /// one ([`Scope::set_feature_height`]).
+    #[must_use]
+    pub fn feature_height(&self, feature_id: &str) -> Option<i32> {
+        // item 62: the key is the feature id, unique in the list.
+        self.feature_heights
+            .binary_search_by(|(held, _)| held.as_str().cmp(feature_id))
+            .ok()
+            .and_then(|index| self.feature_heights.get(index))
+            .map(|(_, z)| *z)
     }
 
     /// Every feature the seat knows, in ascending `feature_id` order.
@@ -1529,9 +1601,9 @@ impl Scope {
     /// radii and Spires in S3 (task `vfy5`), the holdfast in S4's slice 2,
     /// and the roll and the cables in its slice 3, a Stake's ward in M4's
     /// `sur0`, a Stake's doubt, the enemy guns seen and the enemy grades
-    /// in live vision in M6's `tamp2`, and the ages looks were told at and the
-    /// names of Stakes that are gone in M7's `sense2a`, and `REPORT_HASH_DOMAIN`
-    /// moved each time, so every `report_hash` moved once each time, the
+    /// in live vision in M6's `tamp2`, the ages looks were told at and the
+    /// names of Stakes that are gone in M7's `sense2a`, and the features'
+    /// heights in M7's `sense2b`, and `REPORT_HASH_DOMAIN` moved each time, so every `report_hash` moved once each time, the
     /// view's content otherwise unchanged.
     ///
     /// # Errors
@@ -1691,6 +1763,16 @@ impl Scope {
         for beacon_id in &self.gone {
             encode_str(enc, "a gone Stake's id", beacon_id)?;
         }
+        // The heights the seat believes its features stand at (M7's
+        // `sense2b`).
+        enc.len(length(
+            "the view's feature heights",
+            self.feature_heights.len(),
+        )?);
+        for (feature_id, z) in &self.feature_heights {
+            encode_str(enc, "a feature's id", feature_id)?;
+            enc.i32(*z);
+        }
         Ok(())
     }
 }
@@ -1772,6 +1854,50 @@ mod tests {
             .with_beacon(beacon("b_02"))
             .with_beacon(beacon("b_01"));
         assert_eq!(digest(&one), digest(&other));
+    }
+
+    /// A feature's height is of a feature the view holds, is hashed, and is
+    /// kept once, whatever order the heights are said in (M7's `sense2b`).
+    #[test]
+    fn a_features_height_is_of_a_feature_the_view_holds_and_is_hashed() {
+        let feature = |id: &str| KnownFeature {
+            feature_id: id.to_owned(),
+            kind: FeatureKind::Vent,
+            grade: Richness::Rich,
+            x: 1,
+            y: 2,
+            live: true,
+            covered_by: None,
+        };
+        let bare = Scope::new(SeatId::new(0), SeatEconomy::default())
+            .with_feature(feature("vent_1_2"))
+            .with_feature(feature("vent_3_4"));
+        assert_eq!(bare.feature_height("vent_1_2"), None);
+        let unknown = ScopeError::UnknownFeature("vent_5_6".to_owned());
+        assert!(unknown.to_string().contains("`vent_5_6`"));
+        assert_eq!(
+            bare.clone().with_feature_height("vent_5_6", 40),
+            Err(unknown)
+        );
+        let said = |heights: &[(&str, i32)]| {
+            let mut scope = bare.clone();
+            for (id, z) in heights {
+                scope.set_feature_height(id, *z).expect("a known feature");
+            }
+            scope
+        };
+        let one = said(&[("vent_1_2", 40), ("vent_3_4", 41)]);
+        assert_eq!(one, said(&[("vent_3_4", 41), ("vent_1_2", 40)]));
+        assert_eq!(
+            one,
+            said(&[("vent_1_2", 7), ("vent_3_4", 41), ("vent_1_2", 40)])
+        );
+        assert_eq!(one.feature_height("vent_1_2"), Some(40));
+        assert_ne!(digest(&one), digest(&bare));
+        assert_ne!(
+            digest(&one),
+            digest(&said(&[("vent_1_2", 41), ("vent_3_4", 40)]))
+        );
     }
 
     #[test]

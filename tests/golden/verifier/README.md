@@ -677,3 +677,14 @@ other line of a report moved, and the verifier's version stands. The gateway's `
 the ground. No other line of a report moved, and the verifier's version stands. The gateway's
 `demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved
 with it.
+
+**One list of the seat's guns, and a feature's height (`VERIFIER_VERSION` 0.1.0-s4.20,
+`REPORT_HASH_DOMAIN` `/11`; M7's `sense2b`).** Every `report_hash` moved, by the version (input 4)
+and by the domain, which went from `gp.api.v1/report/10` to `/11` because the seat's view gained the
+height the seat believes each feature stands at (`Scope::encode`; an empty list is bytes too). The
+snapshot's encoding and the rules hash are unchanged. No other line of a report moved, and no case is
+new: the readings this version adds (a gun raised in place of a recycled one, by every gun warning,
+and `W0723` on a gun raised `on` a feature) are held by `crates/verifier/tests/arc.rs`, `tampering.rs`
+and `sensing.rs`. The gateway's `demo_*_verify`, `sighting_verify` and `save_round_one` goldens and
+the wizard's five reports moved by the version and the hash alone. A save stamped by `0.1.0-s4.19`
+does not resume, its verifier stamp refused.

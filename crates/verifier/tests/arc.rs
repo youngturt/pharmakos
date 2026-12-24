@@ -1505,3 +1505,194 @@ fn a_recycle_on_the_cores_column_leaves_an_armed_core_warned() {
         arc.message
     );
 }
+
+// ---------------------------------------------------------------------------
+// One list of guns: a gun raised in place of a recycled one
+// ---------------------------------------------------------------------------
+
+/// The five codes this pass raises on a gun.
+const ARC_CODES: [&str; 5] = ["W0710", "W0711", "W0712", "W0713", "W0715"];
+
+/// [`scope`]'s two beacons as a frozen snapshot, `b_01` its row 1 and `b_02`
+/// its row 2, with one gun of `kind` standing at the column `at`, facing
+/// north, homed to the beacon `home`.
+fn standing_at(kind: StructureKind, at: (i16, i16), home: u32) -> Vec<u8> {
+    let raw = |voxels: i16| Fx::from_voxels(voxels).raw();
+    let place = |x: i16, y: i16, z: i16| [raw(x), raw(y), raw(z)];
+    Snapshot {
+        version: SNAPSHOT_VERSION,
+        match_seed: 0x0102_0304_0506_0708,
+        tick: 3_600,
+        beacon_id: vec![1, 2],
+        beacon_seat: vec![0, 0],
+        beacon_hp: vec![100, 100],
+        beacon_free: vec![0, 0],
+        beacon_ordinal: vec![0, 1],
+        beacon_pressed: vec![0, 0],
+        beacon_pos: [place(80, 11, 55), place(100, 20, 58)].concat(),
+        structure_kind: vec![kind.id()],
+        structure_seat: vec![0],
+        structure_free: vec![0],
+        structure_hp: vec![100],
+        structure_home: vec![home],
+        structure_rotation: vec![0],
+        structure_ruined_at: vec![pharmakos_sim::tables::NOT_RUINED],
+        structure_pos: place(at.0, at.1, 55).to_vec(),
+        structure_stripped: vec![0],
+        ..Snapshot::default()
+    }
+    .to_bytes()
+    .expect("the snapshot encodes")
+}
+
+/// A row that recycles the structure on the column `(x, y)`.
+fn recycle(x: i32, y: i32) -> String {
+    format!(r#"{{"recycle_structure":{{"structure":{{"x":{x},"y":{y},"z":55}}}}}}"#)
+}
+
+/// A Sentry raised in place of a gun the route recycles is read as any raised
+/// gun is, for each warning this pass raises: in the recycle's own visit or a
+/// later one, on the facing its own target writes. A target written before
+/// the recycle waits on a claimed column and goes with the old gun, and the
+/// recycle alone leaves nothing to warn of.
+#[test]
+fn a_gun_raised_in_place_of_a_recycled_one_is_read_by_every_arc_warning() {
+    let cable = r#"{"add_build_target":{"target":{"blueprint_id":"cable","anchor":{"beacon_anchor":{"beacon_id":"b_01"}},"cable_to":{"beacon_id":"b_02"}}}}"#;
+    let to_the_mine = walk_to("b_02");
+    let generator = target("generator", 84, 15, 0);
+    let (shipped, fires) = (rules(), rules_that_fire_on_the_keybearer());
+    // The code; the Sentry's column, the facing that is warned on and one that
+    // is not; and what else the file writes: a row, a step and the rules.
+    for (code, (x, y), turns, clear, row, step, rules) in [
+        ("W0710", (88_i16, 11_i16), 3, 0, None, None, &shipped),
+        ("W0711", (98, 24), 1, 3, None, None, &shipped),
+        ("W0712", (92, 22), 2, 0, None, Some(&to_the_mine), &fires),
+        (
+            "W0713",
+            (86, 7),
+            0,
+            1,
+            Some(generator.as_str()),
+            None,
+            &shipped,
+        ),
+        ("W0715", (92, 22), 2, 0, Some(cable), None, &shipped),
+    ] {
+        let stood = standing_at(StructureKind::Autocannon, (x, y), 1);
+        let (x, y) = (i32::from(x), i32::from(y));
+        let gone = recycle(x, y);
+        let raised = |turns: u32| target("sentry", x, y, turns);
+        let found = |visits: &[Vec<&str>]| {
+            let mut steps: Vec<String> = visits
+                .iter()
+                .enumerate()
+                .map(|(index, rows)| visit_as(&format!("visit_{index}"), &rows.join(",")))
+                .collect();
+            steps.extend(step.cloned());
+            let report = check(&playbook(&steps.join(",")), &scope(), &stood, rules);
+            of_codes(&report, &ARC_CODES)
+        };
+        let new = raised(turns);
+        let rows = |rows: &[&'static str]| rows.to_vec();
+        let mut one: Vec<&str> = rows(&[]);
+        one.extend(row);
+        one.extend([gone.as_str(), new.as_str()]);
+        let at = one.len() - 1;
+        let in_one = found(&[one]);
+        let arc = only(&in_one);
+        assert_eq!(arc.code, code);
+        assert_eq!(
+            arc.path,
+            format!(
+                "/declarative/route/0/interface/rows/{at}/add_build_target/target/rotation_quarter_turns"
+            ),
+            "{code}"
+        );
+        assert!(
+            arc.message.starts_with("the Sentry this target raises"),
+            "{code}: {}",
+            arc.message
+        );
+
+        let mut first: Vec<&str> = row.into_iter().collect();
+        first.push(gone.as_str());
+        let later = found(&[first.clone(), vec![new.as_str()]]);
+        assert_eq!(only(&later).code, code, "in a later visit");
+
+        let turned_clear = raised(clear);
+        let mut clear_of_it = first.clone();
+        clear_of_it.push(turned_clear.as_str());
+        let alone = found(&[first.clone()]);
+        assert!(alone.is_empty(), "{code}, gone: {:?}", said(&alone));
+        let faces_away = found(&[clear_of_it]);
+        assert!(
+            !faces_away.iter().any(|arc| arc.code == code),
+            "{code}, facing away: {:?}",
+            said(&faces_away)
+        );
+        let mut before: Vec<&str> = row.into_iter().collect();
+        before.extend([new.as_str(), gone.as_str()]);
+        let before = found(&[before]);
+        assert!(before.is_empty(), "{code}, before: {:?}", said(&before));
+    }
+}
+
+/// A turn before the recycle turns the old Sentry, which goes: neither it nor
+/// a Sentry a rule's response may raise there later is read on that facing.
+#[test]
+fn a_turn_of_a_recycled_sentry_is_not_read() {
+    let stood = standing_at(StructureKind::Sentry, (88, 11), 1);
+    let steps = format!(
+        "{},{}",
+        visit_as("turn", &turn(88, 11, 3)),
+        visit_as("take_down", &recycle(88, 11))
+    );
+    let found = |text: &str| of_codes(&check(text, &scope(), &stood, &rules()), &ARC_CODES);
+    let turned = found(&playbook(&visit_as("turn", &turn(88, 11, 3))));
+    assert_eq!(only(&turned).code, "W0710", "the core, west of it");
+    let gone = found(&playbook(&steps));
+    assert!(gone.is_empty(), "{:?}", said(&gone));
+
+    let ruled = |turns: u32| {
+        let response = visit_as("raise", &target("sentry", 88, 11, turns));
+        let rule = format!(
+            r#""declarative":{{"handlers":[{{"id":"again","when":{{"cmdr_hp_pct":{{"cmp":"LE","pct":40}}}},"body":[{response}],"resume":"CONTINUE","cooldown_ms":30000,"max_fires":1}}],"#
+        );
+        found(&playbook(&steps).replacen(r#""declarative":{"#, &rule, 1))
+    };
+    let north = ruled(0);
+    assert!(north.is_empty(), "{:?}", said(&north));
+    assert!(
+        only(&ruled(3)).path.starts_with("/declarative/handlers/0/"),
+        "the new Sentry's own facing is read"
+    );
+}
+
+/// A Stake the route recycles takes its guns and its Build list with it, and
+/// frees their columns: a gun it raised or had is not warned on, and one
+/// another Stake raises there after it is.
+#[test]
+fn a_recycled_stakes_guns_go_with_it() {
+    let stood = standing_at(StructureKind::Autocannon, (88, 11), 2);
+    let found = |steps: &[String]| {
+        let report = check(&playbook(&steps.join(",")), &scope(), &stood, &rules());
+        of_codes(&report, &["W0710"])
+    };
+    let at_mine = |rows: &str| visit_at(r#"{"beacon_id":"b_02"}"#, rows);
+    let wait = String::from(r#"{"label":"wait","hold":{"ms":1000}}"#);
+    assert_eq!(only(&found(&[wait])).path, "", "the standing autocannon");
+    let gone = at_mine(r#"{"recycle":{}}"#);
+    let after = found(std::slice::from_ref(&gone));
+    assert!(after.is_empty(), "{:?}", said(&after));
+    let listed = at_mine(&format!(
+        r#"{},{{"recycle":{{}}}}"#,
+        target("autocannon", 104, 18, 0)
+    ));
+    let listed = found(&[listed]);
+    assert!(listed.is_empty(), "{:?}", said(&listed));
+    let again = found(&[gone, visit_as("raise", &target("sentry", 88, 11, 3))]);
+    assert_eq!(
+        only(&again).path,
+        "/declarative/route/1/interface/rows/0/add_build_target/target/rotation_quarter_turns"
+    );
+}

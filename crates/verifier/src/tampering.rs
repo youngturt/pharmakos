@@ -71,7 +71,7 @@ use crate::interface::{Rates, WideMs};
 use crate::limits::Limits;
 use crate::pointer;
 use crate::report::{Builder, Diag, patch_add};
-use crate::scope::{KnownBeacon, KnownGun, Ownership, Scope};
+use crate::scope::{KnownGun, Ownership, Scope};
 use crate::strings;
 use crate::walk::{self, Visit};
 
@@ -218,35 +218,21 @@ fn doubts(visits: &Visits, scope: &Scope, out: &mut Builder) {
 /// holding its fire, and whose key-core no gun that fires covers, so an enemy
 /// commander could work there unchallenged (`study.md`, section 4). The
 /// core's own gun is no structure and holds its fire on its basic rote, so a
-/// core with no other gun is not stood down, and is not warned on; and a gun
-/// at a Stake the route recycles goes with it, so it covers nothing. `quiet`
-/// names, by a Stake's snapshot id and a gun, the row that installs the rote
+/// core with no other gun is not stood down, and is not warned on. `guns` is
+/// the arc pass's one list of the seat's guns ([`crate::arc`]), which holds
+/// none at a Stake the route recycles and one raised in place of a recycled
+/// gun, so a Stake that goes is not warned on and covers nothing. `quiet` names, by a Stake's snapshot id and a gun, the row that installs the rote
 /// that gun is left holding its fire on, where this playbook does.
 pub(crate) fn stood_down(
-    playbook: &Playbook,
     scope: &Scope,
     snapshot: &Snapshot,
     guns: &[LeftGun],
     quiet: &BTreeMap<(u32, Gun), String>,
     out: &mut Builder,
 ) {
-    let recycled = Visits::of(playbook, scope).recycled;
-    let stands = |own: &&KnownBeacon| !recycled.contains(&own.beacon_id);
-    let placed = |own: &KnownBeacon| {
-        crate::recycle::own_beacon_id(snapshot, scope.seat().raw(), (own.at.x, own.at.y))
-    };
-    let gone: BTreeSet<u32> = scope
-        .own_beacons()
-        .filter(|own| !stands(own))
-        .filter_map(placed)
-        .collect();
-    let covering: Vec<&LeftGun> = guns
-        .iter()
-        .filter(|gun| gun.fires && gun.home.is_none_or(|home| !gone.contains(&home)))
-        .collect();
-    for own in scope.own_beacons().filter(stands) {
+    for own in scope.own_beacons() {
         let column = (own.at.x, own.at.y);
-        let Some(id) = placed(own) else {
+        let Some(id) = crate::recycle::own_beacon_id(snapshot, scope.seat().raw(), column) else {
             continue;
         };
         let homed: Vec<&LeftGun> = guns
@@ -255,7 +241,7 @@ pub(crate) fn stood_down(
             .collect();
         if homed.is_empty()
             || homed.iter().any(|gun| gun.fires)
-            || covering.iter().any(|gun| gun.covers(column))
+            || guns.iter().any(|gun| gun.fires && gun.covers(column))
         {
             continue;
         }

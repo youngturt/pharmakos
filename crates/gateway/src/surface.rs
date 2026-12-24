@@ -5138,7 +5138,9 @@ impl Surface {
     /// two). The feature list is unfogged in S1, as targeting's ranking and
     /// `get_map_summary.features` are (item 130 (3) (a)); `covered_by` names
     /// only the seat's own beacons, so another seat's coverage is in nobody's
-    /// view. Then where the seat's commander stands, as a voxel, or nothing
+    /// view. From M7's `sense2b` each carries the height its seat believes it
+    /// stands at ([`believed_height`]), which `W0723` reads for a gun raised
+    /// `on` one. Then where the seat's commander stands, as a voxel, or nothing
     /// when it is not standing anywhere. The verifier **checks** against all
     /// of it and never ranks (AGENTS.md section 3 rule 2): no travel, cost or
     /// order reaches the scope. Every field is a `report_hash` input
@@ -5192,7 +5194,12 @@ impl Surface {
         // the scope's check reads the two together.
         push_own_guarantors(world, &own_stake_names(world, seat)?, &mut scope)?;
 
+        let ground = world
+            .ground_of(seat)
+            .ok_or_else(|| Error::internal(said!("seat {} has no ground", seat.raw())))?;
         for read in crate::targeting::feature_reads(world, Some(seat)) {
+            let height = believed_height(&ground, [read.x, read.y])?;
+            let name = read.name.clone();
             scope.push_feature(pharmakos_verifier::KnownFeature {
                 feature_id: read.name,
                 kind: match read.kind {
@@ -5209,6 +5216,11 @@ impl Surface {
                 live: read.live,
                 covered_by: read.covered_by.map(pharmakos_sim::tables::own_beacon_name),
             });
+            if let Some(z) = height {
+                scope
+                    .set_feature_height(&name, z)
+                    .map_err(|error| scope_refused(&error))?;
+            }
         }
         scope.set_commander(
             crate::targeting::commander_point(world, seat).map(crate::view::voxel_of),
@@ -6515,6 +6527,34 @@ fn push_own_licence_facts(
     }
     scope.set_enters_at_once(world.match_state().first_round().enters_at_once());
     Ok(())
+}
+
+/// The voxel a machine on the column `at` would stand in, as the seat whose
+/// `ground` it is believes it: one above the top it was last told of, or the
+/// generated one where it was told nothing, and never the world's own
+/// (decisions-log item 377). A word that waits its turn is read, as every look
+/// the scope holds is once the seat was told it: the wait spreads the cost of
+/// mending the seat's paths and keeps nothing from the player. `None` where the
+/// seat believes the column holds no ground.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a column off the map, where no feature
+/// lies.
+fn believed_height(
+    ground: &pharmakos_sim::ground::SeatGround<'_>,
+    at: [i32; 2],
+) -> Result<Option<i32>, Error> {
+    let [x, y] = at;
+    let known = ground
+        .grid()
+        .column(x, y)
+        .and_then(|column| match ground.queued(column) {
+            Some(waiting) => Some(waiting.what),
+            None => ground.column(column),
+        })
+        .ok_or_else(|| Error::internal(said!("the feature at ({}, {}) lies off the map", x, y)))?;
+    Ok((known.top >= 0).then(|| i32::from(known.top).saturating_add(1)))
 }
 
 /// The verifier scope's refusal of a fact the sim handed it, which a world
@@ -11497,6 +11537,100 @@ mod tests {
             "the commander stands in the opening Lull"
         );
         assert_eq!(scope.commander(), commander);
+    }
+
+    /// Round 2's Lull of a match in which the column at `at` lies under six
+    /// voxels of stone nobody saw fall, and seat 0 was told of it what `told`
+    /// says and still waits to take in what `queued` says, each the tick it was
+    /// seen on and its top.
+    fn over_a_buried_column(
+        at: [i32; 2],
+        told: Option<(u32, i16)>,
+        queued: Option<(u32, i16)>,
+    ) -> Surface {
+        use pharmakos_sim::snapshot::Snapshot;
+        use pharmakos_sim::voxels::{Material, VoxelEdit};
+        let [x, y] = at;
+        let mut world = opening().1.clone();
+        let top = world.voxels().top_solid_z(x, y).expect("ground");
+        for z in (top + 1)..=(top + 6) {
+            let edit = VoxelEdit::Set {
+                at: [x, y, z],
+                material: Material::STONE,
+                by: None,
+            };
+            world.request_voxel_edit(edit).expect("room for six");
+        }
+        world
+            .step(&mut pharmakos_sim::encoding::Enc::with_capacity(64))
+            .expect("the tick runs");
+        assert_eq!(world.voxels().top_solid_z(x, y), Some(top + 6), "buried");
+        let buried = Snapshot::capture(&world).expect("it is captured");
+
+        // The ground of that world, and nothing a tick told anyone of it.
+        let mut snapshot = Snapshot::from_bytes(&remembered().0).expect("it decodes");
+        assert!(snapshot.modified_chunk.is_empty(), "nothing else was dug");
+        snapshot.modified_chunk = buried.modified_chunk;
+        snapshot.modified_chunk_bytes = buried.modified_chunk_bytes;
+        snapshot.chunk_digest = buried.chunk_digest;
+        let grid = world.grounds().grid();
+        let column = grid.column(x, y).expect("on the map");
+        let row = |(seen, top): (u32, i16)| (0, (column, seen, top, top, 1, false));
+        assert!(snapshot.ground.queued.is_empty() && snapshot.ground.told.is_empty());
+        snapshot.ground.told = told.map(row).into_iter().collect();
+        snapshot.ground.queued = queued.map(row).into_iter().collect();
+        if queued.is_some() {
+            let cluster = grid.cluster_of(column).expect("a cluster");
+            snapshot.ground.order = vec![(0, cluster)];
+        }
+        round_two_from(&snapshot.to_bytes().expect("it encodes"))
+    }
+
+    /// The scope says each feature stands where its seat believes it does, one
+    /// above the ground it was last told of, never where the world has it: a
+    /// vent buried out of its sight stands as it was generated until the seat
+    /// is told, and what waits its turn is read as told.
+    #[test]
+    fn a_buried_vents_height_is_the_seats_not_the_worlds() {
+        let world = &opening().1;
+        let vents = crate::targeting::feature_reads(world, Some(SeatId::new(0)));
+        let vent = vents
+            .iter()
+            .find(|read| read.kind == pharmakos_sim::features::FeatureKind::Vent)
+            .expect("the seed lays vents");
+        let at = [vent.x, vent.y];
+        let made = world.voxels().top_solid_z(vent.x, vent.y).expect("ground");
+        let top = |over: i32| i16::try_from(made + over).expect("a height");
+        for (told, queued, height, why) in [
+            (None, None, Some(made + 1), "nobody told it"),
+            (Some((3, top(6))), None, Some(made + 7), "it was told"),
+            (
+                Some((3, top(6))),
+                Some((9, top(2))),
+                Some(made + 3),
+                "a later word waits",
+            ),
+            (Some((3, -1)), None, None, "it was told of no ground"),
+        ] {
+            let surface = over_a_buried_column(at, told, queued);
+            let hosted = surface.host().expect("hosted").world();
+            assert_eq!(
+                hosted.voxels().top_solid_z(vent.x, vent.y),
+                Some(made + 6),
+                "the world has it buried"
+            );
+            let scope = surface.verifier_scope(SeatId::new(0)).expect("a scope");
+            assert_eq!(scope.feature_height(&vent.name), height, "{why}");
+            let others = scope
+                .features()
+                .iter()
+                .filter(|known| known.feature_id != vent.name)
+                .all(|known| scope.feature_height(&known.feature_id).is_some());
+            assert!(others, "every feature has its height");
+            // The other seat was told nothing.
+            let theirs = surface.verifier_scope(SeatId::new(1)).expect("a scope");
+            assert_eq!(theirs.feature_height(&vent.name), Some(made + 1), "{why}");
+        }
     }
 
     /// A hosted match whose seat 0 holds an outpost, `b_01`, laid out in the

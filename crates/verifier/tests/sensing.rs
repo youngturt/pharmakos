@@ -1085,8 +1085,15 @@ fn a_gun_raised_behind_a_wall_is_warned() {
             .contains("the Sentry this playbook raises at (128, 60, 40)"),
         "{found:?}"
     );
+}
 
-    // Raised `on` a vent, whose ground neither the file nor the view states.
+/// A gun raised `on` a vent is read at the height the seat believes the vent
+/// stands at, against a wall already ordered and one the same file writes: a
+/// wall at its eye is warned of, a lower one is not, and nor is one below the
+/// eye of a gun on a vent the seat believes stands higher. A vent the
+/// snapshot holds no height for is not read.
+#[test]
+fn a_gun_raised_on_a_vent_is_read_at_the_height_its_seat_believes() {
     let vent = scope().with_feature(KnownFeature {
         feature_id: "vent_128_60".to_owned(),
         kind: FeatureKind::Vent,
@@ -1100,7 +1107,53 @@ fn a_gun_raised_behind_a_wall_is_warned() {
         "b_01",
         r#"{"add_build_target":{"target":{"blueprint_id":"sentry","anchor":{"on":{"feature_id":"vent_128_60"}}}}}"#,
     );
-    assert!(full("W0723", &on_the_vent, &vent, &ordered(2, PARAPET + 1)).is_empty());
+    let at = |z: i32| {
+        vent.clone()
+            .with_feature_height("vent_128_60", z)
+            .expect("the vent is in the view")
+    };
+    let ordered = |top: i16| Frozen {
+        walls: vec![Walled(2, [124, 60, 124, 62], top)],
+        ..Frozen::default()
+    };
+    let found = full("W0723", &on_the_vent, &at(40), &ordered(PARAPET + 1));
+    let found = only(&found);
+    assert_eq!(
+        found.path,
+        "/declarative/route/0/interface/rows/0/add_build_target/target"
+    );
+    assert_eq!(
+        found.message,
+        "your wall at (124, 60), up to z 42, stands at or above the eye of the Sentry this \
+         target raises, and may hide what is behind it from there."
+    );
+    let with_a_wall = |top: i16| {
+        let wall = visit("b_01", &wall((124, 60, 39), (124, 62, top), (124, 60, 40)));
+        format!("{on_the_vent},{wall}")
+    };
+    let both = full(
+        "W0723",
+        &with_a_wall(PARAPET + 1),
+        &at(40),
+        &Frozen::default(),
+    );
+    assert!(
+        only(&both)
+            .message
+            .contains("the Sentry this playbook raises at (128, 60, 40)"),
+        "{both:?}"
+    );
+
+    for (scope, top, why) in [
+        (at(40), PARAPET, "a low wall"),
+        (at(41), PARAPET + 1, "a vent on higher ground"),
+        (vent.clone(), PARAPET + 1, "no height is known"),
+    ] {
+        let found = full("W0723", &on_the_vent, &scope, &ordered(top));
+        assert!(found.is_empty(), "{why}: {found:?}");
+        let found = full("W0723", &with_a_wall(top), &scope, &Frozen::default());
+        assert!(found.is_empty(), "{why}: {found:?}");
+    }
 }
 
 /// A line's two ends hide nothing, so a wall on the gun's own column alone is
