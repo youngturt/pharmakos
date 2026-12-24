@@ -528,8 +528,15 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// seat's own raid (`W0722`) and a wall as high as a gun's eye (`W0723`) are
 /// warned of; and the words on an old look say when the seat was told of it
 /// too, where that was later. Its reports are not comparable with
-/// `0.1.0-s4.18`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.19";
+/// `0.1.0-s4.18`'s. `0.1.0-s4.20` reads one list of the seat's guns (M7's
+/// `sense2b`): a gun raised in place of one the route recycles is read by
+/// every gun warning, where only `W0722` and `W0723` read it, and a gun that
+/// goes with a Stake the route recycles, or whose Build target the route
+/// drops, is read by none; and `W0723` reads a gun raised `on` a feature, at
+/// the height the seat believes the feature stands at, which the arc warnings
+/// on such a gun show on the map. Its reports are not comparable with
+/// `0.1.0-s4.19`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.20";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

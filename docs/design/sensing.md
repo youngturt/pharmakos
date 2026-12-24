@@ -59,8 +59,8 @@ do not. The form is decided.*
   The Ledger warns where a wall or a gun ordered this round may blind one of the seat's own (`W0723`,
   built in `sense2a`): where a wall's top stands at the gun's eye or above it, within the gun's sight.
   A wall this round orders is read with every gun of the seat's, and a gun this round raises with the
-  walls it orders too and with those already ordered. A gun raised on a feature, whose ground the
-  playbook does not say, waits for `sense1c`.
+  walls it orders too and with those already ordered. A gun raised on a feature is read at the height
+  the seat believes the feature stands at (built in `sense2b`).
 - **A radius still bounds sight**, asked first, so a target out of range costs nothing more. The Sensor
   Spire's pulse asks the radius alone (ruled).
 - **One function** asks it for a seat (`World::seen_by`, since `sight0`) and one for a sensor. Three other

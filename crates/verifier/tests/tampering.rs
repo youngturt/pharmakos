@@ -722,6 +722,54 @@ fn a_recycled_stakes_gun_covers_nothing() {
     assert_eq!(full("W0513", &gone, &scope(), &bytes).len(), 1);
 }
 
+/// A gun raised in place of a recycled one is one of its Stake's guns: a
+/// Stake whose only gun the route replaces is warned on where the rote it is
+/// left with holds the new gun's fire, and not where it fires; and a new gun
+/// that fires covers a Stake stood down, as the old one did.
+#[test]
+fn a_gun_raised_in_place_of_a_recycled_one_is_its_stakes_gun() {
+    let raise = |blueprint: &str, x: i32| {
+        format!(
+            r#"{{"recycle_structure":{{"structure":{{"x":{x},"y":60,"z":40}}}}}},{{"add_build_target":{{"target":{{"blueprint_id":"{blueprint}","anchor":{{"voxel":{{"x":{x},"y":60,"z":40}}}}}}}}}}"#
+        )
+    };
+    let mortar = snapshot(
+        &[OwnGun(StructureKind::Mortar, (130, 60, 40), 0, 2, false)],
+        &[],
+    );
+    let rows = raise("sentry", 130);
+    let found = full(
+        "W0513",
+        &visit("b_01", &format!("{rows},{STAND_DOWN}")),
+        &scope(),
+        &mortar,
+    );
+    assert_eq!(
+        only(&found).path,
+        "/declarative/route/0/interface/rows/2/install_rote/rote"
+    );
+    let fires = visit("b_01", &format!("{rows},{BASIC}"));
+    assert!(full("W0513", &fires, &scope(), &mortar).is_empty());
+
+    let two = snapshot(
+        &[
+            OwnGun(StructureKind::Sentry, (130, 60, 40), 1, 2, false),
+            OwnGun(StructureKind::Mortar, (104, 60, 40), 0, 1, false),
+        ],
+        &[],
+    );
+    let down = visit("b_01", STAND_DOWN);
+    let covered = |rows: &str| {
+        let route = format!("{},{down}", visit("b_00", rows));
+        full("W0513", &route, &scope(), &two).is_empty()
+    };
+    assert!(covered(&raise("autocannon", 104)), "the new one covers it");
+    assert!(
+        !covered(r#"{"recycle_structure":{"structure":{"x":104,"y":60,"z":40}}}"#),
+        "and nothing does once the old one is gone"
+    );
+}
+
 /// A rule's response runs only if the rule fires, and may start anywhere: a
 /// strip there is read all round its target; a scan there quiets the doubt,
 /// as one anywhere does; and of two rotes installed there, the one that fires

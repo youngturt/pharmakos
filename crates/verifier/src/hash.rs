@@ -98,8 +98,10 @@ use crate::scope::Scope;
 /// read. `/10` from M7's `sense2a`: the view gained how long ago the seat was
 /// told of each look it was told of later than the look was taken, which the
 /// words of the warnings on an old look say, and which of the seat's own names
-/// are of Stakes that are gone, which `W0721` reads.
-pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/10";
+/// are of Stakes that are gone, which `W0721` reads. `/11` from M7's
+/// `sense2b`: the view gained the height the seat believes each feature stands
+/// at, which `W0723` reads for a gun raised `on` one.
+pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/11";
 
 /// The domain separator of the one report that is about no playbook bytes:
 /// `E0029`'s, for a player's text past
