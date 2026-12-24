@@ -3689,7 +3689,7 @@ func _check_the_logs(failures: Array[String]) -> void:
 
 
 ## **The match's sounds** (the watch pass's W3, decisions-log item 282): the lobby's sound node
-## has a pool for each of the bridge's eight sounds, as many players as its `voices` say, each an
+## has a pool for each of the bridge's nine sounds, as many players as its `voices` say, each an
 ## `AudioStreamWAV` of the bridge's samples on the SFX bus, and the SFX and Music buses are sent
 ## to Master, with a hard limiter on SFX. Outside a Push nothing is heard: two views through the
 ## bridge with a structure going up make no cue. Its rig answered with a Push footer, a third
@@ -3802,8 +3802,8 @@ func _check_the_sound(failures: Array[String]) -> void:
 ## of one homecoming give one ring and one `knock` at the Stake the gateway named, no sound of what
 ## they tell, and the camera to that Stake; the same rows read again give nothing. The contacts a
 ## page remembers fade in, a page that says the same starts none again, and one at a new place fades
-## in alone; ground that changed cross-fades and its first drawing does not. A still picture ends
-## all of it, and a Lull fades nothing in.
+## in alone, while one that walks out of sight does not; ground that changed cross-fades, and its
+## first drawing in a match does not. A still picture ends all of it, and a Lull fades nothing in.
 func _check_news_arriving(failures: Array[String]) -> void:
 	var lobby: Node = LobbyScene.instantiate()
 	add_child(lobby)
@@ -3827,7 +3827,7 @@ func _check_news_arriving(failures: Array[String]) -> void:
 	var first: int = bridge.view_fade(0.0)
 	var stake := Vector3i(28, 182, 30)
 	var late := []
-	for case in [["enemy_beacon_found", 200], ["loss_reported", 240], ["killing_shot", 250]]:
+	for case in [["unit_destroyed", 200], ["loss_reported", 240], ["killing_shot", 250]]:
 		late.append("{\"at_ms\":61000,\"kind\":\"%s\",\"text\":\"late\",\"seen_ms\":9000,\"at\":{\"x\":%d,\"y\":180,\"z\":30},\"told_at\":{\"x\":28,\"y\":182,\"z\":30}}" % case)
 	var fed := [0]
 	var turn := func() -> void:
@@ -3898,9 +3898,32 @@ func _check_news_arriving(failures: Array[String]) -> void:
 	vista.take_view(bridge.view_apply(page.replace("{\"x\": 42,\"y\": 190", "{\"x\": 45,\"y\": 191")))
 	if vista.arriving() != 1 or not is_zero_approx(shown.call("u_22")):
 		failures.append("news arriving: a contact at a new place does not fade in alone: %d" % vista.arriving())
+	vista.settle_markers()
+	# One contact comes into sight and walks out of it again: no news.
+	var contact := "{\"id\": \"u_21\",\"kind\": \"unit\",\"subtype\": \"raider\",\"owner\": \"seat.1\",\"at\": {\"x\": 42,\"y\": 184,\"z\": 30},\"title\": \"Raider\""
+	var met := page.replace(contact + ",\"seen_age_ms\": 20000,\"age_step\": \"fresh\"},", "").replace("\"entities\": [", "\"entities\": [%s}," % contact)
+	vista.take_view(bridge.view_apply(met))
+	var in_sight: bool = vista.marker_node("u_21") != null and vista.remembered_node("u_21") == null
+	vista.settle_markers()
+	vista.take_view(bridge.view_apply(page))
+	if not in_sight or vista.arriving() != 0 or not is_equal_approx(shown.call("u_21"), 1.0):
+		failures.append("news arriving: a contact that walked out of sight (seen: %s) fades in as news: %d" % [in_sight, vista.arriving()])
 	vista.take_view(bridge.view_apply(FileAccess.get_file_as_string("res://fixtures/view_unconfirmed.jsonl")))
 	if vista.arriving() != 0:
 		failures.append("news arriving: %d contact(s) fade in in a Lull" % vista.arriving())
+	# A new match on the same vista: its ground is drawn at once, over a fade and over the old ground.
+	var ground := func(fixture: String) -> void:
+		for line in FileAccess.get_file_as_string(fixture).split("\n", false):
+			vista.take_view(bridge.view_apply(line))
+		drain.call()
+	ground.call("res://fixtures/view_keyframe.jsonl")
+	var again: int = bridge.view_fade(0.0)
+	bridge.watch_begin()
+	var ended: int = bridge.view_fade(0.0)
+	ground.call("res://fixtures/view_built.jsonl")
+	var afresh: int = bridge.view_fade(0.0)
+	if again < 1 or ended != 0 or afresh != 0:
+		failures.append("news arriving: of %d chunk(s) fading %d still are in a new match, and %d fade in at its first drawing" % [again, ended, afresh])
 	print("[client-check] news arriving: one ring, one knock and the camera at %s; %d chunk(s) cross-fade" % [stake, changed])
 	lobby.queue_free()
 	await get_tree().process_frame

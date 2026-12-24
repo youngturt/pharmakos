@@ -276,6 +276,12 @@ impl ChunkRenderer {
         self.fades.count()
     }
 
+    /// A new match begins: every fade ends, and the next drawing of each chunk is its first.
+    pub(crate) fn match_begun(&mut self) {
+        self.advance(f32::INFINITY);
+        self.drawn.fill(false);
+    }
+
     /// Draws `chunk`'s fade with `share` of its new mesh.
     fn draw_fade(&mut self, chunk: usize, share: f32) {
         let mut server = RenderingServer::singleton();

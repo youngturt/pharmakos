@@ -328,8 +328,9 @@ func take_view(view: Dictionary) -> void:
 	if (chunks is int and chunks > 0) or (chunks is Array and not (chunks as Array).is_empty()):
 		_ground_stale = true
 	if view.has("entities"):
+		var in_sight := _markers.duplicate()
 		_show(view["entities"], false)
-		_show_remembered(view.get("remembered", []), view.get("in_push", false), view.get("in_lull", false))
+		_show_remembered(view.get("remembered", []), in_sight, view.get("in_push", false), view.get("in_lull", false))
 
 
 ## The ground the view has under a ray, for the camera's wheel: `hit`, and `at` in the world's
@@ -926,7 +927,8 @@ func _show(entities: Array, snap: bool) -> void:
 ## the same but for its ages and its marks keeps its figure, and only its words change. A Stake's
 ## handle is said in a Lull alone: one first seen in a Push has no name to say until the next Lull.
 ## In a Push a new contact, or one at a new place, fades in; one drawn afresh meanwhile keeps its fade.
-func _show_remembered(rows: Array, in_push: bool, in_lull: bool) -> void:
+## One that was `in_sight` on the page before, by its id, is no news and is drawn whole.
+func _show_remembered(rows: Array, in_sight: Dictionary, in_push: bool, in_lull: bool) -> void:
 	var drawn := {}
 	for row in rows:
 		var id := String(row["id"])
@@ -939,7 +941,7 @@ func _show_remembered(rows: Array, in_push: bool, in_lull: bool) -> void:
 			if node == null:
 				continue
 			_holder.add_child(node)
-			if in_push and (not _remembered.has(id) or _remembered[id]["row"]["at"] != row["at"]):
+			if in_push and not in_sight.has(id) and (not _remembered.has(id) or _remembered[id]["row"]["at"] != row["at"]):
 				_arriving[id] = 0.0
 			if _arriving.has(id):
 				_draw_share(node, _arriving[id])

@@ -627,6 +627,11 @@ impl PharmakosBridge {
         self.narrator = crate::narrator::Narrator::default();
         self.watching = crate::narrator::Watching::default();
         self.homecomings = Homecomings::default();
+        // Its ground is drawn at once, not faded in from the last match's.
+        if let Some(mut renderer) = self.renderer.take() {
+            let _ = self.panics.guard("fade_forget", || renderer.match_begun());
+            self.renderer = Some(renderer);
+        }
     }
 
     /// Connection `link` (0 admin, 1 seat) is open.

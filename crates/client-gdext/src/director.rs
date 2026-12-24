@@ -24,7 +24,8 @@
 //!
 //! **Late news is never a scene** (M7's `sense4-news`). A row told later than it was seen
 //! ([`EventRow::late`]) is no sight, and neither is a hit-point drop of a thing out of touch, which
-//! the view draws at its last report. News brought home ([`Homecoming`]) waits below every sight:
+//! the view draws at its last report. News brought home ([`Homecoming`]) that weighs at least
+//! [`Rules::homecoming_from`], so not a scout's routine refresh, waits below every sight:
 //! the camera goes to the Stake it was told at and, a hold later, to the place it is of, each by
 //! the same glide or cut as any shot. A sight in either scene makes it that sight's, and one
 //! elsewhere takes the camera once the hold is over, so a live scene is never left for it and the
@@ -90,6 +91,8 @@ pub struct Rules {
     pub news: &'static [(&'static str, u8)],
     /// The priority of news brought home: below every sight's.
     pub homecoming: u8,
+    /// The least weight ([`news_rank`]) of news the camera goes to.
+    pub homecoming_from: u8,
     /// The priority of a unit of another seat coming into sight.
     pub enemy: u8,
     /// The priority of another seat's shell in the air.
@@ -110,7 +113,8 @@ pub struct Rules {
     /// How near, in voxels across the ground, a sight must be to the shot on screen, or to
     /// the chosen sight, to be part of its scene.
     pub scene_within: i32,
-    /// The most sights that wait; past it the weakest, then the oldest, is dropped.
+    /// The most sights and homecomings that wait; past it the weakest, then the oldest, is
+    /// dropped, the one just come included.
     pub max_waiting: usize,
 }
 
@@ -156,6 +160,7 @@ pub const RULES: Rules = Rules {
         ("sighting_refreshed", 4),
     ],
     homecoming: 1,
+    homecoming_from: 5,
     enemy: 7,
     shell: 5,
     hurt: 6,
@@ -333,10 +338,11 @@ impl Director {
         self.prune(now_us);
     }
 
-    /// News came home at `now_us`: each homecoming waits, below every sight, to be shown at its
-    /// Stake and then at its place.
+    /// News came home at `now_us`: each homecoming that weighs enough waits, below every sight, to
+    /// be shown at its Stake and then at its place.
     pub fn homecomings(&mut self, now_us: u64, homecomings: &[Homecoming]) {
-        for home in homecomings {
+        let least = Some(self.rules.homecoming_from);
+        for home in homecomings.iter().filter(|home| home.rank >= least) {
             self.wait(Waiting {
                 at: home.stake,
                 priority: self.rules.homecoming,
@@ -568,24 +574,32 @@ impl Director {
         });
     }
 
-    /// `next` waits to be looked at. Told again while it waits, it is the same one, come later.
+    /// `next` waits to be looked at. Told again while it waits, it is the same one, come later,
+    /// and goes on to the place it had where the later telling has none. With no room, the
+    /// weakest goes: `next` itself where all that waits outranks it.
     fn wait(&mut self, next: Waiting) {
         if let Some(waiting) = self
             .waiting
             .iter_mut()
             .find(|waiting| waiting.at == next.at && waiting.priority == next.priority)
         {
-            *waiting = next;
+            *waiting = Waiting {
+                then: next.then.or(waiting.then),
+                ..next
+            };
             return;
         }
         if self.waiting.len() >= self.rules.max_waiting
-            && let Some(weakest) = self
+            && let Some((weakest, priority)) = self
                 .waiting
                 .iter()
                 .enumerate()
                 .min_by_key(|(_, waiting)| (waiting.priority, waiting.arrived_us))
-                .map(|(index, _)| index)
+                .map(|(index, waiting)| (index, waiting.priority))
         {
+            if next.priority < priority {
+                return;
+            }
             self.waiting.remove(weakest);
         }
         self.waiting.push(next);
@@ -658,6 +672,7 @@ mod tests {
         EventRow {
             caption: None,
             clock: "0:01".to_owned(),
+            at_ms: 1_000,
             kind: kind.to_owned(),
             text: String::new(),
             speaker: Speaker::Event,
@@ -807,7 +822,11 @@ mod tests {
         let mut director = on();
         let stake = [140, 100, 10];
         let place = [400, 100, 10];
-        let home = |place| Homecoming { stake, place };
+        let home = |place| Homecoming {
+            stake,
+            place,
+            rank: Some(8),
+        };
         director.homecomings(1, &[home(Some(place))]);
         assert_eq!(next(&mut director, 1), Some((stake, false)), "a glide");
         assert_eq!(next(&mut director, HOLD), None, "held");
@@ -828,6 +847,7 @@ mod tests {
         let home = Homecoming {
             stake: [140, 100, 10],
             place: Some([400, 100, 10]),
+            rank: Some(8),
         };
         let mut director = on();
         director.rows(1, &[row("unit_fabricated", Some(fight))]);
@@ -851,6 +871,58 @@ mod tests {
         assert!(next(&mut director, 1).is_some());
         director.rows(2, &[row("unit_fabricated", Some([150, 100, 10]))]);
         assert_eq!(next(&mut director, then), None);
+    }
+
+    /// News told again at a Stake that still waits keeps the place it had, unless the later
+    /// telling has one.
+    #[test]
+    fn news_told_again_while_it_waits_keeps_its_place() {
+        let stake = [140, 100, 10];
+        let first = [400, 100, 10];
+        for (later, place) in [(None, first), (Some([100, 400, 10]), [100, 400, 10])] {
+            let mut director = on();
+            director.rows(1, &[row("unit_fabricated", Some([600, 600, 10]))]);
+            assert!(next(&mut director, 1).is_some());
+            let mut now = FRESH;
+            for place in [Some(first), later] {
+                director.homecomings(
+                    now,
+                    &[Homecoming {
+                        stake,
+                        place,
+                        rank: Some(8),
+                    }],
+                );
+                now = now.saturating_add(1);
+            }
+            assert_eq!(next(&mut director, now), Some((stake, true)));
+            now = now.saturating_add(HOLD);
+            assert_eq!(next(&mut director, now).map(|(at, _)| at), Some(place));
+        }
+    }
+
+    /// The camera goes to news that ranks high, a Stake found or a thing lost, and not to a
+    /// scout's routine refresh or to news of no rank.
+    #[test]
+    fn the_camera_does_not_leave_for_routine_news() {
+        for (kind, goes) in [
+            ("loss_reported", true),
+            ("enemy_beacon_found", true),
+            ("sighting_refreshed", false),
+            ("attack_ended", false),
+        ] {
+            let mut director = on();
+            let stake = [140, 100, 10];
+            director.homecomings(
+                1,
+                &[Homecoming {
+                    stake,
+                    place: Some([400, 100, 10]),
+                    rank: news_rank(kind),
+                }],
+            );
+            assert_eq!(next(&mut director, 1).is_some(), goes, "{kind}");
+        }
     }
 
     /// What news is of is weighed by rank, and every sight outranks a homecoming.
@@ -1131,6 +1203,42 @@ mod tests {
             Some([0, 0, 10]),
             "the strongest was kept"
         );
+    }
+
+    /// A room full of sights has no place for a homecoming, and one full of homecomings has for a
+    /// sight.
+    #[test]
+    fn a_homecoming_never_pushes_out_a_sight() {
+        let place = |step: usize| {
+            let x = i32::try_from(step).expect("small").saturating_mul(100);
+            [x.saturating_add(1_000), 0, 10]
+        };
+        let home = |stake| Homecoming {
+            stake,
+            place: None,
+            rank: Some(8),
+        };
+        let sights = |director: &Director| {
+            let sights = director.waiting.iter();
+            sights
+                .filter(|waiting| waiting.priority > RULES.homecoming)
+                .count()
+        };
+        let mut director = told();
+        for step in 0..RULES.max_waiting {
+            director.rows(1, &[row("unit_fabricated", Some(place(step)))]);
+        }
+        director.homecomings(2, &[home([0, 0, 0])]);
+        assert_eq!(sights(&director), RULES.max_waiting);
+        assert_eq!(director.waiting.len(), RULES.max_waiting);
+
+        let mut director = told();
+        for step in 0..RULES.max_waiting {
+            director.homecomings(1, &[home(place(step))]);
+        }
+        director.rows(2, &[row("unit_fabricated", Some([0, 0, 0]))]);
+        assert_eq!(sights(&director), 1);
+        assert_eq!(director.waiting.len(), RULES.max_waiting);
     }
 
     #[test]

@@ -105,7 +105,7 @@ struct Seen {
 }
 
 /// A feed row as heard: its kind, its place and its time, as sent.
-type RowKey = (String, [i32; 3], String);
+type RowKey = (String, [i32; 3], u64);
 
 /// The cues waiting for the client, and what the ear remembers.
 #[derive(Clone, Debug, Default)]
@@ -136,7 +136,7 @@ impl Ear {
             let Some((_, sound)) = EVENT_SOUNDS.iter().find(|(kind, _)| *kind == row.kind) else {
                 continue;
             };
-            let key = (row.kind.clone(), at, row.clock.clone());
+            let key = (row.kind.clone(), at, row.at_ms);
             if self.rows_heard.take(key) && hearing {
                 self.cue(sound, at);
             }
@@ -261,15 +261,17 @@ pub fn voices(sound: &str) -> Option<usize> {
 mod tests {
     use super::{EVENT_SOUNDS, Ear, KNOCK, MAX_QUEUED, VOICES, voices};
     use crate::homecoming::Homecoming;
+    use crate::pacer::clock_text;
     use crate::rig::{EventRow, Speaker};
     use crate::synth;
     use crate::view::{AgeStep, Entity, EntityKind, Health, LastReport, News};
     use std::num::NonZeroU32;
 
-    fn row(kind: &str, at: Option<[i32; 3]>, clock: &str) -> EventRow {
+    fn row(kind: &str, at: Option<[i32; 3]>, at_ms: u64) -> EventRow {
         EventRow {
             caption: None,
-            clock: clock.to_owned(),
+            clock: clock_text(at_ms),
+            at_ms,
             kind: kind.to_owned(),
             text: String::new(),
             speaker: Speaker::Event,
@@ -337,7 +339,7 @@ mod tests {
     fn a_late_line_plays_no_live_sound() {
         let mut ear = Ear::default();
         for (kind, _) in EVENT_SOUNDS {
-            let mut late = row(kind, Some([5, 6, 7]), "0:02");
+            let mut late = row(kind, Some([5, 6, 7]), 2_000);
             late.late = true;
             ear.rows(std::slice::from_ref(&late), true);
             late.told_at = Some([1, 2, 3]);
@@ -347,6 +349,7 @@ mod tests {
         ear.homecomings(&[Homecoming {
             stake: [1, 2, 3],
             place: Some([5, 6, 7]),
+            rank: None,
         }]);
         assert_eq!(sounds(&mut ear), vec![(KNOCK, [1, 2, 3])]);
     }
@@ -364,7 +367,7 @@ mod tests {
             one
         };
         let post = |hp, building| entity("n", EntityKind::Structure, [3, 3, 9], Some(hp), building);
-        ear.view(&[], true);
+        ear.view(&[post(60, false)], true);
         ear.view(&[out(post(50, true))], true);
         ear.view(&[out(post(40, true))], true);
         ear.view(&[post(30, true)], true);
@@ -376,17 +379,17 @@ mod tests {
     #[test]
     fn a_placed_row_of_a_listed_kind_is_a_cue_once_and_others_are_not() {
         let mut ear = Ear::default();
-        let mut memo = row("shell_landed", Some([1, 1, 1]), "0:01");
+        let mut memo = row("shell_landed", Some([1, 1, 1]), 1_000);
         memo.speaker = Speaker::Ledger;
-        let landed = row("shell_landed", Some([5, 6, 7]), "0:02");
+        let landed = row("shell_landed", Some([5, 6, 7]), 2_000);
         ear.rows(
             &[
-                row("shell_landed", None, "0:01"),
-                row("ore_delivered", Some([1, 1, 1]), "0:01"),
-                row("returned_fire", Some([1, 1, 1]), "0:01"),
+                row("shell_landed", None, 1_000),
+                row("ore_delivered", Some([1, 1, 1]), 1_000),
+                row("returned_fire", Some([1, 1, 1]), 1_000),
                 memo,
                 landed.clone(),
-                row("unit_destroyed", Some([8, 9, 10]), "0:02"),
+                row("unit_destroyed", Some([8, 9, 10]), 2_000),
             ],
             true,
         );
@@ -400,12 +403,15 @@ mod tests {
         ear.push_began();
         ear.rows(&[landed], true);
         assert_eq!(ear.drain().len(), 1, "a new Push hears it");
+        // Two at one place within one second of the clock are two rows.
+        ear.rows(&[row("shell_landed", Some([5, 6, 7]), 2_950)], true);
+        assert_eq!(ear.drain().len(), 1, "another shell in the same second");
     }
 
     #[test]
     fn rows_and_views_outside_hearing_are_remembered_and_never_played() {
         let mut ear = Ear::default();
-        let landed = row("shell_landed", Some([5, 6, 7]), "0:02");
+        let landed = row("shell_landed", Some([5, 6, 7]), 2_000);
         ear.rows(std::slice::from_ref(&landed), false);
         ear.rows(&[landed], true);
         assert!(ear.drain().is_empty(), "skipped past, not heard later");
@@ -478,8 +484,8 @@ mod tests {
         let mut ear = Ear::default();
         ear.rows(
             &[
-                row("shell_landed", Some([1, 1, 1]), "0:01"),
-                row("shell_landed", Some([1, 1, 1]), "0:02"),
+                row("shell_landed", Some([1, 1, 1]), 1_000),
+                row("shell_landed", Some([1, 1, 1]), 2_000),
             ],
             true,
         );
@@ -490,7 +496,7 @@ mod tests {
                 row(
                     "shell_landed",
                     Some([i32::try_from(x).expect("small"), 0, 0]),
-                    "0:03",
+                    3_000,
                 )
             })
             .collect();
@@ -510,8 +516,8 @@ mod tests {
         let mut ear = Ear::default();
         ear.rows(
             &[
-                row("shell_landed", Some([1, 1, 1]), "0:01"),
-                row("shell_landed", Some([1, 1, 1]), "0:02"),
+                row("shell_landed", Some([1, 1, 1]), 1_000),
+                row("shell_landed", Some([1, 1, 1]), 2_000),
             ],
             true,
         );

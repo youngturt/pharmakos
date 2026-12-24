@@ -114,6 +114,7 @@ fn a_memo_in_the_feed_is_the_ledgers_row_and_no_other_is() {
         &EventRow {
             caption: None,
             clock: "0:10".to_owned(),
+            at_ms: 10_000,
             kind: "ledger_memo".to_owned(),
             text: "Notice of licence. You ran Generators on two vents at settlement. You may \
                    now queue a Resonance Spire at any of your beacons."

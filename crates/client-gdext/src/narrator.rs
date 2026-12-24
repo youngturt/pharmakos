@@ -315,6 +315,7 @@ mod tests {
     fn row(kind: &str, caption: Option<&str>) -> EventRow {
         EventRow {
             clock: String::from("0:01"),
+            at_ms: 1_000,
             kind: kind.to_owned(),
             text: String::from("the line"),
             speaker: Speaker::Event,
