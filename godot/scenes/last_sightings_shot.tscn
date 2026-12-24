@@ -1,0 +1,19 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/last_sightings_shot.gd" id="1_shot"]
+[ext_resource type="PackedScene" path="res://scenes/vista.tscn" id="2_vista"]
+
+[node name="LastSightingsShot" type="Node"]
+script = ExtResource("1_shot")
+page = "res://fixtures/view_last_sightings.jsonl"
+words = {
+"e_02": "Stake e_02, seen 6:20 ago",
+"s_31": "Mortar, seen 4:00 ago, told 1:00 ago",
+"u_21": "Raider, seen 0:20 ago",
+"u_22": "Raider, seen 1:20 ago",
+"u_23": "Raider, seen 3:40 ago, told 1:00 ago",
+"u_24": "Raider, seen 6:40 ago",
+"u_25": "Unit, seen 2:10 ago"
+}
+
+[node name="Vista" parent="." instance=ExtResource("2_vista")]

@@ -30,7 +30,9 @@
 //! the full-map unlock at elimination or match end is the server's policy change, arriving as
 //! ordinary deltas under the same token. An own thing out of touch is an entity the gateway
 //! sends at its last report, and the test switch is asked for and drawn as the view says it
-//! stands ([`News`] and [`TestSwitch`], M7's `sense4-own`): neither is worked out here.
+//! stands ([`News`] and [`TestSwitch`], M7's `sense4-own`): neither is worked out here. Nor is
+//! what the seat remembers of a contact it does not see: each is a row the gateway sends, drawn
+//! where and as old as the row says ([`Remembered`], M7's `sense4-seen`).
 //!
 //! **No entity bookkeeping.** A listing's entities, joined over its pages (a list past one page
 //! is paged, S3's `outcap`), are the complete visible list once its completing page arrives, so
@@ -53,7 +55,8 @@ use pharmakos_mesher::{
 };
 use pharmakos_proto::chunk_rle;
 use pharmakos_proto::gp::api::v1::{
-    GetViewResponse, Status, ViewEntity, remembered_contact, stake_study, status, view_entity,
+    GetViewResponse, RememberedContact, Status, ViewEntity, remembered_contact, stake_study,
+    status, view_entity,
 };
 use pharmakos_proto::gp::v1::{build_target, tamper_row};
 use pharmakos_proto::json::{self, Json};
@@ -355,6 +358,75 @@ impl AgeStep {
             Self::Older => "older",
         }
     }
+}
+
+/// How old a look the seat holds is and whether it is trusted, as sent, on a remembered contact
+/// and on a known gun or Stake of a briefing (`seen_age_ms` or `sighting_age_ms`, `told_age_ms`,
+/// `age_step` and `unconfirmed`; M7's `sense4-seen`). The ages are only ever said; what is drawn
+/// goes by the step.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LookAge {
+    /// How long ago it was seen, game milliseconds; 0 for one seen on the tick it is told.
+    pub seen_ms: u32,
+    /// How long ago the seat was told, where the gateway sends that as well.
+    pub told_ms: Option<u32>,
+    /// The step of its age the gateway draws it by: never worked out from the age here.
+    pub step: AgeStep,
+    /// Whether the look is unconfirmed.
+    pub unconfirmed: bool,
+}
+
+/// A look's age from its wire fields: the one reader of them.
+///
+/// # Errors
+///
+/// The refusal's words, for the caller to name the row with: an age below zero, or a step this
+/// build has no name for, the unset value among them.
+pub fn look_age_of(
+    seen: i32,
+    told: Option<i32>,
+    step: i32,
+    unconfirmed: bool,
+) -> Result<LookAge, &'static str> {
+    Ok(LookAge {
+        seen_ms: u32::try_from(seen).map_err(|_| "seen a negative time ago")?,
+        told_ms: told
+            .map(|told| u32::try_from(told).map_err(|_| "told a negative time ago"))
+            .transpose()?,
+        step: AgeStep::of_wire(step).ok_or("with no age step this build names")?,
+        unconfirmed,
+    })
+}
+
+/// What a remembered contact is.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum RememberedKind {
+    /// A unit, by its subtype as sent; empty where the gateway tells no kind.
+    Unit(String),
+    /// A Stake.
+    Stake,
+    /// A structure, by its subtype, and how it is drawn.
+    Structure(String, Look),
+}
+
+/// One contact the seat remembers and does not see now, as sent
+/// (`GetViewResponse.remembered`; M7's `sense4-seen`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Remembered {
+    /// The handle [`Entity::id`] gives the same thing while it is seen.
+    pub id: String,
+    /// What it is.
+    pub kind: RememberedKind,
+    /// Whose it was when it was seen.
+    pub owner: String,
+    /// Where it was seen, in the sim's axes.
+    pub at: [i32; 3],
+    /// Its name in the player's words, the gateway's.
+    pub title: String,
+    /// How old the look is, and whether it is trusted.
+    pub look: LookAge,
+    /// The Stakes whose marks name it, by this viewer's names, as sent.
+    pub marked_by: Vec<String>,
 }
 
 /// The Push view's test switch as the view says it stands
@@ -711,6 +783,9 @@ pub struct Page {
     /// ended (S3's `outcap`); [`ViewModel`] joins them and takes the whole on the completing
     /// page.
     pub entities: Vec<Entity>,
+    /// This page's part of the listing's remembered contacts, which the gateway pages after the
+    /// entities and the model joins as it joins them.
+    pub remembered: Vec<Remembered>,
     /// Where to read from next.
     pub next_cursor: String,
     /// Whether this is the last page of the view.
@@ -764,8 +839,8 @@ pub fn read_status(footer: &Json) -> Result<Status, BridgeError> {
 ///
 /// [`BridgeError::Schema`] when the result is not a `GetViewResponse`, and
 /// [`BridgeError::View`] when a chunk has no origin, an origin that is not on the chunk
-/// grid, a run list `chunk_rle` refuses, an entity [`entity_of`] refuses, or a test switch
-/// said to be on where there is none. A refused chunk refuses the page: a page drawn with a
+/// grid, a run list `chunk_rle` refuses, an entity [`entity_of`] refuses, a remembered contact
+/// [`remembered_of`] refuses, or a test switch said to be on where there is none. A refused chunk refuses the page: a page drawn with a
 /// hole in it is indistinguishable from a map with one. An entity said to be unreported outside
 /// a Push, or in a view whose switch is not on, refuses it too: the lobby draws its banner for
 /// exactly the views of a Push whose switch is on, so nothing untold is drawn without it. Such
@@ -805,6 +880,11 @@ pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
         .iter()
         .map(entity_of)
         .collect::<Result<Vec<Entity>, BridgeError>>()?;
+    let remembered = response
+        .remembered
+        .iter()
+        .map(remembered_of)
+        .collect::<Result<Vec<Remembered>, BridgeError>>()?;
     let test_switch = match (
         response.unreported_view_available,
         response.unreported_view_on,
@@ -843,6 +923,7 @@ pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
         at_ms: response.at_ms,
         chunks: decoded,
         entities,
+        remembered,
         next_cursor: response.next_cursor,
         complete: response.complete,
         test_switch,
@@ -908,20 +989,7 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         Some(_) if !matches!(kind, EntityKind::Structure | EntityKind::Ruin) => {
             return Err(refused("carries a look and is no structure or ruin"));
         }
-        Some(look) => {
-            let edge = |value: u32| {
-                NonZeroU32::new(value).ok_or_else(|| refused("has a look with an edge of zero"))
-            };
-            Some(Look {
-                shape: LookShape::of_wire(look.shape).ok_or_else(|| {
-                    refused(&format!(
-                        "has a look whose shape this build has no name for ({})",
-                        look.shape
-                    ))
-                })?,
-                size: [edge(look.x)?, edge(look.y)?, edge(look.z)?],
-            })
-        }
+        Some(look) => Some(look_of(look).map_err(|why| refused(&why))?),
     };
     let building = match entity.building {
         None => false,
@@ -960,6 +1028,77 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         tampering,
         fired: entity.fired == Some(true),
         news,
+    })
+}
+
+/// A look, on an entity or a remembered structure.
+///
+/// # Errors
+///
+/// The refusal's words: a shape this build has no name for, or an edge of nothing.
+fn look_of(look: &view_entity::Look) -> Result<Look, String> {
+    let edge = |value: u32| {
+        NonZeroU32::new(value).ok_or_else(|| "has a look with an edge of zero".to_owned())
+    };
+    Ok(Look {
+        shape: LookShape::of_wire(look.shape).ok_or_else(|| {
+            format!(
+                "has a look whose shape this build has no name for ({})",
+                look.shape
+            )
+        })?,
+        size: [edge(look.x)?, edge(look.y)?, edge(look.z)?],
+    })
+}
+
+/// One `RememberedContact`, read as it came (M7's `sense4-seen`).
+///
+/// # Errors
+///
+/// [`BridgeError::View`] for a contact drawn nowhere the gateway said: one with no id, owner,
+/// title or place; of a kind that is not a unit, a Stake or a structure; a structure with no look
+/// or a look on anything else; a Stake with a subtype, or a structure with none; and ages
+/// [`look_age_of`] refuses. The two ages are never compared.
+fn remembered_of(row: &RememberedContact) -> Result<Remembered, BridgeError> {
+    let refused =
+        |why: &str| BridgeError::View(format!("the remembered contact {:?} {why}", row.id));
+    if row.id.is_empty() || row.owner.is_empty() || row.title.is_empty() {
+        return Err(refused("arrived with no id, no owner or no title"));
+    }
+    let at = row
+        .at
+        .as_ref()
+        .map(|voxel| [voxel.x, voxel.y, voxel.z])
+        .ok_or_else(|| refused("arrived with no place"))?;
+    let kind = match (EntityKind::of_wire(row.kind), row.look.as_ref()) {
+        (EntityKind::Unit, None) => RememberedKind::Unit(row.subtype.clone()),
+        (EntityKind::Beacon, None) if row.subtype.is_empty() => RememberedKind::Stake,
+        (EntityKind::Structure, Some(look)) if !row.subtype.is_empty() => {
+            RememberedKind::Structure(
+                row.subtype.clone(),
+                look_of(look).map_err(|why| refused(&why))?,
+            )
+        }
+        _ => {
+            return Err(refused(
+                "is no unit, Stake or structure with the subtype and look of one",
+            ));
+        }
+    };
+    Ok(Remembered {
+        id: row.id.clone(),
+        kind,
+        owner: row.owner.clone(),
+        at,
+        title: row.title.clone(),
+        look: look_age_of(
+            row.seen_age_ms,
+            row.told_age_ms,
+            row.age_step,
+            row.unconfirmed,
+        )
+        .map_err(|why| refused(&format!("was {why}")))?,
+        marked_by: row.marked_by.clone(),
     })
 }
 
@@ -1503,6 +1642,10 @@ pub struct ViewModel {
     /// The entities of the listing being paged, joined page by page until its completing page
     /// (S3's `outcap`), and dropped when another listing begins ([`ViewModel::begin_listing`]).
     paging: Vec<Entity>,
+    /// The remembered contacts of the latest complete listing, and of the one being paged, held
+    /// as the entities are.
+    remembered: Vec<Remembered>,
+    paging_remembered: Vec<Remembered>,
     /// Drain calls so far: the drain queue's frame counter.
     drains: u64,
 }
@@ -1542,6 +1685,8 @@ impl ViewModel {
             map: None,
             entities: Vec::new(),
             paging: Vec::new(),
+            remembered: Vec::new(),
+            paging_remembered: Vec::new(),
             drains: 0,
         })
     }
@@ -1564,12 +1709,19 @@ impl ViewModel {
         &self.entities
     }
 
+    /// The latest complete list of contacts the seat remembers and does not see.
+    #[must_use]
+    pub fn remembered(&self) -> &[Remembered] {
+        &self.remembered
+    }
+
     /// A new listing begins (a keyframe, or the first page after a completing one): the
     /// entities joined from a listing that did not complete are dropped, so no page of it is
     /// mistaken for this one's. The rig, which asks every page, says when ([`crate::rig::Answer`]'s
     /// `view_starts`); the model does not read the gateway's cursor, which is opaque.
     pub fn begin_listing(&mut self) {
         self.paging.clear();
+        self.paging_remembered.clear();
     }
 
     /// How many chunks this client holds.
@@ -1727,7 +1879,8 @@ impl ViewModel {
     ///
     /// [`BridgeError::View`] when a chunk's origin lies outside the map's extent, when the
     /// grid cannot be built from the chunks held, or when the light bake refuses the map.
-    /// A page with a chunk outside the map is refused whole, before anything is stored.
+    /// A page with a chunk outside the map is refused whole, before anything is stored; so is a
+    /// completing page whose listing remembers a contact twice, or one it lists as an entity.
     pub fn apply(&mut self, page: Page) -> Result<Applied, BridgeError> {
         if let Some(outside) = page.chunks.iter().find(|chunk| !self.inside(chunk.origin)) {
             return Err(BridgeError::View(format!(
@@ -1737,23 +1890,28 @@ impl ViewModel {
         }
         // A look larger than the map on any axis is drawn nowhere the gateway could have meant
         // (fix pass 1): the page is refused, as an entity's other impossible fields refuse it.
-        if let Some((entity, look)) = page.entities.iter().find_map(|entity| {
-            entity
-                .look
-                .filter(|look| {
-                    look.size
-                        .iter()
-                        .zip(self.extent)
-                        .any(|(edge, axis)| edge.get() > axis)
-                })
-                .map(|look| (entity, look))
+        let drawn = page.entities.iter().map(|one| (&one.id, one.look));
+        let seen = page.remembered.iter().map(|one| match one.kind {
+            RememberedKind::Structure(_, look) => (&one.id, Some(look)),
+            RememberedKind::Unit(_) | RememberedKind::Stake => (&one.id, None),
+        });
+        if let Some((id, look)) = drawn.chain(seen).find_map(|(id, look)| {
+            look.filter(|look| {
+                look.size
+                    .iter()
+                    .zip(self.extent)
+                    .any(|(edge, axis)| edge.get() > axis)
+            })
+            .map(|look| (id, look))
         }) {
             return Err(BridgeError::View(format!(
-                "the entity {:?} has a look of {:?} voxels, past the map's extent {:?}",
-                entity.id,
+                "the entity {id:?} has a look of {:?} voxels, past the map's extent {:?}",
                 look.size.map(NonZeroU32::get),
                 self.extent
             )));
+        }
+        if page.complete {
+            self.each_contact_once(&page)?;
         }
         let chunks = page.chunks.len();
         for chunk in page.chunks {
@@ -1765,8 +1923,10 @@ impl ViewModel {
         let mut queued = 0;
         let mut grid_changed = false;
         self.paging.extend(page.entities);
+        self.paging_remembered.extend(page.remembered);
         if page.complete {
             self.entities = std::mem::take(&mut self.paging);
+            self.remembered = std::mem::take(&mut self.paging_remembered);
             let outside = self.map.as_ref().is_some_and(|map| {
                 self.changed
                     .iter()
@@ -1791,6 +1951,26 @@ impl ViewModel {
             test_switch: page.test_switch,
             in_push: page.in_push,
         })
+    }
+
+    /// Refuses the completing `page` of a listing that remembers one contact twice, or one its
+    /// entities hold, which the gateway never sends: drawn, it would stand in two places.
+    fn each_contact_once(&self, page: &Page) -> Result<(), BridgeError> {
+        let mut told: BTreeSet<&str> = self
+            .paging
+            .iter()
+            .chain(&page.entities)
+            .map(|one| one.id.as_str())
+            .collect();
+        for one in self.paging_remembered.iter().chain(&page.remembered) {
+            if !told.insert(&one.id) {
+                return Err(BridgeError::View(format!(
+                    "the contact {:?} is remembered and listed already",
+                    one.id
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Whether a chunk at `origin` lies inside the map: every axis non-negative and below
@@ -3376,6 +3556,301 @@ mod tests {
             (Json::String(_), _) => Json::String("x".repeat(70_000)),
             (_, _) => Json::Array(vec![value.clone()]),
         }
+    }
+
+    /// A remembered contact of `kind` as the gateway sends one, seen 41 s ago.
+    fn seen(id: &str, kind: view_entity::Kind) -> RememberedContact {
+        let (subtype, title, look) = match kind {
+            view_entity::Kind::Unit => ("raider", "Raider", None),
+            view_entity::Kind::Structure => (
+                "mortar",
+                "Mortar",
+                Some(view_entity::Look {
+                    shape: view_entity::look::Shape::Tower.into(),
+                    x: 2,
+                    y: 3,
+                    z: 4,
+                }),
+            ),
+            _ => ("", "Beacon", None),
+        };
+        RememberedContact {
+            id: id.to_owned(),
+            kind: kind.into(),
+            subtype: subtype.to_owned(),
+            owner: "seat.1".to_owned(),
+            at: Some(Voxel { x: 4, y: 5, z: 6 }),
+            title: title.to_owned(),
+            look,
+            seen_age_ms: 41_000,
+            told_age_ms: None,
+            age_step: remembered_contact::AgeStep::Fresh.into(),
+            unconfirmed: false,
+            marked_by: Vec::new(),
+        }
+    }
+
+    /// A page of `entities` and `remembered`, the last of its listing where `complete`.
+    fn with_remembered(
+        entities: Vec<ViewEntity>,
+        remembered: Vec<RememberedContact>,
+        complete: bool,
+    ) -> Json {
+        let response = GetViewResponse {
+            entities,
+            remembered,
+            next_cursor: "c".to_owned(),
+            complete,
+            ..GetViewResponse::default()
+        };
+        json::encode_json(&response).expect("encodes")
+    }
+
+    /// A page of what the seat remembers alone: a contact of each kind, one of them unconfirmed and
+    /// marked, with both its ages.
+    fn all_remembered() -> Json {
+        let mut doubted = seen("u_9", view_entity::Kind::Unit);
+        doubted.told_age_ms = Some(30_000);
+        doubted.unconfirmed = true;
+        doubted.marked_by = vec!["b_01".to_owned()];
+        let rows = vec![
+            doubted,
+            seen("e_02", view_entity::Kind::Beacon),
+            seen("s_3", view_entity::Kind::Structure),
+        ];
+        with_remembered(Vec::new(), rows, true)
+    }
+
+    /// A remembered contact is carried as sent, spelt as the gateway spells it: its kind and
+    /// look, both ages, its step whatever its ages say, its doubt and its marks.
+    #[test]
+    fn a_remembered_contact_is_carried_as_sent() {
+        let text = r#"{"next_cursor":"c","complete":true,"remembered":[
+            {"id":"u_7","kind":"unit","subtype":"raider","owner":"seat.1","at":{"x":4,"y":5,"z":6},
+             "title":"Raider","seen_age_ms":240000,"told_age_ms":60000,"age_step":"a_minute",
+             "unconfirmed":true,"marked_by":["b_01"]},
+            {"id":"u_8","kind":"unit","owner":"seat.1","at":{"x":4,"y":5,"z":6},"title":"Unit",
+             "age_step":"older"},
+            {"id":"e_02","kind":"beacon","owner":"seat.2","at":{"x":1,"y":2,"z":3},
+             "title":"Beacon","seen_age_ms":5,"age_step":"fresh"},
+            {"id":"s_3","kind":"structure","subtype":"mortar","owner":"seat.1",
+             "at":{"x":7,"y":8,"z":9},"title":"Mortar","look":{"shape":"tower","x":2,"y":3,"z":4},
+             "seen_age_ms":200000,"age_step":"three_minutes"}]}"#;
+        let page = decode_page(&json::read(text).expect("json")).expect("a page");
+        let age = |seen_ms, told_ms, step, unconfirmed| LookAge {
+            seen_ms,
+            told_ms,
+            step,
+            unconfirmed,
+        };
+        let edge = |value| NonZeroU32::new(value).expect("an edge");
+        let row = |id: &str, kind, owner: &str, at, title: &str, look| Remembered {
+            id: id.to_owned(),
+            kind,
+            owner: owner.to_owned(),
+            at,
+            title: title.to_owned(),
+            look,
+            marked_by: Vec::new(),
+        };
+        let mut raider = row(
+            "u_7",
+            RememberedKind::Unit("raider".to_owned()),
+            "seat.1",
+            [4, 5, 6],
+            "Raider",
+            age(240_000, Some(60_000), AgeStep::AMinute, true),
+        );
+        raider.marked_by = vec!["b_01".to_owned()];
+        let mortar = Look {
+            shape: LookShape::Tower,
+            size: [edge(2), edge(3), edge(4)],
+        };
+        assert_eq!(
+            page.remembered,
+            vec![
+                raider,
+                row(
+                    "u_8",
+                    RememberedKind::Unit(String::new()),
+                    "seat.1",
+                    [4, 5, 6],
+                    "Unit",
+                    age(0, None, AgeStep::Older, false),
+                ),
+                row(
+                    "e_02",
+                    RememberedKind::Stake,
+                    "seat.2",
+                    [1, 2, 3],
+                    "Beacon",
+                    age(5, None, AgeStep::Fresh, false),
+                ),
+                row(
+                    "s_3",
+                    RememberedKind::Structure("mortar".to_owned(), mortar),
+                    "seat.1",
+                    [7, 8, 9],
+                    "Mortar",
+                    age(200_000, None, AgeStep::ThreeMinutes, false),
+                ),
+            ]
+        );
+    }
+
+    /// A remembered contact of a shape the gateway never sends refuses its page.
+    #[test]
+    fn a_remembered_contact_the_view_never_sends_is_refused() {
+        type Damage = (view_entity::Kind, fn(&mut RememberedContact));
+        let damages: [Damage; 16] = [
+            (view_entity::Kind::Unit, |one| one.id.clear()),
+            (view_entity::Kind::Unit, |one| one.owner.clear()),
+            (view_entity::Kind::Unit, |one| one.title.clear()),
+            (view_entity::Kind::Unit, |one| one.at = None),
+            (view_entity::Kind::Unit, |one| one.kind = 0),
+            (view_entity::Kind::Unit, |one| {
+                one.kind = view_entity::Kind::Wreck.into();
+            }),
+            (view_entity::Kind::Unit, |one| one.seen_age_ms = -1),
+            (view_entity::Kind::Unit, |one| one.told_age_ms = Some(-1)),
+            (view_entity::Kind::Unit, |one| one.age_step = 0),
+            (view_entity::Kind::Unit, |one| {
+                one.look = seen("s_1", view_entity::Kind::Structure).look;
+            }),
+            (view_entity::Kind::Beacon, |one| {
+                one.look = seen("s_1", view_entity::Kind::Structure).look;
+            }),
+            (view_entity::Kind::Beacon, |one| {
+                one.subtype = "raider".to_owned();
+            }),
+            (view_entity::Kind::Structure, |one| one.look = None),
+            (view_entity::Kind::Structure, |one| one.subtype.clear()),
+            (view_entity::Kind::Structure, |one| {
+                one.look = Some(view_entity::Look::default());
+            }),
+            (view_entity::Kind::Structure, |one| {
+                if let Some(look) = one.look.as_mut() {
+                    look.z = 0;
+                }
+            }),
+        ];
+        for (case, (kind, damage)) in damages.into_iter().enumerate() {
+            let mut one = seen("c_1", kind);
+            decode_page(&with_remembered(Vec::new(), vec![one.clone()], true))
+                .expect("the row undamaged");
+            damage(&mut one);
+            let refused = decode_page(&with_remembered(Vec::new(), vec![one], true));
+            assert!(
+                matches!(&refused, Err(BridgeError::View(why)) if why.starts_with("the remembered contact")),
+                "case {case}: {refused:?}"
+            );
+        }
+        // A step this build has no name for is the schema's refusal.
+        let text = r#"{"next_cursor":"c","complete":true,"remembered":[{"id":"u_7","kind":"unit",
+            "owner":"seat.1","at":{"x":4,"y":5,"z":6},"title":"Unit","age_step":"ancient"}]}"#;
+        assert!(matches!(
+            decode_page(&json::read(text).expect("json")),
+            Err(BridgeError::Schema { .. })
+        ));
+    }
+
+    /// The remembered contacts under damage, as the entities are below: only the typed error
+    /// escapes, and a row that is read has all it is drawn by.
+    #[test]
+    fn only_the_typed_error_escapes_the_remembered_contacts() {
+        let whole = all_remembered();
+        decode_page(&whole).expect("the whole page decodes");
+        let mut read = 0_u64;
+        let mut refused = 0_u64;
+        for case in 0..DAMAGE_CASES {
+            let mut rng = Rng::new(case);
+            let mut at = rng.below(nodes(&whole));
+            match decode_page(&damage(&whole, &mut at, &mut rng)) {
+                Ok(page) => {
+                    read += 1;
+                    for one in &page.remembered {
+                        assert!(
+                            !one.id.is_empty() && !one.owner.is_empty() && !one.title.is_empty(),
+                            "case {case}: {one:?}"
+                        );
+                    }
+                }
+                Err(BridgeError::View(_) | BridgeError::Schema { .. }) => refused += 1,
+                Err(other) => panic!("case {case}: an error of another kind: {other:?}"),
+            }
+        }
+        assert!(read > 0 && refused > 0, "read {read}, refused {refused}");
+    }
+
+    /// The remembered contacts are joined over a listing's pages and replaced whole, as the
+    /// entities are; and a listing that tells one contact twice is refused with nothing stored.
+    #[test]
+    fn remembered_contacts_are_joined_and_each_is_told_once() {
+        let unit = |id: &str| seen(id, view_entity::Kind::Unit);
+        let drawn = |id: &str| entity(id, view_entity::Kind::Unit, "seat.1");
+        let page = |entities, remembered, complete| {
+            decode_page(&with_remembered(entities, remembered, complete)).expect("a page")
+        };
+        let ids = |model: &ViewModel| -> Vec<String> {
+            model
+                .remembered()
+                .iter()
+                .map(|one| one.id.clone())
+                .collect()
+        };
+        let mut model = ViewModel::new(params(), budget(), EXTENT).expect("the committed extent");
+        model
+            .apply(decode_page(&result(&[([0, 0, 0], floor(4, 2))], true)).expect("keyframe"))
+            .expect("applies");
+        model.begin_listing();
+        model
+            .apply(page(vec![drawn("u_2")], vec![unit("u_3")], false))
+            .expect("applies");
+        assert!(ids(&model).is_empty(), "the old list stands while paging");
+        model
+            .apply(page(Vec::new(), vec![unit("u_4")], true))
+            .expect("applies");
+        assert_eq!(ids(&model), vec!["u_3", "u_4"], "joined, in order");
+
+        // Told twice in one page, over two pages, and as an entity of an earlier page.
+        for (first, last) in [
+            (
+                page(Vec::new(), Vec::new(), false),
+                vec![unit("u_5"), unit("u_5")],
+            ),
+            (
+                page(Vec::new(), vec![unit("u_5")], false),
+                vec![unit("u_5")],
+            ),
+            (
+                page(vec![drawn("u_5")], Vec::new(), false),
+                vec![unit("u_5")],
+            ),
+        ] {
+            model.begin_listing();
+            model.apply(first).expect("applies");
+            assert!(matches!(
+                model.apply(page(Vec::new(), last, true)),
+                Err(BridgeError::View(_))
+            ));
+            assert_eq!(ids(&model), vec!["u_3", "u_4"], "the old list stands");
+        }
+        model.begin_listing();
+        model
+            .apply(page(Vec::new(), Vec::new(), true))
+            .expect("applies");
+        assert!(ids(&model).is_empty(), "a listing that tells none has none");
+
+        // A look past the map is refused, as an entity's is.
+        let mut wide = seen("s_1", view_entity::Kind::Structure);
+        if let Some(look) = wide.look.as_mut() {
+            look.x = u32::MAX;
+        }
+        model.begin_listing();
+        assert!(matches!(
+            model.apply(page(Vec::new(), vec![wide], true)),
+            Err(BridgeError::View(_))
+        ));
     }
 
     /// The view's decoder of an answer from outside the client, under damage, over two pages

@@ -13357,7 +13357,7 @@ mod tests {
         let told = |editor: &mut Editor, notes: &str, gun_age: &str, stake_age: &str| {
             editor.in_flight = Some(Sent::Briefing);
             editor.answered(Ok(&read(&format!(
-                r#"{{"notes":"{notes}","prose":"Round 1 of 3, the Lull. This round: {notes}.","known_guns":[{{"owner":"seat.1","machine":"sentry","at":{{"x":4,"y":5,"z":6}},"sighting_age_ms":{gun_age}}}],"known_stakes":[{{"owner":"seat.1","name":"e_03","at":{{"x":7,"y":8,"z":9}},"sighting_age_ms":{stake_age}}}]}}"#
+                r#"{{"notes":"{notes}","prose":"Round 1 of 3, the Lull. This round: {notes}.","known_guns":[{{"owner":"seat.1","machine":"sentry","at":{{"x":4,"y":5,"z":6}},"sighting_age_ms":{gun_age},"age_step":"fresh"}}],"known_stakes":[{{"owner":"seat.1","name":"e_03","at":{{"x":7,"y":8,"z":9}},"sighting_age_ms":{stake_age},"age_step":"fresh"}}]}}"#
             ))))
         };
         let mut editor = visit_editor();

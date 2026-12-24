@@ -332,7 +332,7 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    with their refusals (no owner, no name, no place, a negative age), held for the Lull by
    `editor.rs` (`Editor::remembered_stakes`, neither list kept from a briefing that refuses
    either), handed on by `editor_view.rs`'s `put_marks` and drawn by `editor.gd`'s
-   `_draw_remembered_stakes`, `remembered_stake_text` and `_draw_memories` (the one faint body
+   `_draw_remembered_stakes`, `remembered_stake_text` and `_draw_memories` (the one drawing
    both kinds of memory share); a click on one taken by `_enemy_gun_under`, whose `whole` offers
    the Stake alone, as for a core's gun, and asks `compose_tamper` at its column; and the check
    `client_check.gd`'s `_check_a_strip`, whose stand-in briefing tells a Stake in sight and one
@@ -363,4 +363,25 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    of things it is about; and the checks `client_check.gd`'s `_check_own_out_of_touch`,
    `_check_units_still_out` and `_check_the_test_switch`, whether a thing is in touch, how old its
    report is and which step that is, what the seat was not told and whether a match has the switch
-   being the gateway's and the sim's.
+   being the gateway's and the sim's; and, from M7's `sense4-seen`, what a seat remembers of the others,
+   each piece drawing what the gateway sent: `view.rs`'s `Remembered`, `RememberedKind`, `LookAge`,
+   `remembered_of` and `look_age_of`, carried as sent, with their refusals (a contact with no id, owner,
+   title or place, of a kind that is no unit, Stake or structure, or with a look or a subtype its kind
+   never has; an age below zero; no step, or one this build has no name for), the two ages never
+   compared; `ViewModel`'s `remembered`, joined over a listing's pages as its entities are, and
+   `each_contact_once`, which refuses a listing that tells one contact twice; the bridge's
+   `remembered` rows (`remembered_dictionary`, `look_dictionary`, `marks_into`, and `editor_view.rs`'s
+   `look_age_into`, each age as `clock_text` draws it); `vista.gd`'s `_show_remembered`,
+   `_same_memory`, `remembered_figure`, `dress_remembered`, `remembered_rows`, `remembered_node`,
+   `remembered_at` and `seat_colour`, one figure a contact, in its kind's own shape, under the ash
+   `REPORT_ASH` gives the step sent; `_set_hollow`, `_edges` and `_strips`, the edges an unconfirmed
+   contact is drawn by, remembered or in sight, with the word over it; `_mark_lines`, the line to each
+   marked unit, structure and Stake, in sight or remembered; `strings.gd`'s `seen_words`, each time as
+   sent; the briefing's guns and Stakes in the same look (`targeting.rs`'s `RememberedGun` and
+   `RememberedStake` with their `LookAge`; `editor.gd`'s `_remembered_gun`, `_remembered_stake`,
+   `_draw_memories`, `_hide_memories_drawn`, which
+   hides one the view tells too, by its owner and its place, and `_memory_middle`, where a click on
+   one lands, the click still composed from the briefing's lists); and the checks `client_check.gd`'s
+   `_check_last_sightings` and `_check_a_marked_building`, what is remembered, how old it is, which
+   step that is, when it is struck off and whether it is unconfirmed being the gateway's and the
+   sim's.
