@@ -307,7 +307,9 @@ decided.*
   so how long a seat waits tells it nothing of the others. The longest wait is that of a seat told of
   all 144 clusters of today's map at once: the last is taken within 216 ticks, 10.8 s, with three
   seats, and within 144, 7.2 s, with two. A cluster's heights and its part of the graph change together, so no save ever holds a graph
-  that is half mended, and until its turn a cluster is drawn and walked as it was. At the gate's load,
+  that is half mended, and until its turn a cluster is walked as it was. It is drawn as the news has it
+  from the tick the seat is told, or a crater its player had seen would close while the news waits
+  (decided). At the gate's load,
   if every sensor told its seat at once, the seats would be told of 1.4 clusters a tick between them and
   of 20 at the most on one decision tick; homecomings and joins come in larger lumps, which is what the
   queue is for. Mending takes 0.9 ms for a crater inside a cluster (p99 1.0), and 2.7 for one over a
@@ -545,7 +547,7 @@ the cable's are built in `sense1b3-news`.
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
 | `sense2a` | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |
 | `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play (`sense3-spire`, `m7-plan-3.md`) | nightly | two |
-| `sense4` (five lanes in `m7-plan-3.md`, `sense4-own` built, item 374, and `sense4-seen` built, item 376, with the gateway's `sense2-seen` (built, item 372) and `sense2-ground` sending what they draw) | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch's toggle, drawn as the gateway sends them; its entry in rule 4's list (`docs/agents/client-pieces.md`) | no | two |
+| `sense4` (five lanes in `m7-plan-3.md`, `sense4-own` built, item 374, and `sense4-seen` built, item 376, and `sense4-news` built, item 379, with the gateway's `sense2-seen` (built, item 372) and `sense2-ground` (built, item 380) sending what they draw) | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch's toggle, drawn as the gateway sends them; its entry in rule 4's list (`docs/agents/client-pieces.md`) | no | two |
 | `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; slips to M8 (`m7-plan-3.md`) | yes | two |
 
 `sense1a` to `sense1c` land in that order, `sense1b3` before `sense1c`, each playable: until

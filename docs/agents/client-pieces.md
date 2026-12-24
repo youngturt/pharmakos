@@ -387,7 +387,7 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    one lands, the click still composed from the briefing's lists); and the checks `client_check.gd`'s
    `_check_last_sightings` and `_check_a_marked_building`, what is remembered, how old it is, which
    step that is, when it is struck off and whether it is unconfirmed being the gateway's and the
-   sim's; and, from M7's `sense4-news`, how news arrives, each piece drawing or playing what the
+   sim's; and, from M7's `sense4-news` (decisions-log item 379), how news arrives, each piece drawing or playing what the
    gateway sent: `rig.rs`'s `EventRow::late` and `EventRow::told_at`, a row late because the gateway
    sent it with a seen time or the Stake it was brought to, the two times never compared, and the
    bridge's `late` and `told_at` keys; `homecoming.rs`'s `Homecomings` and `Homecoming`, the rows
