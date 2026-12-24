@@ -85,11 +85,20 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **A Survey scout brings its scan home** (decisions-log item 377). You learn that a place was
   scanned when the scout is back in touch, not as it scans, and a scout that falls on the way takes
   what it scanned with it.
+- **Ground you have seen stays as you saw it** (decisions-log item 380). A crater a scout saw stays
+  on your map after the scout walks on, and changes again only when somebody tells you.
+- **Late news arrives as news** (decisions-log item 379). News brought to one of your Stakes sends
+  out a ring there with a low knock, and the camera goes there, and then to the place, for a loss or
+  an enemy Stake found, never away from something happening now. It is no longer shown or heard as if
+  it were happening at that moment. What you learn fades in on the map, and changed ground
+  cross-fades.
 - **The Ledger warns you of what your machines may not know** (decisions-log item 369): a raid
   that picks its own target from a Stake with no cable home (`W0721`), a mortar on marks that may
   shell your own raid (`W0722`), and a wall as high as a gun's eye, which may hide what is behind it
-  (`W0723`). Its words on an old look say when the thing was seen and when you were told.
-- **A match saved by an earlier build does not load** (decisions-log items 368, 375 and 377): the
+  (`W0723`). Its words on an old look say when the thing was seen and when you were told. Every
+  warning about a gun now reads a gun raised in place of one your playbook recycles, and `W0723` one
+  raised on a vent or a seam too (item 378).
+- **A match saved by an earlier build does not load** (decisions-log items 368, 375, 377 and 378): the
   rules table is at revision 22 and the save's world has changed.
 
 ## 0.4.0-m6
