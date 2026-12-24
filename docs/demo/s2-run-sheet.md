@@ -230,7 +230,7 @@ the next Lull; it still has to be submitted again.
    - Headless, round 2: `enemy_beacon_found`, `sighting_refreshed` and `unit_destroyed` for seat
      0; `kill_credited` and `salvage_delivered` for seat 1. No `attack_launched` for either seat.
    - Proof: `scenarios/s2/survey-finds-the-enemy` (`area_surveyed` and `enemy_beacon_found` for
-     seat 0 by tick 6000); `crates/sim/tests/site.rs` `a_mortar_duel_repairs_and_salvages`.
+     seat 0, by ticks 7200 and 12000); `crates/sim/tests/site.rs` `a_mortar_duel_repairs_and_salvages`.
 
 ## Round 3: the raid
 

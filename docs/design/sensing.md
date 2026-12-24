@@ -69,7 +69,8 @@ do not. The form is decided.*
 - **What it costs** (measured, item 348). Lines to things are walked as they are asked: on the busiest
   decision tick of the gate's heaviest load, 12,000 for sightings took 0.54 ms and 4,600 for guns 0.14.
   Lines to the ground are not: every column in every sensor's radius is 7 to 15 ms. So a sensor is
-  asked only about ground that stands otherwise than its seat believes, and the seats take turns at it;
+  asked only about ground that stands otherwise than its seat believes, and the seats take turns at it,
+  each on its own tick between two decisions;
   and whether a seat has ever seen a cell (16 columns square) is one line, to its middle.
 
 ## 3. Who knows what
@@ -291,23 +292,32 @@ decided.*
 
 - **A seat's ground** is, for every column, its height, what its top is made of, and for a wall its
   footing and its owner; for every vent and seam, whether it was open; and for every cell whether the
-  seat has ever seen it. It is the generated map's until the seat is told another. It is under a
-  megabyte a seat, saved as its difference from the generated map, and hashed by cluster as the voxels
+  seat has ever seen it. It is the generated map's until the seat is told another. On today's map it
+  takes 1.5 MB a seat, the tick each column was seen on among it, and the news that waits as much
+  again. It is saved as its difference from the generated map, and hashed by cluster as the voxels
   are by chunk: a write marks its cluster.
 - **Each seat walks a graph of its own ground**, 33 MB a seat, built once with the map and copied; a
   restore builds each again, 0.14 s apiece. No graph of the true ground is kept any more, only its
   heights, which every step is still held to. So a crater nobody saw costs nothing until somebody tells
   of it.
-- **News waits its turn.** What a seat is told of the ground goes into a queue, hashed and saved, the
-  oldest first and the seats in turn, and at most two clusters a tick are taken from it for all the
-  seats. A cluster's heights and its part of the graph change together, so no save ever holds a graph
+- **News waits its turn.** What a seat is told of the ground goes into a queue of its own, hashed and
+  saved, as it was seen, one entry a cluster: later news of a cluster is laid into its entry, which
+  keeps its place. At most two clusters a tick are taken, for all the seats together, each seat's
+  oldest first. Those places are dealt in turn to the seats the match began with, whatever is waiting,
+  so how long a seat waits tells it nothing of the others. The longest wait is that of a seat told of
+  all 144 clusters of today's map at once: the last is taken within 216 ticks, 10.8 s, with three
+  seats, and within 144, 7.2 s, with two. A cluster's heights and its part of the graph change together, so no save ever holds a graph
   that is half mended, and until its turn a cluster is drawn and walked as it was. At the gate's load,
   if every sensor told its seat at once, the seats would be told of 1.4 clusters a tick between them and
   of 20 at the most on one decision tick; homecomings and joins come in larger lumps, which is what the
   queue is for. Mending takes 0.9 ms for a crater inside a cluster (p99 1.0), and 2.7 for one over a
   border, which is wrong in two (p99 4.4): the same work a crater costs today. Finding the columns that
-  differ is not timed yet; `sense1c` times it. Lending one graph to each walk and mending it twice was measured and dropped: 7 ms a walk with
-  four clusters wrong, where the bar is 5.
+  differ, for every seat on each tick that changes the ground, takes 0.16 ms (p99 0.53, at most 1.8) at the
+  gate's load, and a seat's sensors, asked about them once a decision interval, 1.5 ms (at most 4.3); there no
+  cluster waited longer than five ticks. The two and the rest of `sense1c-ground` add about 1 ms to the tick's
+  mean, 6.9 to 7.8, and raise its p99 from about 20 to 21 (release builds, development figures), which leaves the lanes
+  after it some 4 ms under the 25 ms bar, and 2 in the worst run seen. Lending one graph to each walk and mending
+  it twice was measured and dropped: 7 ms a walk with four clusters wrong, where the bar is 5.
 - **A unit that meets what it did not expect learns what it sees.** When its step is refused it takes in
   the columns that step read, in its sight or not, since it has bumped into them, and every column in its
   own sight that stands otherwise than its seat believes. It looks for a way round over its seat's ground
@@ -530,7 +540,7 @@ the cable's are built in `sense1b3-news`.
 | `reach1` (item 355 (1)) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`) | yes | two |
 | `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then `sense1b2-marks` (built): marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`) and a cut-off Stake's last report after it falls. A report's word, the last reports, a homecoming line's age and an order bringing its target: `sense1b2` (built; it moves the chains because the last reports are hashed, no gun reads the word and it bars no mandate) | yes | two each |
 | `sense1b3` (planned in `m7-plan-3.md`, as are the rows below that name it) | seen gone for every machine (`sense1b3-gone`, the sim; built, item 371); carried news, the kind of a remembered unit, and the lines of the seat's machines out of touch (`sense1b3-news`, the sim and the gateway; built, item 375) | yes | two each |
-| `sense1c` (`m7-plan-3.md`) | the sim: a seat's ground (`sense1c-ground`), its graph and times quoted by it (`sense1c-graph`, section 5's fallback built first), walking by it and meeting what was not expected (`sense1c-walk`), the raid's rules (`sense1c-raid`), and rule A with openness (`sense1c-reads`) | yes | two each |
+| `sense1c` (`m7-plan-3.md`) | the sim: a seat's ground (`sense1c-ground`, built, item 377), its graph and times quoted by it (`sense1c-graph`, section 5's fallback built first), walking by it and meeting what was not expected (`sense1c-walk`), the raid's rules (`sense1c-raid`), and rule A with openness (`sense1c-reads`) | yes | two each |
 | `sense1d` (`m7-plan-3.md`) | the Sensor Spire: its kind and licence in every reader (`sense1d-contract`), then the licence earned and the pulse (`sense1d-pulse`) | yes | two each |
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
 | `sense2a` | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |

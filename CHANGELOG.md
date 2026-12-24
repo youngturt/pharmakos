@@ -82,11 +82,14 @@ section collects what lands, and the next tag's own pull request renames it to t
   looks. What a gun out of touch killed is told, and counted in the recap, when the gun is back in
   touch or your commander stands beside its Stake as the Push closes, and never if the last that
   knew of it falls first. A raider you remember is told as a raider.
+- **A Survey scout brings its scan home** (decisions-log item 377). You learn that a place was
+  scanned when the scout is back in touch, not as it scans, and a scout that falls on the way takes
+  what it scanned with it.
 - **The Ledger warns you of what your machines may not know** (decisions-log item 369): a raid
   that picks its own target from a Stake with no cable home (`W0721`), a mortar on marks that may
   shell your own raid (`W0722`), and a wall as high as a gun's eye, which may hide what is behind it
   (`W0723`). Its words on an old look say when the thing was seen and when you were told.
-- **A match saved by an earlier build does not load** (decisions-log items 368 and 375): the
+- **A match saved by an earlier build does not load** (decisions-log items 368, 375 and 377): the
   rules table is at revision 22 and the save's world has changed.
 
 ## 0.4.0-m6

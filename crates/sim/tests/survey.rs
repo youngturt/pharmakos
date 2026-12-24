@@ -268,6 +268,17 @@ fn home_post(world: &mut World) -> BeaconId {
     post
 }
 
+/// The latest tick `cell` was explored on as the group of `post`, cut off from
+/// its core, or one of `scouts` knows it (M7's `sense1c-ground`).
+fn known_to(world: &World, post: BeaconId, scouts: &[UnitId], cell: u32) -> Option<u32> {
+    let kept = world.ground_kept_at(post);
+    let carried = scouts.iter().map(|scout| world.ground_carried_by(*scout));
+    core::iter::once(kept)
+        .chain(carried)
+        .filter_map(|list| list?.explored_on(cell))
+        .max()
+}
+
 fn due() -> u32 {
     REFRESH_INTERVAL.to_ticks_ceil()
 }
@@ -326,17 +337,29 @@ fn scouts_scan_unexplored_ground_first() {
         "and a second scout of the beacon takes the next one"
     );
 
+    // The post is cut off, so what its scouts scan is the group's until a cable
+    // joins it (M7's `sense1c-ground`).
     play(&mut runner, 1_600, &mut feed);
+    let known = |world: &World, cell| known_to(world, post, &[first, second], cell).is_some();
+    assert!(
+        cells[1..].iter().all(|cell| known(runner.world(), *cell)),
+        "every other cell of the area is explored"
+    );
+    let done = |feed: &[Event]| {
+        feed.iter()
+            .filter(|event| event.kind == EventKind::AreaSurveyed && event.seat == Some(seat(0)))
+            .count()
+    };
+    assert_eq!(done(&feed), 0, "the seat has not heard");
+    let home = core(runner.world(), seat(0));
+    assert!(runner.world_mut().lay_cable_directly(seat(0), home, post));
+    play(&mut runner, 200, &mut feed);
     let explored = runner.world().explored();
     assert!(
         cells.iter().all(|cell| explored.contains(seat(0), *cell)),
-        "every cell of the area is explored"
+        "and told with the join"
     );
-    let done = feed
-        .iter()
-        .filter(|event| event.kind == EventKind::AreaSurveyed && event.seat == Some(seat(0)))
-        .count();
-    assert_eq!(done, 1, "the scan reports its end once");
+    assert_eq!(done(&feed), 1, "the scan reports its end once");
 }
 
 /// S3's `pred`, decision 7: an explored cell is due again once it is older
@@ -389,12 +412,8 @@ fn a_cell_older_than_reach_memory_is_scanned_again_nearest_first() {
     let mut renewed = None;
     while runner.world().tick().raw() < window + 1_200 {
         play(&mut runner, 1, &mut feed);
-        if runner
-            .world()
-            .explored()
-            .explored_on(seat(0), cells[1])
-            .is_some_and(|tick| tick > window)
-        {
+        let known = known_to(runner.world(), post, &[scout], cells[1]);
+        if known.is_some_and(|tick| tick > window) {
             renewed = Some(runner.world().tick().raw());
             break;
         }
@@ -502,8 +521,10 @@ const RENEWAL_TICK: u32 = 3_961;
 /// did not move. Re-blessed by M7's `sense1b` (decisions-log item 357):
 /// the groups and the holders a founding world forms (its core speaks for its seat from the first Lull), each sighting's told tick and the pictures are hashed; the tick did not
 /// move. Re-blessed by M7's `sense1b2`: the units' and the Stakes' last
-/// reports are hashed; the tick did not move.
-const RENEWAL_HASH: u64 = 0xdf80_22e4_aa6e_3d56;
+/// reports are hashed; the tick did not move. Re-blessed by M7's
+/// `sense1c-ground`: the seats' ground, the cells they saw and what the scout
+/// carries are hashed; the tick did not move.
+const RENEWAL_HASH: u64 = 0xa720_d6a9_84f3_3ccc;
 
 /// Fix pass 1, C1 (AGENTS.md section 4.8, the second place): a save and a
 /// restore with both of snapshot 16's columns filled. A Survey scout has
@@ -529,15 +550,16 @@ fn a_save_keeps_every_explore_tick_and_every_sighted_blueprint() {
             near,
         )
         .expect("room for a structure");
-    let _scout = scout_of(&mut world, post);
+    let scout = scout_of(&mut world, post);
     let mut runner = pushing(world);
     let mut feed = Vec::new();
     play(&mut runner, 400, &mut feed);
-    let explored = runner.world().explored();
-    let ticks: std::collections::BTreeSet<u32> = cells
-        .iter()
-        .filter_map(|cell| explored.explored_on(seat(0), *cell))
-        .collect();
+    let kept = |world: &World| -> Vec<Option<u32>> {
+        let known = |cell: &u32| known_to(world, post, &[scout], *cell);
+        cells.iter().map(known).collect()
+    };
+    let explored = kept(runner.world());
+    let ticks: std::collections::BTreeSet<u32> = explored.iter().flatten().copied().collect();
     assert!(
         ticks.len() >= 2,
         "the scout marked cells of its area on different ticks: {ticks:?}"
@@ -566,8 +588,8 @@ fn a_save_keeps_every_explore_tick_and_every_sighted_blueprint() {
         "a restore is hash-identical"
     );
     assert_eq!(
-        resumed.world().explored(),
-        runner.world().explored(),
+        kept(resumed.world()),
+        explored,
         "every explore tick is the saved one"
     );
     assert_eq!(

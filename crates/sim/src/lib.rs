@@ -85,6 +85,7 @@ pub mod encoding;
 pub mod events;
 pub mod features;
 pub mod footing;
+pub mod ground;
 pub mod hash;
 pub mod holdfast;
 pub mod ids;

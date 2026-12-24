@@ -449,7 +449,9 @@ For the chunk store there is a **fourth** place: a voxel write must *mark its ch
 `settle` refreshes the chunk's digest. Miss the mark and the bytes change while the digest does
 not — the hash is stale rather than missing, no golden moves, and nothing goes red until a replay
 disagrees. Only `set` and `crater` may reach a chunk after generation, and both mark; a new write
-path joins that pair and never bypasses it.
+path joins that pair and never bypasses it. A seat's ground (M7's `sense1c-ground`,
+`crates/sim/src/ground.rs`, decisions-log item 377) is the second case: a write to it must *mark its
+cluster*, and only `Sheet`'s own `set` and `take` may reach a column, and both mark.
 
 A table **derived** from the match's inputs is the exception that proves the rule: the feature table
 (vents and seams) is a pure function of the seed, the rules and the occupied seats, so it is not

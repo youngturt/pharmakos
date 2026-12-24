@@ -767,7 +767,9 @@ const SIGHT_BEFORE_REVISION_8: u32 = 24;
 /// found the core no longer stand under its gun re-checking it. Its outcome,
 /// exactly: one scout lost at the core in the Push before round 3's Lull
 /// (tick 4702), a replacement fielded on 4711 and sent off on its first
-/// decision, and nothing stale at any Lull.
+/// decision. The lost scout's cells are lost with it (M7's
+/// `sense1c-ground`), so the others scan them again, and at round 4's Lull
+/// seat 1's commander is stale, dropped as out of reach alone.
 ///
 /// The committed table's scout sees 28 from revision 8, and the same seed
 /// plays otherwise there ([`seed_29_at_the_committed_sight`]), which runs
@@ -793,9 +795,17 @@ fn seed_29_at_the_old_sight_loses_one_scout_and_holds_every_sighting() {
         ],
         "one scout lost at the core, replaced and sent off on its first decision"
     );
-    assert!(
-        lulls.iter().all(|lull| lull.stale.is_empty()),
-        "nothing stale at any Lull"
+    assert_eq!(
+        lulls
+            .iter()
+            .map(|lull| (lull.round, lull.stale.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (2, vec![]),
+            (3, vec![]),
+            (4, vec![(1, 4, 9814, Ok("out of reach alone".to_owned()))]),
+        ],
+        "one stale look, and why"
     );
 }
 
@@ -1665,12 +1675,12 @@ fn a_walking_scout_is_never_turned_on_the_spot_at_the_edge_of_its_sight() {
 /// the next one and came back to this one after each, as often as it had
 /// nothing nearer.
 ///
-/// Held: the cell is marked from outside the gun on the tick the scout sees
-/// the core, which it carries itself until it is home (M7's `sense1b`), the
-/// area is reported surveyed, the seat is told of the core once the scout
-/// is home, the scout never stands inside the
-/// gun and lives, it never turns on the spot, and in the second Push, longer
-/// than reach memory, it looks again and the mark is renewed.
+/// Held: the scout marks the cell from outside the gun as it sees the core, and
+/// carries both home (M7's `sense1b` and `sense1c-ground`), so its seat is told
+/// of the core and that the area is surveyed on one tick; the scout never
+/// stands inside the gun and lives, it never turns on the spot, and in the
+/// second Push, longer than reach memory, it looks again and the mark is
+/// renewed.
 #[test]
 fn a_scout_that_sees_a_gun_over_its_scan_cell_has_looked_at_it() {
     let mut world = world(0x0000_0000_CA5C_ADED, 2, vec![300_000, 480_000], 2);
@@ -1703,25 +1713,16 @@ fn a_scout_that_sees_a_gun_over_its_scan_cell_has_looked_at_it() {
         .map(|event| event.tick.raw())
         .expect("the scout brings seat 1's core home");
     let [found] = surveyed[..] else {
-        panic!(
-            "the area is reported surveyed once, on the tick the scout saw the gun over its one cell: {surveyed:?}"
-        );
+        panic!("the area is reported surveyed once: {surveyed:?}");
     };
-    assert!(found < 6_000, "seen in the first Push: {found}");
-    // News on foot (M7's `sense1b`): the scout marks the cell when it sees
-    // the gun over it, and the seat is told of the core when the scout is
-    // home.
-    assert!(
-        told >= found,
-        "told at home, after it was seen: seen on {found}, told on {told}"
-    );
+    assert_eq!(found, told, "both told as the scout comes home");
     let marked = world
         .explored()
         .explored_on(seat(0), cell)
         .expect("the cell is marked");
     assert!(
-        marked > found + window(),
-        "the second Push is longer than reach memory, so the scout looked again: marked on {marked}, first on {found}"
+        marked > told,
+        "the second Push is longer than reach memory, so the scout looked again: marked on {marked}, first told on {told}"
     );
 
     assert_eq!(live_scouts(world, seat(0)), 1, "the scout lives");

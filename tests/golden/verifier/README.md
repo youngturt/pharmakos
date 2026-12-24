@@ -671,3 +671,9 @@ and `sighting_verify`'s `W0720` says when the seat was told of its old look too.
 the snapshot's encoding alone: the news tables, the last-scan column and the kind each look keeps. No
 other line of a report moved, and the verifier's version stands. The gateway's `demo_*_verify`,
 `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved with it.
+
+**Each seat has a ground of its own (`SNAPSHOT_VERSION` 32; M7's `sense1c-ground`).** Every
+`report_hash` moved, by the snapshot's encoding alone: what each seat, unit and cut-off group knows of
+the ground. No other line of a report moved, and the verifier's version stands. The gateway's
+`demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved
+with it.

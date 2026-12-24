@@ -6080,6 +6080,14 @@ impl ExploredTable {
         }
     }
 
+    /// `seat` is told that `cell` was explored on `tick` (M7's
+    /// `sense1c-ground`): `true` when it had never explored it. A cell explored
+    /// later than that keeps its tick.
+    pub fn tell(&mut self, seat: SeatId, cell: u32, tick: u32) -> bool {
+        let later = self.explored_on(seat, cell).is_some_and(|at| at >= tick);
+        !later && self.mark(seat, cell, tick)
+    }
+
     /// Replace the table from a restored snapshot. `false`, changing nothing,
     /// when the rows are not strictly ascending or the ticks are not one per
     /// row.
