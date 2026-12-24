@@ -353,7 +353,140 @@ use serde::{Deserialize, Serialize};
 /// (`target_searched`). A look now names its unit's kind where it named a
 /// structure's (`sighting_blueprint`, [`BlocksFile::blueprint`]). A version-30
 /// file is refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 31;
+///
+/// **Version 32 is the ground** (M7's `sense1c-ground`;
+/// `docs/design/sensing.md`, section 5). It adds what each seat was told of the
+/// ground where that differs from the generated map, what of it still waits and
+/// in what order, the cells each seat has seen, and what each unit and each
+/// group cut off from its core learnt and explored ([`GroundFile`]). A
+/// version-31 file is refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 32;
+
+/// One column of the ground as the snapshot carries it: its number, the tick it
+/// was seen on, its top, its footing, its top's material and whether a vent or
+/// a seam lies open there ([`crate::ground::Learnt`]).
+pub type GroundRow = (u32, u32, i16, i16, u8, bool);
+
+/// `row` as the snapshot carries it.
+fn ground_row(row: &crate::ground::Learnt) -> GroundRow {
+    let what = row.what;
+    let (top, footing) = (what.top, what.footing);
+    (row.column, row.seen, top, footing, what.material, what.open)
+}
+
+/// [`ground_row`]'s inverse.
+fn learnt_row(row: &GroundRow) -> crate::ground::Learnt {
+    let (column, seen, top, footing, material, open) = *row;
+    crate::ground::Learnt {
+        column,
+        seen,
+        what: crate::ground::Column {
+            top,
+            footing,
+            material,
+            open,
+        },
+    }
+}
+
+/// What the units, or the groups, learnt of the ground, as the snapshot carries
+/// it ([`crate::ground::BlockParts`]).
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct GroundBlocksFile {
+    /// Each block's key, or [`crate::picture::NO_KEY`].
+    pub key: Vec<u32>,
+    /// How many columns each block holds.
+    pub len: Vec<u32>,
+    /// Every column, block by block.
+    pub rows: Vec<GroundRow>,
+    /// Each cell seen, `(block, cell)`.
+    pub seen: Vec<(u32, u32)>,
+    /// Each cell explored and the tick, `(block, cell, tick)`.
+    pub explored: Vec<(u32, u32, u32)>,
+}
+
+impl GroundBlocksFile {
+    fn of(parts: crate::ground::BlockParts) -> GroundBlocksFile {
+        GroundBlocksFile {
+            key: parts.key,
+            len: parts.len,
+            rows: parts.rows.iter().map(ground_row).collect(),
+            seen: parts.seen,
+            explored: parts.explored,
+        }
+    }
+
+    /// The parts, refused where a block is kept for anyone but who holds its
+    /// row: `ids` are the units' or the Stakes'.
+    fn parts(
+        &self,
+        ids: &[u32],
+        what: &'static str,
+    ) -> Result<crate::ground::BlockParts, SnapshotError> {
+        let kept = |(b, key): (usize, &u32)| {
+            *key == crate::picture::NO_KEY || ids.get(b).is_some_and(|id| id == key)
+        };
+        if !self.key.iter().enumerate().all(kept) {
+            return Err(SnapshotError::OutOfRange(what));
+        }
+        Ok(crate::ground::BlockParts {
+            key: self.key.clone(),
+            len: self.len.clone(),
+            rows: self.rows.iter().map(learnt_row).collect(),
+            seen: self.seen.clone(),
+            explored: self.explored.clone(),
+        })
+    }
+}
+
+/// The map a restore rebuilds ([`Snapshot::restore_into`]).
+struct RestoredStore {
+    voxels: VoxelStore,
+    chunks: ChunkDigests,
+    features: crate::features::FeatureTable,
+    bore: crate::bore::Bore,
+    generated: crate::terrain::GeneratedSurface,
+    /// The columns as they were generated.
+    made: Vec<crate::ground::Column>,
+}
+
+/// [`crate::ground::GroundTables`] as the snapshot carries it
+/// ([`crate::ground::GroundParts`]).
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct GroundFile {
+    /// What each seat was told, its turn having come: `(seat, column)`.
+    pub told: Vec<(u8, GroundRow)>,
+    /// What each seat was told that still waits.
+    pub queued: Vec<(u8, GroundRow)>,
+    /// Each seat's waiting clusters, `(seat, cluster)`, the oldest first.
+    pub order: Vec<(u8, u32)>,
+    /// The cells each seat has seen, `(seat, cell)`.
+    pub seen: Vec<(u8, u32)>,
+    /// What each unit learnt.
+    pub units: GroundBlocksFile,
+    /// What each group cut off from its core learnt.
+    pub groups: GroundBlocksFile,
+}
+
+impl GroundFile {
+    /// `tables` as the snapshot carries them.
+    fn of(tables: &crate::ground::GroundTables) -> GroundFile {
+        let parts = tables.parts();
+        let rows = |rows: &[(u8, crate::ground::Learnt)]| {
+            rows.iter()
+                .map(|(seat, row)| (*seat, ground_row(row)))
+                .collect()
+        };
+        GroundFile {
+            told: rows(&parts.told),
+            queued: rows(&parts.queued),
+            order: parts.order,
+            seen: parts.seen,
+            units: GroundBlocksFile::of(parts.units),
+            groups: GroundBlocksFile::of(parts.groups),
+        }
+    }
+}
 
 /// One piece of news as the snapshot carries it: its
 /// [`crate::news::NewsKind::id`], its subject, its actor, its detail, its place
@@ -1344,6 +1477,9 @@ pub struct Snapshot {
     pub sighting_told: Vec<u32>,
     /// What each seat's machines know away from its core (M7's `sense1b`).
     pub pictures: PicturesFile,
+    /// What each seat knows of the ground, and what its machines learnt of it
+    /// (M7's `sense1c-ground`).
+    pub ground: GroundFile,
     /// Each unconfirmed sighting, by its row, ascending (M7's `sense1b2`).
     pub sighting_unconfirmed: Vec<UnconfirmedRow>,
     /// Each Stake's last report to its seat, one tick a beacon row (M7's
@@ -1599,6 +1735,7 @@ impl Default for Snapshot {
             beacon_in_doubt: Vec::new(),
             sighting_told: Vec::new(),
             pictures: PicturesFile::default(),
+            ground: GroundFile::default(),
             sighting_unconfirmed: Vec::new(),
             beacon_reported_at: Vec::new(),
             last_reports: Vec::new(),
@@ -2494,6 +2631,7 @@ impl Snapshot {
                 news_units: NewsFile::of(world.pictures().news().units()),
                 news_seats: NewsFile::of(world.pictures().news().seats()),
             },
+            ground: GroundFile::of(world.grounds()),
             beacon_scanned_at: beacons.scanned_at().to_vec(),
             target_searched: targets.searched().to_vec(),
             sighting_unconfirmed: unconfirmed_of(sightings.words().iter()),
@@ -2863,7 +3001,14 @@ impl Snapshot {
         let sightings = self.restore_sightings(world, seat_count)?;
         let credit = self.restore_credit(world)?;
 
-        let (voxels, chunks, features, bore, generated) = self.restore_store(world, seat_count)?;
+        let RestoredStore {
+            voxels,
+            chunks,
+            features,
+            bore,
+            generated,
+            made,
+        } = self.restore_store(world, seat_count)?;
         let cables = self.restore_cables(&beacons, seat_count, &voxels)?;
         Self::check_cable_targets(&beacons, &targets, &cables)?;
         let marks = self.restore_marks(&beacons, &units, &structures, seat_count)?;
@@ -2889,6 +3034,7 @@ impl Snapshot {
             });
         }
         let pictures = self.restore_pictures(world, seat_count, &sightings)?;
+        let grounds = self.restore_grounds(world, seat_count, made)?;
         let last_reports = self.restore_last_reports(world, seat_count, &units)?;
         let fallen_stakes = self.restore_fallen_stakes(seat_count, &beacons)?;
         let study = self.restore_study(seat_count, &beacons, &licences)?;
@@ -2908,6 +3054,7 @@ impl Snapshot {
             targets,
             sightings,
             pictures,
+            grounds,
             last_reports,
             fallen_stakes,
             credit,
@@ -3272,6 +3419,61 @@ impl Snapshot {
             }
         }
         Ok(pictures)
+    }
+
+    /// What each seat knows of the ground and what its machines learnt of it
+    /// (M7's `sense1c-ground`), on a map generated as `made`, sized as the
+    /// world's own rule sizes it.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`] and [`SnapshotError::OutOfRange`], as
+    /// [`crate::ground::GroundRefused`] says.
+    fn restore_grounds(
+        &self,
+        world: &World,
+        seat_count: u32,
+        made: Vec<crate::ground::Column>,
+    ) -> Result<crate::ground::GroundTables, SnapshotError> {
+        use crate::ground::{GroundParts, GroundRefused, GroundTables, Limits};
+        let grid = crate::world::ground_grid_of(world.rules())
+            .ok_or(SnapshotError::OutOfRange("ground"))?;
+        let rooms = crate::world::ground_rooms_of(
+            world.rules(),
+            seat_count,
+            world.beacon_limit(),
+            world.unit_limit(),
+        );
+        let file = &self.ground;
+        let rows = |rows: &[(u8, GroundRow)]| {
+            rows.iter()
+                .map(|(seat, row)| (*seat, learnt_row(row)))
+                .collect()
+        };
+        let parts = GroundParts {
+            told: rows(&file.told),
+            queued: rows(&file.queued),
+            order: file.order.clone(),
+            seen: file.seen.clone(),
+            units: file.units.parts(&self.unit_id, "ground_units")?,
+            groups: file.groups.parts(&self.beacon_id, "ground_groups")?,
+        };
+        let [_, _, height] = world.rules().map_size_voxels();
+        let limits = Limits {
+            tick: self.tick,
+            height,
+            seats: seat_count,
+        };
+        let mut grounds = GroundTables::new(grid, made, rooms);
+        grounds
+            .restore(&parts, &limits)
+            .map_err(|refused| match refused {
+                GroundRefused::Ragged(what) => SnapshotError::Ragged(what),
+                GroundRefused::OutOfRange(what) | GroundRefused::OverRoom(what) => {
+                    SnapshotError::OutOfRange(what)
+                }
+            })?;
+        Ok(grounds)
     }
 
     /// When each unit left and its last report (M7's `sense1b2`), refused
@@ -3979,7 +4181,8 @@ impl Snapshot {
     /// chunks an edit changed, then the digest column checked against both.
     /// The map's **feature table** comes back with the pristine layer: it is a
     /// pure function of the same three inputs and is regenerated, never
-    /// carried (`crate::features`).
+    /// carried (`crate::features`); and so do the columns the seats' grounds
+    /// start as (`crate::ground`), read before any edit is laid over them.
     ///
     /// Separate from [`Snapshot::restore_into`] because it is the half of a
     /// restore that is about the *map* rather than about the tables, and
@@ -3989,16 +4192,7 @@ impl Snapshot {
         &self,
         world: &World,
         seat_count: u32,
-    ) -> Result<
-        (
-            VoxelStore,
-            ChunkDigests,
-            crate::features::FeatureTable,
-            crate::bore::Bore,
-            crate::terrain::GeneratedSurface,
-        ),
-        SnapshotError,
-    > {
+    ) -> Result<RestoredStore, SnapshotError> {
         if self.modified_chunk.len().saturating_mul(CHUNK_VOXELS) != self.modified_chunk_bytes.len()
         {
             return Err(SnapshotError::Ragged("modified_chunk"));
@@ -4009,6 +4203,9 @@ impl Snapshot {
         let bore = generated.bore;
         let surface = generated.surface;
         let mut voxels = generated.voxels;
+        let grid = crate::world::ground_grid_of(world.rules())
+            .ok_or(SnapshotError::OutOfRange("ground"))?;
+        let made = crate::world::made_columns(grid, &voxels, &surface, &features);
         for (slot, chunk) in self.modified_chunk.iter().enumerate() {
             let from = slot.saturating_mul(CHUNK_VOXELS);
             let to = from.saturating_add(CHUNK_VOXELS);
@@ -4040,7 +4237,14 @@ impl Snapshot {
             }
             chunk = chunk.saturating_add(1);
         }
-        Ok((voxels, chunks, features, bore, surface))
+        Ok(RestoredStore {
+            voxels,
+            chunks,
+            features,
+            bore,
+            generated: surface,
+            made,
+        })
     }
 
     /// Each beacon's Build settings and paid work (S2's `site`), the five

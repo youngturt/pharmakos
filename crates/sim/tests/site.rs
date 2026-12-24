@@ -1678,12 +1678,12 @@ fn a_mortar_duel_repairs_and_salvages() {
             &[EventKind::ShellLanded, EventKind::AssetRepaired]
         ),
         vec![
-            (120, 0xe59c_b947_5ae5_7680),
-            (121, 0xfa9a_aa77_2c16_873e),
-            (122, 0x5fba_60e1_7a28_02f6),
-            (181, 0x66bb_da82_02d8_a288),
-            (182, 0x5f00_206e_e0f9_2ca0),
-            (183, 0xbb18_8d57_d4d2_860f)
+            (120, 0x6ffd_e6a8_7fc1_ee98),
+            (121, 0xe44d_942c_95c7_fc07),
+            (122, 0xca89_bda6_de41_7a1d),
+            (181, 0x5093_5fa0_1ed5_053c),
+            (182, 0x6771_45a2_64e9_c88d),
+            (183, 0x37cf_ba38_0fd2_87f6)
         ],
         "the duel's chain at its first shell and its first repair"
     );
@@ -1710,12 +1710,12 @@ fn a_mortar_duel_refills_its_craters() {
             &[EventKind::ShellLanded, EventKind::GroundRefilled]
         ),
         vec![
-            (120, 0xb17a_ecbe_bc0a_eda0),
-            (121, 0x3407_76ac_a438_b795),
-            (122, 0x0ce1_9e64_a0f4_331d),
-            (141, 0xfdbe_7ece_8df5_feba),
-            (142, 0x309f_c036_6c70_c213),
-            (143, 0xdc2e_7415_6937_0606)
+            (120, 0x171c_6d6a_1cd8_8014),
+            (121, 0xa5ca_9ba9_0764_c6a1),
+            (122, 0xbe2b_cfcb_ccc1_16af),
+            (141, 0x5128_b684_685e_ac8f),
+            (142, 0x485f_9af1_54b8_39a1),
+            (143, 0xf733_24c3_7174_6823)
         ],
         "the duel's chain at its first shell and its first refill"
     );

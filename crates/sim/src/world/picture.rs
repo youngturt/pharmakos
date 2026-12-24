@@ -710,12 +710,14 @@ impl World {
                     self.pictures.units.reset(row, NO_KEY);
                 }
                 self.pictures.news.units.claim(row, NO_KEY);
+                self.grounds.units.claim(row, NO_KEY);
                 if let Some(at) = self.pictures.at_stake.get_mut(row) {
                     *at = NO_HOLDER;
                 }
                 continue;
             }
             self.pictures.units.claim(row, id);
+            self.grounds.units.claim(row, id);
             let new = self.stake_at(row);
             let old = self.pictures.at_stake(row);
             if new == old {
@@ -794,6 +796,7 @@ impl World {
             self.pictures.units.reset(row, NO_KEY);
         }
         self.pictures.news.units.claim(row, NO_KEY);
+        self.grounds.units.claim(row, NO_KEY);
     }
 
     /// Unit row `row` reports its list, whole, to `holder`, the group of the
@@ -804,7 +807,8 @@ impl World {
     /// tells both, as it stands by both; what it is at decides only what it
     /// is handed as it leaves.
     ///
-    /// What it carries as news goes with its looks (M7's `sense1b3`).
+    /// What it carries as news goes with its looks (M7's `sense1b3`), and what
+    /// it knows of the ground (M7's `sense1c-ground`).
     fn report(&mut self, row: usize, (holder, stake): (Holder, u32), now: u32, scout: bool) {
         let mut moved = core::mem::take(&mut self.pictures.moved);
         let mut struck = core::mem::take(&mut self.pictures.moved_struck);
@@ -817,6 +821,7 @@ impl World {
         }
         let mut news = self.take_unit_news(row);
         let list = Carried {
+            row,
             looks: &moved,
             struck: &struck,
             news: &news,
@@ -854,6 +859,7 @@ impl World {
             }
         }
         self.pictures.reach = reach;
+        self.ground_reported(row);
         moved.clear();
         struck.clear();
         news.clear();
@@ -880,6 +886,7 @@ impl World {
         for news in list.news {
             self.learn(holder, *news, super::news::How::Brought(stake));
         }
+        self.report_ground(list.row, (holder, stake), list.scout);
     }
 
     /// The Stake in beacon row `row`, a holder column's row.
@@ -1100,6 +1107,7 @@ impl World {
         self.pictures.moved = moved;
         self.pictures.moved_struck = struck;
         self.tell_seat_the_news(seat, holder, stake);
+        self.tell_seat_the_ground(seat, holder, stake);
     }
 
     /// Re-form the groups after the cable pass (section 3.1): the Stakes of
@@ -1341,6 +1349,7 @@ impl World {
                 self.gather_news((key, new), source, &old);
             }
         }
+        self.move_grounds(&old, next);
         // The new column, so a group's room counts its members now.
         let mut column = old;
         for (to, from) in column.iter_mut().zip(next) {
@@ -1406,6 +1415,8 @@ impl World {
 /// ([`World::report`]).
 #[derive(Clone, Copy, Debug)]
 struct Carried<'a> {
+    /// The unit's row, whose list of the ground is told with the rest.
+    row: usize,
     looks: &'a [Look],
     struck: &'a [Struck],
     news: &'a [crate::news::News],

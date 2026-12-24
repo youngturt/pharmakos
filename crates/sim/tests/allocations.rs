@@ -950,7 +950,15 @@ mod tick {
          there is"
         );
 
-        let capacity_after_warmup = enc.encoded_len();
+        // The seats' ground is hashed by the clusters it was told of and what
+        // still waits, which every crater in sight changes, so its blocks are
+        // measured apart.
+        let ground = |world: &World| {
+            let mut enc = Enc::with_capacity(0);
+            world.grounds().encode(&mut enc);
+            enc.encoded_len()
+        };
+        let capacity_after_warmup = enc.encoded_len() - ground(runner.world());
 
         let regions_before = runner.world().collapse_counts().regions;
         let before = allocations();
@@ -986,7 +994,7 @@ mod tick {
          construction, reuse the caller's buffer, or hand the scratch space in."
         );
         assert_eq!(
-            enc.encoded_len(),
+            enc.encoded_len() - ground(runner.world()),
             capacity_after_warmup,
             "the canonical encoding changed length between ticks, which means the encoder is not \
          fixed-stride after all"

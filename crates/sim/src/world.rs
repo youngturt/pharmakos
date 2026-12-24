@@ -43,6 +43,7 @@
 
 mod cable;
 mod combat;
+mod ground;
 mod holdfast;
 mod news;
 mod picture;
@@ -52,6 +53,7 @@ mod tamper;
 
 /// An install row's turn: a voxel of the Sentry's column and its facing.
 pub(crate) type Turn = ([Fx; 3], QuarterTurns);
+pub(crate) use ground::{ground_rooms_of, made_columns};
 /// An install row's reline: a voxel of the House's column and its line (M5).
 pub(crate) type Reline = ([Fx; 3], crate::study::Line);
 pub mod site;
@@ -462,6 +464,12 @@ pub(crate) fn news_rooms_of(
     }
 }
 
+/// How a map of `rules` numbers its columns, clusters and cells for the seats'
+/// grounds: the clusters are the pathing graph's. `None` for a map with none.
+pub(crate) fn ground_grid_of(rules: &RulesTable) -> Option<crate::ground::Grid> {
+    crate::ground::Grid::new(rules.map_size_voxels(), rules.hpa_cluster_voxels())
+}
+
 /// How many cables one seat may name in all in a match of `seats` seats (S4's
 /// slice 3): [`seat_beacon_limit_of`] times
 /// [`crate::cable::CABLES_PER_BEACON`], so one seat's cables never fill
@@ -627,6 +635,11 @@ pub struct World {
     /// What each seat's machines know away from its core: the groups' and
     /// units' pictures (M7's `sense1b`; [`crate::picture`]). Hashed.
     pictures: crate::picture::Pictures,
+    /// Each seat's ground, what waits to be told of it, and what the units and
+    /// the cut-off groups learnt of theirs (M7's `sense1c-ground`;
+    /// [`crate::ground`]). Hashed, but for the map as it was generated and the
+    /// two sets of differing columns, which a restore works out again.
+    grounds: crate::ground::GroundTables,
     /// When each of a seat's units left, and its last report (M7's `sense1b2`;
     /// [`crate::reports`]). Hashed.
     last_reports: crate::reports::LastReports,
@@ -1519,6 +1532,7 @@ pub(crate) struct RestoredTables {
     pub(crate) targets: TargetTable,
     pub(crate) sightings: SightingTable,
     pub(crate) pictures: crate::picture::Pictures,
+    pub(crate) grounds: crate::ground::GroundTables,
     pub(crate) last_reports: crate::reports::LastReports,
     pub(crate) fallen_stakes: crate::reports::FallenStakes,
     pub(crate) credit: CreditTable,
@@ -1742,6 +1756,8 @@ impl World {
             QueueRooms::capacity(rooms.edits, "voxel edit")?,
         )?;
 
+        let grid = ground_grid_of(&config.rules).ok_or(MapError::Unsized { queue: "ground" })?;
+        let made = ground::made_columns(grid, &voxels, &generated.surface, &features);
         let explored_room = explored_room_of(&config.rules, config.seats)?;
         let protect_room =
             protect_room_of(config.seats).ok_or(MapError::Unsized { queue: "protect" })?;
@@ -1763,6 +1779,11 @@ impl World {
                 sighting_room_of(unit_ceiling, beacon_limit),
                 config.rules.sensing().unit_room.get(),
                 news_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
+            ),
+            grounds: crate::ground::GroundTables::new(
+                grid,
+                made,
+                ground_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
             ),
             last_reports: last_reports_of(config.seats, unit_ceiling),
             fallen_stakes: fallen_stakes_of(config.seats),
@@ -2136,6 +2157,12 @@ impl World {
                 self.unit_limit,
             ),
         );
+        self.grounds.reserve(ground_rooms_of(
+            &self.rules,
+            self.seats.len(),
+            self.beacon_limit,
+            self.unit_limit,
+        ));
         self.last_reports.reserve_rows();
         self.fallen_stakes.reserve_rows();
         self.credit.reserve_rows(
@@ -6724,6 +6751,29 @@ impl World {
             .is_multiple_of(self.decision_ticks())
     }
 
+    /// Whether `seat`'s sensors look at the ground on this tick: once a decision
+    /// interval, each seat on a tick of its own, spread over the ticks that
+    /// follow the decision, so that no tick carries every seat's looks and the
+    /// ticks that decide, already the dearest, carry none
+    /// (`docs/design/sensing.md`, section 2). The ticks are dealt to the seats
+    /// the match began with, and shared once there are more seats than ticks.
+    pub(crate) fn looks_at_the_ground_now(&self, seat: SeatId) -> bool {
+        if self.match_state.phase() != MatchPhase::Push {
+            return false;
+        }
+        let elapsed = self.tick.since(self.match_state.segment_started());
+        let Some(played) = elapsed.checked_sub(1) else {
+            return false;
+        };
+        let interval = self.decision_ticks();
+        let after = interval.saturating_sub(1);
+        let turn = u32::from(seat.raw())
+            .saturating_mul(after)
+            .checked_div(self.seats.len());
+        let turn = turn.map(|turn| turn.saturating_add(after.min(1)));
+        played.checked_rem(interval) == turn
+    }
+
     /// `match.decision_tick_ms` in whole ticks, at least one.
     ///
     /// The one place a decision cadence becomes a tick count. A table that sets
@@ -6963,6 +7013,10 @@ impl World {
             }
         }
         self.settle_graph();
+        // Then what the seats know of the ground is held against it as it now
+        // stands, and the tick's turns are taken (M7's `sense1c-ground`).
+        self.compare_settled_ground();
+        self.take_ground_turns();
         touched.clear();
         self.touched = touched;
         self.edits = edits;
@@ -7114,6 +7168,9 @@ impl World {
             // would empty what had been told before it.
             self.commanders_tell_their_seats();
         }
+        // The tick's last write to a seat's ground is made: its clusters'
+        // digests are taken again, as a chunk's are, before the hash.
+        self.grounds.settle();
     }
 
     /// Free every row whose asset is dead and whose death has settled (S2's
@@ -8282,6 +8339,10 @@ impl World {
         self.pictures.news.encode(enc);
         self.encode_last_scans(enc);
         self.encode_searches(enc);
+        // M7's `sense1c-ground`: each seat's ground by cluster, its queue, the
+        // cells it has seen, and what the units and the groups learnt, each
+        // writing nothing while it holds nothing (item 136's block rule).
+        self.grounds.encode(enc);
     }
 
     /// The Stakes' last-scan block (M7's `sense1b3`): nothing while no Stake
@@ -9042,6 +9103,7 @@ impl World {
         self.targets = restored.targets;
         self.sightings = restored.sightings;
         self.pictures = restored.pictures;
+        self.grounds = restored.grounds;
         self.last_reports = restored.last_reports;
         self.last_reports_refused = 0;
         self.news_dropped = 0;
@@ -9089,6 +9151,9 @@ impl World {
         // `a_restored_world_rebuilds_the_graph_it_was_saved_with` is what makes
         // "derived" a checked claim rather than a convenient one.
         self.surface.refresh_all(&self.voxels);
+        // Where each seat's ground differs is worked out again the same way
+        // (M7's `sense1c-ground`).
+        self.compare_all_ground();
         self.clusters
             .rebuild_all_served(&self.surface, &mut self.scratch);
         self.repairer = Repairer::new(self.clusters.cluster_count());

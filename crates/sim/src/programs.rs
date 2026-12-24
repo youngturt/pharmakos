@@ -183,6 +183,8 @@ pub(crate) fn run_all(world: &mut World) {
         world.units_report(crate::survey::is_survey_scout);
         crate::survey::record_sightings(world);
     }
+    // M7's `sense1c-ground`: the ground each sensor sees.
+    world.take_ground_looks();
 }
 
 /// A retreating unit walks to the beacon it retreats to instead of running

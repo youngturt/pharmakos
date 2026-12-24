@@ -614,6 +614,22 @@ determinism chain, the nightly result and the arena result did not move. The
 runner now reads an assertion's events from the sim's bus and not the gateway's
 feed, which tells a line about a machine out of touch only when its seat is told.
 
+**M7's `sense1c-ground` moved every chain here, and the determinism chain, each
+from tick 2.** The rule: each seat has its own ground (`docs/design/sensing.md`,
+section 5). Tick 2 is the first on which a seat's sensors look at it, and the
+cells they see are hashed; the columns a seat was told of, its queue and what a
+unit or a cut-off group learnt are hashed where there are any.
+
+**Only three runs changed.** With the new blocks left out of the hash, the
+determinism chain and 28 of the 31 old chains here held; the other three have a
+Survey scout that scanned, and first differ then on the tick of its first scan,
+which its seat now hears of when the scout comes home and no longer at once:
+
+* `against-easy-three-rounds` at 2391;
+* `survey-keeps-a-core-fresh` at 3261;
+* `survey-finds-the-enemy` at 3606. Its `area_surveyed` comes at 6601, with the
+  scout, where it came with the scan, so its assertion's `by_tick` is now 7,200.
+
 `expand-east-segment` carries one more thing worth knowing before its chain is
 read. The playbook it seals **does not qualify against either seat's own frozen
 snapshot** on this map: `E0401` for `b_01`, which since S1 names each seat's own

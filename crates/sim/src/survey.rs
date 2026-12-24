@@ -232,7 +232,7 @@ pub fn cell_of(column: [i32; 2]) -> Option<u32> {
 }
 
 /// A cell id from its cell column and cell row, or `None` past `u16` cells.
-fn pack(cx: i32, cy: i32) -> Option<u32> {
+pub(crate) fn pack(cx: i32, cy: i32) -> Option<u32> {
     let cx = u32::from(u16::try_from(cx).ok()?);
     let cy = u32::from(u16::try_from(cy).ok()?);
     cy.checked_mul(CELL_ROW)?.checked_add(cx)
@@ -251,16 +251,12 @@ fn pack(cx: i32, cy: i32) -> Option<u32> {
 /// asset at the same place on the same tick.
 pub(crate) fn record_sightings(world: &mut World) {
     let tick = world.tick().raw();
-    // Explored cells are marked where the scout stands, at once: they go with
-    // the ground a seat has seen (`sensing.md`, section 5; M7's
-    // `sense1c-ground`).
     for row in 0..crate::math::index::row(world.units().len()) {
         let Some((sensor, home)) = world.survey_scout_sensor(row) else {
             continue;
         };
         if seat_alive(world, sensor.seat) {
-            let scout = world.units().ids().get(row).copied().map(UnitId::new);
-            explore(world, &sensor, home, scout);
+            explore(world, &sensor, home, row);
         }
     }
     // One walk over every sensor, each look written to the sensor's holder
@@ -672,14 +668,15 @@ pub(crate) fn reported(
     );
 }
 
-/// Mark the cell a Survey scout stands in as explored for its seat once it
-/// stands on the cell's scan column ([`scan_column`], within the arrive
+/// Mark the cell the Survey scout in unit row `row` stands in as explored once
+/// it stands on the cell's scan column ([`scan_column`], within the arrive
 /// radius on the map, whatever the heights), the place it looks round the cell
-/// from; and report `area_surveyed` when that mark took the last scannable
-/// cell of its beacon's probe areas.
-/// `scout` is the unit that stands there, which knows of it.
-fn explore(world: &mut World, sensor: &Sensor, home: BeaconId, scout: Option<UnitId>) {
-    let tick = world.tick().raw();
+/// from. The mark goes where its looks go ([`World::mark_explored`]): in the
+/// field it carries the cell home, and its seat knows of it once it is told
+/// (`sensing.md`, section 5; M7's `sense1c-ground`). Where the seat learns at
+/// once, and that was the last scannable cell of its beacon's probe areas,
+/// report `area_surveyed`.
+fn explore(world: &mut World, sensor: &Sensor, home: BeaconId, row: usize) {
     let [x, y] = column_of(sensor.centre);
     let reach = world.arrive_radius().floor_voxels();
     let mut surveyed = false;
@@ -694,7 +691,7 @@ fn explore(world: &mut World, sensor: &Sensor, home: BeaconId, scout: Option<Uni
                 continue;
             };
             if on_scan_column(world, sensor.centre, home, cell)
-                && world.explored_mut().mark(sensor.seat, cell, tick)
+                && world.mark_explored(row, home, cell)
                 && in_probe_areas(world, home, cell)
             {
                 surveyed = true;
@@ -702,31 +699,40 @@ fn explore(world: &mut World, sensor: &Sensor, home: BeaconId, scout: Option<Uni
         }
     }
     if surveyed {
-        report_surveyed(world, sensor.seat, home, sensor.centre, scout);
+        let scout = world.units().ids().get(row).copied().map(UnitId::new);
+        report_surveyed(world, (sensor.seat, home), sensor.centre, (None, scout));
     }
 }
 
-/// Report `area_surveyed` for `home` when a mark just made was the last: no
-/// cell of its probe areas that a scout at `here` can reach is left
-/// unexplored for `seat`. `scout` made it.
-fn report_surveyed(
+/// Report `area_surveyed` for `home` when a cell `seat` just learnt of was the
+/// last: no cell of its probe areas that a scout at `here` can reach is left
+/// that the seat does not know to be explored. `scout` explored it, and the
+/// seat was told at `stake`, where it was brought there.
+pub(crate) fn report_surveyed(
     world: &mut World,
-    seat: SeatId,
-    home: BeaconId,
+    (seat, home): (SeatId, BeaconId),
     here: [Fx; 3],
-    scout: Option<UnitId>,
+    (stake, scout): (Option<BeaconId>, Option<UnitId>),
 ) {
-    if nearest_cell(world, seat, home, here, Pick::Unexplored, &|_| true).is_some() {
-        return;
+    let known = Known { seat, scout: None };
+    if nearest_cell(world, known, home, here, Pick::Unexplored, &|_| true).is_none() {
+        world.emit_surveyed((seat, home), (stake, scout));
     }
-    let now = world.tick();
-    world.emit(
-        now,
-        Emission::of(EventKind::AreaSurveyed)
-            .seat(seat)
-            .subject_of(AssetId::of_beacon(home))
-            .knower(scout),
-    );
+}
+
+/// Whether `is` holds for any cell of `home`'s probe areas.
+pub(crate) fn any_probed(world: &World, home: BeaconId, is: impl Fn(u32) -> bool) -> bool {
+    probe_areas(world, home).any(|area| cells_of(area).any(|(cell, _, _)| is(cell)))
+}
+
+/// Who a scan asks which cells are explored: `seat`, and the Survey scout in
+/// unit row `scout`, which knows of those it carries and its Stake's group's
+/// too ([`World::explored_as_known`]), or it would pick the cell it has just
+/// scanned again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Known {
+    seat: SeatId,
+    scout: Option<usize>,
 }
 
 /// Whether `here` stands on `cell`'s scan column: within the arrive radius
@@ -764,7 +770,7 @@ fn scan_column(world: &World, home: BeaconId, cell: u32) -> Option<[i32; 2]> {
 }
 
 /// A cell id's cell column and cell row.
-fn unpack(cell: u32) -> Option<(i32, i32)> {
+pub(crate) fn unpack(cell: u32) -> Option<(i32, i32)> {
     let cx = i32::try_from(cell.checked_rem(CELL_ROW)?).ok()?;
     let cy = i32::try_from(cell.checked_div(CELL_ROW)?).ok()?;
     Some((cx, cy))
@@ -841,9 +847,9 @@ fn centre(c: i32, lo: i32, hi: i32) -> Option<i32> {
 /// Which cells a scan looks for (decision 7).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Pick {
-    /// Cells `seat` has never explored.
+    /// Cells never explored, as far as is known.
     Unexplored,
-    /// Cells `seat` explored longer ago than reach memory
+    /// Cells explored longer ago than reach memory
     /// (`verifier.reach_memory_ms`): due a re-scan ([`cell_due`]).
     Due,
 }
@@ -860,7 +866,7 @@ fn cell_due(world: &World, explored: u32, now: u32) -> bool {
     now.saturating_sub(explored) > window
 }
 
-/// The nearest cell of `home`'s probe areas that `pick` admits for `seat` and a
+/// The nearest cell of `home`'s probe areas that `pick` admits for `known` and a
 /// scout at `here` can reach, with the point it walks to, ties to the lowest
 /// cell; `open` refuses a point the caller will not send it to.
 ///
@@ -871,14 +877,14 @@ fn cell_due(world: &World, explored: u32, now: u32) -> bool {
 /// its own beyond which cells are candidates.
 fn nearest_cell(
     world: &World,
-    seat: SeatId,
+    known: Known,
     home: BeaconId,
     here: [Fx; 3],
     pick: Pick,
     open: &dyn Fn([Fx; 3]) -> bool,
 ) -> Option<(u32, [Fx; 3])> {
     let mut best: Option<(Sq, u32, [Fx; 3])> = None;
-    each_cell(world, seat, home, here, pick, &mut |cell, point| {
+    each_cell(world, known, home, here, pick, &mut |cell, point| {
         let distance = Sq::between(here, point);
         if best.is_none_or(|(bd, bc, _)| (distance, cell) < (bd, bc)) && open(point) {
             best = Some((distance, cell, point));
@@ -887,11 +893,11 @@ fn nearest_cell(
     best.map(|(_, cell, point)| (cell, point))
 }
 
-/// Each cell of `home`'s probe areas that `pick` admits for `seat` and a
+/// Each cell of `home`'s probe areas that `pick` admits for `known` and a
 /// scout at `here` can reach, with the point it would scan from, to `each`.
 fn each_cell(
     world: &World,
-    seat: SeatId,
+    known: Known,
     home: BeaconId,
     here: [Fx; 3],
     pick: Pick,
@@ -907,7 +913,7 @@ fn each_cell(
         for (cell, [cx, cy], [x, y]) in cells_of(area) {
             // A cell two areas overlap is scanned from the first's column
             // ([`scan_column`]), so it is a candidate of the first only.
-            let candidate = match (pick, world.explored().explored_on(seat, cell)) {
+            let candidate = match (pick, world.explored_as_known(known.seat, known.scout, cell)) {
                 (Pick::Unexplored, explored) => explored.is_none(),
                 (Pick::Due, Some(explored)) => cell_due(world, explored, now),
                 (Pick::Due, None) => false,
@@ -930,10 +936,10 @@ fn each_cell(
     }
 }
 
-/// The scan a scout of `home` standing at `here` is walking to (`to`), as
+/// The scan a scout of `home` (`known`) standing at `here` is walking to (`to`), as
 /// its cell and the point it scans from, while it is still one
 /// [`nearest_cell`] could pick for it, whatever is open: the scan column of a
-/// cell of `home`'s probe areas that `seat` has not explored, or explored
+/// cell of `home`'s probe areas not known to be explored, or explored
 /// longer ago than reach memory, which the scout can reach.
 ///
 /// Read for one thing: a scout walking to a scan column a known threat
@@ -942,7 +948,7 @@ fn each_cell(
 /// decision, an unexplored one before a due one ([`depart_or_scan`]).
 fn scan_walk(
     world: &World,
-    seat: SeatId,
+    known: Known,
     home: BeaconId,
     here: [Fx; 3],
     to: [Fx; 3],
@@ -958,8 +964,7 @@ fn scan_walk(
     }
     let now = world.tick().raw();
     let wanted = world
-        .explored()
-        .explored_on(seat, cell)
+        .explored_as_known(known.seat, known.scout, cell)
         .is_none_or(|explored| cell_due(world, explored, now));
     let surface = world.surface();
     let [hx, hy] = column_of(here);
@@ -970,10 +975,10 @@ fn scan_walk(
     (wanted && reachable).then_some((cell, point))
 }
 
-/// Mark `cell` looked at for `seat` on this tick, by a scout of `home` at
-/// `here` that was walking to the cell's scan column when its seat saw a gun
-/// over that column; and report `area_surveyed` when the mark took the last
-/// unexplored cell of `home`'s probe areas, as [`explore`] does.
+/// Mark `cell` looked at on this tick by the scout in unit row `row`, of `home`
+/// and at `here`, that was walking to the cell's scan column when its seat saw
+/// a gun over that column; the mark goes where [`explore`]'s does, and
+/// `area_surveyed` is reported as it is there.
 ///
 /// The seat has learnt what the scan was for: an armed enemy asset stands
 /// over the cell. Marked, the cell is due a look again once the mark is older
@@ -988,13 +993,13 @@ fn scan_walk(
 fn seen_under_a_gun(
     world: &mut World,
     (seat, home): (SeatId, BeaconId),
-    scout: Option<UnitId>,
+    row: usize,
     here: [Fx; 3],
     cell: u32,
 ) {
-    let tick = world.tick().raw();
-    if world.explored_mut().mark(seat, cell, tick) {
-        report_surveyed(world, seat, home, here, scout);
+    if world.mark_explored(row, home, cell) {
+        let scout = world.units().ids().get(row).copied().map(UnitId::new);
+        report_surveyed(world, (seat, home), here, (None, scout));
     }
 }
 
@@ -2772,11 +2777,14 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
         };
         // A gun over the cell it walks to: it has looked at the cell,
         // whether it scans on or turns home.
-        if let Some((cell, point)) = scan_walk(world, seat, home, here, to)
+        let known = Known {
+            seat,
+            scout: Some(row),
+        };
+        if let Some((cell, point)) = scan_walk(world, known, home, here, to)
             && threatened(point)
         {
-            let scout = world.units().ids().get(row).copied().map(UnitId::new);
-            seen_under_a_gun(world, (seat, home), scout, here, cell);
+            seen_under_a_gun(world, (seat, home), row, here, cell);
         }
         // News travels on foot (M7's `sense1b`; `docs/design/sensing.md`,
         // section 3.2): a scout out from its Stake with news its Stake's
@@ -2790,8 +2798,8 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
             head
         } else {
             let open = |point: [Fx; 3]| !threatened(point) && !claimed(world, home, row, point);
-            nearest_cell(world, seat, home, here, Pick::Unexplored, &open)
-                .or_else(|| nearest_cell(world, seat, home, here, Pick::Due, &open))
+            nearest_cell(world, known, home, here, Pick::Unexplored, &open)
+                .or_else(|| nearest_cell(world, known, home, here, Pick::Due, &open))
                 .map(|(_, point)| point)
         };
         match target {
@@ -3049,7 +3057,11 @@ fn has_scan(world: &World, seat: SeatId, row: usize, threats: &[([Fx; 3], Sq)]) 
             .any(|(at, reach)| Sq::between(*at, point) <= *reach)
             && !claimed(world, home, row, point)
     };
-    nearest_cell(world, seat, home, here, Pick::Unexplored, &open).is_some()
+    let known = Known {
+        seat,
+        scout: Some(row),
+    };
+    nearest_cell(world, known, home, here, Pick::Unexplored, &open).is_some()
 }
 
 /// The ticks a scout takes, at the latest, on the walk the router serves from
@@ -3108,9 +3120,16 @@ fn pricing_decision(world: &World) -> bool {
         .is_some_and(|phase| phase == 0)
 }
 
-/// Whether a scout of `home` in a row below `row` is already walking to
-/// `point`.
+/// Whether another scout of `home` has the cell scanned from `point` for its
+/// own, so that the scout in `row` leaves it alone: one in a row below `row`
+/// that is walking there, or any that has scanned it and is still to tell it.
+/// The second keeps a Stake's scouts sharing the work: each would scan again
+/// what the other had scanned until one was home (M7's `sense1c-ground`). A
+/// scout that dies on the way claims nothing, and the cell is open again.
 fn claimed(world: &World, home: BeaconId, row: usize, point: [Fx; 3]) -> bool {
+    if cell_of(column_of(point)).is_some_and(|cell| world.carried_by_another(home, row, cell)) {
+        return true;
+    }
     let units = world.units();
     units
         .kinds()
