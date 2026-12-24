@@ -50,8 +50,9 @@
       {"pointer": "/declarative/route/1/place_beacon/at/covering", "label": "Which scrap seam the raid post covers: the nearest one to your core, or one by name"},
       // Why: the target is the raid. A name is a fixed target, pinned at the
       // seal; the nearest enemy beacon is chosen at launch; the enemy commander
-      // is followed while any of your units sees it.
-      {"pointer": "/declarative/route/1/place_beacon/initial/mandate/attack/target", "label": "What to raid: the nearest enemy beacon you know of, an enemy beacon by name, the enemy commander, or a voxel"},
+      // is followed while the raiders see it, and otherwise sought where the
+      // raid's own beacon last knew it to be, while that look is recent.
+      {"pointer": "/declarative/route/1/place_beacon/initial/mandate/attack/target", "label": "What to raid: the nearest enemy beacon the raid's own beacon knows of, an enemy beacon by name, the enemy commander, or a voxel"},
       // Why: the raiders gather here before they launch, and regroup here
       // after the raid.
       {"pointer": "/declarative/route/1/place_beacon/initial/mandate/attack/staging", "label": "Where the raiders gather before they launch: a voxel"},
