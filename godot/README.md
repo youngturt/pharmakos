@@ -118,11 +118,16 @@ and Continue leaves the recap. What each connection sends and when — the pacer
 clock reported four times a second outside a Push, the keep-alive — is the bridge's
 (`crates/client-gdext/src/rig.rs` and `pacer.rs`), not GDScript's.
 
-**The test view, by hand.** The lobby never asks a match for the gateway's test switch
-(`docs/design/sensing.md`, section 7), so its Test view button shows only when the host is
-started with `gamectl host --unreported-view`. Point `--gamectl=` at a small script that runs the
-real `gamectl` with the arguments it was given, adding `--unreported-view` when the first is
-`host`. In a Push the button then turns it, and the banner says when it is on.
+**The test view, by hand.** A match has the gateway's test switch (`docs/design/sensing.md`,
+section 7) only when its host is started with it, which the client does only when it is started
+with `--unreported-view` itself, for tests on this machine:
+
+```sh
+godot --path godot -- --unreported-view --gamectl=<target>/debug/gamectl[.exe] --root=<repository>
+```
+
+The lobby then shows its Test view button, which turns the switch in a Push, and the banner says
+when it is on.
 
 The same run with no human, headless, is CI's live acceptance:
 

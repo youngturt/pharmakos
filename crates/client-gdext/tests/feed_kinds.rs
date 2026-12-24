@@ -50,6 +50,7 @@ fn every_kind_the_director_watches_is_a_sim_event_kind() {
     let unknown: Vec<&str> = RULES
         .events
         .iter()
+        .chain(RULES.news)
         .map(|(kind, _)| *kind)
         .filter(|kind| !names.iter().any(|name| name == kind))
         .collect();
@@ -80,7 +81,12 @@ fn every_kind_the_ear_hears_is_a_sim_event_kind_listed_once() {
 
 #[test]
 fn the_director_lists_each_kind_once() {
-    let mut kinds: Vec<&str> = RULES.events.iter().map(|(kind, _)| *kind).collect();
+    let mut kinds: Vec<&str> = RULES
+        .events
+        .iter()
+        .chain(RULES.news)
+        .map(|(kind, _)| *kind)
+        .collect();
     let listed = kinds.len();
     kinds.sort_unstable();
     kinds.dedup();

@@ -793,6 +793,8 @@ func _on_received(answer: Dictionary) -> void:
 		# An ended match keeps its save and its id stays taken (item 113 (11)): the lobby
 		# forgets it, so Resume does not replay its last Push.
 		_forget()
+	for stake in answer.get("homecomings", []):
+		vista.news_came_home(stake)
 	for row in answer.get("events", []):
 		_rows.append(event_text_of(row))
 	while _rows.size() > EVENT_ROWS:

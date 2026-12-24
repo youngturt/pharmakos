@@ -80,6 +80,7 @@ use crate::editor_view::{
 };
 use crate::engine::ChunkRenderer;
 use crate::error::BridgeError;
+use crate::homecoming::Homecomings;
 use crate::pacer::{WallClock, clock_text};
 use crate::panics::PanicCounter;
 use crate::playtest::{self, Another, CameraMove, ExportFailure, Recorder, Understood};
@@ -135,6 +136,9 @@ pub struct PharmakosBridge {
     /// The match's sounds (`crate::sound`): the cues heard from the feed's rows and each
     /// complete view the bridge takes, waiting for `sound_cues`.
     ear: Ear,
+    /// The homecomings told in this Push (`crate::homecoming`): what the ear, the director and the
+    /// vista's ring are each handed once.
+    homecomings: Homecomings,
     /// The lobby's switch for how each round's Lull opens the editor (M4's `draft2`): kept
     /// across matches and handed to each match's editor at `watch_begin`.
     round_opens: crate::steward_draft::RoundOpens,
@@ -176,6 +180,7 @@ impl INode3D for PharmakosBridge {
             narrator: crate::narrator::Narrator::default(),
             watching: crate::narrator::Watching::default(),
             ear: Ear::default(),
+            homecomings: Homecomings::default(),
             round_opens: crate::steward_draft::RoundOpens::default(),
         }
     }
@@ -339,7 +344,7 @@ impl PharmakosBridge {
             let vertices = surface.vertex_count();
             let indices = surface.indices().len();
             if let Some(renderer) = renderer.as_mut() {
-                renderer.upload(index, [origin.x, origin.y, origin.z], &surface)?;
+                renderer.upload(index, [origin.x, origin.y, origin.z], &surface, false)?;
             }
             Ok::<(usize, usize), BridgeError>((vertices, indices))
         });
@@ -550,6 +555,7 @@ impl PharmakosBridge {
                         view::chunk_slot(chunk),
                         corner.map(|value| value as f32),
                         &surface,
+                        true,
                     )?;
                 }
                 uploaded = uploaded.checked_add(1).ok_or(BridgeError::CountOverflow {
@@ -573,6 +579,20 @@ impl PharmakosBridge {
             None => {}
         }
         report
+    }
+
+    /// Moves the changed chunks' cross-fades on by `delta` seconds (`crate::fade`; M7's
+    /// `sense4-news`), an infinite one to their end, and returns how many go on.
+    #[func]
+    fn view_fade(&mut self, delta: f32) -> Variant {
+        let Some(mut renderer) = self.renderer.take() else {
+            return count_of(0);
+        };
+        let fading = self
+            .panics
+            .guard_or("view_fade", 0, || renderer.advance(delta));
+        self.renderer = Some(renderer);
+        count_of(fading)
     }
 
     /// The map's extent in voxels, in the MESHER's axes (y up); zero before a keyframe.
@@ -606,6 +626,12 @@ impl PharmakosBridge {
         // And nothing of the last match is on screen or waits to be.
         self.narrator = crate::narrator::Narrator::default();
         self.watching = crate::narrator::Watching::default();
+        self.homecomings = Homecomings::default();
+        // Its ground is drawn at once, not faded in from the last match's.
+        if let Some(mut renderer) = self.renderer.take() {
+            let _ = self.panics.guard("fade_forget", || renderer.match_begun());
+            self.renderer = Some(renderer);
+        }
     }
 
     /// Connection `link` (0 admin, 1 seat) is open.
@@ -765,7 +791,8 @@ impl PharmakosBridge {
     /// Reads one text frame from connection `link`.
     ///
     /// Returns `phase`, `phase_changed`, `events` (new event-list rows, each a dictionary
-    /// `{clock, kind, text, ledger, line}`: `event_row_dictionary`),
+    /// `{clock, kind, text, ledger, line}`: `event_row_dictionary`), `homecomings` (the voxel of
+    /// each Stake news was brought to in a watched Push, once each: `crate::homecoming`),
     /// `error` (the gateway's refusal, empty when there was none) and, for a `get_view`
     /// answer, `view`: what `view_apply` returns for the same result. An empty dictionary
     /// means the frame could not be read, and the reason is in the log. A `link` no connection
@@ -826,7 +853,10 @@ impl PharmakosBridge {
             let _ = self.panics.guard("sound_rebase", || self.ear.rebase());
         }
         if phase_changed && phase == Phase::Push.name() {
-            let _ = self.panics.guard("sound_push", || self.ear.push_began());
+            let _ = self.panics.guard("sound_push", || {
+                self.ear.push_began();
+                self.homecomings.push_began();
+            });
         }
         let now = self.wall.now_us();
         let _ = self
@@ -844,6 +874,7 @@ impl PharmakosBridge {
         let _ = self.panics.guard("narrator_rows", || {
             self.narrator.rows(now, &events, hearing);
         });
+        let stakes = self.news_came_home(now, &events, hearing);
         let mut report = VarDictionary::new();
         report.set(&"phase".to_variant(), &phase.to_variant());
         report.set(&"phase_changed".to_variant(), &phase_changed.to_variant());
@@ -852,6 +883,7 @@ impl PharmakosBridge {
             rows.push(&event_row_dictionary(row).to_variant());
         }
         report.set(&"events".to_variant(), &rows.to_variant());
+        report.set(&"homecomings".to_variant(), &stakes.to_variant());
         report.set(
             &"error".to_variant(),
             &text_or_empty(error.as_deref()).to_variant(),
@@ -2898,12 +2930,31 @@ impl PharmakosBridge {
             .as_ref()
             .is_some_and(|rig| rig.phase() == Phase::Push && !rig.skipping())
     }
+
+    /// Hands the homecomings among `rows` to the director and the ear, and returns the voxel of
+    /// each one's Stake.
+    fn news_came_home(&mut self, now: u64, rows: &[EventRow], hearing: bool) -> VarArray {
+        let homecomings = self.panics.guard_or("homecoming_rows", Vec::new(), || {
+            let homecomings = self.homecomings.rows(rows, hearing);
+            self.director.homecomings(now, &homecomings);
+            self.ear.homecomings(&homecomings);
+            homecomings
+        });
+        let mut stakes = VarArray::new();
+        for home in homecomings {
+            let [x, y, z] = home.stake;
+            stakes.push(&Vector3i::new(x, y, z).to_variant());
+        }
+        stakes
+    }
 }
 
 /// One event-list row as a dictionary: `clock`, `kind`, `text` as the feed sent them,
 /// `ledger` (whether it is one of the Ledger's memos, which the lobby draws under the
 /// Ledger's speaker word), `line`, the row as an ordinary event's is drawn, and `at`, the
-/// voxel where it happened as the feed told it, present only where the feed told one.
+/// voxel where it happened as the feed told it, present only where the feed told one; and, on a
+/// row told later than it was seen, `late` and, where it was brought to one of the seat's Stakes,
+/// that Stake's voxel, `told_at`.
 fn event_row_dictionary(row: &EventRow) -> VarDictionary {
     let mut one = VarDictionary::new();
     one.set(&"clock".to_variant(), &row.clock.to_variant());
@@ -2921,6 +2972,15 @@ fn event_row_dictionary(row: &EventRow) -> VarDictionary {
     // Only where the gateway sent a caption (the watch pass's W4), as sent.
     if let Some(caption) = &row.caption {
         one.set(&"caption".to_variant(), &caption.to_variant());
+    }
+    if row.late {
+        one.set(&"late".to_variant(), &true.to_variant());
+    }
+    if let Some([x, y, z]) = row.told_at {
+        one.set(
+            &"told_at".to_variant(),
+            &Vector3i::new(x, y, z).to_variant(),
+        );
     }
     one
 }
