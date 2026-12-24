@@ -5270,6 +5270,40 @@ fn the_mask_follows_the_seen_cells() {
     );
 }
 
+/// Decided: a layout's sensors look as the match opens, so the first Lull of a
+/// laid-out match and the same Lull resumed from its save quote one time.
+#[test]
+fn a_layouts_sensors_open_the_mask_as_a_restore_does() {
+    use pharmakos_sim::runner::{Layout, LayoutBeacon, Runner};
+    let world = harness_world(0);
+    let pair = in_the_field(&world);
+    let (x, y) = world.surface().coord_of(pair.1);
+    let shown = |world: &World| {
+        let unseen = world.grounds().unseen(OURS).expect("a seat");
+        unseen.iter().filter(|unseen| !**unseen).count()
+    };
+    let bare = shown(&world);
+    let before = quoted(&world, OURS, pair).expect("a way");
+    let mut runner = Runner::new(world).expect("a runner");
+    runner
+        .seed_layout(&Layout {
+            beacons: vec![LayoutBeacon {
+                seat: OURS,
+                column: [x, y],
+                mandate: pharmakos_sim::seams::MandateKind::Survey,
+                units: Vec::new(),
+            }],
+        })
+        .expect("the lobby takes a layout");
+    let live = runner.world();
+    assert!(shown(live) > bare, "the Stake sees the ground round it");
+    let quote = quoted(live, OURS, pair).expect("a way");
+    assert!(quote.cost < before.cost, "ground in sight is no bound");
+    let resumed = resumed_from(live);
+    assert_eq!(live.grounds().unseen(OURS), resumed.grounds().unseen(OURS));
+    assert_eq!(quoted(&resumed, OURS, pair), Some(quote));
+}
+
 /// The graph a seat's turns mend beside the true one, some clusters copied from
 /// it and some searched again, is the graph its ground builds whole. The ground
 /// moves between what a seat is told and its turn, so both happen.

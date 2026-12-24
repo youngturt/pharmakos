@@ -518,8 +518,9 @@ impl World {
     /// Take what each seat's sensors see as the match opens out of its mask, on
     /// a world no tick has been played on: its first Lull comes before its first
     /// look. The first tick makes the masks the seen cells' again
-    /// ([`World::begin_tick`]).
-    pub(super) fn open_the_masks(&mut self) {
+    /// ([`World::begin_tick`]). Asked when the world is made, once a layout is
+    /// placed on it, and on a restore.
+    pub(crate) fn open_the_masks(&mut self) {
         if self.tick != crate::world::Tick::ZERO {
             return;
         }

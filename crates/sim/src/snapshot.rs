@@ -1787,6 +1787,8 @@ impl<'w> ClosedForLayout<'w> {
             settings,
             machines,
         )?;
+        // The layout's sensors look as the match opens too.
+        world.open_the_masks();
         Ok(Closed(world))
     }
 }
