@@ -153,8 +153,9 @@ const BOOK_SIZE := Vector3(1.4, 0.3, 1.0)
 ## What the view says of tampering (M6's tamp4a; study.md, sections 3.4, 3.5 and 3.7), each a
 ## mark over the thing it is said of: a Stake in doubt, over its book; a stripped gun, or a core
 ## whose gun is; and a contact no Stake out of doubt has marked, which is hollow (M7's sense4-seen)
-## and whose mark lines are fainter too and do not run. A commander at work by hand on another seat's gun or key-core has the gateway's
-## words and the time left over it, and a line to the work, in dashes until the work starts.
+## and whose mark lines are fainter too and do not run. A commander at work by hand on another seat's
+## gun or key-core has the gateway's words and the time left over it, and a line to the work, in dashes
+## until the work starts.
 ## PLACEHOLDER: the tampering marks' looks and colours — OWNER, at M6's demo.
 const TAMPER_LIFT := HOLDFAST_LIFT + BOOK_LIFT * 2.0
 const TAMPER_PIXEL := 0.06
@@ -479,8 +480,8 @@ func marked_by(id: String) -> Array:
 ## ground the view does not hold (dashed when it is broken), the cross of every cut, over the
 ## column the view sent and on its ground when the run is held, and every mark's dashed line from
 ## its Stake's top to what it marked, a unit, a structure or a Stake, in sight or remembered, its
-## dashes running towards it, or fainter and still where the view says the contact is unconfirmed; and the line from a commander at work by hand to its
-## work (M6's tamp4b). A cable whose run's ground is
+## dashes running towards it, or fainter and still where the view says the contact is unconfirmed; and
+## the line from a commander at work by hand to its work (M6's tamp4b). A cable whose run's ground is
 ## held is a ribbon (`_build_ribbons`, once a view). A line from a Stake that is not drawn is not
 ## drawn either.
 func _draw_links() -> void:
@@ -894,7 +895,7 @@ static func dress_remembered(node: Node3D, row: Dictionary) -> void:
 	if row.get("unconfirmed", false):
 		_set_hollow(node, colour, true)
 		var tag := _mark("Unconfirmed", Strings.text("mark_unconfirmed"), DOUBT_COLOUR, NEWS_PIXEL, 0.0)
-		tag.position = words.position + Vector3(0.0, NAME_LIFT * 2.0, 0.0)
+		tag.position = words.position + Vector3(0.0, NAME_LIFT * 3.0, 0.0)
 		node.add_child(tag)
 		return
 	node.add_child(_outline(body, colour))
