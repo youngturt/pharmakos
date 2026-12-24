@@ -320,20 +320,21 @@ PLACEHOLDER for S6.
   drone, a Sentry and a second enemy drone have neither.
 
 `expected.last_sightings.png` and `expected.unconfirmed.png` are the shots M7's `sense4-seen`
-(pull request #432) added, both from workflow run 51484982739 at `9e9558e0`, taken and looked at the
-same way; red-channel variance **1729** and **1793**. They draw what the seat remembers of the others,
+(pull request #432) added, both from workflow run 51497205399 at `6cebc736`, taken and looked at the
+same way; red-channel variance **1739** and **1784**. They draw what the seat remembers of the others,
 `godot/fixtures/view_last_sightings.jsonl` and `view_unconfirmed.jsonl`, over the same ground, with
 one script, which holds the mark lines' running dashes still. In both a tall glowing yellow Stake
 with its orange ring and the commander in the seat's teal are the seat's own, in sight.
 
 * `expected.last_sightings.png`: a page of a Push. Down the right four raiders stand at the four
   steps, "Raider, seen 0:20 ago", "seen 1:20 ago", "seen 3:40 ago, told 1:00 ago" and "seen 6:40
-  ago", each greyer than the one before and edged in the enemy's red. "Unit, seen 2:10 ago" is one of
-  no told kind; "Mortar, seen 4:00 ago, told 1:00 ago" is a round one at the bottom left; "Stake e_02,
-  seen 6:20 ago" is a tall post of dark ash edged in red, and does not glow.
+  ago", each greyer than the one before and edged in the enemy's red. "Commander, seen 2:10
+  ago" is a larger body among them; "Mortar, seen 4:00 ago, told 1:00 ago" is a round one at the bottom
+  left; "Stake, seen 6:20 ago", which no Lull has named yet, is a tall post of dark ash edged in red,
+  and does not glow.
 * `expected.unconfirmed.png`: a page of a Lull. A tall Stake ("Stake e_03, last seen 4:00 ago, told
   1:00 ago"), a raider with both ages, a mortar and a raider in sight with its green bar are hollow,
-  thin red edges with the ground showing through, each under an amber "unconfirmed". The raider that
+  thin red edges with the ground showing through, each under an amber "unconfirmed" clear of the words below it. The raider that
   is not, "last seen 0:45 ago", is solid under its ash. Pink dashes run from the seat's Stake to the
   red Generator in sight and to the ashen one, "Generator, last seen 3:20 ago", and a fainter line to
   the hollow raider in sight.
