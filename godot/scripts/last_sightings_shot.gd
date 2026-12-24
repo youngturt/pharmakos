@@ -73,6 +73,10 @@ func _ready() -> void:
 		if draws > DRAIN_LIMIT:
 			_fail("the drain queue never emptied: %d chunks still waiting" % vista.pending)
 			return
+	# The marks' dashes run with the clock, so they are held where they start.
+	vista.set_process(false)
+	vista._pulse = 0.0
+	vista._draw_links()
 	for i in SETTLE_DRAWS:
 		await get_tree().process_frame
 	var caught: Variant = vista.bridge.caught_panics()

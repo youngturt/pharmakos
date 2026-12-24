@@ -1419,6 +1419,8 @@ static func _set_hollow(node: Node3D, colour: Color, hollow: bool) -> void:
 	if hollow:
 		var frame := _strips(points, HOLLOW_WIDTH, Color(colour.r, colour.g, colour.b))
 		frame.name = "Hollow"
+		# The lowest edges lie on the ground, not half in it.
+		frame.position = Vector3(0.0, HOLLOW_WIDTH, 0.0)
 		node.add_child(frame)
 	else:
 		node.remove_child(drawn)
