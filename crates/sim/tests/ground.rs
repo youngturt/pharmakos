@@ -605,20 +605,30 @@ fn a_cell_a_raider_saw_is_still_unexplored() {
 fn a_survey(world: &mut World, at: [i32; 2]) -> (BeaconId, Vec<u32>) {
     let on_it = on(world, at);
     let post = stake(world, OURS, on_it);
-    let row = at[1].div_euclid(16) * 16 + 8;
-    let first = at[0].div_euclid(16) * 16 + 8 - 32;
-    let middles: Vec<[i32; 2]> = (0..3).map(|cell| [first - 16 * cell, row]).collect();
-    let short = |c: i32| i16::try_from(c).unwrap();
-    let area = ColumnBox::new(
-        [short(first - 34), short(row - 2)],
-        [short(first + 2), short(row + 2)],
-    );
+    let cells = probe(world, post, at, &[[-2, 0], [-3, 0], [-4, 0]]);
+    (post, cells)
+}
+
+/// Give `post`, on the column `at`, a probe area over the scan columns of the
+/// cells that lie `from` its own, a row of neighbours, and answer them.
+fn probe(world: &mut World, post: BeaconId, at: [i32; 2], from: &[[i32; 2]]) -> Vec<u32> {
+    let middle = |cells: [i32; 2], axis: usize| (at[axis].div_euclid(16) + cells[axis]) * 16 + 8;
+    let middles: Vec<[i32; 2]> = from
+        .iter()
+        .map(|cells| [middle(*cells, 0), middle(*cells, 1)])
+        .collect();
+    let end = |axis: usize, past: i32| {
+        let along = middles.iter().map(|middle| middle[axis] + past);
+        let end = if past < 0 { along.min() } else { along.max() };
+        i16::try_from(end.expect("a cell")).unwrap()
+    };
+    let area = ColumnBox::new([end(0, -2), end(1, -2)], [end(0, 2), end(1, 2)]);
     let place = on(world, middles[0]);
     let area = area.expect("a box the right way out");
     world
         .add_area(post, AreaKind::Probe, place, area)
         .expect("the probe area fits");
-    (post, middles.into_iter().map(cell).collect())
+    middles.into_iter().map(cell).collect()
 }
 
 /// The ticks `area_surveyed` was told to seat 0 on, and where.
@@ -670,14 +680,24 @@ fn a_scouts_explored_cells_reach_its_seat_with_its_report() {
 
 /// Decided: a scout asks the cells it carries before its seat's, so it goes on
 /// to the next cell and is never sent back to one it has scanned; nor is
-/// another scout of its Stake, so the two share the cells between them.
+/// another scout of its Stake sent to one the first carries, so the two share
+/// the cells between them. The two scouts' cells lie west and north of the
+/// Stake, so neither passes over the other's.
 #[test]
-fn a_scout_does_not_scan_the_cell_it_carries_again() {
-    for scouts in [1, 2] {
+fn a_scout_does_not_scan_a_cell_it_or_another_carries_again() {
+    for (scouts, sides) in [
+        (1, &[&[[-2, 0], [-3, 0], [-4, 0]][..]][..]),
+        (2, &[&[[-4, 0]], &[[0, -4]]]),
+    ] {
         let world = world_of(2, LONG);
         let at = field(&world);
         let mut runner = pushing(world);
-        let (post, cells) = a_survey(runner.world_mut(), at);
+        let place = on(runner.world(), at);
+        let post = stake(runner.world_mut(), OURS, place);
+        let cells: Vec<u32> = sides
+            .iter()
+            .flat_map(|side| probe(runner.world_mut(), post, at, side))
+            .collect();
         let stands = on(runner.world(), at);
         let scouts: Vec<UnitId> = (0..scouts)
             .map(|_| unit(runner.world_mut(), post, UnitKind::Scout, stands))

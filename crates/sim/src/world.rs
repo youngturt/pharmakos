@@ -2010,7 +2010,8 @@ impl World {
         &self.explored
     }
 
-    /// The explored table, to write: S2's `surv` marks cells through it.
+    /// The explored table, to write directly. A run writes it as a seat is told
+    /// ([`World::mark_explored`]).
     pub(crate) const fn explored_mut(&mut self) -> &mut crate::tables::ExploredTable {
         &mut self.explored
     }

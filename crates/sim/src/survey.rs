@@ -64,14 +64,18 @@
 //!
 //! * **Explored ground** is the per-seat explored table over coarse cells
 //!   [`CELL_VOXELS`] columns square ([`cell_of`]). A Survey scout marks a
-//!   cell for its seat on a decision tick its sensor is on when it stands on
+//!   cell on a decision tick its sensor is on when it stands on
 //!   the cell's scan column ([`record_sightings`]): the cell's centre column,
 //!   brought inside the first of its beacon's probe areas the cell overlaps,
 //!   the place it looks round the cell from. Only a Survey beacon's scouts
 //!   mark: a Defend beacon's pickets warn, they do not survey
-//!   ([`World::survey_scout_sensor`]). A cell once explored stays explored,
-//!   and each mark writes the tick it was made on, so a scout standing on the
-//!   scan column again renews it.
+//!   ([`World::survey_scout_sensor`]). The mark is news like any look
+//!   ([`World::mark_explored`]; M7's `sense1c-ground`): in the field the scout
+//!   carries it home, a group cut off from its core keeps it until it is
+//!   joined, and only then is it in its seat's table. A scout that falls on
+//!   the way takes its marks with it. A cell a seat was told of stays
+//!   explored, and each mark keeps the tick it was made on, so a scout
+//!   standing on the scan column again renews it.
 //! * **The re-scan** (S3's plan, decision 7, ruled by item 154 (4); S3's
 //!   `pred`): an explored cell is **due** again once it is older than reach
 //!   memory (`verifier.reach_memory_ms`), the one clock a seat's Attack
@@ -83,7 +87,9 @@
 //!   beacon's probe areas, ties to the lowest cell: to the cell's scan column,
 //!   when that column is ground the scout can reach (the router's own
 //!   connectivity oracle), so a scan never sends a scout to a column it cannot
-//!   stand on.
+//!   stand on. Which cells are explored it asks of its own marks and its
+//!   Stake's group's before its seat's ([`World::explored_as_known`]), so it
+//!   is not sent back to a cell it has just scanned.
 //! * **The refresh pass.** The sightings a seat holds are re-checked before
 //!   the next Lull, so that its playbook is written on fresh knowledge
 //!   (decisions-log item 13; never cut, item 144 (11); the sentence binds the
@@ -146,21 +152,22 @@
 //!   now is no destination. The walk itself is the router's: a route that
 //!   prices a known threat's range is `AVOID_KNOWN_THREATS`, S2's `atk`'s.
 //!   A scout walking to a cell's scan column when its seat sees a gun over
-//!   that column has looked at the cell: the cell is marked on that tick as a
-//!   scan marks it ([`seen_under_a_gun`]), so it is due again only once the
+//!   that column has looked at the cell: the scout marks the cell on that tick as a
+//!   scan does ([`seen_under_a_gun`]), so it is due again only once the
 //!   mark is older than reach memory, and until then it draws no scout back.
 //!   That holds a scout's walk steady although which cells are open moves
 //!   with what its seat sees on the tick: every cell under a gun turns a
 //!   scout once, at the edge of its sight, and then waits out reach memory.
 //! * **Several scouts** share the work: a sighting is in one scout's list (the
-//!   refresh pass above), and a cell a scout of the same beacon in
-//!   a lower row is already walking to is not scanned again.
+//!   refresh pass above), and a scout leaves alone a cell that another of the
+//!   same beacon in a lower row is already walking to, or that any other of
+//!   them has scanned and is still to tell ([`claimed`]).
 //! * **Arrival.** A scout that has reached the place it was sent to parks
 //!   there, so the wandering a unit at the end of its route is given
 //!   ([`World`]'s arrival draw) does not carry it off before it looks.
-//! * **Reporting back** is three private feed lines: `area_surveyed` when a
-//!   scout's mark takes its beacon's last scannable cell (a mark from the
-//!   cell's scan column, or the mark of a cell seen to lie under a gun),
+//! * **Reporting back** is three private feed lines: `area_surveyed` when the
+//!   seat is told of its beacon's last scannable cell (by a mark from the
+//!   cell's scan column, or by that of a cell seen to lie under a gun),
 //!   `enemy_beacon_found`
 //!   for an enemy beacon its seat holds no sighting of, and
 //!   `sighting_refreshed` for a sighting older than [`REFRESH_INTERVAL`] a
@@ -2050,8 +2057,8 @@ fn note_listed(world: &mut World, seat: SeatId, lists: &Lists) {
 ///    which prices the served legs on a [`pricing_decision`] only and reads
 ///    the octile bounds alone on any other, setting the scout off unpriced
 ///    when they leave no time). Every other scout
-///    scans: the nearest unexplored cell no lower-row scout of its beacon is
-///    walking to; with none, a cell due a re-scan (decision 7); with none, it
+///    scans: the nearest unexplored cell no other scout of its beacon has for
+///    its own ([`claimed`]); with none, a cell due a re-scan (decision 7); with none, it
 ///    idles at its beacon. "Scan first" stays the rule: only the scouts a list
 ///    needs leave the scan.
 ///
