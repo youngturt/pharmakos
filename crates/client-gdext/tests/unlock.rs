@@ -13,7 +13,9 @@
 //!
 //! Every GDScript file under `godot/` and every Rust file of this crate is read with its
 //! comments removed, and none may name fog or a reveal in code or in a string. The
-//! comments are allowed to — several of them say that this client has none.
+//! comments are allowed to — several of them say that this client has none. The gateway's
+//! test switch (`set_unreported_view`, M7's `sense4-own`) is a request like any other: what the
+//! view then holds is the gateway's, and the scan is the same.
 
 #![allow(
     clippy::expect_used,

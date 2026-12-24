@@ -215,6 +215,7 @@ pub(crate) fn state_dictionary(editor: &Editor) -> VarDictionary {
         "this_round",
         text_or_empty(editor.this_round()).to_variant(),
     );
+    put("units_out", text_or_empty(editor.units_out()).to_variant());
     put("size", size_dictionary(editor.size_meter()).to_variant());
     put("door", editor.door().name().to_variant());
     // Why each check will not come, by its line: `{"rows": {"key", "detail"}, ...}`, the

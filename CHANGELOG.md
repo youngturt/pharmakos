@@ -50,7 +50,8 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **In a Push, your machines out of touch are shown where they last reported** (decisions-log item
   366), with how long ago, and so is a Stake cut off from your core. You learn that one was lost when
   the news reaches you, at the latest in the next Lull. Your commander is always shown live, and so
-  are your `$` and `kW`.
+  are your `$` and `kW`. They are drawn under ash that thickens as the report ages (item 374), a
+  Stake cut off says how long there has been no word, and in a Lull a unit still out says so.
 - **Every built-in opponent sends scouts in its first round** (decisions-log item 364), before it
   builds outward, so it looks for you from the start. Your own Steward's draft does the same. The
   price is that Easy's first Generator usually comes a round later.

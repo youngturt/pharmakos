@@ -9,7 +9,7 @@ SPDX-License-Identifier: GPL-3.0-or-later AND (MIT OR Apache-2.0)
 the wizard's first page (T19's shots) were committed and compared by T20, when
 the `screenshot` step became required.
 
-Eleven files, and none of them is compared by the `golden` step
+Thirteen files, and none of them is compared by the `golden` step
 (`xtask/src/golden.rs` lists `vista/` in `SELF_COMPARED_AREAS`):
 
 | File | Compared by | Re-baselined with |
@@ -18,6 +18,7 @@ Eleven files, and none of them is compared by the `golden` step
 | `expected.rows.png` | the same | the same |
 | `expected.wizard.png` | the same | the same |
 | `expected.ring.png`, `expected.lobby.png`, `expected.templates.png`, `expected.playtest.png`, `expected.rule_list.png`, `expected.picker.png` | the same | the same |
+| `expected.out_of_touch.png`, `expected.test_view.png` | the same | the same |
 | `expected.geometry.txt` | `crates/client-gdext/tests/vista_fixture.rs`, byte for byte, on every leg | `PHARMAKOS_BLESS_VISTA=1 cargo test -p pharmakos-client-gdext` |
 | `expected.events.txt` | `crates/client-gdext/tests/event_list.rs`, byte for byte, on every leg | the same |
 
@@ -104,7 +105,7 @@ north coordinates is nearest the camera).
 
 Decisions-log item 105 (5): every PNG golden here is rendered by CI's Linux
 run, never on a developer's machine. `cargo xtask screenshot` stages the
-extension, renders every shot (nine, from S3's `cert3`) and only then checks them, so a shot whose
+extension, renders every shot (eleven, from M7's `sense4-own`) and only then checks them, so a shot whose
 golden is missing is still rendered, its `actual.*.png` is uploaded in the
 `vista screenshot (linux)` job's `vista-screenshot` artefact, and the step fails
 naming it. Each shot's size and red-channel variance goes out first, as a
@@ -292,6 +293,31 @@ in `xtask/src/png.rs` apply to them as to the other three.
 
 All but the ring are flat UI panels on the placeholder theme, so a font, theme
 or layout change in Godot moves them as surely as a change to their input does.
+
+### What M7's two goldens show
+
+`expected.out_of_touch.png` and `expected.test_view.png` are the shots M7's `sense4-own`
+(pull request #429) added, committed from the `vista screenshot (linux)` job (xvfb + lavapipe,
+Godot 4.7.2): the first from workflow run 51372219468 at `5dfe69aa`, the second from run
+51396633514 at `674c6e1a`, each taken from its `vista-screenshot` artefact and looked at before it
+was committed. The runs' notices gave their red-channel variance: **2004** and **2108**. Each draws a page written by hand,
+`godot/fixtures/view_out_of_touch.jsonl` and `view_test_switch.jsonl`, over the opening
+keyframe's ground, on a flat stretch near the map's west edge. Every colour in them is an art
+PLACEHOLDER for S6.
+
+* `expected.out_of_touch.png`: at the top a Stake in touch, a tall glowing yellow post with its
+  orange ring, and by it the commander, a build drone and a Sentry in the seat's teal, each with
+  its green bar. A dashed light-blue cable runs from it to the cut, a small red cross, and on to
+  the cut-off Stake: "b_02: no word for 3:40", its top still glowing, its post dark ash three
+  quarters of the way up, and no ring. Its Sentry says "last report 3:40 ago". Down the right
+  four drones stand at the four steps, "last report 0:20 ago", "1:20", "3:40" and "6:40", each
+  greyer than the one before and edged in teal. Nothing at a last report has a bar.
+* `expected.test_view.png`: the lobby in a Push. A white banner across the top reads "Test view:
+  what your machines see, not yet told", and under it is the watch strip with its Test view
+  button down. A Stake, the cut in its cable, an own drone, an enemy drone and an enemy Sentry
+  each have an "unreported" tag and a white dashed outline (dashes along the cable, whose cut and
+  tag are three quarters of the way to the cut-off Stake); the other Stake, the commander, a
+  drone, a Sentry and a second enemy drone have neither.
 
 ### What a diff in the PNG means
 

@@ -45,6 +45,10 @@ const TEXT := {
 	"lobby_ready_asking": "Asking the gateway whether you hold a seal this round...",
 	"lobby_ready_not_told": "Not told whether you hold a seal this round: the gateway refused to say ({detail}). Ready still ends your Lull.",
 	"lobby_continue": "Continue",
+	# The gateway's test switch (M7's sense4-own), and the banner while the view says it is on.
+	"lobby_test_view": "Test view",
+	"lobby_test_view_hint": "For testing: in a Push, also shows what your machines see before they have told you.",
+	"lobby_test_view_banner": "Test view: what your machines see, not yet told",
 	"lobby_director": "Director",
 	"lobby_volume": "Volume",
 	"lobby_mute": "Mute",
@@ -421,6 +425,7 @@ const TEXT := {
 	"call_word_plan": "editor",
 	"call_word_meter": "meter",
 	"call_word_recap": "recap",
+	"call_word_test_view": "test switch",
 	# A connection closed on a call itself (close code 1009 and its kin): that call
 	# is not sent again, and the line says so.
 	"unchecked_closed_on": "Not checked: the connection closed on this check (code {detail}: too big for one side to read, or unreadable); it is not sent again until the text changes or the next phase.",
@@ -603,6 +608,8 @@ const TEXT := {
 	# "This round" is the gateway's own sentence, shown as it came under this heading; with
 	# no sentence the heading is hidden, never replaced by a claim of the client's own.
 	"this_round_heading": "This round",
+	# The gateway's sentence of the seat's units still out, shown as it came under this heading.
+	"units_out_heading": "Still out",
 	"chips_heading": "What the map reads now",
 	"chips_waiting": "Reading the map...",
 	"chips_none": "No step names a vent or a seam.",
@@ -652,6 +659,13 @@ const TEXT := {
 	"beacon_in_doubt": "{said}; in doubt until your commander scans it",
 	"beacon_stripped": "{said}; its gun is stripped",
 	"structure_stripped": "{title} (stripped)",
+	# The seat's news of a thing as the view sent it (M7's sense4-own), each time as sent.
+	"report_unit": "last report {age} ago",
+	"report_stake": "{name}: no word for {age}",
+	"report_untold": "unreported",
+	"report_still_out": "not yet reported",
+	"report_step_unnamed": "The age step {step} has no drawing.",
+	"beacon_last_report": "{said}; no word for {age}",
 	"mark_doubt": "?",
 	"mark_stripped": "!",
 	"mark_unconfirmed": "?",

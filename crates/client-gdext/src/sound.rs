@@ -299,6 +299,7 @@ mod tests {
             line: None,
             tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }
     }
 

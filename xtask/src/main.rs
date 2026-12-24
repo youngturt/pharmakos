@@ -518,7 +518,9 @@ struct Shot {
 /// items 161 (6), 162 (5), 182 (9) and 200 (5)): the beacon's ring at its base
 /// and grown by a Resonance Spire, the lobby's Probation words, the template
 /// list with its guided pick, Playtest mode and its survey, the rule list with
-/// its chips, and the condition picker with a locked entry.
+/// its chips, and the condition picker with a locked entry. M7's `sense4-own`
+/// adds two, each from a view page written by hand under `godot/fixtures/`: a
+/// seat's own things out of touch, and the test view with its banner.
 const SHOTS: &[Shot] = &[
     Shot {
         name: "vista",
@@ -581,6 +583,20 @@ const SHOTS: &[Shot] = &[
         scene: "res://scenes/picker_shot.tscn",
         golden: "tests/golden/vista/expected.picker.png",
         actual: "golden/vista/actual.picker.png",
+        min_variance: png::MIN_VARIANCE,
+    },
+    Shot {
+        name: "out_of_touch",
+        scene: "res://scenes/out_of_touch_shot.tscn",
+        golden: "tests/golden/vista/expected.out_of_touch.png",
+        actual: "golden/vista/actual.out_of_touch.png",
+        min_variance: png::MIN_VARIANCE,
+    },
+    Shot {
+        name: "test_view",
+        scene: "res://scenes/test_view_shot.tscn",
+        golden: "tests/golden/vista/expected.test_view.png",
+        actual: "golden/vista/actual.test_view.png",
         min_variance: png::MIN_VARIANCE,
     },
 ];
@@ -8209,7 +8225,9 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
                 "templates",
                 "playtest",
                 "rule_list",
-                "picker"
+                "picker",
+                "out_of_touch",
+                "test_view"
             ]
         );
         // Each shot's scene is in the project, and the screenshot job uploads

@@ -34,7 +34,7 @@ use pharmakos_client_gdext::editor::Editor;
 use pharmakos_client_gdext::pacer::CLOCK_REPORT_US;
 use pharmakos_client_gdext::rig::{ADMIN, Outgoing, Phase, Rig, SEAT};
 use pharmakos_client_gdext::targeting::{
-    ChipArm, FeatureKind, THIS_ROUND_LEAD, chips_of, features_of,
+    ChipArm, FeatureKind, THIS_ROUND_LEAD, UNITS_OUT_LEAD, chips_of, features_of,
 };
 use pharmakos_proto::json::{self, Json};
 
@@ -307,10 +307,11 @@ fn the_briefing_golden_is_read_every_lull() {
     );
 }
 
-/// The words the client finds the "this round" sentence by are the gateway's own: if
-/// `strings::this_round` changes its lead, this fails and the client follows.
+/// The words the client finds the briefing's sentences by are the gateway's own: if
+/// `strings::this_round` or `strings::units_out` changes its lead, this fails and the client
+/// follows.
 #[test]
-fn the_this_round_lead_is_the_gateways_own_words() {
+fn the_sentences_leads_are_the_gateways_own_words() {
     let path = root()
         .join("crates")
         .join("gateway")
@@ -324,5 +325,11 @@ fn the_this_round_lead_is_the_gateways_own_words() {
         source.contains(&written),
         "crates/gateway/src/strings.rs no longer writes `{written}`; the client finds the \
          sentence by `{THIS_ROUND_LEAD}`"
+    );
+    let written = format!("Some(format!(\"{UNITS_OUT_LEAD}{{listed}}{{rest}}.\"))");
+    assert!(
+        source.contains(&written),
+        "crates/gateway/src/strings.rs no longer writes `{written}`; the client finds the \
+         sentence by `{UNITS_OUT_LEAD}`"
     );
 }
