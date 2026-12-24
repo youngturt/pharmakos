@@ -400,6 +400,12 @@ func _option_cases() -> void:
 		if got["given"] != want["given"] or String(got["text"]) != String(want["text"]) or got["repeated"] != want["repeated"]:
 			_failures.append("prefixed_arg(%s, %s) answered %s, not %s" % [JSON.stringify(case[0]), case[1], JSON.stringify(got), JSON.stringify(want)])
 	print("[watch-check] the --gamectl= and --root= reader's table: %d case(s)" % cases.size())
+	# The test switch is on the host's command line only when the launch asks for it.
+	for case in [[[], false], [["--rounds=3"], false], [["--unreported-view", "--rounds=3"], true]]:
+		var got := HostLink.host_arguments("r", PackedStringArray(case[0]))
+		var want := PackedStringArray(["host", "--root", "r"] + (["--unreported-view"] if case[1] else []))
+		if got != want:
+			_failures.append("host_arguments(%s) answered %s, not %s" % [JSON.stringify(case[0]), got, want])
 
 
 func _process(_delta: float) -> void:
