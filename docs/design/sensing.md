@@ -347,8 +347,8 @@ decided.*
   estimate. It steers; nobody walks slower. Built in the estimate (`sense1c-graph`): the way is the one
   a walk would take, each step on a column never seen costs the fog price, and a time with such a step
   in it is told as "at most". "Nearest" is ranked without it. `sense1c-walk` puts it in choosing a
-  route. A match's first Lull comes before any sensor has looked, so there the cells a seat's
-  sensors stand in sight of count as seen.
+  route. A match's first Lull comes before any sensor has looked, so there the cells in sight of a
+  seat's sensors count as seen.
 - **Rule A** (item 226 (5)): "nearest" is the soonest walk, over the ground the seat knows, to a place
   it knows of. The sim, `resolve_refs` and `estimate_route` answer alike.
 - **Vents, seams, reach and travel times** answer from the seat's ground, not the live world, and so
