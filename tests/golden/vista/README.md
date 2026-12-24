@@ -9,7 +9,7 @@ SPDX-License-Identifier: GPL-3.0-or-later AND (MIT OR Apache-2.0)
 the wizard's first page (T19's shots) were committed and compared by T20, when
 the `screenshot` step became required.
 
-Thirteen files, and none of them is compared by the `golden` step
+Fifteen files, and none of them is compared by the `golden` step
 (`xtask/src/golden.rs` lists `vista/` in `SELF_COMPARED_AREAS`):
 
 | File | Compared by | Re-baselined with |
@@ -18,7 +18,7 @@ Thirteen files, and none of them is compared by the `golden` step
 | `expected.rows.png` | the same | the same |
 | `expected.wizard.png` | the same | the same |
 | `expected.ring.png`, `expected.lobby.png`, `expected.templates.png`, `expected.playtest.png`, `expected.rule_list.png`, `expected.picker.png` | the same | the same |
-| `expected.out_of_touch.png`, `expected.test_view.png` | the same | the same |
+| `expected.out_of_touch.png`, `expected.test_view.png`, `expected.last_sightings.png`, `expected.unconfirmed.png` | the same | the same |
 | `expected.geometry.txt` | `crates/client-gdext/tests/vista_fixture.rs`, byte for byte, on every leg | `PHARMAKOS_BLESS_VISTA=1 cargo test -p pharmakos-client-gdext` |
 | `expected.events.txt` | `crates/client-gdext/tests/event_list.rs`, byte for byte, on every leg | the same |
 
@@ -105,7 +105,7 @@ north coordinates is nearest the camera).
 
 Decisions-log item 105 (5): every PNG golden here is rendered by CI's Linux
 run, never on a developer's machine. `cargo xtask screenshot` stages the
-extension, renders every shot (eleven, from M7's `sense4-own`) and only then checks them, so a shot whose
+extension, renders every shot (thirteen, from M7's `sense4-seen`) and only then checks them, so a shot whose
 golden is missing is still rendered, its `actual.*.png` is uploaded in the
 `vista screenshot (linux)` job's `vista-screenshot` artefact, and the step fails
 naming it. Each shot's size and red-channel variance goes out first, as a
@@ -294,7 +294,7 @@ in `xtask/src/png.rs` apply to them as to the other three.
 All but the ring are flat UI panels on the placeholder theme, so a font, theme
 or layout change in Godot moves them as surely as a change to their input does.
 
-### What M7's two goldens show
+### What M7's four goldens show
 
 `expected.out_of_touch.png` and `expected.test_view.png` are the shots M7's `sense4-own`
 (pull request #429) added, committed from the `vista screenshot (linux)` job (xvfb + lavapipe,
@@ -318,6 +318,26 @@ PLACEHOLDER for S6.
   each have an "unreported" tag and a white dashed outline (dashes along the cable, whose cut and
   tag are three quarters of the way to the cut-off Stake); the other Stake, the commander, a
   drone, a Sentry and a second enemy drone have neither.
+
+`expected.last_sightings.png` and `expected.unconfirmed.png` are the shots M7's `sense4-seen`
+(pull request #432) added, both from workflow run 51497205399 at `6cebc736`, taken and looked at the
+same way; red-channel variance **1739** and **1784**. They draw what the seat remembers of the others,
+`godot/fixtures/view_last_sightings.jsonl` and `view_unconfirmed.jsonl`, over the same ground, with
+one script, which holds the mark lines' running dashes still. In both a tall glowing yellow Stake
+with its orange ring and the commander in the seat's teal are the seat's own, in sight.
+
+* `expected.last_sightings.png`: a page of a Push. Down the right four raiders stand at the four
+  steps, "Raider, seen 0:20 ago", "seen 1:20 ago", "seen 3:40 ago, told 1:00 ago" and "seen 6:40
+  ago", each greyer than the one before and edged in the enemy's red. "Commander, seen 2:10
+  ago" is a larger body among them; "Mortar, seen 4:00 ago, told 1:00 ago" is a round one at the bottom
+  left; "Stake, seen 6:20 ago", which no Lull has named yet, is a tall post of dark ash edged in red,
+  and does not glow.
+* `expected.unconfirmed.png`: a page of a Lull. A tall Stake ("Stake e_03, last seen 4:00 ago, told
+  1:00 ago"), a raider with both ages, a mortar and a raider in sight with its green bar are hollow,
+  thin red edges with the ground showing through, each under an amber "unconfirmed" clear of the words below it. The raider that
+  is not, "last seen 0:45 ago", is solid under its ash. Pink dashes run from the seat's Stake to the
+  red Generator in sight and to the ashen one, "Generator, last seen 3:20 ago", and a fainter line to
+  the hollow raider in sight.
 
 ### What a diff in the PNG means
 

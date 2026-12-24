@@ -300,6 +300,7 @@ const SCRIPTS: &[&str] = &[
     "editor.gd",
     "host_link.gd",
     "instance_log.gd",
+    "last_sightings_shot.gd",
     "lobby.gd",
     "lobby_shot.gd",
     "mesher_rules.gd",
@@ -3410,6 +3411,14 @@ fn the_probation_fixtures_are_the_gateways_goldens() {
         (
             "scripts/test_view_shot.gd",
             "res://fixtures/view_test_switch.jsonl",
+        ),
+        (
+            "scenes/last_sightings_shot.tscn",
+            "res://fixtures/view_last_sightings.jsonl",
+        ),
+        (
+            "scenes/unconfirmed_shot.tscn",
+            "res://fixtures/view_unconfirmed.jsonl",
         ),
         (
             "scripts/templates_shot.gd",

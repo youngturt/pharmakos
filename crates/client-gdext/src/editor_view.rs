@@ -29,6 +29,7 @@ use crate::targeting::{
     AttackAim, AttackMark, BuildAnchor, BuildMark, Chip, ChipFeature, FeatureKind, FeatureName,
 };
 use crate::variant::{int_variant, text_or_empty};
+use crate::view::LookAge;
 use crate::vocabulary::{AnchorShape, BeaconDetail, Entry, ParameterShape, Setting, Vocabulary};
 use crate::wizard::{Instance, Wizard};
 
@@ -302,8 +303,7 @@ fn put_marks(state: &mut VarDictionary, editor: &Editor) {
         }
         state.set(&key.to_variant(), &list.to_variant());
     }
-    // The enemy guns the seat remembers and does not see now (M6's `tamp4b`), each as told, its
-    // age as the pacer's `clock_text` draws it.
+    // The enemy guns the seat remembers and does not see now (M6's `tamp4b`), each as told.
     let mut guns = VarArray::new();
     for gun in editor.remembered_guns() {
         let mut one = VarDictionary::new();
@@ -311,15 +311,12 @@ fn put_marks(state: &mut VarDictionary, editor: &Editor) {
         one.set(&"machine".to_variant(), &gun.machine.to_variant());
         let [x, y, z] = gun.at;
         one.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
-        one.set(
-            &"age".to_variant(),
-            &clock_text(u64::from(gun.age_ms)).to_variant(),
-        );
+        look_age_into(&mut one, gun.look);
         guns.push(&one.to_variant());
     }
     state.set(&"remembered_guns".to_variant(), &guns.to_variant());
     // The enemy Stakes but the cores the seat remembers and does not see now (`known2`), each as
-    // told, its age as the pacer's `clock_text` draws it.
+    // told.
     let mut stakes = VarArray::new();
     for stake in editor.remembered_stakes() {
         let mut one = VarDictionary::new();
@@ -327,13 +324,30 @@ fn put_marks(state: &mut VarDictionary, editor: &Editor) {
         one.set(&"name".to_variant(), &stake.name.to_variant());
         let [x, y, z] = stake.at;
         one.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
-        one.set(
-            &"age".to_variant(),
-            &clock_text(u64::from(stake.age_ms)).to_variant(),
-        );
+        look_age_into(&mut one, stake.look);
         stakes.push(&one.to_variant());
     }
     state.set(&"remembered_stakes".to_variant(), &stakes.to_variant());
+}
+
+/// How old a look the seat holds is, into the row it is of, as sent (M7's `sense4-seen`): `seen`,
+/// and `told` where the gateway told both, as the pacer's `clock_text` draws them; `step` by
+/// name; and `unconfirmed` only where true.
+pub(crate) fn look_age_into(row: &mut VarDictionary, look: LookAge) {
+    row.set(
+        &"seen".to_variant(),
+        &clock_text(u64::from(look.seen_ms)).to_variant(),
+    );
+    if let Some(told) = look.told_ms {
+        row.set(
+            &"told".to_variant(),
+            &clock_text(u64::from(told)).to_variant(),
+        );
+    }
+    row.set(&"step".to_variant(), &look.step.name().to_variant());
+    if look.unconfirmed {
+        row.set(&"unconfirmed".to_variant(), &true.to_variant());
+    }
 }
 
 /// The E0601 checkbox as the panel draws it: `shown`, `checked`, `enabled` (only the door

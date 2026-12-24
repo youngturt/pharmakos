@@ -29,7 +29,7 @@ use pharmakos_proto::json::{self, Json};
 
 use crate::enums;
 use crate::error::BridgeError;
-use crate::view::split_footer;
+use crate::view::{LookAge, look_age_of, split_footer};
 
 /// The words the gateway's "this round" sentence starts with
 /// (`crates/gateway/src/strings.rs`, `this_round`). The client finds the sentence by them;
@@ -865,9 +865,8 @@ pub struct RememberedGun {
     pub machine: String,
     /// Where it stood, in the sim's axes.
     pub at: [i32; 3],
-    /// How long ago it was last seen, game milliseconds: 0 for one last seen on the tick the
-    /// Lull began.
-    pub age_ms: u32,
+    /// How old the seat's look at it is, and whether it is trusted, as sent.
+    pub look: LookAge,
 }
 
 /// The guns the briefing tells that the seat does not see now, in the order sent: one the
@@ -875,14 +874,19 @@ pub struct RememberedGun {
 ///
 /// # Errors
 ///
-/// [`BridgeError::Rpc`] for a gun with no owner, no machine or no place, or seen a negative time
-/// ago: it could be drawn nowhere the gateway said.
+/// [`BridgeError::Rpc`] for a gun with no owner, no machine or no place, or of an age
+/// [`look_age_of`] refuses: it could be drawn nowhere the gateway said.
 pub fn remembered_guns(guns: &[KnownGun]) -> Result<Vec<RememberedGun>, BridgeError> {
     let refused = |why: &str| BridgeError::Rpc(format!("get_briefing told a known gun {why}"));
     let mut out = Vec::new();
     for gun in guns {
-        let age_ms =
-            u32::try_from(gun.sighting_age_ms).map_err(|_| refused("seen a negative time ago"))?;
+        let look = look_age_of(
+            gun.sighting_age_ms,
+            gun.told_age_ms,
+            gun.age_step,
+            gun.unconfirmed,
+        )
+        .map_err(refused)?;
         let at = gun.at.as_ref().ok_or_else(|| refused("with no place"))?;
         if gun.owner.is_empty() || gun.machine.is_empty() {
             return Err(refused("with no owner or no machine"));
@@ -892,7 +896,7 @@ pub fn remembered_guns(guns: &[KnownGun]) -> Result<Vec<RememberedGun>, BridgeEr
                 owner: gun.owner.clone(),
                 machine: gun.machine.clone(),
                 at: [at.x, at.y, at.z],
-                age_ms,
+                look,
             });
         }
     }
@@ -910,9 +914,8 @@ pub struct RememberedStake {
     pub name: String,
     /// Where it stood, in the sim's axes.
     pub at: [i32; 3],
-    /// How long ago it was last seen, game milliseconds: 0 for one last seen on the tick the
-    /// Lull began.
-    pub age_ms: u32,
+    /// How old the seat's look at it is, and whether it is trusted, as sent.
+    pub look: LookAge,
 }
 
 /// The Stakes the briefing tells that the seat does not see now, in the order sent: one the
@@ -920,14 +923,19 @@ pub struct RememberedStake {
 ///
 /// # Errors
 ///
-/// [`BridgeError::Rpc`] for a Stake with no owner, no name or no place, or seen a negative time
-/// ago: it could be drawn nowhere the gateway said.
+/// [`BridgeError::Rpc`] for a Stake with no owner, no name or no place, or of an age
+/// [`look_age_of`] refuses: it could be drawn nowhere the gateway said.
 pub fn remembered_stakes(stakes: &[KnownStake]) -> Result<Vec<RememberedStake>, BridgeError> {
     let refused = |why: &str| BridgeError::Rpc(format!("get_briefing told a known Stake {why}"));
     let mut out = Vec::new();
     for stake in stakes {
-        let age_ms = u32::try_from(stake.sighting_age_ms)
-            .map_err(|_| refused("seen a negative time ago"))?;
+        let look = look_age_of(
+            stake.sighting_age_ms,
+            stake.told_age_ms,
+            stake.age_step,
+            stake.unconfirmed,
+        )
+        .map_err(refused)?;
         let at = stake.at.as_ref().ok_or_else(|| refused("with no place"))?;
         if stake.owner.is_empty() || stake.name.is_empty() {
             return Err(refused("with no owner or no name"));
@@ -937,7 +945,7 @@ pub fn remembered_stakes(stakes: &[KnownStake]) -> Result<Vec<RememberedStake>, 
                 owner: stake.owner.clone(),
                 name: stake.name.clone(),
                 at: [at.x, at.y, at.z],
-                age_ms,
+                look,
             });
         }
     }
@@ -995,6 +1003,8 @@ pub(crate) fn at_pointer<'a>(document: &'a Json, pointer: &str) -> Option<&'a Js
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::view::AgeStep;
+    use pharmakos_proto::gp::api::v1::remembered_contact;
 
     /// **A planned cable is read by its two Stakes** (S4's slice 3): a Build target whose anchor
     /// is a `beacon_anchor` and which names a `cable_to` is a cable between the two, and a
@@ -1036,6 +1046,16 @@ mod tests {
         );
     }
 
+    /// The look the two tests below tell each row by: its step is the one sent, whatever its age.
+    fn a_minute_old(seen_ms: u32) -> LookAge {
+        LookAge {
+            seen_ms,
+            told_ms: Some(30_000),
+            step: AgeStep::AMinute,
+            unconfirmed: true,
+        }
+    }
+
     /// The remembered guns (M6's `tamp4b`): each as told but one in live vision, which the view
     /// draws; and a gun the briefing never tells is refused.
     #[test]
@@ -1046,9 +1066,9 @@ mod tests {
             at: Some(pharmakos_proto::gp::v1::Voxel { x: 4, y: 5, z: 6 }),
             sighting_age_ms: age,
             in_sight,
-            told_age_ms: None,
-            unconfirmed: false,
-            ..KnownGun::default()
+            told_age_ms: Some(30_000),
+            unconfirmed: true,
+            age_step: remembered_contact::AgeStep::AMinute.into(),
         };
         // One in sight is the view's; one remembered is drawn, even at an age of 0, which a
         // sighting made on the tick the Lull began has out of sight too.
@@ -1056,17 +1076,19 @@ mod tests {
             owner: "seat.1".to_owned(),
             machine: "sentry".to_owned(),
             at: [4, 5, 6],
-            age_ms,
+            look: a_minute_old(age_ms),
         };
         assert_eq!(
             remembered_guns(&[gun(0, true), gun(0, false), gun(45_000, false)]),
             Ok(vec![told(0), told(45_000)])
         );
-        let damages: [fn(&mut KnownGun); 4] = [
+        let damages: [fn(&mut KnownGun); 6] = [
             |one| one.owner.clear(),
             |one| one.machine.clear(),
             |one| one.at = None,
             |one| one.sighting_age_ms = -1,
+            |one| one.told_age_ms = Some(-1),
+            |one| one.age_step = 0,
         ];
         for damage in damages {
             let mut one = gun(0, true);
@@ -1091,9 +1113,9 @@ mod tests {
             at: Some(pharmakos_proto::gp::v1::Voxel { x: 4, y: 5, z: 6 }),
             sighting_age_ms: age,
             in_sight,
-            told_age_ms: None,
-            unconfirmed: false,
-            ..KnownStake::default()
+            told_age_ms: Some(30_000),
+            unconfirmed: true,
+            age_step: remembered_contact::AgeStep::AMinute.into(),
         };
         // One in sight is the view's; one remembered is drawn, even at an age of 0, which a
         // sighting made on the tick the Lull began has out of sight too.
@@ -1101,17 +1123,19 @@ mod tests {
             owner: "seat.1".to_owned(),
             name: "e_03".to_owned(),
             at: [4, 5, 6],
-            age_ms,
+            look: a_minute_old(age_ms),
         };
         assert_eq!(
             remembered_stakes(&[stake(0, true), stake(0, false), stake(45_000, false)]),
             Ok(vec![told(0), told(45_000)])
         );
-        let damages: [fn(&mut KnownStake); 4] = [
+        let damages: [fn(&mut KnownStake); 6] = [
             |one| one.owner.clear(),
             |one| one.name.clear(),
             |one| one.at = None,
             |one| one.sighting_age_ms = -1,
+            |one| one.told_age_ms = Some(-1),
+            |one| one.age_step = 0,
         ];
         for damage in damages {
             let mut one = stake(0, true);

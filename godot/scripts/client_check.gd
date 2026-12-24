@@ -1181,6 +1181,8 @@ func _check_the_rig_backed_panel(stage: SubViewport, editor: CanvasLayer, failur
 	await _check_a_surety(editor, bridge, failures)
 	await _check_tampering(editor, bridge, failures)
 	_check_own_out_of_touch(editor.vista, failures)
+	_check_last_sightings(editor, bridge, failures)
+	_check_a_marked_building(editor.vista, failures)
 	await _check_units_still_out(editor, bridge, failures)
 	_check_a_cable_is_a_ribbon_over_the_ground(editor.vista, failures)
 	await _check_the_ready_line_through_the_rig(bridge, failures)
@@ -2386,6 +2388,220 @@ func _check_the_test_switch(failures: Array[String]) -> void:
 	print("[client-check] the test switch: offered, drawn and turned as the view says")
 
 
+## The points of the lines `vista` draws between things in `colour`, with the marks' pulse at `pulse`.
+## A colour read back is rounded to a byte.
+func _line_points(vista: Node3D, colour: Color, pulse: float) -> Array:
+	vista._pulse = pulse
+	vista._draw_links()
+	var mesh: ImmediateMesh = vista._links.mesh
+	if mesh.get_surface_count() == 0:
+		return []
+	var arrays := mesh.surface_get_arrays(0)
+	var out := []
+	for index in arrays[Mesh.ARRAY_VERTEX].size():
+		var got: Color = arrays[Mesh.ARRAY_COLOR][index]
+		if absf(got.r - colour.r) + absf(got.g - colour.g) + absf(got.b - colour.b) + absf(got.a - colour.a) < 0.02:
+			out.append(arrays[Mesh.ARRAY_VERTEX][index])
+	return out
+
+
+## Where the one line of `label` lies in the label's own plane, from its foot to its head, in voxels.
+func _label_rows(label: Label3D) -> Vector2:
+	var font := label.font if label.font != null else ThemeDB.fallback_font
+	var half := font.get_height(label.font_size) * 0.5
+	return Vector2(label.offset.y - half, label.offset.y + half) * label.pixel_size
+
+
+## **What a seat remembers of the others** (M7's `sense4-seen`), from the shots' pages through the
+## bridge: each contact stands where it was last seen, in its kind's shape inside an outline in its
+## owner's colour, under more ash at each step the page names, with its ages in words, both where the
+## page tells both. A step changes the look; an age a day older changes the words alone; a contact is
+## drawn once, whatever changes, and as a marker again when it is seen. An unconfirmed one, remembered
+## or in sight, is hollow with the word over it, and solid again without. Then the editor's: a gun and
+## a Stake the briefing remembers have the same look, are hidden where the view remembers them too, and
+## keep their click either way.
+func _check_last_sightings(editor: CanvasLayer, bridge: Node, failures: Array[String]) -> void:
+	var vista: Node3D = editor.vista
+	editor._draw_remembered([])
+	editor._draw_remembered_stakes([])
+	var page := FileAccess.get_file_as_string("res://fixtures/view_last_sightings.jsonl")
+	var show := func(text: String) -> void:
+		vista.take_view(vista.bridge.view_apply(text))
+		vista.settle_markers()
+	var body := func(id: String) -> MeshInstance3D: return vista.remembered_node(id).get_node("Body")
+	var paint := func(id: String) -> StandardMaterial3D: return ((body.call(id) as MeshInstance3D).mesh as PrimitiveMesh).material
+	var words := func(id: String) -> String: return (vista.remembered_node(id).get_node("Words") as Label3D).text
+	# Every figure standing under the vista that is no marker: one a remembered contact.
+	var figures := func() -> int: return vista._holder.get_children().filter(func(one: Node) -> bool: return one.has_node("Words") and not one.is_queued_for_deletion()).size()
+	show.call(page)
+	var enemy: Color = vista.OTHER_COLOUR
+	var last := 0.0
+	for case in [["u_21", "fresh", "Raider, seen 0:20 ago"], ["u_22", "a_minute", "Raider, seen 1:20 ago"], ["u_23", "three_minutes", "Raider, seen 3:40 ago, told 1:00 ago"], ["u_24", "older", "Raider, seen 6:40 ago"], ["u_25", "a_minute", "Commander, seen 2:10 ago"], ["s_31", "three_minutes", "Mortar, seen 4:00 ago, told 1:00 ago"], ["v_1", "older", "Stake, seen 6:20 ago"]]:
+		var id: String = case[0]
+		if vista.remembered_node(id) == null or vista.remembered_rows()[id]["step"] != case[1]:
+			failures.append("last sightings: %s is not drawn, or not at `%s`" % [id, case[1]])
+			return
+		var share: float = vista.REPORT_ASH[case[1]]
+		var outline := vista.remembered_node(id).get_node_or_null("Outline") as MeshInstance3D
+		if not (paint.call(id) as StandardMaterial3D).albedo_color.is_equal_approx(enemy.lerp(vista.ASH_COLOUR, share)) or (paint.call(id) as StandardMaterial3D).emission_enabled or (id in ["u_21", "u_22", "u_23", "u_24"] and share <= last) or share >= 1.0:
+			failures.append("last sightings: %s at `%s` is not under its step's ash" % [id, case[1]])
+		if outline == null or (outline.material_override as StandardMaterial3D).albedo_color != enemy or words.call(id) != case[2]:
+			failures.append("last sightings: %s says `%s`, or has no outline in its owner's colour" % [id, words.call(id)])
+		last = share
+	var stands: Vector3 = vista.remembered_node("u_23").position
+	if stands != Vector3(42.5, 30.0, 196.5) or not (body.call("s_31") as MeshInstance3D).mesh is CylinderMesh or ((body.call("u_25") as MeshInstance3D).mesh as BoxMesh).size != ((vista.marker_node("u_1").get_node("Body") as MeshInstance3D).mesh as BoxMesh).size or ((body.call("v_1") as MeshInstance3D).mesh as BoxMesh).size != ((vista.marker_node("b_01").get_node("Body") as MeshInstance3D).mesh as BoxMesh).size:
+		failures.append("last sightings: a contact stands at %s, or a mortar, a commander or a Stake has not its own shape" % stands)
+	if vista.marker_count() != 3 or figures.call() != 7 or not vista.beacons().filter(func(one: Dictionary) -> bool: return one["owner"] != vista.my_seat).is_empty() or not vista.structures().is_empty():
+		failures.append("last sightings: %d figures and %d markers, or a memory is listed as in sight" % [figures.call(), vista.marker_count()])
+	var kept: Node = vista.remembered_node("u_22")
+	show.call(page.replace("\"seen_age_ms\": 80000", "\"seen_age_ms\": 86480000"))
+	if vista.remembered_node("u_22") != kept or words.call("u_22") != "Raider, seen 1441:20 ago" or figures.call() != 7:
+		failures.append("last sightings: a contact a day older is not drawn by its words alone: `%s`" % words.call("u_22"))
+	show.call(page.replace("\"seen_age_ms\": 80000,\"age_step\": \"a_minute\"", "\"seen_age_ms\": 300000,\"age_step\": \"older\""))
+	if not (paint.call("u_22") as StandardMaterial3D).albedo_color.is_equal_approx(enemy.lerp(vista.ASH_COLOUR, vista.REPORT_ASH["older"])) or figures.call() != 7:
+		failures.append("last sightings: a contact two steps older has not that step's ash, or is drawn %d times over" % (figures.call() - 6))
+	show.call(page)
+	show.call(page.replace("{\"x\": 42,\"y\": 190", "{\"x\": 45,\"y\": 191"))
+	if vista.remembered_node("u_22").position != Vector3(45.5, 30.0, 191.5) or figures.call() != 7:
+		failures.append("last sightings: a contact last seen at another place stands at %s, or is drawn %d times over" % [vista.remembered_node("u_22").position, figures.call() - 6])
+	# A recap names no Stake either: the next Lull does.
+	show.call(page.replace("\"phase\": \"push\"", "\"phase\": \"recap\""))
+	if words.call("v_1") != "Stake, last seen 6:20 ago":
+		failures.append("last sightings: a recap calls a Stake `%s`" % words.call("v_1"))
+	# Seen again: a row that leaves the memories for the things in sight.
+	var row := RegEx.create_from_string("[{]\"id\": \"u_21\".*?\"age_step\": \"fresh\"[}],").search(page).get_string()
+	var again := page.replace(row, "").replace("\"entities\": [", "\"entities\": [{\"id\": \"u_21\",\"kind\": \"unit\",\"subtype\": \"raider\",\"owner\": \"seat.1\",\"at\": {\"x\": 42,\"y\": 184,\"z\": 30},\"title\": \"Raider\"},")
+	show.call(again)
+	if vista.marker_node("u_21") == null or vista.remembered_node("u_21") != null or figures.call() != 6:
+		failures.append("last sightings: a contact seen again is drawn as a memory too, or not at all")
+	# A Lull's page of unconfirmed contacts beside trusted ones.
+	var lull := FileAccess.get_file_as_string("res://fixtures/view_unconfirmed.jsonl")
+	show.call(lull)
+	for case in [["u_44", "Raider, last seen 0:45 ago, told 0:15 ago"], ["s_45", "Mortar, last seen 1:40 ago"], ["e_03", "Stake e_03, last seen 4:00 ago, told 1:00 ago"]]:
+		var node: Node3D = vista.remembered_node(case[0])
+		var frame := node.get_node_or_null("Hollow") as MeshInstance3D
+		var tag := node.get_node_or_null("Unconfirmed") as Label3D
+		if frame == null or (frame.mesh.surface_get_material(0) as StandardMaterial3D).albedo_color != enemy or node.get_node("Body").visible or node.has_node("Outline") or tag == null or tag.text != "unconfirmed" or words.call(case[0]) != case[1]:
+			failures.append("last sightings: %s is not hollow in its owner's colour with the word, or says `%s`" % [case[0], words.call(case[0])])
+			continue
+		# Both labels turn to the camera about one place, so apart in their own plane is apart from
+		# every angle.
+		var under: Vector2 = _label_rows(node.get_node("Words"))
+		var over: Vector2 = _label_rows(tag)
+		if tag.position != (node.get_node("Words") as Label3D).position or over.x <= under.y or under.y <= under.x:
+			failures.append("last sightings: %s's word spans %s and the ages under it %s" % [case[0], over, under])
+	var trusted: Node3D = vista.remembered_node("u_43")
+	if trusted.has_node("Hollow") or trusted.has_node("Unconfirmed") or not trusted.get_node("Body").visible or words.call("u_43") != "Raider, last seen 0:45 ago" or not vista.marker_node("u_42").has_node("Hollow") or vista.marker_node("s_41").has_node("Hollow"):
+		failures.append("last sightings: a trusted contact is drawn as an unconfirmed one, or one in sight is not")
+	# In sight, the word stands over a structure's name and over another mark, and by itself over a bar.
+	show.call(lull.replace("\"title\": \"Generator\",\"marked_by\"", "\"unconfirmed\": true,\"title\": \"Generator\",\"marked_by\""))
+	var generator: Node3D = vista.marker_node("s_41")
+	var at_name: float = generator.get_node("Tampering").position.y - (generator.get_node("Name") as Node3D).position.y
+	var beside_doubt: Label3D = vista._tampering({"in_doubt": true, "unconfirmed": true}, false).get_node("Unconfirmed")
+	if at_name < 0.0 or _label_rows(generator.get_node("Tampering/Unconfirmed")).x <= _label_rows(generator.get_node("Name")).y or beside_doubt.offset.y <= 0.0 or (vista.marker_node("u_42").get_node("Tampering/Unconfirmed") as Label3D).offset.y != 0.0:
+		failures.append("last sightings: the word over a contact in sight is not clear of its name or of another mark, or floats over a contact with neither")
+	(beside_doubt.get_parent() as Node).free()
+	show.call(lull.replace(",\"unconfirmed\": true", ""))
+	if vista.remembered_node("u_44").has_node("Hollow") or not vista.remembered_node("u_44").get_node("Body").visible or vista.marker_node("u_42").has_node("Hollow") or not vista.marker_node("u_42").get_node("Body").visible:
+		failures.append("last sightings: a contact no longer unconfirmed is still hollow")
+	# The briefing tells two of them too, and the view may tell them after it does.
+	var gun := {"owner": "seat.1", "machine": "mortar", "at": Vector3i(39, 212, 30), "seen": "1:40", "step": "a_minute", "unconfirmed": true}
+	var stake := {"owner": "seat.1", "name": "e_03", "at": Vector3i(27, 200, 30), "seen": "4:00", "told": "1:00", "step": "three_minutes", "unconfirmed": true}
+	var alone := {"owner": "seat.1", "machine": "sentry", "at": Vector3i(20, 190, 30), "seen": "3:20", "step": "three_minutes"}
+	show.call(lull.replace("\"id\": \"e_03\"", "\"id\": \"e_04\"").replace("{\"x\": 27,\"y\": 200", "{\"x\": 27,\"y\": 230").replace("{\"x\": 39,\"y\": 212", "{\"x\": 39,\"y\": 230"))
+	# The editor's own frame, which draws the bridge's lists again where they changed.
+	editor._process(0.0)
+	editor._draw_remembered([gun, alone])
+	editor._draw_remembered_stakes([stake])
+	var guns: Array = editor._remembered_marks.get_children()
+	var post: Node3D = editor._remembered_stake_marks.get_child(0)
+	var sentry_paint: StandardMaterial3D = (((guns[1] as Node3D).get_node("Body") as MeshInstance3D).mesh as BoxMesh).material
+	if not guns[0].visible or not post.visible or not post.has_node("Hollow") or (post.get_node("Words") as Label3D).text != "Stake e_03, last seen 4:00 ago, told 1:00 ago" or (guns[0].get_node("Words") as Label3D).text != "Mortar, last seen 1:40 ago":
+		failures.append("last sightings: a memory of the briefing's the view does not tell is not drawn in the same look and words")
+	if not sentry_paint.albedo_color.is_equal_approx(enemy.lerp(vista.ASH_COLOUR, vista.REPORT_ASH["three_minutes"])) or not guns[1].has_node("Outline"):
+		failures.append("last sightings: a gun the briefing alone remembers is not under its step's ash inside an outline")
+	var camera: Camera3D = vista.rig.camera
+	var rig: Node3D = vista.rig
+	var looked := [rig.focus, rig.distance]
+	var look_at := func(focus: Vector3, distance: float) -> void:
+		rig.focus = focus
+		rig.distance = distance
+		rig._place()
+	var middle := func(figure: Node3D) -> Vector2: return camera.unproject_position((figure.get_node("Body") as Node3D).global_position)
+	var picked := func(at: Vector2) -> Vector3i: return editor._enemy_gun_under(camera, at).get("at", Vector3i.ZERO)
+	look_at.call(Vector3(33.0, 30.0, 200.0), 48.0)
+	if picked.call(middle.call(post)) != stake["at"] or picked.call(middle.call(guns[0])) != gun["at"]:
+		failures.append("last sightings: a click on a gun or a Stake the briefing alone remembers is not taken")
+	show.call(lull)
+	editor._process(0.0)
+	if editor._remembered_marks.get_children() != guns or guns[0].visible or post.visible or not guns[1].visible:
+		failures.append("last sightings: a contact the view and the briefing both remember is drawn twice, or one the briefing alone does is hidden")
+	if picked.call(middle.call(vista.remembered_node("e_03"))) != stake["at"]:
+		failures.append("last sightings: a click on a remembered Stake the view draws is not taken")
+	# So near that the mortar's own middle and the hidden box's are two places to click.
+	look_at.call(Vector3(39.5, 30.0, 212.5), 12.0)
+	var on_mortar: Vector2 = middle.call(vista.remembered_node("s_45"))
+	if on_mortar.distance_to(middle.call(guns[0])) <= editor.PICK_PIXELS or picked.call(on_mortar) != gun["at"]:
+		failures.append("last sightings: a click on the mortar the view draws is not taken, or is no nearer it than the hidden box")
+	# The briefing's list drawn again while the view tells the gun is hidden as it is drawn.
+	editor._draw_remembered([])
+	editor._draw_remembered([gun, alone])
+	guns = editor._remembered_marks.get_children()
+	if guns[0].visible or not guns[1].visible:
+		failures.append("last sightings: a gun the view tells is drawn twice when the briefing's list is drawn again")
+	# A unit there, and another seat's mortar, are not the briefing's gun.
+	show.call(lull.replace("\"subtype\": \"mortar\",\"owner\": \"seat.1\"", "\"subtype\": \"mortar\",\"owner\": \"seat.2\"").replace("{\"x\": 42,\"y\": 192", "{\"x\": 39,\"y\": 212"))
+	editor._process(0.0)
+	if vista.remembered_rows()["u_43"]["at"] != gun["at"] or vista.remembered_rows()["s_45"]["owner"] != "seat.2" or not guns[0].visible or post.visible:
+		failures.append("last sightings: the briefing's gun is hidden by a unit or by another seat's gun at its place")
+	rig.focus = looked[0]
+	rig.distance = looked[1]
+	rig._place()
+	editor._draw_remembered(bridge.editor_state().get("remembered_guns", []))
+	editor._draw_remembered_stakes(bridge.editor_state().get("remembered_stakes", []))
+	vista.take_view({"entities": []})
+	vista.settle_markers()
+	if figures.call() != 0:
+		failures.append("last sightings: a contact the view stopped sending is still drawn")
+	print("[client-check] last sightings: four steps of ash by the step sent, both ages, unconfirmed hollow, each contact once")
+
+
+## **A marked building or Stake has the mark line a unit has** (M7's `sense4-seen`), in sight or
+## remembered: dashes from the top of the Stake that marked it, running, or fainter and still where
+## the view calls it unconfirmed.
+func _check_a_marked_building(vista: Node3D, failures: Array[String]) -> void:
+	var lull := FileAccess.get_file_as_string("res://fixtures/view_unconfirmed.jsonl")
+	vista.take_view(vista.bridge.view_apply(lull))
+	vista.settle_markers()
+	var top: Vector3 = vista.marker_node("b_01").position + Vector3(0.0, vista.MARK_FROM_LIFT, 0.0)
+	# How many of `points` lie on the line to each of `ends`, and how many on none of them.
+	var on := func(points: Array, ends: Array) -> Array:
+		var out := ends.map(func(_end: Vector3) -> int: return 0) + [0]
+		for point in points:
+			var found := ends.find_custom(func(end: Vector3) -> bool: return Geometry3D.get_closest_point_to_segment(point, top, end).distance_to(point) < 0.01)
+			out[found] += 1
+		return out
+	var lift := Vector3(0.0, vista.MARK_TO_LIFT, 0.0)
+	var buildings := [vista.marker_node("s_41").position + lift, vista.remembered_node("s_46").position + lift]
+	var counts: Array = on.call(_line_points(vista, vista.MARK_LINE_COLOUR, 0.0), buildings)
+	if counts[0] == 0 or counts[1] == 0 or counts[2] != 0 or _line_points(vista, vista.MARK_LINE_COLOUR, 0.0) == _line_points(vista, vista.MARK_LINE_COLOUR, vista.DASH):
+		failures.append("a marked building: the marks' points on the lines to the one in sight, the remembered one and neither are %s, or the dashes do not run" % [counts])
+	# A Stake in sight as well, and a remembered row that is unconfirmed.
+	var marked := lull.replace("\"title\": \"Generator\",\"look\"", "\"unconfirmed\": true,\"title\": \"Generator\",\"look\"").replace("\"entities\": [", "\"entities\": [{\"id\": \"e_05\",\"kind\": \"beacon\",\"subtype\": \"\",\"owner\": \"seat.1\",\"at\": {\"x\": 20,\"y\": 190,\"z\": 30},\"title\": \"Beacon\",\"grade\": \"unkeyed\",\"marked_by\": [\"b_01\"]},")
+	vista.take_view(vista.bridge.view_apply(marked))
+	vista.settle_markers()
+	var ends := [vista.marker_node("e_05").position + lift, vista.marker_node("s_41").position + lift]
+	counts = on.call(_line_points(vista, vista.MARK_LINE_COLOUR, 0.0), ends)
+	var still: Array = _line_points(vista, vista.UNCONFIRMED_LINE_COLOUR, 0.0)
+	var faint: Array = on.call(still, [vista.remembered_node("s_46").position + lift, vista.marker_node("u_42").position + lift])
+	if counts[0] == 0 or counts[1] == 0 or counts[2] != 0 or faint[0] == 0 or faint[1] == 0 or faint[2] != 0 or still != _line_points(vista, vista.UNCONFIRMED_LINE_COLOUR, vista.DASH):
+		failures.append("a marked building: a marked Stake has no line (%s), or an unconfirmed building's is not fainter and still (%s)" % [counts, faint])
+	vista.take_view({"entities": []})
+	vista.settle_markers()
+	vista._draw_links()
+	print("[client-check] a marked building: a line to each marked building and Stake, in sight or remembered")
+
+
 ## **Tampering, drawn and asked for** (M6's `tamp4b`). The gateway's own pages through the bridge:
 ## a commander's work with its clock, a Stake in doubt, a stripped Sentry, an unconfirmed contact.
 ## Then each drawn: the marks over each thing, the stripped gun's name, the panel's words, the work's
@@ -2436,21 +2652,7 @@ func _check_tampering(editor: CanvasLayer, bridge: Node, failures: Array[String]
 		return out
 	var named := func() -> String: return (vista.marker_node("s_1").get_node("Name") as Label3D).text
 	var heading := Strings.text("beacon_holdfast", {"heading": Strings.text("beacon_heading", {"id": "b_00"}), "grade": Strings.text("holdfast_grade_vouched")})
-	# The lines' points in `colour`, drawn with the marks' pulse at `pulse`. A colour read back is
-	# rounded to a byte.
-	var lines := func(colour: Color, pulse: float) -> Array:
-		vista._pulse = pulse
-		vista._draw_links()
-		var mesh: ImmediateMesh = vista._links.mesh
-		if mesh.get_surface_count() == 0:
-			return []
-		var arrays := mesh.surface_get_arrays(0)
-		var out := []
-		for index in arrays[Mesh.ARRAY_VERTEX].size():
-			var got: Color = arrays[Mesh.ARRAY_COLOR][index]
-			if absf(got.r - colour.r) + absf(got.g - colour.g) + absf(got.b - colour.b) + absf(got.a - colour.a) < 0.02:
-				out.append(arrays[Mesh.ARRAY_VERTEX][index])
-		return out
+	var lines := func(colour: Color, pulse: float) -> Array: return _line_points(vista, colour, pulse)
 	vista.take_view(view.call(false))
 	vista.settle_markers()
 	var counted: Array = lines.call(vista.MARK_LINE_COLOUR, 0.0)
@@ -2458,9 +2660,11 @@ func _check_tampering(editor: CanvasLayer, bridge: Node, failures: Array[String]
 		failures.append("tampering: a counted mark's line does not run, or a work line is drawn with no work")
 	vista.take_view(view.call(true))
 	vista.settle_markers()
-	for drawn in [["b_00", {"Doubt": "?", "Stripped": "!"}], ["s_1", {"Stripped": "!"}], ["u_5", {"Unconfirmed": "?"}], ["u_1", {"Work": "Stripping a Sentry: 0:07"}]]:
+	for drawn in [["b_00", {"Doubt": "?", "Stripped": "!"}], ["s_1", {"Stripped": "!"}], ["u_5", {"Unconfirmed": "unconfirmed"}], ["u_1", {"Work": "Stripping a Sentry: 0:07"}]]:
 		if marks.call(drawn[0]) != drawn[1]:
 			failures.append("tampering: %s draws %s, not %s" % [drawn[0], marks.call(drawn[0]), drawn[1]])
+	if not vista.marker_node("u_5").has_node("Hollow") or vista.marker_node("s_1").has_node("Hollow"):
+		failures.append("tampering: the unconfirmed contact is not hollow, or another thing is")
 	if named.call() != "Sentry (stripped)":
 		failures.append("tampering: a stripped Sentry is named `%s`" % named.call())
 	var panel := EditorPanel.beacon_panel(vista.beacon_of("b_00"), "")
@@ -2482,6 +2686,8 @@ func _check_tampering(editor: CanvasLayer, bridge: Node, failures: Array[String]
 		failures.append("tampering: the line to the work holds %d points at work and %d before, not one line and then dashes" % [whole.size(), dashes.size()])
 	vista.take_view(view.call(false))
 	vista.settle_markers()
+	if vista.marker_node("u_5").has_node("Hollow") or not vista.marker_node("u_5").get_node("Body").visible:
+		failures.append("tampering: a contact confirmed again is still hollow")
 	var left := ["b_00", "s_1", "u_5", "u_1"].filter(func(id: String) -> bool: return not marks.call(id).is_empty() or not vista.tampering_of(id).is_empty())
 	if not left.is_empty() or named.call() != "Sentry" or EditorPanel.beacon_panel(vista.beacon_of("b_00"), "") != heading:
 		failures.append("tampering: words the view dropped are still drawn on %s, and the Sentry is named `%s`" % [left, named.call()])
@@ -2536,23 +2742,24 @@ func _check_a_strip(editor: CanvasLayer, bridge: Node, failures: Array[String]) 
 	vista.settle_markers()
 	# The guns the stand-in's briefing tells: the one out of sight alone is drawn, in the Lull.
 	var drawn: Array = editor._remembered_marks.get_children().map(func(one: Node) -> String: return (one.get_node("Words") as Label3D).text)
-	if drawn != ["Sentry, last seen 0:45 ago"] or bridge.editor_state().get("remembered_guns", []) != [{"owner": "seat.9", "machine": "sentry", "at": Vector3i(4, 5, 6), "age": "0:45"}]:
+	if drawn != ["Sentry, last seen 0:45 ago"] or bridge.editor_state().get("remembered_guns", []) != [{"owner": "seat.9", "machine": "sentry", "at": Vector3i(4, 5, 6), "seen": "0:45", "step": "fresh"}]:
 		failures.append("a strip: the remembered guns are drawn %s from %s" % [drawn, bridge.editor_state().get("remembered_guns")])
 	for case in [["sentry", both], ["core", [EditorPanel.ITEM_STRIP_STAKE]]]:
-		editor._draw_remembered([{"owner": "seat.9", "machine": case[0], "at": remembered_at, "age": "0:45"}])
+		editor._draw_remembered([{"owner": "seat.9", "machine": case[0], "at": remembered_at, "seen": "0:45", "step": "fresh"}])
 		if not editor.map_click(camera.unproject_position(editor._world(remembered_at)), false) or items.call() != case[1] or editor._menu_target != {"voxel": remembered_at}:
 			failures.append("a strip: a click on a remembered %s offers %s at %s, not %s" % [case[0], items.call(), editor._menu_target, case[1]])
 		editor.close_menu()
 	# The Stakes the stand-in's briefing tells (known2): the one out of sight alone is drawn, in
 	# the Lull; a click on it offers its whole Stake, and the strip is asked at its column.
 	var posts: Array = editor._remembered_stake_marks.get_children().map(func(one: Node) -> String: return (one.get_node("Words") as Label3D).text)
-	if posts != ["Stake e_03, last seen 1:30 ago"] or bridge.editor_state().get("remembered_stakes", []) != [{"owner": "seat.9", "name": "e_03", "at": Vector3i(10, 11, 12), "age": "1:30"}]:
+	if posts != ["Stake e_03, last seen 1:30 ago"] or bridge.editor_state().get("remembered_stakes", []) != [{"owner": "seat.9", "name": "e_03", "at": Vector3i(10, 11, 12), "seen": "1:30", "step": "a_minute"}]:
 		failures.append("a strip: the remembered Stakes are drawn %s from %s" % [posts, bridge.editor_state().get("remembered_stakes")])
 	editor._draw_remembered([])
-	editor._draw_remembered_stakes([{"owner": "seat.9", "name": "e_03", "at": remembered_at, "age": "1:30"}])
+	editor._draw_remembered_stakes([{"owner": "seat.9", "name": "e_03", "at": remembered_at, "seen": "1:30", "step": "a_minute"}])
 	_strips.clear()
 	_patches.clear()
-	if not editor.map_click(camera.unproject_position(editor._world(remembered_at)), false) or items.call() != [EditorPanel.ITEM_STRIP_STAKE] or editor._menu_target != {"voxel": remembered_at} or editor._beacon_label.text != "Stake e_03, last seen 1:30 ago":
+	var post: Node3D = editor._remembered_stake_marks.get_child(0).get_node("Body")
+	if not editor.map_click(camera.unproject_position(post.global_position), false) or items.call() != [EditorPanel.ITEM_STRIP_STAKE] or editor._menu_target != {"voxel": remembered_at} or editor._beacon_label.text != "Stake e_03, last seen 1:30 ago":
 		failures.append("a strip: a click on a remembered Stake offers %s at %s under `%s`" % [items.call(), editor._menu_target, editor._beacon_label.text])
 		editor.close_menu()
 	else:
@@ -2564,7 +2771,7 @@ func _check_a_strip(editor: CanvasLayer, bridge: Node, failures: Array[String]) 
 	# A vent beside a gun keeps its click, and the gun its own: a remembered gun is drawn where the
 	# Stake was, since the strip's await may have redrawn both lists from the bridge.
 	editor._draw_remembered_stakes([])
-	editor._draw_remembered([{"owner": "seat.9", "machine": "sentry", "at": remembered_at, "age": "0:45"}])
+	editor._draw_remembered([{"owner": "seat.9", "machine": "sentry", "at": remembered_at, "seen": "0:45", "step": "fresh"}])
 	var beside := {"at": remembered_at + Vector3i(2, 0, 0)}
 	var on_gun: Vector2 = camera.unproject_position(editor._world(remembered_at))
 	var on_vent: Vector2 = camera.unproject_position(editor._world(beside["at"]))
@@ -2860,7 +3067,7 @@ func _answer(text: String, error: String) -> String:
 			body = "\"prose\":\"Round 1 of 3, the Lull. %s\",\"units_out\":[{\"beacon_id\":\"b_02\",\"subtype\":\"mining_drone\",\"count\":2,\"longest_out_ms\":41000}]," % UNITS_OUT
 			# An enemy gun in live sight, which the view draws, and one seen 45 s ago (M6); and so
 			# an enemy Stake (known2).
-			body += "\"notes\":\"\",\"known_guns\":[{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":1,\"y\":2,\"z\":3},\"sighting_age_ms\":0,\"in_sight\":true},{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":4,\"y\":5,\"z\":6},\"sighting_age_ms\":45000}],\"known_stakes\":[{\"owner\":\"seat.9\",\"name\":\"e_02\",\"at\":{\"x\":7,\"y\":8,\"z\":9},\"sighting_age_ms\":0,\"in_sight\":true},{\"owner\":\"seat.9\",\"name\":\"e_03\",\"at\":{\"x\":10,\"y\":11,\"z\":12},\"sighting_age_ms\":90000}],"
+			body += "\"notes\":\"\",\"known_guns\":[{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":1,\"y\":2,\"z\":3},\"sighting_age_ms\":0,\"age_step\":\"fresh\",\"in_sight\":true},{\"owner\":\"seat.9\",\"machine\":\"sentry\",\"at\":{\"x\":4,\"y\":5,\"z\":6},\"sighting_age_ms\":45000,\"age_step\":\"fresh\"}],\"known_stakes\":[{\"owner\":\"seat.9\",\"name\":\"e_02\",\"at\":{\"x\":7,\"y\":8,\"z\":9},\"sighting_age_ms\":0,\"age_step\":\"fresh\",\"in_sight\":true},{\"owner\":\"seat.9\",\"name\":\"e_03\",\"at\":{\"x\":10,\"y\":11,\"z\":12},\"sighting_age_ms\":90000,\"age_step\":\"a_minute\"}],"
 		"list_drafts":
 			body = "\"drafts\":[],"
 		"list_templates":
