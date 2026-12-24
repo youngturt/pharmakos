@@ -20,10 +20,11 @@
 //! re-minted).
 //!
 //! The stamp is the feed's own [`ViewFeed::seq`], bumped once per stepped
-//! tick, once per attach, phase change and fog-policy change, and once more
-//! inside [`ViewFeed::refresh`] whenever a viewer's own sight turns out to
-//! have moved since it last looked -- so that the delivery rule cannot be
-//! broken by a caller that forgot.
+//! tick, once per attach, phase change and fog-policy change. Each viewer adds a
+//! count of its own ([`ViewerState::stamp`]), moved inside [`ViewFeed::refresh`]
+//! whenever its own sight turns out to have moved since it last looked -- so
+//! that the delivery rule cannot be broken by a caller that forgot, and no
+//! viewer's stamp tells it that another's sight moved.
 //!
 //! It is deliberately **not** a sim tick: a Lull and a recap consume none, and
 //! a seat's view changes in both -- a beacon it may see comes into a sphere, a
@@ -81,9 +82,8 @@ use pharmakos_proto::said;
 use pharmakos_sim::ground::{Column, SeatGround};
 use pharmakos_sim::survey::{CELL_VOXELS, cell_of};
 use pharmakos_sim::tables::SeatId;
-use pharmakos_sim::voxels::{Material, VoxelStore};
-use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet};
+use pharmakos_sim::voxels::{Material, TerrainKind, VoxelStore};
+use std::collections::BTreeSet;
 
 use pharmakos_sim::math::quantity::Tick;
 
@@ -268,7 +268,10 @@ struct ViewerState {
     entitled: Vec<Entitled>,
     /// The cells it has seen; `None` until it is first refreshed.
     seen: Option<SeenCells>,
+    /// The feed's stamp when this viewer was last refreshed.
     refreshed_at: u64,
+    /// How many times its sight has moved between two refreshes.
+    sight_moves: u64,
     sight: Sight,
     /// Opaque handles, in the order this viewer first saw each thing.
     units: Vec<(u64, String)>,
@@ -312,6 +315,7 @@ impl ViewerState {
             entitled: Vec::new(),
             seen: None,
             refreshed_at: 0,
+            sight_moves: 0,
             sight: Sight {
                 unfogged: false,
                 key: 0,
@@ -329,6 +333,12 @@ impl ViewerState {
             unnamed: Vec::new(),
             listed_at: None,
         }
+    }
+
+    /// This viewer's own stamp while the feed's is `seq`: what its chunks are
+    /// stamped with and its cursors carry.
+    const fn stamp(&self, seq: u64) -> u64 {
+        seq.saturating_add(self.sight_moves)
     }
 }
 
@@ -646,9 +656,9 @@ impl ViewFeed {
     /// change. Bumping too often costs a recomputation; bumping too seldom
     /// loses a change, so this is called from the places that cannot be missed
     /// rather than from the places that are interesting -- and
-    /// [`ViewFeed::refresh`] bumps once more on its own when a viewer's sight
-    /// has moved, which is the backstop for a caller that changed the policy
-    /// and did not.
+    /// [`ViewFeed::refresh`] moves a viewer's own stamp when its sight has
+    /// moved, which is the backstop for a caller that changed the policy and
+    /// did not.
     pub const fn bump(&mut self) {
         if self.view_id != 0 {
             self.seq = self.seq.saturating_add(1);
@@ -709,19 +719,20 @@ impl ViewFeed {
     /// of `sight` covers it, so news of the ground is sent when it is told.
     /// `None` for a spectator, and for a seat told nothing.
     ///
-    /// # A sight change stamps the feed itself
+    /// # A sight change moves the viewer's own stamp
     ///
-    /// A recomputed chunk is stamped with the feed's **current** stamp, and
+    /// A recomputed chunk is stamped with the viewer's **current** stamp, and
     /// [`ViewFeed::page`] delivers a chunk only when that stamp is strictly
     /// later than the cursor's. A viewer already caught up therefore carries
-    /// `from_seq == seq`, and a sight change that moved no stamp would
+    /// that very stamp, and a sight change that moved no stamp would
     /// recompute its chunks into `changed_at == from_seq` and deliver them
     /// **never**. Every caller does bump before it changes the policy, but an
     /// invariant that lives in three call sites is an invariant with a hole
     /// in it, so the bump is here as well: a sight that differs from the one
     /// this viewer was last refreshed at moves the stamp before anything is
-    /// stamped with it. The cost of the extra bump is nothing -- a stamp
-    /// nobody's bytes carry changes nobody's delta.
+    /// stamped with it. It is the viewer's own, since a cursor carries it: on a
+    /// shared one, a seat would read from its own cursors when another seat's
+    /// sensors moved or it was told of the ground.
     ///
     /// # Errors
     ///
@@ -736,16 +747,6 @@ impl ViewFeed {
         ground: Option<&SeatGround<'_>>,
     ) -> Result<(), Error> {
         let index = slot_of(&mut self.viewers, viewer);
-        // A viewer seeing this feed for the first time needs no bump: it has
-        // no cursor yet, and its keyframe is stamped with whatever the feed
-        // is on. A viewer whose sight *moved* does: see the note above.
-        let moved = self
-            .viewers
-            .get(index)
-            .is_some_and(|state| state.refreshed_at != 0 && state.sight != sight);
-        if moved {
-            self.bump();
-        }
         let ViewFeed {
             seq,
             generated,
@@ -757,6 +758,13 @@ impl ViewFeed {
         let state = viewers.get_mut(index).ok_or_else(|| {
             Error::internal("the view feed lost the viewer slot it had just made")
         })?;
+        // A viewer seeing this feed for the first time needs no new stamp: it
+        // has no cursor yet, and its keyframe is stamped with whatever the feed
+        // is on. A viewer whose sight *moved* does: see the note above.
+        if state.refreshed_at != 0 && state.sight != sight {
+            state.sight_moves = state.sight_moves.saturating_add(1);
+        }
+        let own = state.stamp(*seq);
         // Any write since this viewer last looked, wherever it landed.
         let mut ground_moved = false;
         for chunk in modified.iter() {
@@ -793,13 +801,13 @@ impl ViewFeed {
                 .get(index)
                 .map(Vec::as_slice)
                 .ok_or_else(|| unmapped(*chunk))?;
-            let bytes = entitled_bytes(*chunk, voxels, generated, &eyes)?;
+            let bytes = entitled_bytes(*chunk, voxels, base, &eyes)?;
             if let Some(at) = state.entitled.iter().position(|held| held.chunk == *chunk) {
                 if let Some(held) = state.entitled.get_mut(at)
                     && held.bytes != bytes
                 {
                     held.bytes = bytes;
-                    held.changed_at = *seq;
+                    held.changed_at = own;
                 }
             } else {
                 // A chunk entering this viewer's list for the FIRST time has
@@ -810,7 +818,7 @@ impl ViewFeed {
                 // would say "something happened over there". So the stamp is
                 // zero unless the bytes really differ from the map everybody
                 // already has.
-                let changed_at = if bytes == base { 0 } else { *seq };
+                let changed_at = if bytes == base { 0 } else { own };
                 state.entitled.push(Entitled {
                     chunk: *chunk,
                     bytes,
@@ -854,8 +862,10 @@ impl ViewFeed {
         cursor: Option<ViewCursor>,
         voxels: &VoxelStore,
     ) -> Result<ViewPage, Error> {
+        let state = self.viewers.iter().find(|state| state.viewer == viewer);
+        let now = state.map_or(self.seq, |state| state.stamp(self.seq));
         let (from_seq, to_seq, start) = match cursor {
-            None => (0, self.seq, 0),
+            None => (0, now, 0),
             // A place in the listing's entities: its chunks are all sent.
             Some(held) if held.entities.is_some() => {
                 return Ok(ViewPage {
@@ -871,10 +881,9 @@ impl ViewFeed {
                     spent: 0,
                 });
             }
-            Some(held) if held.index == 0 => (held.from_seq, self.seq, 0),
+            Some(held) if held.index == 0 => (held.from_seq, now, 0),
             Some(held) => (held.from_seq, held.to_seq, held.index),
         };
-        let state = self.viewers.iter().find(|state| state.viewer == viewer);
 
         let listing: Vec<u32> = if from_seq == 0 {
             (start..voxels.chunk_count()).collect()
@@ -1973,11 +1982,10 @@ const LAYER: usize = 1024;
 fn entitled_bytes<V: Vision>(
     chunk: u32,
     voxels: &VoxelStore,
-    generated: &[Vec<u8>],
+    generated: &[u8],
     eyes: &Eyes<'_, V>,
 ) -> Result<Vec<u8>, Error> {
     let world = voxels.chunk_bytes(chunk).ok_or_else(|| unmapped(chunk))?;
-    let made = generated.get(slot(chunk)?).ok_or_else(|| unmapped(chunk))?;
     let Some(seat) = eyes.seat else {
         // A spectator with no fog sees the world whole; one with fog, no
         // sight, and the policy has not lifted: the generated map and nothing
@@ -1985,10 +1993,16 @@ fn entitled_bytes<V: Vision>(
         return Ok(if eyes.unfogged {
             chunk_rle::encode(world.as_slice())
         } else {
-            made.clone()
+            generated.to_vec()
         });
     };
-    let made = decoded(chunk, made)?;
+    let made = chunk_rle::decode(generated).map_err(|error| {
+        Error::internal(said!(
+            "chunk {}'s generated bytes, encoded at attach, do not decode: {}",
+            pharmakos_proto::json::grammar::escaped(&format!("{chunk}")),
+            pharmakos_proto::json::grammar::escaped(&format!("{error:?}"))
+        ))
+    })?;
     let [ox, oy, oz] = voxels.chunk_origin(chunk).ok_or_else(|| unmapped(chunk))?;
 
     // The columns that stand otherwise than the map made them.
@@ -2002,8 +2016,6 @@ fn entitled_bytes<V: Vision>(
     }
 
     let mut out = made.clone();
-    // The generated chunks a cable in sight is read against.
-    let mut read: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
     for (offset, (at, changed)) in (0_i32..).zip(changed.iter().enumerate()) {
         // A chunk's origin plus 31 is a voxel of the map: neither sum overflows.
         let (x, y) = (
@@ -2033,7 +2045,7 @@ fn entitled_bytes<V: Vision>(
             } else {
                 match (shown_from, told) {
                     (Some(floor), _) if z >= floor && now.cable_of().is_some() => {
-                        ground_of_cable(voxels, generated, &mut read, (seat, made), [x, y, z])?
+                        ground_of_cable(voxels, made, [x, y, z])?
                     }
                     (Some(floor), _) if z >= floor => now,
                     (None, Some(told)) => as_told(told, seat, made, z),
@@ -2066,9 +2078,18 @@ fn as_told(told: Column, seat: SeatId, made: Material, z: i32) -> Material {
     if z > top || (own && z > footing) {
         return Material::AIR;
     }
-    if !own && (z > footing || (z == top && footing == top)) {
+    if !own && z > footing {
         return material;
     }
+    if !own && z == top {
+        return ground_beside(material, made);
+    }
+    made_or_filled(made)
+}
+
+/// The ground where the map made `made`: that, or in raised ground the dirt it
+/// was raised with.
+fn made_or_filled(made: Material) -> Material {
     if made.is_solid() {
         made
     } else {
@@ -2076,68 +2097,50 @@ fn as_told(told: Column, seat: SeatId, made: Material, z: i32) -> Material {
     }
 }
 
-/// What `seat` is shown for another seat's cable in sight at `[x, y, z]`, where
-/// the map made the voxel `made` (S4's slice 3; `holdfast.md`, sections 8 and
-/// 13: "It cannot be seen by an enemy"), its fog lifted or not (decisions-log
-/// item 269 (1)): the generated voxel, and in ground raised, or dug down to it,
-/// what lies under it. The seat's own ground has such a column so
-/// ([`pharmakos_sim::ground::column_as_seen`]), and it looks alike in sight and
-/// out of it.
+/// The ground at a height the map made `made`, read from `beside`: the voxel
+/// there, or the one under another seat's cable that lies there.
 ///
-/// `read` keeps the generated chunks this has decoded.
-///
-/// # Errors
-///
-/// As [`entitled_bytes`].
-fn ground_of_cable(
-    voxels: &VoxelStore,
-    generated: &[Vec<u8>],
-    read: &mut BTreeMap<u32, Vec<u8>>,
-    (seat, made): (SeatId, Material),
-    [x, y, z]: [i32; 3],
-) -> Result<Material, Error> {
-    let over = [x, y, z.saturating_add(1)];
-    let is_dug = match voxels.address(over) {
-        // The top of the map.
-        None => false,
-        Some(_) if voxels.get(over).is_some_and(Material::is_solid) => false,
-        Some((chunk, index)) => {
-            if let Entry::Vacant(place) = read.entry(chunk) {
-                let runs = generated.get(slot(chunk)?).ok_or_else(|| unmapped(chunk))?;
-                place.insert(decoded(chunk, runs)?);
-            }
-            read.get(&chunk)
-                .and_then(|voxels| voxels.get(index))
-                .copied()
-                .map(Material::from_raw)
-                .ok_or_else(|| unmapped(chunk))?
-                .is_solid()
-        }
+/// Ground only falls, and only dirt is ever laid, so any other kind is never
+/// found higher than the map made it. Where `beside` would be, it is the ground
+/// under a cable, and drawn as such it would show the cable's run as a line of
+/// stone across a floor of dirt.
+fn ground_beside(beside: Material, made: Material) -> Material {
+    let kind = |material: Material| material.terrain().map(|(kind, _)| kind);
+    let may_lie_there = match (kind(beside), kind(made)) {
+        (Some(TerrainKind::Dirt), _) | (Some(_), Some(TerrainKind::Stone)) => true,
+        (beside, there) => made.is_solid() && beside == there,
     };
-    if made.is_solid() && !is_dug {
-        return Ok(made);
+    if may_lie_there {
+        beside
+    } else {
+        made_or_filled(made)
     }
-    let under = (0..z).rev().find_map(|z| {
-        let under = voxels.get([x, y, z])?;
-        (under.is_solid() && (under.cable_of().is_none() || is_of(under, seat))).then_some(under)
-    });
-    // The bottom of every column is bedrock, which nothing removes.
-    under.ok_or_else(|| Error::internal("a cable lies over no ground"))
 }
 
-/// A generated chunk's voxels, decoded from the runs taken at attach.
+/// What a seat is shown for another seat's cable in sight at `[x, y, z]`, where
+/// the map made the voxel `made` (S4's slice 3; `holdfast.md`, sections 8 and
+/// 13: "It cannot be seen by an enemy"), its fog lifted or not (decisions-log
+/// item 269 (1)): the ground the cable took the place of, as far as what lies
+/// under it tells ([`ground_beside`]). The seat's own ground holds what lies
+/// under it too ([`pharmakos_sim::ground::column_as_seen`]), so the voxel looks
+/// alike in sight and out of it.
 ///
 /// # Errors
 ///
-/// [`crate::error::Code::Internal`] for runs that are not a whole chunk.
-fn decoded(chunk: u32, runs: &[u8]) -> Result<Vec<u8>, Error> {
-    chunk_rle::decode(runs).map_err(|error| {
-        Error::internal(said!(
-            "chunk {}'s generated bytes, encoded at attach, do not decode: {}",
-            pharmakos_proto::json::grammar::escaped(&format!("{chunk}")),
-            pharmakos_proto::json::grammar::escaped(&format!("{error:?}"))
-        ))
-    })
+/// [`crate::error::Code::Internal`] for a cable with no ground under it.
+fn ground_of_cable(
+    voxels: &VoxelStore,
+    made: Material,
+    [x, y, z]: [i32; 3],
+) -> Result<Material, Error> {
+    let under = (0..z).rev().find_map(|z| {
+        let under = voxels.get([x, y, z])?;
+        (under.is_solid() && under.cable_of().is_none()).then_some(under)
+    });
+    // The bottom of every column is bedrock, which nothing removes.
+    under
+        .map(|under| ground_beside(under, made))
+        .ok_or_else(|| Error::internal("a cable lies over no ground"))
 }
 
 /// A chunk index as a slot of the feed's per-chunk columns.
@@ -2793,8 +2796,13 @@ mod tests {
         use pharmakos_sim::ground::Column;
         let (me, them) = (SeatId::new(0), SeatId::new(1));
         let stone = Material::STONE;
-        // Generated: stone up to 5, air above.
-        let made = |z: i32| if z <= 5 { stone } else { Material::AIR };
+        let (air, dirt) = (Material::AIR, Material::DIRT);
+        // Generated: stone up to 4 under a skin of dirt, air above 5.
+        let made = |z: i32| match z {
+            ..=4 => stone,
+            5 => dirt,
+            _ => air,
+        };
         let drawn = |top: i16, footing: i16, material: Material| -> Vec<Material> {
             let told = Column {
                 top,
@@ -2806,18 +2814,26 @@ mod tests {
                 .map(|z| as_told(told, me, made(z), z))
                 .collect::<Vec<_>>()
         };
-        let (air, dirt) = (Material::AIR, Material::DIRT);
         let cracked = Material::STONE_CRACKED_ONCE;
         assert_eq!(
             drawn(3, 3, cracked),
             [stone, cracked, air, air, air, air, air],
             "cut to its height"
         );
+        let scorched = Material::DIRT_CRACKED_ONCE;
         assert_eq!(
-            drawn(7, 7, cracked),
-            [stone, stone, stone, stone, dirt, cracked, air],
+            drawn(7, 7, scorched),
+            [stone, stone, stone, dirt, dirt, scorched, air],
             "filled to its height"
         );
+        for (top, z) in [(5, 3), (7, 5)] {
+            let column = drawn(top, top, cracked);
+            assert_eq!(
+                column.get(z),
+                Some(&dirt),
+                "stone never lies that high: it is what is under a cable"
+            );
+        }
         let theirs = Material::wall(them, true).expect("a wall");
         assert_eq!(
             drawn(6, 3, theirs),
@@ -2826,19 +2842,19 @@ mod tests {
         );
         assert_eq!(
             drawn(8, 6, theirs),
-            [stone, stone, stone, stone, dirt, theirs, theirs],
+            [stone, stone, stone, dirt, dirt, theirs, theirs],
             "a wall on a fill"
         );
         let mine = Material::wall(me, false).expect("a wall");
         assert_eq!(
             drawn(8, 6, mine),
-            [stone, stone, stone, stone, dirt, air, air],
+            [stone, stone, stone, dirt, dirt, air, air],
             "the seat's own wall is drawn where it stands and nowhere else"
         );
         let mine = Material::cable(me).expect("a cable");
         assert_eq!(
             drawn(5, 5, mine),
-            [stone, stone, stone, stone, air, air, air],
+            [stone, stone, stone, dirt, air, air, air],
             "and so is its cable"
         );
         assert_eq!(drawn(-1, -1, air), [air; 7], "no ground at all");
@@ -2846,7 +2862,8 @@ mod tests {
 
     /// Another seat's cable in sight is drawn as the ground it lies in,
     /// whole, dug down to and raised, a chunk's top layer included: never as a
-    /// hole, nor as a patch of whole ground in a pit.
+    /// hole, as a patch of whole ground in a cracked pit, nor as the stone under
+    /// it across a floor of dirt.
     #[test]
     fn another_seats_cable_is_drawn_as_the_ground_it_lies_in() {
         let them = Material::cable(SeatId::new(1)).expect("a cable");
@@ -2874,12 +2891,14 @@ mod tests {
                 ([x, y, top - 2], them),
                 ([x, y, top - 3], cracked),
             ];
-            let raised = vec![([x, y, top + 1], cracked), ([x, y, top + 2], them)];
+            let skin = vec![([x, y, top], Material::AIR), ([x, y, top - 1], them)];
+            let raised = vec![([x, y, top + 1], Material::DIRT), ([x, y, top + 2], them)];
             for (edits, at, want) in [
                 (whole, top, Material::DIRT),
                 (buried, top - 2, Material::STONE),
                 (dug, top - 2, cracked),
-                (raised, top + 2, cracked),
+                (skin, top - 1, Material::DIRT),
+                (raised, top + 2, Material::DIRT),
             ] {
                 let mut store = VoxelStore::new([32, 32, 64]).expect("a two-chunk store");
                 ground(&mut store);

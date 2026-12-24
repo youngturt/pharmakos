@@ -3659,6 +3659,99 @@ fn a_column_out_of_sight_is_never_read_from_the_world() {
     assert_eq!(drawn_at(&mut surface, &token, at), Material::AIR);
 }
 
+/// Another seat's cable is not to be told from the ground it lies in, where
+/// that ground is dug down to it: a pit's floor is drawn as the map made it, the
+/// columns the cable crosses among them, in sight and once nothing of the
+/// seat's sees it (`holdfast.md`, section 13).
+#[test]
+fn another_seats_cable_is_not_told_from_a_pits_floor() {
+    let (mut surface, token, post, _) = a_post_that_sees();
+    let made = view_pages(&mut surface, &token, "");
+    let depth = world_of(&surface).rules().cable().depth_voxels;
+    let cable = Material::cable(THEM).expect("a cable");
+    // From close by the post, whose sight goes over the near rim. The cable
+    // crosses it from side to side.
+    let mut pit = Vec::new();
+    for (d, aside) in (4..=11).flat_map(|d| (-2..=2).map(move |aside| (POST + d, aside))) {
+        let column = out(world_of(&surface), d, aside);
+        let [x, y, top] = top_of(&surface, column);
+        let floor = [x, y, top - depth];
+        let crossed = d == POST + 10;
+        if crossed {
+            set_voxel(&mut surface, floor, cable);
+        }
+        pit.push((floor, crossed));
+    }
+    step(&mut surface, 1);
+    for ([x, y, floor], _) in &pit {
+        for z in (floor + 1)..=(floor + depth) {
+            set_voxel(&mut surface, [*x, *y, z], Material::AIR);
+        }
+    }
+    step(&mut surface, 40);
+    // The rim hides some of the floor from the post.
+    pit.retain(|(at, _)| in_sight(&surface, *at));
+    let crossed = pit.iter().filter(|(_, crossed)| *crossed).count();
+    assert!(crossed > 0 && crossed < pit.len(), "{crossed} of {pit:?}");
+    let voxels = world_of(&surface).voxels();
+    for (at, crossed) in &pit {
+        assert_eq!(voxels.get(*at) == Some(cable), *crossed, "it lies there");
+    }
+    let floor: Vec<[i32; 3]> = pit.iter().map(|(at, _)| *at).collect();
+    let as_made = |surface: &mut Surface, when: &str| {
+        let pages = view_pages(surface, &token, "");
+        for at in &floor {
+            assert_eq!(material_at(&made, *at), Some(Material::DIRT), "the skin");
+            assert_eq!(material_at(&pages, *at), Some(Material::DIRT), "{when}");
+            let [x, y, z] = *at;
+            let over = material_at(&pages, [x, y, z + 1]);
+            assert_eq!(over, Some(Material::AIR), "{when}");
+        }
+    };
+    as_made(&mut surface, "in sight");
+    fell_the_post(&mut surface, post, *floor.first().expect("a floor"));
+    for at in &floor {
+        assert!(!in_sight(&surface, *at), "nobody looks");
+        assert!(told_of(&surface, *at).is_some(), "it was told");
+    }
+    as_made(&mut surface, "out of sight");
+}
+
+/// Another seat's news moves nothing this seat is sent, its cursor among it:
+/// with both reading every tick, ground dug where only the other sees it leaves
+/// every cursor of this seat's as it is in a match where nothing was dug.
+#[test]
+fn another_seats_news_of_the_ground_moves_no_cursor_of_this_seats() {
+    let play = |dug: bool| {
+        let mut surface = support::edited(LONG_PUSH_MS, |_| ());
+        let (me, them) = (seat_token(&mut surface, 0), seat_token(&mut surface, 1));
+        assert!(surface.begin_push().expect("a hosted match"), "the Push");
+        step(&mut surface, 1);
+        let at = {
+            let world = world_of(&surface);
+            let row = world.beacons().row_of_ordinal(THEM, 0).expect("a core");
+            let place = world.beacons().positions().get(row).copied();
+            let [x, y, _] = place.expect("its place");
+            top_of(&surface, [x.floor_voxels() + 8, y.floor_voxels() + 8])
+        };
+        let mut mine = Vec::new();
+        let mut theirs = Vec::new();
+        for tick in 0..40 {
+            if dug && tick == 10 {
+                erase(&mut surface, at);
+            }
+            step(&mut surface, 1);
+            theirs.push(next_of(&view_pages(&mut surface, &them, "")));
+            mine.push(next_of(&view_pages(&mut surface, &me, "")));
+        }
+        assert!(!in_sight(&surface, at), "this seat does not see it");
+        (mine, theirs)
+    };
+    let ((mine, theirs), (mine_dug, theirs_dug)) = (play(false), play(true));
+    assert_eq!(mine, mine_dug);
+    assert_ne!(theirs, theirs_dug, "the other seat was told");
+}
+
 /// The seen cells are the map's cells, a byte each and no more: the ones the
 /// seat was told it has seen, and the ones its commander has in sight.
 #[test]
