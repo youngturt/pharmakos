@@ -22,7 +22,7 @@ use crate::ground::{
 };
 use crate::knowledge::AssetId;
 use crate::math::fixed::Fx;
-use crate::picture::Holder;
+use crate::picture::{Holder, NO_HOLDER};
 use crate::rules::RulesTable;
 use crate::sight::Sensor;
 use crate::tables::{BeaconId, SeatId, UnitId};
@@ -259,7 +259,14 @@ impl World {
     /// Every sensor of `seat`'s looks at the ground, in the sensor walk's order
     /// ([`World::sensor_at`]): at the columns that would be news to its holder,
     /// and at the cells its holder and its seat have never seen.
+    ///
+    /// A unit in the reach of a Stake of its seat's that is not counted at it
+    /// yet, one just made there or just come home, does not look: the next
+    /// decision takes its coming in ([`World::units_report`]), and what is in
+    /// its sight there is the Stake's to tell. It is asked of where the unit
+    /// stands and of the Stake it was last at, which a save holds.
     fn look_at_the_ground(&mut self, seat: SeatId) {
+        self.fill_reach();
         let mut at: usize = 0;
         while let Some((sensor, next)) = self.sensor_at(at) {
             at = next;
@@ -269,11 +276,8 @@ impl World {
             let Some(holder) = self.holder_at_walk(next.saturating_sub(1)) else {
                 continue;
             };
-            // A unit made since the last decision is at its Stake, but its
-            // coming has not been taken in yet ([`World::units_report`]): it
-            // looks from the next one on.
             if let Holder::Unit(row) = holder
-                && self.blocks_of(Source::Unit(row)).is_none()
+                && self.stake_at(row) != NO_HOLDER
             {
                 continue;
             }
@@ -283,6 +287,7 @@ impl World {
             }
             self.look_at_cells(&sensor, holder);
         }
+        self.pictures.reach.clear();
     }
 
     /// Whether `seat` is a seat of the match still in it.

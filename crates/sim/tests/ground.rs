@@ -1117,6 +1117,127 @@ fn the_ground_round_trips_and_every_write_marks_its_cluster() {
     }
 }
 
+/// What [`a_match_resumes_alike_from_every_tick`] does before the tick `at` of
+/// its run: a raider held in the open and a second one fielded there and at the
+/// core, a pit, and two falls, each on the tick between two decisions it names.
+struct Script {
+    home: BeaconId,
+    post: BeaconId,
+    raider: UnitId,
+    place: [Fx; 3],
+    stands: [Fx; 3],
+    pit: [i32; 3],
+}
+
+impl Script {
+    /// The ticks of three decision intervals, the first of them a decision.
+    const TICKS: u32 = 15;
+
+    fn before(&self, runner: &mut Runner, at: u32) {
+        let world = runner.world_mut();
+        let falls = |target: DamageTarget| DamageOrder {
+            target,
+            amount: Damage::new(1_000_000).expect("a positive amount"),
+            by: THEIRS,
+            source: None,
+        };
+        let edit = |at: [i32; 3]| VoxelEdit::Set {
+            at,
+            material: Material::AIR,
+            by: None,
+        };
+        match at {
+            0 => world.request_voxel_edit(edit(self.pit)).expect("filed"),
+            // Made between two decisions, in the open and at the core, beside
+            // ground that changed since the last.
+            6 => {
+                let [x, y, z] = self.pit;
+                let deeper = edit([x, y, z - 1]);
+                world.request_voxel_edit(deeper).expect("filed");
+                unit(world, self.home, UnitKind::Raider, self.place);
+                unit(world, self.home, UnitKind::Scout, self.stands);
+            }
+            11 => world
+                .request_damage(falls(DamageTarget::Unit(self.raider)))
+                .expect("filed"),
+            12 => world
+                .request_damage(falls(DamageTarget::Beacon(self.post)))
+                .expect("filed"),
+            _ => {}
+        }
+        if at < 11 {
+            assert!(world.place_unit_directly(self.raider, self.place), "put");
+        }
+    }
+
+    /// Play the tick `at` on `runner`, and answer its hash.
+    fn play(&self, runner: &mut Runner, at: u32) -> u64 {
+        self.before(runner, at);
+        let report = runner.step().expect("a tick").expect("in the Push");
+        runner.clear_events();
+        report.hash
+    }
+}
+
+/// A match resumed from a save taken after any tick runs as the one saved does
+/// (AGENTS.md section 4.8), a unit's list being empty at the save or not. The
+/// seats look at the ground between two decisions, so what a look asks must be
+/// in the save whichever tick it is taken on.
+#[test]
+fn a_match_resumes_alike_from_every_tick() {
+    let world = world_of(2, LONG);
+    let at = field(&world);
+    let mut runner = pushing(world);
+    let home = core(runner.world(), OURS);
+    let place = on(runner.world(), at);
+    let stands = at_stake(runner.world(), home);
+    let post_at = on(runner.world(), [at[0], at[1] + 40]);
+    let post = stake(runner.world_mut(), OURS, post_at);
+    let raider = unit(runner.world_mut(), home, UnitKind::Raider, place);
+    // Its seat is told of the cells about the pit, so that back out there it
+    // carries nothing until the pit is dug.
+    for by in [place, stands, place] {
+        held(&mut runner, raider, by, 20);
+    }
+    assert!(runner.world().ground_carried_by(raider).is_none());
+    let pit = [at[0] + 2, at[1]];
+    let script = Script {
+        home,
+        post,
+        raider,
+        place,
+        stands,
+        pit: [pit[0], pit[1], top(runner.world(), pit)],
+    };
+    let fresh = world_of(2, LONG);
+    let mut resumed: Vec<(u32, Runner)> = Vec::new();
+    for at in 0..Script::TICKS {
+        let hash = script.play(&mut runner, at);
+        assert_eq!(runner.world().is_decision_tick(), at.is_multiple_of(5));
+        for (from, back) in &mut resumed {
+            let again = script.play(back, at);
+            assert_eq!(again, hash, "saved after tick {from}, parted on tick {at}");
+        }
+        let save = Snapshot::capture(runner.world()).expect("between ticks");
+        let mut back = Runner::new(fresh.clone()).unwrap_or_else(|error| panic!("{error}"));
+        back.restore(&save)
+            .unwrap_or_else(|error| panic!("saved after tick {at}: {error}"));
+        back.clear_events();
+        assert_eq!(back.world().state_hash(), hash);
+        resumed.push((at, back));
+        if at == 2 {
+            let carries = carried(runner.world(), raider, pit);
+            assert!(carries.is_some(), "it saw the pit since the decision");
+        }
+    }
+    let beacons = runner.world().beacons();
+    let row = beacons.row_of(post).ok();
+    assert!(
+        row.is_none_or(|row| !beacons.stands(row.index())),
+        "the post fell"
+    );
+}
+
 /// A save no run writes is refused by the part of it that is wrong: a list kept
 /// for another unit, one past its room, and rows that disagree. (What the
 /// tables themselves refuse is `ground.rs`'s

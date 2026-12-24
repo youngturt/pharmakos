@@ -540,9 +540,9 @@ impl World {
     /// several, ties to the lowest row. Without the first rule a scout parked
     /// at its post where a neighbour's ground overlaps it counted as at the
     /// neighbour, carried that group's news, and turned home for ever.
-    /// Reads [`crate::picture::Pictures::reach`], which
-    /// [`World::units_report`] fills.
-    fn stake_at(&self, row: usize) -> u32 {
+    /// Reads [`crate::picture::Pictures::reach`], which the caller fills
+    /// ([`World::fill_reach`]).
+    pub(super) fn stake_at(&self, row: usize) -> u32 {
         let units = &self.units;
         let (Some(seat), Some(hp), Some(place)) = (
             units.seats().get(row).copied(),
@@ -577,7 +577,7 @@ impl World {
 
     /// Fill [`crate::picture::Pictures::reach`] with every standing seat's
     /// Stake's reach: its sphere and the pickets' ring past it.
-    fn fill_reach(&mut self) {
+    pub(super) fn fill_reach(&mut self) {
         let mut reach = core::mem::take(&mut self.pictures.reach);
         reach.clear();
         for row in 0..crate::math::index::row(self.beacons.len()) {

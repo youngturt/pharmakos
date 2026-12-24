@@ -920,7 +920,9 @@ impl GroundBlocks {
         }
     }
 
-    /// Every block as a snapshot carries it.
+    /// Every block as a snapshot carries it. The key of a block that holds
+    /// nothing is neither hashed nor saved, so nothing may be decided by it: a
+    /// writer claims its block first ([`GroundBlocks::claim`]).
     #[must_use]
     pub fn parts(&self) -> BlockParts {
         let mut parts = BlockParts::default();
