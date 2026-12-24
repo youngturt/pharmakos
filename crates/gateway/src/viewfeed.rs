@@ -839,11 +839,19 @@ impl ViewFeed {
     ///
     /// [`crate::error::Code::Internal`] for a viewer never refreshed.
     pub fn seen_cells(&self, viewer: Viewer) -> Result<&SeenCells, Error> {
+        self.refreshed(viewer)?.seen.as_ref().ok_or_else(unmade)
+    }
+
+    /// What the feed holds for `viewer`.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for a viewer never refreshed.
+    fn refreshed(&self, viewer: Viewer) -> Result<&ViewerState, Error> {
         self.viewers
             .iter()
             .find(|state| state.viewer == viewer)
-            .and_then(|state| state.seen.as_ref())
-            .ok_or_else(|| Error::internal("a view was paged for a viewer it was not made for"))
+            .ok_or_else(unmade)
     }
 
     /// One page of the view for a viewer that has been refreshed.
@@ -854,16 +862,17 @@ impl ViewFeed {
     ///
     /// # Errors
     ///
-    /// [`crate::error::Code::Internal`] for a listed chunk the attached map
-    /// does not hold, or whose origin the store cannot place.
+    /// [`crate::error::Code::Internal`] for a viewer never refreshed, and for a
+    /// listed chunk the attached map does not hold, or whose origin the store
+    /// cannot place.
     pub fn page(
         &self,
         viewer: Viewer,
         cursor: Option<ViewCursor>,
         voxels: &VoxelStore,
     ) -> Result<ViewPage, Error> {
-        let state = self.viewers.iter().find(|state| state.viewer == viewer);
-        let now = state.map_or(self.seq, |state| state.stamp(self.seq));
+        let state = self.refreshed(viewer)?;
+        let now = state.stamp(self.seq);
         let (from_seq, to_seq, start) = match cursor {
             None => (0, now, 0),
             // A place in the listing's entities: its chunks are all sent.
@@ -888,17 +897,12 @@ impl ViewFeed {
         let listing: Vec<u32> = if from_seq == 0 {
             (start..voxels.chunk_count()).collect()
         } else {
-            // A viewer this feed has never refreshed holds no entitled bytes,
-            // so nothing has changed for it: an empty delta, which is exact.
-            match state {
-                Some(state) => state
-                    .entitled
-                    .iter()
-                    .filter(|held| held.changed_at > from_seq && held.chunk >= start)
-                    .map(|held| held.chunk)
-                    .collect(),
-                None => Vec::new(),
-            }
+            state
+                .entitled
+                .iter()
+                .filter(|held| held.changed_at > from_seq && held.chunk >= start)
+                .map(|held| held.chunk)
+                .collect()
         };
 
         let mut chunks: Vec<(Voxel, Vec<u8>)> = Vec::new();
@@ -1091,13 +1095,12 @@ impl ViewFeed {
     ///
     /// [`crate::error::Code::Internal`] for a chunk the attached map does not
     /// hold.
-    fn bytes_for(&self, state: Option<&ViewerState>, chunk: u32) -> Result<Vec<u8>, Error> {
-        if let Some(held) = state.and_then(|state| {
-            state
-                .entitled
-                .iter()
-                .find(|entitled| entitled.chunk == chunk)
-        }) {
+    fn bytes_for(&self, state: &ViewerState, chunk: u32) -> Result<Vec<u8>, Error> {
+        if let Some(held) = state
+            .entitled
+            .iter()
+            .find(|entitled| entitled.chunk == chunk)
+        {
             return Ok(held.bytes.clone());
         }
         self.generated
@@ -2152,6 +2155,11 @@ fn ground_of_cable(
 fn slot(chunk: u32) -> Result<usize, Error> {
     usize::try_from(chunk)
         .map_err(|_| Error::internal(said!("chunk {} does not fit this host's usize", chunk)))
+}
+
+/// The refusal for a viewer the feed was never refreshed for.
+fn unmade() -> Error {
+    Error::internal("a view was paged for a viewer it was not made for")
 }
 
 /// The refusal for a chunk the feed or the store does not hold.
