@@ -46,6 +46,13 @@ use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{DamageOrder, DamageTarget, room_per_seat};
 use pharmakos_sim::{RulesTable, World, WorldConfig};
 
+/// What a walk of seat 0's is asked of.
+fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
+    world
+        .ground(SeatId::new(0), pharmakos_sim::pathing::Purpose::Walk)
+        .expect("seat 0 plays")
+}
+
 /// The golden seed: every committed S1 scenario's map.
 const SEED: u64 = 0x0000_0000_ca5c_aded;
 
@@ -1822,11 +1829,8 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
             .copied()
             .expect("the commander's row");
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = pharmakos_sim::targeting::Ground {
-            work: &tally,
-            ..fixture.ground()
-        };
-        let mut scratch = Scratch::for_map(fixture.surface(), fixture.clusters().size()).unwrap();
+        let ground = walk_ground(&fixture).with_meter(&tally);
+        let mut scratch = fixture.new_scratch().unwrap();
         let cover = pharmakos_sim::targeting::cover_counted(
             &ground,
             &mut scratch,
@@ -1847,13 +1851,10 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
     let (resolve, cover) = resolve;
     let bind = {
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = pharmakos_sim::targeting::Ground {
-            work: &tally,
-            ..fixture.ground()
-        };
-        let mut scratch = Scratch::for_map(fixture.surface(), fixture.clusters().size()).unwrap();
+        let ground = walk_ground(&fixture).with_meter(&tally);
+        let mut scratch = fixture.new_scratch().unwrap();
         let [x, y] = cover.site;
-        let centre = fixture.ground().standing(x, y).expect("the site's column");
+        let centre = fixture.land().standing(x, y).expect("the site's column");
         on_vent_counted(
             &ground,
             &mut scratch,
@@ -1883,7 +1884,7 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
     // settings row with its one target, one unit each.
     let start = {
         let [x, y] = cover.site;
-        let site = fixture.ground().standing(x, y).expect("the site's column");
+        let site = fixture.land().standing(x, y).expect("the site's column");
         legal_site_rows(&fixture, SeatId::new(SEAT), site) + 2
     };
     // Then the step's look at its bindings, in the same decision: the bound
@@ -2013,7 +2014,7 @@ fn on_read(
     let mut scratch = Scratch::for_map(world.surface(), world.rules().hpa_cluster_voxels())
         .expect("a scratch for the map");
     on_vent_counted(
-        &world.ground(),
+        &walk_ground(world),
         &mut scratch,
         SeatId::new(SEAT),
         centre,
@@ -2093,7 +2094,7 @@ fn a_named_vent_outside_the_sphere_is_no_target_whatever_stands_on_it() {
         }
         let centre = core_point(&world);
         assert!(
-            !anchor_in_sphere(&world.ground(), centre, vent),
+            !anchor_in_sphere(&world.land(), centre, vent),
             "the fixture's vent lies outside the core's sphere"
         );
         assert_eq!(
@@ -2140,7 +2141,7 @@ fn a_named_vent_inside_the_sphere_with_a_generator_is_still_illegal_site() {
     let mut world = world_at(SEED, 2, &[180_000]);
     let (vent, spec) = start_vent(&world);
     let centre = point([335, 18, world.voxels().standing_z(335, 18)]);
-    assert!(anchor_in_sphere(&world.ground(), centre, vent));
+    assert!(anchor_in_sphere(&world.land(), centre, vent));
     let free = on_read(&world, centre, None, spec).expect("a free vent inside binds");
     assert_eq!(free.feature, vent);
     generator_on_vent(&mut world, vent);
@@ -2169,7 +2170,7 @@ fn a_named_vent_whose_free_on_column_is_outside_the_sphere_is_illegal_site() {
             point([x, y, world.voxels().standing_z(x, y)]),
         )
         .expect("room");
-    let ground = world.ground();
+    let ground = walk_ground(&world);
     let anchor = ground.anchor_point(vent).expect("the anchor stands");
     let [ox, oy] = ground
         .on_column(vent, zero, None)
@@ -2228,7 +2229,7 @@ fn a_covering_site_holds_the_anchor_point_its_covered_on_tests_first() {
         world
             .place_beacon_directly(zero, centre, MandateKind::Build, PRIORITY_NORMAL)
             .expect("room for a beacon");
-        let ground = world.ground();
+        let ground = walk_ground(&world);
         let on = ground.on_column(vent, zero, None).expect("a free column");
         assert_ne!(on, [ax, ay], "the anchor column is taken");
         let Some([sx, sy]) = covering_site(&ground, zero, centre, vent) else {
@@ -2263,7 +2264,7 @@ fn a_description_counts_what_it_matched_before_reachability() {
     // asked before reachability. From an origin off the map nothing is
     // reachable, so every live vent is matched and none is ranked.
     let world = world_at(SEED, 2, &[180_000]);
-    let ground = world.ground();
+    let ground = walk_ground(&world);
     let seat = SeatId::new(SEAT);
     let pick = |index: usize| {
         pharmakos_sim::targeting::matches_pick(&ground, seat, index, FeatureKind::Vent, false)

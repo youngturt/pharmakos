@@ -37,6 +37,7 @@
 //! measured.
 
 use crate::pathing::clusters::Clusters;
+use crate::pathing::graph::Graph;
 use crate::pathing::search::{Misfit, Scratch};
 use crate::pathing::surface::Surface;
 use crate::reserved::Reserved;
@@ -48,7 +49,7 @@ pub struct RepairReport {
     pub dirty: u32,
     /// Clusters whose transition set was recomputed.
     pub transitions_rebuilt: u32,
-    /// Clusters whose intra edges were recomputed.
+    /// Clusters whose intra edges were searched for again.
     pub intra_rebuilt: u32,
     /// Clusters whose border edges were recomputed.
     pub inter_rebuilt: u32,
@@ -194,6 +195,21 @@ pub(crate) fn repair_served(
     scratch: &mut Scratch,
     repairer: &mut Repairer,
 ) -> RepairReport {
+    repair_beside(surface, clusters, scratch, repairer, None)
+}
+
+/// [`repair_served`] beside another settled graph of the same map: a cluster
+/// that stands alike in both takes its inner edges from `beside`, which has
+/// them already, and only one that does not is searched. The graph it leaves is
+/// the same either way (`tests/pathing.rs`,
+/// `a_graph_mended_beside_the_true_one_is_a_fresh_build`).
+pub(crate) fn repair_beside(
+    surface: &Surface,
+    clusters: &mut Clusters,
+    scratch: &mut Scratch,
+    repairer: &mut Repairer,
+    beside: Option<Graph<'_>>,
+) -> RepairReport {
     repairer.calls = repairer.calls.and_one();
     let mut dirty = core::mem::take(&mut repairer.dirty);
     let mut transitions = core::mem::take(&mut repairer.transitions);
@@ -262,8 +278,13 @@ pub(crate) fn repair_served(
     }
     inter.sort_unstable();
 
+    let mut searched: u32 = 0;
     for cluster in &transitions {
-        clusters.rebuild_intra_served(surface, scratch, usize::from(*cluster));
+        let cluster = usize::from(*cluster);
+        if !beside.is_some_and(|other| clusters.copy_intra(surface, other, cluster)) {
+            clusters.rebuild_intra_served(surface, scratch, cluster);
+            searched = searched.saturating_add(1);
+        }
     }
     for cluster in &inter {
         clusters.rebuild_inter(usize::from(*cluster));
@@ -276,33 +297,29 @@ pub(crate) fn repair_served(
         dirty: u32::try_from(dirty.len()).unwrap_or(u32::MAX),
         // E7: rule: as above
         transitions_rebuilt: u32::try_from(transitions.len()).unwrap_or(u32::MAX),
-        // E7: rule: as above
-        intra_rebuilt: u32::try_from(transitions.len()).unwrap_or(u32::MAX),
+        intra_rebuilt: searched,
         // E7: rule: as above
         inter_rebuilt: u32::try_from(inter.len()).unwrap_or(u32::MAX),
     };
 
-    for cluster in &dirty {
-        if let Some(flag) = repairer.dirty_flag.get_mut(usize::from(*cluster)) {
-            *flag = false;
-        }
-    }
-    for cluster in &transitions {
-        if let Some(flag) = repairer.transitions_flag.get_mut(usize::from(*cluster)) {
-            *flag = false;
-        }
-    }
-    for cluster in &inter {
-        if let Some(flag) = repairer.inter_flag.get_mut(usize::from(*cluster)) {
-            *flag = false;
-        }
-    }
+    clear_flags(&dirty, &mut repairer.dirty_flag);
+    clear_flags(&transitions, &mut repairer.transitions_flag);
+    clear_flags(&inter, &mut repairer.inter_flag);
     dirty.clear();
     repairer.dirty = dirty;
     repairer.transitions = transitions;
     repairer.inter = inter;
     repairer.repaired = rebuilt;
     report
+}
+
+/// Take back the flags [`mark_in`] set for `list`.
+fn clear_flags(list: &[u16], flags: &mut [bool]) {
+    for cluster in list {
+        if let Some(flag) = flags.get_mut(usize::from(*cluster)) {
+            *flag = false;
+        }
+    }
 }
 
 fn mark_in(list: &mut Vec<u16>, flags: &mut [bool], cluster: u16) {

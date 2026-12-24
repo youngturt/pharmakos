@@ -556,7 +556,7 @@ pub fn sentry_machines(world: &World, layout: &Layout) -> Result<LayoutMachines,
                 .copied()
                 .ok_or(Error::Overflow("a ring index"))?;
             let column = offset(core, at[0], at[1])?;
-            let standing = world.ground().standing(column[0], column[1]).is_some();
+            let standing = world.land().standing(column[0], column[1]).is_some();
             let taken = layout.beacons.iter().any(|beacon| beacon.column == column)
                 || building_on(world, column);
             if !standing || taken {

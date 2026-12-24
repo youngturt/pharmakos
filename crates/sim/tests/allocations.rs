@@ -889,10 +889,54 @@ mod tick {
         harness_runner, warm_up,
     };
 
+    /// What a walk of seat 0's is asked of.
+    fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
+        world
+            .ground(
+                pharmakos_sim::tables::SeatId::new(0),
+                pharmakos_sim::pathing::Purpose::Walk,
+            )
+            .expect("seat 0 plays")
+    }
+
     use pharmakos_sim::encoding::Enc;
     use pharmakos_sim::runner::{DEFAULT_ROUND_LIMIT, Runner};
     use pharmakos_sim::voxels::VoxelEdit;
     use pharmakos_sim::{MatchSettings, RulesTable, World, WorldConfig};
+
+    /// A seat's graph is mended in the tick its turn comes, in the world's own
+    /// scratch and its own repair's rooms: craters all over the map, told to a
+    /// seat between counts and taken in the counted ticks, allocate nothing, on
+    /// the runner that made them and on one resumed from its save.
+    #[test]
+    fn a_seats_turn_mends_its_graph_and_allocates_nothing() {
+        use pharmakos_sim::tables::SeatId;
+        let mut enc = Enc::with_capacity(64 * 1024);
+        let (straight, restored) = super::warmed_and_restored(&mut enc);
+        let mend = |whose: &str, mut runner: Runner| {
+            let mut taken = 0;
+            for step in 0..60 {
+                crater_at(runner.world_mut(), step + WARM_UP_TICKS);
+                if step % 4 == 0 {
+                    runner.world_mut().tell_ground_directly(SeatId::new(0));
+                }
+                let waiting = runner.world().grounds().waiting(SeatId::new(0)).len();
+                let before = allocations();
+                runner
+                    .step()
+                    .unwrap()
+                    .expect("the segment outlasts this test");
+                let allocated = allocations() - before;
+                runner.clear_events();
+                assert_eq!(allocated, 0, "{whose}: tick {step} allocated");
+                let left = runner.world().grounds().waiting(SeatId::new(0)).len();
+                taken += usize::from(left < waiting);
+            }
+            assert!(taken >= 10, "{whose}: {taken} ticks took a turn");
+        };
+        mend("the match", straight);
+        mend("a resumed one", restored);
+    }
 
     /// Counts the allocations of a tick. The optimiser deletes an allocation whose
     /// value is never read (a `Vec::with_capacity` dropped at once, a `Box` freed
@@ -2042,7 +2086,7 @@ mod tick {
         // be borrowed beside it; the copy is the only allocation and it is not
         // counted.
         let surface = world.surface().clone();
-        let clusters = world.clusters().clone();
+        let clusters = walk_ground(world).graph.clusters.clone();
         let speed = Speed::commander(world.rules());
         // The pairs, drawn before counting: a column every 37 cells along the
         // diagonal, each paired with the column 20 cells east and 9 north.
@@ -2187,7 +2231,8 @@ mod tick {
             surface.node_of(start[0], start[1]).expect("a column"),
             surface.node_of(goal[0], goal[1]).expect("a column"),
         );
-        let way = SealedWay::of(&world, from, to).expect("the seat's own ring seals the goal");
+        let way = SealedWay::of(&world, SeatId::new(0), from, to)
+            .expect("the seat's own ring seals the goal");
         let mut scratch = BreachScratch::new(surface.node_count());
         let before = allocations();
         let found = breach_search(&world, &mut scratch, SeatId::new(0), way);
@@ -2251,7 +2296,7 @@ mod tick {
         let (cx, cy) = (ax + 6, ay);
         wall_in(&mut world, cx, cy);
         let surface = world.surface().clone();
-        let clusters = world.clusters().clone();
+        let clusters = walk_ground(&world).graph.clusters.clone();
         let speed = Speed::commander(world.rules());
         let (c, d) = (a, surface.node_of(cx, cy).expect("the walled column"));
         assert!(
@@ -2289,7 +2334,7 @@ mod tick {
     fn long_near_pair(world: &World) -> (u32, u32) {
         use pharmakos_sim::pathing::route::route;
         let surface = world.surface();
-        let clusters = world.clusters();
+        let clusters = walk_ground(world).graph.clusters;
         let [sx, sy, _] = surface.size();
         let mut buffer = Vec::with_capacity(4096);
         let mut scratch =
@@ -3942,6 +3987,7 @@ const PLAIN_VECTORS: &[(&str, &str, &str, &str)] = &[
         "built once in World::new by `targeting::spiral_offsets` of the sphere radius",
     ),
     ("src/world.rs", "World", "decision_work", PER_SEAT),
+    ("src/world.rs", "World", "seat_graphs", PER_SEAT),
     ("src/world.rs", "SightingDrops", "forgotten", PER_SEAT),
     (
         "src/world.rs",

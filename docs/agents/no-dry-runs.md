@@ -33,9 +33,12 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    withheld, both absent, in every other phase and for a caller that is no seat, with no walk priced (the owner's "Omit them in a
    Push", decisions-log item 170); `estimate_route` answers `PHASE_CLOSED` in every phase but a
    Lull, before it parses anything (the owner's "Refuse in a Push", decisions-log item 169), and in a
-   Lull prices each leg at the walk the router serves over the hosted world's own graph
-   (`RouteAdapter::over`: a borrowed `Surface` and `Clusters` and the match's lent planning
-   scratch, no `World`),
+   Lull prices each leg at the walk the router would serve over the asking seat's own graph, the one
+   of the ground that seat was told of, at the fog price over ground it never saw
+   (`RouteAdapter::over`: that seat's borrowed `Graph` and the match's lent planning scratch, no
+   `World`); every way, time and connection the gateway answers is asked for `Purpose::Estimate`, and
+   it never names `Purpose::Walk`, the graph of the true ground (`tests/targeting.rs`'s
+   `the_gateway_never_asks_for_the_walks_graph` is the guard),
    `estimate_route`'s `covering` legs read through the same resolver, and the gateway's knowledge and
    view reads read the frozen snapshot or the live world through the fog filter, and none of them
    steps anything; `submit_plan`

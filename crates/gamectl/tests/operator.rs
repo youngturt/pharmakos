@@ -780,19 +780,25 @@ fn easy_passes_the_verifier_on_every_snapshot_of_the_corpus() {
     // on it, by the vent's name. Until M7's `sense3-scouts` the vent came
     // first and the post after it: the starting treasury carries one of the
     // two, and the scouts' card stands before the pool that holds the vents.
-    for (snapshot, chose) in [
-        ("three-rounds/round-1", "A Survey beacon beside the core"),
-        (
-            "three-rounds/round-2",
-            "A Build beacon covering the lean heat vent vent_",
-        ),
+    // Since M7's `sense1c-graph` seat 1's way to its vent, over ground it has
+    // not seen, is quoted at more than its share of round 2: it walks a stone
+    // then, and builds on the vent in round 3.
+    let survey = "A Survey beacon beside the core";
+    let build = "A Build beacon covering the lean heat vent vent_";
+    for (snapshot, seat, chose) in [
+        ("three-rounds/round-1", 0, survey),
+        ("three-rounds/round-1", 1, survey),
+        ("three-rounds/round-1", 2, survey),
+        ("three-rounds/round-2", 0, build),
+        ("three-rounds/round-2", 1, "A stepping-stone beacon toward"),
+        ("three-rounds/round-2", 2, build),
+        ("three-rounds/round-3", 1, build),
     ] {
-        assert!(
-            rows.iter()
-                .filter(|row| row.snapshot == snapshot)
-                .all(|row| row.note.contains(chose)),
-            "{snapshot}: {rows:#?}"
-        );
+        let row = rows
+            .iter()
+            .find(|row| row.snapshot == snapshot && row.seat == seat)
+            .unwrap_or_else(|| panic!("{snapshot} seat {seat}: no row"));
+        assert!(row.note.contains(chose), "{snapshot}: {row:#?}");
     }
 }
 
@@ -955,17 +961,14 @@ fn the_safe_playbook_raises_only_what_is_at_risk_unforced() {
 }
 
 /// The corpus rows on the committed rules whose seat's supply shows a
-/// Generator: every seat of the three-round match in round 3, each the
-/// Generator its round-2 seal put on its lean start vent. From round 2 until
+/// Generator: seats 0 and 2 of the three-round match in round 3, each the
+/// Generator its round-2 seal put on its lean start vent. Seat 1's was a third
+/// until M7's `sense1c-graph`; it now seals its own in round 3. From round 2 until
 /// M7's `sense3-scouts`, when the Generator was round 1's: the Survey post
 /// now goes first, and the starting treasury does not carry both. The
 /// scenario's own Generator is
 /// `the_scenario_generator_raises_supply_by_exactly_the_lean_vent`'s.
-const GENERATOR_ROWS: &[(&str, u8)] = &[
-    ("three-rounds/round-3", 0),
-    ("three-rounds/round-3", 1),
-    ("three-rounds/round-3", 2),
-];
+const GENERATOR_ROWS: &[(&str, u8)] = &[("three-rounds/round-3", 0), ("three-rounds/round-3", 2)];
 
 /// The rules text's `power.core_surplus_kw` and the lean vent's
 /// `power.generator_output_kw`, kW.
@@ -1333,6 +1336,10 @@ fn open_as_scenario(
     (surface, lean)
 }
 
+/// The step seat 0 waits in, as the scenario's file has it and as Easy now
+/// suggests it.
+const THE_HOLD: (&str, &str) = (r#""hold": {"ms": 13100}"#, r#""hold": {"ms": 12600}"#);
+
 /// The scenario's committed playbook for seat 0, held to Easy's
 /// `instantiate_template{suggested}` answer for seat 0: that answer with a header
 /// and one comment block in place of its first two lines. The header is the
@@ -1340,6 +1347,11 @@ fn open_as_scenario(
 /// carries the library's licence, because the answer reproduces a library template;
 /// the block holds comments only. The fresh answer is written to the target
 /// directory either way.
+///
+/// One value differs, [`THE_HOLD`]: M7's `sense1c-graph` quotes the last columns
+/// of the leg, in a cell seat 0 has never seen, at the fog price, so Easy holds
+/// 500 ms less. The file, and with it the scenario's chain, is derived again by
+/// the next lane that moves the chains.
 fn committed_as_suggested(
     surface: &mut Surface,
     token: &Token,
@@ -1378,6 +1390,9 @@ fn committed_as_suggested(
         .splitn(3, '\n')
         .nth(2)
         .expect("the template's header");
+    let (committed_hold, live_hold) = THE_HOLD;
+    assert_eq!(below.matches(live_hold).count(), 1, "Easy's hold moved");
+    let below = below.replace(live_hold, committed_hold);
     let (header, rest) = committed.split_at(committed.len().saturating_sub(below.len()));
     assert!(
         rest == below,
@@ -1798,15 +1813,17 @@ fn easy_reaches_past_its_first_sphere_with_a_stone_on_probations_seed() {
     // exactly). Moved by M7's `sense3-scouts`: both seats sent their scouts
     // and walked a stone in round 1, where until then they placed the
     // Generator on their start vent and walked the first stone in round 2.
-    // Seat 0 walks two stones toward the rich seam `seam_190_124`, in rounds 1
-    // and 2, and in round 3 places a Mine on the seam itself, which one stone
-    // had not reached. Seat 1 walks one toward the rich seam `seam_163_202`,
-    // turns back in round 2 for its start vent's Generator, and in round 3
-    // walks toward the standard vent `vent_135_217`.
+    // Seat 0 walks a stone toward the rich seam `seam_190_124` in round 1 and,
+    // since M7's `sense1c-graph`, one toward the standard vent `vent_212_109` in
+    // round 2 (a second toward the seam until then), and in round 3 places a
+    // Mine on the seam itself, which one stone had not reached. Seat 1 walks
+    // one toward the rich seam `seam_163_202`, turns back in round 2 for its
+    // start vent's Generator, and in round 3 walks toward the standard vent
+    // `vent_135_217`.
     let wanted: Vec<(String, u8, String)> = [
         ("probation/round-1", 0, "seam_190_124"),
         ("probation/round-1", 1, "seam_163_202"),
-        ("probation/round-2", 0, "seam_190_124"),
+        ("probation/round-2", 0, ROUND_2_STONE),
         ("probation/round-3", 1, "vent_135_217"),
     ]
     .into_iter()
@@ -1967,7 +1984,12 @@ const SURVEY_MATCHES: [(u64, u32); 5] = [
 /// is what the news waits for, and eleven of the twelve are told in round 3
 /// (ten) or 4 (one), where before five were told in round 3. The twelfth,
 /// seed `0xca5caded`'s seat 0 at two seats, is not told in the five.
-const SURVEY_POSTS: (usize, usize) = (12, 0);
+///
+/// Moved from `(12, 0)` by M7's `sense1c-graph`, which quotes a way over unseen
+/// ground at the fog price and so moves what Easy fits into a round: on seed
+/// `0xca5caded` seat 1, at two seats and at three, is told by the end of round
+/// 2's Push.
+const SURVEY_POSTS: (usize, usize) = (12, 2);
 
 /// Spec section 14's Survey post through the real gateway (S3's plan,
 /// decision 3), looking over the half of the ground away from the seat's core
@@ -2389,9 +2411,12 @@ fn stones_timed_to(text: &str, ms: i64) -> String {
     out
 }
 
+/// What seat 0's stone of round 2 on Probation's seed walks toward.
+const ROUND_2_STONE: &str = "vent_212_109";
+
 /// One Probation match in which Easy itself seals a stone and that stone
 /// fails (fix pass 4, item 1): Easy plays seat 0 in rounds 1 to 3 through the
-/// seat's own token. Round 2's seal places a stone toward `seam_190_124` (the
+/// seat's own token. Round 2's seal places a stone toward [`ROUND_2_STONE`] (the
 /// Probation table's stones); with `stone_ms` set, its timeout is cut to that
 /// on the way to `submit_plan`, so it fails `timeout` in round 2's Push. No
 /// test writes a draft: what round 3 reads back is the gateway's carried
@@ -2410,7 +2435,7 @@ fn easy_seals_a_stone(stone_ms: Option<i64>) -> (String, Vec<String>, pharmakos_
     let (_, first) = easy_plays_seat_zero(&mut surface, &mut easy, &as_composed);
     assert_eq!(first.submitted, Submitted::Own, "{}", first.why);
     play_to_next_lull(&mut surface);
-    // Round 2: the second stone toward it, its timeout cut when asked.
+    // Round 2: the second stone, its timeout cut when asked.
     seats.plan(&mut surface);
     let cut = |text: &str| stone_ms.map_or_else(|| text.to_owned(), |ms| stones_timed_to(text, ms));
     let (_, second) = easy_plays_seat_zero(&mut surface, &mut easy, &cut);
@@ -2423,7 +2448,9 @@ fn easy_seals_a_stone(stone_ms: Option<i64>) -> (String, Vec<String>, pharmakos_
         .playbook_jsonc()
         .to_owned();
     assert!(
-        sealed.contains("\"toward\":{\"feature\":{\"feature_id\":\"seam_190_124\"}}"),
+        sealed.contains(&format!(
+            "\"toward\":{{\"feature\":{{\"feature_id\":\"{ROUND_2_STONE}\"}}}}"
+        )),
         "{sealed}"
     );
     play_to_next_lull(&mut surface);
@@ -2448,9 +2475,9 @@ fn easy_seals_a_stone(stone_ms: Option<i64>) -> (String, Vec<String>, pharmakos_
 /// A stone Easy itself sealed, which failed, is not weighed again unchanged
 /// (fix pass 4, item 1): round 3 reads the failed step from its feed and the
 /// stone from the gateway's carried draft, and makes no `toward` estimate for
-/// `seam_190_124`. Its control, with the timeout Easy composed, places the
-/// stone, and round 3 says no stone failed and places a Mine on the seam the
-/// stone brought into reach.
+/// [`ROUND_2_STONE`]. Its control, with the timeout Easy composed, places the
+/// stone, and round 3 says no stone failed and places a Mine on the rich seam
+/// the stone brought into reach.
 #[test]
 fn a_stone_easy_sealed_that_failed_is_not_weighed_again() {
     let (sealed, toward, played) = easy_seals_a_stone(Some(1_000));
@@ -2458,12 +2485,12 @@ fn a_stone_easy_sealed_that_failed_is_not_weighed_again() {
     assert!(sealed.contains("\"timeout_ms\":1000"), "{sealed}");
     assert_eq!(
         played.failed_stones,
-        FailedStones::Known(vec![String::from("seam_190_124")]),
+        FailedStones::Known(vec![String::from(ROUND_2_STONE)]),
         "{}",
         played.why
     );
     assert!(
-        !toward.iter().any(|feature| feature == "seam_190_124"),
+        !toward.iter().any(|feature| feature == ROUND_2_STONE),
         "{toward:?}"
     );
     let (_, toward, played) = easy_seals_a_stone(None);

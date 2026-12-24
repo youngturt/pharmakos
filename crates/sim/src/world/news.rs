@@ -363,7 +363,7 @@ impl World {
             let known = self
                 .held_news(holder, &news)
                 .is_some_and(|held| held.seen >= news.seen);
-            if !known && sensor.sees_metered(self.ground().surface, target, meter) {
+            if !known && sensor.sees_metered(self.land().heights, target, meter) {
                 self.learn(holder, news, How::Seen);
             }
         }
@@ -507,7 +507,7 @@ impl World {
             let picture = Holder::Seat(seat);
             let new_to = |to: Holder| self.held_news(to, &news).is_none();
             let tells = crate::sight::tells(&sensor, Some(holder), seat) && new_to(picture);
-            if (new_to(holder) || tells) && sensor.sees_ground(self.ground().surface, x, y) {
+            if (new_to(holder) || tells) && sensor.sees_ground(self.land().heights, x, y) {
                 self.learn(holder, news, How::Seen);
                 if tells && holder != picture {
                     self.learn(picture, news, How::Seen);

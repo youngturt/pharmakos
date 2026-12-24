@@ -140,10 +140,10 @@ Nothing substitutes silently.
   and one resolver, not one message.
 - A description ranks from the seat's own state and the static features.
   - The seat order of the decision phase cannot change a result.
-  - Feature liveness and reachability read the live world, so an unseen enemy mining out a contested
-    seam, or cratering a path, changes a seat's answer. This is accepted for S1, as item 108 (1)
-    accepted unseen voxel edits. S3-05's mask at S4 bases both on the seat's terrain knowledge (S3's
-    plan, decision 2).
+  - Feature liveness reads the live world, so an unseen enemy mining out a contested seam changes a
+    seat's answer, until `sense1c-reads`. What a seat is told it can reach is asked of the ground it
+    knows (`sense1c-graph`), so a path cratered out of its sight does not. A step's own binding reads
+    the true ground for both, until `sense1c-walk`.
 
 ### Nearest
 
@@ -154,13 +154,15 @@ was one measure for every ranking.)
 
 - **The metric** is the cost of the walk itself (`pathing::estimate::walk_cost`): the router's own
   route from the origin to the feature, with a route that stops short at `MAX_ROUTE_NODES` chained
-  from its end as the walker asks again, under no surcharge. A clear estimate is that same cost, so
-  what a chip says and what the sim picks are one figure; the editor's ETA is the cost turned into
-  ticks, plus an allowance per extra route the walk needs, so it is not guaranteed monotone with the
-  rank where two candidates need a different number of routes. It prices climbs, pits and craters,
-  and never picks a target the commander cannot reach. It reads the live, unfogged world until S4's
-  mask (item 168 (10)). It is exact: no abstract estimate stands in
+  from its end as the walker asks again, under no surcharge. It prices climbs, pits and craters,
+  and never picks a target the commander cannot reach. It is exact: no abstract estimate stands in
   for the walk.
+- **Whose ground** (`sense1c-graph`; `sensing.md`, section 5). What a seat is told in planning is
+  ranked over the ground it knows; the sim picks over the true ground until `sense1c-walk`. The two
+  picks are one wherever the seat knows the ground as it stands.
+- **The time told** is that cost turned into ticks, plus an allowance per extra route the walk needs
+  and the fog price of each step on ground the seat has never seen, which makes it "at most". The rank
+  reads neither, so the times told are not guaranteed to rise with it.
 - **Two measures.** A choice a unit then walks to (`covering`, `on`, a Mine beacon's seam) ranks by
   the walk above. `toward`'s stepping stone, which no unit walks from to the feature when it is
   chosen (the commander walks to the stone), ranks by the least cost of any walk over the terrain

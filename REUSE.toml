@@ -108,7 +108,8 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 #   * view_out_of_touch.jsonl and view_test_switch.jsonl (M7's `sense4-own`) copy
 #     nothing: they are written by hand in the wire's shape for two shots and the
 #     client check, and carry this block's licence. So are view_last_sightings.jsonl
-#     and view_unconfirmed.jsonl (M7's `sense4-seen`).
+#     and view_unconfirmed.jsonl (M7's `sense4-seen`), and view_half_seen.jsonl
+#     (M7's `sense4-ground`).
 [[annotations]]
 path = ["godot/fixtures/**"]
 precedence = "aggregate"

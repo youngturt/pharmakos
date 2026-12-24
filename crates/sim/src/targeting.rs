@@ -6,12 +6,16 @@
 //!
 //! Everything here **reads**. A step's `covering` site, a Build target's `on`
 //! column and a held description's re-read are all answered from a [`Ground`]
-//! -- the world's tables, its voxels, its pathing graph and its feature table,
-//! borrowed read-only -- plus a search [`Scratch`] for the estimator. The sim
+//! -- the world's tables, its voxels, its feature table and one graph
+//! ([`crate::pathing::graph`]), borrowed read-only -- plus a search
+//! [`Scratch`] for the estimator. A reader that asks nothing of a way, or asks
+//! for no seat, holds a [`Land`], which has no graph. The sim
 //! asks it from the decision phase; the gateway asks the same functions over
-//! its hosted world with its own scratch (`resolve_refs`), which is what makes
-//! "the gateway's pick equals the sim's" true by construction rather than by
-//! agreement. The predicates a pick filters by -- [`matches_pick`],
+//! its hosted world with its own scratch (`resolve_refs`), so there is one rule
+//! and not two that agree. The graph differs by purpose
+//! ([`crate::pathing::graph::Purpose`]): a step is bound over the ground units
+//! walk, and a seat is told of the ground it knows, so the gateway's pick is
+//! the sim's wherever the seat knows the ground as it stands. The predicates a pick filters by -- [`matches_pick`],
 //! [`on_candidate`], [`generator_on`] and the sphere test [`anchor_in_sphere`]
 //! -- are public for the same reason, so a preview counts candidates with the
 //! sim's own rule rather than a restatement of it (decisions-log items 133 (3)
@@ -52,8 +56,9 @@
 //! abstract estimate, which charges the unsmoothed refinement, and the order
 //! stepped where the near and far pricing met). The time a reader is shown
 //! adds the allowance per extra route the walk needs
-//! ([`crate::pathing::estimate::walk_ticks`]), so it is not guaranteed
-//! monotone with the rank where candidates differ in the routes they need.
+//! ([`crate::pathing::estimate::walk_ticks`]) and the fog price of the steps on
+//! ground its seat has never seen ([`crate::pathing::estimate::Fog`]), and the
+//! rank reads neither, so the two are not guaranteed monotone.
 //! It measures to
 //! the feature's anchor column, or, when that column cannot be stood on or is
 //! not connected to the origin, to the first standable connected footprint
@@ -70,14 +75,16 @@
 //! the octile bound alone opens fewer. Nothing is capped; what bounds the work
 //! is the candidate count ([`MAX_FEATURES`]) and the router's own search.
 //!
-//! In S1 liveness and reachability read the **live** world, unfogged, as the
-//! adopted design accepts for this stage (targeting.md, "Descriptions";
-//! decisions-log item 108 (1)); S3 bases both on the seat's terrain knowledge.
+//! Liveness reads the **live** world, as the adopted design accepts for this
+//! stage (targeting.md, "Descriptions"; decisions-log item 108 (1)).
+//! Reachability, and the walk's price, are asked of the ground's graph: the
+//! true ground's for a choice a unit walks to, and the seat's own for a time it
+//! is told ([`crate::pathing::graph::Purpose`]; M7's `sense1c-graph`).
 //!
 //! # The sphere first
 //!
 //! A named or `covered {}` `on` first tests the vent's **anchor point** (its
-//! anchor column's standing point, [`Ground::anchor_point`]) against the
+//! anchor column's standing point, [`Land::anchor_point`]) against the
 //! target sphere, and answers `no_target` outside it whatever stands on the
 //! vent: no structure can move that point, so no structure outside the
 //! target sphere decides a named vent (decisions-log item 133 (3) (c); item
@@ -87,7 +94,7 @@
 //! and the structure tests inside it read the whole footprint, whose columns
 //! may lie just outside it. S1 is unfogged (item 108 (1)); S3's fog work
 //! bases these reads on the seat's knowledge.
-//! [`Ground::on_column`] cannot be that first test, because it picks a free
+//! [`Land::on_column`] cannot be that first test, because it picks a free
 //! column by reading structures. Inside the sphere the structure tests follow
 //! and answer `illegal_site`.
 //!
@@ -110,8 +117,8 @@
 use crate::features::{Feature, FeatureKind, FeatureTable, MAX_FEATURES};
 use crate::interpreter::state::{StepFailed, StepFailure};
 use crate::math::fixed::{Fx, Sq};
-use crate::pathing::clusters::Clusters;
 use crate::pathing::estimate::{ServedWalk, WalkError, walk_cost_in};
+use crate::pathing::graph::Graph;
 use crate::pathing::search::{Misfit, Scratch, Unanswered};
 use crate::pathing::surface::{Node, Surface};
 use crate::rules::RulesTable;
@@ -173,18 +180,27 @@ pub const DESCRIPTION_NEAREST_VENT: u8 = 2;
 /// feature column, and a step with no binding carries in its own.
 pub const NO_FEATURE: u32 = u32::MAX;
 
-/// Everything the resolver reads, borrowed from one world.
+/// The world as it stands, borrowed read-only: heights, voxels and tables, and
+/// **no graph**, so a question of a way between two columns does not compile.
+/// What a caller with no seat reads, and one that asks nothing of a way.
 ///
-/// Read-only throughout; the estimator's scratch is passed beside it, which is
-/// what lets a caller holding only a `&World` (a gateway preview) bring its
-/// own.
+/// ```compile_fail
+/// fn joined(land: &pharmakos_sim::targeting::Land<'_>) -> bool {
+///     land.graph.joins([0, 0], [1, 1])
+/// }
+/// ```
+///
+/// A [`Ground`], which says whose graph it holds, answers it:
+///
+/// ```
+/// fn joined(ground: &pharmakos_sim::targeting::Ground<'_>) -> bool {
+///     ground.graph.joins([0, 0], [1, 1])
+/// }
+/// ```
 #[derive(Clone, Copy, Debug)]
-pub struct Ground<'a> {
-    /// The pathing surface: standability and each column's top.
-    pub surface: &'a Surface,
-    /// The HPA\* decomposition: the connectivity oracle and the estimator's
-    /// graph.
-    pub clusters: &'a Clusters,
+pub struct Land<'a> {
+    /// Each column's top as it stands.
+    pub heights: &'a Surface,
     /// The voxels, for a feature's liveness.
     pub voxels: &'a VoxelStore,
     /// Every vent and seam on the map.
@@ -205,8 +221,72 @@ pub struct Ground<'a> {
     /// resolver runs -- a feature the ranker scans, a column a site search
     /// scans, and every row, column and Spire byte the tests on them read
     /// (`targeting::metered`) -- and one a node a search pops. The public predicates
-    /// of [`Ground`] charge nothing; the resolvers charge this. Not hashed.
+    /// of [`Land`] charge nothing; the resolvers charge this. Not hashed.
     pub work: &'a dyn crate::seams::Meter,
+}
+
+/// Everything the resolver reads, borrowed from one world: its [`Land`], and
+/// the graph its ways are asked of, which [`World::ground`] chooses by the seat
+/// and the purpose it is given.
+///
+/// The estimator's scratch is passed beside it, which is what lets a caller
+/// holding only a `&World` (a gateway preview) bring its own.
+///
+/// [`World::ground`]: crate::world::World::ground
+#[derive(Clone, Copy, Debug)]
+pub struct Ground<'a> {
+    /// The world as it stands.
+    pub land: Land<'a>,
+    /// Which columns can be stood on, what joins them, and what a step costs.
+    pub graph: Graph<'a>,
+}
+
+impl<'a> core::ops::Deref for Ground<'a> {
+    type Target = Land<'a>;
+
+    fn deref(&self) -> &Land<'a> {
+        &self.land
+    }
+}
+
+impl<'a> Ground<'a> {
+    /// This ground, its work reported to `meter`.
+    #[must_use]
+    pub const fn with_meter(self, meter: &'a dyn crate::seams::Meter) -> Ground<'a> {
+        let Ground { land, graph } = self;
+        Ground {
+            land: Land {
+                work: meter,
+                ..land
+            },
+            graph,
+        }
+    }
+
+    /// The column a "nearest" measures to from `origin`: the anchor column if
+    /// it can be stood on and is connected to the origin, otherwise the first
+    /// standable connected footprint column in `(y, x)` order. `None` when no
+    /// footprint column is reachable, which makes the feature no candidate.
+    /// Public so that a reader pricing the same walk another way (the
+    /// gateway's `estimate_route`, in its agreement test) names the column
+    /// this rule names rather than restating it.
+    #[must_use]
+    pub fn measure_to(&self, index: usize, origin: Node) -> Option<Node> {
+        metered::measure_to(self, index, origin, &())
+    }
+
+    /// The integer cost of the walk the router serves from `from` to `to`
+    /// ([`walk_cost_in`]): what a choice a unit then walks to ranks by
+    /// ([`Ranker`]; the module docs' "Two measures").
+    ///
+    /// Charged the nodes the walk popped, grid, endpoint and abstract, and
+    /// nothing for the call itself: a walk that pops nothing searched nothing.
+    fn travel(&self, scratch: &mut Scratch, from: Node, to: Node) -> Result<ServedWalk, WalkError> {
+        let before = popped(scratch);
+        let walk = walk_cost_in(&self.graph, scratch, (from, to));
+        self.charge_pops(before, scratch);
+        walk
+    }
 }
 
 /// The counted work `scratch`'s searches have done since its counters were
@@ -279,7 +359,7 @@ fn popped_since(
         .ok_or(crate::seams::Unmeasured::SourceUnreadable)
 }
 
-impl Ground<'_> {
+impl Land<'_> {
     /// Count `units` of evaluation work.
     fn charge(&self, units: u32) {
         self.work.rows(crate::math::index::row(units));
@@ -294,14 +374,14 @@ impl Ground<'_> {
     /// rules table refuses at load unless it is a voxel length
     /// ([`RulesTable::sphere_radius_voxels`]): the sphere of a site where no
     /// beacon stands yet, which no Resonance Spire can have grown (S3's plan,
-    /// decision 6). A placed beacon's is [`Ground::radius_of`].
+    /// decision 6). A placed beacon's is [`Land::radius_of`].
     #[must_use]
     pub fn sphere_radius(&self) -> i32 {
         i32::from(self.rules.sphere_radius_voxels())
     }
 
     /// Whether `point` lies within the **base** sphere radius of `centre`:
-    /// the sphere of a site where no beacon stands yet ([`Ground::sphere_radius`]).
+    /// the sphere of a site where no beacon stands yet ([`Land::sphere_radius`]).
     /// Squared distances in Q32.32, no square root (AGENTS.md section 4.2).
     #[must_use]
     pub fn in_sphere(&self, centre: [Fx; 3], point: [Fx; 3]) -> bool {
@@ -318,7 +398,7 @@ impl Ground<'_> {
     }
 
     /// Whether `point` lies inside the sphere centred on `centre` of `beacon`
-    /// (its grown radius, [`Ground::radius_of`]), or of a site where no beacon
+    /// (its grown radius, [`Land::radius_of`]), or of a site where no beacon
     /// stands yet for `None`.
     #[must_use]
     pub fn in_sphere_of(&self, beacon: Option<BeaconId>, centre: [Fx; 3], point: [Fx; 3]) -> bool {
@@ -329,11 +409,11 @@ impl Ground<'_> {
     /// above its top solid voxel. `None` off the map.
     #[must_use]
     pub fn standing(&self, x: i32, y: i32) -> Option<[Fx; 3]> {
-        let node = self.surface.node_of(x, y)?;
+        let node = self.heights.node_of(x, y)?;
         Some([
             Fx::from_voxels(i16::try_from(x).ok()?),
             Fx::from_voxels(i16::try_from(y).ok()?),
-            Fx::from_voxels(i16::try_from(self.surface.standing_z(node)).ok()?),
+            Fx::from_voxels(i16::try_from(self.heights.standing_z(node)).ok()?),
         ])
     }
 
@@ -359,7 +439,7 @@ impl Ground<'_> {
     }
 
     /// Whether a building of `seat`'s own stands on the column `(x, y)`: one
-    /// of its live beacons ([`Ground::stacks_on_own`]) or one of its live
+    /// of its live beacons ([`Land::stacks_on_own`]) or one of its live
     /// structures. A ruin is no seat's. The one reader of the seat's own half
     /// of "one building per column" (decisions-log item 247), for the sim's
     /// Build target and for a planning answer that may not read another
@@ -395,8 +475,8 @@ impl Ground<'_> {
 
     /// **One building per column, across seats** (targeting.md, "Sites";
     /// decisions-log item 246): whether a building -- a live structure, a
-    /// ruin included ([`Ground::structure_on`]), or a live beacon of any seat
-    /// ([`Ground::beacon_on`]) -- stands on the column `(x, y)`. A Build
+    /// ruin included ([`Land::structure_on`]), or a live beacon of any seat
+    /// ([`Land::beacon_on`]) -- stands on the column `(x, y)`. A Build
     /// target on such a column is not bought, and waits.
     #[must_use]
     pub fn building_on(&self, x: i32, y: i32) -> bool {
@@ -413,7 +493,7 @@ impl Ground<'_> {
 
     /// The feature's **`on` column**: its anchor column if it is free,
     /// otherwise the next free footprint column in `(y, x)` order. Free means
-    /// no building stands on it ([`Ground::building_on`]) and no Build target
+    /// no building stands on it ([`Land::building_on`]) and no Build target
     /// of `seat` (but `except`'s) claims it. `None` when no footprint column is free.
     #[must_use]
     pub fn on_column(
@@ -433,35 +513,10 @@ impl Ground<'_> {
     pub fn anchor_point(&self, index: usize) -> Option<[Fx; 3]> {
         metered::anchor_point(self, index, &())
     }
-
-    /// The column a "nearest" measures to from `origin`: the anchor column if
-    /// it can be stood on and is connected to the origin, otherwise the first
-    /// standable connected footprint column in `(y, x)` order. `None` when no
-    /// footprint column is reachable, which makes the feature no candidate.
-    /// Public so that a reader pricing the same walk another way (the
-    /// gateway's `estimate_route`, in its agreement test) names the column
-    /// this rule names rather than restating it.
-    #[must_use]
-    pub fn measure_to(&self, index: usize, origin: Node) -> Option<Node> {
-        metered::measure_to(self, index, origin, &())
-    }
-
-    /// The integer cost of the walk the router serves from `from` to `to`
-    /// ([`walk_cost_in`]): what a choice a unit then walks to ranks by
-    /// ([`Ranker`]; the module docs' "Two measures").
-    ///
-    /// Charged the nodes the walk popped, grid, endpoint and abstract, and
-    /// nothing for the call itself: a walk that pops nothing searched nothing.
-    fn travel(&self, scratch: &mut Scratch, from: Node, to: Node) -> Result<ServedWalk, WalkError> {
-        let before = popped(scratch);
-        let walk = walk_cost_in(self.surface, self.clusters, scratch, (from, to));
-        self.charge_pops(before, scratch);
-        walk
-    }
 }
 
-/// The predicates of [`Ground`], each reporting the rows, columns and cells
-/// it visits to a [`Meter`] (decisions-log item 175; dunit part 2): one unit
+/// The predicates of [`Land`], and [`Ground::measure_to`], each reporting the
+/// rows, columns and cells it visits to a [`Meter`] (decisions-log item 175; dunit part 2): one unit
 /// a visit of each loop, at every level down to the innermost -- a beacon,
 /// structure or target row a scan reads (up to the row that answers, for a
 /// scan that stops there), a footprint column, a feature row, a voxel of a
@@ -472,57 +527,56 @@ impl Ground<'_> {
 /// [`Ground`]'s public methods are these with `()`, which counts nothing, so
 /// a reader outside a decision (a mandate's program, a host's preview)
 /// charges nothing; the resolvers below pass the ground's own tally,
-/// [`Ground::work`], which a decision's ground is the decision's. A meter
+/// [`Land::work`], which a decision's ground is the decision's. A meter
 /// only hears counts: no answer changes with it. Each function is named as
 /// its method, so the readers of the sphere are the same names
 /// (`tests/spire.rs`, `every_sphere_reader_is_named`).
 pub(crate) mod metered {
-    use super::{Feature, Ground, Node, same_column};
+    use super::{Feature, Ground, Land, Node, same_column};
     use crate::math::fixed::{Fx, Sq};
     use crate::seams::Meter;
     use crate::tables::BeaconId;
     use crate::tables::{SeatId, TargetKind};
 
-    /// [`Ground::is_live`]: the footprint columns and depth voxels it reads.
-    pub(crate) fn is_live<M: Meter + ?Sized>(ground: &Ground<'_>, index: usize, meter: &M) -> bool {
-        ground
-            .features
-            .is_live_metered(index, ground.surface, ground.voxels, meter)
+    /// [`Land::is_live`]: the footprint columns and depth voxels it reads.
+    pub(crate) fn is_live<M: Meter + ?Sized>(land: &Land<'_>, index: usize, meter: &M) -> bool {
+        land.features
+            .is_live_metered(index, land.heights, land.voxels, meter)
     }
 
-    /// [`Ground::radius_of`]: the rows the Spire test reads.
+    /// [`Land::radius_of`]: the rows the Spire test reads.
     pub(crate) fn radius_of<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         beacon: Option<BeaconId>,
         meter: &M,
     ) -> Fx {
         Fx::from_voxels(match beacon {
             Some(beacon) => crate::spire::metered::radius_of(
-                ground.rules,
-                ground.beacons,
-                ground.structures,
+                land.rules,
+                land.beacons,
+                land.structures,
                 beacon,
                 meter,
             ),
-            None => ground.rules.sphere_radius_voxels(),
+            None => land.rules.sphere_radius_voxels(),
         })
     }
 
-    /// [`Ground::in_sphere_of`]: the rows its radius reads.
+    /// [`Land::in_sphere_of`]: the rows its radius reads.
     pub(crate) fn in_sphere_of<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         beacon: Option<BeaconId>,
         (centre, point): ([Fx; 3], [Fx; 3]),
         meter: &M,
     ) -> bool {
-        Sq::between(centre, point) <= Sq::of_radius(radius_of(ground, beacon, meter))
+        Sq::between(centre, point) <= Sq::of_radius(radius_of(land, beacon, meter))
     }
 
-    /// [`Ground::inside_own_sphere`]: one unit a beacon row it reads, up to
+    /// [`Land::inside_own_sphere`]: one unit a beacon row it reads, up to
     /// the sphere that holds the point, and the rows each own living
     /// beacon's Spire test reads.
     pub(crate) fn inside_own_sphere<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         seat: SeatId,
         point: [Fx; 3],
         meter: &M,
@@ -530,20 +584,20 @@ pub(crate) mod metered {
         let mut read: usize = 0;
         // Each beacon's own radius, grown by a finished Spire (decision 6: the
         // anchor for placing the next beacon grows).
-        let inside = ground
+        let inside = land
             .beacons
             .seats()
             .iter()
-            .zip(ground.beacons.hit_points())
-            .zip(ground.beacons.positions())
+            .zip(land.beacons.hit_points())
+            .zip(land.beacons.positions())
             .enumerate()
             .inspect(|_| read += 1)
             .filter(|(_, ((owner, hp), _))| **owner == seat.raw() && hp.is_alive())
             .any(|(row, (_, centre))| {
                 crate::spire::metered::inside_at_row(
-                    ground.rules,
-                    ground.beacons,
-                    ground.structures,
+                    land.rules,
+                    land.beacons,
+                    land.structures,
                     row,
                     (*centre, point),
                     meter,
@@ -553,21 +607,21 @@ pub(crate) mod metered {
         inside
     }
 
-    /// [`Ground::stacks_on_own`]: one unit a beacon row it reads, up to the
+    /// [`Land::stacks_on_own`]: one unit a beacon row it reads, up to the
     /// own living beacon on the column.
     pub(crate) fn stacks_on_own<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         seat: SeatId,
         [x, y]: [i32; 2],
         meter: &M,
     ) -> bool {
         let mut read: usize = 0;
-        let stacks = ground
+        let stacks = land
             .beacons
             .seats()
             .iter()
-            .zip(ground.beacons.hit_points())
-            .zip(ground.beacons.positions())
+            .zip(land.beacons.hit_points())
+            .zip(land.beacons.positions())
             .inspect(|_| read += 1)
             .any(|((owner, hp), at)| {
                 *owner == seat.raw() && hp.is_alive() && same_column(*at, x, y)
@@ -576,70 +630,70 @@ pub(crate) mod metered {
         stacks
     }
 
-    /// [`Ground::structure_on`]: one unit a structure row it reads, up to
+    /// [`Land::structure_on`]: one unit a structure row it reads, up to
     /// the one on the column.
     pub(crate) fn structure_on<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         [x, y]: [i32; 2],
         meter: &M,
     ) -> bool {
         let mut read: usize = 0;
-        let on = ground
+        let on = land
             .structures
             .hit_points()
             .iter()
-            .zip(ground.structures.positions())
+            .zip(land.structures.positions())
             .inspect(|_| read += 1)
             .any(|(hp, at)| hp.is_alive() && same_column(*at, x, y));
         meter.rows(read);
         on
     }
 
-    /// [`Ground::beacon_on`]: one unit a beacon row it reads, up to the live
+    /// [`Land::beacon_on`]: one unit a beacon row it reads, up to the live
     /// beacon on the column.
     pub(crate) fn beacon_on<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         [x, y]: [i32; 2],
         meter: &M,
     ) -> bool {
         let mut read: usize = 0;
-        let on = ground
+        let on = land
             .beacons
             .hit_points()
             .iter()
-            .zip(ground.beacons.positions())
+            .zip(land.beacons.positions())
             .inspect(|_| read += 1)
             .any(|(hp, at)| hp.is_alive() && same_column(*at, x, y));
         meter.rows(read);
         on
     }
 
-    /// [`Ground::building_on`]: the rows [`structure_on`] reads, and then,
+    /// [`Land::building_on`]: the rows [`structure_on`] reads, and then,
     /// when no structure stands there, the rows [`beacon_on`] reads.
     pub(crate) fn building_on<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         column: [i32; 2],
         meter: &M,
     ) -> bool {
-        structure_on(ground, column, meter) || beacon_on(ground, column, meter)
+        structure_on(land, column, meter) || beacon_on(land, column, meter)
     }
 
-    /// [`Ground::own_target_on`]: one unit a target row it reads, up to the
+    /// [`Land::own_target_on`]: one unit a target row it reads, up to the
     /// claim on the column.
     pub(crate) fn own_target_on<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         (seat, except): (SeatId, Option<BeaconId>),
         [x, y]: [i32; 2],
         meter: &M,
     ) -> bool {
         let build = TargetKind::Build.id();
         let mut read: usize = 0;
-        let claimed = ground
+        let claimed = land
             .targets
             .beacons()
             .iter()
-            .zip(ground.targets.kinds())
-            .zip(ground.targets.anchors())
+            .zip(land.targets.kinds())
+            .zip(land.targets.anchors())
             .inspect(|_| read += 1)
             .any(|((beacon, kind), at)| {
                 if except.is_some_and(|skip| skip == *beacon) || *kind != build {
@@ -648,11 +702,11 @@ pub(crate) mod metered {
                 // The target's beacon, read through its id's row and checked
                 // by generation (S2's plan, E1): an id that names no row the
                 // table still holds is no beacon of this seat's.
-                let owned = ground
+                let owned = land
                     .beacons
                     .row_of(*beacon)
                     .ok()
-                    .and_then(|row| ground.beacons.seats().get(row.index()).copied())
+                    .and_then(|row| land.beacons.seats().get(row.index()).copied())
                     == Some(seat.raw());
                 owned && same_column(*at, x, y)
             });
@@ -662,27 +716,27 @@ pub(crate) mod metered {
 
     /// Whether no building stands on the column ([`building_on`]: a live
     /// structure or a live beacon of any seat) and no Build target of `seat`
-    /// (but `except`'s) claims it: [`Ground::on_column`]'s "free".
+    /// (but `except`'s) claims it: [`Land::on_column`]'s "free".
     fn free<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         owner: (SeatId, Option<BeaconId>),
         column: [i32; 2],
         meter: &M,
     ) -> bool {
-        !building_on(ground, column, meter) && !own_target_on(ground, owner, column, meter)
+        !building_on(land, column, meter) && !own_target_on(land, owner, column, meter)
     }
 
-    /// [`Ground::on_column`]: the footprint columns its anchor test compares,
+    /// [`Land::on_column`]: the footprint columns its anchor test compares,
     /// one unit a footprint column it tries, and the rows each "free" reads.
     pub(crate) fn on_column<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         index: usize,
         owner: (SeatId, Option<BeaconId>),
         meter: &M,
     ) -> Option<[i32; 2]> {
-        let feature = ground.features.get(index)?;
+        let feature = land.features.get(index)?;
         if let Some(column) = feature.anchor_column_metered(meter)
-            && free(ground, owner, [column.x, column.y], meter)
+            && free(land, owner, [column.x, column.y], meter)
         {
             return Some([column.x, column.y]);
         }
@@ -691,24 +745,24 @@ pub(crate) mod metered {
             .footprint
             .iter()
             .inspect(|_| tried += 1)
-            .find(|column| free(ground, owner, [column.x, column.y], meter))
+            .find(|column| free(land, owner, [column.x, column.y], meter))
             .map(|column| [column.x, column.y]);
         meter.rows(tried);
         found
     }
 
-    /// [`Ground::anchor_point`]: the footprint columns its anchor test
+    /// [`Land::anchor_point`]: the footprint columns its anchor test
     /// compares.
     pub(crate) fn anchor_point<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         index: usize,
         meter: &M,
     ) -> Option<[Fx; 3]> {
-        let feature = ground.features.get(index)?;
+        let feature = land.features.get(index)?;
         let column = feature
             .anchor_column_metered(meter)
             .or_else(|| feature.footprint.first().copied())?;
-        ground.standing(column.x, column.y)
+        land.standing(column.x, column.y)
     }
 
     /// [`Ground::measure_to`]: the footprint columns its anchor test
@@ -721,10 +775,9 @@ pub(crate) mod metered {
     ) -> Option<Node> {
         let feature = ground.features.get(index)?;
         let reachable = |x: i32, y: i32| -> Option<Node> {
-            let node = ground.surface.node_of(x, y)?;
-            (ground.surface.walkable(node)
-                && ground.clusters.connected(ground.surface, origin, node))
-            .then_some(node)
+            let node = ground.graph.surface.node_of(x, y)?;
+            (ground.graph.surface.walkable(node) && ground.graph.connected(origin, node))
+                .then_some(node)
         };
         if let Some(column) = feature.anchor_column_metered(meter)
             && let Some(node) = reachable(column.x, column.y)
@@ -744,18 +797,18 @@ pub(crate) mod metered {
     /// [`super::generator_on`]: one unit a structure row it reads, up to the
     /// Generator on the column.
     pub(crate) fn generator_on<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         [x, y]: [i32; 2],
         meter: &M,
     ) -> bool {
         let generator = crate::tables::StructureKind::Generator.id();
         let mut read: usize = 0;
-        let on = ground
+        let on = land
             .structures
             .kinds()
             .iter()
-            .zip(ground.structures.hit_points())
-            .zip(ground.structures.positions())
+            .zip(land.structures.hit_points())
+            .zip(land.structures.positions())
             .inspect(|_| read += 1)
             .any(|((kind, hp), at)| *kind == generator && hp.is_alive() && same_column(*at, x, y));
         meter.rows(read);
@@ -767,7 +820,7 @@ pub(crate) mod metered {
     /// unit a footprint column it tries, and the rows each column's two scans
     /// read.
     pub(crate) fn vent_taken<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         owner: (SeatId, Option<BeaconId>),
         vent: &Feature,
         meter: &M,
@@ -775,8 +828,8 @@ pub(crate) mod metered {
         let mut tried: usize = 0;
         let taken = vent.footprint.iter().any(|column| {
             tried += 1;
-            generator_on(ground, [column.x, column.y], meter)
-                || own_target_on(ground, owner, [column.x, column.y], meter)
+            generator_on(land, [column.x, column.y], meter)
+                || own_target_on(land, owner, [column.x, column.y], meter)
         });
         meter.rows(tried);
         taken
@@ -784,60 +837,60 @@ pub(crate) mod metered {
 
     /// [`super::anchor_in_sphere_of`]: the rows its anchor and radius read.
     pub(crate) fn anchor_in_sphere_of<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         beacon: Option<BeaconId>,
         centre: [Fx; 3],
         index: usize,
         meter: &M,
     ) -> bool {
-        anchor_point(ground, index, meter)
-            .is_some_and(|point| in_sphere_of(ground, beacon, (centre, point), meter))
+        anchor_point(land, index, meter)
+            .is_some_and(|point| in_sphere_of(land, beacon, (centre, point), meter))
     }
 
     /// [`super::matches_pick`]: the rows its liveness, anchor and sphere
     /// tests read.
     pub(crate) fn matches_pick<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         seat: SeatId,
         index: usize,
         (kind, uncovered): (crate::features::FeatureKind, bool),
         meter: &M,
     ) -> bool {
-        let Some(feature) = ground.features.get(index) else {
+        let Some(feature) = land.features.get(index) else {
             return false;
         };
-        if feature.kind != kind || !is_live(ground, index, meter) {
+        if feature.kind != kind || !is_live(land, index, meter) {
             return false;
         }
         if !uncovered {
             return true;
         }
-        anchor_point(ground, index, meter)
-            .is_some_and(|point| !inside_own_sphere(ground, seat, point, meter))
+        anchor_point(land, index, meter)
+            .is_some_and(|point| !inside_own_sphere(land, seat, point, meter))
     }
 
     /// [`super::on_candidate`]: the rows its liveness, claim, column and
     /// sphere tests read.
     pub(crate) fn on_candidate<M: Meter + ?Sized>(
-        ground: &Ground<'_>,
+        land: &Land<'_>,
         owner: (SeatId, Option<BeaconId>),
         centre: [Fx; 3],
         index: usize,
         meter: &M,
     ) -> bool {
-        let Some(feature) = ground.features.get(index) else {
+        let Some(feature) = land.features.get(index) else {
             return false;
         };
-        if feature.kind != crate::features::FeatureKind::Vent || !is_live(ground, index, meter) {
+        if feature.kind != crate::features::FeatureKind::Vent || !is_live(land, index, meter) {
             return false;
         }
-        if vent_taken(ground, owner, feature, meter) {
+        if vent_taken(land, owner, feature, meter) {
             return false;
         }
         let (_, except) = owner;
-        on_column(ground, index, owner, meter)
-            .and_then(|[x, y]| ground.standing(x, y))
-            .is_some_and(|point| in_sphere_of(ground, except, (centre, point), meter))
+        on_column(land, index, owner, meter)
+            .and_then(|[x, y]| land.standing(x, y))
+            .is_some_and(|point| in_sphere_of(land, except, (centre, point), meter))
     }
 }
 
@@ -866,10 +919,8 @@ struct Entry {
     goal: Node,
     /// The octile lower bound on its cost.
     bound: i64,
-    /// Its served walk's cost, once priced.
-    cost: i64,
-    /// Its served walk's partial routes, once priced.
-    partials: u32,
+    /// Its served walk, once priced.
+    walk: ServedWalk,
     /// 0 unpriced, 1 priced, 2 emitted or unreachable.
     state: u8,
 }
@@ -903,7 +954,7 @@ impl Ranker {
         F: FnMut(usize) -> bool,
     {
         let [ox, oy] = origin;
-        let start = ground.surface.node_of(ox, oy);
+        let start = ground.graph.surface.node_of(ox, oy);
         let mut ranker = Ranker {
             entries: [Entry::default(); MAX_FEATURES],
             len: 0,
@@ -926,9 +977,8 @@ impl Ranker {
                     y,
                     x,
                     goal,
-                    bound: i64::from(ground.surface.heuristic(start, goal)),
-                    cost: 0,
-                    partials: 0,
+                    bound: i64::from(ground.graph.surface.heuristic(start, goal)),
+                    walk: ServedWalk::default(),
                     state: 0,
                 };
                 ranker.len += 1;
@@ -952,7 +1002,7 @@ impl Ranker {
     }
 
     /// The next candidate, nearest first, with its served walk (ranked by its
-    /// cost); `Ok(None)` when every candidate has been emitted or found
+    /// cost with no fog price); `Ok(None)` when every candidate has been emitted or found
     /// unreachable.
     ///
     /// # Errors
@@ -965,7 +1015,7 @@ impl Ranker {
         ground: &Ground<'_>,
         scratch: &mut Scratch,
     ) -> Result<Option<(usize, ServedWalk)>, Misfit> {
-        if !scratch.serves(ground.surface, ground.clusters) {
+        if !ground.graph.is_served_by(scratch) {
             return Err(Misfit);
         }
         Ok(self.next_in(ground, scratch))
@@ -993,8 +1043,8 @@ impl Ranker {
                 .enumerate()
                 .filter(|(_, entry)| entry.state == 1)
                 // item 62: `(y, x)` is a unique anchor.
-                .min_by_key(|(_, entry)| (entry.cost, entry.y, entry.x))
-                .map(|(at, entry)| (at, (entry.cost, entry.y, entry.x)));
+                .min_by_key(|(_, entry)| (entry.walk.clear, entry.y, entry.x))
+                .map(|(at, entry)| (at, (entry.walk.clear, entry.y, entry.x)));
             let best_bound = live
                 .iter()
                 .enumerate()
@@ -1008,18 +1058,13 @@ impl Ranker {
                 (Some((at, key)), bound) if bound.is_none_or(|(_, other)| key < other) => {
                     let entry = self.entries.get_mut(at)?;
                     entry.state = 2;
-                    let walk = ServedWalk {
-                        cost: entry.cost,
-                        partials: entry.partials,
-                    };
-                    return Some((entry.feature, walk));
+                    return Some((entry.feature, entry.walk));
                 }
                 (_, Some((at, _))) => {
                     let entry = self.entries.get_mut(at)?;
                     match ground.travel(scratch, origin, entry.goal) {
                         Ok(walk) => {
-                            entry.cost = walk.cost;
-                            entry.partials = walk.partials;
+                            entry.walk = walk;
                             entry.state = 1;
                         }
                         // The router serves no walk to it: no candidate
@@ -1101,7 +1146,7 @@ pub fn covering_site(
     let on_point = ground.standing(ox, oy)?;
     let anchor_point = metered::anchor_point(ground, feature, ground.work)?;
     let [cx, cy] = column_of(commander);
-    let start = ground.surface.node_of(cx, cy)?;
+    let start = ground.graph.surface.node_of(cx, cy)?;
 
     for ring in ground
         .spiral
@@ -1114,13 +1159,13 @@ pub fn covering_site(
             let (Some(x), Some(y)) = (ax.checked_add(dx), ay.checked_add(dy)) else {
                 continue;
             };
-            let Some(node) = ground.surface.node_of(x, y) else {
+            let Some(node) = ground.graph.surface.node_of(x, y) else {
                 continue;
             };
             let Some(site) = ground.standing(x, y) else {
                 continue;
             };
-            if !ground.surface.walkable(node)
+            if !ground.graph.surface.walkable(node)
                 || ground
                     .features
                     .at_column_metered(x, y, ground.work)
@@ -1129,7 +1174,7 @@ pub fn covering_site(
                 || !ground.in_sphere(site, anchor_point)
                 || !metered::inside_own_sphere(ground, seat, site, ground.work)
                 || metered::building_on(ground, [x, y], ground.work)
-                || !ground.clusters.connected(ground.surface, start, node)
+                || !ground.graph.connected(start, node)
             {
                 continue;
             }
@@ -1200,7 +1245,7 @@ pub fn cover_counted(
     commander: [Fx; 3],
     spec: FeatureSpec,
 ) -> Result<Cover, Unanswered<StepFailed>> {
-    if !scratch.serves(ground.surface, ground.clusters) {
+    if !ground.graph.is_served_by(scratch) {
         return Err(Unanswered::Misfit);
     }
     cover_in(ground, scratch, seat, commander, spec).map_err(Unanswered::Ran)
@@ -1312,10 +1357,8 @@ pub struct Stone {
 /// key is under the stone's cost, at most the map's, and computes one `h` a
 /// column it reaches, each costing one octile a sphere that listed a site.
 ///
-/// **The terrain is the live world's, unfogged** (`Fog::Clear`): E23's "the
-/// terrain the seat knows" reads every column until S3-05's terrain mask
-/// lands at S4 (S3's plan, decision 2; decisions-log item 156 (3)), as every
-/// other read of targeting's does (decisions-log item 108 (1)).
+/// The terrain is the graph's the ground was asked with, the true one for a
+/// step that is about to walk to the stone.
 ///
 /// Answers the stone and how many legal sites it weighed; or that there is
 /// no legal site, before any search; or that the feature is out of the
@@ -1338,7 +1381,7 @@ fn stone_site(
     // fold over every sphere the listing added, charged one a sphere a fold
     // reads (dunit part 2).
     let before = popped(scratch);
-    let closest = closest_site(scratch, ground.surface, goal);
+    let closest = closest_site(scratch, ground.graph.surface, goal);
     ground.charge_pops(before, scratch);
     ground.work.measured(heuristic_folds(scratch));
     ground.work.measured(queue_visits(scratch));
@@ -1410,7 +1453,7 @@ fn legal_sites(
     candidates.clear();
     scratch.reach.clear_sites();
     let [cx, cy] = column_of(commander);
-    let start = ground.surface.node_of(cx, cy)?;
+    let start = ground.graph.surface.node_of(cx, cy)?;
     // Every legal site, once: a column two spheres hold is one site. Each is
     // a distinct column of the map, whose count is a `u32`, so the count
     // cannot pass it.
@@ -1436,7 +1479,7 @@ fn legal_sites(
         // its centre to any of them, its reach for the directed search.
         let mut listed = false;
         let mut reach: i64 = 0;
-        let costs = ground.surface.costs();
+        let costs = ground.graph.surface.costs();
         for dy in -radius..=radius {
             for dx in -radius..=radius {
                 if i64::from(dx) * i64::from(dx) + i64::from(dy) * i64::from(dy) > limit {
@@ -1446,20 +1489,20 @@ fn legal_sites(
                 let (Some(x), Some(y)) = (bx.checked_add(dx), by.checked_add(dy)) else {
                     continue;
                 };
-                let Some(node) = ground.surface.node_of(x, y) else {
+                let Some(node) = ground.graph.surface.node_of(x, y) else {
                     continue;
                 };
                 let Some(site) = ground.standing(x, y) else {
                     continue;
                 };
-                if !ground.surface.walkable(node)
+                if !ground.graph.surface.walkable(node)
                     || ground
                         .features
                         .at_column_metered(x, y, ground.work)
                         .is_some()
                     || !metered::inside_own_sphere(ground, seat, site, ground.work)
                     || metered::building_on(ground, [x, y], ground.work)
-                    || !ground.clusters.connected(ground.surface, start, node)
+                    || !ground.graph.connected(start, node)
                     || !scratch.reach.mark_site(node)
                 {
                     continue;
@@ -1513,7 +1556,7 @@ pub fn toward_counted(
     commander: [Fx; 3],
     spec: FeatureSpec,
 ) -> Result<Stone, Unanswered<StepFailed>> {
-    if !scratch.serves(ground.surface, ground.clusters) {
+    if !ground.graph.is_served_by(scratch) {
         return Err(Unanswered::Misfit);
     }
     toward_in(ground, scratch, candidates, seat, commander, spec).map_err(Unanswered::Ran)
@@ -1608,25 +1651,25 @@ pub(crate) fn toward_in(
 /// another seat's state. `false` for an index the table does not hold.
 #[must_use]
 pub fn matches_pick(
-    ground: &Ground<'_>,
+    land: &Land<'_>,
     seat: SeatId,
     index: usize,
     kind: FeatureKind,
     uncovered: bool,
 ) -> bool {
-    metered::matches_pick(ground, seat, index, (kind, uncovered), &())
+    metered::matches_pick(land, seat, index, (kind, uncovered), &())
 }
 
 /// Whether a **Generator** of any seat stands, alive, on the column `(x, y)`:
 /// one Generator per vent, since a second tap supplies 0 kW (`power.rs`'s
 /// `supply_of`).
 #[must_use]
-pub fn generator_on(ground: &Ground<'_>, x: i32, y: i32) -> bool {
-    metered::generator_on(ground, [x, y], &())
+pub fn generator_on(land: &Land<'_>, x: i32, y: i32) -> bool {
+    metered::generator_on(land, [x, y], &())
 }
 
 /// **The sphere test** a named or `covered {}` `on` asks first: whether the
-/// feature at `index` has its anchor point ([`Ground::anchor_point`]) within
+/// feature at `index` has its anchor point ([`Land::anchor_point`]) within
 /// the beacon sphere's radius of `centre`, the sphere the target is written
 /// into. No structure moves that point, so no structure outside that sphere
 /// decides the answer (decisions-log item 133 (3) (c)); the module docs say
@@ -1634,8 +1677,8 @@ pub fn generator_on(ground: &Ground<'_>, x: i32, y: i32) -> bool {
 /// a `covering` never picks a site its own `covered {}` fails. `false` for
 /// an index the table does not hold.
 #[must_use]
-pub fn anchor_in_sphere(ground: &Ground<'_>, centre: [Fx; 3], index: usize) -> bool {
-    anchor_in_sphere_of(ground, None, centre, index)
+pub fn anchor_in_sphere(land: &Land<'_>, centre: [Fx; 3], index: usize) -> bool {
+    anchor_in_sphere_of(land, None, centre, index)
 }
 
 /// [`anchor_in_sphere`] for the sphere of `beacon`, centred on `centre`: its
@@ -1644,12 +1687,12 @@ pub fn anchor_in_sphere(ground: &Ground<'_>, centre: [Fx; 3], index: usize) -> b
 /// beacon stands yet.
 #[must_use]
 pub fn anchor_in_sphere_of(
-    ground: &Ground<'_>,
+    land: &Land<'_>,
     beacon: Option<BeaconId>,
     centre: [Fx; 3],
     index: usize,
 ) -> bool {
-    metered::anchor_in_sphere_of(ground, beacon, centre, index, &())
+    metered::anchor_in_sphere_of(land, beacon, centre, index, &())
 }
 
 /// What an `on` resolved to: the feature and the column the structure stands
@@ -1718,7 +1761,7 @@ pub fn on_vent_counted(
     covered: Option<usize>,
     spec: FeatureSpec,
 ) -> Result<OnSite, Unanswered<StepFailed>> {
-    if !scratch.serves(ground.surface, ground.clusters) {
+    if !ground.graph.is_served_by(scratch) {
         return Err(Unanswered::Misfit);
     }
     on_vent_in(ground, scratch, (seat, centre), except, covered, spec).map_err(Unanswered::Ran)
@@ -1784,23 +1827,23 @@ pub(crate) fn on_vent_in(
 /// centred at `centre` (`except` is that beacon, or `None` for one not yet
 /// placed): a live vent no live Generator of any seat and no Build target of
 /// this seat (but `except`'s) stands on, whose `on` column
-/// ([`Ground::on_column`]) lies inside the sphere. `false` for an index the
+/// ([`Land::on_column`]) lies inside the sphere. `false` for an index the
 /// table does not hold.
 #[must_use]
 pub fn on_candidate(
-    ground: &Ground<'_>,
+    land: &Land<'_>,
     seat: SeatId,
     except: Option<BeaconId>,
     centre: [Fx; 3],
     index: usize,
 ) -> bool {
-    metered::on_candidate(ground, (seat, except), centre, index, &())
+    metered::on_candidate(land, (seat, except), centre, index, &())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        FeatureSpec, Ground, Ranker, StoneCandidate, cover, cover_counted, on_vent,
+        FeatureSpec, Graph, Ground, Land, Ranker, StoneCandidate, cover, cover_counted, on_vent,
         on_vent_counted, spiral_offsets, toward_counted,
     };
     use crate::features::{Feature, FeatureKind, FeatureTable, FootprintColumn};
@@ -1924,16 +1967,18 @@ mod tests {
         let spiral = spiral_offsets(24);
         let work = UnitTally::new();
         let ground = Ground {
-            surface: &map.surface,
-            clusters: &map.clusters,
-            voxels: &map.voxels,
-            features: &map.features,
-            beacons: &beacons,
-            structures: &structures,
-            targets: &targets,
-            rules: &rules,
-            spiral: &spiral,
-            work: &work,
+            land: Land {
+                heights: &map.surface,
+                voxels: &map.voxels,
+                features: &map.features,
+                beacons: &beacons,
+                structures: &structures,
+                targets: &targets,
+                rules: &rules,
+                spiral: &spiral,
+                work: &work,
+            },
+            graph: Graph::clear(&map.surface, &map.clusters),
         };
         let mut ranker = Ranker::new(&ground, origin, |_| true);
         let mut out: Vec<(String, i64)> = Vec::new();
@@ -1967,16 +2012,18 @@ mod tests {
         let spiral = spiral_offsets(24);
         let work = UnitTally::new();
         let ground = Ground {
-            surface: &map.surface,
-            clusters: &map.clusters,
-            voxels: &map.voxels,
-            features: &map.features,
-            beacons: &beacons,
-            structures: &structures,
-            targets: &targets,
-            rules: &rules,
-            spiral: &spiral,
-            work: &work,
+            land: Land {
+                heights: &map.surface,
+                voxels: &map.voxels,
+                features: &map.features,
+                beacons: &beacons,
+                structures: &structures,
+                targets: &targets,
+                rules: &rules,
+                spiral: &spiral,
+                work: &work,
+            },
+            graph: Graph::clear(&map.surface, &map.clusters),
         };
         // Sized for one cluster of 64 where the graph has four of 32: a slot
         // for every column, and none for most of the abstract nodes.
@@ -2234,7 +2281,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("in the table"));
             let [x, y] = feature.anchor;
             world
-                .ground()
+                .land()
                 .standing(x, y)
                 .unwrap_or_else(|| panic!("the anchor stands"))
         };
@@ -2242,7 +2289,7 @@ mod tests {
         let kept_at = stand(&world, kept);
         let seat = SeatId::new(0);
         let centre = world
-            .ground()
+            .land()
             .standing(100, 123)
             .unwrap_or_else(|| panic!("the midpoint stands"));
         let beacon = world

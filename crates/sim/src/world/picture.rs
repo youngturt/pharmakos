@@ -509,7 +509,7 @@ impl World {
         target: crate::sight::Target,
         meter: &M,
     ) -> bool {
-        let surface = self.ground().surface;
+        let surface = self.land().heights;
         let mut at: usize = 0;
         while let Some((sensor, next)) = self.sensor_at_metered(at, meter) {
             at = next;

@@ -134,6 +134,7 @@ use crate::ids::Row;
 use crate::knowledge::{AssetId, AssetKind, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Damage, Hp, Money, Ms};
+use crate::pathing::graph::Purpose;
 use crate::pathing::surface::{Node, Surface};
 use crate::picture::{Holder, Strike};
 use crate::reserved::Reserved;
@@ -1907,7 +1908,7 @@ fn seal_or_breach(
     ) else {
         return;
     };
-    let Some(way) = SealedWay::of(world, from, to) else {
+    let Some(way) = SealedWay::of(world, post.seat, from, to) else {
         // The way is open: a breach in hand is over, whatever opened it. A
         // planted charge still fires; it is in the world.
         drop_breach(world, row, post);
@@ -1943,7 +1944,7 @@ fn seal_or_breach(
         ChargeState::Loaded | ChargeState::Wanted | ChargeState::Planted => {}
     }
     if matches!(breach.charge, ChargeState::Wanted | ChargeState::Loaded)
-        && !plant_reached(world, from, breach.plant)
+        && !plant_reached(world, post.seat, from, breach.plant)
     {
         // The plant is no longer a column the lead reaches (walled in or
         // cratered away after the breach was chosen): its carrier could never
@@ -1988,12 +1989,12 @@ fn plan_breach(
     }
 }
 
-/// Whether a walker from `from` reaches the column of `plant`.
-fn plant_reached(world: &World, from: Node, plant: [i32; 3]) -> bool {
-    let surface = world.surface();
-    surface
-        .node_of(plant[0], plant[1])
-        .is_some_and(|column| world.clusters().connected(surface, from, column))
+/// Whether a walker of `seat` from `from` reaches the column of `plant`.
+fn plant_reached(world: &World, seat: SeatId, from: Node, plant: [i32; 3]) -> bool {
+    world
+        .graph(seat, Purpose::Walk)
+        .zip(world.surface().node_of(plant[0], plant[1]))
+        .is_some_and(|(graph, column)| graph.connected(from, column))
 }
 
 /// A carrier killed before it plants drops a charge that never fires
@@ -2272,11 +2273,11 @@ pub struct SealedWay {
 
 impl SealedWay {
     /// The way from `start` to `goal`, when the oracle calls it sealed;
-    /// `None` when a walker from `start` reaches `goal`.
+    /// `None` when a walker of `seat` from `start` reaches `goal`.
     #[must_use]
-    pub fn of(world: &World, start: Node, goal: Node) -> Option<SealedWay> {
-        (!world.clusters().connected(world.surface(), start, goal))
-            .then_some(SealedWay { start, goal })
+    pub fn of(world: &World, seat: SeatId, start: Node, goal: Node) -> Option<SealedWay> {
+        let walk = world.graph(seat, Purpose::Walk)?;
+        (!walk.connected(start, goal)).then_some(SealedWay { start, goal })
     }
 }
 

@@ -489,7 +489,7 @@ fn probe_breach(world: &World, minute: u64) -> Result<BreachProbe, Error> {
                 .node_of(core[0], core[1])
                 .ok_or_else(|| Error::Drift(format!("a core stands off the map at {core:?}")))?;
             probe.ways = probe.ways.checked_add(1).ok_or(Error::Overflow("ways"))?;
-            let Some(way) = SealedWay::of(world, from, to) else {
+            let Some(way) = SealedWay::of(world, SeatId::new(*seat), from, to) else {
                 continue;
             };
             probe.sealed = probe

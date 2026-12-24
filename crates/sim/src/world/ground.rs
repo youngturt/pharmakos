@@ -11,8 +11,9 @@
 //! that stands by as the Push closes. What the seat is told waits its turn
 //! ([`World::take_ground_turns`]).
 //!
-//! Nothing acts on a seat's ground yet but Survey, which asks it which cells
-//! are explored ([`crate::survey`]).
+//! Survey asks a seat's ground which cells are explored ([`crate::survey`]),
+//! and what the seat is told of a way is asked of the graph over it
+//! ([`crate::pathing::graph`]). No unit walks by it yet.
 
 use super::World;
 use crate::events::{Emission, EventKind};
@@ -22,6 +23,7 @@ use crate::ground::{
 };
 use crate::knowledge::AssetId;
 use crate::math::fixed::Fx;
+use crate::pathing::graph::{Graph, SeatGraph};
 use crate::picture::{Holder, NO_HOLDER};
 use crate::rules::RulesTable;
 use crate::sight::Sensor;
@@ -181,6 +183,23 @@ impl World {
         self.look_at_the_ground(seat);
     }
 
+    /// Tell `seat` how the whole map stands, as if a sensor of its in touch had
+    /// this tick looked at every column and into every cell. What stands
+    /// otherwise than the seat was told waits its turns. For a harness.
+    pub fn tell_ground_directly(&mut self, seat: SeatId) {
+        for column in 0..self.grounds.grid().columns() {
+            if self.grounds.asks(Ask::Unheard, seat, column)
+                && let Some(at) = self.grounds.grid().place(column)
+            {
+                let row = self.as_seen_now(seat, column, at);
+                self.lay_ground(seat, row);
+            }
+        }
+        for cell in 0..self.grounds.grid().cells() {
+            self.grounds.see(seat, cell);
+        }
+    }
+
     /// Hold the column at `at` against what each seat knows of it.
     fn compare_ground(&mut self, column: u32, at: [i32; 2]) {
         for seat in (0..=u8::MAX)
@@ -227,6 +246,10 @@ impl World {
     /// seat with nothing waiting leaves its place empty, and one out of the
     /// match keeps its turns, so how long a seat waits tells it nothing of what
     /// the others were told.
+    ///
+    /// The seat's graph is mended with the cluster its turn took
+    /// ([`crate::pathing::graph`]), once a seat and tick, beside the true
+    /// graph, which this tick's edits have already mended.
     pub(super) fn take_ground_turns(&mut self) {
         let places = self.rules.sensing().ground_clusters_per_tick.get();
         let first = u64::from(self.tick.raw()).saturating_mul(u64::from(places));
@@ -239,7 +262,31 @@ impl World {
             let Some(seat) = turn else {
                 return;
             };
-            self.grounds.take_turn(SeatId::new(seat));
+            let taken = self.grounds.take_turn(SeatId::new(seat));
+            if let Some(cluster) = taken
+                && let Some(graph) = self.seat_graphs.get_mut(usize::from(seat))
+            {
+                graph.take(&self.grounds, SeatId::new(seat), cluster);
+            }
+        }
+        let truth = Graph::clear(&self.surface, &self.clusters);
+        for graph in &mut self.seat_graphs {
+            graph.mend(truth, &mut self.scratch);
+        }
+    }
+
+    /// Build each seat's graph again from its restored ground, once the true
+    /// one is built.
+    pub(super) fn rebuild_seat_graphs(&mut self) {
+        let truth = Graph::clear(&self.surface, &self.clusters);
+        let seats = crate::math::index::row(self.seats.len());
+        self.seat_graphs.truncate(seats);
+        while self.seat_graphs.len() < seats {
+            self.seat_graphs
+                .push(SeatGraph::copied(&self.surface, &self.clusters));
+        }
+        for (seat, graph) in (0..=u8::MAX).zip(&mut self.seat_graphs) {
+            graph.rebuild(&self.grounds, SeatId::new(seat), truth, &mut self.scratch);
         }
     }
 
@@ -464,6 +511,30 @@ impl World {
                 Holder::Seat(seat) => self.grounds.see(seat, cell),
                 Holder::Unit(b) => self.grounds.unit_sees(b, cell),
                 Holder::Group(b) => self.grounds.group_sees(b, cell),
+            }
+        }
+    }
+
+    /// Take what each seat's sensors see as the match opens out of its mask, on
+    /// a world no tick has been played on: its first Lull comes before its first
+    /// look. The first tick makes the masks the seen cells' again
+    /// ([`World::begin_tick`]). Asked when the world is made, once a layout is
+    /// placed on it, and on a restore.
+    pub(crate) fn open_the_masks(&mut self) {
+        if self.tick != crate::world::Tick::ZERO {
+            return;
+        }
+        let mut at: usize = 0;
+        while let Some((sensor, next)) = self.sensor_at(at) {
+            at = next;
+            let [xs, ys] = square(&sensor);
+            for [x, y] in middles(xs, ys) {
+                let cell = crate::survey::cell_of([x, y]);
+                if let Some(cell) = cell.and_then(|cell| self.grounds.grid().cell_number(cell))
+                    && sensor.sees_ground(&self.surface, x, y)
+                {
+                    self.grounds.uncover(sensor.seat, cell);
+                }
             }
         }
     }

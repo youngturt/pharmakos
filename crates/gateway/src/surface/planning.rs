@@ -1662,7 +1662,7 @@ impl Surface {
             seat,
             playbook,
             &plan,
-            &mut *host.planning_scratch()?,
+            &mut *host.planning_scratch(seat)?,
         )?;
         Ok(Json::Object(vec![(
             String::from("refs"),
@@ -1737,7 +1737,7 @@ impl Surface {
             seat,
             canonical.decoded().message(),
             sealed.plan(),
-            &mut *host.planning_scratch()?,
+            &mut *host.planning_scratch(seat)?,
         )?;
         let dollars = host
             .rules()
@@ -2248,7 +2248,7 @@ fn sized_wall(
     // sphere's radius, and a voxel more, cannot hold the wall, so the work
     // is bounded by the sphere and never by the box the client sent.
     let reach = world
-        .ground()
+        .land()
         .radius_of(Some(beacon))
         .floor_voxels()
         .checked_add(1)
@@ -2422,19 +2422,25 @@ fn corner_of(request: &Request, name: &str) -> Result<[i32; 3], Error> {
 ///
 /// Every travel written carries its `travel_text` beside it, plan-core's
 /// rendering of the figure as `estimate_route` renders a leg's (S3's `fixq`,
-/// item 12), so the chip does no time maths.
+/// item 12), so the chip does no time maths: "at most" where the walk crosses
+/// ground the seat has never seen.
 ///
 /// # Errors
 ///
 /// [`crate::error::Code::Internal`] for a travel the rendering refuses (one
 /// below zero), never drawn as a clamped figure.
 fn resolved_json(resolved: &crate::targeting::Resolved) -> Result<Json, Error> {
-    let text = |ms: pharmakos_sim::math::quantity::Ms| {
-        pharmakos_plan_core::travel::whole_seconds(ms).map_err(|error| {
+    let text = |ms: pharmakos_sim::math::quantity::Ms, at_most: bool| {
+        let time = pharmakos_plan_core::travel::whole_seconds(ms).map_err(|error| {
             Error::internal(said!(
                 "a reference's travel has no rendering: {}",
                 Said::engine_error(&error)
             ))
+        })?;
+        Ok::<String, Error>(if at_most {
+            format!("{} {time}", pharmakos_plan_core::strings::AT_MOST)
+        } else {
+            time
         })
     };
     let candidates: Vec<Json> = resolved
@@ -2452,7 +2458,7 @@ fn resolved_json(resolved: &crate::targeting::Resolved) -> Result<Json, Error> {
                 ),
                 (
                     String::from("travel_text"),
-                    Json::String(text(candidate.travel_ms)?),
+                    Json::String(text(candidate.travel_ms, candidate.at_most)?),
                 ),
             ]))
         })
@@ -2492,7 +2498,10 @@ fn resolved_json(resolved: &crate::targeting::Resolved) -> Result<Json, Error> {
         ),
     ]);
     if let Some(travel) = resolved.travel_ms {
-        entries.push((String::from("travel_text"), Json::String(text(travel)?)));
+        entries.push((
+            String::from("travel_text"),
+            Json::String(text(travel, resolved.at_most)?),
+        ));
     }
     Ok(Json::Object(entries))
 }
@@ -3033,6 +3042,7 @@ mod tests {
             kind: None,
             feature_id: String::from("vent_120_88"),
             travel_ms: travel,
+            at_most: false,
             candidates,
             matched: 1,
             failure: None,
@@ -3078,6 +3088,7 @@ mod tests {
             vec![Candidate {
                 feature_id: String::from("vent_120_88"),
                 travel_ms: Ms::ZERO,
+                at_most: false,
             }],
         ))
         .expect("written");
@@ -3101,6 +3112,33 @@ mod tests {
                 .first()
                 .and_then(|candidate| candidate.get("travel_text")),
             Some(&Json::String(String::from("0 s")))
+        );
+    }
+
+    /// A walk over ground the seat has never seen is an upper bound, and each
+    /// figure of one says so in its own text.
+    #[test]
+    fn a_bound_is_told_as_one() {
+        let bound = |id: &str, at_most: bool| Candidate {
+            feature_id: String::from(id),
+            travel_ms: Ms::new(40_050),
+            at_most,
+        };
+        let mut read = named(
+            Some(Ms::new(40_050)),
+            vec![bound("vent_120_88", true), bound("vent_200_10", false)],
+        );
+        read.at_most = true;
+        let written = resolved_json(&read).expect("written");
+        let text = |of: &Json| of.get("travel_text").cloned();
+        let said = |words: &str| Some(Json::String(String::from(words)));
+        assert_eq!(text(&written), said("at most 41 s"));
+        let Some(Json::Array(candidates)) = written.get("candidates") else {
+            panic!("candidates: {written:?}");
+        };
+        assert_eq!(
+            candidates.iter().map(text).collect::<Vec<_>>(),
+            [said("at most 41 s"), said("41 s")]
         );
     }
 }

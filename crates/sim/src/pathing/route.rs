@@ -40,15 +40,13 @@
 //! is legal at **every** step and costs no more than the sub-path it replaces.
 //! So the smoother can neither introduce an illegal step nor make a route
 //! worse; the only thing it can do is fail to find a shortcut. That is what
-//! makes a fogged estimate never optimistic (item 61): it prices the
-//! unsmoothed refinement, and the walker walks the smoothed one. A clear
-//! estimate, near pair or far, prices the smoothed route itself, the walk the
-//! router serves (`route_and_abstract`, through
-//! `pathing::estimate::walk_cost`).
+//! makes the abstract cost never less than the walk's. An estimate prices the
+//! smoothed route itself, the walk the router serves (`route_and_abstract`,
+//! through `pathing::estimate::walk_cost`).
 
 use crate::pathing::MAX_ROUTE_NODES;
 use crate::pathing::clusters::Clusters;
-use crate::pathing::estimate::{Fog, Speed, fog_price};
+use crate::pathing::estimate::{Fog, FogPrice, Speed};
 use crate::pathing::search::{
     Bound, Misfit, Scratch, Tally, Unanswered, astar_served, sweep_served,
 };
@@ -175,10 +173,10 @@ impl RouteOutcome {
 
 /// Search the abstract graph from `start` to `goal`.
 ///
-/// **This is the whole of a fogged estimate**: no refinement, no stepping, no
-/// fork. [`crate::pathing::estimate::estimate`] is a contractual wrapper
-/// around it under a fog mask, and prices a clear query at the walk the
-/// router serves instead (its module docs' "A clear query").
+/// An abstract edge with either end on a column `fog` hides is at the fog price
+/// ([`FogPrice`]), so the search goes round unseen ground where that is
+/// cheaper. No walk and no estimate asks for that yet: both search with
+/// [`Fog::Clear`].
 ///
 /// # Errors
 ///
@@ -452,7 +450,8 @@ fn relax_edge(
     edge: Edge,
 ) {
     let to_cell = query.cell_of(clusters, edge.target);
-    let fogged = price(edge.cost, edge.from_cell, to_cell, query.fog, query.speed);
+    let (fogged, _) =
+        FogPrice::of_speed(query.fog, query.speed).step(edge.from_cell, to_cell, edge.cost);
     let priced = if query.surcharge.holds(surface, edge.from_cell)
         || query.surcharge.holds(surface, to_cell)
     {
@@ -630,8 +629,8 @@ pub(crate) fn route_served(
 }
 
 /// [`route_served`], and the abstract search's answer the route was refined
-/// from: the one function both the router ([`route_served`]) and a clear
-/// estimate ([`crate::pathing::estimate::walk_cost`]) run, so that what the estimate
+/// from: the one function both the router ([`route_served`]) and an estimate
+/// ([`crate::pathing::estimate::walk_cost`]) run, so that what the estimate
 /// prices is what the router serves by construction rather than by agreement.
 /// In a scratch its caller has already held to [`Scratch::serves`].
 ///
@@ -651,9 +650,8 @@ pub(crate) fn route_and_abstract(
     out: &mut Vec<Node>,
 ) -> Result<(AbstractResult, RouteOutcome), NoPath> {
     out.clear();
-    // A route is walked over terrain the sim can see in full, so nothing on it
-    // is priced through fog and the multiplier is never reached. Fog belongs to
-    // the *estimate*, which is a seat's question about a route it cannot see.
+    // The fog price does not steer a route: an estimate prices the one found
+    // here, step by step (`FogPrice`), so the multiplier is never reached.
     let speed = Speed {
         cost_per_second: 1,
         fog_numerator: 1,
@@ -878,15 +876,6 @@ fn abstract_to_cell(
         // E7: cannot miss: `node` is on the abstract path a search just reconstructed, so it is
         // a node that search reached, and `Query::cell_of` says why each of those has a cell.
         clusters.abstract_cell(node).unwrap_or(start)
-    }
-}
-
-/// The fog rule, per abstract edge (item 61).
-fn price(cost: i32, from: Node, to: Node, fog: Fog<'_>, speed: Speed) -> i32 {
-    if fog.is_unknown(from) || fog.is_unknown(to) {
-        fog_price(cost, speed.fog_numerator, speed.fog_denominator)
-    } else {
-        cost
     }
 }
 

@@ -90,6 +90,7 @@
 
 use crate::features::{Feature, FeatureKind, MAX_FEATURES, MAX_FOOTPRINT_COLUMNS};
 use crate::math::fixed::{Fx, Sq};
+use crate::pathing::graph::{Graph, Purpose};
 use crate::pathing::surface::Node;
 use crate::seams::{MandateKind, Meter};
 use crate::tables::{BeaconId, SeatId, UnitKind};
@@ -422,6 +423,8 @@ fn dig_in<M: Meter + ?Sized>(
     }
     let [hx, hy] = crate::targeting::column_of(centre);
     let home = world.surface().node_of(hx, hy)?;
+    let owner = world.beacons().seats().get(row).copied().map(SeatId::new)?;
+    let walk = world.graph(owner, Purpose::Walk)?;
     // The cheap tests first, every footprint column at most once: exposed ore,
     // inside the sphere, within the depth, off the pillars, clear of
     // structures. What passes is sorted by the dig order.
@@ -477,7 +480,7 @@ fn dig_in<M: Meter + ?Sized>(
     let before = grid.flood(None, meter);
     for (_, x, y, z) in candidates.iter().copied() {
         meter.rows(1);
-        let Some(stand) = stand_for(world, &grid, &before, home, [x, y, z], meter) else {
+        let Some(stand) = stand_for(world, &grid, &before, (walk, home), [x, y, z], meter) else {
             continue;
         };
         let Some(cell) = grid.index(x, y) else {
@@ -507,13 +510,14 @@ fn dig_in<M: Meter + ?Sized>(
 /// Where a drone stands to dig `ore`: the first of the eight columns around
 /// it, in [`AROUND`]'s order, that is walkable, has its top level with the ore
 /// or one voxel below it, walks out of the seam's box (`before`) and is
-/// connected to the home beacon's column. One unit to `meter` a column it
+/// connected to the home beacon's column in `walk`, the graph it walks by. One
+/// unit to `meter` a column it
 /// tries.
 fn stand_for<M: Meter + ?Sized>(
     world: &World,
     grid: &Grid,
     before: &Reach,
-    home: Node,
+    (walk, home): (Graph<'_>, Node),
     ore: [i32; 3],
     meter: &M,
 ) -> Option<[Fx; 3]> {
@@ -535,7 +539,7 @@ fn stand_for<M: Meter + ?Sized>(
         if !grid.index(nx, ny).is_some_and(|cell| before.reached(cell)) {
             continue;
         }
-        if !world.clusters().connected(world.surface(), node, home) {
+        if !walk.connected(node, home) {
             continue;
         }
         return Some(world.standing_point([nx, ny, top]));
@@ -964,7 +968,12 @@ fn choose_seam(world: &mut World, row: usize, settings: MineSettings, meter: &dy
             threats.push((known.at, Sq::of_radius(known.weapon.range())));
         });
     }
-    let (ground, scratch) = world.ground_and_scratch_metered(meter);
+    let seat = world.beacons().seats().get(row).copied().map(SeatId::new);
+    let asked = seat.and_then(|seat| world.ground_and_scratch_metered(seat, Purpose::Walk, meter));
+    let Some((ground, scratch)) = asked else {
+        world.put_threat_scratch(threats);
+        return NO_FEATURE;
+    };
     let mut ranker = Ranker::new(&ground, origin, |index| {
         // E7: rule: an index the work table does not hold is no work
         work.get(index).copied().unwrap_or(false)
@@ -1064,7 +1073,8 @@ mod visits {
     //! tables and from what each search answered, never from the meter.
 
     use super::{
-        AROUND, Dug, Grid, MineSettings, Reach, dig_in, pillar, point, reaches, remaining_yield,
+        AROUND, Dug, Grid, MineSettings, Purpose, Reach, dig_in, pillar, point, reaches,
+        remaining_yield,
     };
     use crate::features::FeatureKind;
     use crate::math::fixed::{Fx, Sq};
@@ -1293,7 +1303,9 @@ mod visits {
             if world.surface().walkable(node)
                 && (top == z || top == z - 1)
                 && grid.index(nx, ny).is_some_and(|cell| before.reached(cell))
-                && world.clusters().connected(world.surface(), node, home)
+                && world
+                    .graph(SeatId::new(0), Purpose::Walk)
+                    .is_some_and(|walk| walk.connected(node, home))
             {
                 return (true, rows);
             }
@@ -1533,10 +1545,10 @@ mod visits {
             rows += 1 + dig_in_rows(&world, row, seam, settings);
         }
         let ranking = charged(|meter| {
-            let ground = crate::targeting::Ground {
-                work: meter,
-                ..world.ground()
-            };
+            let ground = world
+                .ground(seat, Purpose::Walk)
+                .unwrap_or_else(|| panic!("a seat of the match"))
+                .with_meter(meter);
             let origin = crate::targeting::column_of(
                 world
                     .beacons()
@@ -1545,9 +1557,9 @@ mod visits {
                     .copied()
                     .unwrap_or_else(|| panic!("the core's row")),
             );
-            let mut scratch =
-                crate::pathing::search::Scratch::for_map(world.surface(), world.clusters().size())
-                    .unwrap_or_else(|| panic!("a scratch for the map"));
+            let mut scratch = world
+                .new_scratch()
+                .unwrap_or_else(|| panic!("a scratch for the map"));
             let mut ranker = crate::targeting::Ranker::new(&ground, origin, |at| {
                 work.get(at).copied().unwrap_or(false)
             });

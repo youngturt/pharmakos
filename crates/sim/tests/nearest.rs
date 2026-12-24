@@ -41,6 +41,13 @@ use pharmakos_sim::targeting::{FeatureSpec, Ranker, StoneCandidate, column_of, t
 use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::{RulesTable, World, WorldConfig};
 
+/// What a walk of seat 0's is asked of.
+fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
+    world
+        .ground(SeatId::new(0), pharmakos_sim::pathing::Purpose::Walk)
+        .expect("seat 0 plays")
+}
+
 /// The golden seed.
 const SEED: u64 = 0x0000_0000_ca5c_aded;
 /// Probation's seed and its pinned second vent (`tests/probation_seed.rs`).
@@ -189,7 +196,7 @@ fn walked(world: &World, scratch: &mut Scratch, (start, goal): (Node, Node)) -> 
     for _ in 0..=max_partials(world.surface()) {
         let served = route_with(
             world.surface(),
-            world.clusters(),
+            walk_ground(world).graph.clusters,
             scratch,
             (from, goal),
             Surcharge::NONE,
@@ -213,8 +220,12 @@ fn measured_to(world: &World, index: usize, origin: Node) -> Option<Node> {
     let surface = world.surface();
     let reachable = |x: i32, y: i32| {
         let node = surface.node_of(x, y)?;
-        (surface.walkable(node) && world.clusters().connected(surface, origin, node))
-            .then_some(node)
+        (surface.walkable(node)
+            && walk_ground(world)
+                .graph
+                .clusters
+                .connected(surface, origin, node))
+        .then_some(node)
     };
     if let Some(column) = feature.anchor_column()
         && let Some(node) = reachable(column.x, column.y)
@@ -265,7 +276,7 @@ fn nearest_is_the_least_served_walk() {
         if scarred {
             scar(&mut world, seed);
         }
-        let mut scratch = Scratch::for_map(world.surface(), world.clusters().size()).unwrap();
+        let mut scratch = world.new_scratch().unwrap();
         let mut truth_scratch = scratch.clone();
         let mut rng = Rng(seed ^ 0x9E37_79B9_7F4A_7C15);
         for _ in 0..60 {
@@ -285,7 +296,7 @@ fn nearest_is_the_least_served_walk() {
                 truth.push((cost, feature.anchor[1], feature.anchor[0], index));
             }
             truth.sort_unstable();
-            let ground = world.ground();
+            let ground = walk_ground(&world);
             let mut ranker = Ranker::new(&ground, [ox, oy], |_| true);
             for expected in &truth {
                 ranks += 1;
@@ -493,11 +504,11 @@ fn a_toward_is_the_closest_site_over_the_terrain() {
             })
             .map(|(index, feature)| (index, feature.anchor))
             .collect();
-        let mut scratch = Scratch::for_map(world.surface(), world.clusters().size()).unwrap();
+        let mut scratch = world.new_scratch().unwrap();
         for (index, anchor) in vents {
             let mut stones: Vec<StoneCandidate> = Vec::new();
             let found = toward_counted(
-                &world.ground(),
+                &walk_ground(&world),
                 &mut scratch,
                 &mut stones,
                 seat,
@@ -599,7 +610,7 @@ fn a_toward_resolve_pops_only_what_is_closer_than_the_stone() {
         if spire {
             let id = BeaconId::new(world.beacons().ids()[core_row]);
             let beside = world
-                .ground()
+                .land()
                 .standing(core[0] + 3, core[1])
                 .expect("a column beside the core");
             world
@@ -615,10 +626,10 @@ fn a_toward_resolve_pops_only_what_is_closer_than_the_stone() {
         let commander = world.commander_of(seat).expect("a commander");
         let row = world.units().row_of(commander).expect("a live commander");
         let start = world.units().positions()[row.index()];
-        let mut scratch = Scratch::for_map(world.surface(), world.clusters().size()).unwrap();
+        let mut scratch = world.new_scratch().unwrap();
         let mut stones: Vec<StoneCandidate> = Vec::new();
         let found = toward_counted(
-            &world.ground(),
+            &walk_ground(&world),
             &mut scratch,
             &mut stones,
             seat,
@@ -737,7 +748,7 @@ impl Terrain {
 /// Place a beacon of `seat` at `(x, y)` or a column beside it.
 fn place(world: &mut World, seat: SeatId, x: i32, y: i32) -> bool {
     for (ox, oy) in [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (2, 2), (-2, -2)] {
-        if let Some(at) = world.ground().standing(x + ox, y + oy)
+        if let Some(at) = world.land().standing(x + ox, y + oy)
             && world
                 .place_beacon_directly(
                     seat,
@@ -861,7 +872,7 @@ fn a_far_walk_costs_what_the_walker_walks() {
     let commander = world.commander_of(seat).unwrap();
     let unit = world.units().row_of(commander).unwrap().raw();
     let speed = Speed::commander(world.rules());
-    let mut scratch = Scratch::for_map(world.surface(), world.clusters().size()).unwrap();
+    let mut scratch = world.new_scratch().unwrap();
     let [sx, sy, _] = world.surface().size();
     let mut rng = Rng(0x00C0_FFEE);
     let (mut walks, mut tries) = (0, 0);
@@ -878,12 +889,20 @@ fn a_far_walk_costs_what_the_walker_walks() {
         if a == b
             || !world.surface().walkable(a)
             || !world.surface().walkable(b)
-            || !world.clusters().connected(world.surface(), a, b)
-            || world.clusters().touch(a, b) != Ok(false)
+            || !walk_ground(&world)
+                .graph
+                .clusters
+                .connected(world.surface(), a, b)
+            || walk_ground(&world).graph.clusters.touch(a, b) != Ok(false)
         {
             continue;
         }
-        let Ok(walk) = walk_cost(world.surface(), world.clusters(), &mut scratch, (a, b)) else {
+        let Ok(walk) = walk_cost(
+            world.surface(),
+            walk_ground(&world).graph.clusters,
+            &mut scratch,
+            (a, b),
+        ) else {
             continue;
         };
         let promised = i64::from(
@@ -928,7 +947,7 @@ fn sites_toward(world: &World, scratch: &mut Scratch, anchor: [i32; 2]) -> Vec<S
     let start = world.units().positions()[row.index()];
     let mut stones: Vec<StoneCandidate> = Vec::new();
     let _ = toward_counted(
-        &world.ground(),
+        &walk_ground(world),
         scratch,
         &mut stones,
         seat,
@@ -1010,7 +1029,7 @@ fn the_directed_search_heuristic_is_admissible_and_consistent() {
             let core = column_of(world.beacons().positions()[core_row]);
             let id = BeaconId::new(world.beacons().ids()[core_row]);
             let beside = world
-                .ground()
+                .land()
                 .standing(core[0] + 3, core[1])
                 .expect("a column beside the core");
             world
@@ -1026,7 +1045,8 @@ fn the_directed_search_heuristic_is_admissible_and_consistent() {
             scar(&mut world, seed);
         }
         let surface = world.surface();
-        let mut scratch = Scratch::for_map(surface, world.clusters().size()).unwrap();
+        let mut scratch =
+            Scratch::for_map(surface, walk_ground(&world).graph.clusters.size()).unwrap();
         let vent = world
             .features()
             .features()
@@ -1095,9 +1115,9 @@ fn a_toward_that_finds_no_stone_searches_nothing() {
         let radius = i32::from(world.rules().sphere_radius_voxels()) + 3;
         ring(&mut world, core, radius, [0, 0]);
         let outside = world
-            .ground()
+            .land()
             .standing(core[0] - radius - 6, core[1])
-            .or_else(|| world.ground().standing(core[0] + radius + 6, core[1]))
+            .or_else(|| world.land().standing(core[0] + radius + 6, core[1]))
             .expect("a column outside the ring");
         (world, outside)
     };
@@ -1112,10 +1132,10 @@ fn a_toward_that_finds_no_stone_searches_nothing() {
             uncovered: false,
         },
     ] {
-        let mut scratch = Scratch::for_map(world.surface(), world.clusters().size()).unwrap();
+        let mut scratch = world.new_scratch().unwrap();
         let mut stones: Vec<StoneCandidate> = Vec::new();
         let found = toward_counted(
-            &world.ground(),
+            &walk_ground(world),
             &mut scratch,
             &mut stones,
             seat,
@@ -1139,10 +1159,10 @@ fn a_toward_that_finds_no_stone_searches_nothing() {
     let commander = world.commander_of(seat).expect("a commander");
     let row = world.units().row_of(commander).expect("a live commander");
     let start = world.units().positions()[row.index()];
-    let mut scratch = Scratch::for_map(world.surface(), world.clusters().size()).unwrap();
+    let mut scratch = world.new_scratch().unwrap();
     let mut stones: Vec<StoneCandidate> = Vec::new();
     let found = toward_counted(
-        &world.ground(),
+        &walk_ground(&world),
         &mut scratch,
         &mut stones,
         seat,
@@ -1200,12 +1220,12 @@ fn ranked_choices_are_walked_without_a_surcharge() {
     let served = served_walk_in(Some(on_it)).expect("the commander walks in past the raider");
     let world = world_of(PROBATION, 2);
     let surface = world.surface();
-    let mut scratch = Scratch::for_map(surface, world.clusters().size()).unwrap();
+    let mut scratch = Scratch::for_map(surface, walk_ground(&world).graph.clusters.size()).unwrap();
     let (from, to) = (served[0], *served.last().unwrap());
     let mut straight = Vec::new();
     route_with(
         surface,
-        world.clusters(),
+        walk_ground(&world).graph.clusters,
         &mut scratch,
         (from, to),
         Surcharge::NONE,
@@ -1230,7 +1250,7 @@ fn ranked_choices_are_walked_without_a_surcharge() {
     let mut round = Vec::new();
     route_with(
         surface,
-        world.clusters(),
+        walk_ground(&world).graph.clusters,
         &mut scratch,
         (from, to),
         Surcharge::new(&zone, world.rules().attack().step_multiplier),
@@ -1343,11 +1363,8 @@ fn the_site_listing_at_a_seats_most_beacons() {
     let row = world.units().row_of(commander).expect("a live commander");
     let start = world.units().positions()[row.index()];
     let tally = pharmakos_sim::seams::UnitTally::new();
-    let ground = pharmakos_sim::targeting::Ground {
-        work: &tally,
-        ..world.ground()
-    };
-    let mut scratch = Scratch::for_map(world.surface(), world.clusters().size()).unwrap();
+    let ground = walk_ground(&world).with_meter(&tally);
+    let mut scratch = world.new_scratch().unwrap();
     let mut stones: Vec<StoneCandidate> = Vec::new();
     let found = toward_counted(
         &ground,
@@ -1665,7 +1682,7 @@ impl Steps<'_> {
         let (anchor, rows) = Self::anchor_column(feature);
         let column = anchor.or_else(|| feature.footprint.first().copied());
         (
-            column.and_then(|column| self.world.ground().standing(column.x, column.y)),
+            column.and_then(|column| self.world.land().standing(column.x, column.y)),
             rows,
         )
     }
@@ -1677,8 +1694,12 @@ impl Steps<'_> {
         let surface = self.world.surface();
         let reachable = |x: i32, y: i32| {
             let node = surface.node_of(x, y)?;
-            (surface.walkable(node) && self.world.clusters().connected(surface, origin, node))
-                .then_some(node)
+            (surface.walkable(node)
+                && walk_ground(self.world)
+                    .graph
+                    .clusters
+                    .connected(surface, origin, node))
+            .then_some(node)
         };
         let (anchor, mut rows) = Self::anchor_column(feature);
         if let Some(column) = anchor
@@ -1780,7 +1801,7 @@ impl Steps<'_> {
                     let Some(node) = surface.node_of(x, y) else {
                         continue;
                     };
-                    let Some(site) = self.world.ground().standing(x, y) else {
+                    let Some(site) = self.world.land().standing(x, y) else {
                         continue;
                     };
                     if !surface.walkable(node) {
@@ -1814,7 +1835,7 @@ impl Steps<'_> {
         commander: [Fx; 3],
         feature: usize,
     ) -> (Option<[i32; 2]>, u64) {
-        let ground = self.world.ground();
+        let ground = walk_ground(self.world);
         let surface = self.world.surface();
         let [ax, ay] = self.world.features().features()[feature].anchor;
         let (on, mut rows) = self.on_column(feature, seat, None);
@@ -1855,7 +1876,12 @@ impl Steps<'_> {
                 }
                 let (stacks, read) = self.stacks_on_own(seat, x, y);
                 rows += read;
-                if stacks || !self.world.clusters().connected(surface, start, node) {
+                if stacks
+                    || !walk_ground(self.world)
+                        .graph
+                        .clusters
+                        .connected(surface, start, node)
+                {
                     continue;
                 }
                 let held = (i64::from(x - cx).pow(2) + i64::from(y - cy).pow(2), y, x);
@@ -1896,7 +1922,7 @@ fn queue_reads(scratch: &Scratch) -> u64 {
 /// of its living beacons' spheres, at each one's own radius, overlaps
 /// included. Counted from the spiral's offsets, not from the listing.
 fn listed_columns(world: &World, seat: SeatId) -> u64 {
-    let ground = world.ground();
+    let ground = walk_ground(world);
     world
         .beacons()
         .seats()
@@ -1939,11 +1965,8 @@ fn by_octile(world: &World, origin: [i32; 2]) -> Vec<usize> {
 /// fresh scratch.
 fn one_walk(world: &World, origin: [i32; 2], index: usize) -> (u64, u64) {
     let tally = pharmakos_sim::seams::UnitTally::new();
-    let ground = pharmakos_sim::targeting::Ground {
-        work: &tally,
-        ..world.ground()
-    };
-    let mut scratch = Scratch::for_map(world.surface(), world.clusters().size()).unwrap();
+    let ground = walk_ground(world).with_meter(&tally);
+    let mut scratch = world.new_scratch().unwrap();
     let mut ranker = Ranker::new(&ground, origin, |at| at == index);
     let emitted = ranker
         .next(&ground, &mut scratch)
@@ -1996,11 +2019,8 @@ fn a_toward_charges_its_grid_optimum_pops() {
     let seat = SeatId::new(0);
     let (start, _) = commander_start(&world);
     let tally = pharmakos_sim::seams::UnitTally::new();
-    let ground = pharmakos_sim::targeting::Ground {
-        work: &tally,
-        ..world.ground()
-    };
-    let mut scratch = Scratch::for_map(world.surface(), world.clusters().size()).unwrap();
+    let ground = walk_ground(&world).with_meter(&tally);
+    let mut scratch = world.new_scratch().unwrap();
     let mut stones: Vec<StoneCandidate> = Vec::new();
     toward_counted(
         &ground,
@@ -2073,11 +2093,8 @@ fn resolve_once(world: &World, label: &str, resolve: Resolve) -> (u64, u64, u64)
     let seat = SeatId::new(0);
     let (start, origin) = commander_start(world);
     let tally = pharmakos_sim::seams::UnitTally::new();
-    let ground = pharmakos_sim::targeting::Ground {
-        work: &tally,
-        ..world.ground()
-    };
-    let mut scratch = Scratch::for_map(world.surface(), world.clusters().size()).unwrap();
+    let ground = walk_ground(world).with_meter(&tally);
+    let mut scratch = world.new_scratch().unwrap();
     let mut stones: Vec<StoneCandidate> = Vec::new();
     let vents = FeatureSpec::Nearest {
         kind: FeatureKind::Vent,
@@ -2188,11 +2205,8 @@ fn decision_units_equal_the_primitive_steps_counted() {
     // `covering` then names.
     let first_vent = {
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = pharmakos_sim::targeting::Ground {
-            work: &tally,
-            ..world.ground()
-        };
-        let mut scratch = Scratch::for_map(world.surface(), world.clusters().size()).unwrap();
+        let ground = walk_ground(&world).with_meter(&tally);
+        let mut scratch = world.new_scratch().unwrap();
         let mut ranker = Ranker::new(&ground, origin, |index| {
             pharmakos_sim::targeting::matches_pick(&ground, seat, index, FeatureKind::Vent, true)
         });

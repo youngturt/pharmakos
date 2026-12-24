@@ -47,6 +47,13 @@ use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+/// What a walk of seat 0's is asked of.
+fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
+    world
+        .ground(SeatId::new(0), pharmakos_sim::pathing::Purpose::Walk)
+        .expect("seat 0 plays")
+}
+
 /// The surv tests' seed (`tests/survey.rs`).
 const SEED: u64 = 0x00F1_2E00_C0DE_0001;
 
@@ -397,7 +404,7 @@ fn served_ticks(world: &World, from: [Fx; 3], to: [Fx; 3]) -> u32 {
     use pharmakos_sim::pathing::Speed;
     use pharmakos_sim::pathing::estimate::{walk_cost, walk_ticks};
     let surface = world.surface();
-    let clusters = world.clusters();
+    let clusters = walk_ground(world).graph.clusters;
     let mut scratch = pharmakos_sim::pathing::search::Scratch::for_map(surface, clusters.size())
         .expect("a scratch");
     let [fx, fy] = column(from);

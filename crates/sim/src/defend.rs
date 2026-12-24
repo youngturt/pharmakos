@@ -718,7 +718,7 @@ fn picket_point(world: &World, post: &Post, leg: u8, k: usize, n: usize) -> Opti
     let [x, y, _] = post.centre;
     let column_x = x.floor_voxels().checked_add(dx)?;
     let column_y = y.floor_voxels().checked_add(dy)?;
-    world.ground().standing(column_x, column_y)
+    world.land().standing(column_x, column_y)
 }
 
 /// The beacon's picket leg after this tick: one on once every picket stands

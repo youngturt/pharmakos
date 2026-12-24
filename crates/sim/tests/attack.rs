@@ -41,6 +41,13 @@ use pharmakos_sim::world::{DamageOrder, DamageTarget, Roe, World, WorldConfig};
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
 use std::path::PathBuf;
 
+/// What a walk of seat 0's is asked of.
+fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
+    world
+        .ground(SeatId::new(0), pharmakos_sim::pathing::Purpose::Walk)
+        .expect("seat 0 plays")
+}
+
 const SEED: u64 = 0x00F1_2E00_C0DE_0001;
 
 /// `MandateSettings.Roe`'s wire values.
@@ -599,7 +606,7 @@ fn avoid_known_threats_routes_around_range() {
     let world = world();
     let here = field(&world);
     let surface = world.surface();
-    let clusters = world.clusters();
+    let clusters = walk_ground(&world).graph.clusters;
     let node = |at: [Fx; 3]| {
         let [x, y] = column(at);
         surface.node_of(x, y).expect("a column")
@@ -1188,7 +1195,7 @@ fn an_empty_attack_table_hashes_nothing() {
         .node_of(column(here)[0], column(here)[1])
         .unwrap();
     assert_eq!(
-        SealedWay::of(&world, node, node),
+        SealedWay::of(&world, seat(0), node, node),
         None,
         "a way to where it starts is open: no breach is asked of it"
     );
@@ -1839,7 +1846,10 @@ fn sealed_breach(
     };
     let (start, goal) = (node(from), node(to));
     assert!(
-        !world.clusters().connected(surface, start, goal),
+        !walk_ground(world)
+            .graph
+            .clusters
+            .connected(surface, start, goal),
         "the oracle calls the way sealed"
     );
     let mut scratch = BreachScratch::new(surface.node_count());
@@ -1847,7 +1857,7 @@ fn sealed_breach(
         world,
         &mut scratch,
         seat(0),
-        SealedWay::of(world, start, goal).expect("a sealed way"),
+        SealedWay::of(world, seat(0), start, goal).expect("a sealed way"),
     )
 }
 
@@ -1970,7 +1980,10 @@ fn search_between(
     let start = surface.node_of(from[0], from[1]).expect("a column");
     let goal = surface.node_of(to[0], to[1]).expect("a column");
     assert!(
-        !world.clusters().connected(surface, start, goal),
+        !walk_ground(world)
+            .graph
+            .clusters
+            .connected(surface, start, goal),
         "the oracle calls the way sealed"
     );
     let mut scratch = BreachScratch::new(surface.node_count());
@@ -1978,7 +1991,7 @@ fn search_between(
         world,
         &mut scratch,
         seat(0),
-        SealedWay::of(world, start, goal).expect("a sealed way"),
+        SealedWay::of(world, seat(0), start, goal).expect("a sealed way"),
     )
 }
 
@@ -2801,7 +2814,10 @@ fn the_breach_search_holds_over_generated_walls() {
         }
         cases += 1;
         let walker = walker_reach(&world, start);
-        let sealed = !world.clusters().connected(surface, start, goal);
+        let sealed = !walk_ground(&world)
+            .graph
+            .clusters
+            .connected(surface, start, goal);
         assert_eq!(
             sealed,
             !walker[usize::try_from(goal).unwrap()],
@@ -2816,14 +2832,14 @@ fn the_breach_search_holds_over_generated_walls() {
             &world,
             &mut scratch,
             seat(0),
-            SealedWay::of(&world, start, goal).expect("a sealed way"),
+            SealedWay::of(&world, seat(0), start, goal).expect("a sealed way"),
         );
         let expanded = scratch.expansions();
         let again = breach_search(
             &world,
             &mut scratch,
             seat(0),
-            SealedWay::of(&world, start, goal).expect("a sealed way"),
+            SealedWay::of(&world, seat(0), start, goal).expect("a sealed way"),
         );
         assert_eq!(
             found, again,

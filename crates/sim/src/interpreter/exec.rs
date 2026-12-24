@@ -46,9 +46,11 @@ use crate::interpreter::{
 use crate::knowledge::{AssetId, Position};
 use crate::math::fixed::Fx;
 use crate::math::quantity::Tick;
+use crate::pathing::Scratch;
+use crate::pathing::graph::Purpose;
 use crate::programs::within;
 use crate::tables::{AreaKind, BeaconId, SeatId, TargetKind};
-use crate::targeting::{DESCRIPTION_VOXEL, NO_FEATURE};
+use crate::targeting::{DESCRIPTION_VOXEL, Ground, NO_FEATURE};
 use crate::world::{BuildEntry, World};
 
 /// What one pass over the step in progress concluded.
@@ -660,12 +662,12 @@ fn start_step(
                 let site = match at {
                     Place::Covering(spec) => {
                         let found = {
-                            let (ground, scratch) = world.ground_and_scratch_metered(units);
+                            let (ground, scratch) = walk_ground(world, seat, units)?;
                             crate::targeting::cover_in(&ground, scratch, seat, commander, *spec)?
                         };
                         let [x, y] = found.site;
                         let point = world
-                            .ground()
+                            .land()
                             .standing(x, y)
                             .ok_or(StepFailure::IllegalSite)?;
                         // A feature index past `u32` names no feature the
@@ -683,7 +685,7 @@ fn start_step(
                     Place::Toward(spec) => {
                         let mut candidates = world.take_stone_scratch();
                         let found = {
-                            let (ground, scratch) = world.ground_and_scratch_metered(units);
+                            let (ground, scratch) = walk_ground(world, seat, units)?;
                             crate::targeting::toward_in(
                                 &ground,
                                 scratch,
@@ -696,7 +698,7 @@ fn start_step(
                         world.put_stone_scratch(candidates);
                         let [x, y] = found?.site;
                         let point = world
-                            .ground()
+                            .land()
                             .standing(x, y)
                             .ok_or(StepFailure::IllegalSite)?;
                         state.pinned = true;
@@ -805,6 +807,19 @@ fn bind_rows(
     Ok(())
 }
 
+/// The ground `seat`'s commander walks and the world's search scratch, to bind
+/// a step with. Every seat of the match has a graph and only a seat of the
+/// match has a plan to run, so no step fails here.
+fn walk_ground<'a>(
+    world: &'a mut World,
+    seat: SeatId,
+    units: &'a dyn crate::seams::Meter,
+) -> Result<(Ground<'a>, &'a mut Scratch), StepFailure> {
+    world
+        .ground_and_scratch_metered(seat, Purpose::Walk, units)
+        .ok_or(StepFailure::NoPath)
+}
+
 /// Resolve one `on` anchor ([`crate::targeting::on_vent`]) into a binding.
 fn bind_one(
     world: &mut World,
@@ -816,7 +831,7 @@ fn bind_one(
     units: &dyn crate::seams::Meter,
 ) -> Result<Binding, StepFailed> {
     let site = {
-        let (ground, scratch) = world.ground_and_scratch_metered(units);
+        let (ground, scratch) = walk_ground(world, seat, units)?;
         crate::targeting::on_vent_in(&ground, scratch, (seat, centre), except, covered, spec)?
     };
     let [x, y] = site.column;
@@ -911,7 +926,10 @@ fn walk_in(
     let (Some(from), Some(goal)) = (surface.node_of(fx, fy), surface.node_of(tx, ty)) else {
         return Err(StepFailure::NoPath);
     };
-    if !world.clusters().connected(surface, from, goal) {
+    if !world
+        .graph(seat, Purpose::Walk)
+        .is_some_and(|walk| walk.connected(from, goal))
+    {
         return Err(StepFailure::NoPath);
     }
     walk_commander(world, seat, to);
@@ -2498,12 +2516,12 @@ fn site_is_legal(
     site: [Fx; 3],
     units: &dyn crate::seams::Meter,
 ) -> bool {
-    let ground = world.ground();
+    let land = world.land();
     let [x, y] = crate::targeting::column_of(site);
     // The rows both tests read, charged to the decision (dunit part 2).
     let meter = units;
-    crate::targeting::metered::inside_own_sphere(&ground, seat, site, meter)
-        && !crate::targeting::metered::building_on(&ground, [x, y], meter)
+    crate::targeting::metered::inside_own_sphere(&land, seat, site, meter)
+        && !crate::targeting::metered::building_on(&land, [x, y], meter)
 }
 
 /// Send the commander somewhere. The route itself is the router's (T7): this

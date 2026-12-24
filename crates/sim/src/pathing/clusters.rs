@@ -60,7 +60,7 @@
 //! a single border crossing whose transition lies off the straight line carried
 //! 90 % to 99 % of it. The corner entrance would have changed the abstract
 //! graph, and so every served route, for under 1 % of the error. What fixed
-//! the error is pricing a clear query at the walk the router serves, near or
+//! the error is pricing a query at the walk the router serves, near or
 //! far ([`crate::pathing::estimate`]): the walker's smoothed route already
 //! cuts the corner, so the corner costs the estimate nothing.
 //!
@@ -141,6 +141,7 @@
 //! a cluster with as many transition cells as the bound keeps its fields, and
 //! one more leaves it swept.
 
+use crate::pathing::graph::Graph;
 use crate::pathing::search::{Bound, Misfit, Scratch, sweep_served};
 use crate::pathing::surface::{DEFAULT_ORDER, Node, Surface};
 use crate::reserved::Reserved;
@@ -1155,6 +1156,63 @@ impl Clusters {
         // E7: cannot miss: one flag a cluster, sized at construction (`Clusters::new`)
         if let Some(flag) = self.fielded.get_mut(cluster) {
             *flag = whole;
+        }
+    }
+
+    /// Take `cluster`'s intra edges and fields from `other`, the settled graph
+    /// of another ground of the same map, when the cluster stands alike in both:
+    /// the same columns and the same transition cells, which are all that a
+    /// search for them reads. `false`, with nothing written, when it does not.
+    pub(crate) fn copy_intra(
+        &mut self,
+        surface: &Surface,
+        other: Graph<'_>,
+        cluster: usize,
+    ) -> bool {
+        let from = other.clusters;
+        if self.shape() != from.shape()
+            || self.of_node.len() != from.of_node.len()
+            || self.trans_cells(cluster) != from.trans_cells(cluster)
+            || !self.stands_alike(surface, other.surface, cluster)
+        {
+            return false;
+        }
+        let rows = self.max_trans.saturating_add(1);
+        let field = self.fields.saturating_mul(self.cluster_cells());
+        Clusters::copy_block(&mut self.intra_row, &from.intra_row, cluster, rows);
+        Clusters::copy_block(&mut self.intra_to, &from.intra_to, cluster, self.max_intra);
+        Clusters::copy_block(
+            &mut self.intra_cost,
+            &from.intra_cost,
+            cluster,
+            self.max_intra,
+        );
+        Clusters::copy_block(&mut self.field, &from.field, cluster, field);
+        Clusters::copy_block(&mut self.fielded, &from.fielded, cluster, 1);
+        true
+    }
+
+    /// Whether every column of `cluster` has one height in both surfaces.
+    fn stands_alike(&self, a: &Surface, b: &Surface, cluster: usize) -> bool {
+        let (cx, cy) = self.cluster_coord(cluster);
+        let (x, y) = (cx.saturating_mul(self.size), cy.saturating_mul(self.size));
+        (0..self.size).all(|dy| {
+            let Some(first) = a.node_of(x, y.saturating_add(dy)) else {
+                return false;
+            };
+            // A border holds as many cells as a cluster is wide.
+            let wide = self.max_trans_per_border;
+            a.tops_from(first, wide) == b.tops_from(first, wide)
+        })
+    }
+
+    /// Copy `cluster`'s block of `len` entries between two arrays laid alike.
+    fn copy_block<T: Copy>(to: &mut [T], from: &[T], cluster: usize, len: usize) {
+        let low = cluster.saturating_mul(len);
+        let span = low..low.saturating_add(len);
+        // E7: cannot miss: both arrays are sized at construction for every cluster of one shape (`Clusters::new`), which the caller compared
+        if let (Some(to), Some(from)) = (to.get_mut(span.clone()), from.get(span)) {
+            to.copy_from_slice(from);
         }
     }
 
