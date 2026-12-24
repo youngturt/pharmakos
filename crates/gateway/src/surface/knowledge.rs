@@ -1231,8 +1231,8 @@ impl Surface {
     /// over the graph of the ground the asking seat knows
     /// (`docs/design/sensing.md`, section 5). Never optimistic over that
     /// ground from the tick the route is served (the owner's reading of item
-    /// 57, 2026-11-21), and a fogged leg comes back flagged so the editor draws it dashed and labels
-    /// it a bound rather than an ETA (item 57).
+    /// 57, 2026-11-21), and a fogged leg comes back flagged, its text a bound
+    /// ("at most") rather than an ETA (item 57).
     ///
     /// **Only in a Lull** (the owner's answer of 2026-11-21: "Refuse in a
     /// Push"): every other phase -- a Push, a recap, the lobby, an ended

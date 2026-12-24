@@ -1444,7 +1444,8 @@ fn measured_goals(
 /// `travel_ms`, the `travel_ms` `resolve_refs` lists it at as a `covering`
 /// candidate, and `estimate_route`'s leg from the commander's voxel to the
 /// column the sim's ranker measures it at (`Ground::measure_to`) are one
-/// figure: the walk the router serves, which is what the Push walks. Before
+/// figure: the walk the router would serve over the ground the seat knows, at
+/// the fog price over ground it has never seen. Before
 /// the step `estimate_route` priced a far leg at the abstract graph's
 /// unsmoothed cost, over a second copy of the graph, and the chip and the
 /// route disagreed. Returns how many features it compared.

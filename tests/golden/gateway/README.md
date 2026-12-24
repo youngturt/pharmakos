@@ -511,9 +511,12 @@ S1's targeting surfaces (`docs/design/targeting.md`, "Surfaces"; S1's plan, task
 two-seat match with a 60-second segment. Every number in them is the sim's: the
 features are the map generator's table, a feature's liveness is the sim's
 footprint scan, its coverage is the seat's own living beacons' spheres, and every
-travel time is the cost of the walk the router serves from the commander's
-column (`pharmakos_sim::pathing::estimate::walk_cost`), ranked by the sim's own
-`Ranker` and turned into game milliseconds the way `estimate_route`'s legs are. The pick in `resolve_refs` is the sim's own
+travel time is the walk the router would serve from the commander's column over
+the ground seat 0 knows, with the fog price (`locomotion.fog_cost_*`) on each step
+on a column it has never seen (`pharmakos_sim::pathing::estimate`), turned into
+game milliseconds the way `estimate_route`'s legs are. A time with such a step in it
+is a bound, and its text reads "at most". The order is the sim's own `Ranker`'s, by
+the cost without the fog price. The pick in `resolve_refs` is the sim's own
 `cover` and `on_vent`, and `targeting.rs`'s
 `resolve_refs_answers_as_the_sim_would_at_step_start` holds it to what the sim
 then binds when the step starts. The travel members are a Lull's answer only:
@@ -530,6 +533,9 @@ What a diff means:
   reorder, so do the candidates and possibly the pick. A pick that changes is a
   change in which vent a carried "cover the nearest vent" covers, and the
   `cover-nearest-vent` scenario's chain moves with it.
+* **What the seat has seen moved** (a sensor's range or place as the match opens,
+  or `locomotion.fog_cost_*`): the `travel_ms` figures move and a text gains or
+  loses "at most", with no candidate reordered and no pick changed.
 * **The resolver moved** (`crates/sim/src/targeting.rs`): the pick, the
   `on` column it implies or `matched` move with nothing else. That is
   determinism code, and its pull request explains it.
@@ -556,6 +562,13 @@ estimate, which charges the refinement before it is smoothed
 which `main` had priced at the abstract estimate too, moved by the lane's first
 part (a pair whose clusters touch is priced at the served route):
 `vent_324_16` 45 800 to 39 200 ms and `seam_348_31` 15 400 to 13 600 ms.
+
+M7's `sense1c-graph` moved `travel_ms` on every feature but `seam_348_31`, which
+stands on ground seat 0's core sees, and the texts of `resolve_refs` with it, and
+nothing else: no candidate reordered and no pick changed. The rule: a seat is quoted
+a way over the ground it knows, at the fog price where it has never seen it, and in
+the opening Lull it has seen what its sensors stand in sight of. `vent_324_16` went
+from 39 200 to 46 600 ms, told as "at most 47 s".
 
 ### `briefing/`, `economy_forecast/` and `recap/`
 

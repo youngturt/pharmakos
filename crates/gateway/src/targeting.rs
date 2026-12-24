@@ -13,9 +13,10 @@
 //! hosts -- [`pharmakos_sim::targeting::cover`] for a `covering` site,
 //! [`pharmakos_sim::targeting::on_vent`] for an `on` column, and
 //! [`pharmakos_sim::targeting::Ranker`] for the order "nearest" puts
-//! candidates in -- which is what makes "the gateway's pick equals the sim's"
-//! true by construction (`crates/sim/src/targeting.rs`'s module docs say the
-//! same from the other side). Nothing here steps, forks or runs a mandate
+//! candidates in -- so the rule is one, and the pick is the sim's wherever the
+//! seat knows the ground as it stands ("Whose ground", below;
+//! `crates/sim/src/targeting.rs`'s module docs say the same from the other
+//! side). Nothing here steps, forks or runs a mandate
 //! (AGENTS.md section 3 rule 2): it reads the tables, the voxels and the graph,
 //! and prices travel over them with a search scratch of its own, at the walk
 //! the router serves ([`pharmakos_sim::pathing::estimate::walk_cost`]): the

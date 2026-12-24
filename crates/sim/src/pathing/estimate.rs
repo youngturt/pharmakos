@@ -112,8 +112,8 @@
 //! A step with either end on a column the asking seat has never seen costs
 //! ×3/2, truncated ([`FogPrice::step`]): `locomotion.fog_cost_numerator` over
 //! `fog_cost_denominator`, section 11's per-cell rule. Such an estimate is an
-//! upper bound and says so ([`Estimate::fogged`]): the editor draws the leg
-//! dashed and labels it "at most", never as an ETA (item 61).
+//! upper bound and says so ([`Estimate::fogged`]), so that a reader is told "at
+//! most" and never an ETA (item 61).
 //!
 //! **The mask is the seat's, and so is the ground under it** (decisions-log
 //! item 168 (10)): what the seat has not seen is read as it last knew it, the

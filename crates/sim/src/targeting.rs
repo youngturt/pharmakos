@@ -11,9 +11,11 @@
 //! [`Scratch`] for the estimator. A reader that asks nothing of a way, or asks
 //! for no seat, holds a [`Land`], which has no graph. The sim
 //! asks it from the decision phase; the gateway asks the same functions over
-//! its hosted world with its own scratch (`resolve_refs`), which is what makes
-//! "the gateway's pick equals the sim's" true by construction rather than by
-//! agreement. The predicates a pick filters by -- [`matches_pick`],
+//! its hosted world with its own scratch (`resolve_refs`), so there is one rule
+//! and not two that agree. The graph differs by purpose
+//! ([`crate::pathing::graph::Purpose`]): a step is bound over the ground units
+//! walk, and a seat is told of the ground it knows, so the gateway's pick is
+//! the sim's wherever the seat knows the ground as it stands. The predicates a pick filters by -- [`matches_pick`],
 //! [`on_candidate`], [`generator_on`] and the sphere test [`anchor_in_sphere`]
 //! -- are public for the same reason, so a preview counts candidates with the
 //! sim's own rule rather than a restatement of it (decisions-log items 133 (3)
@@ -54,8 +56,9 @@
 //! abstract estimate, which charges the unsmoothed refinement, and the order
 //! stepped where the near and far pricing met). The time a reader is shown
 //! adds the allowance per extra route the walk needs
-//! ([`crate::pathing::estimate::walk_ticks`]), so it is not guaranteed
-//! monotone with the rank where candidates differ in the routes they need.
+//! ([`crate::pathing::estimate::walk_ticks`]) and the fog price of the steps on
+//! ground its seat has never seen ([`crate::pathing::estimate::Fog`]), and the
+//! rank reads neither, so the two are not guaranteed monotone.
 //! It measures to
 //! the feature's anchor column, or, when that column cannot be stood on or is
 //! not connected to the origin, to the first standable connected footprint

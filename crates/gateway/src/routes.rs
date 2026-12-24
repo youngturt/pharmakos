@@ -68,8 +68,8 @@
 //!
 //! The mask comes with the seat's graph, one entry a column, `true` where the
 //! seat has never seen it ([`pharmakos_sim::ground::GroundTables::unseen`]). A
-//! leg with a step on such a column is an upper bound: `is_fogged` says so,
-//! plan-core renders it "at most", and the editor draws it dashed.
+//! leg with a step on such a column is an upper bound: `is_fogged` says so, and
+//! plan-core renders it "at most".
 //!
 //! # A fault is raised, not read as "no route"
 //!
