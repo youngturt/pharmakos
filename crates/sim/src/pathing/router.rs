@@ -159,6 +159,18 @@ pub struct ServeReport {
     pub sealed: u32,
 }
 
+/// A step the ground refused: the unit in row `unit` was to take it from the
+/// column `from` to the column `to`, next on its route.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Refused {
+    /// The unit's row.
+    pub unit: u32,
+    /// The column it stands on.
+    pub from: Node,
+    /// The column its route takes it to.
+    pub to: Node,
+}
+
 /// Every unit's route and walk state.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Router {
@@ -183,6 +195,9 @@ pub struct Router {
     digest_bytes: Reserved<u8>,
     /// Units that reached the end of a route this tick, in unit-index order.
     arrived: Reserved<u32>,
+    /// The steps the last [`Router::advance`] was refused, in unit order: at
+    /// most one a unit. Read within the tick, never hashed.
+    refused: Reserved<Refused>,
     /// Units served this tick, in the order the round robin reached them.
     /// Diagnostic, never hashed: it is what lets a test compare the discipline
     /// against a model of it, and what T10's event bus will carry.
@@ -225,6 +240,7 @@ impl Router {
             buffer: Reserved::with_capacity(stride),
             digest_bytes: Reserved::with_capacity(stride.saturating_mul(4)),
             arrived: Reserved::with_capacity(count),
+            refused: Reserved::with_capacity(count),
             served_this_tick: Reserved::with_capacity(count),
             sealed_this_tick: Reserved::with_capacity(count),
             served_total: 0,
@@ -266,6 +282,7 @@ impl Router {
         self.route_partial.reserve(count);
         self.nodes.reserve(count.saturating_mul(stride));
         self.arrived.reserve(count);
+        self.refused.reserve(count);
         self.served_this_tick.reserve(count);
         self.sealed_this_tick.reserve(count);
     }
@@ -412,6 +429,12 @@ impl Router {
     #[must_use]
     pub fn arrived(&self) -> &[u32] {
         &self.arrived
+    }
+
+    /// The steps the last [`Router::advance`] was refused, in unit order.
+    #[must_use]
+    pub fn refused(&self) -> &[Refused] {
+        &self.refused
     }
 
     /// The units the last [`Router::serve`] reached, in the order the round
@@ -722,6 +745,7 @@ impl Router {
         headings: &mut [Angle],
     ) {
         self.arrived.clear();
+        self.refused.clear();
         let count = self.len();
         let mut walker: u32 = 0;
         while walker < count {
@@ -758,7 +782,8 @@ impl Router {
                     break;
                 };
                 let Some(step) = surface.step_cost_between(from, to) else {
-                    // The terrain moved under the route.
+                    // The ground stands otherwise than the route was made for.
+                    self.refused.push(Refused { unit: id, from, to });
                     ask_again = true;
                     break;
                 };
@@ -973,6 +998,7 @@ impl Router {
         self.buffer = Reserved::with_capacity(stride);
         self.digest_bytes = Reserved::with_capacity(stride.saturating_mul(4));
         self.arrived = Reserved::with_capacity(units);
+        self.refused = Reserved::with_capacity(units);
         self.served_this_tick = Reserved::with_capacity(units);
         true
     }

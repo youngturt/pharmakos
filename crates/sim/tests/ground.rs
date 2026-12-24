@@ -13,6 +13,7 @@
     reason = "clippy.toml sets allow-expect-in-tests and allow-unwrap-in-tests, but that configuration only recognises #[test] functions and #[cfg(test)] modules, not an integration test's helpers. A panic is this file's failure report, an out-of-bounds index in an assertion among them: these are panic lints, not determinism lints (AGENTS.md section 5)."
 )]
 
+use pharmakos_sim::attack::Charge;
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::events::{Event, EventKind};
 use pharmakos_sim::features::FeatureKind;
@@ -1310,4 +1311,97 @@ fn a_restore_refuses_a_ground_no_run_writes() {
         let row = save.ground.told[0];
         save.ground.told.insert(0, row);
     });
+}
+
+/// A wall too high to climb across the way of whoever walks east from `at`:
+/// the columns `ahead` of it, `reach` to either side.
+fn bar(world: &World, at: [i32; 2], ahead: i32, reach: i32) -> Vec<([i32; 3], Material)> {
+    let mut edits = Vec::new();
+    for dy in -reach..=reach {
+        let [x, y] = [at[0] + ahead, at[1] + dy];
+        let top = top(world, [x, y]);
+        edits.extend((1..=4).map(|z| ([x, y, top + z], Material::STONE)));
+    }
+    edits
+}
+
+/// File `edits` between two ticks: the next one makes them.
+fn filed(runner: &mut Runner, edits: &[([i32; 3], Material)]) {
+    for &(at, material) in edits {
+        let by = None;
+        let edit = VoxelEdit::Set { at, material, by };
+        runner.world_mut().request_voxel_edit(edit).expect("filed");
+    }
+}
+
+/// Ruled: a unit that meets what it did not expect learns it, and its seat does
+/// not until the unit reports. The wall goes up under the commander's next
+/// step on each tick of a decision interval in turn, so that no look can be
+/// what taught it.
+#[test]
+fn a_unit_learns_the_wall_it_bumps_into_and_its_seat_does_not() {
+    for wait in 0..5 {
+        let mut runner = pushing(world_of(2, LONG));
+        let at = field(runner.world());
+        level(&mut runner, at, 12);
+        let commander = runner.world().commander_of(OURS).expect("a commander");
+        let row = commander.raw();
+        let from = on(runner.world(), [at[0] - 8, at[1]]);
+        assert!(runner.world_mut().place_unit_directly(commander, from));
+        let to = on(runner.world(), [at[0] + 10, at[1]]);
+        runner.world_mut().send_unit_directly(row, to);
+        play(&mut runner, 30 + wait, &mut Vec::new());
+        let stands = runner.world().units().positions()[0];
+        let stands = [stands[0].floor_voxels(), stands[1].floor_voxels()];
+        let wall = bar(runner.world(), stands, 1, 3);
+        filed(&mut runner, &wall);
+        let mut met = None;
+        for _ in 0..20 {
+            play(&mut runner, 1, &mut Vec::new());
+            let world = runner.world();
+            if let Some(refused) = world.router().refused().first().copied() {
+                assert_eq!(refused.unit, row);
+                met = Some((world.tick().raw(), world.surface().coord_of(refused.to)));
+                break;
+            }
+        }
+        let (tick, (x, y)) = met.expect("the ground refuses a step");
+        let learnt = carried(runner.world(), commander, [x, y]).expect("it learnt the column");
+        assert_eq!(learnt.seen, tick, "as it met it");
+        assert_eq!(i32::from(learnt.what.top), top(runner.world(), [x, y]));
+        assert_eq!(told(runner.world(), [x, y]), None, "and told nobody");
+    }
+}
+
+/// Decided: a charge teaches the force that planted it what it cut, wherever
+/// the raiders stand, and nobody else.
+#[test]
+fn a_charge_teaches_its_force_the_columns_it_cut() {
+    let mut runner = pushing(world_of(2, LONG));
+    let at = field(runner.world());
+    let post = {
+        let by = on(runner.world(), [at[0] - 60, at[1]]);
+        stake(runner.world_mut(), OURS, by)
+    };
+    let home = core(runner.world(), OURS);
+    let by = on(runner.world(), [at[0], at[1] + 60]);
+    let raider = unit(runner.world_mut(), post, UnitKind::Raider, by);
+    let other = unit(runner.world_mut(), home, UnitKind::Raider, by);
+    let [x, y] = at;
+    let footing = top(runner.world(), at) - 2;
+    let charge = Charge {
+        beacon: post,
+        seat: OURS,
+        centre: [x, y, footing],
+        fires_at: runner.world().tick().raw() + 1,
+    };
+    let planted = runner.world_mut().plant_charge_directly(charge);
+    planted.expect("a charge");
+    held(&mut runner, raider, by, 2);
+    let world = runner.world();
+    assert_eq!(top(world, at), footing, "the ground is cut");
+    let learnt = carried(world, raider, at).expect("its force learns of it");
+    assert_eq!(i32::from(learnt.what.top), footing);
+    assert!(carried(world, other, at).is_none());
+    assert_eq!(told(world, at), None);
 }

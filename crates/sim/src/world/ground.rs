@@ -19,7 +19,7 @@ use super::World;
 use crate::events::{Emission, EventKind};
 use crate::ground::{
     Ask, Column, Grid, GroundBlocks, GroundList, GroundRooms, GroundTables, Learnt, SeatGround,
-    column_as_seen,
+    Wrote, column_as_seen,
 };
 use crate::knowledge::AssetId;
 use crate::math::fixed::Fx;
@@ -386,18 +386,50 @@ impl World {
         }
     }
 
-    /// `holder`, a unit or a group, learns `row`.
-    fn list_learns(&mut self, holder: Holder, row: Learnt) {
+    /// `holder` learns `row`: a unit or a group into its list, and a seat into
+    /// its queue. `false` where a list had no room for it, or made room by
+    /// letting another column go.
+    fn list_learns(&mut self, holder: Holder, row: Learnt) -> bool {
         match holder {
             Holder::Unit(b) => {
-                self.grounds.unit_learns(b, row);
+                let wrote = self.grounds.unit_learns(b, row);
+                matches!(wrote, Wrote::Learnt | Wrote::Known)
             }
             Holder::Group(b) => {
-                self.grounds.group_learns(b, row);
+                let wrote = self.grounds.group_learns(b, row);
+                matches!(wrote, Wrote::Learnt | Wrote::Known)
             }
-            // E7: a seat keeps no list; what it is told waits in its queue
-            Holder::Seat(seat) => self.lay_ground(seat, row),
+            Holder::Seat(seat) => {
+                self.lay_ground(seat, row);
+                true
+            }
         }
+    }
+
+    /// `holder` learns how the column at `at` stands now, where that is
+    /// otherwise than it knows: a unit's or a group's list by the rule of a look
+    /// ([`World::list_looks`]), which holds the columns the seat's ground has
+    /// wrong. `false` as [`World::list_learns`] answers it.
+    pub(super) fn learn_column(&mut self, seat: SeatId, holder: Holder, at: [i32; 2]) -> bool {
+        let [x, y] = at;
+        let Some(column) = self.grounds.grid().column(x, y) else {
+            return true;
+        };
+        let news = match holder {
+            Holder::Seat(seat) => self.grounds.asks(Ask::Unheard, seat, column),
+            Holder::Unit(_) | Holder::Group(_) => {
+                self.claim_ground(holder);
+                self.grounds.asks(Ask::Wrong, seat, column)
+                    || self
+                        .claimed(holder)
+                        .is_some_and(|(blocks, b)| blocks.of(b, column).is_some())
+            }
+        };
+        if !news {
+            return true;
+        }
+        let row = self.as_seen_now(seat, column, at);
+        self.list_learns(holder, row)
     }
 
     /// Keep `holder`'s block for the unit or the group it is, emptying it if it

@@ -1175,19 +1175,22 @@ fn fire_charges(world: &mut World) {
         return;
     }
     let tick = world.tick();
-    let mut fired = world.take_charge_scratch();
+    let mut fired = world.take_fired_charges();
     world.attack_mut().take_fired(tick.raw(), &mut fired);
     let radius = world.rules().attack().charge_radius;
-    for charge in &fired {
+    fired.retain(|charge| {
         let edit = VoxelEdit::Cut {
             centre: charge.centre,
             radius,
             by: Some(charge.seat),
         };
-        if world.file_voxel_edit(edit).is_err() {
+        let cuts = world.file_voxel_edit(edit).is_ok();
+        if !cuts {
             world.count_cut_refused();
-            continue;
         }
+        cuts
+    });
+    for charge in &fired {
         let [x, y, z] = charge.centre;
         let blast = voxel_centre([x, y, z.saturating_add(1)]);
         // The blast damages what stands in its ball as well as cutting the
@@ -1198,8 +1201,8 @@ fn fire_charges(world: &mut World) {
         // where it stood now. Its source is the Attack beacon that bought the
         // charge, so an asset under `RETURN_FIRE` answers that beacon (the
         // reading recorded in S3's `lic`; the owner can veto). A charge whose
-        // cut was refused above fires nothing: no damage and no
-        // `charge_detonated`, counted under its reason
+        // cut was refused above is out of the list and fires nothing: no
+        // damage and no `charge_detonated`, counted under its reason
         // (`count_cut_refused`).
         let damage = world.rules().attack().charge_damage;
         world.blast_damage(
@@ -1223,7 +1226,7 @@ fn fire_charges(world: &mut World) {
             breach.charge = ChargeState::None;
         }
     }
-    world.put_charge_scratch(fired);
+    world.put_fired_charges(fired);
 }
 
 /// The point at the centre-bottom of a voxel, where a unit standing in it is.

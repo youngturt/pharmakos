@@ -50,6 +50,7 @@ mod picture;
 mod reports;
 mod study;
 mod tamper;
+mod ways;
 
 /// An install row's turn: a voxel of the Sentry's column and its facing.
 pub(crate) type Turn = ([Fx; 3], QuarterTurns);
@@ -853,9 +854,11 @@ pub struct World {
     /// Scratch for the breach search (S2's `atk`), reserved for the whole
     /// graph so a search allocates nothing.
     breach_scratch: crate::attack::BreachScratch,
-    /// Scratch for the charges that fire on one tick, sized to the beacon
-    /// ceiling (a charge per breach).
-    charge_scratch: Reserved<crate::attack::Charge>,
+    /// The charges whose cut the open tick filed, sized to the beacon ceiling
+    /// (a charge per breach): written in the Programs phase, emptied in the
+    /// Voxels phase once the cuts are made and learnt
+    /// ([`World::learn_the_cuts`]).
+    fired_charges: Reserved<crate::attack::Charge>,
     /// Scratch for a protect list resolved at a commit (lane `simroom`): the
     /// beacons it names, distinct and the seat's own, so at most
     /// [`seat_beacon_limit_of`] the seat count, its room. Lent out only by
@@ -1863,7 +1866,7 @@ impl World {
             threat_scratch: Reserved::with_capacity(armed_rows),
             stone_scratch: Reserved::with_capacity(crate::math::index::row(breach_nodes)),
             breach_scratch: crate::attack::BreachScratch::new(breach_nodes),
-            charge_scratch: Reserved::with_capacity(crate::math::index::row(beacon_limit)),
+            fired_charges: Reserved::with_capacity(crate::math::index::row(beacon_limit)),
             protect_scratch: Reserved::with_capacity(crate::math::index::row(
                 seat_beacon_limit_of(config.seats),
             )),
@@ -2265,15 +2268,15 @@ impl World {
         resolved.map(|escort| ResolvedProtect { escort })
     }
 
-    /// The fired-charge scratch, empty between uses.
-    pub(crate) fn take_charge_scratch(&mut self) -> Vec<crate::attack::Charge> {
-        core::mem::take(&mut self.charge_scratch).into_inner()
+    /// The room for the charges that fire on the open tick, empty until they
+    /// do.
+    pub(crate) fn take_fired_charges(&mut self) -> Vec<crate::attack::Charge> {
+        core::mem::take(&mut self.fired_charges).into_inner()
     }
 
-    /// Give the fired-charge scratch back, cleared.
-    pub(crate) fn put_charge_scratch(&mut self, mut scratch: Vec<crate::attack::Charge>) {
-        scratch.clear();
-        self.charge_scratch = scratch.into();
+    /// Give it back, holding the charges whose cut was filed.
+    pub(crate) fn put_fired_charges(&mut self, fired: Vec<crate::attack::Charge>) {
+        self.fired_charges = fired.into();
     }
 
     /// The core's bore ([`crate::bore`]; S2's plan, E31). Derived, never
@@ -6385,7 +6388,8 @@ impl World {
     /// `ceil(cost * 20 / cost_per_second)` — the tick the estimator promised.
     /// No float, no division that rounds a speed down, and no wandering: a unit
     /// walks the route [`Phase::Pathing`] gave it, one legal step at a time,
-    /// and asks for another the moment a step stops being legal.
+    /// and asks for another the moment a step stops being legal, once it has
+    /// learnt what refused it ([`World::learn_from_refusals`]).
     ///
     /// What is *not* here is where a unit decides to go: the playbook, the
     /// mandates and the programs say that. A unit that has arrived stands
@@ -6403,6 +6407,7 @@ impl World {
         } = self.units.movement_columns();
         self.router
             .advance(&self.surface, kinds, hit_points, positions, headings);
+        self.learn_from_refusals();
     }
 
     /// Fire and damage (S2's plan, E2).
@@ -7095,6 +7100,7 @@ impl World {
         // Then what the seats know of the ground is held against it as it now
         // stands, and the tick's turns are taken (M7's `sense1c-ground`).
         self.compare_settled_ground();
+        self.learn_the_cuts();
         self.take_ground_turns();
         touched.clear();
         self.touched = touched;
