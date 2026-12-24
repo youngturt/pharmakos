@@ -447,7 +447,7 @@ struct RestoredStore {
     bore: crate::bore::Bore,
     generated: crate::terrain::GeneratedSurface,
     /// The columns as they were generated.
-    made: Vec<crate::ground::Column>,
+    made: crate::ground::Made,
 }
 
 /// [`crate::ground::GroundTables`] as the snapshot carries it
@@ -3435,7 +3435,7 @@ impl Snapshot {
         &self,
         world: &World,
         seat_count: u32,
-        made: Vec<crate::ground::Column>,
+        made: crate::ground::Made,
     ) -> Result<crate::ground::GroundTables, SnapshotError> {
         use crate::ground::{GroundParts, GroundRefused, GroundTables, Limits};
         let grid = crate::world::ground_grid_of(world.rules())

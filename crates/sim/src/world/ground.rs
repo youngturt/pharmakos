@@ -18,8 +18,8 @@
 use super::World;
 use crate::events::{Emission, EventKind};
 use crate::ground::{
-    Ask, Column, Grid, GroundBlocks, GroundList, GroundRooms, GroundTables, Learnt, SeatGround,
-    Wrote, column_as_seen,
+    Ask, Column, Grid, GroundBlocks, GroundList, GroundRooms, GroundTables, Learnt, Made,
+    SeatGround, Wrote, column_as_seen,
 };
 use crate::knowledge::AssetId;
 use crate::math::fixed::Fx;
@@ -49,32 +49,47 @@ pub(crate) fn ground_rooms_of(
     }
 }
 
-/// Every column of the map as it was generated, in [`Grid::column`]'s order.
-/// `voxels` is the map before any edit.
+/// The map as it was generated. `voxels` is the map before any edit.
 pub(crate) fn made_columns(
     grid: Grid,
     voxels: &VoxelStore,
     surface: &GeneratedSurface,
     features: &crate::features::FeatureTable,
-) -> Vec<Column> {
+) -> Made {
     let read = |[x, y]: [i32; 2], feature: Option<&crate::features::Feature>| {
         // E7: rule: a column with no ground tops out at -1, as the pathing surface has it
         let top = surface.top(x, y).unwrap_or(-1);
         column_as_seen(None, [x, y], top, voxels, feature)
     };
-    let mut made: Vec<Column> = (0..grid.columns())
+    let ore_down = |[x, y]: [i32; 2], top: i32| {
+        (0..crate::features::SEAM_DEPTH_VOXELS)
+            .take_while(|depth| {
+                let held = voxels.get([x, y, top.saturating_sub(*depth)]);
+                held.is_some_and(|held| held.ore_richness().is_some())
+            })
+            .fold(0_i32, |deep, _| deep.saturating_add(1))
+    };
+    let mut ore: Vec<(u32, i32)> = Vec::new();
+    let mut columns: Vec<Column> = (0..grid.columns())
         .map_while(|column| grid.place(column))
         .map(|at| read(at, None))
         .collect();
     for feature in features.features() {
         for at in &feature.footprint {
-            let column = grid.column(at.x, at.y).map(crate::math::index::row);
-            if let Some(slot) = column.and_then(|column| made.get_mut(column)) {
+            let Some(column) = grid.column(at.x, at.y) else {
+                continue;
+            };
+            if let Some(slot) = columns.get_mut(crate::math::index::row(column)) {
                 *slot = read([at.x, at.y], Some(feature));
+            }
+            if feature.kind == crate::features::FeatureKind::Seam {
+                ore.push((column, ore_down([at.x, at.y], at.top)));
             }
         }
     }
-    made
+    // A column lies in one feature, so the ids are distinct.
+    ore.sort_unstable();
+    Made { columns, ore }
 }
 
 /// Whose list a telling reads: a unit's by its row, or a group's.
@@ -158,7 +173,8 @@ impl World {
             .then(|| self.features.at_column(x, y))
             .flatten()
             .and_then(|index| self.features.get(index));
-        column_as_seen(Some((seat, made)), [x, y], top, &self.voxels, feature)
+        let here = self.grounds.made_at(x, y, top);
+        column_as_seen(Some((seat, made, here)), [x, y], top, &self.voxels, feature)
     }
 
     /// Hold every column of the map against what each seat knows of it: what a
@@ -896,4 +912,38 @@ fn middles(x: [i32; 2], y: [i32; 2]) -> impl Iterator<Item = [i32; 2]> {
             .take_while(move |middle| *middle <= high)
     };
     along(y).flat_map(move |y| along(x).map(move |x| [x, y]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{MatchSettings, World, WorldConfig};
+    use crate::default_rules_path;
+    use crate::rules::RulesTable;
+    use crate::voxels::Material;
+
+    /// What the map made is told as deep as any seam, any skin and a voxel
+    /// below them go.
+    #[test]
+    fn what_the_map_made_at_a_height_is_what_it_made() {
+        let path = default_rules_path().unwrap_or_else(|| panic!("no rules table"));
+        let world = World::new(&WorldConfig {
+            match_seed: 0x00F1_2E00_5E45_0001,
+            seats: 3,
+            rules: RulesTable::load(&path).unwrap_or_else(|error| panic!("{error}")),
+            match_settings: MatchSettings::default(),
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
+        for column in 0..world.grounds.grid().columns() {
+            let Some([x, y]) = world.grounds.grid().place(column) else {
+                panic!("{column} is off the map");
+            };
+            let top = i32::from(world.grounds.made(x, y).top);
+            for z in (top - 5)..=(top + 1) {
+                let held = world.voxels.get([x, y, z]).unwrap_or(Material::AIR);
+                if !held.is_bedrock() {
+                    assert_eq!(world.grounds.made_at(x, y, z), held, "at {x}, {y}, {z}");
+                }
+            }
+        }
+    }
 }

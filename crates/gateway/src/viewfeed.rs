@@ -79,10 +79,10 @@ use pharmakos_proto::chunk_rle;
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
 use pharmakos_proto::said;
-use pharmakos_sim::ground::{Column, SeatGround};
+use pharmakos_sim::ground::{Column, SeatGround, ground_beside, made_or_filled};
 use pharmakos_sim::survey::{CELL_VOXELS, cell_of};
 use pharmakos_sim::tables::SeatId;
-use pharmakos_sim::voxels::{Material, TerrainKind, VoxelStore};
+use pharmakos_sim::voxels::{Material, VoxelStore};
 use std::collections::BTreeSet;
 
 use pharmakos_sim::math::quantity::Tick;
@@ -2090,43 +2090,13 @@ fn as_told(told: Column, seat: SeatId, made: Material, z: i32) -> Material {
     made_or_filled(made)
 }
 
-/// The ground where the map made `made`: that, or in raised ground the dirt it
-/// was raised with.
-fn made_or_filled(made: Material) -> Material {
-    if made.is_solid() {
-        made
-    } else {
-        Material::DIRT
-    }
-}
-
-/// The ground at a height the map made `made`, read from `beside`: the voxel
-/// there, or the one under another seat's cable that lies there.
-///
-/// Ground only falls, and only dirt is ever laid, so any other kind is never
-/// found higher than the map made it. Where `beside` would be, it is the ground
-/// under a cable, and drawn as such it would show the cable's run as a line of
-/// stone across a floor of dirt.
-fn ground_beside(beside: Material, made: Material) -> Material {
-    let kind = |material: Material| material.terrain().map(|(kind, _)| kind);
-    let may_lie_there = match (kind(beside), kind(made)) {
-        (Some(TerrainKind::Dirt), _) | (Some(_), Some(TerrainKind::Stone)) => true,
-        (beside, there) => made.is_solid() && beside == there,
-    };
-    if may_lie_there {
-        beside
-    } else {
-        made_or_filled(made)
-    }
-}
-
 /// What a seat is shown for another seat's cable in sight at `[x, y, z]`, where
 /// the map made the voxel `made` (S4's slice 3; `holdfast.md`, sections 8 and
 /// 13: "It cannot be seen by an enemy"), its fog lifted or not (decisions-log
 /// item 269 (1)): the ground the cable took the place of, as far as what lies
-/// under it tells ([`ground_beside`]). The seat's own ground holds what lies
-/// under it too ([`pharmakos_sim::ground::column_as_seen`]), so the voxel looks
-/// alike in sight and out of it.
+/// under it tells ([`ground_beside`]). The seat's own ground is told by the same
+/// rule ([`pharmakos_sim::ground::column_as_seen`]), so the voxel looks alike in
+/// sight and out of it.
 ///
 /// # Errors
 ///

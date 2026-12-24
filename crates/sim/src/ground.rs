@@ -57,7 +57,7 @@ use crate::picture::NO_KEY;
 use crate::reserved::Reserved;
 use crate::survey::CELL_VOXELS;
 use crate::tables::SeatId;
-use crate::voxels::{Material, VoxelStore};
+use crate::voxels::{Material, TerrainKind, VoxelStore};
 
 /// The tick of a column nobody was told of, and of a cell nobody explored.
 const NEVER: u32 = u32::MAX;
@@ -76,19 +76,62 @@ pub struct Column {
     pub open: bool,
 }
 
+/// The ground where the map made `made`: that, or in raised ground the dirt it
+/// was raised with.
+#[must_use]
+pub fn made_or_filled(made: Material) -> Material {
+    if made.is_solid() {
+        made
+    } else {
+        Material::DIRT
+    }
+}
+
+/// The ground at a height the map made `made`, read from `beside`: the voxel
+/// there, or the one under another seat's cable that lies there.
+///
+/// Ground only falls, and only dirt is ever laid, so any other kind is never
+/// found higher than the map made it. Where `beside` would be, it is the ground
+/// under a cable, and told as such it would show the cable's run as a line of
+/// stone across a floor of dirt.
+#[must_use]
+pub fn ground_beside(beside: Material, made: Material) -> Material {
+    let kind = |material: Material| material.terrain().map(|(kind, _)| kind);
+    let may_lie_there = match (kind(beside), kind(made)) {
+        (Some(TerrainKind::Dirt), _) | (Some(_), Some(TerrainKind::Stone)) => true,
+        (beside, there) => made.is_solid() && beside == there,
+    };
+    if may_lie_there {
+        beside
+    } else {
+        made_or_filled(made)
+    }
+}
+
+/// The map as it was generated: every column in [`Grid::column`]'s order, and
+/// what the map made below their tops, as far as [`Made::at`] tells it.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Made {
+    /// Each column.
+    pub columns: Vec<Column>,
+    /// Each column of a seam, ascending, with how many voxels deep its ore goes
+    /// from its top.
+    pub ore: Vec<(u32, i32)>,
+}
+
 /// The column at `[x, y]` as a seat sees it where its top solid voxel is `top`.
-/// `by` is the seat and the column as it was generated, or `None` for the map as
-/// it was generated, which holds no cable.
+/// `by` is the seat, the column as it was generated and what the map made at
+/// that height, or `None` for the map as it was generated, which holds no cable.
 ///
 /// Another seat's cable is never read as one, wherever a seat looks
 /// (`holdfast.md`, section 8). A cable takes the place of the ground's top
 /// voxel, so such a top is read as the generated one where it lies as high, and
-/// in ground dug or raised since as what lies under it.
+/// in ground dug or raised since as the ground round it ([`ground_beside`]).
 ///
 /// `feature` is the vent or seam whose footprint holds the column.
 #[must_use]
 pub fn column_as_seen(
-    by: Option<(SeatId, Column)>,
+    by: Option<(SeatId, Column, Material)>,
     [x, y]: [i32; 2],
     top: i32,
     voxels: &VoxelStore,
@@ -98,9 +141,9 @@ pub fn column_as_seen(
     let at = |z: i32| voxels.get([x, y, z]).unwrap_or(Material::AIR);
     let hidden = |material: Material| {
         let owner = material.cable_of();
-        owner.is_some_and(|owner| by.is_some_and(|(seat, _)| owner != seat))
+        owner.is_some_and(|owner| by.is_some_and(|(seat, _, _)| owner != seat))
     };
-    let made = by.map(|(_, made)| made);
+    let made = by.map(|(_, made, _)| made);
     let mut material = at(top);
     if let Some(made) = made.filter(|made| hidden(material) && i32::from(made.top) == top) {
         material = Material::from_raw(made.material);
@@ -109,6 +152,11 @@ pub fn column_as_seen(
     while under > 0 && (hidden(material) || (under < top && material.is_air())) {
         under = under.saturating_sub(1);
         material = at(under);
+    }
+    if let Some((_, _, made)) = by
+        && under < top
+    {
+        material = ground_beside(material, made);
     }
     let mut footing = top;
     while footing >= 0 && (at(footing).wall_of().is_some() || at(footing).is_air()) {
@@ -1126,6 +1174,8 @@ pub struct GroundTables {
     /// The map as it was generated: worked out again on a restore, never hashed
     /// or saved.
     made: Reserved<Column>,
+    /// [`Made::ore`], held beside it.
+    ore: Reserved<(u32, i32)>,
     /// What each seat was told, its turn having come.
     told: Sheet,
     /// What each seat was told that still waits.
@@ -1173,13 +1223,13 @@ impl GroundTables {
     /// The groups' lists' tag.
     pub const GROUP_HASH_TAG: u8 = 43;
 
-    /// Tables of `rooms` on a map generated as `made`, one [`Column`] a column,
-    /// nobody told anything.
+    /// Tables of `rooms` on a map generated as `made`, nobody told anything.
     #[must_use]
-    pub fn new(grid: Grid, made: Vec<Column>, rooms: GroundRooms) -> GroundTables {
+    pub fn new(grid: Grid, made: Made, rooms: GroundRooms) -> GroundTables {
         let mut tables = GroundTables {
             grid,
-            made: made.into(),
+            made: made.columns.into(),
+            ore: made.ore.into(),
             told: Sheet::new(grid, 0),
             queued: Sheet::new(grid, 0),
             order: Reserved::default(),
@@ -1217,6 +1267,8 @@ impl GroundTables {
                 .saturating_mul(grid.depth.get()),
         );
         self.made.reserve_total(slot(grid.columns()));
+        // Never written again: the seams are the map's.
+        self.ore.reserve_total(self.ore.len());
         self.told.reserve(seats);
         self.queued.reserve(seats);
         self.order.reserve_total(clusters);
@@ -1276,6 +1328,29 @@ impl GroundTables {
         let made = column.and_then(|column| self.made.get(slot(column)).copied());
         // E7: rule: a column off the map is no ground
         made.unwrap_or_default()
+    }
+
+    /// What the map made at height `z` of the column `(x, y)`: its top, a
+    /// seam's ore as deep as it goes, the dirt of the map's skin, and stone below
+    /// ([`crate::mapgen`]'s steps). The bedrock under it reads as stone, which
+    /// nothing is ever dug to.
+    pub(crate) fn made_at(&self, x: i32, y: i32, z: i32) -> Material {
+        let made = self.made(x, y);
+        let depth = i32::from(made.top).saturating_sub(z);
+        let ore = || {
+            let column = self.grid.column(x, y)?;
+            let at = self.ore.binary_search_by_key(&column, |(c, _)| *c).ok()?;
+            self.ore.get(at).map(|(_, deep)| *deep)
+        };
+        if depth < 0 {
+            Material::AIR
+        } else if depth == 0 || ore().is_some_and(|deep| depth < deep) {
+            Material::from_raw(made.material)
+        } else if depth < crate::mapgen::TERRAIN_SKIN_VOXELS {
+            Material::DIRT
+        } else {
+            Material::STONE
+        }
     }
 
     /// `column` as `seat` holds it, its turn having come: the generated one
@@ -1980,7 +2055,7 @@ mod tests {
     use super::GroundRefused::{OutOfRange, OverRoom, Ragged};
     use super::{
         Ask, Column, Full, Grid, GroundBlocks, GroundParts, GroundRefused, GroundRooms,
-        GroundTables, Learnt, Limits, Sheet, Wrote,
+        GroundTables, Learnt, Limits, Made, Sheet, Wrote,
     };
     use crate::encoding::Enc;
     use crate::tables::SeatId;
@@ -2004,7 +2079,10 @@ mod tests {
 
     fn tables() -> GroundTables {
         let grid = grid();
-        let made = vec![column(10); crate::math::index::row(grid.columns())];
+        let made = Made {
+            columns: vec![column(10); crate::math::index::row(grid.columns())],
+            ore: Vec::new(),
+        };
         let rooms = GroundRooms {
             seats: 2,
             units: 3,

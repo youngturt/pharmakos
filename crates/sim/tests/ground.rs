@@ -937,8 +937,9 @@ fn a_unit_made_between_decisions_carries_nothing_from_its_own_stake() {
 
 /// Another seat's cable is never read as one (`holdfast.md`, section 8): a
 /// scout that stands over it learns of no changed column, and one that looks
-/// into a pit dug down to it learns of the pit and of the ground under the
-/// cable, never of the cable.
+/// into a pit dug down to it learns what it learns of the pit beside it, which
+/// no cable crosses (decisions-log item 380 (7)). The ground under a cable is
+/// stone where the floor round it is dirt.
 #[test]
 fn another_seats_cable_is_read_as_the_ground_it_lies_in() {
     let world = world_of(2, LONG);
@@ -971,14 +972,27 @@ fn another_seats_cable_is_read_as_the_ground_it_lies_in() {
 
     let pit = [at[0], at[1] + 2];
     let down_to = cable(runner.world(), pit).expect("the cable");
-    let over = (down_to + 1)..=top(runner.world(), pit);
-    let dug: Vec<_> = over.map(|z| ([pit[0], pit[1], z], Material::AIR)).collect();
+    let deep = top(runner.world(), pit) - down_to;
+    let beside = [-1, 1]
+        .map(|dx| [pit[0] + dx, pit[1]])
+        .into_iter()
+        .find(|at| cable(runner.world(), *at).is_none())
+        .expect("a column no cable crosses");
+    let mut dug = Vec::new();
+    for x in (pit[0] - 1)..=(pit[0] + 1) {
+        for y in (pit[1] - 1)..=(pit[1] + 1) {
+            let top = top(runner.world(), [x, y]);
+            dug.extend(((top - deep + 1)..=top).map(|z| ([x, y, z], Material::AIR)));
+        }
+    }
     set_voxels(&mut runner, &dug);
     held(&mut runner, scout, by, A_DECISION);
-    let seen = carried(runner.world(), scout, pit).expect("it saw the pit");
-    assert_eq!(i32::from(seen.what.top), down_to);
+    let seen = |at| carried(runner.world(), scout, at).expect("it saw the pit");
+    assert_eq!(i32::from(seen(pit).what.top), down_to);
     let under = runner.world().voxels().get([pit[0], pit[1], down_to - 1]);
-    assert_eq!(Some(seen.what.material), under.map(Material::raw));
+    assert_eq!(under, Some(Material::STONE), "stone lies under it");
+    assert_eq!(seen(beside).what.material, Material::DIRT.raw());
+    assert_eq!(seen(pit).what.material, seen(beside).what.material);
 }
 
 /// Decided: a unit's list is full at `sensing.unit_ground_room` columns. It
