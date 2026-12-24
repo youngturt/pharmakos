@@ -260,8 +260,8 @@ in `xtask/src/png.rs` apply to them as to the other three.
   artefact at `88e9ae4a`, when `view_built.jsonl` began to draw ground out of sight as the
   seat was last told of it: one mined voxel at the scrap seam's edge now shows dug out.
   Compared with the golden it replaced: 38 pixels differ, all round that voxel.
-  **Re-rendered by M7's `sense4-ground`** (pull request #438) from the same run and head as the
-  vista (variance **3288**): the ground away from the core lies under the veil, with a few ash motes
+  **Re-rendered by M7's `sense4-ground`** (pull request #438) from workflow run 51676982834's
+  artefact at `e7989bde` (variance **3288**): the ground away from the core lies under the veil, with a few ash motes
   over the nearest of it, and the pillar, the ring, the spheres and the units are as they were.
   The camera is close over seat 0's core near the map's corner: the
   beacon's glowing yellow pillar with the seat's units beside it, a scrap seam
@@ -354,7 +354,7 @@ with its orange ring and the commander in the seat's teal are the seat's own, in
   the hollow raider in sight.
 
 `expected.veil.png` is the shot M7's `sense4-ground` (pull request #438) added, from workflow run
-51657421965 at `82987d64`, taken and looked at the same way; red-channel variance **1887**. It draws
+51676982834 at `e7989bde`, taken and looked at the same way; red-channel variance **1887**. It draws
 `godot/fixtures/view_half_seen.jsonl`, a page of a Lull that says half the map is seen, over the same
 ground from half as far again. The ground at the top and the right, round the seat's glowing Stake and its
 commander, is in its own colour; the near half is darker and drained towards ash, the edge between them soft
