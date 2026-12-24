@@ -997,7 +997,7 @@ jobs:
     # installed here and nowhere else, which is why the `ci-shard-ubuntu` jobs above
     # passes `--skip screenshot`.
     #
-    # Eleven shots, each drawn through the bridge with NO host running
+    # Thirteen shots, each drawn through the bridge with NO host running
     # (xtask/src/main.rs, `SHOTS`): the vista (res://scenes/vista_shot.tscn, the
     # committed keyframe fixture, T16), the diagnostic rows (rows_shot.tscn) and
     # the wizard's first page (wizard_shot.tscn), T19's, compared since T20; and
@@ -1006,7 +1006,9 @@ jobs:
     # mode (playtest_shot.tscn), the rule list (rule_list_shot.tscn) and the
     # condition picker (picker_shot.tscn); and from M7's `sense4-own` a seat's own
     # things out of touch (out_of_touch_shot.tscn) and the test view
-    # (test_view_shot.tscn).
+    # (test_view_shot.tscn); and from M7's `sense4-seen` what a seat remembers of
+    # the others (last_sightings_shot.tscn) and unconfirmed contacts and marked
+    # buildings (unconfirmed_shot.tscn).
     # `cargo xtask screenshot` stages the extension itself, renders every shot
     # and then compares each with its golden; a shot with no golden still renders
     # and its actual is uploaded, and the step fails naming it. That is how a

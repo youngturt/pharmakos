@@ -52,6 +52,11 @@ section collects what lands, and the next tag's own pull request renames it to t
   the news reaches you, at the latest in the next Lull. Your commander is always shown live, and so
   are your `$` and `kW`. They are drawn under ash that thickens as the report ages (item 374), a
   Stake cut off says how long there has been no word, and in a Lull a unit still out says so.
+- **What your side remembers is drawn on the map** (decisions-log item 376). A machine or a Stake you
+  saw and lost stays where you last saw it, greyer the older the look, with how long ago it was seen
+  and, where the news travelled, how long ago you were told. A contact nobody you trust has confirmed
+  is an empty outline with the word over it. A marked building or Stake shows the line to the Stake
+  that marked it, as a marked unit does.
 - **Every built-in opponent sends scouts in its first round** (decisions-log item 364), before it
   builds outward, so it looks for you from the start. Your own Steward's draft does the same. The
   price is that Easy's first Generator usually comes a round later.

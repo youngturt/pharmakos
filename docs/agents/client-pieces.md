@@ -363,7 +363,7 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    of things it is about; and the checks `client_check.gd`'s `_check_own_out_of_touch`,
    `_check_units_still_out` and `_check_the_test_switch`, whether a thing is in touch, how old its
    report is and which step that is, what the seat was not told and whether a match has the switch
-   being the gateway's and the sim's; and, from M7's `sense4-seen`, what a seat remembers of the others,
+   being the gateway's and the sim's; and, from M7's `sense4-seen` (decisions-log item 376), what a seat remembers of the others,
    each piece drawing what the gateway sent: `view.rs`'s `Remembered`, `RememberedKind`, `LookAge`,
    `remembered_of`, `look_age_of` and `look_of`, which reads an entity's look too, carried as sent, with
    their refusals (a contact with no id, owner, title or place, of a kind that is no unit, Stake or
