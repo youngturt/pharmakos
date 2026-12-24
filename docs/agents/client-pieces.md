@@ -410,7 +410,7 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    `host_link.gd`'s `UNREPORTED_VIEW_ARG` and `host_arguments`, the launch option that starts the host
    with the gateway's test switch, off unless asked; and the check `client_check.gd`'s
    `_check_news_arriving`, what is told late, when it was seen and which Stake it came to being the
-   gateway's and the sim's; and, from M7's `sense4-ground` (decisions-log item 381), ground never seen,
+   gateway's and the sim's; and, from M7's `sense4-ground`, ground never seen,
    drawn as the gateway sent it: `view.rs`'s `SeenCells` with `of_wire` and `CELL_COLUMNS`, one yes or
    no a cell, whose refusals are of shape (no width, no cell, a row cut short, a byte that is neither 0
    nor 1, or cells on a page that does not complete its view), and `ViewModel::apply`'s refusal of
