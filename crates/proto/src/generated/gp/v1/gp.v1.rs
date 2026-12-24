@@ -6617,8 +6617,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".int
         /// 60000
         #[prost(uint32, tag="3")]
         pub unit_strike_off_ms: u32,
-        /// Clusters of ground mended a tick, between all the seats, the oldest
-        /// news first and the seats in turn (section 5). Read from `sense1c`.
+        /// Clusters of ground that change a tick in the seats' own grounds, for all
+        /// the seats together (section 5). These places are dealt in turn to the
+        /// seats the match began with, whatever is waiting, and at its place a seat's
+        /// oldest news is taken. The longest wait is a seat's that is told of all
+        /// 144 clusters of today's map at once: at 2 a tick the last is taken within
+        /// 216 ticks, 10.8 seconds, with three seats, and within 144, 7.2 seconds,
+        /// with two. Read from `sense1c`.
         ///
         /// PLACEHOLDER: tuning, 2 — owner, at S4's stage demo.
         ///
@@ -6654,17 +6659,21 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".int
         #[prost(uint32, tag="7")]
         pub news_room: u32,
         /// The columns a unit may learn of the ground it meets or sees otherwise
-        /// than its seat believes (section 5). Read from `sense1c`.
+        /// than its seat believes (section 5). Read from `sense1c`, which found at
+        /// most 38 carried at once over the committed scenarios, one match of each
+        /// nightly arm and one of seven arena pairings.
         ///
-        /// PLACEHOLDER: a unit's ground room, 64 — owner, at S4's stage demo, measured by `sense1c`.
+        /// PLACEHOLDER: a unit's ground room, 64 — owner, at S4's stage demo, measured again by `sense1c-walk`.
         ///
         /// 64
         #[prost(uint32, tag="8")]
         pub unit_ground_room: u32,
         /// The columns a group cut off from the core keeps of what its own units
-        /// told it of the ground (section 5). Read from `sense1c`.
+        /// told it of the ground (section 5). Read from `sense1c`, which found at
+        /// most 43 kept at once over the same matches, and the room full under
+        /// the tick budget's gate, which craters the ground all segment long.
         ///
-        /// PLACEHOLDER: a group's ground room, 256 — owner, at S4's stage demo, measured by `sense1c`.
+        /// PLACEHOLDER: a group's ground room, 256 — owner, at S4's stage demo, measured again by `sense1c-raid`.
         ///
         /// 256
         #[prost(uint32, tag="9")]
