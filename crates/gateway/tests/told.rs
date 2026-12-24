@@ -851,8 +851,8 @@ fn the_group_that_speaks_once_the_core_falls_tells_the_seat() {
 }
 
 /// The ground a Stake sees is the seat's while a cable joins it: a hole dug by
-/// a cut-off Stake is not drawn, a join sends it, and a cut takes it back to
-/// the ground the map was made with. This holds what the key is for, end to
+/// a cut-off Stake is not drawn, a join sends it, and after a cut it stays as it
+/// was told (M7's `sense2-ground`) while nothing further is. This holds what the key is for, end to
 /// end, and not the key: a cut or a join is a voxel write, the network reads
 /// it in the tick that lands it, and any write recomputes every modified chunk
 /// for the viewer (`ViewFeed::refresh`), so a key that walked every sensor of
@@ -901,17 +901,41 @@ fn sight_key_moves_on_a_cut_and_on_a_join() {
         "a hole only a cut-off Stake sees is not drawn"
     );
 
-    for whole in [true, false] {
-        set_gap(&mut surface, &scene, whole);
-        let pages = view_pages(&mut surface, &token, &cursor);
-        let want = if whole { Material::AIR.raw() } else { made };
-        assert_eq!(
-            voxel_in(&pages, hole),
-            Some(want),
-            "the ground by the post is sent again, joined: {whole}"
+    set_gap(&mut surface, &scene, true);
+    let pages = view_pages(&mut surface, &token, &cursor);
+    assert_eq!(
+        voxel_in(&pages, hole),
+        Some(Material::AIR.raw()),
+        "a join sends the ground by the post"
+    );
+    cursor = text_of(pages.last().expect("a page"), "next_cursor");
+    // Its sensors look at the ground once a decision interval.
+    step(&mut surface, 10);
+
+    set_gap(&mut surface, &scene, false);
+    let deeper = [hole[0], hole[1], hole[2] - 1];
+    support::erase(&mut surface, deeper);
+    step(&mut surface, 10);
+    {
+        let world = surface.host().expect("a match").world();
+        assert_eq!(world.voxels().get(deeper), Some(Material::AIR), "deeper");
+        assert!(
+            world.ground_shown_from(ME, hole[0], hole[1]).is_some(),
+            "the post sees into it still"
         );
-        cursor = text_of(pages.last().expect("a page"), "next_cursor");
     }
+    let pages = view_pages(&mut surface, &token, &cursor);
+    assert_ne!(voxel_in(&pages, hole), Some(made), "the hole stays");
+    assert_eq!(
+        voxel_shown(&mut surface, &token, hole),
+        Some(Material::AIR.raw()),
+        "as it was told"
+    );
+    assert_ne!(
+        voxel_shown(&mut surface, &token, deeper),
+        Some(Material::AIR.raw()),
+        "and what a cut-off Stake sees after the cut is not drawn"
+    );
 }
 
 // ---------------------------------------------------------------------------

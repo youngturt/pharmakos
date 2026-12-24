@@ -1822,6 +1822,75 @@ fn a_full_memory_is_paged_after_the_entities_and_within_the_budget() {
     }
 }
 
+/// **A map's worth of changed ground is paged within the cap** (M7's
+/// `sense2-ground`): with ground dug and walled in every chunk column of the
+/// map, a keyframe and the delta that carries it all are each within the page's
+/// budget, every changed chunk once, and the completing page, and no other,
+/// carries the map's seen cells.
+#[test]
+fn a_maps_worth_of_changed_chunks_and_the_seen_cells_fit_the_cap() {
+    use pharmakos_gateway::viewfeed::VIEW_PAGE_BYTES;
+    use pharmakos_sim::voxels::Material;
+    const ENVELOPE: usize = 2 * 1024;
+    let mut surface = support::hosted_casual(2, 60_000, 3);
+    let seat = seat_token(&mut surface, 0);
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    unlimited(&mut surface);
+    assert_eq!(support::step(&mut surface, 1), 1, "the Push goes on");
+    let (_, before) = support::view(&mut surface, &seat, "");
+    // Lone voxels of the ground, a wall and a pit by turns, in every column of
+    // chunks: many short runs, which is what makes a chunk long on the wire.
+    let (mut walls, mut pits) = (Vec::new(), Vec::new());
+    for y in (4..384).step_by(8) {
+        for x in (4..384).step_by(8) {
+            let of = if (x + y) % 16 == 0 {
+                &mut pits
+            } else {
+                &mut walls
+            };
+            of.push(ground(&surface, x, y).expect("ground"));
+        }
+    }
+    lay(&mut surface, &walls, Material::WALL_SEAT_1);
+    lay(&mut surface, &pits, Material::AIR);
+    let changed = surface.views().modified();
+    assert!(changed >= 12 * 12, "{changed} chunks changed");
+
+    for from in [String::new(), before] {
+        let delta = !from.is_empty();
+        let mut cursor = from;
+        let mut chunks: Vec<String> = Vec::new();
+        loop {
+            let (page, bytes) = view_page(&mut surface, &seat, &cursor);
+            assert!(
+                bytes <= VIEW_PAGE_BYTES.saturating_add(ENVELOPE) && bytes <= MAX_ANSWER_BYTES,
+                "{bytes} bytes"
+            );
+            let origins = support::array_of(&page, "chunks");
+            chunks.extend(
+                origins
+                    .iter()
+                    .map(|chunk| format!("{:?}", chunk.get("origin"))),
+            );
+            cursor = support::text_of(&page, "next_cursor");
+            let complete = matches!(page.get("complete"), Some(Json::Bool(true)));
+            let cells = page
+                .get("seen_cells")
+                .map(|seen| support::text_of(seen, "cells"))
+                .map(|cells| json::base64::decode(&cells).expect("bytes").len());
+            assert_eq!(cells, complete.then_some(24 * 24), "on the last page");
+            if complete {
+                break;
+            }
+        }
+        let listed = chunks.len();
+        chunks.sort();
+        chunks.dedup();
+        assert_eq!(chunks.len(), listed, "each once");
+        assert!(listed >= changed, "{listed} of {changed}, a delta: {delta}");
+    }
+}
+
 /// A built-in seat whose round is one call it is handed, and which keeps
 /// what that call answered.
 struct OneCall {

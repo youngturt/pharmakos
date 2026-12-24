@@ -37,6 +37,11 @@
 //! the beacons or the structures is read for a row, so it never says that the
 //! thing has moved, changed or fallen since.
 //!
+//! The ground is drawn by the same rule: a column in sight as it stands, and any
+//! other as the seat was last told it stood (M7's `sense2-ground`;
+//! [`crate::viewfeed`]). `seen_cells`, on the completing page, says which cells
+//! of the map the viewer has seen.
+//!
 //! # What a seat is told of its own things outside a Lull
 //!
 //! In a Lull a seat knows all its own. In a Push and its recap it is told how a
@@ -74,6 +79,7 @@ use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
 use pharmakos_proto::said;
 use pharmakos_sim::events::ContactKind;
+use pharmakos_sim::ground::SeatGround;
 use pharmakos_sim::marks::MarkRow;
 use pharmakos_sim::math::quantity::Tick;
 use pharmakos_sim::runner::MatchPhase;
@@ -91,7 +97,7 @@ use crate::strings;
 use crate::surface::knowledge::{Remembered, age_ms, push_step, sightings_of, wire_age};
 use crate::surface::{Caller, Surface};
 use crate::view;
-use crate::viewfeed::{EntityList, ShellKey, Sight, VIEW_PAGE_BYTES, ViewFeed, WallKey};
+use crate::viewfeed::{EntityList, SeenCells, ShellKey, Sight, VIEW_PAGE_BYTES, ViewFeed, WallKey};
 
 /// The full name of the entity-kind enum, for its lower-case wire spelling
 /// (decisions-log item 80).
@@ -171,7 +177,7 @@ impl Surface {
                 index: 0,
                 entities: None,
             };
-            return Ok(render(at_ms, &[], (&[], &[]), caught_up, true));
+            return Ok(render(at_ms, &[], (&[], &[]), caught_up, true, None));
         }
 
         let unfogged = match viewer {
@@ -222,11 +228,13 @@ impl Surface {
             every: None,
         };
         let voxels = world.voxels();
+        let ground = ground_of(world, viewer)?;
+        let ground = ground.as_ref();
         let told_sight = Sight { unfogged, key };
         let Some(key) = every_key else {
             let view_id = views.view_id();
             let cursor = cursor_of(asked.as_deref(), view_id)?;
-            views.refresh(viewer, told_sight, voxels, vision)?;
+            views.refresh(viewer, told_sight, voxels, vision, ground)?;
             return view_page_of(views, &told, cursor, voxels, at_ms, |views| {
                 listed(views, &told)
             });
@@ -239,8 +247,8 @@ impl Surface {
         // The match's own feed is brought up to date exactly as it is with the
         // switch off, and what it lists is thrown away: every other reader is
         // answered from it, and none may tell that the switch is on.
-        views.refresh(viewer, told_sight, voxels, vision)?;
-        feed.refresh(viewer, Sight { unfogged, key }, voxels, &every)?;
+        views.refresh(viewer, told_sight, voxels, vision, ground)?;
+        feed.refresh(viewer, Sight { unfogged, key }, voxels, &every, ground)?;
         let shown = Reading {
             filter: FogFilter::new(fog, vision),
             every: Some(every),
@@ -255,15 +263,18 @@ impl Surface {
     /// A digest of the sensors that tell the viewer what they see, as the sim
     /// walks them ([`pharmakos_sim::world::World::told_sensor_at`], the told
     /// rule) -- each one's kind, centre, radius and eye, in the sim's walk
-    /// order: with the fog policy and the ground, everything that decides
-    /// what this viewer may see.
+    /// order: and of what the seat was told of the ground, what waits its turn
+    /// among it ([`pharmakos_sim::ground::SeatGround::digest`]; M7's
+    /// `sense2-ground`), so that news of the ground is sent when it is told,
+    /// with no sensor moved and nothing written. With the fog policy and the
+    /// world's ground, that is everything that decides what this viewer may see.
     ///
     /// Only those: a cable cut takes the Stakes it leaves apart out of the
     /// digest and a join brings them back, so each sends the ground again
     /// (M7's `sense2-told`), and a scout walking in the field, which tells
     /// nothing until it reports, moves neither the key nor the view's stamp.
     ///
-    /// The ground is not in it. A line of sight crosses chunks a write did not
+    /// The world's ground is not in it. A line of sight crosses chunks a write did not
     /// touch, so any write may show the viewer any chunk, and the feed
     /// recomputes every modified chunk for a viewer on any write since its
     /// last look ([`ViewFeed::refresh`]); a key the write moved would move the
@@ -278,7 +289,8 @@ impl Surface {
     ///
     /// PLACEHOLDER: the cost of recomputing every modified chunk whenever a sensor moves — owner, at S7, measured in S3 by `cert3` and built at S7 as decision 14 rules (item 152 (1) 11; decision 14 ruled by item 154 (4)).
     /// Since units see, the key moves on every tick the seat's commander walks,
-    /// or a unit does at a Stake that speaks for the seat, so "recompute
+    /// or a unit does at a Stake that speaks for the seat, and since a seat has
+    /// its own ground, whenever it is told of some or some has its turn, so "recompute
     /// everything on a change" runs on most calls of a Push. Its cost is the
     /// number of modified chunks times a chunk's 32 768 voxels compared with
     /// the generated bytes, the vision asked only where they differ; the
@@ -294,12 +306,12 @@ impl Surface {
             return Ok(0);
         };
         let world = self.host()?.world();
-        Ok(digest_of_sensors(|at| world.told_sensor_at(seat, at)))
+        sight_digest(world, viewer, |at| world.told_sensor_at(seat, at))
     }
 
     /// [`Surface::sight_key`] over **every** sensor of the viewer's own, told
-    /// or not: the test switch's view is drawn from them all, and only that
-    /// view reads this.
+    /// or not: the test switch's view is drawn from them all, over the ground the
+    /// seat was told of, and only that view reads this.
     ///
     /// # Errors
     ///
@@ -309,7 +321,7 @@ impl Surface {
             return Ok(0);
         };
         let world = self.host()?.world();
-        Ok(digest_of_sensors(|at| {
+        sight_digest(world, viewer, |at| {
             let mut at = at;
             while let Some((sensor, next)) = world.sensor_at(at) {
                 if sensor.seat == seat {
@@ -318,14 +330,41 @@ impl Surface {
                 at = next;
             }
             None
-        }))
+        })
     }
 }
 
-/// A digest of the sensors a walk gives, from its position 0: `next_at` is the
-/// walk, the sensor at or after a position and the position after it.
-fn digest_of_sensors(next_at: impl Fn(usize) -> Option<(Sensor, usize)>) -> u64 {
+/// What the viewer's seat was told of the ground, or `None` for a spectator.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a seat the match has not got.
+fn ground_of(world: &World, viewer: Viewer) -> Result<Option<SeatGround<'_>>, Error> {
+    match viewer {
+        Viewer::Seat(seat) => world
+            .ground_of(seat)
+            .map(Some)
+            .ok_or_else(|| Error::internal("a seat's view of a match that seat is not in")),
+        Viewer::Spectator { .. } | Viewer::Admin => Ok(None),
+    }
+}
+
+/// A digest of the sensors a walk gives, from its position 0, and of what the
+/// viewer was told of the ground: `next_at` is the walk, the sensor at or after
+/// a position and the position after it.
+///
+/// # Errors
+///
+/// As [`ground_of`].
+fn sight_digest(
+    world: &World,
+    viewer: Viewer,
+    next_at: impl Fn(usize) -> Option<(Sensor, usize)>,
+) -> Result<u64, Error> {
     let mut bytes: Vec<u8> = Vec::new();
+    if let Some(ground) = ground_of(world, viewer)? {
+        bytes.extend_from_slice(&ground.digest().to_le_bytes());
+    }
     let mut at: usize = 0;
     while let Some((sensor, next)) = next_at(at) {
         at = next;
@@ -336,7 +375,7 @@ fn digest_of_sensors(next_at: impl Fn(usize) -> Option<(Sensor, usize)>) -> u64 
         bytes.extend_from_slice(&sensor.radius.raw().to_le_bytes());
         bytes.extend_from_slice(&sensor.eye.voxels().to_le_bytes());
     }
-    pharmakos_sim::digest(&bytes)
+    Ok(pharmakos_sim::digest(&bytes))
 }
 
 /// The cursor a call asked with, of the view `view_id`: an absent one and an
@@ -371,7 +410,14 @@ fn view_page_of<V: Vision>(
     let viewer = reading.viewer;
     let page = views.page(viewer, cursor, voxels)?;
     if !page.complete {
-        return Ok(render(at_ms, &page.chunks, (&[], &[]), page.next, false));
+        return Ok(render(
+            at_ms,
+            &page.chunks,
+            (&[], &[]),
+            page.next,
+            false,
+            None,
+        ));
     }
     let entities = match cursor.and_then(|asked| asked.entities.map(|place| (asked, place))) {
         Some((asked, place)) => Entities {
@@ -635,7 +681,15 @@ fn entity_page(
         if let Some(serial) = held {
             views.release_entities(viewer, serial);
         }
-        return Ok(render(at_ms, &page.chunks, shown, page.next, true));
+        let seen = views.seen_cells(viewer)?;
+        return Ok(render(
+            at_ms,
+            &page.chunks,
+            shown,
+            page.next,
+            true,
+            Some(seen),
+        ));
     }
     let next_offset = u32::try_from(end)
         .map_err(|_| Error::internal(said!("an entity list of {} entities", total)))?;
@@ -659,7 +713,7 @@ fn entity_page(
         index: 0,
         entities: Some(place),
     };
-    Ok(render(at_ms, &page.chunks, shown, next, false))
+    Ok(render(at_ms, &page.chunks, shown, next, false, None))
 }
 
 /// One byte per kind of sensor, so that a sphere and a unit's vision of the
@@ -2910,13 +2964,15 @@ fn voxel(at: Voxel) -> Json {
 ///
 /// Each chunk is [`crate::viewfeed::chunk_json`], the shape the page's cut
 /// measured it in ([`crate::viewfeed::listed_bytes`]). `remembered` is left out
-/// where the page holds none, as proto3 JSON writes an empty list.
+/// where the page holds none, as proto3 JSON writes an empty list. `seen` is the
+/// completing page's.
 fn render(
     at_ms: i32,
     chunks: &[(Voxel, Vec<u8>)],
     (entities, remembered): (&[Json], &[Json]),
     next: ViewCursor,
     complete: bool,
+    seen: Option<&SeenCells>,
 ) -> Json {
     let chunks: Vec<Json> = chunks
         .iter()
@@ -2931,6 +2987,16 @@ fn render(
     ];
     if !remembered.is_empty() {
         fields.push((String::from("remembered"), Json::Array(remembered.to_vec())));
+    }
+    if let Some(seen) = seen {
+        let cells = pharmakos_proto::json::base64::encode(&seen.cells);
+        fields.push((
+            String::from("seen_cells"),
+            Json::Object(vec![
+                (String::from("width"), Json::Number(seen.width.to_string())),
+                (String::from("cells"), Json::String(cells)),
+            ]),
+        ));
     }
     Json::Object(fields)
 }
