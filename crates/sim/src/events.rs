@@ -68,7 +68,7 @@ use core::num::NonZeroU8;
 
 use crate::knowledge::{AssetId, Position};
 use crate::math::quantity::Tick;
-use crate::tables::SeatId;
+use crate::tables::{BeaconId, SeatId, UnitId};
 
 /// How many events one bus holds between drains.
 ///
@@ -658,6 +658,29 @@ pub enum EventKind {
     /// the Stake's, `subject` its beacon, `at` its place and `value` a
     /// [`crate::tamper::ScanFound`]. Private to the seat.
     StakeScanned,
+    /// News reached a seat of a hand at one of its Stakes (M7's `sense1b3`;
+    /// `docs/design/sensing.md`, section 6): an enemy commander at work on a
+    /// tampering act there, which a unit or a group out of touch saw and the
+    /// seat was told of only now, or which the seat saw at a Stake out of
+    /// touch. It is no mark against the Stake: [`EventKind::MarkedAgainst`] says
+    /// one was made, and where the news makes one it says it alone. `seat` is the
+    /// Stake's, `subject` the Stake's beacon, `at` the machine's or the
+    /// key-core's place and `value` a [`NewsLine`] whose detail is a
+    /// [`HandReport`]. Private to the seat.
+    HandReported,
+    /// A seat learned where a cable of its own is cut (M7's `sense1b3`), after
+    /// [`EventKind::CableCut`] told it at the cut that the link is down: a
+    /// machine of its own saw the bare ground, or brought word of it. `seat` is
+    /// the cable's, `subject` its near end, `at` the first column seen bare and
+    /// `value` a [`NewsLine`] whose detail is its far end's [`AssetId`], raw.
+    /// It says nothing of what cut it, which nobody saw. Private to the seat.
+    CutFound,
+    /// News reached a seat of a thing of its own that fell out of its sight (M7's
+    /// `sense1b3`): a unit or a group out of touch saw it lost. `seat` is
+    /// whose it was, `subject` the unit, the structure or the Stake's beacon,
+    /// `at` where it fell and `value` a [`NewsLine`] whose detail is its kind's
+    /// id in its own table, 0 for a Stake. Private to the seat.
+    LossReported,
 }
 
 /// Where an `own_fire` value writes its machine ([`machine_bits`]).
@@ -850,7 +873,7 @@ pub fn machine_at(value: i64, shift: u32) -> Option<crate::rote::Machine> {
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 90] = [
+    pub const ALL: [EventKind; 93] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -941,6 +964,9 @@ impl EventKind {
         EventKind::TamperBroken,
         EventKind::MarkedAgainst,
         EventKind::StakeScanned,
+        EventKind::HandReported,
+        EventKind::CutFound,
+        EventKind::LossReported,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -1039,6 +1065,9 @@ impl EventKind {
             EventKind::TamperBroken => 89,
             EventKind::MarkedAgainst => 90,
             EventKind::StakeScanned => 91,
+            EventKind::HandReported => 92,
+            EventKind::CutFound => 93,
+            EventKind::LossReported => 94,
         }
     }
 
@@ -1136,6 +1165,9 @@ impl EventKind {
             89 => Some(EventKind::TamperBroken),
             90 => Some(EventKind::MarkedAgainst),
             91 => Some(EventKind::StakeScanned),
+            92 => Some(EventKind::HandReported),
+            93 => Some(EventKind::CutFound),
+            94 => Some(EventKind::LossReported),
             _ => None,
         }
     }
@@ -1236,6 +1268,9 @@ impl EventKind {
             EventKind::TamperBroken => "tamper_broken",
             EventKind::MarkedAgainst => "marked_against",
             EventKind::StakeScanned => "stake_scanned",
+            EventKind::HandReported => "hand_reported",
+            EventKind::CutFound => "cable_cut_found",
+            EventKind::LossReported => "loss_reported",
         }
     }
 
@@ -1367,14 +1402,9 @@ impl SightingLine {
     /// and told `carried` ticks after it was taken.
     #[must_use]
     pub fn of_ticks(replaced: u32, carried: u32) -> SightingLine {
-        let ms = |ticks: u32| {
-            let ms = crate::math::quantity::Ms::from_ticks(ticks).raw();
-            // E7: cannot miss: `Ms::from_ticks` is of a tick count, so it is never negative; past `i32::MAX` ms, longer than any match, it saturates
-            u32::try_from(ms).unwrap_or(0)
-        };
         SightingLine {
-            replaced_ms: ms(replaced),
-            carried_ms: ms(carried),
+            replaced_ms: whole_ms(replaced),
+            carried_ms: whole_ms(carried),
         }
     }
 
@@ -1397,6 +1427,104 @@ impl SightingLine {
             replaced_ms: u32::try_from(value & 0xffff_ffff).ok()?,
             carried_ms: u32::try_from(value >> Self::CARRIED_SHIFT).ok()?,
         })
+    }
+}
+
+/// `ticks` of game time in whole milliseconds.
+fn whole_ms(ticks: u32) -> u32 {
+    let ms = crate::math::quantity::Ms::from_ticks(ticks).raw();
+    // E7: cannot miss: `Ms::from_ticks` is of a tick count, so it is never negative; past `i32::MAX` ms, longer than any match, it saturates
+    u32::try_from(ms).unwrap_or(0)
+}
+
+/// `ticks` of game time as a value's bits 32-62 carry it, in milliseconds: how
+/// long a line was carried before its seat was told.
+pub(crate) fn carried_bits(ticks: u32) -> i64 {
+    SightingLine::of_ticks(0, ticks).value()
+}
+
+/// What a line of news told holds ([`EventKind::HandReported`],
+/// [`EventKind::CutFound`], [`EventKind::LossReported`]; M7's `sense1b3`).
+///
+/// The layout is a [`SightingLine`]'s: the kind's own detail in bits 0-31, and
+/// the time from the news's seeing to its telling in bits 32-62, in game
+/// milliseconds. Bit 63 is zero, so the value is never negative.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct NewsLine {
+    /// The kind's own detail, as the kind documents it.
+    pub detail: u32,
+    /// How long after it was seen the seat was told: 0 for what a machine in
+    /// touch saw, and the walk home for what one out of touch carried.
+    pub carried_ms: u32,
+}
+
+impl NewsLine {
+    /// The line of news of `detail`, told `carried` ticks after it was seen.
+    #[must_use]
+    pub fn of_ticks(detail: u32, carried: u32) -> NewsLine {
+        NewsLine {
+            detail,
+            carried_ms: whole_ms(carried),
+        }
+    }
+
+    /// The line's value.
+    #[must_use]
+    pub fn value(self) -> i64 {
+        SightingLine {
+            replaced_ms: self.detail,
+            carried_ms: self.carried_ms,
+        }
+        .value()
+    }
+
+    /// The fields a line's value holds, or `None` for a negative value, which
+    /// no line writes.
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<NewsLine> {
+        let line = SightingLine::of_value(value)?;
+        Some(NewsLine {
+            detail: line.replaced_ms,
+            carried_ms: line.carried_ms,
+        })
+    }
+}
+
+/// Whose hand was seen, and at which machine: a `hand_reported` line's detail
+/// ([`EventKind::HandReported`]), the machine's kind id in bits 0-7, zero for the
+/// key-core, and the commander's seat plus one in bits 8-15. The rest is zero.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct HandReport {
+    /// Whose commander.
+    pub by: SeatId,
+    /// The machine it worked at, or `None` for the key-core.
+    pub machine: Option<crate::tables::StructureKind>,
+}
+
+impl HandReport {
+    /// The detail's bits.
+    #[must_use]
+    pub fn detail(self) -> u32 {
+        let machine = self.machine.map_or(0, |machine| u32::from(machine.id()));
+        machine | ((u32::from(self.by.raw()) + 1) << 8)
+    }
+
+    /// The detail read back; `None` when it names no seat, a kind that runs no
+    /// rote, or holds bits the layout does not use.
+    #[must_use]
+    pub fn of_detail(detail: u32) -> Option<HandReport> {
+        let [kind, seat, 0, 0] = detail.to_le_bytes() else {
+            return None;
+        };
+        let machine = match kind {
+            0 => None,
+            id => {
+                let kind = crate::tables::StructureKind::from_id(id)?;
+                Some(crate::rote::Machine::of_kind(kind).map(|_| kind)?)
+            }
+        };
+        let by = SeatId::new(seat.checked_sub(1)?);
+        by.is_some().then_some(HandReport { by, machine })
     }
 }
 
@@ -1424,6 +1552,18 @@ pub struct Event {
     /// A kind-specific number; each variant of [`EventKind`] documents its own.
     /// Zero when the kind carries none.
     pub value: i64,
+    /// The Stake a late line was told at (M7's `sense1b3`): the one a unit came
+    /// home to, or a commander stood by, with it. `None` for a line told as it
+    /// happened, by a cable that joined, or by a commander in the field.
+    /// Neither hashed nor saved, as nothing of an event is.
+    pub told_at: Option<BeaconId>,
+    /// The unit that knows of it, where that is not its subject (M7's
+    /// `sense1b3`): the scout that took an area's last cell, or that took or
+    /// carried a find; a living member of the force an attack was. `None` for
+    /// every other line, for one of those that no unit is left to bring, and for
+    /// a find of a cut-off group's, which any of its sensors may have made.
+    /// Neither hashed nor saved.
+    pub knower: Option<UnitId>,
 }
 
 /// One event under construction.
@@ -1438,6 +1578,8 @@ pub(crate) struct Emission {
     subject: Option<AssetId>,
     at: Option<Position>,
     value: i64,
+    told_at: Option<BeaconId>,
+    knower: Option<UnitId>,
     /// Whether [`Emission::subject_of`] was handed an id that names nothing.
     subject_refused: bool,
 }
@@ -1451,8 +1593,22 @@ impl Emission {
             subject: None,
             at: None,
             value: 0,
+            told_at: None,
+            knower: None,
             subject_refused: false,
         }
+    }
+
+    /// The Stake a late line was told at ([`Event::told_at`]).
+    pub(crate) const fn told_at(mut self, stake: Option<BeaconId>) -> Emission {
+        self.told_at = stake;
+        self
+    }
+
+    /// The unit that knows of it ([`Event::knower`]).
+    pub(crate) const fn knower(mut self, unit: Option<UnitId>) -> Emission {
+        self.knower = unit;
+        self
     }
 
     /// Whether the event was meant to name an asset and was handed an id that
@@ -1626,6 +1782,8 @@ impl EventBus {
             subject: emission.subject,
             at: emission.at,
             value: emission.value,
+            told_at: emission.told_at,
+            knower: emission.knower,
         });
         self.seq = self.seq.saturating_add(1);
         true

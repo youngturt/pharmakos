@@ -17,6 +17,7 @@
 
 use super::World;
 use crate::holdfast::Grade;
+use crate::knowledge::AssetId;
 use crate::math::fixed::{Fx, Sq};
 use crate::picture::{
     HOLDER_SEAT, Holder, Look, NO_HOLDER, NO_KEY, Reach, Strike, Struck, Word, Wrote,
@@ -188,7 +189,7 @@ impl World {
 
     /// The id the block of `holder` is kept for: the naming Stake's or the
     /// unit's. `None` for the seat's picture, which has no block.
-    fn block_key(&self, holder: Holder) -> Option<u32> {
+    pub(super) fn block_key(&self, holder: Holder) -> Option<u32> {
         match holder {
             Holder::Seat(_) => None,
             Holder::Group(row) => self.beacons.ids().get(row).copied(),
@@ -579,32 +580,104 @@ impl World {
     fn fill_reach(&mut self) {
         let mut reach = core::mem::take(&mut self.pictures.reach);
         reach.clear();
-        let ring = Fx::from_voxels(self.rules.picket_radius_voxels());
         for row in 0..crate::math::index::row(self.beacons.len()) {
-            let (Some(seat), Some(id), Some(centre)) = (
-                self.beacons.seats().get(row).copied(),
-                self.beacons.ids().get(row).copied(),
-                self.beacons.positions().get(row).copied(),
-            ) else {
-                continue;
-            };
-            if !SeatId::new(seat).is_some() || !self.beacons.stands(row) {
-                continue;
+            if let Some(stake) = self.reach_of(row) {
+                reach.push(stake);
             }
-            let radius = self
-                .sphere_radius_of(crate::tables::BeaconId::new(id))
-                .checked_add(ring)
-                // E7: cannot miss: the rules table refuses at load a picket ring whose sum with the largest sphere, a Spire's, is past `i16` voxels (`rules.rs`'s `picket_radius_of`)
-                .unwrap_or(Fx::from_voxels(i16::MAX));
-            reach.push(Reach {
-                // E7: cannot miss: a beacon row, which the table counts in `u32`
-                row: u32::try_from(row).unwrap_or(u32::MAX),
-                seat,
-                centre,
-                within: Sq::of_radius(radius),
-            });
         }
         self.pictures.reach = reach;
+    }
+
+    /// The reach of the standing seat's Stake in beacon row `row`.
+    fn reach_of(&self, row: usize) -> Option<Reach> {
+        let seat = self.beacons.seats().get(row).copied()?;
+        let id = self.beacons.ids().get(row).copied()?;
+        let centre = self.beacons.positions().get(row).copied()?;
+        if !SeatId::new(seat).is_some() || !self.beacons.stands(row) {
+            return None;
+        }
+        let ring = Fx::from_voxels(self.rules.picket_radius_voxels());
+        let radius = self
+            .sphere_radius_of(crate::tables::BeaconId::new(id))
+            .checked_add(ring)
+            // E7: cannot miss: the rules table refuses at load a picket ring whose sum with the largest sphere, a Spire's, is past `i16` voxels (`rules.rs`'s `picket_radius_of`)
+            .unwrap_or(Fx::from_voxels(i16::MAX));
+        Some(Reach {
+            // E7: cannot miss: a beacon row, which the table counts in `u32`
+            row: u32::try_from(row).unwrap_or(u32::MAX),
+            seat,
+            centre,
+            within: Sq::of_radius(radius),
+        })
+    }
+
+    /// The Stake the unit `unit` stood at when units last came and went, on a
+    /// decision tick ([`World::units_report`]), or `None` for one in the field
+    /// and one no longer in the world.
+    #[must_use]
+    pub fn unit_stands_at(&self, unit: crate::tables::UnitId) -> Option<crate::tables::BeaconId> {
+        let row = self.units.row_of(unit).ok()?.index();
+        self.stake_in_row(self.pictures.at_stake(row))
+    }
+
+    /// Whether `seat`'s living commander stands by the Stake `stake`'s group: in
+    /// the reach of a Stake of it, whose news it then tells as a Push closes
+    /// ([`World::commanders_tell_their_seats`]).
+    #[must_use]
+    pub fn commander_stands_by(&self, seat: SeatId, stake: crate::tables::BeaconId) -> bool {
+        let Some(group) = self
+            .beacons
+            .row_of(stake)
+            .ok()
+            .and_then(|row| self.holder_of_beacon_row(row.index()))
+        else {
+            return false;
+        };
+        let commander = self
+            .commander_of(seat)
+            .and_then(|commander| self.units.row_of(commander).ok())
+            .map(crate::ids::Row::index)
+            .filter(|row| {
+                self.units
+                    .hit_points()
+                    .get(*row)
+                    .is_some_and(|hp| hp.is_alive())
+            });
+        let Some(place) = commander.and_then(|row| self.units.positions().get(row).copied()) else {
+            return false;
+        };
+        (0..crate::math::index::row(self.beacons.len())).any(|row| {
+            self.holder_of_beacon_row(row) == Some(group)
+                && self
+                    .reach_of(row)
+                    .is_some_and(|reach| in_reach(&reach, Some(seat.raw()), Some(place)))
+        })
+    }
+
+    /// Whether the machine `asset` knows of what stands at `target` now: a
+    /// sensor that tells what `asset` tells sees it, `asset`'s own or its
+    /// group's. `false` for a thing no longer in the world.
+    #[must_use]
+    pub fn machine_sees(&self, asset: AssetId, target: crate::sight::Target) -> bool {
+        let holder = match asset.tag() {
+            AssetId::TAG_UNIT => self
+                .units
+                .row_of(crate::tables::UnitId::new(asset.index()))
+                .ok()
+                .and_then(|row| self.holder_of_unit_row(row.index())),
+            AssetId::TAG_BEACON => self
+                .beacons
+                .row_of(crate::tables::BeaconId::new(asset.index()))
+                .ok()
+                .and_then(|row| self.holder_of_beacon_row(row.index())),
+            AssetId::TAG_STRUCTURE => self
+                .structures
+                .row_of(crate::tables::StructureId::new(asset.index()))
+                .ok()
+                .and_then(|row| self.holder_of_structure_row(row.index())),
+            _ => None,
+        };
+        holder.is_some_and(|holder| self.holder_sees(holder, target))
     }
 
     /// Every unit's coming and going, in ascending unit row (section 3.2),
@@ -636,6 +709,7 @@ impl World {
                 if self.pictures.units.key(row) != Some(NO_KEY) {
                     self.pictures.units.reset(row, NO_KEY);
                 }
+                self.pictures.news.units.claim(row, NO_KEY);
                 if let Some(at) = self.pictures.at_stake.get_mut(row) {
                     *at = NO_HOLDER;
                 }
@@ -662,7 +736,7 @@ impl World {
                 .ok()
                 .and_then(|b| self.holder_of_beacon_row(b))
             {
-                self.report(row, holder, now, scout(self, row));
+                self.report(row, (holder, new), now, scout(self, row));
             }
             if let Some(at) = self.pictures.at_stake.get_mut(row) {
                 *at = new;
@@ -719,6 +793,7 @@ impl World {
         {
             self.pictures.units.reset(row, NO_KEY);
         }
+        self.pictures.news.units.claim(row, NO_KEY);
     }
 
     /// Unit row `row` reports its list, whole, to `holder`, the group of the
@@ -728,7 +803,9 @@ impl World {
     /// off there. A unit beside its own uncabled post and its seat's core
     /// tells both, as it stands by both; what it is at decides only what it
     /// is handed as it leaves.
-    fn report(&mut self, row: usize, holder: Holder, now: u32, scout: bool) {
+    ///
+    /// What it carries as news goes with its looks (M7's `sense1b3`).
+    fn report(&mut self, row: usize, (holder, stake): (Holder, u32), now: u32, scout: bool) {
         let mut moved = core::mem::take(&mut self.pictures.moved);
         let mut struck = core::mem::take(&mut self.pictures.moved_struck);
         moved.clear();
@@ -738,7 +815,20 @@ impl World {
         if let Some(id) = self.units.ids().get(row).copied() {
             self.pictures.units.reset(row, id);
         }
-        self.report_to(holder, &moved, &struck, now, scout);
+        let mut news = self.take_unit_news(row);
+        let list = Carried {
+            looks: &moved,
+            struck: &struck,
+            news: &news,
+            scout: self
+                .units
+                .ids()
+                .get(row)
+                .copied()
+                .map(crate::tables::UnitId::new)
+                .filter(|_| scout),
+        };
+        self.report_to((holder, stake), list, now);
         let place = self.units.positions().get(row).copied();
         let seat = self.units.seats().get(row).copied();
         let reach = core::mem::take(&mut self.pictures.reach);
@@ -760,36 +850,46 @@ impl World {
                         == Some(other)
             });
             if other != holder && !earlier {
-                self.report_to(other, &moved, &struck, now, scout);
+                self.report_to((other, stake.row), list, now);
             }
         }
         self.pictures.reach = reach;
         moved.clear();
         struck.clear();
+        news.clear();
+        self.pictures.news.moved = news;
         self.pictures.moved = moved;
         self.pictures.moved_struck = struck;
     }
 
-    /// `moved` and `struck`, one unit's report, told to `holder` at `now`.
-    fn report_to(
-        &mut self,
-        holder: Holder,
-        moved: &[Look],
-        struck: &[Struck],
-        now: u32,
-        scout: bool,
-    ) {
-        for gone in struck {
+    /// `list`, one unit's report, told to `holder` at `now`, at the Stake in
+    /// beacon row `stake`.
+    fn report_to(&mut self, (holder, stake): (Holder, u32), list: Carried<'_>, now: u32) {
+        let stake = self.stake_in_row(stake);
+        for gone in list.struck {
             self.strike_off(holder, gone.asset, gone.strike);
         }
-        for look in moved {
+        for look in list.looks {
             let told = look.told_at(now);
             let before = self.look_in(holder, look.asset);
             let wrote = self.tell(holder, told);
-            if scout && matches!(holder, Holder::Seat(_)) {
-                crate::survey::reported(self, holder, told, before, wrote);
+            if list.scout.is_some() && matches!(holder, Holder::Seat(_)) {
+                crate::survey::reported(self, holder, told, (before, wrote), (stake, list.scout));
             }
         }
+        for news in list.news {
+            self.learn(holder, *news, super::news::How::Brought(stake));
+        }
+    }
+
+    /// The Stake in beacon row `row`, a holder column's row.
+    fn stake_in_row(&self, row: u32) -> Option<crate::tables::BeaconId> {
+        let row = usize::try_from(row).ok()?;
+        self.beacons
+            .ids()
+            .get(row)
+            .copied()
+            .map(crate::tables::BeaconId::new)
     }
 
     /// Unit row `row`, leaving its Stake, is handed what `holder` knows, as
@@ -848,6 +948,7 @@ impl World {
         }
         moved.clear();
         self.pictures.moved = moved;
+        self.hand_news(row, holder);
     }
 
     /// Each look unit row `row` would be handed leaving a Stake of
@@ -926,7 +1027,8 @@ impl World {
             // is what its looks went to there and what it reads on the spot.
             if let Some(eyes @ (Holder::Unit(_) | Holder::Group(_))) = self.holder_of_unit_row(row)
             {
-                self.tell_seat_from(seat, eyes, now);
+                let stake = self.stake_in_row(self.pictures.at_stake(row));
+                self.tell_seat_from(seat, eyes, (now, stake));
             }
             // And every other group whose Stake's reach it stands in, each
             // once: it stands by them all, as a unit's report does.
@@ -949,7 +1051,8 @@ impl World {
                             == Some(group)
                 });
                 if !earlier && self.holder_of_unit_row(row) != Some(group) {
-                    self.tell_seat_from(seat, group, now);
+                    let stake = self.stake_in_row(stake.row);
+                    self.tell_seat_from(seat, group, (now, stake));
                 }
             }
             self.pictures.reach = reach;
@@ -965,8 +1068,14 @@ impl World {
     /// refreshed), at the tick the seat is told (`sensing.md`, section 7):
     /// a post's news a commander brings home is said when it comes home. A
     /// commander's own looks raise none, as a unit's report other than a
-    /// scout's raises none.
-    fn tell_seat_from(&mut self, seat: SeatId, holder: Holder, now: u32) {
+    /// scout's raises none. Its news is told with them (M7's `sense1b3`).
+    /// `stake` is the Stake it stands by, or `None` in the field.
+    fn tell_seat_from(
+        &mut self,
+        seat: SeatId,
+        holder: Holder,
+        (now, stake): (u32, Option<crate::tables::BeaconId>),
+    ) {
         let lines = matches!(holder, Holder::Group(_));
         let mut moved = core::mem::take(&mut self.pictures.moved);
         let mut struck = core::mem::take(&mut self.pictures.moved_struck);
@@ -982,13 +1091,15 @@ impl World {
             let before = self.look_in(Holder::Seat(seat), look.asset);
             let wrote = self.tell(Holder::Seat(seat), told);
             if lines {
-                crate::survey::reported(self, Holder::Seat(seat), told, before, wrote);
+                let from = (stake, None);
+                crate::survey::reported(self, Holder::Seat(seat), told, (before, wrote), from);
             }
         }
         moved.clear();
         struck.clear();
         self.pictures.moved = moved;
         self.pictures.moved_struck = struck;
+        self.tell_seat_the_news(seat, holder, stake);
     }
 
     /// Re-form the groups after the cable pass (section 3.1): the Stakes of
@@ -1105,7 +1216,7 @@ impl World {
     /// Under the old column (`placed`), a Stake placed since the last pass
     /// held its own group of one; under the new one, a row that holds no
     /// standing Stake holds nothing.
-    fn holder_in(&self, column: &[u32], row: usize, placed: bool) -> Option<Holder> {
+    pub(super) fn holder_in(&self, column: &[u32], row: usize, placed: bool) -> Option<Holder> {
         let seat = SeatId::new(*self.beacons.seats().get(row)?);
         if !seat.is_some() {
             return None;
@@ -1115,6 +1226,23 @@ impl World {
             NO_HOLDER => placed.then_some(Holder::Group(row)),
             name => Some(Holder::Group(usize::try_from(name).ok()?)),
         }
+    }
+
+    /// The tick up to which `seat` has struck off its trusted looks at `asset`,
+    /// or its `unconfirmed` ones: their place was seen empty then, so an older
+    /// word of the contact is answered. `None` where it struck none.
+    #[must_use]
+    pub fn struck_off(&self, seat: SeatId, asset: AssetId, unconfirmed: bool) -> Option<u32> {
+        self.struck_of(Holder::Seat(seat))
+            .iter()
+            .find(|struck| struck.asset == asset.raw())
+            .and_then(|struck| {
+                if unconfirmed {
+                    struck.strike.doubtful()
+                } else {
+                    struck.strike.trusted()
+                }
+            })
     }
 
     /// The struck rows `holder` keeps.
@@ -1175,6 +1303,7 @@ impl World {
         gather.clear();
         gather_struck.clear();
         rebuilt.clear();
+        self.pictures.news.gather.clear();
         for row in 0..rows {
             let Some(new) = self.holder_in(next, row, false) else {
                 continue;
@@ -1209,6 +1338,7 @@ impl World {
                 for gone in self.struck_of(source) {
                     gather_struck.push((key, *gone));
                 }
+                self.gather_news((key, new), source, &old);
             }
         }
         // The new column, so a group's room counts its members now.
@@ -1228,13 +1358,18 @@ impl World {
             for (_, look) in gather.iter().filter(|(k, _)| *k == key) {
                 self.tell(holder, *look);
             }
+            self.rebuild_news(key, holder);
         }
+        self.pictures.news.gather.clear();
         for row in 0..rows {
             // E7: cannot miss: a beacon row, which the table counts in `u32`
             let named = u32::try_from(row).unwrap_or(NO_HOLDER);
             let held = next.contains(&named);
             if !held && self.pictures.groups.key(row) != Some(NO_KEY) {
                 self.pictures.groups.reset(row, NO_KEY);
+            }
+            if !held {
+                self.pictures.news.groups.claim(row, NO_KEY);
             }
         }
         // A group that lost a Stake and kept its name was not rebuilt, and
@@ -1265,6 +1400,18 @@ impl World {
             _ => Some(Holder::Group(usize::try_from(key).ok()?)),
         }
     }
+}
+
+/// What one unit carries home, off its list and about to be told
+/// ([`World::report`]).
+#[derive(Clone, Copy, Debug)]
+struct Carried<'a> {
+    looks: &'a [Look],
+    struck: &'a [Struck],
+    news: &'a [crate::news::News],
+    /// The Survey scout whose report it is, whose looks land with their feed
+    /// lines.
+    scout: Option<crate::tables::UnitId>,
 }
 
 /// The contact an Attack order of aim `aim` names: a Stake by its handle, or
@@ -1375,7 +1522,7 @@ mod tests {
     use crate::rules::RulesTable;
     use crate::runner::MatchSettings;
     use crate::seams::MandateKind;
-    use crate::tables::{BeaconId, NO_BLUEPRINT, PRIORITY_NORMAL, SeatId, UnitId, UnitKind};
+    use crate::tables::{BeaconId, PRIORITY_NORMAL, SeatId, UnitId, UnitKind};
 
     const SEAT: SeatId = SeatId::new(0);
 
@@ -1434,7 +1581,7 @@ mod tests {
             asset,
             owner: 1,
             kind: AssetKind::Unit.id(),
-            blueprint: NO_BLUEPRINT,
+            blueprint: UnitKind::Raider.id(),
             at: [Fx::ZERO; 3],
             seen,
             told: seen,

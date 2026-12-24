@@ -159,6 +159,7 @@ fn feed_fixture() -> GetSegmentFeedResponse {
         payload: None,
         caption: None,
         seen_ms: None,
+        told_at: None,
     };
     GetSegmentFeedResponse {
         events: vec![

@@ -82,6 +82,12 @@ pub enum Caption {
         /// Whose charge.
         owner: SeatId,
     },
+    /// News came home to a Stake of the reading seat's: the first of the lines
+    /// told there on one tick carries it for all of them ([`crate::surface`]).
+    Homecoming {
+        /// The Stake's own name, its ordinal.
+        stake: u32,
+    },
 }
 
 /// An asset a caption names.
@@ -274,6 +280,8 @@ mod tests {
             subject: None,
             at: None,
             value,
+            told_at: None,
+            knower: None,
         }
     }
 

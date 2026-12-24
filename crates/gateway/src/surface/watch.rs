@@ -196,6 +196,7 @@ impl Surface {
             views,
             unreported,
             last_told,
+            held,
             host,
             fog,
             ..
@@ -217,6 +218,7 @@ impl Surface {
             in_lull: phase == MatchPhase::Lull,
             by_report: own::told_by_report(viewer, phase, fog),
             last_told,
+            held,
             every: None,
         };
         let voxels = world.voxels();
@@ -414,6 +416,8 @@ struct Reading<'a, V: Vision> {
     /// What the seats were last told of their own structures and lost units
     /// (`Surface::last_told`).
     last_told: &'a own::LastTold,
+    /// The lines whose machine is out of touch (`Surface::held`).
+    held: &'a crate::held::HeldLines,
     /// Every sensor of the viewer's own, in the test switch's view and in no
     /// other.
     every: Option<EverySensor<'a>>,
@@ -898,7 +902,9 @@ fn listed<V: Vision>(views: &mut ViewFeed, reading: &Reading<'_, V>) -> Result<E
 /// **A mark is a report as a look is**, so a contact the seat holds both of is
 /// told by the fresher ([`fresher`]), and names its Stakes either way. Only the
 /// marks of Stakes in touch ([`Reading::marks_heard`]), with the test switch on
-/// too: what is remembered is what the seat was told.
+/// too: what is remembered is what the seat was told. A mark no later than the
+/// tick the seat saw its contact's place empty is answered as a look is, and
+/// tells nothing (decisions-log item 372 (7)).
 ///
 /// In an order that is a function of the rows' own fields, so that neither it
 /// nor a handle first given here says more than they do.
@@ -924,18 +930,21 @@ fn remembered<V: Vision>(
     }
     let mut marks: BTreeMap<u32, Vec<(MarkRow, usize)>> = BTreeMap::new();
     for (mark, row) in reading.marks_heard()? {
+        let contact = pharmakos_sim::knowledge::AssetId::new(mark.contact);
+        let unconfirmed = world.beacons().is_in_doubt(mark.poster);
+        if world
+            .struck_off(seat, contact, unconfirmed)
+            .is_some_and(|struck| mark.seen <= struck)
+        {
+            continue;
+        }
         marks.entry(mark.contact).or_default().push((mark, row));
     }
     let mut looks = sightings_of(world, seat)?;
-    // The unit kinds the marks name: a look keeps none.
-    let mut named: BTreeMap<u32, UnitKind> = BTreeMap::new();
     for (contact, marks) in &marks {
         let Some(best) = best_mark(world, marks) else {
             continue;
         };
-        if let ContactKind::Unit(kind) = best.kind {
-            named.insert(*contact, kind);
-        }
         let marked = marked_look(world, reading.now, best)?;
         match looks.iter_mut().find(|look| look.asset.raw() == *contact) {
             Some(look) => *look = fresher(*look, marked),
@@ -961,8 +970,7 @@ fn remembered<V: Vision>(
                 Some(marks) => stakes_of(views, reading, marks)?.0,
                 None => Vec::new(),
             };
-            let kind = named.get(&contact).copied();
-            remembered_contact(views, viewer, titles, look, kind, marked_by)
+            remembered_contact(views, viewer, titles, look, marked_by)
         })
         .collect()
 }
@@ -1009,16 +1017,17 @@ fn best_mark<'a>(world: &World, marks: &'a [(MarkRow, usize)]) -> Option<&'a Mar
 fn marked_look(world: &World, now: Tick, mark: &MarkRow) -> Result<Remembered, Error> {
     use pharmakos_sim::knowledge::{AssetId, AssetKind};
     let age_ms = age_ms(now.raw(), mark.seen)?;
-    let (kind, blueprint) = match mark.kind {
-        ContactKind::Unit(UnitKind::Commander) => (AssetKind::Commander, None),
-        ContactKind::Unit(_) => (AssetKind::Unit, None),
-        ContactKind::Structure(kind) => (AssetKind::Structure, Some(kind)),
-        ContactKind::Stake => (AssetKind::Beacon, None),
+    let (kind, blueprint, unit) = match mark.kind {
+        ContactKind::Unit(UnitKind::Commander) => (AssetKind::Commander, None, None),
+        ContactKind::Unit(kind) => (AssetKind::Unit, None, Some(kind)),
+        ContactKind::Structure(kind) => (AssetKind::Structure, Some(kind), None),
+        ContactKind::Stake => (AssetKind::Beacon, None, None),
     };
     Ok(Remembered {
         asset: AssetId::new(mark.contact),
         kind,
         blueprint,
+        unit,
         owner: SeatId::new(mark.contact_seat),
         at: view::voxel_of(mark.at),
         age_ms,
@@ -1028,8 +1037,7 @@ fn marked_look(world: &World, now: Tick, mark: &MarkRow) -> Result<Remembered, E
     })
 }
 
-/// One `gp.api.v1.RememberedContact`: `look`, a unit of `kind` where a mark
-/// says so, marked by the Stakes `marked_by`.
+/// One `gp.api.v1.RememberedContact`: `look`, marked by the Stakes `marked_by`.
 ///
 /// # Errors
 ///
@@ -1041,52 +1049,50 @@ fn remembered_contact(
     viewer: Viewer,
     titles: &Titles,
     look: &Remembered,
-    kind: Option<UnitKind>,
     marked_by: Vec<String>,
 ) -> Result<Json, Error> {
     use pharmakos_sim::knowledge::AssetKind;
     let id = look.asset.index();
     let of_unit = |kind: UnitKind| (view::unit_subtype(kind), strings::unit_title(kind));
-    let (handle, name, words, drawn) = match look.kind {
-        AssetKind::Commander => (
-            views.unit_handle(viewer, id)?,
-            "UNIT",
-            of_unit(UnitKind::Commander),
-            None,
-        ),
-        AssetKind::Unit => (
-            views.unit_handle(viewer, id)?,
-            "UNIT",
-            match kind {
-                Some(kind) => of_unit(kind),
-                // No mark names it and a look keeps none: the row says so.
-                None => ("", strings::VIEW_UNIT),
-            },
-            None,
-        ),
-        AssetKind::Beacon => (
-            views.seen_beacon_name(viewer, super::knowledge::beacon_of(look)?)?,
-            "BEACON",
-            ("", strings::VIEW_BEACON),
-            None,
-        ),
-        AssetKind::Structure => {
-            let kind = look.blueprint.ok_or_else(|| {
-                Error::internal("a seat remembers a structure and not what it was")
-            })?;
-            (
-                views.structure_handle(viewer, id)?,
-                "STRUCTURE",
-                (view::structure_subtype(kind), titles.structure(kind)?),
-                Some(Look::of_structure(kind)),
-            )
-        }
-        AssetKind::Wreck | AssetKind::Unknown => {
-            return Err(Error::internal(
-                "a seat remembers a contact that is no unit, Stake or structure",
-            ));
-        }
-    };
+    let (handle, name, words, drawn) =
+        match look.kind {
+            AssetKind::Commander => (
+                views.unit_handle(viewer, id)?,
+                "UNIT",
+                of_unit(UnitKind::Commander),
+                None,
+            ),
+            AssetKind::Unit => (
+                views.unit_handle(viewer, id)?,
+                "UNIT",
+                of_unit(look.unit.ok_or_else(|| {
+                    Error::internal("a seat remembers a unit and not what it was")
+                })?),
+                None,
+            ),
+            AssetKind::Beacon => (
+                views.seen_beacon_name(viewer, super::knowledge::beacon_of(look)?)?,
+                "BEACON",
+                ("", strings::VIEW_BEACON),
+                None,
+            ),
+            AssetKind::Structure => {
+                let kind = look.blueprint.ok_or_else(|| {
+                    Error::internal("a seat remembers a structure and not what it was")
+                })?;
+                (
+                    views.structure_handle(viewer, id)?,
+                    "STRUCTURE",
+                    (view::structure_subtype(kind), titles.structure(kind)?),
+                    Some(Look::of_structure(kind)),
+                )
+            }
+            AssetKind::Wreck | AssetKind::Unknown => {
+                return Err(Error::internal(
+                    "a seat remembers a contact that is no unit, Stake or structure",
+                ));
+            }
+        };
     let (subtype, title) = words;
     let text = |value: &str| Json::String(value.to_owned());
     let mut fields = vec![
@@ -1402,12 +1408,15 @@ fn visible_beacons<V: Vision>(
             // its own seat's alone, as its surety is.
             let study = study_field(views, world, owner, beacon, reading.in_push)?;
             // Doubt, and a core's own gun stripped (M6's `tamp4a`): told to
-            // the Stake's own seat alone, and never written false.
+            // the Stake's own seat alone, and never written false. The test
+            // switch's view shows a doubt before its seat is told of it.
+            let doubt = if reading.every.is_some() {
+                beacons.is_in_doubt(beacon)
+            } else {
+                reading.held.tells_doubt(world, beacon)
+            };
             let told = [
-                (
-                    "in_doubt",
-                    column(beacons.in_doubt().get(row), "beacon", "doubt")?,
-                ),
+                ("in_doubt", doubt),
                 (
                     "stripped",
                     column(beacons.stripped().get(row), "beacon", "strip")?,

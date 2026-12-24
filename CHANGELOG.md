@@ -35,9 +35,9 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **With fog on, you are shown what you have been told** (decisions-log item 361): what the Stakes
   that speak for you see, with everything cabled to them, and what your commander sees wherever it
   stands. What a scout or a cut-off Stake sees reaches the map, the feed, the briefing and the
-  Ledger when it is reported, and is shown from then as remembered, with its age. Two things are
-  not built yet: your own machines and Stakes are still drawn as they stand, in touch or not, and
-  a loss that only a scout or a cut-off Stake saw gets no line in the feed or the recap.
+  Ledger when it is reported, and is shown from then as remembered, with its age. Your
+  own machines and Stakes out of touch, and a loss that only a scout or a cut-off Stake saw, are
+  told by the later entries below.
 - **An order brings what it names** (decisions-log item 362). When your commander orders a raid on a
   Stake or a commander it knows of, the raid's own Stake learns where that was seen, and when. The
   game also now keeps whether a report came from a Stake you have not vouched for, or one in doubt,
@@ -71,12 +71,18 @@ section collects what lands, and the next tag's own pull request renames it to t
   Stake and building you were told of and do not see now, where and when it was last seen. Marked
   buildings and Stakes are told as marked units are, and in a Lull a unit still out says for how
   long. The map itself draws them in a later build.
+- **News comes home with whoever saw it** (decisions-log item 375): a hand at work at your Stake,
+  the place your cable was cut, a machine of yours lost out of sight. You learn at once that a
+  cable is down, and where once somebody has seen it; the crew that mends it walks the run and
+  looks. What a gun out of touch killed is told, and counted in the recap, when the gun is back in
+  touch or your commander stands beside its Stake as the Push closes, and never if the last that
+  knew of it falls first. A raider you remember is told as a raider.
 - **The Ledger warns you of what your machines may not know** (decisions-log item 369): a raid
   that picks its own target from a Stake with no cable home (`W0721`), a mortar on marks that may
   shell your own raid (`W0722`), and a wall as high as a gun's eye, which may hide what is behind it
   (`W0723`). Its words on an old look say when the thing was seen and when you were told.
-- **A match saved by an earlier build does not load** (decisions-log item 368): the rules table is
-  at revision 22 and the save's world has changed.
+- **A match saved by an earlier build does not load** (decisions-log items 368 and 375): the
+  rules table is at revision 22 and the save's world has changed.
 
 ## 0.4.0-m6
 

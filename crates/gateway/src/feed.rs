@@ -184,6 +184,12 @@ pub struct Event {
     /// by a scout out across rounds or a cut-off group. On a line that stands
     /// for several looks, the first of them. `None` where the two are one time.
     pub seen_ms: Option<Ms>,
+    /// Where the Stake stands that a **private** line was brought to
+    /// (`gp.api.v1.Event.told_at`; M7's `sense1b3`): the one a unit came home
+    /// to, or the seat's commander stood by. `None` for a line told as it
+    /// happened, by a cable that joined, by a commander in the field, or in a
+    /// Lull.
+    pub brought_to: Option<Voxel>,
     /// The facts of this line's caption, a narrator's line written for the
     /// seat that reads it ([`crate::caption`]; the watch pass's W4). `None`
     /// for a kind that has none, and on a line a resume restored.
@@ -953,6 +959,11 @@ impl SegmentFeed {
                  audience's, and a public line is told no place",
             ));
         }
+        if event.brought_to.is_some() && !matches!(event.audience, Audience::Private(_)) {
+            return Err(Error::invalid(
+                "only a private line is brought to a Stake of its seat's",
+            ));
+        }
         if let Some(seen) = event.seen_ms
             && (seen >= event.at_ms || !matches!(event.audience, Audience::Private(_)))
         {
@@ -1243,6 +1254,7 @@ mod tests {
             memo: None,
             place: None,
             seen_ms: None,
+            brought_to: None,
             caption: None,
             out_of_touch: false,
         }
@@ -2178,6 +2190,8 @@ mod tests {
                         subject: None,
                         at: None,
                         value,
+                        told_at: None,
+                        knower: None,
                     }));
                 }
             }
@@ -2185,11 +2199,14 @@ mod tests {
         for memo in crate::probation::Memo::ALL {
             lines.push(memo.text(&rules).expect("a memo's words"));
         }
-        lines.push(crate::strings::sightings_refreshed(
-            SeatId::new(u8::MAX),
-            usize::MAX,
-            i64::MIN,
-        ));
+        for by_scouts in [true, false] {
+            lines.push(crate::strings::sightings_refreshed(
+                SeatId::new(u8::MAX),
+                usize::MAX,
+                i64::MIN,
+                by_scouts,
+            ));
+        }
         // The Survey's three lines told later than seen, at the widest times.
         let widest = crate::strings::ReportTimes {
             told: Ms::new(i32::MAX),
@@ -2211,6 +2228,8 @@ mod tests {
                         subject: None,
                         at: None,
                         value,
+                        told_at: None,
+                        knower: None,
                     },
                     crate::strings::CutSight::Seen,
                 ));

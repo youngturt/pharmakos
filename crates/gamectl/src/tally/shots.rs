@@ -561,6 +561,8 @@ mod tests {
                 subject: Some(subject),
                 at: None,
                 value,
+                told_at: None,
+                knower: None,
             },
         }
     }

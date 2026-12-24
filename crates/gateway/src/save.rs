@@ -250,11 +250,23 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// it was seen and the list absent, `None`, which the recap says was not kept.
 /// A seen time not before its telling, or before the match began, is refused.
 ///
+/// **17 is M7's `sense1b3`** (`docs/design/sensing.md`, section 7): the last Push
+/// carries the lines whose machine is out of touch (`held`: `lines`, a row a
+/// line still to be told, and `gone`, a row a seat of the credit it was never
+/// told of), and each line of its feed the place of the Stake it was told at
+/// (`told_at`, or `null`), all required in a version-17 save. It is
+/// **additive**: a version-16 or older save still loads ([`HELD_ABSENT`]) with no
+/// line held and no Stake named.
+///
 /// Every version from [`LAST_PUSH_ABSENT`] to this one is read, so a member
 /// a version added is read and written by every later one: the checks below
 /// compare a version with the last one written before its member, never
 /// against a list.
-pub const SAVE_FORMAT_VERSION: u32 = 16;
+pub const SAVE_FORMAT_VERSION: u32 = 17;
+
+/// The last format version written before a save kept the lines no seat has
+/// been told yet: still read, with none held.
+pub const HELD_ABSENT: u32 = 16;
 
 /// The last format version written before a line of the last Push's feed kept
 /// when what it tells was seen, and its record the reports told late: still
@@ -1488,13 +1500,13 @@ impl Save {
     ///   handle table (`MAX_FOREIGN_HANDLES`) and its memos;
     /// * the last Push's feed, which is what the live feed retains: every line
     ///   of every drain of the sim's bus, at most `EVENT_BUS_CAPACITY` a drain
-    ///   (the bus drops and counts the rest), one drain a tick of the
+    ///   (the bus drops and counts the rest) told in `LINES_AN_EVENT` at most, one drain a tick of the
     ///   segment and `DRAINS_BEYOND_TICKS` more, for the longest segment of
     ///   this match's **own** ladder over the rounds it plays
     ///   ([`longest_segment_ticks`]), each line at most `MAX_LINE_CHARS`, and
     ///   the recap's record beside it, whose failed steps, rows of Sentry
     ///   fire, rows of tampering and late reports are each no more than those
-    ///   lines;
+    ///   lines, and the lines still to be told, `HELD_LINES_A_SEAT` a seat;
     /// * the planning snapshot, at [`SNAPSHOT_BYTES_PER_VOXEL`] a voxel of
     ///   the rules' map.
     ///
@@ -1537,10 +1549,18 @@ impl Save {
         let seats = mul(u64::from(config.seats), mul(seat_chars, BYTES_PER_CHAR)?)?;
 
         let ticks = u64::from(longest_segment_ticks(config, rules)?);
+        let held = mul(
+            u64::from(config.seats),
+            count(crate::held::HELD_LINES_A_SEAT)?,
+        )?;
+        let events = mul(
+            add(ticks, crate::surface::last_push::DRAINS_BEYOND_TICKS)?,
+            count(pharmakos_sim::EVENT_BUS_CAPACITY)?,
+        )?;
         let lines = add(
-            mul(
-                add(ticks, crate::surface::last_push::DRAINS_BEYOND_TICKS)?,
-                count(pharmakos_sim::EVENT_BUS_CAPACITY)?,
+            add(
+                mul(events, crate::surface::last_push::LINES_AN_EVENT)?,
+                held,
             )?,
             add(
                 u64::from(config.seats),
@@ -1549,10 +1569,10 @@ impl Save {
         )?;
         let line = add(
             mul(count(crate::feed::MAX_LINE_CHARS)?, BYTES_PER_CHAR)?,
-            512 + 64,
+            512 + 64 + 128,
         )?;
-        // The feed's lines (their members beside the text, the last 64 bytes
-        // each line's `seen_ms`), and in the record beside it as many failed steps
+        // The feed's lines (their members beside the text, the last 64 and 128
+        // bytes each line's `seen_ms` and `told_at`), and in the record beside it as many failed steps
         // (64 bytes each), as many rows of Sentry fire (each row counts an
         // opening, which was a line; 512 bytes each, its five numbers at
         // their widest with the text's indentation) and as many dropped
@@ -1561,6 +1581,9 @@ impl Save {
         // reports (each was a line; `LATE_REPORT_BYTES` each).
         let reports = count(crate::surface::last_push::LATE_REPORT_BYTES)?;
         let feed = mul(lines, add(line, add(64 + 512 + 256, reports)?)?)?;
+        // The lines still to be told, beside both.
+        let waiting = mul(held, count(crate::surface::last_push::HELD_LINE_BYTES)?)?;
+        let feed = add(feed, waiting)?;
 
         let [x, y, z] = rules.map_size_voxels();
         let mut voxels: u64 = 1;
@@ -1691,7 +1714,9 @@ mod tests {
                         memos: Vec::new(),
                     },
                 ],
-                last_push: Some(last_push(r#"{"feed": null, "recap": {"none": true}}"#)),
+                last_push: Some(last_push(
+                    r#"{"feed": null, "recap": {"none": true}, "held": {"lines": [], "gone": []}}"#,
+                )),
             },
         }
     }
@@ -1718,8 +1743,8 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 16);
-        for other in [2_u32, 17] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 17);
+        for other in [2_u32, 18] {
             let text = save().render().replace(
                 &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
                 &format!("\"format_version\": {other}"),

@@ -4013,6 +4013,14 @@ pub struct Event {
     /// did not keep it.
     #[prost(int32, optional, tag="17")]
     pub seen_ms: ::core::option::Option<i32>,
+    /// Where the Stake stands that a line told late was brought to
+    /// (docs/design/sensing.md, section 7): the one a unit came home to, or the one
+    /// the seat's commander stood by as it told the seat what that Stake's group
+    /// knew. A place of the seat's own. Unset on a line told as it happened, on one
+    /// a mended cable brought, which came to no one Stake, on one the Lull told, and
+    /// on a line restored from a save that did not keep it.
+    #[prost(message, optional, tag="18")]
+    pub told_at: ::core::option::Option<super::super::v1::Voxel>,
     /// The one payload an event of a kind that has one carries. A oneof, so that
     /// the types refuse an event with two; each later kind joins it with a number
     /// from the range held below.
@@ -4204,9 +4212,8 @@ pub struct RememberedContact {
     #[prost(enumeration="view_entity::Kind", tag="2")]
     pub kind: i32,
     /// What kind of thing within its Kind, as ViewEntity.subtype spells it. Empty
-    /// for a Stake, and for a unit whose kind the seat's picture does not hold: a
-    /// look keeps which unit it was and whether it was a commander, and of any
-    /// other no kind, which is then told only while a mark names it.
+    /// for a Stake, and for a unit whose kind neither the seat's look at it nor a
+    /// mark of it holds.
     #[prost(string, tag="3")]
     pub subtype: ::prost::alloc::string::String,
     /// The seat that owned it when it was seen: "seat.1".

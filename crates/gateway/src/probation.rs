@@ -335,6 +335,8 @@ mod tests {
             subject: None,
             at: None,
             value: i64::from(i32::from(licence)),
+            told_at: None,
+            knower: None,
         };
         assert_eq!(
             Memo::triggered_by(&awarded(Licence::ResonanceSpire), SeatId::new(0)),
@@ -371,6 +373,8 @@ mod tests {
             subject: None,
             at: None,
             value: 1 | (6 << 8) | (target_seat << 16),
+            told_at: None,
+            knower: None,
         };
         let person = SeatId::new(0);
         assert_eq!(
@@ -409,6 +413,8 @@ mod tests {
             subject: None,
             at: None,
             value: 1,
+            told_at: None,
+            knower: None,
         };
         let person = SeatId::new(0);
         assert_eq!(

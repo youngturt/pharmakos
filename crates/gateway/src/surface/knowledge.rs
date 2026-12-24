@@ -247,6 +247,7 @@ impl Surface {
         // M5's `study2`: the seat's own lines of study, left out while it
         // has none.
         let study = study_lines(
+            &self.held,
             world,
             seat,
             segment_ms,
@@ -432,6 +433,7 @@ impl Surface {
                     facts,
                     seat,
                     (ended, self.untold_in_the_recap(seat)?),
+                    self.untold_credit(seat)?,
                     &mut prose,
                 )?,
             ));
@@ -494,6 +496,21 @@ impl Surface {
         let untold = self.last_told.untold_losses(world, seat);
         u32::try_from(untold)
             .map_err(|_| Error::internal("a seat has more untold losses than a count holds"))
+    }
+
+    /// What the last recap leaves out of `seat`'s kills and of the value it
+    /// destroyed: what its machines out of touch destroyed and it was not told
+    /// of (M7's `sense1b3`), in every phase, since the Lull tells it nothing of
+    /// an enemy either. None for a seat whose fog is lifted.
+    ///
+    /// # Errors
+    ///
+    /// As [`crate::held::HeldLines::untold_credit`].
+    fn untold_credit(&self, seat: SeatId) -> Result<crate::held::Credits, Error> {
+        if self.fog.unfogged(seat) {
+            return Ok(crate::held::Credits::default());
+        }
+        self.held.untold_credit(seat)
     }
 
     /// The Ledger's memos issued to the calling seat up to the settlement of
@@ -1961,6 +1978,7 @@ impl Surface {
                 let mandate = beacons.mandates().get(row).copied();
                 own_works(
                     world,
+                    &self.held,
                     mandate.ok_or_else(|| missing("mandate"))?,
                     known.id,
                     &mut entries,
@@ -2570,6 +2588,9 @@ pub(crate) struct Remembered {
     pub kind: pharmakos_sim::knowledge::AssetKind,
     /// What a structure was when it was seen; `None` for anything else.
     pub blueprint: Option<pharmakos_sim::tables::StructureKind>,
+    /// What a unit was, a commander apart, whose [`Remembered::kind`] says it;
+    /// `None` for anything else.
+    pub unit: Option<pharmakos_sim::tables::UnitKind>,
     /// The seat that owned it.
     pub owner: SeatId,
     /// Where it was last seen, as a whole voxel.
@@ -2685,22 +2706,28 @@ pub(crate) fn sightings_of(
             .get(row)
             .copied()
             .ok_or_else(|| short("blueprints"))?;
-        let blueprint = if raw_blueprint == pharmakos_sim::tables::NO_BLUEPRINT {
-            None
-        } else {
-            Some(
-                pharmakos_sim::tables::StructureKind::from_id(raw_blueprint).ok_or_else(|| {
-                    Error::internal(said!(
-                        "a sighting holds blueprint {}, which this build does not name",
-                        raw_blueprint
-                    ))
-                })?,
-            )
+        let unnamed = || {
+            Error::internal(said!(
+                "a sighting holds blueprint {}, which this build does not name",
+                raw_blueprint
+            ))
+        };
+        let (blueprint, unit) = match kind {
+            _ if raw_blueprint == pharmakos_sim::tables::NO_BLUEPRINT => (None, None),
+            pharmakos_sim::knowledge::AssetKind::Unit => {
+                let unit = pharmakos_sim::tables::UnitKind::from_id(raw_blueprint);
+                (None, Some(unit.ok_or_else(unnamed)?))
+            }
+            _ => {
+                let structure = pharmakos_sim::tables::StructureKind::from_id(raw_blueprint);
+                (Some(structure.ok_or_else(unnamed)?), None)
+            }
         };
         out.push(Remembered {
             asset: pharmakos_sim::knowledge::AssetId::new(asset),
             kind,
             blueprint,
+            unit,
             owner: SeatId::new(owner),
             at: view::voxel_of(place),
             age_ms: age_ms(now, seen_at)?,
@@ -3583,7 +3610,8 @@ enum Travel {
 
 /// The calling seat's own tally for [`Surface::get_recap`], from the counters
 /// the recap's facts hold for it, less the `untold` losses it was not told of
-/// ([`Surface::untold_in_the_recap`]), with its sentence pushed onto `prose`.
+/// ([`Surface::untold_in_the_recap`]) and the `credit` it was not told of
+/// ([`Surface::untold_credit`]), with its sentence pushed onto `prose`.
 ///
 /// # Errors
 ///
@@ -3593,6 +3621,7 @@ fn own_tally(
     facts: &RecapFacts,
     seat: SeatId,
     (ended, untold): (bool, u32),
+    credit: crate::held::Credits,
     prose: &mut String,
 ) -> Result<Json, Error> {
     let mut tally = facts
@@ -3611,6 +3640,23 @@ fn own_tally(
             tally.losses
         ))
     })?;
+    let past = || {
+        Error::internal(said!(
+            "seat {} has more credit it was not told of than it was credited with",
+            seat.raw()
+        ))
+    };
+    tally.kills = tally.kills.checked_sub(credit.kills).ok_or_else(past)?;
+    tally.shared_kills = tally
+        .shared_kills
+        .checked_sub(credit.shared)
+        .ok_or_else(past)?;
+    let destroyed = tally
+        .destroyed
+        .raw()
+        .checked_sub(credit.value)
+        .ok_or_else(past)?;
+    tally.destroyed = pharmakos_sim::math::quantity::Money::new(destroyed);
     let (json, destroyed) = tally_json(tally)?;
     prose.push(' ');
     prose.push_str(&strings::recap_tally(
@@ -4469,6 +4515,7 @@ fn cable_names(
 /// beacon with no live row, or a count past a `u32`, none of which a match
 /// the sim validated reaches.
 fn study_lines(
+    held_lines: &crate::held::HeldLines,
     world: &pharmakos_sim::world::World,
     seat: SeatId,
     segment_ms: Ms,
@@ -4507,7 +4554,13 @@ fn study_lines(
             .filter(|bench| bench.line == line.id())
             .copied()
             .collect();
-        let benches = study_benches(world, seat, &on_line, !complete && lull, ticks)?;
+        let benches = study_benches(
+            world,
+            held_lines,
+            (seat, &on_line),
+            !complete && lull,
+            ticks,
+        )?;
         if row.is_none() && benches.json.is_empty() {
             continue;
         }
@@ -4677,8 +4730,8 @@ struct StudyBenches {
 /// As [`study_lines`].
 fn study_benches(
     world: &pharmakos_sim::world::World,
-    seat: SeatId,
-    benches: &[pharmakos_sim::study::BenchRow],
+    held: &crate::held::HeldLines,
+    (seat, benches): (SeatId, &[pharmakos_sim::study::BenchRow]),
     estimate: bool,
     ticks: u64,
 ) -> Result<StudyBenches, Error> {
@@ -4703,10 +4756,7 @@ fn study_benches(
         // Left out where the Stake has not been online since its run last
         // started: the sim would count it from 0.
         let run = study.run_told(seat.raw(), bench.beacon);
-        let doubted = world
-            .beacons()
-            .row_of(pharmakos_sim::tables::BeaconId::new(bench.beacon))
-            .is_ok_and(|row| world.beacons().in_doubt().get(row.index()) == Some(&true));
+        let doubted = held.tells_doubt(world, pharmakos_sim::tables::BeaconId::new(bench.beacon));
         let mut fields = vec![(String::from("beacon_id"), Json::String(name.clone()))];
         if let Some(run) = run {
             let run_ms = run
@@ -4764,6 +4814,7 @@ pub(crate) const fn line_proto_name(line: pharmakos_sim::study::Line) -> &'stati
 /// in doubt (M6's `tamp3`).
 fn own_works(
     world: &pharmakos_sim::world::World,
+    held: &crate::held::HeldLines,
     mandate: u8,
     id: u32,
     entries: &mut Vec<(String, Json)>,
@@ -4782,15 +4833,9 @@ fn own_works(
     if !lines.is_empty() {
         entries.push((String::from("house_lines"), Json::Array(lines)));
     }
-    // Its doubt (M6's `tamp3`), left out while it is in none, as proto3
-    // leaves out a default.
-    let doubted = world
-        .beacons()
-        .row_of(pharmakos_sim::tables::BeaconId::new(id))
-        .ok()
-        .and_then(|row| world.beacons().in_doubt().get(row.index()).copied())
-        .ok_or_else(|| Error::internal(said!("the beacon table holds no doubt for {}", id)))?;
-    if doubted {
+    // Its doubt (M6's `tamp3`) once its seat is told of it, left out while it
+    // is in none, as proto3 leaves out a default.
+    if held.tells_doubt(world, pharmakos_sim::tables::BeaconId::new(id)) {
         entries.push((String::from("in_doubt"), Json::Bool(true)));
     }
     Ok(())

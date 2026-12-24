@@ -666,3 +666,8 @@ of them in more: `demo_raid_an_enemy_beacon_verify` and the wizard's `raid_an_en
 template places an Attack Stake that raids the nearest beacon, say `W0721` where they said `W0709`,
 and `sighting_verify`'s `W0720` says when the seat was told of its old look too. A save stamped by
 `0.1.0-s4.18` does not resume, its verifier stamp refused.
+
+**News is carried home (`SNAPSHOT_VERSION` 31; M7's `sense1b3-news`).** Every `report_hash` moved, by
+the snapshot's encoding alone: the news tables, the last-scan column and the kind each look keeps. No
+other line of a report moved, and the verifier's version stands. The gateway's `demo_*_verify`,
+`sighting_verify` and `save_round_one` goldens and the wizard's five reports moved with it.

@@ -994,6 +994,8 @@ fn a_step_that_found_nothing_says_why_in_the_feed() {
         subject: None,
         at: None,
         value: i64::from(pharmakos_sim::interpreter::StepFailure::NoTarget.id()),
+        told_at: None,
+        knower: None,
     };
     let line = pharmakos_gateway::strings::event_text(&event);
     assert!(line.contains("(no_target)"), "{line}");

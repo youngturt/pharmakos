@@ -44,6 +44,7 @@
 mod cable;
 mod combat;
 mod holdfast;
+mod news;
 mod picture;
 mod reports;
 mod study;
@@ -156,6 +157,11 @@ const PRESSED_HASH_TAG: u8 = 12;
 /// The Build targets' cable-ends block's tag in the state hash, after the
 /// cable table's 14 ([`crate::cable::CableTable::HASH_TAG`]; S4's slice 3).
 const TARGET_CABLE_HASH_TAG: u8 = 15;
+
+/// The tag of the block of how far each crew has looked along a cut cable, after
+/// the Stakes' last scans' 37 ([`BeaconTable::SCANNED_HASH_TAG`]; M7's
+/// `sense1b3`).
+const TARGET_SEARCH_HASH_TAG: u8 = 38;
 
 /// The kin-tag block's tag in the state hash, after the study table's 17
 /// ([`crate::study::StudyTable::HASH_TAG`]; M5's `study1k`).
@@ -433,6 +439,27 @@ const AVOID_AREAS_PER_BEACON: u32 = 16;
 /// it is never passed. [`beacon_limit_of`] is this times the seat count.
 pub(crate) const fn seat_beacon_limit_of(seats: u32) -> u32 {
     room_per_seat(BEACON_TABLE_ROOM, seats).saturating_add(1)
+}
+
+/// The rooms of the news tables in a match of `seats` seats (M7's `sense1b3`;
+/// [`crate::news`]): `sensing.news_room` rows a unit and a group, and as many
+/// for each Stake a seat may hold in the block of what the seat was told.
+pub(crate) fn news_rooms_of(
+    rules: &RulesTable,
+    seats: u32,
+    beacons: u32,
+    units: u32,
+) -> crate::news::NewsRooms {
+    let carried = rules.sensing().news_room.get();
+    crate::news::NewsRooms {
+        seats,
+        beacons,
+        units,
+        carried,
+        told: carried.saturating_mul(seat_beacon_limit_of(seats)),
+        cables: seats.saturating_mul(seat_cable_room_of(seats)),
+        fallen: units.saturating_add(beacons).saturating_add(STRUCTURE_ROWS),
+    }
 }
 
 /// How many cables one seat may name in all in a match of `seats` seats (S4's
@@ -720,6 +747,9 @@ pub struct World {
     /// How many lost units' last reports were refused for room
     /// ([`World::last_reports_refused`]). Diagnostic; never hashed.
     last_reports_refused: u64,
+    /// How many pieces of news made way for want of room
+    /// ([`World::news_dropped`]). Diagnostic; never hashed.
+    news_dropped: u64,
     /// How many fallen Stakes' last reports were refused for room
     /// ([`World::fallen_stakes_refused`]). Diagnostic; never hashed.
     fallen_stakes_refused: u64,
@@ -1730,11 +1760,9 @@ impl World {
                 sighting_room_of(unit_ceiling, beacon_limit),
             ),
             pictures: crate::picture::Pictures::new(
-                config.seats,
                 sighting_room_of(unit_ceiling, beacon_limit),
-                beacon_limit,
-                unit_ceiling,
                 config.rules.sensing().unit_room.get(),
+                news_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
             ),
             last_reports: last_reports_of(config.seats, unit_ceiling),
             fallen_stakes: fallen_stakes_of(config.seats),
@@ -1778,6 +1806,7 @@ impl World {
             damage_drops: DamageDrops::default(),
             sighting_drops: SightingDrops::for_seats(config.seats),
             last_reports_refused: 0,
+            news_dropped: 0,
             fallen_stakes_refused: 0,
             site_drops: crate::site::SiteDrops::default(),
             footing_refusals: crate::footing::FootingRefusals::default(),
@@ -2098,11 +2127,14 @@ impl World {
         let sighting_rows = self.seats.len().saturating_mul(self.sightings.per_seat());
         self.sightings.reserve_rows(sighting_rows);
         self.pictures.reserve(
-            self.seats.len(),
             self.sightings.per_seat(),
-            self.beacon_limit,
-            self.unit_limit,
             self.rules.sensing().unit_room.get(),
+            news_rooms_of(
+                &self.rules,
+                self.seats.len(),
+                self.beacon_limit,
+                self.unit_limit,
+            ),
         );
         self.last_reports.reserve_rows();
         self.fallen_stakes.reserve_rows();
@@ -5747,6 +5779,11 @@ impl World {
         // S4's slice 3: marks are the Push's own too, as the challenges
         // they come from are.
         self.marks.clear();
+        // M7's `sense1b3`: the Lull told each seat all it lost, so nothing is
+        // left to bring of it.
+        self.pictures
+            .news
+            .forget(|news| news.kind == crate::news::NewsKind::Lost);
         // M7's `sense1b2`: the Lull told each seat all its own, so every last
         // report is as of now.
         self.open_reports(tick.raw());
@@ -7251,6 +7288,15 @@ impl World {
                 ) else {
                     break;
                 };
+                // Its group knows it fell, and hands the word to those that
+                // stand at it. One in touch reported on this tick, and so did
+                // one its seat's own hand took down ([`World::keep_reports`]).
+                if let Some(at) = self.beacons.positions().get(index).copied() {
+                    let known = self.beacons.reported_at().get(index) == Some(&tick.raw());
+                    let lost = AssetId::of_beacon(BeaconId::new(id));
+                    let holder = self.holder_of_beacon_row(index);
+                    self.note_fallen(SeatId::new(seat), lost, 0, at, (holder, known));
+                }
                 // Every unit at the Stake stands in the field from here,
                 // with what its group knew: at the edge, while the group's
                 // picture is whole, and before the row can be freed.
@@ -8229,6 +8275,47 @@ impl World {
         self.fallen_stakes.encode(enc);
         self.encode_stake_reports(enc);
         self.pictures.encode_strikes(enc);
+        // M7's `sense1b3`: the news the groups, the units and the seats hold,
+        // the Stakes' last scans and how far each crew has looked along a cut
+        // cable, each writing nothing while it holds nothing (item 136's block
+        // rule).
+        self.pictures.news.encode(enc);
+        self.encode_last_scans(enc);
+        self.encode_searches(enc);
+    }
+
+    /// The Stakes' last-scan block (M7's `sense1b3`): nothing while no Stake
+    /// was ever scanned, and otherwise its tag and each beacon row's tick. The
+    /// table's own count fixes its length.
+    fn encode_last_scans(&self, enc: &mut Enc) {
+        if self.beacons.scanned_at().iter().all(|tick| *tick == 0) {
+            return;
+        }
+        enc.u8(BeaconTable::SCANNED_HASH_TAG);
+        for tick in self.beacons.scanned_at() {
+            enc.u32(*tick);
+        }
+    }
+
+    /// How far each crew has looked along a cut cable (M7's `sense1b3`):
+    /// nothing while no crew looks, and otherwise its tag, how many targets'
+    /// have, and each such row with its columns.
+    fn encode_searches(&self, enc: &mut Enc) {
+        let looked = || {
+            (0_u32..)
+                .zip(self.targets.searched())
+                .filter(|(_, columns)| **columns != 0)
+        };
+        let count = looked().count();
+        if count == 0 {
+            return;
+        }
+        enc.u8(TARGET_SEARCH_HASH_TAG);
+        enc.len(table_len(count));
+        for (row, columns) in looked() {
+            enc.u32(row);
+            enc.u32(u32::from(*columns));
+        }
     }
 
     /// The seats' unconfirmed looks (M7's `sense1b2`;
@@ -8957,6 +9044,7 @@ impl World {
         self.pictures = restored.pictures;
         self.last_reports = restored.last_reports;
         self.last_reports_refused = 0;
+        self.news_dropped = 0;
         self.fallen_stakes = restored.fallen_stakes;
         self.fallen_stakes_refused = 0;
         // A count a seat of the restored match, none yet: as the decision

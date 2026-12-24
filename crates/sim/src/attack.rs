@@ -1274,6 +1274,23 @@ fn force_of(world: &World, beacon: BeaconId) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
+/// Who of the force knows how its attack went, for its line's sake: its lowest-row
+/// living raider in touch with the seat, and otherwise its lead. `None` for a
+/// force with nobody left ([`crate::events::Event::knower`]).
+fn knower_of(world: &World, beacon: BeaconId) -> Option<UnitId> {
+    let seat = world.beacons().row_of(beacon).ok()?.index();
+    let seat = SeatId::new(*world.beacons().seats().get(seat)?);
+    let in_touch = |unit: &u32| {
+        let holder = world.holder_of_unit_row(crate::math::index::row(*unit));
+        crate::sight::speaks_for(holder, seat)
+    };
+    let unit = crate::defend::homed(world, beacon, UnitKind::Raider)
+        .find(in_touch)
+        .or_else(|| lead_of(world, beacon))?;
+    let id = world.units().ids().get(crate::math::index::row(unit))?;
+    Some(UnitId::new(*id))
+}
+
 /// The force's lead: its lowest-row living raider, the one whose column the
 /// oracle is asked about and who carries a charge.
 fn lead_of(world: &World, beacon: BeaconId) -> Option<u32> {
@@ -1680,7 +1697,8 @@ fn end(world: &mut World, row: &mut AttackRow, post: &Post, why: Ended) {
                 .seat(post.seat)
                 .subject(subject)
                 .at(Position::from_array(row.aim_at))
-                .value(i64::from(why.id())),
+                .value(i64::from(why.id()))
+                .knower(knower_of(world, row.beacon)),
         );
     }
 }
@@ -1702,7 +1720,8 @@ fn drop_breach(world: &mut World, row: &mut AttackRow, post: &Post) {
             Emission::of(EventKind::ChargeLost)
                 .seat(post.seat)
                 .subject(subject)
-                .at(Position::from_array(voxel_centre(breach.plant))),
+                .at(Position::from_array(voxel_centre(breach.plant)))
+                .knower(knower_of(world, row.beacon)),
         );
     }
 }
@@ -1997,7 +2016,8 @@ fn lose_dead_carriers_charge(world: &mut World, row: &mut AttackRow, post: &Post
             Emission::of(EventKind::ChargeLost)
                 .seat(post.seat)
                 .subject(subject)
-                .at(Position::from_array(plant)),
+                .at(Position::from_array(plant))
+                .knower(knower_of(world, row.beacon)),
         );
     }
 }

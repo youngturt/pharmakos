@@ -730,9 +730,10 @@ fn a_feed_past_its_line_bound_is_refused() {
         .expect("the last Push")
         .render();
     // Pinned, not computed from the constants it checks: three drains of a
-    // 512-event bus, a safe-playbook line for each of two seats, and one line
-    // for each of the five memos.
-    let most: usize = 3 * 512 + 2 + 5;
+    // 512-event bus, each event told in two lines at most, 256 lines held for
+    // each of two seats, a safe-playbook line for each, and one line for each of
+    // the five memos.
+    let most: usize = 3 * 512 * 2 + 2 * 256 + 2 + 5;
     if let Json::Object(entries) = &mut member
         && let Some((_, Json::Object(feed))) = entries.iter_mut().find(|(key, _)| key == "feed")
         && let Some((_, Json::Array(lines))) = feed.iter_mut().find(|(key, _)| key == "lines")
@@ -818,6 +819,7 @@ fn push_line(member: &mut Json, kind: &str, audience: Json, witnesses: Vec<Json>
             (String::from("memo"), memo),
             (String::from("place"), Json::Null),
             (String::from("seen_ms"), Json::Null),
+            (String::from("told_at"), Json::Null),
         ]));
     }
 }
@@ -965,12 +967,12 @@ fn seen_damages() -> Vec<(&'static str, &'static str, Damage)> {
     vec![
         (
             "M26 a line that tells no report given a seen time",
-            "which only a report to its own seat has",
+            "which only a line told late to its own seat has",
             Box::new(|member| seen_line(member, "beacon_placed", Json::Null)),
         ),
         (
             "M26b a world line told a seen time",
-            "which only a report to its own seat has",
+            "which only a line told late to its own seat has",
             Box::new(|member| {
                 push_line(
                     member,
@@ -1004,6 +1006,32 @@ fn seen_damages() -> Vec<(&'static str, &'static str, Damage)> {
             Box::new(|member| {
                 seen_line(member, "enemy_beacon_found", Json::Null);
                 set_last(member, "seen_ms", number(-1_000_000));
+            }),
+        ),
+        (
+            "M30 a line told as it happened given a Stake",
+            "which only a line told late to its own seat has",
+            Box::new(|member| {
+                push_line(
+                    member,
+                    "ore_delivered",
+                    private_of(0),
+                    Vec::new(),
+                    Json::Null,
+                );
+                set_last(
+                    member,
+                    "told_at",
+                    Json::Array(vec![number(1), number(2), number(3)]),
+                );
+            }),
+        ),
+        (
+            "M30b a line's Stake that is not three coordinates",
+            "a line's `told_at` is not three coordinates",
+            Box::new(|member| {
+                seen_line(member, "enemy_beacon_found", Json::Null);
+                set_last(member, "told_at", Json::Array(vec![number(1), number(2)]));
             }),
         ),
     ]

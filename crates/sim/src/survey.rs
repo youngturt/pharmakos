@@ -251,14 +251,16 @@ fn pack(cx: i32, cy: i32) -> Option<u32> {
 /// asset at the same place on the same tick.
 pub(crate) fn record_sightings(world: &mut World) {
     let tick = world.tick().raw();
-    // Explored cells are marked where the scout stands, at once (M7's
-    // `sense1b` keeps them so until `sense1b3`'s carried news).
+    // Explored cells are marked where the scout stands, at once: they go with
+    // the ground a seat has seen (`sensing.md`, section 5; M7's
+    // `sense1c-ground`).
     for row in 0..crate::math::index::row(world.units().len()) {
         let Some((sensor, home)) = world.survey_scout_sensor(row) else {
             continue;
         };
         if seat_alive(world, sensor.seat) {
-            explore(world, &sensor, home);
+            let scout = world.units().ids().get(row).copied().map(UnitId::new);
+            explore(world, &sensor, home, scout);
         }
     }
     // One walk over every sensor, each look written to the sensor's holder
@@ -283,14 +285,16 @@ pub(crate) fn record_sightings(world: &mut World) {
     strike_what_is_gone(world, tick);
 }
 
-/// Whether position `walked` of the sensor walk is a Survey scout's: its
+/// The Survey scout at position `walked` of the sensor walk, if it is one's: its
 /// looks are what Survey reports ([`reported`]).
-fn scout_at_walk(world: &World, walked: usize) -> bool {
+fn scout_at_walk(world: &World, walked: usize) -> Option<UnitId> {
     let beacons = crate::math::index::row(world.beacons().len());
     walked
         .checked_sub(beacons)
         .filter(|row| *row < crate::math::index::row(world.units().len()))
-        .is_some_and(|row| world.survey_scout_sensor(row).is_some())
+        .filter(|row| world.survey_scout_sensor(*row).is_some())
+        .and_then(|row| world.units().ids().get(row).copied())
+        .map(UnitId::new)
 }
 
 /// Seen gone (the owner's answer, decisions-log item 351 (6);
@@ -447,7 +451,7 @@ fn seat_alive(world: &World, seat: SeatId) -> bool {
 
 /// Everything of another seat's that `sensor` sees is told to `holder`, with
 /// the word its looks carry ([`World::word_at_walk`]); and, for a Survey
-/// scout's sensor (`report`), what it brought in is reported when the holder
+/// scout's sensor (`scout`), what it brought in is reported when the holder
 /// is its seat ([`reported`]).
 ///
 /// Only **another** seat's: a seat does not remember seeing its own things,
@@ -460,11 +464,11 @@ fn look_around(
     (holder, trust): (Holder, Word),
     tick: u32,
     found: &mut Vec<Row>,
-    report: bool,
+    scout: Option<UnitId>,
 ) {
     let seat = sensor.seat;
     let limit = Sq::of_radius(sensor.radius);
-    look_at_units(world, sensor, (holder, trust), tick, found, report);
+    look_at_units(world, sensor, (holder, trust), tick, found, scout);
 
     for at in 0..crate::math::index::row(world.beacons().len()) {
         let b = world.beacons();
@@ -492,7 +496,7 @@ fn look_around(
                 tick,
                 trust,
             };
-            note(world, holder, report, seen);
+            note(world, holder, scout, seen);
         }
     }
 
@@ -525,7 +529,7 @@ fn look_around(
                 tick,
                 trust,
             };
-            note(world, holder, report, seen);
+            note(world, holder, scout, seen);
         }
     }
 }
@@ -537,7 +541,7 @@ fn look_at_units(
     (holder, trust): (Holder, Word),
     tick: u32,
     found: &mut Vec<Row>,
-    report: bool,
+    scout: Option<UnitId>,
 ) {
     let seat = sensor.seat;
     world.units_within(sensor.centre, sensor.radius, found);
@@ -562,22 +566,22 @@ fn look_at_units(
         {
             continue;
         }
-        let kind = if kind == UnitKind::Commander.id() {
-            AssetKind::Commander
+        let (kind, blueprint) = if kind == UnitKind::Commander.id() {
+            (AssetKind::Commander, NO_BLUEPRINT)
         } else {
-            AssetKind::Unit
+            (AssetKind::Unit, kind)
         };
         if let Ok(id) = AssetId::of_unit(UnitId::new(id)) {
             let seen = Seen {
                 id,
                 owner: SeatId::new(owner),
                 kind,
-                blueprint: NO_BLUEPRINT,
+                blueprint,
                 place,
                 tick,
                 trust,
             };
-            note(world, holder, report, seen);
+            note(world, holder, scout, seen);
         }
     }
 }
@@ -588,8 +592,9 @@ struct Seen {
     id: AssetId,
     owner: SeatId,
     kind: AssetKind,
-    /// The structure's [`crate::tables::StructureKind::id`], or
-    /// [`NO_BLUEPRINT`]: a seat that sees a structure sees what it is.
+    /// The structure's [`crate::tables::StructureKind::id`] or the unit's
+    /// [`UnitKind::id`], or [`NO_BLUEPRINT`]: a seat that sees a thing sees
+    /// what it is.
     blueprint: u8,
     place: [Fx; 3],
     tick: u32,
@@ -597,9 +602,9 @@ struct Seen {
     trust: Word,
 }
 
-/// Tell `holder` of one look, and when a Survey scout took it (`report`)
+/// Tell `holder` of one look, and when a Survey scout took it (`scout`)
 /// and the holder is its seat, report what it brought in ([`reported`]).
-fn note(world: &mut World, holder: Holder, report: bool, seen: Seen) {
+fn note(world: &mut World, holder: Holder, scout: Option<UnitId>, seen: Seen) {
     let look = Look {
         asset: seen.id.raw(),
         owner: seen.owner.raw(),
@@ -612,8 +617,8 @@ fn note(world: &mut World, holder: Holder, report: bool, seen: Seen) {
     };
     let before = world.look_in(holder, look.asset);
     let wrote = world.tell(holder, look);
-    if report {
-        reported(world, holder, look, before, wrote);
+    if scout.is_some() {
+        reported(world, holder, look, (before, wrote), (None, scout));
     }
 }
 
@@ -622,13 +627,16 @@ fn note(world: &mut World, holder: Holder, report: bool, seen: Seen) {
 /// `sense1b`): an enemy beacon the seat held no look of, or a look that was
 /// due a re-check ([`REFRESH_INTERVAL`]). A look told to a group that does
 /// not speak for its seat, or one the holder had fresher or had struck off,
-/// reports nothing.
+/// reports nothing. `stake` is the Stake the look was brought to, for one
+/// carried there ([`crate::events::Event::told_at`]), and `scout` the scout that
+/// took or carried it, `None` for a cut-off group's, which any of its sensors
+/// may have taken ([`crate::events::Event::knower`]).
 pub(crate) fn reported(
     world: &mut World,
     holder: Holder,
     look: Look,
-    before: Option<Look>,
-    wrote: Wrote,
+    (before, wrote): (Option<Look>, Wrote),
+    (stake, scout): (Option<BeaconId>, Option<UnitId>),
 ) {
     let Holder::Seat(seat) = holder else {
         return;
@@ -658,7 +666,9 @@ pub(crate) fn reported(
         now,
         line.seat(seat)
             .subject(subject)
-            .at(Position::from_array(look.at)),
+            .at(Position::from_array(look.at))
+            .told_at(stake)
+            .knower(scout),
     );
 }
 
@@ -667,7 +677,8 @@ pub(crate) fn reported(
 /// radius on the map, whatever the heights), the place it looks round the cell
 /// from; and report `area_surveyed` when that mark took the last scannable
 /// cell of its beacon's probe areas.
-fn explore(world: &mut World, sensor: &Sensor, home: BeaconId) {
+/// `scout` is the unit that stands there, which knows of it.
+fn explore(world: &mut World, sensor: &Sensor, home: BeaconId, scout: Option<UnitId>) {
     let tick = world.tick().raw();
     let [x, y] = column_of(sensor.centre);
     let reach = world.arrive_radius().floor_voxels();
@@ -691,14 +702,20 @@ fn explore(world: &mut World, sensor: &Sensor, home: BeaconId) {
         }
     }
     if surveyed {
-        report_surveyed(world, sensor.seat, home, sensor.centre);
+        report_surveyed(world, sensor.seat, home, sensor.centre, scout);
     }
 }
 
 /// Report `area_surveyed` for `home` when a mark just made was the last: no
 /// cell of its probe areas that a scout at `here` can reach is left
-/// unexplored for `seat`.
-fn report_surveyed(world: &mut World, seat: SeatId, home: BeaconId, here: [Fx; 3]) {
+/// unexplored for `seat`. `scout` made it.
+fn report_surveyed(
+    world: &mut World,
+    seat: SeatId,
+    home: BeaconId,
+    here: [Fx; 3],
+    scout: Option<UnitId>,
+) {
     if nearest_cell(world, seat, home, here, Pick::Unexplored, &|_| true).is_some() {
         return;
     }
@@ -707,7 +724,8 @@ fn report_surveyed(world: &mut World, seat: SeatId, home: BeaconId, here: [Fx; 3
         now,
         Emission::of(EventKind::AreaSurveyed)
             .seat(seat)
-            .subject_of(AssetId::of_beacon(home)),
+            .subject_of(AssetId::of_beacon(home))
+            .knower(scout),
     );
 }
 
@@ -967,10 +985,16 @@ fn scan_walk(
 /// none, a turn for home and a turn back, on the spot, for the rest of the
 /// match. No cell is opened or closed by this: a cell under a seen gun is no
 /// destination (decision 12) before and after it.
-fn seen_under_a_gun(world: &mut World, seat: SeatId, home: BeaconId, here: [Fx; 3], cell: u32) {
+fn seen_under_a_gun(
+    world: &mut World,
+    (seat, home): (SeatId, BeaconId),
+    scout: Option<UnitId>,
+    here: [Fx; 3],
+    cell: u32,
+) {
     let tick = world.tick().raw();
     if world.explored_mut().mark(seat, cell, tick) {
-        report_surveyed(world, seat, home, here);
+        report_surveyed(world, seat, home, here, scout);
     }
 }
 
@@ -2751,7 +2775,8 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
         if let Some((cell, point)) = scan_walk(world, seat, home, here, to)
             && threatened(point)
         {
-            seen_under_a_gun(world, seat, home, here, cell);
+            let scout = world.units().ids().get(row).copied().map(UnitId::new);
+            seen_under_a_gun(world, (seat, home), scout, here, cell);
         }
         // News travels on foot (M7's `sense1b`; `docs/design/sensing.md`,
         // section 3.2): a scout out from its Stake with news its Stake's
@@ -3156,7 +3181,7 @@ mod tests {
             asset,
             owner: 1,
             kind: AssetKind::Unit.id(),
-            blueprint: NO_BLUEPRINT,
+            blueprint: UnitKind::Raider.id(),
             at: [Fx::ZERO; 3],
             seen: tick,
             told: tick,
@@ -3682,7 +3707,7 @@ mod tests {
                 id,
                 seat,
                 AssetKind::Unit.id(),
-                NO_BLUEPRINT,
+                UnitKind::Raider.id(),
                 [Fx::ZERO; 3],
                 1,
             );
@@ -4033,7 +4058,7 @@ mod tests {
                 id,
                 seat,
                 AssetKind::Unit.id(),
-                NO_BLUEPRINT,
+                UnitKind::Raider.id(),
                 [Fx::ZERO; 3],
                 1,
             );
@@ -4605,7 +4630,7 @@ mod tests {
                     id,
                     SeatId::new(0),
                     AssetKind::Unit.id(),
-                    NO_BLUEPRINT,
+                    UnitKind::Raider.id(),
                     [Fx::ZERO; 3],
                     0,
                 );
@@ -4682,7 +4707,7 @@ mod tests {
                 id(index),
                 SeatId::new(1),
                 AssetKind::Unit.id(),
-                NO_BLUEPRINT,
+                UnitKind::Raider.id(),
                 [Fx::ZERO; 3],
                 1 + index,
             );
@@ -4817,7 +4842,7 @@ mod tests {
             asset: rows.iter().map(|(_, asset)| *asset).collect(),
             owner: vec![1; rows.len()],
             kind: vec![AssetKind::Unit.id(); rows.len()],
-            blueprint: vec![NO_BLUEPRINT; rows.len()],
+            blueprint: vec![UnitKind::Raider.id(); rows.len()],
             at: vec![[Fx::ZERO; 3]; rows.len()],
             seen_at: vec![1; rows.len()],
             told: vec![1; rows.len()],
@@ -4898,7 +4923,7 @@ mod tests {
                         id(index),
                         SeatId::new(1 - seat),
                         AssetKind::Unit.id(),
-                        NO_BLUEPRINT,
+                        UnitKind::Raider.id(),
                         [Fx::ZERO; 3],
                         1,
                     );

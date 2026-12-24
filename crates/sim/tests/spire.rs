@@ -552,7 +552,7 @@ const GROWS: &[&str] = &[
     // M7's `sense1b` (`sensing.md`, section 3.2): a unit inside a Stake's
     // sphere or its pickets' ring stands at that Stake, and so reports to its
     // group, as far as the Defend pickets stand.
-    "sim:world/picture.rs::fill_reach",
+    "sim:world/picture.rs::reach_of",
     "sim:mandate.rs::request",
     "sim:programs.rs::flees",
     "sim:interpreter/cond.rs::live_row_threat",
@@ -588,6 +588,8 @@ const GROWS: &[&str] = &[
     // S4's slice 3: a cable is laid only inside the laying beacon's holding,
     // which grows with a Spire as a wall's box does.
     "sim:world/site.rs::cable_voxel",
+    // M7's `sense1b3`: a crew looks for a cut where it may lay it again.
+    "sim:world/site.rs::cable_search",
     "sim:world/site.rs::in_cable_play",
     "sim:world/site.rs::cable_blocked",
     "sim:world/site.rs::cable_gap",

@@ -329,6 +329,10 @@ impl World {
         if let Some(slot) = self.beacons.in_doubt_mut().get_mut(row.index()) {
             *slot = false;
         }
+        let now = self.tick.raw();
+        if let Some(slot) = self.beacons.scanned_at_mut().get_mut(row.index()) {
+            *slot = now;
+        }
         if found.is_clean() {
             self.study.file_countersign(beacon.raw());
         } else {
@@ -338,11 +342,12 @@ impl World {
     }
 
     /// The tick's marks against Stakes (`study.md`, sections 3.4 and 3.9),
-    /// first in the study pass, in ascending beacon row: an enemy commander
-    /// the Stake's seat sees at work there, else a machine its House's log
-    /// finds running other than its install. Only a Stake not in doubt is
-    /// marked. A mark puts it in doubt and voids its benches' loose proof;
-    /// and a Stake in doubt this tick has its book marked for the Push.
+    /// first in the study pass, in ascending beacon row: an enemy commander the
+    /// Stake's own group sees at work there ([`World::see_hand`], which tells
+    /// every other holder of the seat's that sees it too), else a machine its
+    /// House's log finds running other than its install. Only a Stake not in
+    /// doubt is marked. A mark puts it in doubt and voids its benches' loose
+    /// proof; and a Stake in doubt this tick has its book marked for the Push.
     pub(super) fn mark_stakes(&mut self) {
         let anyone_at_work = self
             .interpreter
@@ -353,21 +358,17 @@ impl World {
             self.structures.stripped().contains(&true) || self.beacons.stripped().contains(&true);
         if anyone_at_work || anything_stripped {
             for row in 0..crate::math::index::row(self.beacons.len()) {
-                if self.beacons.in_doubt().get(row) != Some(&false) {
-                    continue;
-                }
                 let Some((owner, beacon)) = self.standing_stake(row) else {
                     continue;
                 };
-                let hand = if anyone_at_work {
-                    self.hand_seen(owner, beacon)
-                } else {
-                    None
-                };
-                let Some((mark, at)) = hand.or_else(|| self.log_anomaly(owner, beacon, row)) else {
-                    continue;
-                };
-                self.mark(owner, beacon, row, mark, at);
+                if anyone_at_work {
+                    self.see_hands(owner, beacon);
+                }
+                if self.beacons.in_doubt().get(row) == Some(&false)
+                    && let Some(found) = self.log_anomaly(owner, beacon, row)
+                {
+                    self.mark(owner, beacon, row, found, (0, None));
+                }
             }
         }
         if !self.beacons.in_doubt().contains(&true) {
@@ -384,7 +385,7 @@ impl World {
 
     /// The Stake in beacon row `row` and its seat, while it stands and its
     /// seat is in the match.
-    fn standing_stake(&self, row: usize) -> Option<(SeatId, BeaconId)> {
+    pub(super) fn standing_stake(&self, row: usize) -> Option<(SeatId, BeaconId)> {
         let seat = *self.beacons.seats().get(row)?;
         (self.beacons.stands(row) && self.seat_is_in_match(seat)).then_some((
             SeatId::new(seat),
@@ -392,35 +393,36 @@ impl World {
         ))
     }
 
-    /// The first enemy commander, in seat order, at work on a tampering act
-    /// at `beacon` where a sensor of `owner`'s sees it, with the place it
-    /// works at.
-    fn hand_seen(&self, owner: SeatId, beacon: BeaconId) -> Option<(Mark, [Fx; 3])> {
-        self.interpreter
-            .states()
-            .iter()
-            .zip(self.seats.seats())
-            .find_map(|(state, seat)| {
-                if state.stage != VisitState::Tampering || state.visit_beacon != beacon.raw() {
-                    return None;
-                }
-                let at = crate::interpreter::exec::pinned_point(state.pinned_at)?;
-                self.hand_at(owner, SeatId::new(*seat), beacon, at, &())
-            })
+    /// Every enemy commander at work on a tampering act at `beacon`, in seat
+    /// order, told to the holders of `owner`'s that see it.
+    fn see_hands(&mut self, owner: SeatId, beacon: BeaconId) {
+        for index in 0..self.interpreter.states().len() {
+            let at_work = self
+                .interpreter
+                .states()
+                .get(index)
+                .filter(|state| {
+                    state.stage == VisitState::Tampering && state.visit_beacon == beacon.raw()
+                })
+                .and_then(|state| crate::interpreter::exec::pinned_point(state.pinned_at));
+            let seat = self.seats.seats().get(index).copied();
+            if let (Some(at), Some(by)) = (at_work, seat) {
+                self.see_hand(owner, SeatId::new(by), beacon, at, &());
+            }
+        }
     }
 
-    /// The mark `by`'s commander makes working at `at`, a machine of the Stake
-    /// `beacon` or its key-core, where a sensor of `owner`'s sees it. `None`
-    /// too where the machine it worked at is gone: that work breaks at its
-    /// commander's next decision, and a hand at nothing is no mark.
-    fn hand_at(
+    /// Where `by`'s commander is to be seen as it works at `at`, a machine of
+    /// `owner`'s Stake `beacon` or its key-core, and which machine that is.
+    /// `None` for one that is not there, and where the machine is gone.
+    pub(super) fn hand_seen_at(
         &self,
         owner: SeatId,
         by: SeatId,
         beacon: BeaconId,
         at: [Fx; 3],
         meter: &dyn crate::seams::Meter,
-    ) -> Option<(Mark, [Fx; 3])> {
+    ) -> Option<(crate::sight::Target, Option<StructureKind>)> {
         if by == owner {
             return None;
         }
@@ -429,9 +431,6 @@ impl World {
             return None;
         }
         let seen = self.unit_target(commander)?;
-        if !self.seen_by_metered(owner, seen, meter) {
-            return None;
-        }
         let column = crate::targeting::column_of(at);
         let stake = self.beacons.row_of(beacon).ok()?.index();
         let key_core = crate::targeting::column_of(*self.beacons.positions().get(stake)?);
@@ -441,15 +440,14 @@ impl World {
             let (_, kind) = self.machine_on(beacon, column, meter)?;
             Some(kind)
         };
-        Some((Mark::HandSeen { by, machine }, at))
+        Some((seen, machine))
     }
 
-    /// Mark the Stake `beacon` for the work `by`'s commander finishes there
-    /// this decision, at `at`, where it is not in doubt already and its seat
-    /// sees the hand. [`World::mark_stakes`] reads work still going, so a
-    /// Stake whose own commander's scan ended the doubt earlier in this same
-    /// decision would be left clean with a gun just stripped; a scan later in
-    /// the decision finds the strip and mends it. `meter` is the decision's:
+    /// Tell who sees the work `by`'s commander finishes at the Stake `beacon`
+    /// this decision, at `at` ([`World::see_hand`]). [`World::mark_stakes`]
+    /// reads work still going, so a Stake whose own commander's scan ended the
+    /// doubt earlier in this same decision would be left clean with a gun just
+    /// stripped; a scan later in the decision finds the strip and mends it. `meter` is the decision's:
     /// one unit a sensor and a structure row read.
     pub(crate) fn mark_finished_work(
         &mut self,
@@ -461,26 +459,23 @@ impl World {
         let Ok(row) = self.beacons.row_of(beacon) else {
             return;
         };
-        let row = row.index();
-        if self.beacons.in_doubt().get(row) != Some(&false) {
-            return;
-        }
-        if let Some((owner, _)) = self.standing_stake(row)
-            && let Some((mark, at)) = self.hand_at(owner, by, beacon, at, meter)
-        {
-            self.mark(owner, beacon, row, mark, at);
+        if let Some((owner, _)) = self.standing_stake(row.index()) {
+            self.see_hand(owner, by, beacon, at, meter);
         }
     }
 
     /// What tampering left on the beacon row `row` goes as its Stake falls:
-    /// the doubt, and the strip of a core's own gun. A core keeps its row for
-    /// the rest of the match, so neither may outlast it there.
+    /// the doubt, the strip of a core's own gun and its last scan. A core keeps
+    /// its row for the rest of the match, so none may outlast it there.
     pub(super) fn forget_tampering(&mut self, row: usize) {
         if let Some(slot) = self.beacons.in_doubt_mut().get_mut(row) {
             *slot = false;
         }
         if let Some(slot) = self.beacons.stripped_mut().get_mut(row) {
             *slot = false;
+        }
+        if let Some(slot) = self.beacons.scanned_at_mut().get_mut(row) {
+            *slot = 0;
         }
     }
 
@@ -513,13 +508,22 @@ impl World {
     }
 
     /// Put the Stake `beacon` of `owner`'s in doubt for `mark`, made at `at`
-    /// ([`World::put_in_doubt`]), and tell its seat.
-    fn mark(&mut self, owner: SeatId, beacon: BeaconId, row: usize, mark: Mark, at: [Fx; 3]) {
+    /// ([`World::put_in_doubt`]), and tell its seat: `carried` ticks after its
+    /// cause was seen, by who came to the Stake `told_at` where someone did.
+    pub(super) fn mark(
+        &mut self,
+        owner: SeatId,
+        beacon: BeaconId,
+        row: usize,
+        (mark, at): (Mark, [Fx; 3]),
+        (carried, told_at): (u32, Option<BeaconId>),
+    ) {
         self.put_in_doubt(owner, beacon, row);
         let mut emission = Emission::of(EventKind::MarkedAgainst)
             .seat(owner)
             .at(Position::from_array(at))
-            .value(mark.encode());
+            .value(mark.told(carried))
+            .told_at(told_at);
         if let Ok(asset) = AssetId::of_beacon(beacon) {
             emission = emission.subject(asset);
         }
@@ -723,10 +727,16 @@ mod tests {
                 .stake(THEIRS.raw(), beacon.raw())
                 .is_some_and(|stake| stake.has(StakeRow::BOOK_MARKED))
         );
-        // A Stake in doubt already is read no further.
+        // A Stake in doubt already is marked no second time, and the hand is
+        // still told to whoever else sees it.
+        let marks = |world: &World| {
+            let marked = crate::events::EventKind::MarkedAgainst;
+            let of = |event: &&crate::Event| event.kind == marked;
+            world.events().iter().filter(of).count()
+        };
         world.mark_finished_work(MINE, beacon, at, &());
-        let again = crate::seams::UnitTally::new();
-        world.mark_finished_work(MINE, beacon, at, &again);
-        assert_eq!(again.read().unwrap_or_else(|_| panic!("a count")), 0);
+        let once = marks(&world);
+        world.mark_finished_work(MINE, beacon, at, &());
+        assert_eq!(marks(&world), once);
     }
 }

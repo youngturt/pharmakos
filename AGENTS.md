@@ -563,7 +563,7 @@ to full quality once and changed only with the owner's explicit approval.
   the snapshot and replay formats, the tick loop, the `research` feature and the `fork`
   implementation
 - The formats a match leaves on a player's disk: the save container (`save.json`,
-  `crates/gateway/src/save.rs`), at format version 16, which records the doctrine of each seat
+  `crates/gateway/src/save.rs`), at format version 17, which records the doctrine of each seat
   the config line chose one for, its id, fingerprint and canonical text, and resumes it from
   that text, never the library's (decisions-log item 294): a built-in seat's Steward plays it, and
   from M4's `draft0` the human seat's own Steward advises by it (decisions-log item 312), and
@@ -571,7 +571,10 @@ to full quality once and changed only with the owner's explicit approval.
   M5's `study4` each seat's study (decisions-log item 328), and from `darkfix` each dark
   beacon row's headroom (decisions-log item 333), and from M6's `tamp4a` each seat's side of
   tampering (decisions-log item 345), and from M7's `sense2-wire` when each line of the last
-  Push's feed was seen and the reports told late (decisions-log item 363); a version-15 save still
+  Push's feed was seen and the reports told late (decisions-log item 363), and from M7's
+  `sense1b3-news` the private lines a seat has not been told yet with who holds each, the credit it
+  was never told of, and the place each late line was told at (decisions-log item 375); a version-16
+  save still parses, with no line held; a version-15 save still
   loads, each line read as told when it was seen and without the list of late reports; a
   version-14 save still loads, without the tampering; a
   version-13 save still loads, without the headroom;

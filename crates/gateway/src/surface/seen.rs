@@ -33,16 +33,13 @@
 //! one of a seat that has left the match, whose structures fell with it and
 //! whose leaving every seat is told. Any other whose place is out of sight is
 //! told whatever has become of it since, because the structure table is never
-//! read for it: a gun the seat's own force took down is told again whenever
-//! its place is out of the seat's sight, since the sighting table keeps the
-//! last sight of a thing alive, records no ruin, and forgets one only when a
-//! Survey scout of the seat's re-checks its place, an Attack force of the
-//! seat's comes to its Stake and finds it gone (M7's `reach1`,
-//! decisions-log item 356 (2a)), or the seat needs the room for a newer
-//! sighting (decisions-log item 343 (8)). A remembered Stake follows the
-//! same rule ([`Surface::remembered_stakes`]), and so, too, a Stake the seat
-//! saw had gone is told again once its place is out of sight, unless a raid
-//! found it gone: the table records no absence (decisions-log item 349 (3)).
+//! read for it: a gun that fell where the seat did not see it is told still.
+//! The seat forgets one when any machine of its own sees an old contact's
+//! place empty and the seat is told so (decisions-log item 371 (7)), when an
+//! Attack force of the seat's comes to its Stake and finds it gone (M7's
+//! `reach1`, item 356 (2a)), or when the seat needs the room for a newer
+//! sighting (item 343 (8)). A remembered Stake follows the same rule
+//! ([`Surface::remembered_stakes`]).
 //!
 //! **Never** the rote a gun runs, whether it is stripped, whether it is still
 //! going up, or its Stake's doubt: those are its own seat's (AGENTS.md

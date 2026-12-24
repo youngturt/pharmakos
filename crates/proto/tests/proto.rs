@@ -2812,6 +2812,27 @@ fn the_s3_licence_wire_round_trips_in_its_documented_spellings() {
     );
 }
 
+/// M7's `sense1b3`: a line told late says when what it tells was seen and where
+/// the Stake stands that it was brought to.
+#[test]
+fn a_line_told_late_round_trips_with_its_two_times_and_its_stake() {
+    round_trips(
+        &gp_api::Event {
+            at_ms: 9_000,
+            kind: "killing_shot".to_owned(),
+            text: "Fire.".to_owned(),
+            seen_ms: Some(4_000),
+            told_at: Some(gp_v1::Voxel { x: 1, y: 2, z: 3 }),
+            ..gp_api::Event::default()
+        },
+        concat!(
+            r#"{"at_ms":9000,"kind":"killing_shot","text":"Fire.","seen_ms":4000,"#,
+            r#""told_at":{"x":1,"y":2,"z":3}}"#
+        ),
+        &["seen_ms", "told_at"],
+    );
+}
+
 #[test]
 fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
     // S3's plan, E5: on the feed as a kind of its own, and listed on the recap.
@@ -2835,6 +2856,7 @@ fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
             payload: Some(Payload::LedgerMemo(memo.clone())),
             caption: None,
             seen_ms: None,
+            told_at: None,
         },
         concat!(
             r#"{"at_ms":42000,"kind":"ledger_memo","text":"Notice of shortfall.","#,
@@ -2852,6 +2874,7 @@ fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
             payload: None,
             caption: Some("Easy's Raider is down.".to_owned()),
             seen_ms: None,
+            told_at: None,
         },
         concat!(
             r#"{"at_ms":9000,"kind":"unit_destroyed","text":"A unit of seat 1 was destroyed.","#,

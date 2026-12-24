@@ -5,7 +5,8 @@
 //! `docs/design/sensing.md`, sections 3.2, 3.3 and 7): whether a look is
 //! confirmed and the trusted look kept beside one that is not; when a unit
 //! left, its last report and a Stake's; how long a homecoming line's look was
-//! carried; and that an order brings its Stake what it names.
+//! carried; and that an order brings its Stake what it names. And the news a
+//! machine carries beside its looks (M7's `sense1b3`; sections 6 and 7).
 
 #![allow(
     clippy::expect_used,
@@ -15,16 +16,20 @@
 )]
 
 use pharmakos_sim::attack::Aim;
-use pharmakos_sim::events::{Event, EventKind, SightingLine};
+use pharmakos_sim::events::{Event, EventKind, NewsLine, SightingLine};
 use pharmakos_sim::holdfast::{Grade, Press};
 use pharmakos_sim::interpreter::Plan;
-use pharmakos_sim::knowledge::AssetId;
+use pharmakos_sim::knowledge::{AssetId, Position};
+use pharmakos_sim::mandate::TargetBlocked;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Money};
+use pharmakos_sim::news::{News, NewsKind};
 use pharmakos_sim::picture::{Glimpse, Look, Word};
 use pharmakos_sim::reports::{FallenStake, LastReport};
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::sight::Target;
+use pharmakos_sim::site::{BuildSettings, Terraform};
 use pharmakos_sim::snapshot::{
     FallenStakeRow, LastReportRow, Snapshot, SnapshotError, UnconfirmedRow,
 };
@@ -299,25 +304,26 @@ struct Field {
     middle: [i32; 2],
 }
 
+/// Bring the ground of `columns` to `level`.
+fn level_ground(runner: &mut Runner, columns: impl Iterator<Item = [i32; 2]>, level: i32) {
+    let mut edits = Vec::new();
+    for [x, y] in columns {
+        let top = runner.world().voxels().top_solid_z(x, y).expect("ground");
+        edits.extend(((top + 1)..=level).map(|z| ([x, y, z], Material::STONE)));
+        edits.extend(((level + 1)..=top).map(|z| ([x, y, z], Material::AIR)));
+    }
+    set_voxels(runner, &edits);
+}
+
 /// [`Field`], cabled to the core when `cabled`, and vouched when `vouched`.
 fn a_post(cabled: bool, vouched: bool) -> Field {
     let world = world(LONG);
     let [x, y] = field(&world);
     let level = world.voxels().top_solid_z(x, y).expect("ground");
     let mut runner = pushing(world);
-    let mut edits = Vec::new();
-    for column in (x - 44)..=(x + 6) {
-        for row in (y - 1)..=(y + 1) {
-            let top = runner
-                .world()
-                .voxels()
-                .top_solid_z(column, row)
-                .expect("ground");
-            edits.extend(((top + 1)..=level).map(|z| ([column, row, z], Material::STONE)));
-            edits.extend(((level + 1)..=top).map(|z| ([column, row, z], Material::AIR)));
-        }
-    }
-    set_voxels(&mut runner, &edits);
+    let strip =
+        ((x - 44)..=(x + 6)).flat_map(|column| ((y - 1)..=(y + 1)).map(move |r| [column, r]));
+    level_ground(&mut runner, strip, level);
     let world = runner.world_mut();
     let home = core(world, OURS);
     let at = on(world, x, y);
@@ -1976,4 +1982,543 @@ fn trusted_of(save: &mut Snapshot) -> &mut UnconfirmedRow {
 fn lost_of(save: &mut Snapshot) -> &mut LastReportRow {
     let mut rows = save.last_reports.iter_mut();
     rows.find(|row| row.6 == 1).expect("lost")
+}
+
+/// The news of `kind` that `held` holds.
+fn news_of(held: &[News], kind: NewsKind) -> Vec<News> {
+    held.iter()
+        .filter(|news| news.kind == kind)
+        .copied()
+        .collect()
+}
+
+/// The lines of `kind` told to seat 0.
+fn lines(feed: &[Event], kind: EventKind) -> Vec<Event> {
+    feed.iter()
+        .filter(|event| event.kind == kind && event.seat == Some(OURS))
+        .copied()
+        .collect()
+}
+
+/// [`a_post`] with nothing joined to it and the enemy's raider out of its
+/// sight, and a raider of its own struck down beside it.
+fn a_loss_at_a_lone_post() -> (Field, UnitId, [Fx; 3]) {
+    let mut post = a_post(false, true);
+    let [x, y] = post.middle;
+    let runner = &mut post.runner;
+    let away = on(runner.world(), x, y + 70);
+    put(runner, post.raider, away);
+    let at = on(runner.world(), x - 4, y);
+    let ours = unit(runner.world_mut(), OURS, post.post, UnitKind::Raider, at);
+    held(runner, (ours, at), A_DECISION, &mut Vec::new());
+    kill(runner, ours);
+    play(runner, 2, &mut Vec::new());
+    (post, ours, at)
+}
+
+/// Decided (`sensing.md`, section 7): what a cut-off group saw of its seat's
+/// losses is told when a cable joins it, once, with how long it was carried.
+#[test]
+fn a_join_tells_what_a_cut_off_group_saw() {
+    let (field, ours, at) = a_loss_at_a_lone_post();
+    let Field {
+        mut runner, post, ..
+    } = field;
+    let lost = news_of(runner.world().beacon_news(post), NewsKind::Lost);
+    assert_eq!(lost.len(), 1);
+    assert_eq!((lost[0].subject, lost[0].at), (asset_of(ours), at));
+    let home = core(runner.world(), OURS);
+    let mut feed = Vec::new();
+    play(&mut runner, 100, &mut feed);
+    assert!(
+        news_of(runner.world().beacon_news(home), NewsKind::Lost).is_empty(),
+        "the seat has not heard"
+    );
+    assert!(lines(&feed, EventKind::LossReported).is_empty());
+    assert!(runner.world_mut().lay_cable_directly(OURS, home, post));
+    play(&mut runner, 200, &mut feed);
+    let told = lines(&feed, EventKind::LossReported);
+    assert_eq!(told.len(), 1, "told once: {told:?}");
+    assert_eq!(told[0].subject, AssetId::of_unit(ours).ok());
+    assert_eq!(told[0].at.map(Position::to_array), Some(at));
+    assert_eq!(told[0].told_at, None, "a join tells it at no one Stake");
+    let line = NewsLine::of_value(told[0].value).expect("a line's value");
+    assert_eq!(line.detail, u32::from(UnitKind::Raider.id()));
+    assert_eq!(
+        line.carried_ms,
+        (told[0].tick.raw() - lost[0].seen) * TICK_MS
+    );
+}
+
+/// What a machine knows of is what its own group's sensors, or its own, see
+/// now; a unit is at a Stake while it stands in its reach; and a commander
+/// stands by a whole group, where its Stakes are its own.
+#[test]
+fn a_machine_sees_by_its_own_group_and_a_commander_stands_by_one() {
+    let Field {
+        mut runner,
+        post,
+        raider,
+        middle: [x, y],
+    } = a_post(false, true);
+    play(&mut runner, 5, &mut Vec::new());
+    let world = runner.world();
+    let theirs = world.units().row_of(raider).expect("it stands");
+    let place = pharmakos_sim::sight::Target::unit(
+        world.rules(),
+        UnitKind::Raider,
+        world.units().positions()[theirs.index()],
+    );
+    let [gun, home] = [post, core(world, OURS)].map(|at| AssetId::of_beacon(at).expect("in range"));
+    assert!(world.machine_sees(gun, place), "the post sees it");
+    assert!(!world.machine_sees(home, place), "the core does not");
+    assert_eq!(world.unit_stands_at(raider), None, "it is in the field");
+
+    let commander = world.commander_of(OURS).expect("a commander");
+    assert!(!world.commander_stands_by(OURS, post));
+    // On the post's far side, out of the core's reach.
+    let [cx, cy] = [0, 1].map(|axis| at_stake(world, core(world, OURS))[axis].floor_voxels());
+    let by = on(
+        world,
+        x + 14 * (x - cx).signum(),
+        y + 14 * (y - cy).signum(),
+    );
+    held(&mut runner, (commander, by), A_DECISION, &mut Vec::new());
+    let world = runner.world();
+    assert!(world.commander_stands_by(OURS, post));
+    assert!(!world.commander_stands_by(OURS, core(world, OURS)));
+    assert!(!world.commander_stands_by(THEIRS, post), "never another's");
+    assert_eq!(world.unit_stands_at(commander), Some(post));
+}
+
+/// Decided: a group keeps `sensing.news_room` pieces of news, and the oldest
+/// makes way for one more, counted.
+#[test]
+fn news_past_its_room_drops_the_oldest_and_counts_it() {
+    let Field {
+        mut runner,
+        post,
+        middle: [x, y],
+        ..
+    } = a_post(false, true);
+    let room = runner.world().rules().sensing().news_room.get();
+    let at = on(runner.world(), x - 4, y);
+    let fell: Vec<u32> = (0..=room)
+        .map(|_| {
+            let ours = unit(runner.world_mut(), OURS, post, UnitKind::Raider, at);
+            held(&mut runner, (ours, at), 2, &mut Vec::new());
+            kill(&mut runner, ours);
+            play(&mut runner, 2, &mut Vec::new());
+            asset_of(ours)
+        })
+        .collect();
+    let (oldest, kept) = fell.split_first().expect("some");
+    let news: Vec<u32> = news_of(runner.world().beacon_news(post), NewsKind::Lost)
+        .iter()
+        .map(|news| news.subject)
+        .collect();
+    assert_eq!(news.len(), kept.len());
+    assert!(!news.contains(oldest) && kept.iter().all(|asset| news.contains(asset)));
+    assert_eq!(runner.world().news_dropped(), 1);
+}
+
+/// Decided (`sensing.md`, section 6): the seat learns at once that a link is
+/// down, and where from the scout that saw the place, once it is home; the line
+/// names the Stake it was told at.
+#[test]
+fn a_cut_a_scout_saw_is_placed_when_the_scout_is_home() {
+    let Field {
+        mut runner,
+        middle: [x, y],
+        ..
+    } = a_post(true, true);
+    let home = core(runner.world(), OURS);
+    let [hx, hy, _] = at_stake(runner.world(), home);
+    let [cx, cy] = [
+        i32::midpoint(x, hx.floor_voxels()),
+        i32::midpoint(y, hy.floor_voxels()),
+    ];
+    let out = on(runner.world(), cx, cy);
+    let scout = unit(runner.world_mut(), OURS, home, UnitKind::Scout, out);
+    held(&mut runner, (scout, out), 5, &mut Vec::new());
+    // Every cable voxel of the columns about the middle.
+    let laid: Vec<([i32; 3], Material)> = (cx - 2..=cx + 2)
+        .flat_map(|column| (cy - 9..=cy + 9).map(move |row| (column, row)))
+        .flat_map(|(column, row)| (0..64).map(move |z| [column, row, z]))
+        .filter(|at| {
+            let held = runner.world().voxels().get(*at);
+            held.is_some_and(|held| held.cable_of().is_some())
+        })
+        .map(|at| (at, Material::AIR))
+        .collect();
+    assert!(!laid.is_empty(), "the cable runs there");
+    for (at, material) in laid {
+        let edit = VoxelEdit::Set {
+            at,
+            material,
+            by: None,
+        };
+        runner.world_mut().request_voxel_edit(edit).expect("filed");
+    }
+    let mut feed = Vec::new();
+    held(&mut runner, (scout, out), 60, &mut feed);
+    assert_eq!(lines(&feed, EventKind::CableCut).len(), 1, "down at once");
+    assert!(lines(&feed, EventKind::CutFound).is_empty(), "and no place");
+    let seen = news_of(runner.world().unit_news(scout), NewsKind::CableCut);
+    assert_eq!(seen.len(), 1, "the scout saw it");
+    let by = at_stake(runner.world(), home);
+    held(&mut runner, (scout, by), A_DECISION, &mut feed);
+    let told = lines(&feed, EventKind::CutFound);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].at.map(Position::to_array), Some(seen[0].at));
+    assert_eq!(told[0].told_at, Some(home));
+    let line = NewsLine::of_value(told[0].value).expect("a line's value");
+    assert!(line.carried_ms > 0, "carried home");
+}
+
+/// Decided (`sensing.md`, section 6): a cable cut where nothing of its Stake's
+/// group sees waits as `cut_unseen`, which names no column; the crew walks the
+/// run, finds the gap and lays it again. A stretch it could not reach it looks
+/// at once the ground lets it. Ground and walls hide a cut from the crew as from
+/// anyone, wherever along the run it is.
+#[test]
+fn a_cut_nobody_saw_names_no_column_until_the_crew_does() {
+    for along in [0, 1, 3, 5, 10] {
+        a_crew_finds_a_hidden_cut(along);
+    }
+}
+
+/// The scene of [`a_cut_nobody_saw_names_no_column_until_the_crew_does`], its gap
+/// and the ridges about it `along` columns further from the crew's Stake.
+fn a_crew_finds_a_hidden_cut(along: i32) {
+    let Field {
+        mut runner,
+        post,
+        raider,
+        middle: [x, y],
+    } = a_post(false, true);
+    let away = on(runner.world(), x, y + 70);
+    put(&mut runner, raider, away);
+    let at = on(runner.world(), x - 40, y);
+    let world = runner.world_mut();
+    world.set_treasury(OURS, Money::new(1_000_000));
+    let crew = world
+        .place_beacon_directly(OURS, at, MandateKind::Build, PRIORITY_NORMAL)
+        .expect("a Stake");
+    world.set_build_settings_directly(
+        crew,
+        BuildSettings {
+            repair_threshold_pct: 0,
+            rebuild_destroyed: true,
+            terraform: Terraform::None,
+        },
+    );
+    assert!(world.lay_cable_directly(OURS, crew, post), "laid");
+    play(&mut runner, 5, &mut Vec::new());
+    assert!(runner.world().is_cable_whole(0));
+    // Ten columns from the crew's Stake, or more, and behind a ridge from it and
+    // from the post.
+    let gap = [x - 30 + along, y];
+    raise_ridge(&mut runner, x - 34 + along, y);
+    raise_ridge(&mut runner, x - 26 + along, y);
+    let world = runner.world_mut();
+    world
+        .add_cable_target_directly(crew, [2, 1])
+        .expect("a target");
+    let drone = unit(world, OURS, crew, UnitKind::BuildDrone, at);
+    let cable = (0..64)
+        .map(|z| [gap[0], gap[1], z])
+        .find(|at| {
+            let held = world.voxels().get(*at);
+            held.is_some_and(|held| held.cable_of().is_some())
+        })
+        .expect("the cable runs there");
+    let edit = VoxelEdit::Set {
+        at: cable,
+        material: Material::AIR,
+        by: None,
+    };
+    world.request_voxel_edit(edit).expect("filed");
+    let known = |runner: &Runner| news_of(runner.world().beacon_news(crew), NewsKind::CableCut);
+    let mut feed = Vec::new();
+    held(&mut runner, (drone, at), 40, &mut feed);
+    assert_eq!(lines(&feed, EventKind::CableCut).len(), 1);
+    assert!(known(&runner).is_empty(), "nobody saw where");
+    let unseen = i64::from(TargetBlocked::CutUnseen.id());
+    let waits: Vec<Event> = lines(&feed, EventKind::BuildTargetBlocked)
+        .into_iter()
+        .filter(|event| event.value & 0xFF == unseen)
+        .collect();
+    assert_eq!(waits.len(), 1, "one wait: {feed:?}");
+    assert_eq!(waits[0].at, None, "and it names no column");
+    play(&mut runner, 400, &mut feed);
+    assert!(
+        known(&runner).is_empty(),
+        "the ridges and the strip's own walls shut the crew out, {along} along"
+    );
+    let level = runner.world().voxels().top_solid_z(x, y).expect("ground");
+    let lanes = ((x - 42)..=(x - 20 + along))
+        .flat_map(|column| [-4, -3, -2, 2, 3, 4].map(|row| [column, y + row]));
+    level_ground(&mut runner, lanes, level);
+    assert!(
+        known(&runner).is_empty(),
+        "nothing at the Stake sees it still, {along} along"
+    );
+    let in_sight = |runner: &Runner, at: [Fx; 3]| {
+        let world = runner.world();
+        let sensor = AssetId::of_unit(drone)
+            .ok()
+            .and_then(|id| world.sensor_of(id));
+        sensor.is_some_and(|sensor| world.sensor_sees(&sensor, Target::place(at)))
+    };
+    let mut found = None;
+    for _ in 0..2_000 {
+        play(&mut runner, 1, &mut feed);
+        if found.is_none() {
+            found = known(&runner).first().copied();
+            assert!(
+                found.is_none_or(|found| in_sight(&runner, found.at)),
+                "the crew sees what it finds, {along} along"
+            );
+        }
+        if runner.world().is_cable_whole(0) {
+            break;
+        }
+    }
+    let found = found.expect("the crew found it");
+    assert_eq!(
+        [found.at[0].floor_voxels(), found.at[1].floor_voxels()],
+        gap
+    );
+    assert!(runner.world().is_cable_whole(0), "and mended it");
+    play(&mut runner, 2, &mut feed);
+    assert!(known(&runner).is_empty(), "a mended cut is no news");
+}
+
+/// Decided (item 372 (7)): a look keeps what kind of unit it is of, in the
+/// field, in a group's picture and in its seat's.
+#[test]
+fn a_look_of_a_raider_says_it_is_a_raider() {
+    let Field {
+        mut runner,
+        post,
+        raider,
+        middle: [x, y],
+    } = a_post(false, true);
+    let asset = asset_of(raider);
+    let near = on(runner.world(), x - 20, y);
+    held(&mut runner, (raider, near), A_DECISION, &mut Vec::new());
+    let raider_id = UnitKind::Raider.id();
+    let look = runner.world().picture_looks(post);
+    let look = look.iter().find(|look| look.asset == asset);
+    assert_eq!(look.map(|look| look.blueprint), Some(raider_id));
+    let home = core(runner.world(), OURS);
+    assert!(runner.world_mut().lay_cable_directly(OURS, home, post));
+    held(&mut runner, (raider, near), 200, &mut Vec::new());
+    let look = told(runner.world(), asset).expect("told");
+    assert_eq!(look.blueprint, raider_id);
+}
+
+/// A save whose group, unit and seat all hold news, and whose Stake was
+/// scanned.
+fn a_save_with_news() -> (Runner, Snapshot) {
+    let (field, _, at) = a_loss_at_a_lone_post();
+    let Field {
+        mut runner,
+        post,
+        middle: [x, y],
+        ..
+    } = field;
+    // A scout leaves the post with what it knows; another brings the core the
+    // news.
+    let (out, by) = (
+        on(runner.world(), x, y - 60),
+        at_stake(runner.world(), core(runner.world(), OURS)),
+    );
+    let world = runner.world_mut();
+    let near = world.standing_point([x - 2, y, 0]);
+    let stays = unit(world, OURS, post, UnitKind::Scout, near);
+    let brings = unit(world, OURS, post, UnitKind::Scout, at);
+    for place in [None, Some((out, by))] {
+        for _ in 0..A_DECISION {
+            let (one, other) = place.unwrap_or((near, at));
+            put(&mut runner, stays, one);
+            put(&mut runner, brings, other);
+            play(&mut runner, 1, &mut Vec::new());
+        }
+    }
+    runner.world_mut().scan_directly(post);
+    play(&mut runner, 1, &mut Vec::new());
+    let save = Snapshot::capture(runner.world()).expect("between ticks");
+    let news = [
+        ("a group", &save.pictures.news_groups),
+        ("a unit", &save.pictures.news_units),
+        ("a seat", &save.pictures.news_seats),
+    ];
+    for (whose, file) in news {
+        assert!(!file.rows.is_empty(), "{whose} holds none");
+    }
+    assert!(save.beacon_scanned_at.iter().any(|tick| *tick > 0));
+    (runner, save)
+}
+
+/// News, a Stake's last scan and how far a crew has looked are saved and hashed
+/// (AGENTS.md section 4.8), and a match resumed plays on to the same chain.
+#[test]
+fn the_news_round_trips_and_is_hashed() {
+    let (mut runner, save) = a_save_with_news();
+    let mut back = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
+    let hash = runner.world().state_hash();
+    assert_eq!(back.world().state_hash(), hash);
+    let again = Snapshot::capture(back.world()).expect("between ticks");
+    assert_eq!(again, save, "saved again as it was");
+    let moved: [(&str, Change); 6] = [
+        ("a group's news", |s| s.pictures.news_groups.rows[0].5 -= 1),
+        ("a unit's news", |s| s.pictures.news_units.rows[0].5 -= 1),
+        ("a seat's news", |s| s.pictures.news_seats.rows[0].5 -= 1),
+        ("where it was", |s| s.pictures.news_groups.rows[0].4[1] += 1),
+        ("what it was", |s| s.pictures.news_groups.rows[0].3 = 1),
+        ("a last scan", |s| {
+            let mut ticks = s.beacon_scanned_at.iter_mut();
+            *ticks.find(|tick| **tick > 0).expect("one scanned") -= 1;
+        }),
+    ];
+    for (what, change) in moved {
+        let mut other = save.clone();
+        change(&mut other);
+        let other = resumed(&other).unwrap_or_else(|error| panic!("{what}: {error}"));
+        assert_ne!(other.world().state_hash(), hash, "{what} is hashed");
+    }
+    for _ in 0..60 {
+        play(&mut runner, 1, &mut Vec::new());
+        play(&mut back, 1, &mut Vec::new());
+        assert_eq!(runner.world().state_hash(), back.world().state_hash());
+    }
+}
+
+/// News no run writes.
+const BROKEN_NEWS: [Broken; 14] = [
+    (
+        "news blocks a count short",
+        |s| {
+            s.pictures.news_groups.len.pop();
+        },
+        ragged,
+    ),
+    (
+        "news blocks a row short",
+        |s| {
+            s.pictures.news_units.rows.pop();
+        },
+        ragged,
+    ),
+    (
+        "one piece of news twice",
+        |s| {
+            let file = &mut s.pictures.news_seats;
+            let row = file.rows[0];
+            file.rows.insert(0, row);
+            file.len[0] += 1;
+        },
+        ragged,
+    ),
+    (
+        "news past a seat's room",
+        |s| {
+            let file = &mut s.pictures.news_seats;
+            let row = file.rows[0];
+            file.rows = (0..10_000)
+                .map(|n| (row.0, n, row.2, row.3, row.4, row.5))
+                .collect();
+            file.len[0] = 10_000;
+        },
+        range,
+    ),
+    (
+        "news kept under another seat's id",
+        |s| s.pictures.news_seats.key[0] = 1,
+        range,
+    ),
+    (
+        "news of a fourth kind",
+        |s| s.pictures.news_groups.rows[0].0 = 4,
+        range,
+    ),
+    (
+        "news of a loss with an actor",
+        |s| s.pictures.news_groups.rows[0].2 = 1,
+        range,
+    ),
+    (
+        "news of a kind of thing past a byte",
+        |s| s.pictures.news_groups.rows[0].3 = 256,
+        range,
+    ),
+    (
+        "news of a hand at no Stake",
+        |s| {
+            let row = &mut s.pictures.news_groups.rows[0];
+            (row.0, row.2, row.3) = (1, 1, 0);
+        },
+        range,
+    ),
+    (
+        "news of a cut between no Stakes",
+        |s| s.pictures.news_groups.rows[0].0 = 2,
+        range,
+    ),
+    (
+        "news seen after the save",
+        |s| s.pictures.news_groups.rows[0].5 = s.tick + 1,
+        range,
+    ),
+    (
+        "a scan after the save",
+        |s| s.beacon_scanned_at[0] = s.tick + 1,
+        range,
+    ),
+    (
+        "news of a hand of the Stake's own seat",
+        |s| a_hand_of(s, OURS),
+        range,
+    ),
+    (
+        "a scan column a row short",
+        |s| {
+            s.beacon_scanned_at.pop();
+        },
+        ragged,
+    ),
+];
+
+/// Must-trip: news no run wrote is refused with the typed refusal.
+#[test]
+fn a_restore_refuses_news_no_run_writes() {
+    let (_, save) = a_save_with_news();
+    let mut theirs = save.clone();
+    a_hand_of(&mut theirs, THEIRS);
+    assert_eq!(theirs.restore_into(&mut world(LONG)), Ok(()));
+    for (what, change, refused) in BROKEN_NEWS {
+        let mut broken = save.clone();
+        change(&mut broken);
+        let error = broken.restore_into(&mut world(LONG)).expect_err(what);
+        assert!(refused(&error), "{what}: {error:?}");
+    }
+
+    // A Stake that fell leaves its row free, with no scan on it.
+    let (_, mut save) = a_fallen_stake_saved();
+    let free = save.beacon_free.iter().position(|free| *free != 0);
+    save.beacon_scanned_at[free.expect("a free row")] = 1;
+    let error = save.restore_into(&mut world(LONG)).expect_err("a scan");
+    assert!(range(&error), "a scan of a free row: {error:?}");
+}
+
+/// A group's first piece of news made word of a hand of `by`'s at a Stake of
+/// seat 0's.
+fn a_hand_of(save: &mut Snapshot, by: SeatId) {
+    let stake = save.beacon_seat.iter().position(|seat| *seat == OURS.raw());
+    let stake = BeaconId::new(save.beacon_id[stake.expect("a Stake")]);
+    let subject = AssetId::of_beacon(stake).expect("an id").raw();
+    let row = &mut save.pictures.news_groups.rows[0];
+    (row.0, row.1, row.2, row.3) = (NewsKind::HandSeen.id(), subject, by.raw(), 0);
 }

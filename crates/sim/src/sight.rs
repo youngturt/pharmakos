@@ -186,9 +186,9 @@ impl Target {
     }
 
     /// The place a seat remembers a thing at, by what the sighting kept of it
-    /// (its [`AssetKind`] and, for a structure, its blueprint). A sighting
-    /// keeps no unit's kind, so a unit's place is drawn to at the lowest top
-    /// any unit kind has: a sensor that would see the shortest unit there
+    /// (its [`AssetKind`] and, for a structure, its blueprint). A unit's place
+    /// is drawn to at the lowest top any unit kind has, whatever kind the
+    /// sighting says it was: a sensor that would see the shortest unit there
     /// sees the place empty of any. An asset of no kind this build names, or
     /// a structure of no blueprint it names, is no target at all (`None`):
     /// nobody sees what the memory cannot say the height of.
@@ -320,7 +320,7 @@ pub fn open_face<C: Columns + ?Sized>(columns: &C, x: i32, y: i32) -> Option<Fac
 
 /// The told rule (the module docs): whether `sensor`, whose looks go to
 /// `holder`, tells `seat` what it sees as it sees it.
-fn tells(sensor: &Sensor, holder: Option<Holder>, seat: SeatId) -> bool {
+pub(crate) fn tells(sensor: &Sensor, holder: Option<Holder>, seat: SeatId) -> bool {
     sensor.seat == seat
         && (speaks_for(holder, seat) || sensor.kind == SensorKind::Unit(UnitKind::Commander))
 }
@@ -626,6 +626,13 @@ impl World {
     pub(crate) fn unit_row_sees(&self, row: usize, target: Target) -> bool {
         self.unit_sensor(row)
             .is_some_and(|sensor| self.sensor_sees(&sensor, target))
+    }
+
+    /// Whether the unit in `row` sees the ground of the column at `(x, y)`
+    /// through its own eyes ([`Sensor::sees_ground`]).
+    pub(crate) fn unit_row_sees_ground(&self, row: usize, x: i32, y: i32) -> bool {
+        self.unit_sensor(row)
+            .is_some_and(|sensor| sensor.sees_ground(self.ground().surface, x, y))
     }
 
     /// Whether the party homed to `home` sees `target` (M7's `sense1a`;

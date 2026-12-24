@@ -343,18 +343,23 @@ decided.*
 
 ## 6. What M5 and M6 called "seen"
 
-*Decided.* Each is re-pointed in the pull request that moves the chains, and named there.
+*Decided.* Each is re-pointed in the pull request that moves the chains, and named there. The first and
+the cable's are built in `sense1b3-news`.
 
 - **A hand at work** puts a Stake in doubt when the Stake's group is told: at once where its own
   sensors see the hand, and when a unit that saw it reports. A report of a hand from before the
-  Stake's last scan makes no new mark. Ground or a wall can hide the hand, so a strip can go unseen,
+  Stake's last scan makes no new mark, and neither does a hand at a Stake something else put in doubt
+  already, seen or reported; the seat is told of the hand all the same (decided). The mark's
+  line says how long the news was carried. Ground or a wall can hide the hand, so a strip can go unseen,
   which M6 was waiting for (item 341 (1)).
 - **A challenge** is the gun's own, and so is the proof it pays.
 - **The Proving House's log, countersigns and witnesses** do not change: a witness is a Stake on the
   network, not in the group.
 - **A cut cable** is told by item 288's rule, with the seat's picture for "its seat sees the column".
   The crew that mends it walks the run and looks, and while the cut is unseen the wait reason names no
-  column (left to this milestone by item 290 (4)).
+  column (left to this milestone by item 290 (4)). It finds what its own eyes see, and what it has
+  walked right up to; what ground or a wall hides from it it walks on to (decided). A cut told late has a line of its own
+  (`cable_cut_found`), so the seat learns at once that a link is down and later where.
 - **The Sensor Spire.** Its pulse tells its own Stake's group. Its licence is earned by losing a beacon
   or a licensed building to a unit the seat had no word of within memory: neither the lost thing's
   group nor the seat had been told. A scout that saw the raid and had not come home was no warning.
@@ -368,7 +373,9 @@ decided.*
   closes (section 3.2). The feed's line carries both times, and the recap lists those reports in the
   order they were told, both in one wording ("Reported at 5:10, seen at 3:40"). The words are in whole
   seconds, so where the two read the same the second is left out, and the line's data keeps it
-  (decided). Carried news joins them with `sense1b3`.
+  (decided). Since `sense1b3-news` the seat's private lines about its machines out of touch and the news
+  below carry both times too, and a line told at one Stake says which (`Event.told_at`). A homecoming has
+  one caption, however many lines come home with it (decided).
 - **What the seat knows of another seat's thing has two ages** (built in `sense2-wire`): how long ago it
   was seen and, where that differs, how long ago the seat was told. A look only a Stake below Vouched or
   one in doubt had is told as unconfirmed. Where a trusted look is kept beside it (section 3.3) the row
@@ -383,16 +390,17 @@ decided.*
   replaces items 279 and 289, under which a seat was told at once what any of its sensors covered. What
   only another field unit or a cut-off group sees is told when its report is, and shown from then as
   remembered, with its age. A
-  scout's find says where in its own line, since the line is the word of the look (item 357 (3)). Until
-  carried news is built (`sense1b3`), an event that only such a sensor saw gives the seat no line at all.
+  scout's find says where in its own line, since the line is the word of the look (item 357 (3)). A world
+  line that only such a sensor saw gives the seat no line then: what of it is news is told when the
+  report is (below).
 - **What the seat remembers has a list of its own** in every view (built in `sense2-seen`; decided, the
   owner can veto). A view's entities are what the seat sees now, and a contact is in one list or the
   other, never both. A remembered row says what the thing was, whose, where it was seen, how long ago, and
   how long ago the seat was told where that differs, and nothing of how it is now: a thing that has fallen
   since stays, as it was seen, until the seat is told (section 3.3). A Stake or a structure leaves the
   list when its place is in sight; a unit leaves it only when the unit itself is, since an empty place
-  says nothing of where it went (item 351 (6)). A look keeps no unit's kind but a commander's, so a
-  remembered unit is told as a unit and no more, unless a mark names its kind. The commander tells the
+  says nothing of where it went (item 351 (6)). A look keeps the unit's kind (built in `sense1b3-news`),
+  so a remembered raider is told as a raider. The commander tells the
   seat what it sees only while it sees it: what it walks away from leaves the view, and comes back
   remembered in the next Lull, or as soon as the commander stands at a Stake that speaks for the seat.
 - **A mark is told on whatever it marks** (built in `sense2-seen`; it closes item 368 (7)'s gap): a unit, a
@@ -402,13 +410,34 @@ decided.*
   doubtful mark never hides a look the seat has had since, which is the one the briefing tells. The row is at
   the mark's own place, the place the seat's guns read, where the mark is the fresher or is as fresh and
   as sure. In a Push and in a Lull alike, the mark of a Stake out of touch puts no row there and is named
-  on nothing in sight.
+  on nothing in sight. A mark made no later than the tick the seat struck its contact off puts no row
+  there either (built in `sense1b3-news`).
 - **An age is told in steps as well as in milliseconds**: fresh, from a minute, from three minutes, and
   older, from five. The gateway names the step on a remembered contact, on the briefing's known guns and
   Stakes and beside each last report, so that the client draws it and compares nothing. The three
   boundaries are the gateway's named placeholders, the owner's at S4's stage demo.
 - **Units and groups carry news as well as contacts**: a hand seen, a cut, a thing lost. The list of
-  kinds is closed and its room stated. Each becomes a feed line when the seat is told.
+  kinds is closed and its room stated. Each becomes a feed line when the seat is told. Built in
+  `sense1b3-news`: a unit and a group keep `sensing.news_room` pieces, the oldest making way for one
+  more and counted, and a thing lost is one of the seat's own, since an enemy's loss is carried by the
+  look struck off.
+- **A private line about a machine out of touch waits for that machine** (item 361 (5); built in
+  `sense1b3-news`; the parts below are decided, the owner can veto):
+  - The machine is the line's subject for most kinds, the gun for its kill, and for an attack that ended
+    or a charge that was lost any raider of the force. The line is told when that machine is in touch, or
+    as the Push closes if the seat's commander stands by the Stake that knows of it.
+  - A line has up to two parts. *The seat's own state* (what it lost, what was stripped, that an attack is
+    over) is told in the next Lull, or once the seat is told that the Stake or the unit fell. *The enemy's
+    part* (whom a gun killed, whose hand, what was marked, and where) waits across a Lull, and is never
+    told once the last Stake or unit that knew of it has fallen.
+  - Until such a line is told the recap counts neither the kill nor its value, in words or in figures.
+    The balance moves at once, and the line that says why waits with the kill.
+  - A share of a kill that no killing shot of the seat's explains (its machine had only wounded the thing)
+    waits with whichever of the seat's machines saw the thing fall. Where none did it is never told, and
+    the recap never counts it: a machine that hit a thing does not know that it fell later.
+  - A loss that nobody saw is told in the next Lull by a line of its own, with no place.
+  - The lines waiting are saved with the match. A seat has room for 256; past it the oldest that tells of
+    an enemy goes first, and each one let go is counted.
 - **What was never told is not in the recap**, and the recap does not say that something is missing. The
   briefing does say how many units are still out, on purpose: you know whom you sent.
 - **The Push view shows what has been told** (item 359 (1), answering item 337 (7)): during a Push the
@@ -444,8 +473,7 @@ decided.*
     touch is not told to have fired, nor its shells to be the seat's. The beacon list, a beacon's own page
     and the briefing's lines of study go by the last report too. The recap is still the Push's picture:
     its count of the seat's losses leaves out what the seat was not told, and the next Lull tells them.
-  - Money and power stay live (items 111, 128 and 351), and a private line with no thing in it waits for
-    carried news (`sense1b3`).
+  - Money and power stay live (items 111, 128 and 351), and so do the commander's own lines.
 - **A last report** (item 359 (1); built in the sim in `sense1b2`; `sense2-wire` tells how long a unit has
   been out, in a Lull, `sense2-seen` says so on the unit itself, and `sense2-push` draws it in a Push). A thing is
   in touch on a tick when what it sees goes straight to the seat's picture (section 3.1), the same test
@@ -501,7 +529,7 @@ decided.*
 | `sense1a` (built, items 353 and 354) | the sim: line of sight, in every place section 2 names (part one), and every machine on its own eyes or its party's (part two) | yes | two each |
 | `reach1` (item 355 (1)) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`) | yes | two |
 | `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then `sense1b2-marks` (built): marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`) and a cut-off Stake's last report after it falls. A report's word, the last reports, a homecoming line's age and an order bringing its target: `sense1b2` (built; it moves the chains because the last reports are hashed, no gun reads the word and it bars no mandate) | yes | two each |
-| `sense1b3` (planned in `m7-plan-3.md`, as are the rows below that name it) | seen gone for every machine (`sense1b3-gone`, the sim; built, item 371); carried news, and the lines of the seat's machines out of touch (`sense1b3-news`, the sim and the gateway) | yes | two each |
+| `sense1b3` (planned in `m7-plan-3.md`, as are the rows below that name it) | seen gone for every machine (`sense1b3-gone`, the sim; built, item 371); carried news, the kind of a remembered unit, and the lines of the seat's machines out of touch (`sense1b3-news`, the sim and the gateway; built, item 375) | yes | two each |
 | `sense1c` (`m7-plan-3.md`) | the sim: a seat's ground (`sense1c-ground`), its graph and times quoted by it (`sense1c-graph`, section 5's fallback built first), walking by it and meeting what was not expected (`sense1c-walk`), the raid's rules (`sense1c-raid`), and rule A with openness (`sense1c-reads`) | yes | two each |
 | `sense1d` (`m7-plan-3.md`) | the Sensor Spire: its kind and licence in every reader (`sense1d-contract`), then the licence earned and the pulse (`sense1d-pulse`) | yes | two each |
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |

@@ -24,12 +24,13 @@
 
 use pharmakos_proto::gp;
 use pharmakos_proto::json;
-use pharmakos_sim::events::{Event, EventKind};
+use pharmakos_sim::events::{Event, EventKind, HandReport, NewsLine};
 use pharmakos_sim::holdfast::{FirstRound, Grade, Press};
 use pharmakos_sim::interpreter::{Plan, PlanError, StepFailed, StepFailure, VisitState};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Hp};
+use pharmakos_sim::news::{HAND_MARKED, NewsKind};
 use pharmakos_sim::power::dark_load;
 use pharmakos_sim::rote::{Machine, REACH_BASIC};
 use pharmakos_sim::runner::{MatchSettings, Runner};
@@ -37,7 +38,7 @@ use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
 use pharmakos_sim::study::{Line, StakeBook, StakeRow};
 use pharmakos_sim::tables::{
-    BeaconId, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitKind,
+    BeaconId, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitId, UnitKind,
 };
 use pharmakos_sim::tamper::{Broken, BrokenBy, Mark, ScanFound, Stripped};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
@@ -1377,11 +1378,18 @@ fn a_commander_that_only_stands_by_is_no_mark() {
     assert!(!in_doubt(runner.world(), fixture.stake));
 }
 
-/// A hand nobody sees is no mark: the same strip at a gun that sees one voxel,
-/// far outside every other sensor of its seat's, is done and told to nobody but
-/// the commander's own seat.
-#[test]
-fn a_hand_no_sensor_of_the_seats_sees_is_no_mark() {
+/// Seat 1's Stake in the field and a Sentry of its that sees one voxel, far
+/// outside every other sensor of its seat's, with seat 0's commander beside it
+/// at the start of a Push, ordered to strip it.
+struct Blind {
+    runner: Runner,
+    stake: BeaconId,
+    gun: StructureId,
+    /// Where the Sentry stands.
+    at: [Fx; 3],
+}
+
+fn a_gun_out_of_sight() -> Blind {
     let mut message = rules().message().clone();
     let structures = message.structures.as_mut().expect("the structures block");
     let sentry = structures.sentry.as_mut().expect("the Sentry's rows");
@@ -1393,7 +1401,8 @@ fn a_hand_no_sensor_of_the_seats_sees_is_no_mark() {
         .place_beacon_directly(ENEMY, here, MandateKind::None, PRIORITY_NORMAL)
         .expect("a beacon for seat 1");
     let out = i32::from(world.rules().sphere_radius_voxels()) + 10;
-    let at = ground(&world, here, 0, out);
+    // Clear of the line from the Stake to its seat's core, where a cable runs.
+    let at = ground(&world, here, out, 0);
     let gun = world
         .raise_structure(ENEMY, stake, StructureKind::Sentry, at)
         .expect("a Sentry");
@@ -1402,13 +1411,205 @@ fn a_hand_no_sensor_of_the_seats_sees_is_no_mark() {
         .expect("the stand-down rote installs");
     let beside = ground(&world, at, 3, 0);
     stand(&mut world, beside);
-    let mut runner = push(world, plan(&strip_at(column(at)), Some(stake)));
+    Blind {
+        runner: push(world, plan(&strip_at(column(at)), Some(stake))),
+        stake,
+        gun,
+        at,
+    }
+}
+
+/// A hand nobody sees is no mark: the strip is done, and told to nobody but the
+/// commander's own seat.
+#[test]
+fn a_hand_no_sensor_of_the_seats_sees_is_no_mark() {
+    let Blind {
+        mut runner,
+        stake,
+        gun,
+        ..
+    } = a_gun_out_of_sight();
     let mut feed = Vec::new();
     until_working(&mut runner, &mut feed);
     play(&mut runner, MACHINE + 20, &mut feed);
     assert!(stripped(runner.world(), gun), "{:?}", failures(&feed));
     assert!(marks(&feed).is_empty());
     assert!(!in_doubt(runner.world(), stake));
+}
+
+/// Play `ticks` ticks with `unit` put back at `at` before each.
+fn hold(runner: &mut Runner, (unit, at): (UnitId, [Fx; 3]), ticks: u32, feed: &mut Vec<Event>) {
+    for _ in 0..ticks {
+        assert!(runner.world_mut().place_unit_directly(unit, at), "put");
+        play(runner, 1, feed);
+    }
+}
+
+/// The hand [`Blind`]'s commander is, seen by a scout of seat 1's alone, which
+/// is still in the field.
+fn seen_by_a_scout(blind: &mut Blind, feed: &mut Vec<Event>) -> UnitId {
+    let (runner, stake) = (&mut blind.runner, blind.stake);
+    let out = ground(runner.world(), blind.at, 0, 6);
+    let scout = runner
+        .world_mut()
+        .field_unit(ENEMY, stake, UnitKind::Scout, out)
+        .expect("a scout");
+    while stage(runner) != VisitState::Tampering {
+        hold(runner, (scout, out), 1, feed);
+    }
+    hold(runner, (scout, out), MACHINE + 20, feed);
+    let news = runner.world().unit_news(scout);
+    assert_eq!(news.len(), 1, "it saw the hand: {news:?}");
+    assert_eq!(
+        (news[0].kind, news[0].actor),
+        (NewsKind::HandSeen, SEAT.raw())
+    );
+    scout
+}
+
+/// Decided (`sensing.md`, section 6): a hand seen by a scout in the field alone
+/// puts its Stake in doubt when the scout is home and tells it, and not before;
+/// the mark says how long it was carried.
+#[test]
+fn a_hand_only_a_scout_saw_marks_the_stake_when_the_scout_is_home() {
+    let mut blind = a_gun_out_of_sight();
+    let mut feed = Vec::new();
+    let scout = seen_by_a_scout(&mut blind, &mut feed);
+    let Blind {
+        mut runner,
+        stake,
+        at,
+        ..
+    } = blind;
+    assert!(marks(&feed).is_empty(), "not while the scout is out");
+    assert!(!in_doubt(runner.world(), stake));
+    let seen = runner.world().unit_news(scout)[0].seen;
+    let home = beacon_at(runner.world(), stake);
+    hold(&mut runner, (scout, home), 12, &mut feed);
+    assert!(in_doubt(runner.world(), stake));
+    let hand = Mark::HandSeen {
+        by: SEAT,
+        machine: Some(StructureKind::Sentry),
+    };
+    assert_eq!(marks(&feed), vec![hand]);
+    let told = of_kind(&feed, EventKind::MarkedAgainst)[0];
+    assert_eq!(
+        told.at.map(|at| column(at.to_array())),
+        Some(column(at)),
+        "where the hand worked"
+    );
+    assert_eq!(told.told_at, Some(stake));
+    assert_eq!(
+        Mark::carried_ms(told.value),
+        Some((told.tick.raw() - seen) * 50),
+        "how long it was carried"
+    );
+    assert!(
+        of_kind(&feed, EventKind::HandReported).is_empty(),
+        "the mark says it"
+    );
+}
+
+/// Decided (`sensing.md`, section 6): word of a hand from before the Stake's
+/// last scan makes no mark: the scan mended what it left. The seat is told of
+/// the hand all the same once the word reaches it.
+#[test]
+fn a_hand_from_before_the_last_scan_makes_no_mark() {
+    let mut blind = a_gun_out_of_sight();
+    let mut feed = Vec::new();
+    let scout = seen_by_a_scout(&mut blind, &mut feed);
+    let Blind {
+        mut runner, stake, ..
+    } = blind;
+    runner.world_mut().scan_directly(stake);
+    let home = beacon_at(runner.world(), stake);
+    hold(&mut runner, (scout, home), 12, &mut feed);
+    assert!(marks(&feed).is_empty());
+    assert!(!in_doubt(runner.world(), stake));
+    let known = runner.world().beacon_news(stake);
+    assert_eq!(known.len(), 1, "its group knows of the hand");
+    let core = core(runner.world(), ENEMY);
+    assert!(runner.world_mut().lay_cable_directly(ENEMY, core, stake));
+    play(&mut runner, 200, &mut feed);
+    let told = of_kind(&feed, EventKind::HandReported);
+    assert_eq!(told.len(), 1, "told by the join: {told:?}");
+    assert_eq!(told[0].subject, AssetId::of_beacon(stake).ok());
+    let line = NewsLine::of_value(told[0].value).expect("a line's value");
+    assert_eq!(
+        HandReport::of_detail(line.detail),
+        Some(HandReport {
+            by: SEAT,
+            machine: Some(StructureKind::Sentry)
+        })
+    );
+    assert!(marks(&feed).is_empty(), "and marks nothing still");
+    assert!(!in_doubt(runner.world(), stake));
+}
+
+/// Join the fixture's `stake` to its seat's core by way of a second Stake, clear
+/// of the autocannon, which stands on the straight run.
+fn join_to_the_core(world: &mut World, stake: BeaconId) {
+    let aside = ground(world, beacon_at(world, stake), -12, 0);
+    let by = world
+        .place_beacon_directly(ENEMY, aside, MandateKind::None, PRIORITY_NORMAL)
+        .expect("a second beacon for seat 1");
+    let home = core(world, ENEMY);
+    for [near, far] in [[stake, by], [home, by]] {
+        assert!(world.lay_cable_directly(ENEMY, near, far));
+    }
+}
+
+/// Decided (`sensing.md`, section 6): a Stake is marked once while it is in
+/// doubt, and its seat is told all the same of a hand its sensors see there
+/// when something else put it in doubt.
+#[test]
+fn a_hand_seen_at_a_stake_in_doubt_already_is_told_and_marks_nothing() {
+    for doubted in [false, true] {
+        let mut fixture = fixture();
+        let stake = fixture.stake;
+        if doubted {
+            assert!(fixture.world.doubt_directly(stake));
+        }
+        let route = fixture.strip_the_sentry();
+        let mut runner = push(fixture.world, plan(&route, Some(stake)));
+        let mut feed = Vec::new();
+        until_working(&mut runner, &mut feed);
+        play(&mut runner, MACHINE + 20, &mut feed);
+        assert_eq!(marks(&feed).len(), usize::from(!doubted));
+        let known = runner.world().beacon_news(stake);
+        assert_eq!(known.len(), 1, "its group knows of the hand");
+        assert_eq!(
+            known[0].detail & HAND_MARKED != 0,
+            !doubted,
+            "marked for it, or not"
+        );
+        join_to_the_core(runner.world_mut(), stake);
+        play(&mut runner, 20, &mut feed);
+        let told = of_kind(&feed, EventKind::HandReported);
+        assert_eq!(told.len(), usize::from(doubted), "{told:?}");
+        assert_eq!(marks(&feed).len(), usize::from(!doubted));
+    }
+}
+
+/// The same of a Stake in touch, whose sensors tell its seat: one line for the
+/// hand, as it is seen.
+#[test]
+fn a_hand_seen_at_a_doubted_stake_in_touch_is_told_at_once_and_once() {
+    let mut fixture = fixture();
+    let stake = fixture.stake;
+    join_to_the_core(&mut fixture.world, stake);
+    assert!(fixture.world.doubt_directly(stake));
+    let route = fixture.strip_the_sentry();
+    let mut runner = push(fixture.world, plan(&route, Some(stake)));
+    let mut feed = Vec::new();
+    until_working(&mut runner, &mut feed);
+    assert_eq!(of_kind(&feed, EventKind::HandReported).len(), 1, "at once");
+    play(&mut runner, MACHINE + 20, &mut feed);
+    let told = of_kind(&feed, EventKind::HandReported);
+    assert_eq!(told.len(), 1, "once: {told:?}");
+    let line = NewsLine::of_value(told[0].value).expect("a line's value");
+    assert_eq!(line.carried_ms, 0, "nobody carried it");
+    assert!(marks(&feed).is_empty());
 }
 
 #[test]

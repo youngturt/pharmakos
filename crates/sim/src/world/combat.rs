@@ -3573,6 +3573,13 @@ impl World {
             return;
         }
         self.count_loss(seat);
+        let holder = match target {
+            DamageTarget::Unit(_) => self.holder_of_unit_row(index),
+            DamageTarget::Structure(_) => self.holder_of_structure_row(index),
+            DamageTarget::Beacon(_) => None,
+        };
+        let in_touch = crate::sight::speaks_for(holder, seat);
+        self.note_fallen(seat, asset, kind_id, at, (holder, in_touch));
         let salvage = crate::economy::percent_of(cost, self.rules.combat().salvage_percent);
         if salvage.raw() > 0 {
             self.leave_wreck(at, salvage);
