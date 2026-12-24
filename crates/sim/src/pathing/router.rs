@@ -66,6 +66,7 @@ use crate::math::fixed::{Angle, Fx};
 use crate::math::quantity::{Hp, TICK_HZ};
 use crate::pathing::MAX_ROUTE_NODES;
 use crate::pathing::clusters::Clusters;
+use crate::pathing::graph::Graph;
 use crate::pathing::route::{NoPath, RouteOutcome};
 use crate::pathing::search::{Misfit, Scratch};
 use crate::pathing::surface::{Node, Surface};
@@ -533,9 +534,9 @@ impl Router {
         if !scratch.serves(surface, clusters) {
             return Err(Misfit);
         }
+        let graph = Graph::clear(surface, clusters);
         Ok(self.serve_in(
-            surface,
-            clusters,
+            |_| Some(graph),
             scratch,
             (positions, destinations),
             cap,
@@ -543,13 +544,13 @@ impl Router {
         ))
     }
 
-    /// [`Router::serve_costed`] in a scratch already held to
-    /// [`Scratch::serves`]: behind that door, or the world's own, which a
-    /// tick holds to its graph as it opens (`World::begin_tick`).
-    pub(crate) fn serve_in<'z>(
+    /// [`Router::serve_costed`] over the graph `graph_of` gives each unit, in a
+    /// scratch already held to [`Scratch::serves`]: behind that door, or the
+    /// world's own, which a tick holds to its graph as it opens
+    /// (`World::begin_tick`). A unit it gives none is unplaced.
+    pub(crate) fn serve_in<'g, 'z>(
         &mut self,
-        surface: &Surface,
-        clusters: &Clusters,
+        graph_of: impl Fn(u32) -> Option<Graph<'g>>,
         scratch: &mut Scratch,
         (positions, destinations): (&[[Fx; 3]], &[[Fx; 3]]),
         cap: u32,
@@ -576,12 +577,15 @@ impl Router {
             if self.state(unit) != WalkState::Waiting {
                 continue;
             }
-            let start = node_at(surface, positions, unit);
-            let goal = node_at(surface, destinations, unit);
+            let placed = graph_of(unit).and_then(|graph| {
+                let start = node_at(graph.surface, positions, unit)?;
+                let goal = node_at(graph.surface, destinations, unit)?;
+                Some((graph, start, goal))
+            });
             served = served.saturating_add(1);
             self.served_total = self.served_total.saturating_add(1);
             self.served_this_tick.push(unit);
-            let (Some(start), Some(goal)) = (start, goal) else {
+            let Some((graph, start, goal)) = placed else {
                 self.no_path.count(NoPath::Unplaced);
                 self.set_state(unit, WalkState::Sealed);
                 self.set_route_len(unit, 0, 0, 0, false);
@@ -592,8 +596,8 @@ impl Router {
             };
             let mut buffer = core::mem::take(&mut self.buffer);
             let outcome = crate::pathing::route::route_served(
-                surface,
-                clusters,
+                graph.surface,
+                graph.clusters,
                 scratch,
                 (start, goal),
                 costs(unit),
@@ -673,10 +677,11 @@ impl Router {
     /// What keeps this from being the repath loop item 60 rules out is that it
     /// runs only on a tick whose repair changed the graph, and only for a unit
     /// the oracle has changed its mind about.
-    pub fn rearm_sealed(
+    ///
+    /// Each unit is asked over the graph `graph_of` gives it, the one it walks.
+    pub fn rearm_sealed<'g>(
         &mut self,
-        surface: &Surface,
-        clusters: &Clusters,
+        graph_of: impl Fn(u32) -> Option<Graph<'g>>,
         repaired: &[u16],
         positions: &[[Fx; 3]],
         destinations: &[[Fx; 3]],
@@ -688,12 +693,11 @@ impl Router {
         let mut unit: u32 = 0;
         while unit < self.len() {
             if self.state(unit) == WalkState::Sealed {
-                let here = node_at(surface, positions, unit);
-                let there = node_at(surface, destinations, unit);
-                let freed = match (here, there) {
-                    (Some(here), Some(there)) => clusters.connected(surface, here, there),
-                    _ => false,
-                };
+                let freed = graph_of(unit).is_some_and(|graph| {
+                    node_at(graph.surface, positions, unit)
+                        .zip(node_at(graph.surface, destinations, unit))
+                        .is_some_and(|(here, there)| graph.connected(here, there))
+                });
                 if freed {
                     self.set_state(unit, WalkState::Waiting);
                     rearmed = rearmed.saturating_add(1);

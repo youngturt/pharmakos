@@ -551,10 +551,8 @@ fn nearest_on_column(surface: &Surface, ordinal: u32) -> [i32; 2] {
     let id = pharmakos_sim::tables::BeaconId::new(beacons.ids().get(row).copied().expect("an id"));
     let centre = beacons.positions().get(row).copied().expect("a position");
     let tally = pharmakos_sim::seams::UnitTally::new();
-    let ground = lend(world, &tally);
-    let mut scratch =
-        pharmakos_sim::pathing::Scratch::for_map(world.surface(), world.clusters().size())
-            .expect("a search scratch");
+    let ground = lend(world, SeatId::new(0), &tally).expect("seat 0 plays");
+    let mut scratch = world.new_scratch().expect("a search scratch");
     let reference: pharmakos_proto::gp::v1::FeatureRef = pharmakos_proto::json::decode_json(
         &pharmakos_proto::json::read(r#"{"vent": {"rank": "NEAREST"}}"#).expect("JSON"),
     )
@@ -1086,10 +1084,8 @@ fn sim_on_miss(
     use pharmakos_gateway::targeting::{Site, lend, spec_of};
     use pharmakos_sim::targeting::on_vent_counted;
     let tally = pharmakos_sim::seams::UnitTally::new();
-    let ground = lend(world, &tally);
-    let mut scratch =
-        pharmakos_sim::pathing::Scratch::for_map(world.surface(), world.clusters().size())
-            .expect("a search scratch");
+    let ground = lend(world, SeatId::new(0), &tally).expect("seat 0 plays");
+    let mut scratch = world.new_scratch().expect("a search scratch");
     let reference: pharmakos_proto::gp::v1::FeatureRef = pharmakos_proto::json::decode_json(
         &pharmakos_proto::json::read(&format!(r#"{{"feature_id": "{far}"}}"#)).expect("JSON"),
     )
@@ -1126,10 +1122,8 @@ fn a_named_vent_outside_the_sphere_matches_nothing_as_the_sim_reports() {
     let (centre, far, far_index) = {
         let world = surface.host().expect("hosted").world();
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = lend(world, &tally);
-        let mut scratch =
-            pharmakos_sim::pathing::Scratch::for_map(world.surface(), world.clusters().size())
-                .expect("a search scratch");
+        let ground = lend(world, SeatId::new(0), &tally).expect("seat 0 plays");
+        let mut scratch = world.new_scratch().expect("a search scratch");
         let reference: pharmakos_proto::gp::v1::FeatureRef = pharmakos_proto::json::decode_json(
             &pharmakos_proto::json::read(
                 r#"{"vent": {"rank": "NEAREST", "coverage": "UNCOVERED"}}"#,
@@ -1257,7 +1251,7 @@ fn covering_beacon_reads_a_spires_grown_sphere() {
     let east = |voxels: i16| [at[0].saturating_add(Fx::from_voxels(voxels)), at[1], at[2]];
     let ring = east(base + 4);
     assert_eq!(
-        pharmakos_gateway::targeting::covering_beacon(&world.ground(), seat, ring),
+        pharmakos_gateway::targeting::covering_beacon(&world.land(), seat, ring),
         None,
         "past the base sphere, no beacon covers it"
     );
@@ -1270,7 +1264,7 @@ fn covering_beacon_reads_a_spires_grown_sphere() {
         )
         .expect("room for a Spire");
     assert_eq!(
-        pharmakos_gateway::targeting::covering_beacon(&world.ground(), seat, ring),
+        pharmakos_gateway::targeting::covering_beacon(&world.land(), seat, ring),
         Some(0),
         "the core's grown sphere covers it"
     );
@@ -1285,7 +1279,7 @@ const SHORT_ROUNDS: u32 = 3;
 
 /// The three planning reads that read the hosted world's pathing graph, as
 /// seat 0 makes them, each answer's `result` with its `_status` footer taken
-/// out (the footer is the clock's, which a resume restarts).
+/// out (the footer is the clock's, which a resume restarts), or its refusal.
 fn graph_reads(surface: &mut Surface, vent: &str) -> Vec<Json> {
     let token = support::seat_token(surface, 0);
     let mut left = LULL_MS;
@@ -1310,14 +1304,16 @@ fn graph_reads(surface: &mut Surface, vent: &str) -> Vec<Json> {
         .iter()
         .map(|(method, params)| {
             let answer = call_in_lull(surface, &token, &mut left, method, params);
-            match result(&answer, method) {
-                Json::Object(fields) => Json::Object(
+            match answer.get("result") {
+                Some(Json::Object(fields)) => Json::Object(
                     fields
-                        .into_iter()
+                        .iter()
                         .filter(|(key, _)| key != "_status")
+                        .cloned()
                         .collect(),
                 ),
-                other => other,
+                Some(other) => other.clone(),
+                None => answer.get("error").cloned().expect("a refusal"),
             }
         })
         .collect()
@@ -1326,7 +1322,7 @@ fn graph_reads(surface: &mut Surface, vent: &str) -> Vec<Json> {
 /// Seat 0's nearest vent by its own `get_map_summary`, and three craters at
 /// the quarters of the route its commander would walk there.
 fn nearest_vent_and_its_way(surface: &mut Surface) -> (String, Vec<[i32; 3]>) {
-    use pharmakos_sim::pathing::{Scratch, route::route};
+    use pharmakos_sim::pathing::{Purpose, route::route};
     let token = support::seat_token(surface, 0);
     let mut left = FIRST_LULL_MS;
     let summary = result(
@@ -1358,12 +1354,14 @@ fn nearest_vent_and_its_way(surface: &mut Surface) -> (String, Vec<[i32; 3]>) {
             i32::try_from(column[1]).expect("a column"),
         )
         .expect("the vent's column");
-    let mut scratch =
-        Scratch::for_map(world.surface(), world.clusters().size()).expect("a scratch");
+    let mut scratch = world.new_scratch().expect("a scratch");
+    let walked = world
+        .graph(SeatId::new(0), Purpose::Walk)
+        .expect("seat 0 plays");
     let mut walk = Vec::new();
     route(
-        world.surface(),
-        world.clusters(),
+        walked.surface,
+        walked.clusters,
         &mut scratch,
         start,
         goal,
@@ -1420,7 +1418,8 @@ fn measured_goals(
         .surface()
         .node_of(cx, cy)
         .expect("the commander's column");
-    let ground = world.ground();
+    let ground =
+        pharmakos_gateway::targeting::ground_told(world, SeatId::new(0)).expect("seat 0 plays");
     let reads = pharmakos_gateway::targeting::feature_reads(world, Some(SeatId::new(0)));
     let goals = reached
         .iter()
@@ -1590,6 +1589,43 @@ fn walls_in(world: &mut pharmakos_sim::world::World, x0: i32) {
     }
 }
 
+/// The opening Lull of a two-seat casual match of `config`, over `world` as it
+/// stands: resumed into a fresh host through the save's one restore.
+fn lull_over(
+    config: &pharmakos_sim::world::WorldConfig,
+    world: &pharmakos_sim::world::World,
+) -> Surface {
+    let bytes = pharmakos_sim::snapshot::Snapshot::capture(world)
+        .expect("a world between ticks")
+        .to_bytes()
+        .expect("it encodes");
+    let mut host = pharmakos_gateway::host::Host::open(config, None).expect("a match");
+    host.resume(&bytes).expect("the walled world resumes");
+    let mut surface = Surface::new(
+        MATCH,
+        support::SEED,
+        support::rules(),
+        FogPolicy::casual(),
+        &[SeatId::new(0), SeatId::new(1)],
+    )
+    .expect("a match id");
+    surface.attach(host).expect("attached");
+    surface
+        .set_phase_remaining_ms(Ms::new(FIRST_LULL_MS))
+        .expect("a custom match takes a countdown");
+    surface.open_lull().expect("the opening Lull");
+    surface
+}
+
+/// Step `world` until seat 0 has taken its turns at the whole map as it stands.
+fn tell_seat_0_all(world: &mut pharmakos_sim::world::World) {
+    let mut enc = pharmakos_sim::encoding::Enc::with_capacity(64 * 1024);
+    world.tell_ground_directly(SeatId::new(0));
+    while !world.grounds().waiting(SeatId::new(0)).is_empty() {
+        let _ = world.step(&mut enc).expect("the tick runs");
+    }
+}
+
 /// **One figure for a walk the router serves in two routes** (S3's `p3fix`,
 /// fix pass 5, item 3): a two-seat casual match whose world has four walls
 /// in a serpentine beside seat 0's commander ([`walls_in`]), resumed into a
@@ -1636,45 +1672,26 @@ fn a_walk_in_two_routes_reads_one_figure_everywhere() {
         sx - 16
     };
     walls_in(&mut world, x0);
-    let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
-        .expect("a world between ticks")
-        .to_bytes()
-        .expect("it encodes");
-    let mut host = pharmakos_gateway::host::Host::open(&config, None).expect("a match");
-    host.resume(&bytes).expect("the walled world resumes");
-    let mut surface = Surface::new(
-        MATCH,
-        support::SEED,
-        support::rules(),
-        FogPolicy::casual(),
-        &[SeatId::new(0), SeatId::new(1)],
-    )
-    .expect("a match id");
-    surface.attach(host).expect("attached");
-    surface
-        .set_phase_remaining_ms(Ms::new(FIRST_LULL_MS))
-        .expect("a custom match takes a countdown");
-    surface.open_lull().expect("the opening Lull");
+    // Seat 0 is told of them: its reads price the ground it knows.
+    tell_seat_0_all(&mut world);
+    let mut surface = lull_over(&config, &world);
 
-    // The sim's own walks on the hosted world: at least one chains.
+    // The walks over the ground seat 0 knows: at least one chains.
     let chained = {
         let world = surface.host().expect("hosted").world();
         let origin = world
             .surface()
             .node_of(sx, sy)
             .expect("the commander's column");
-        let ground = world.ground();
-        let mut scratch = pharmakos_sim::pathing::Scratch::for_map(
-            world.surface(),
-            world.rules().hpa_cluster_voxels(),
-        )
-        .expect("a scratch");
+        let ground =
+            pharmakos_gateway::targeting::ground_told(world, SeatId::new(0)).expect("seat 0 plays");
+        let mut scratch = world.new_scratch().expect("a scratch");
         let walks: Vec<_> = (0..world.features().features().len())
             .filter_map(|index| ground.measure_to(index, origin))
             .filter_map(|goal| {
                 walk_cost(
-                    world.surface(),
-                    world.clusters(),
+                    ground.graph.surface,
+                    ground.graph.clusters,
                     &mut scratch,
                     (origin, goal),
                 )
@@ -1692,6 +1709,149 @@ fn a_walk_in_two_routes_reads_one_figure_everywhere() {
         "::notice::the serpentine: {compared} features compared, {chained} of them walked in more \
          than one route"
     );
+}
+
+/// The three planning reads that quote a way, as seat 0 is answered in the
+/// Lull `surface` stands in: the map summary's features, what a `covering` the
+/// nearest vent resolves to, and the leg from its commander to `to`.
+fn quoted_ways(surface: &mut Surface, to: [i32; 3]) -> [Vec<Json>; 3] {
+    let token = support::seat_token(surface, 0);
+    let [x, y, z] = support::commander_voxel(surface, 0);
+    let voxel = |[x, y, z]: [i32; 3]| format!(r#"{{"voxel":{{"x":{x},"y":{y},"z":{z}}}}}"#);
+    let mut left = FIRST_LULL_MS;
+    let mut read = |method: &str, params: &str, field: &str| {
+        let answer = call_in_lull(surface, &token, &mut left, method, params);
+        array_of(&result(&answer, method), field)
+    };
+    [
+        read("get_map_summary", "{}", "features"),
+        read(
+            "resolve_refs",
+            &format!(
+                r#"{{"playbook_jsonc":{}}}"#,
+                support::quote(&covering_nearest("vent"))
+            ),
+            "refs",
+        ),
+        read(
+            "estimate_route",
+            &format!(r#"{{"waypoints":[{},{}]}}"#, voxel([x, y, z]), voxel(to)),
+            "legs",
+        ),
+    ]
+}
+
+/// Decided: no planning read tells a seat of ground it was not told of. Seat 0's
+/// commander is shut in where it stands by a wall seat 0 never saw, so a walk
+/// goes nowhere: what the map summary, `resolve_refs` and `estimate_route`
+/// answer is, to the byte, what they answer with no wall there. Told of the
+/// wall, the seat is told it reaches nothing.
+#[test]
+fn no_planning_read_knows_a_wall_its_seat_never_saw() {
+    use pharmakos_sim::voxels::{Material, VoxelEdit};
+    let config = pharmakos_sim::world::WorldConfig {
+        match_seed: support::SEED,
+        seats: 2,
+        rules: support::rules(),
+        match_settings: pharmakos_sim::runner::MatchSettings {
+            segment_lengths_ms: vec![SEGMENT_MS],
+            round_limit: 3,
+            first_round: None,
+        },
+    };
+    let mut open = pharmakos_sim::world::World::new(&config).expect("the world generates");
+    let mut walled = pharmakos_sim::world::World::new(&config).expect("the world generates");
+    let commander = walled.commander_of(SeatId::new(0)).expect("a commander");
+    let row = walled.units().row_of(commander).expect("in the table");
+    let at = walled.units().positions().get(row.index()).copied();
+    let [cx, cy, _] = at
+        .expect("a place")
+        .map(pharmakos_sim::math::fixed::Fx::floor_voxels);
+    for (dx, dy) in (-3..=3).flat_map(|dx| (-3..=3).map(move |dy| (dx, dy))) {
+        if i32::max(i32::abs(dx), i32::abs(dy)) != 3 {
+            continue;
+        }
+        let top = walled
+            .voxels()
+            .top_solid_z(cx + dx, cy + dy)
+            .expect("a floor");
+        for z in top + 1..=top + 6 {
+            walled
+                .request_voxel_edit(VoxelEdit::Set {
+                    at: [cx + dx, cy + dy, z],
+                    material: Material::STONE,
+                    by: None,
+                })
+                .expect("the queue has room");
+        }
+    }
+    let mut enc = pharmakos_sim::encoding::Enc::with_capacity(64 * 1024);
+    for world in [&mut open, &mut walled] {
+        let _ = world.step(&mut enc).expect("the tick runs");
+    }
+    assert_eq!(walled.queued_voxel_edits(), 0, "the wall is up");
+
+    let to = {
+        let x = if cx > 192 { cx - 60 } else { cx + 60 };
+        [x, cy, open.voxels().top_solid_z(x, cy).expect("a floor")]
+    };
+    let unwalled = quoted_ways(&mut lull_over(&config, &open), to);
+    let unseen = quoted_ways(&mut lull_over(&config, &walled), to);
+    let reachable = |[features, _, _]: &[Vec<Json>; 3]| {
+        let reached = |entry: &&Json| entry.get("reachable") == Some(&Json::Bool(true));
+        features.iter().filter(reached).count()
+    };
+    let timed = |[_, _, legs]: &[Vec<Json>; 3]| legs.iter().all(|leg| leg.get("ms").is_some());
+    assert!(reachable(&unwalled) > 0, "seat 0 reaches a feature");
+    assert!(timed(&unwalled), "and the leg has a time");
+    for (read, (with, without)) in unseen.iter().zip(&unwalled).enumerate() {
+        assert_eq!(with, without, "read {read} knows of the wall");
+    }
+
+    tell_seat_0_all(&mut walled);
+    let told = quoted_ways(&mut lull_over(&config, &walled), to);
+    assert_eq!(reachable(&told), 0, "it knows it is shut in");
+    assert!(!timed(&told), "and that the leg goes nowhere");
+}
+
+/// Every graph the gateway asks for is the asking seat's: its sources name the
+/// purpose that gives it, and never the walk's, whose ground a seat may not
+/// have been told of.
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "clippy.toml sanctions read_dir when the listing is collected and sorted before use, which is what happens here"
+)]
+fn the_gateway_never_asks_for_the_walks_graph() {
+    let mut folders = vec![support::workspace_root().join("crates/gateway/src")];
+    let mut files = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("a source folder") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    let mut asked = 0;
+    for path in files {
+        let text = std::fs::read_to_string(&path).expect("a source file");
+        let code = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"));
+        for line in code {
+            for (at, _) in line.match_indices("Purpose::") {
+                let name = &line[at + "Purpose::".len()..];
+                assert!(name.starts_with("Estimate"), "{}: {line}", path.display());
+                asked += 1;
+            }
+            assert!(!line.contains("Purpose as"), "{}: {line}", path.display());
+        }
+    }
+    assert!(asked >= 2, "the scan reads the gateway's sources");
 }
 
 /// The match of [`every_lull_reads_and_plays_on_as_its_save_does`], resumed
@@ -1852,10 +2012,12 @@ fn push_cratered_on_its_last_tick(
 /// round 2's `get_map_summary` priced seat 0's walk to `seam_348_31` at
 /// 13 400 ms live and 12 800 ms resumed.
 ///
-/// At each of those Lulls, live and resumed, the four readers price one walk
+/// At rounds 1 and 3, live and resumed, the four readers price one walk
 /// ([`assert_one_measure`]; S3's `p3fix`, the gateway step): the chip's
 /// `travel_ms`, `resolve_refs`' candidates and `estimate_route`'s legs, for
-/// every feature seat 0 reaches, are the walk the router serves.
+/// every feature seat 0 reaches, are the walk the router would serve over the
+/// ground seat 0 knows. At round 2 that ground still holds the wall, and seat
+/// 0 reaches nothing (M7's `sense1c-graph`).
 #[test]
 fn every_lull_reads_and_plays_on_as_its_save_does() {
     let mut surface = support::hosted(2, SHORT_SEGMENT_MS, SHORT_ROUNDS);
@@ -1882,13 +2044,27 @@ fn every_lull_reads_and_plays_on_as_its_save_does() {
         let live = graph_reads(&mut surface, &vent);
         let mut resumed = resumed_from(&surface.lull_save().expect("a Lull saves"));
         let again = graph_reads(&mut resumed, &vent);
-        let compared = assert_one_measure(&mut surface, round, "live");
-        assert_eq!(
-            assert_one_measure(&mut resumed, round, "resumed"),
-            compared,
-            "round {round}: the resumed Lull reaches another set of features"
-        );
-        println!("::notice::round {round}: one measure over {compared} features, live and resumed");
+        if round == 2 {
+            // Seat 0 saw the wall go up. It fell on the Push's last tick, which
+            // no turn of the seat's has told it.
+            let features = live.first().expect("the map summary");
+            assert!(
+                array_of(features, "features")
+                    .iter()
+                    .all(|feature| feature.get("reachable") == Some(&Json::Bool(false))),
+                "round 2: the seat is told of the wall's fall before it knows of it"
+            );
+        } else {
+            let compared = assert_one_measure(&mut surface, round, "live");
+            assert_eq!(
+                assert_one_measure(&mut resumed, round, "resumed"),
+                compared,
+                "round {round}: the resumed Lull reaches another set of features"
+            );
+            println!(
+                "::notice::round {round}: one measure over {compared} features, live and resumed"
+            );
+        }
         for ((method, live), again) in ["get_map_summary", "resolve_refs", "estimate_route"]
             .into_iter()
             .zip(&live)

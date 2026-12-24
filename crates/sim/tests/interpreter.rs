@@ -248,7 +248,7 @@ fn core_at(world: &World, seat: u8) -> [Fx; 3] {
 fn beside(world: &World, at: [Fx; 3], dx: i32, dy: i32) -> [Fx; 3] {
     let [x, y, _] = at;
     world
-        .ground()
+        .land()
         .standing(x.floor_voxels() + dx, y.floor_voxels() + dy)
         .expect("a column on the map")
 }
@@ -341,7 +341,7 @@ fn stage(case: &str, tick: u32, world: &mut World) {
                     (dx * dx + dy * dy, *vy, *vx)
                 })
                 .expect("a vent");
-            let at = world.ground().standing(vx, vy).expect("a vent on the map");
+            let at = world.land().standing(vx, vy).expect("a vent on the map");
             world
                 .raise_structure(SeatId::new(CASE_SEAT), core, StructureKind::Generator, at)
                 .expect("room for a structure");

@@ -11,8 +11,8 @@
 //! unfogged in S1, as targeting's ranking is (decisions-log item 130 (3) (a)),
 //! and each seat-relative field in them is the asking seat's own -- and not
 //! one of them steps anything: `estimate_route` prices its legs through
-//! [`crate::routes::RouteAdapter`], which borrows the hosted world's surface
-//! and clusters and has no `World` in its hand, and it answers only in a Lull
+//! [`crate::routes::RouteAdapter`], which borrows the graph of the asking
+//! seat's own ground and has no `World` in its hand, and it answers only in a Lull
 //! (the owner's "Refuse in a Push", 2026-11-21), its `covering` and `toward`
 //! waypoints included; `get_map_summary`'s features read the hosted world
 //! through the sim's own resolver, borrowed read-only ([`crate::targeting`]),
@@ -837,8 +837,8 @@ impl Surface {
     /// its recap, of the beacons and the spheres as the seat was last told of
     /// them ([`crate::own::LastTold::covers`]). **In a Lull
     /// only**, `travel_ms` and `reachable` are the walk the router serves its
-    /// commander, over the frozen planning world, from where it stands to the
-    /// column "nearest" measures to, priced by the sim's own
+    /// commander, over the frozen planning world as the seat knows its ground,
+    /// from where it stands to the column "nearest" measures to, priced by the sim's own
     /// [`pharmakos_sim::targeting::Ranker`]
     /// ([`pharmakos_sim::pathing::estimate::walk_cost`]; [`crate::targeting`]):
     /// the measure `resolve_refs` binds by and `estimate_route` answers in,
@@ -870,7 +870,7 @@ impl Surface {
             let phase = host.runner().phase();
             crate::own::told_by_report(Viewer::Seat(*seat), phase, &self.fog)
         });
-        let ground = world.ground();
+        let land = world.land();
         // `None` for a caller that is no seat, which is told none of the
         // seat's own members.
         let travel: Option<Travel> = match seat {
@@ -880,8 +880,8 @@ impl Surface {
                 match crate::targeting::commander_point(world, seat) {
                     Some(commander) => {
                         let tally = pharmakos_sim::seams::UnitTally::new();
-                        let ground = crate::targeting::lend(world, &tally);
-                        let mut scratch = host.planning_scratch()?;
+                        let ground = crate::targeting::lend(world, seat, &tally)?;
+                        let mut scratch = host.planning_scratch(seat)?;
                         crate::targeting::ranked(
                             &ground,
                             &mut scratch,
@@ -914,7 +914,7 @@ impl Surface {
                     String::from("covered"),
                     Json::Bool(match by_report {
                         None => read.covered_by.is_some(),
-                        Some(seat) => ground
+                        Some(seat) => land
                             .anchor_point(read.index)
                             .is_some_and(|at| self.last_told.covers(world, seat, at)),
                     }),
@@ -1228,9 +1228,10 @@ impl Surface {
     /// allowance per extra route (lane `p3fix`;
     /// [`pharmakos_sim::pathing::estimate::walk_ticks`]) -- it never steps,
     /// never forks -- through the adapter item 100 (1) puts in this crate,
-    /// over the hosted world's own graph. Never optimistic from the tick the
-    /// route is served (the owner's reading of item 57, 2026-11-21), and a
-    /// fogged leg comes back flagged so the editor draws it dashed and labels
+    /// over the graph of the ground the asking seat knows
+    /// (`docs/design/sensing.md`, section 5). Never optimistic over that
+    /// ground from the tick the route is served (the owner's reading of item
+    /// 57, 2026-11-21), and a fogged leg comes back flagged so the editor draws it dashed and labels
     /// it a bound rather than an ETA (item 57).
     ///
     /// **Only in a Lull** (the owner's answer of 2026-11-21: "Refuse in a
@@ -1292,7 +1293,7 @@ impl Surface {
         }
 
         let host = self.host()?;
-        let routes = host.routes();
+        let routes = host.routes(seat)?;
         let route = pharmakos_plan_core::travel::Route::estimate(&places, &routes);
         // A fault in a query is raised, never drawn as an unreachable leg
         // (`crate::routes`, "A fault is raised").
@@ -1548,9 +1549,9 @@ impl Surface {
             })?,
         };
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = crate::targeting::lend(world, &tally);
+        let ground = crate::targeting::lend(world, seat, &tally)?;
         let found = {
-            let mut scratch = host.planning_scratch()?;
+            let mut scratch = host.planning_scratch(seat)?;
             crate::targeting::ran(pharmakos_sim::targeting::cover(
                 &ground,
                 &mut scratch,
@@ -1622,10 +1623,10 @@ impl Surface {
             })?,
         };
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = crate::targeting::lend(world, &tally);
+        let ground = crate::targeting::lend(world, seat, &tally)?;
         let mut stones: Vec<pharmakos_sim::targeting::StoneCandidate> = Vec::new();
         let found = {
-            let mut scratch = host.planning_scratch()?;
+            let mut scratch = host.planning_scratch(seat)?;
             crate::targeting::ran(pharmakos_sim::targeting::toward_counted(
                 &ground,
                 &mut scratch,

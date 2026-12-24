@@ -15,39 +15,36 @@
 //! > speed and implements it lives in the gateway, T13's, **because plan-core
 //! > has no world**.
 //!
-//! # One graph, the hosted world's
+//! # The asking seat's graph
 //!
-//! [`RouteAdapter`] borrows the hosted world's own [`Surface`] and
-//! [`Clusters`] ([`RouteAdapter::over`]) and searches in the match's one
-//! planning scratch ([`PlanningScratch`]). It used to build a second copy of the graph from the
-//! voxel store and rebuild it at every Lull; that copy is gone (S3's `p3fix`,
-//! the gateway step), for three reasons:
+//! [`RouteAdapter`] borrows the graph the asking seat is answered from
+//! ([`World::graph`] for [`Purpose::Estimate`]): its columns as the seat was
+//! told of them, their decomposition, and the fog price over the columns it has
+//! never seen. It searches in the match's one planning scratch
+//! ([`PlanningScratch`]). The sim keeps that graph for each seat beside the one
+//! every unit walks ([`pharmakos_sim::pathing::graph`]), so nothing here builds
+//! one.
 //!
-//! * **One measure.** `estimate_route` prices a leg at the walk the router
-//!   serves ([`pharmakos_sim::pathing::estimate()`], which for a clear query is
-//!   [`pharmakos_sim::pathing::estimate::walk_cost`]'s walk), and so do
-//!   `get_map_summary`'s `travel_ms` and `resolve_refs`' candidates, through
-//!   the sim's [`pharmakos_sim::targeting::Ranker`], over the world's graph
-//!   ([`crate::targeting`]). Over one graph the four readers -- a chip, a
-//!   binding, a route and the Push -- agree by construction, not because a
-//!   rebuild was remembered: `crates/gateway/tests/targeting.rs`'s
-//!   `every_lull_reads_and_plays_on_as_its_save_does` holds them equal at
-//!   every Lull of a three-round match, live and resumed.
-//! * **The graph is already settled.** The sim settles its graph in the
-//!   phase that edits the terrain (lane `settle`), and nothing steps the
-//!   world in a Lull, so the world's graph *is* the terrain a Lull plans on.
-//!   A copy could only be that graph or a stale one.
-//! * **What the copy bought holds without it.** The copy's case was that
-//!   `estimate_route` should never hold a `World`, so it cannot reach the
-//!   sim's stepping API (AGENTS.md section 3 rule 2, "no dry runs"). The
-//!   adapter holds a [`Surface`] and a [`Clusters`] by shared reference and
-//!   no `World`: a surface answers "is this step legal and what does it
-//!   cost", the clusters "is there a route at all", and neither can step
-//!   anything. The structural answer stands, without 14 MB of second graph
-//!   (item 100 (3)) and a rebuild per Lull.
+//! * **One measure.** `estimate_route`, `get_map_summary`'s `travel_ms` and
+//!   `resolve_refs`' candidates all price the walk the router would serve over
+//!   that one graph ([`pharmakos_sim::pathing::estimate`],
+//!   [`crate::targeting`]), so a chip, a binding and a route agree by
+//!   construction: `crates/gateway/tests/targeting.rs`'s
+//!   `every_lull_reads_and_plays_on_as_its_save_does` holds them equal at every
+//!   Lull of a three-round match, live and resumed. The Push walks the true
+//!   ground, so a walk agrees with them where the seat knows the ground as it
+//!   stands.
+//! * **The graph is already settled.** The sim mends each graph in the tick
+//!   that changes the ground under it, and nothing steps the world in a Lull.
+//! * **No stepping.** The adapter holds a surface, a decomposition and a mask
+//!   by shared reference and no `World`: a surface answers "is this step legal
+//!   and what does it cost", the clusters "is there a route at all", and
+//!   neither can step anything (AGENTS.md section 3 rule 2, "no dry runs").
 //!
-//! Nothing here is a cache of *estimates*: item 61 says there is no estimate,
-//! route or per-unit path cache, and there is none.
+//! Item 61 rules out a cache of estimates, routes or per-unit paths, and there
+//! is none. plan-core asks two questions of each leg, its estimate and whether
+//! it is a bound, and one search answers both, so the adapter keeps the answer
+//! to the last leg it was asked, for the call that made it.
 //!
 //! # One scratch, the hosted match's
 //!
@@ -69,25 +66,10 @@
 //!
 //! # Fog
 //!
-//! [`Fog`] is a mask the **gateway** produces, one entry per column, `true`
-//! where the asking seat has never seen it -- "the sim only prices what it is
-//! handed, which is what keeps fog a per-match server-side policy rather than
-//! something baked into the graph" (`crates/sim/src/pathing/estimate.rs`).
-//!
-//! The sim does compute per-seat vision, through its one sensor interface
-//! (S2's plan, E10), but it keeps no record of which **columns** a seat has
-//! seen: the knowledge store holds sightings of assets, not explored terrain,
-//! and the terrain mask is the knowledge store's (the view feed's own marker
-//! says the same). So there is no mask to hand the estimator yet, and every
-//! query runs [`Fog::Clear`]: a route is priced over the ground as it stands,
-//! voxel edits a seat has not seen included -- accepted until the mask (the
-//! main session's ruling R4 on the reviews of #128). That is stated rather
-//! than hidden: [`RouteAdapter::with_unknown_columns`] is where a mask arrives
-//! when one exists, `is_fogged` answers `false` without a search while there
-//! is none, and the editor therefore draws no dashed leg yet. A mask of "the
-//! seat has seen nothing" would be the opposite mistake -- every leg a bound,
-//! every route priced at 3/2, and an editor full of caveats the world does not
-//! justify.
+//! The mask comes with the seat's graph, one entry a column, `true` where the
+//! seat has never seen it ([`pharmakos_sim::ground::GroundTables::unseen`]). A
+//! leg with a step on such a column is an upper bound: `is_fogged` says so,
+//! plan-core renders it "at most", and the editor draws it dashed.
 //!
 //! # A fault is raised, not read as "no route"
 //!
@@ -107,7 +89,8 @@ use std::cell::{Cell, RefCell, RefMut};
 
 use pharmakos_plan_core::travel::{Estimate, TravelEstimator};
 use pharmakos_proto::gp::v1::Voxel;
-use pharmakos_sim::pathing::{Clusters, Fog, Node, Scratch, Speed, Surface, estimate};
+use pharmakos_sim::pathing::{Graph, Node, Purpose, Scratch, Speed, estimate};
+use pharmakos_sim::tables::SeatId;
 use pharmakos_sim::world::World;
 
 use crate::error::Error;
@@ -160,14 +143,14 @@ impl PlanningScratch {
         }
     }
 
-    /// The scratch, for one search over `surface` and its decomposition
-    /// `clusters`, made now if this is the match's first.
+    /// The scratch, for one search over `graph`, made now if this is the
+    /// match's first.
     ///
-    /// Every caller hands it the hosted world's own surface and
-    /// decomposition, whose shape does not change while a match is hosted (a
-    /// voxel edit moves no column and no cluster's edge, and a resume
-    /// restores into the map its config line generated), so the scratch made
-    /// for the first read fits every later one. That is checked and not
+    /// Every caller hands it a graph of the hosted world's. A match's graphs
+    /// are all of one shape, which does not change while it is hosted (a voxel
+    /// edit moves no column and no cluster's edge, and a resume restores into
+    /// the map its config line generated), so the scratch made for the first
+    /// read fits every later one. That is checked and not
     /// assumed: every loan asks [`Scratch::serves`], because a search over a
     /// scratch sized for another graph ends with a non-answer the caller
     /// could not tell from "no route".
@@ -179,11 +162,7 @@ impl PlanningScratch {
     /// cluster edge do not size one, which the world's own construction would
     /// already have refused; and when the scratch the match holds does not
     /// fit the graph it is asked for.
-    pub fn lend(
-        &self,
-        surface: &Surface,
-        clusters: &Clusters,
-    ) -> Result<RefMut<'_, Scratch>, Error> {
+    pub fn lend(&self, graph: &Graph<'_>) -> Result<RefMut<'_, Scratch>, Error> {
         let mut held = self.scratch.try_borrow_mut().map_err(|_| {
             Error::internal(said!(
                 "a planning read found the match's search scratch already in use"
@@ -195,7 +174,7 @@ impl PlanningScratch {
                     "the count of search scratches a match has made passed what it counts"
                 ))
             })?;
-            *held = Scratch::for_map(surface, clusters.size());
+            *held = Scratch::for_map(graph.surface, graph.clusters.size());
             if held.is_some() {
                 self.made.set(made);
             }
@@ -205,7 +184,7 @@ impl PlanningScratch {
                 "this map and cluster edge do not size a search scratch"
             ))
         })?;
-        if !scratch.serves(surface, clusters) {
+        if !graph.is_served_by(&scratch) {
             return Err(Error::internal(said!(
                 "the match's search scratch does not fit the graph a planning read searches"
             )));
@@ -282,21 +261,35 @@ impl PlanningScratch {
     }
 }
 
-/// The sim's travel estimator over the hosted world's graph, searching in the
-/// match's planning scratch, at the commander's speed.
+/// The graph `seat` is answered from: its own ground's, never the one its
+/// units walk.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a seat the match has not got: a token
+/// names a seat of its match.
+pub(crate) fn graph_told(world: &World, seat: SeatId) -> Result<Graph<'_>, Error> {
+    world
+        .graph(seat, Purpose::Estimate)
+        .ok_or_else(|| Error::internal("a planning read asks for a seat the match has not got"))
+}
+
+/// A leg, and what the sim answered of it.
+type Asked = (Voxel, Voxel, Option<pharmakos_sim::pathing::Estimate>);
+
+/// The sim's travel estimator over the graph one seat is answered from,
+/// searching in the match's planning scratch, at the commander's speed.
 ///
 /// `Debug` by hand: a held fault is an [`Error`] in a `Cell`, which derives
 /// none.
 pub struct RouteAdapter<'a> {
-    surface: &'a Surface,
-    clusters: &'a Clusters,
+    graph: Graph<'a>,
     /// The match's one planning scratch, borrowed for each query
     /// ([`RouteAdapter::query`]) and never held across one.
     scratch: &'a PlanningScratch,
     speed: Speed,
-    /// One entry per column, `true` where the asking seat has never seen it.
-    /// Empty means [`Fog::Clear`] -- see the module docs.
-    unknown: &'a [bool],
+    /// The last leg asked (the module docs, "The asking seat's graph").
+    last: Cell<Option<Asked>>,
     /// The first fault a query met since the last [`RouteAdapter::take_fault`]
     /// (the module docs, "A fault is raised").
     fault: Cell<Option<Error>>,
@@ -306,88 +299,54 @@ impl std::fmt::Debug for RouteAdapter<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("RouteAdapter")
-            .field("nodes", &self.surface.node_count())
-            .field("cluster_voxels", &self.clusters.size())
+            .field("nodes", &self.columns())
+            .field("cluster_voxels", &self.cluster_voxels())
             .field("speed", &self.speed)
-            .field(
-                "fogged_columns",
-                &self.unknown.iter().filter(|hidden| **hidden).count(),
-            )
             .field("scratch", self.scratch)
             .finish_non_exhaustive()
     }
 }
 
 impl<'a> RouteAdapter<'a> {
-    /// The estimator over `world`'s own graph, searching in `scratch`, at the
-    /// commander's speed, under no fog mask (the module docs, "Fog").
+    /// The estimator over the graph `seat` is answered from in `world`,
+    /// searching in `scratch`, at the commander's speed.
     ///
     /// `speed` is the walker the editor renders a route at, which is the
     /// commander until a playbook names another (item 57). The adapter keeps
-    /// the world's surface and clusters and none of the rest of it.
-    #[must_use]
-    pub fn over(world: &'a World, scratch: &'a PlanningScratch) -> RouteAdapter<'a> {
-        RouteAdapter {
-            surface: world.surface(),
-            clusters: world.clusters(),
-            scratch,
-            speed: Speed::commander_of(world),
-            unknown: &[],
-            fault: Cell::new(None),
-        }
-    }
-
-    /// The same estimator under the asking seat's fog mask: one entry per
-    /// column, `true` where that seat has never seen it.
-    ///
-    /// An empty slice is [`Fog::Clear`]. A slice of the wrong length is
-    /// refused rather than padded, because a short mask would silently price
-    /// the tail of the map as seen.
+    /// the graph and none of the rest of the world.
     ///
     /// # Errors
     ///
-    /// [`crate::error::Code::Internal`] when the mask is neither empty nor one
-    /// entry per column.
-    pub fn with_unknown_columns(self, unknown: &'a [bool]) -> Result<RouteAdapter<'a>, Error> {
-        let nodes = usize::try_from(self.surface.node_count()).map_err(|_| {
-            Error::internal(said!(
-                "this map has more columns than this host's usize counts"
-            ))
-        })?;
-        if !unknown.is_empty() && unknown.len() != nodes {
-            return Err(Error::internal(said!(
-                "a fog mask is one entry per column: this map has {} and the mask has {}",
-                nodes,
-                unknown.len()
-            )));
-        }
-        Ok(RouteAdapter { unknown, ..self })
+    /// [`crate::error::Code::Internal`] for a seat the match has not got.
+    pub fn over(
+        world: &'a World,
+        seat: SeatId,
+        scratch: &'a PlanningScratch,
+    ) -> Result<RouteAdapter<'a>, Error> {
+        Ok(RouteAdapter {
+            graph: graph_told(world, seat)?,
+            scratch,
+            speed: Speed::commander_of(world),
+            last: Cell::new(None),
+            fault: Cell::new(None),
+        })
     }
 
-    /// How many columns the graph has. For a host sizing a fog mask.
+    /// How many columns the graph has.
     #[must_use]
     pub fn columns(&self) -> u32 {
-        self.surface.node_count()
+        self.graph.surface.node_count()
     }
 
     /// The cluster edge the graph was decomposed at, in voxels.
     #[must_use]
     pub const fn cluster_voxels(&self) -> i32 {
-        self.clusters.size()
+        self.graph.clusters.size()
     }
 
     /// The node a voxel's column is, or `None` when the voxel is off the map.
     fn node_of(&self, at: Voxel) -> Option<Node> {
-        self.surface.node_of(at.x, at.y)
-    }
-
-    /// The fog the estimator prices this query under.
-    fn fog(&self) -> Fog<'_> {
-        if self.unknown.is_empty() {
-            Fog::Clear
-        } else {
-            Fog::Unknown(self.unknown)
-        }
+        self.graph.surface.node_of(at.x, at.y)
     }
 
     /// The first fault a query has met since this was last asked, taken, so
@@ -418,34 +377,49 @@ impl<'a> RouteAdapter<'a> {
     /// that does not fit the graph, a scratch already borrowed and a walk the
     /// sim could not price are faults
     /// ([`RouteAdapter::take_fault`]).
-    fn query(&self, start: Voxel, goal: Voxel) -> Option<pharmakos_sim::pathing::Estimate> {
-        let start = self.node_of(start)?;
-        let goal = self.node_of(goal)?;
-        let mut scratch = match self.scratch.lend(self.surface, self.clusters) {
-            Ok(scratch) => scratch,
+    fn query(&self, from: Voxel, to: Voxel) -> Option<pharmakos_sim::pathing::Estimate> {
+        if let Some((start, goal, found)) = self.last.get()
+            && (start, goal) == (from, to)
+        {
+            return found;
+        }
+        match self.search(from, to) {
+            Ok(found) => {
+                self.last.set(Some((from, to, found)));
+                found
+            }
             Err(error) => {
                 self.fault(error);
-                return None;
-            }
-        };
-        match estimate(
-            self.surface,
-            self.clusters,
-            &mut scratch,
-            start,
-            goal,
-            self.fog(),
-            self.speed,
-        ) {
-            Ok(found) => found,
-            Err(error) => {
-                self.fault(Error::internal(said!(
-                    "the sim priced no walk for a route's leg: {}",
-                    crate::error::engine(&error)
-                )));
                 None
             }
         }
+    }
+
+    /// [`RouteAdapter::query`]'s search, or the fault it met.
+    fn search(
+        &self,
+        from: Voxel,
+        to: Voxel,
+    ) -> Result<Option<pharmakos_sim::pathing::Estimate>, Error> {
+        let (Some(start), Some(goal)) = (self.node_of(from), self.node_of(to)) else {
+            return Ok(None);
+        };
+        let mut scratch = self.scratch.lend(&self.graph)?;
+        estimate(
+            self.graph.surface,
+            self.graph.clusters,
+            &mut scratch,
+            start,
+            goal,
+            self.graph.price.fog(),
+            self.speed,
+        )
+        .map_err(|error| {
+            Error::internal(said!(
+                "the sim priced no walk for a route's leg: {}",
+                crate::error::engine(&error)
+            ))
+        })
     }
 }
 
@@ -471,21 +445,20 @@ impl TravelEstimator for RouteAdapter<'_> {
     }
 
     fn is_fogged(&self, start: Voxel, goal: Voxel) -> bool {
-        // No mask, no fogged leg, and no second search to find that out.
-        if self.unknown.is_empty() {
-            return false;
-        }
         self.query(start, goal).is_some_and(|found| found.fogged)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{PlanningScratch, RouteAdapter};
+    use super::{PlanningScratch, RouteAdapter, graph_told};
     use pharmakos_plan_core::travel::TravelEstimator;
     use pharmakos_proto::gp::v1::Voxel;
     use pharmakos_sim::rules::RulesTable;
+    use pharmakos_sim::tables::SeatId;
     use pharmakos_sim::world::{World, WorldConfig};
+
+    const SEAT: SeatId = SeatId::new(0);
 
     fn rules() -> RulesTable {
         RulesTable::load(
@@ -509,17 +482,17 @@ mod tests {
     }
 
     #[test]
-    fn a_route_over_the_generated_map_is_estimated_and_is_not_fogged() {
+    fn a_route_is_estimated_and_is_a_bound_over_ground_never_seen() {
         let world = world();
         let scratch = PlanningScratch::new();
-        let adapter = RouteAdapter::over(&world, &scratch);
+        let adapter = RouteAdapter::over(&world, SEAT, &scratch).expect("seat 0 plays");
         assert!(adapter.columns() > 0);
         assert_eq!(adapter.cluster_voxels(), world.rules().hpa_cluster_voxels());
 
         // The commander and its own core beacon: two places the generator put
         // on the same map for the same seat, so a route between them is a
         // route the match itself depends on.
-        let seat = pharmakos_sim::tables::SeatId::new(0);
+        let seat = SEAT;
         let commander = world.commander_of(seat).expect("seat 0 has a commander");
         let row = world
             .units()
@@ -553,10 +526,12 @@ mod tests {
             found.is_some(),
             "a commander can walk to its own core: {start:?} -> {goal:?}"
         );
-        assert!(
-            !adapter.is_fogged(start, goal),
-            "no vision, no mask, no dashed leg"
-        );
+        assert!(!adapter.is_fogged(start, goal), "the core sees it all");
+        let far = places()
+            .into_iter()
+            .find(|far| adapter.estimate(start, *far).is_some())
+            .expect("a way off the core's ground");
+        assert!(adapter.is_fogged(start, far), "over ground no sensor sees");
         assert!(adapter.take_fault().is_ok(), "no query faulted");
     }
 
@@ -564,41 +539,13 @@ mod tests {
     fn a_voxel_off_the_map_has_no_route_rather_than_a_panic() {
         let world = world();
         let scratch = PlanningScratch::new();
-        let adapter = RouteAdapter::over(&world, &scratch);
+        let adapter = RouteAdapter::over(&world, SEAT, &scratch).expect("seat 0 plays");
         let off = Voxel { x: -1, y: -1, z: 0 };
         let on = Voxel { x: 0, y: 0, z: 0 };
         assert_eq!(adapter.estimate(off, on), None);
         assert_eq!(adapter.estimate(on, off), None);
         assert!(!adapter.is_fogged(off, on));
         assert!(adapter.take_fault().is_ok(), "off the map is an answer");
-    }
-
-    #[test]
-    fn a_fog_mask_of_the_wrong_length_is_refused_rather_than_padded() {
-        let world = world();
-        let scratch = PlanningScratch::new();
-        assert!(
-            RouteAdapter::over(&world, &scratch)
-                .with_unknown_columns(&[])
-                .is_ok(),
-            "empty is Clear"
-        );
-        assert!(
-            RouteAdapter::over(&world, &scratch)
-                .with_unknown_columns(&[true, false])
-                .is_err(),
-            "a short mask would price the tail of the map as seen"
-        );
-        let all = vec![
-            false;
-            usize::try_from(RouteAdapter::over(&world, &scratch).columns())
-                .expect("fits")
-        ];
-        assert!(
-            RouteAdapter::over(&world, &scratch)
-                .with_unknown_columns(&all)
-                .is_ok()
-        );
     }
 
     /// Columns spread over the whole map, corner to corner.
@@ -630,7 +577,7 @@ mod tests {
             .iter()
             .map(|(from, to)| {
                 let scratch = PlanningScratch::new();
-                let adapter = RouteAdapter::over(&world, &scratch);
+                let adapter = RouteAdapter::over(&world, SEAT, &scratch).expect("seat 0 plays");
                 let found = adapter.estimate(*from, *to);
                 assert!(adapter.take_fault().is_ok(), "no query faulted");
                 found
@@ -641,7 +588,7 @@ mod tests {
             "most of the spread is walkable, or this compares nothing: {alone:?}"
         );
         let shared = PlanningScratch::new();
-        let adapter = RouteAdapter::over(&world, &shared);
+        let adapter = RouteAdapter::over(&world, SEAT, &shared).expect("seat 0 plays");
         let forward: Vec<_> = legs
             .iter()
             .map(|(from, to)| adapter.estimate(*from, *to))
@@ -664,6 +611,7 @@ mod tests {
     fn the_scratch_is_made_once_and_lent_one_search_at_a_time() {
         use crate::error::Code;
         let world = world();
+        let told = graph_told(&world, SEAT).expect("seat 0 plays");
         let scratch = PlanningScratch::new();
         assert_eq!(
             scratch.walks().expect("not lent"),
@@ -671,15 +619,10 @@ mod tests {
             "no read has searched, so there is no scratch"
         );
         assert_eq!(scratch.made(), 0, "and none has been made");
-        let lent = scratch
-            .lend(world.surface(), world.clusters())
-            .expect("the first loan");
+        let lent = scratch.lend(&told).expect("the first loan");
         assert_eq!(scratch.made(), 1, "the first loan makes the scratch");
         assert_eq!(
-            scratch
-                .lend(world.surface(), world.clusters())
-                .err()
-                .map(|error| error.code()),
+            scratch.lend(&told).err().map(|error| error.code()),
             Some(Code::Internal),
             "a second loan while the first is out"
         );
@@ -690,7 +633,7 @@ mod tests {
         );
         // A route query while the scratch is lent elsewhere is a fault the
         // caller raises, not an unreachable leg.
-        let adapter = RouteAdapter::over(&world, &scratch);
+        let adapter = RouteAdapter::over(&world, SEAT, &scratch).expect("seat 0 plays");
         let [from, to] = [
             Voxel { x: 8, y: 8, z: 0 },
             Voxel {
@@ -710,10 +653,7 @@ mod tests {
             Some(0),
             "made, and it has priced no walk"
         );
-        assert!(
-            scratch.lend(world.surface(), world.clusters()).is_ok(),
-            "lent again"
-        );
+        assert!(scratch.lend(&told).is_ok(), "lent again");
         assert!(
             adapter.estimate(from, to).is_some(),
             "and the query answers"
@@ -728,40 +668,35 @@ mod tests {
 
     /// A scratch that does not fit the graph it is lent for is refused typed
     /// on that loan and every later one, and nothing is searched in it. The
-    /// match's
-    /// scratch is made for the hosted world's own graph, so the misfit here
-    /// is made by lending it for a decomposition at half the cluster edge,
+    /// match's scratch is made for a graph of its own, so the misfit here is
+    /// made by lending it for a decomposition at half the cluster edge,
     /// which numbers twice the abstract slots the scratch has (the sim's
     /// searches end over such a scratch, S3's `walk3`, but what they answer
     /// is no answer).
     #[test]
     fn a_scratch_that_does_not_fit_the_graph_is_refused_on_every_loan() {
         use crate::error::Code;
-        use pharmakos_sim::pathing::{Clusters, Scratch};
+        use pharmakos_sim::pathing::{Clusters, Graph, Scratch};
         let world = world();
-        let half = world
-            .clusters()
+        let told = graph_told(&world, SEAT).expect("seat 0 plays");
+        let half = told
+            .clusters
             .size()
             .checked_div(2)
             .expect("two divides a cluster edge");
-        let mut own =
-            Scratch::for_map(world.surface(), half).expect("a scratch for the finer graph");
+        let mut own = Scratch::for_map(told.surface, half).expect("a scratch for the finer graph");
         let other = Clusters::new(
-            world.surface(),
-            world.clusters().shape().with_size(half),
+            told.surface,
+            told.clusters.shape().with_size(half),
             &mut own,
         )
         .expect("the finer graph");
         let scratch = PlanningScratch::new();
-        drop(
-            scratch
-                .lend(world.surface(), world.clusters())
-                .expect("made for the world's graph"),
-        );
+        drop(scratch.lend(&told).expect("made for the world's graph"));
         for attempt in 1..=2 {
             assert_eq!(
                 scratch
-                    .lend(world.surface(), &other)
+                    .lend(&Graph::clear(told.surface, &other))
                     .err()
                     .map(|error| error.code()),
                 Some(Code::Internal),
@@ -775,7 +710,7 @@ mod tests {
             "and searches nothing"
         );
         assert!(
-            scratch.lend(world.surface(), world.clusters()).is_ok(),
+            scratch.lend(&told).is_ok(),
             "and the graph it was made for is still served"
         );
     }

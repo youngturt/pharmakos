@@ -296,10 +296,13 @@ decided.*
   takes 1.5 MB a seat, the tick each column was seen on among it, and the news that waits as much
   again. It is saved as its difference from the generated map, and hashed by cluster as the voxels
   are by chunk: a write marks its cluster.
-- **Each seat walks a graph of its own ground**, 33 MB a seat, built once with the map and copied; a
-  restore builds each again, 0.14 s apiece. No graph of the true ground is kept any more, only its
-  heights, which every step is still held to. So a crater nobody saw costs nothing until somebody tells
-  of it.
+- **Each seat has a graph of its own ground**, 33 MB a seat, built once with the map and copied; a
+  restore builds each again, 0.14 s apiece. Built (`sense1c-graph`): what a seat is told of a way is
+  asked of its own graph. What walks still asks the graph of the true ground, kept beside the seats',
+  until `sense1c-walk`; then only the true heights are kept, which every step is still held to, and a
+  crater nobody saw costs nothing until somebody tells of it. A question of a way or of connection
+  says whose it is and whether it is an estimate or a walk; asked for no seat, it has no graph and no
+  answer.
 - **News waits its turn.** What a seat is told of the ground goes into a queue of its own, hashed and
   saved, as it was seen, one entry a cluster: later news of a cluster is laid into its entry, which
   keeps its place. At most two clusters a tick are taken, for all the seats together, each seat's
@@ -341,8 +344,11 @@ decided.*
   as a list, hashed and saved in a stated room: it hands the list to each unit that leaves, so a second
   raid does not walk to the wall the first one met, and tells it to the seat when it is joined again.
 - **The fog price** (3/2) is put on columns the seat has never seen, in choosing a route and in the
-  estimate. It steers; nobody walks slower. Today only the estimate can carry it, and nothing asks
-  it to.
+  estimate. It steers; nobody walks slower. Built in the estimate (`sense1c-graph`): the way is the one
+  a walk would take, each step on a column never seen costs the fog price, and a time with such a step
+  in it is told as "at most". "Nearest" is ranked without it. `sense1c-walk` puts it in choosing a
+  route. A match's first Lull comes before any sensor has looked, so there the cells a seat's
+  sensors stand in sight of count as seen.
 - **Rule A** (item 226 (5)): "nearest" is the soonest walk, over the ground the seat knows, to a place
   it knows of. The sim, `resolve_refs` and `estimate_route` answer alike.
 - **Vents, seams, reach and travel times** answer from the seat's ground, not the live world, and so

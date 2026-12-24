@@ -89,6 +89,7 @@ use crate::ids::Row;
 use crate::knowledge::{AssetId, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Hp, Money, Ms, TICK_HZ};
+use crate::pathing::graph::Purpose;
 use crate::rules::RulesError;
 use crate::tables::{
     BeaconId, ColumnBox, NO_WALL, NO_WORK, SeatId, StructureId, StructureKind, TargetKind, UnitId,
@@ -764,9 +765,9 @@ fn own_point_target_on(world: &World, seat: SeatId, x: i32, y: i32) -> bool {
 
 /// Whether a building of `seat`'s own stands on the column `(x, y)`: one of
 /// its live beacons, or one of its live structures
-/// ([`crate::targeting::Ground::own_building_on`]).
+/// ([`crate::targeting::Land::own_building_on`]).
 pub(crate) fn own_building_on(world: &World, seat: SeatId, x: i32, y: i32) -> bool {
-    world.ground().own_building_on(seat, x, y)
+    world.land().own_building_on(seat, x, y)
 }
 
 /// One of a seat's own live structures, as [`own_structure_on_column`]
@@ -948,7 +949,7 @@ fn occupied(world: &World, at: [i32; 3]) -> bool {
 fn fillable(world: &World, at: [i32; 3]) -> bool {
     let [x, y, _] = at;
     world.voxels().get(at).is_some_and(Material::is_air)
-        && !world.ground().building_on(x, y)
+        && !world.land().building_on(x, y)
         && !world.footings().column(x, y)
 }
 
@@ -962,7 +963,7 @@ fn fillable(world: &World, at: [i32; 3]) -> bool {
 fn level_fillable(world: &World, at: [i32; 3]) -> bool {
     let [x, y, _] = at;
     world.voxels().get(at).is_some_and(Material::is_air)
-        && !world.ground().building_on(x, y)
+        && !world.land().building_on(x, y)
         && !world.footings().contains(at)
 }
 
@@ -1565,7 +1566,7 @@ pub fn build_job(world: &World, unit: usize) -> Option<BuildJob> {
     let seat = seat_of(world, home)?;
     let site = settings_of(world, home)?;
     let class = rank_of(world, unit, UnitKind::BuildDrone, home)?;
-    let here = world.units().positions().get(unit).copied()?;
+    let here = Walker::of(world, unit)?;
     let drone = Drone {
         rank: class.0,
         count: class.1,
@@ -1723,7 +1724,7 @@ pub fn repair_job(world: &World, unit: usize) -> Option<RepairJob> {
     let home = world.units().homes().get(unit).copied()?;
     let seat = seat_of(world, home)?;
     let site = settings_of(world, home)?;
-    let here = world.units().positions().get(unit).copied()?;
+    let here = Walker::of(world, unit)?;
     let healing = world.units().busy_until().get(unit).copied() == Some(HEALING);
     if let Some((patient, at)) = nearest_patient(
         world,
@@ -1759,13 +1760,13 @@ fn nearest_patient(
     beacon: BeaconId,
     seat: SeatId,
     settings: BuildSettings,
-    (here, healing): ([Fx; 3], bool),
+    (here, healing): (Walker, bool),
     skip: Option<usize>,
 ) -> Option<(Patient, [Fx; 3])> {
     let sphere = crate::mandate::Sphere::of(world, beacon)?;
     let mut best: Option<(Sq, u8, usize, Patient, [Fx; 3])> = None;
     let mut consider = |tag: u8, row: usize, patient: Patient, at: [Fx; 3]| {
-        let key = (Sq::between(here, at), tag, row);
+        let key = (Sq::between(here.at, at), tag, row);
         if best.is_none_or(|(d, t, r, _, _)| key < (d, t, r)) {
             best = Some((key.0, tag, row, patient, at));
         }
@@ -2153,7 +2154,7 @@ pub fn repair_shortfall(world: &World, beacon: BeaconId) -> Option<Money> {
     let price = world.rules().wall_cost_per_voxel().raw();
     let mut need = Need::default();
     for unit in drones_of(world, beacon, UnitKind::RepairDrone) {
-        let Some(here) = world.units().positions().get(unit).copied() else {
+        let Some(here) = Walker::of(world, unit) else {
             continue;
         };
         match repair_job(world, unit) {
@@ -2193,7 +2194,7 @@ pub fn build_shortfall(world: &World, beacon: BeaconId) -> Option<Money> {
     let price = world.rules().wall_cost_per_voxel().raw();
     let mut need = Need::default();
     for unit in drones_of(world, beacon, UnitKind::BuildDrone) {
-        let Some(here) = world.units().positions().get(unit).copied() else {
+        let Some(here) = Walker::of(world, unit) else {
             continue;
         };
         if let Some(BuildJob::Voxel(job)) = build_job(world, unit)
@@ -2271,18 +2272,31 @@ const AROUND: [[i32; 2]; 8] = [
     [1, -1],
 ];
 
+/// Whose drone walks, and where it stands.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Walker {
+    seat: SeatId,
+    at: [Fx; 3],
+}
+
+impl Walker {
+    /// The unit in row `unit`.
+    fn of(world: &World, unit: usize) -> Option<Walker> {
+        let units = world.units();
+        Some(Walker {
+            seat: units.seats().get(unit).copied().map(SeatId::new)?,
+            at: units.positions().get(unit).copied()?,
+        })
+    }
+}
+
 /// Whether a walker on `here`'s column can walk to the column `(x, y)`: both
 /// are walkable and the abstract graph joins them (the same two array reads
 /// that refuse a route, item 60).
-fn reachable(world: &World, here: [Fx; 3], x: i32, y: i32) -> bool {
-    let [hx, hy] = crate::targeting::column_of(here);
-    match (
-        world.surface().node_of(hx, hy),
-        world.surface().node_of(x, y),
-    ) {
-        (Some(from), Some(to)) => world.clusters().connected(world.surface(), from, to),
-        _ => false,
-    }
+fn reachable(world: &World, here: Walker, x: i32, y: i32) -> bool {
+    world
+        .graph(here.seat, Purpose::Walk)
+        .is_some_and(|walk| walk.joins(crate::targeting::column_of(here.at), [x, y]))
 }
 
 /// Whether `here` stands beside the column `(x, y)`: within the arrival
@@ -2301,7 +2315,7 @@ fn beside(world: &World, here: [Fx; 3], x: i32, y: i32) -> bool {
 /// A place to stand beside the column `(x, y)` that a walker at `here` can
 /// reach: the first of its eight neighbours, in [`AROUND`]'s order, that is
 /// walkable and joined to `here`'s column. `None` when none is.
-fn stand_beside(world: &World, here: [Fx; 3], x: i32, y: i32) -> Option<[Fx; 3]> {
+fn stand_beside(world: &World, here: Walker, x: i32, y: i32) -> Option<[Fx; 3]> {
     AROUND.iter().find_map(|[dx, dy]| {
         let (sx, sy) = (x.saturating_add(*dx), y.saturating_add(*dy));
         reachable(world, here, sx, sy).then(|| world.standing_point([sx, sy, 0]))
@@ -2312,18 +2326,18 @@ fn stand_beside(world: &World, here: [Fx; 3], x: i32, y: i32) -> Option<[Fx; 3]>
 /// the skeleton's drones were, within the arrival radius of it; or, when its
 /// column cannot be walked to (a footprint levelled above its neighbours, a
 /// wreck in a crater), beside it.
-fn at_work(world: &World, here: [Fx; 3], there: [Fx; 3]) -> bool {
-    if crate::programs::within(here, there, world.arrive_radius()) {
+fn at_work(world: &World, here: Walker, there: [Fx; 3]) -> bool {
+    if crate::programs::within(here.at, there, world.arrive_radius()) {
         return true;
     }
     let [x, y] = crate::targeting::column_of(there);
-    !reachable(world, here, x, y) && beside(world, here, x, y)
+    !reachable(world, here, x, y) && beside(world, here.at, x, y)
 }
 
 /// Walk a drone at `here` toward work standing at `there`: to it while its
 /// column can be walked to, as the skeleton's drones did, and otherwise to a
 /// stand beside it. A drone that can reach neither waits where it is.
-fn go_to_work(world: &mut World, unit: u32, here: [Fx; 3], there: [Fx; 3]) {
+fn go_to_work(world: &mut World, unit: u32, here: Walker, there: [Fx; 3]) {
     let [x, y] = crate::targeting::column_of(there);
     if reachable(world, here, x, y) {
         world.send_unit(unit, there);
@@ -2336,9 +2350,9 @@ fn go_to_work(world: &mut World, unit: u32, here: [Fx; 3], there: [Fx; 3]) {
 
 /// Whether a drone at `here` is at work on the voxel `at`: beside its column,
 /// or on it, a fill setting it on the new ground ([`reseat_buried`]).
-fn at_voxel(world: &World, here: [Fx; 3], at: [i32; 3]) -> bool {
+fn at_voxel(world: &World, here: Walker, at: [i32; 3]) -> bool {
     let [x, y, _] = at;
-    beside(world, here, x, y)
+    beside(world, here.at, x, y)
 }
 
 /// Whether two voxels lie in one column.
@@ -2347,7 +2361,7 @@ const fn same_column([ax, ay, _]: [i32; 3], [bx, by, _]: [i32; 3]) -> bool {
 }
 
 /// Walk a drone at `here` to a stand beside the voxel `at`'s column.
-fn go_to_voxel(world: &mut World, unit: u32, here: [Fx; 3], at: [i32; 3]) {
+fn go_to_voxel(world: &mut World, unit: u32, here: Walker, at: [i32; 3]) {
     let [x, y, _] = at;
     match stand_beside(world, here, x, y) {
         Some(stand) => world.send_unit(unit, stand),
@@ -2623,7 +2637,7 @@ impl World {
 /// idle at home. Called by [`crate::programs::BuildProgram`].
 pub(crate) fn run_build_drone(world: &mut World, unit: u32) {
     let row = crate::math::index::row(unit);
-    let Some(here) = world.units().positions().get(row).copied() else {
+    let Some(here) = Walker::of(world, row) else {
         return;
     };
     let Some(home) = world.units().homes().get(row).copied() else {
@@ -2652,11 +2666,11 @@ pub(crate) fn run_build_drone(world: &mut World, unit: u32) {
 /// Look along a cut cable: walk up to the column `job` looks from until the
 /// drone sees it or stands next to it, then tell what is bare of what it sees of
 /// the stretch, and count that as looked at.
-fn search(world: &mut World, unit: u32, here: [Fx; 3], home: BeaconId, job: SearchJob) {
+fn search(world: &mut World, unit: u32, here: Walker, home: BeaconId, job: SearchJob) {
     let mut looked = job.over[1];
     if let Some((_, [x, y])) = job.from {
         let sees = world.unit_row_sees_ground(crate::math::index::row(unit), x, y);
-        let there = beside(world, here, x, y) && (sees || next_to(here, x, y));
+        let there = beside(world, here.at, x, y) && (sees || next_to(here.at, x, y));
         if !there && stand_beside(world, here, x, y).is_some() {
             go_to_voxel(world, unit, here, [x, y, 0]);
             return;
@@ -2676,7 +2690,7 @@ fn next_to(here: [Fx; 3], x: i32, y: i32) -> bool {
 /// Raise a structure going up: walk to it, then add a tick's hit points
 /// (`structures.build_hp_per_second`), finishing it at full. The skeleton's
 /// build program, unchanged.
-fn raise(world: &mut World, unit: u32, here: [Fx; 3], structure: StructureId, site: [Fx; 3]) {
+fn raise(world: &mut World, unit: u32, here: Walker, structure: StructureId, site: [Fx; 3]) {
     if !at_work(world, here, site) {
         go_to_work(world, unit, here, site);
         return;
@@ -2728,7 +2742,7 @@ fn clear_busy(world: &mut World, row: usize) {
 fn work_voxel(
     world: &mut World,
     unit: u32,
-    here: [Fx; 3],
+    here: Walker,
     home: BeaconId,
     seat: Option<SeatId>,
     job: VoxelJob,
@@ -2872,7 +2886,7 @@ fn tell_cable_laid(
 pub(crate) fn run_repair_drone(world: &mut World, unit: u32) {
     let row = crate::math::index::row(unit);
     let (Some(here), Some(home), Some(carried)) = (
-        world.units().positions().get(row).copied(),
+        Walker::of(world, row),
         world.units().homes().get(row).copied(),
         world.units().carrying().get(row).copied(),
     ) else {
@@ -2938,14 +2952,7 @@ pub(crate) fn run_repair_drone(world: &mut World, unit: u32) {
 /// Repair a patient by a tick's hit points, drawing the step's price
 /// ([`repair_charge`]) from the beacon's repair fund; a step the fund cannot
 /// cover waits. Reaching full announces `asset_repaired`.
-fn heal(
-    world: &mut World,
-    unit: u32,
-    here: [Fx; 3],
-    home: BeaconId,
-    patient: Patient,
-    at: [Fx; 3],
-) {
+fn heal(world: &mut World, unit: u32, here: Walker, home: BeaconId, patient: Patient, at: [Fx; 3]) {
     let drone = crate::math::index::row(unit);
     if !at_work(world, here, at) {
         clear_busy(world, drone);
@@ -3118,7 +3125,7 @@ impl World {
 struct Drone {
     rank: u32,
     count: u32,
-    here: [Fx; 3],
+    here: Walker,
 }
 
 impl Drone {
@@ -3127,7 +3134,7 @@ impl Drone {
     /// reach is passed over rather than held, so one unreachable column never
     /// stalls the rest of its class's work.
     fn reaches(self, world: &World, x: i32, y: i32) -> bool {
-        beside(world, self.here, x, y) || stand_beside(world, self.here, x, y).is_some()
+        beside(world, self.here.at, x, y) || stand_beside(world, self.here, x, y).is_some()
     }
 }
 
@@ -3271,7 +3278,7 @@ impl World {
                     // structure stands there, so a wall is never counted whole
                     // with a gap that a later removal of the target would
                     // leave open for good (decisions-log item 247).
-                    let unfillable = self.ground().building_on(x, y)
+                    let unfillable = self.land().building_on(x, y)
                         || voxel_point([x, y, 0])
                             .is_some_and(|point| crate::mandate::protected(self, beacon, point));
                     if !unfillable {
@@ -3532,7 +3539,7 @@ mod tests {
         super::work_voxel(
             &mut world,
             u32::try_from(unit_row).unwrap_or_else(|_| panic!("a row")),
-            here,
+            super::Walker { seat, at: here },
             core,
             Some(seat),
             super::VoxelJob {
@@ -3581,7 +3588,7 @@ mod tests {
             .top_solid_z(x, y)
             .unwrap_or_else(|| panic!("ground"));
         assert!(world.recycle_beacon(seat, core));
-        assert!(!world.ground().building_on(x, y), "the core is down");
+        assert!(!world.land().building_on(x, y), "the core is down");
         let over = [x, y, ground.saturating_add(1)];
         let anchor = [x, y, ground.saturating_add(3)]
             .map(|axis| Fx::from_voxels(i16::try_from(axis).unwrap_or_else(|_| panic!("axis"))));

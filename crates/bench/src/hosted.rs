@@ -25,6 +25,7 @@ use pharmakos_gateway::surface::Surface;
 use pharmakos_gateway::token::{Subject, Token};
 use pharmakos_proto::json::{self, Json};
 use pharmakos_sim::math::quantity::{Ms, Tick};
+use pharmakos_sim::pathing::Purpose;
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::runner::{Layout, LayoutMachines, LayoutSettings, MatchSettings};
 use pharmakos_sim::tables::SeatId;
@@ -332,7 +333,7 @@ pub fn seat_core(world: &World, seat: SeatId, rules: &RulesTable) -> Result<Core
         id: "b_00".to_owned(),
         at: column,
         extent: [extent(map.size_x)?, extent(map.size_y)?],
-        far: far_point(world, column)?,
+        far: far_point(world, seat, column)?,
     })
 }
 
@@ -342,7 +343,7 @@ pub fn seat_core(world: &World, seat: SeatId, rules: &RulesTable) -> Result<Core
 pub const FAR_REACH: i32 = 45;
 
 /// The column within [`FAR_REACH`] of `core` along each axis, standable and
-/// connected to the core's own column, whose nearest vent (by squared
+/// connected to the core's own column for a walk of `seat`'s, whose nearest vent (by squared
 /// column distance to its anchor) is farthest; ties go to the first in
 /// `(y, x)` order. A pure function of the map, so the far covering kind
 /// walks to the same column on every run (`cert3` fix pass 3, N2 (c)).
@@ -351,11 +352,13 @@ pub const FAR_REACH: i32 = 45;
 ///
 /// # Errors
 ///
-/// [`Error::Layout`] when the core stands on no node, the map holds no
-/// vent, or no column qualifies.
-pub fn far_point(world: &World, core: [i32; 3]) -> Result<[i32; 2], Error> {
+/// [`Error::Layout`] when the match has not got `seat`, the core stands on no
+/// node, the map holds no vent, or no column qualifies.
+pub fn far_point(world: &World, seat: SeatId, core: [i32; 3]) -> Result<[i32; 2], Error> {
     let surface = world.surface();
-    let clusters = world.clusters();
+    let walked = world
+        .graph(seat, Purpose::Walk)
+        .ok_or_else(|| Error::Layout("the match has no such seat".to_owned()))?;
     let home = surface
         .node_of(core[0], core[1])
         .ok_or_else(|| Error::Layout(format!("a core stands on no node at {core:?}")))?;
@@ -394,7 +397,7 @@ pub fn far_point(world: &World, core: [i32; 3]) -> Result<[i32; 2], Error> {
         for x in x0..=x1 {
             let reached = surface
                 .node_of(x, y)
-                .is_some_and(|node| clusters.connected(surface, home, node));
+                .is_some_and(|node| walked.connected(home, node));
             if !reached {
                 continue;
             }

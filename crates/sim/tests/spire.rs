@@ -446,7 +446,7 @@ fn the_sphere_returns_to_its_base_on_the_tick_the_spire_is_destroyed() {
         runner.world().spheres().contains(SEAT, voxel),
         "the grown sphere sees it"
     );
-    assert!(runner.world().ground().inside_own_sphere(SEAT, between));
+    assert!(runner.world().land().inside_own_sphere(SEAT, between));
 
     let structures = runner.world().structures();
     let row = (0..structures.ids().len())
@@ -470,7 +470,7 @@ fn the_sphere_returns_to_its_base_on_the_tick_the_spire_is_destroyed() {
         "the dome collapses that tick"
     );
     assert!(!world.spheres().contains(SEAT, voxel));
-    assert!(!world.ground().inside_own_sphere(SEAT, between));
+    assert!(!world.land().inside_own_sphere(SEAT, between));
     assert!(!world.spire_on(core));
 }
 

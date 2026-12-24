@@ -350,6 +350,22 @@ impl Surface {
             return;
         };
         let top = store.top_solid_z(x, y).unwrap_or(-1);
+        self.write_top(index, top);
+    }
+
+    /// Give the column `node` the top `top`, -1 for none, as a seat knows it
+    /// ([`crate::pathing::graph`]). `true` when it had another.
+    pub(crate) fn set_top(&mut self, node: Node, top: i16) -> bool {
+        let index = crate::math::index::row(node);
+        let changed = self.top.get(index).is_some_and(|held| *held != top);
+        if changed {
+            self.write_top(index, i32::from(top));
+        }
+        changed
+    }
+
+    /// Write one column's top, and whether it can be stood on.
+    fn write_top(&mut self, index: usize, top: i32) {
         let [_, _, sz] = self.size;
         let walkable = top >= 0 && top.saturating_add(self.costs.headroom()) < sz;
         if let Some(slot) = self.top.get_mut(index) {
@@ -359,6 +375,13 @@ impl Surface {
         if let Some(slot) = self.walk.get_mut(index) {
             *slot = walkable;
         }
+    }
+
+    /// The row of `len` columns from `node` on, or `None` past the map: what
+    /// two surfaces of one map are compared by.
+    pub(crate) fn tops_from(&self, node: Node, len: usize) -> Option<&[i16]> {
+        let low = crate::math::index::row(node);
+        self.top.get(low..low.checked_add(len)?)
     }
 
     /// The `k`-th neighbour of `node`, with the cost of stepping to it, or

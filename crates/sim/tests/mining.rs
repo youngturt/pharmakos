@@ -44,6 +44,13 @@ use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::{RulesTable, Urgency, World, WorldConfig, mandate_for};
 use std::path::PathBuf;
 
+/// What a walk of seat 0's is asked of.
+fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
+    world
+        .ground(SeatId::new(0), pharmakos_sim::pathing::Purpose::Walk)
+        .expect("seat 0 plays")
+}
+
 /// The economy tests' seed: seat 0's core stands at (359, 27) beside its
 /// starting seam, `seam_347_29`.
 const SEED: u64 = 0x00A1_B2C3_D4E5_F607;
@@ -632,12 +639,8 @@ fn starting_walk_pops(fixture: &World) -> u64 {
             .copied()
             .expect("the core's row"),
     );
-    let ground = fixture.ground();
-    let mut scratch = pharmakos_sim::pathing::search::Scratch::for_map(
-        fixture.surface(),
-        fixture.clusters().size(),
-    )
-    .expect("the map takes a search");
+    let ground = walk_ground(fixture);
+    let mut scratch = fixture.new_scratch().expect("the map takes a search");
     let mut ranker = pharmakos_sim::targeting::Ranker::new(&ground, origin, |at| at == seam);
     assert!(
         ranker

@@ -1248,7 +1248,7 @@ fn a_fallen_stake_covers_what_it_did_until_its_fall_is_told() {
         let [cx, cy] = column_of_beacon(world, core(world, ME));
         let far = |[x, y]: [i32; 2]| (x - cx).pow(2) + (y - cy).pow(2) > FAR.pow(2);
         let anchor = world
-            .ground()
+            .land()
             .features
             .features()
             .iter()

@@ -20,14 +20,23 @@
 //! and prices travel over them with a search scratch of its own, at the walk
 //! the router serves ([`pharmakos_sim::pathing::estimate::walk_cost`]): the
 //! measure `estimate_route` answers in too, over the same graph
-//! ([`crate::routes`], "One graph"; S3's `p3fix`).
+//! ([`crate::routes`], "The asking seat's graph"; S3's `p3fix`).
 //!
-//! The ground this module reads is [`World::ground`] as the world lends it:
-//! its evaluation-unit meter is `()`, which counts nothing. P1 counts a
-//! decision's work in a tally the sim's decision phase makes and hands down
-//! to that decision alone; the world holds no tally, so a gateway read has
-//! nothing it could count into and nothing to report (dunit part 2).
-//! [`lend`] remains for callers that hand the ground a tally of their own.
+//! # Whose ground
+//!
+//! Every pick, candidate, site and travel here is told to a seat, so each asks
+//! a way of the ground that seat knows ([`ground_told`]), and none of the true
+//! ground, which the Push's walks and bindings are asked of. The two agree
+//! wherever the seat knows the ground as it stands. A read that asks nothing of
+//! a way ([`feature_reads`], which a caller with no seat may ask too) takes
+//! [`World::land`], which has no graph.
+//!
+//! The evaluation-unit meter of what the world lends is `()`, which counts
+//! nothing. P1 counts a decision's work in a tally the sim's decision phase
+//! makes and hands down to that decision alone; the world holds no tally, so a
+//! gateway read has nothing it could count into and nothing to report (dunit
+//! part 2). [`lend`] remains for callers that hand the ground a tally of their
+//! own.
 //!
 //! # The sim's filters, called
 //!
@@ -64,12 +73,13 @@ use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Ms;
 use pharmakos_sim::pathing::estimate::{ServedWalk, walk_ticks};
 use pharmakos_sim::pathing::search::{Misfit, Unanswered};
-use pharmakos_sim::pathing::{Scratch, Speed};
+use pharmakos_sim::pathing::{Purpose, Scratch, Speed};
 use pharmakos_sim::seams::UnitTally;
 use pharmakos_sim::snapshot::Snapshot;
 use pharmakos_sim::tables::{BeaconId, SeatId};
 use pharmakos_sim::targeting::{
-    FeatureSpec, Ground, Ranker, column_of, cover, matches_pick, on_candidate, on_vent_counted,
+    FeatureSpec, Ground, Land, Ranker, column_of, cover, matches_pick, on_candidate,
+    on_vent_counted,
 };
 use pharmakos_sim::voxels::Richness;
 use pharmakos_sim::world::World;
@@ -104,16 +114,28 @@ pub struct FeatureRead {
     pub covered_by: Option<u32>,
 }
 
-/// The world's resolver view, counting its work into `tally`, a tally the
-/// caller makes and reads if it wants the count. The world holds no tally of
-/// its own (see the module docs), so [`World::ground`], which counts into
-/// `()`, is the same view for a caller that reads no count.
-#[must_use]
-pub fn lend<'a>(world: &'a World, tally: &'a UnitTally) -> Ground<'a> {
-    Ground {
-        work: tally,
-        ..world.ground()
-    }
+/// The world's resolver view as `seat` is told of it: its ways are asked of the
+/// ground the seat knows, at the fog price over what it has never seen
+/// ([`World::ground`]).
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a seat the match has not got: a token
+/// names a seat of its match.
+pub fn ground_told(world: &World, seat: SeatId) -> Result<Ground<'_>, Error> {
+    world
+        .ground(seat, Purpose::Estimate)
+        .ok_or_else(|| Error::internal("a planning read asks for a seat the match has not got"))
+}
+
+/// [`ground_told`], counting its work into `tally`, a tally the caller makes
+/// and reads if it wants the count.
+///
+/// # Errors
+///
+/// [`ground_told`]'s.
+pub fn lend<'a>(world: &'a World, seat: SeatId, tally: &'a UnitTally) -> Result<Ground<'a>, Error> {
+    ground_told(world, seat).map(|ground| ground.with_meter(tally))
 }
 
 /// Where `seat`'s commander stands, or `None` when it is dead: the origin a
@@ -143,8 +165,8 @@ pub fn commander_point(world: &World, seat: SeatId) -> Option<[Fx; 3]> {
 /// by a finished Resonance Spire, as the sim's `covering` reads it (S3's plan,
 /// decision 6). Never reads another seat's beacons.
 #[must_use]
-pub fn covering_beacon(ground: &Ground<'_>, seat: SeatId, point: [Fx; 3]) -> Option<u32> {
-    let beacons = ground.beacons;
+pub fn covering_beacon(land: &Land<'_>, seat: SeatId, point: [Fx; 3]) -> Option<u32> {
+    let beacons = land.beacons;
     let rows = beacons.ids().len();
     (0..rows)
         .filter(|row| beacons.seats().get(*row).copied() == Some(seat.raw()))
@@ -161,9 +183,9 @@ pub fn covering_beacon(ground: &Ground<'_>, seat: SeatId, point: [Fx; 3]) -> Opt
                 .copied()
                 .is_some_and(|centre| {
                     pharmakos_sim::spire::inside_at_row(
-                        ground.rules,
+                        land.rules,
                         beacons,
-                        ground.structures,
+                        land.structures,
                         *row,
                         centre,
                         point,
@@ -179,8 +201,8 @@ pub fn covering_beacon(ground: &Ground<'_>, seat: SeatId, point: [Fx; 3]) -> Opt
 /// seat's coverage when there is one.
 #[must_use]
 pub fn feature_reads(world: &World, seat: Option<SeatId>) -> Vec<FeatureRead> {
-    let ground = world.ground();
-    let mut reads: Vec<FeatureRead> = ground
+    let land = world.land();
+    let mut reads: Vec<FeatureRead> = land
         .features
         .features()
         .iter()
@@ -194,11 +216,10 @@ pub fn feature_reads(world: &World, seat: Option<SeatId>) -> Vec<FeatureRead> {
                 grade: feature.grade,
                 x,
                 y,
-                live: ground.is_live(index),
+                live: land.is_live(index),
                 covered_by: seat.and_then(|seat| {
-                    ground
-                        .anchor_point(index)
-                        .and_then(|at| covering_beacon(&ground, seat, at))
+                    land.anchor_point(index)
+                        .and_then(|at| covering_beacon(&land, seat, at))
                 }),
             }
         })
@@ -261,8 +282,8 @@ where
 /// A served walk as the game milliseconds the commander takes to walk it, at
 /// the latest: the sim's own conversion
 /// ([`pharmakos_sim::pathing::estimate::walk_ticks`]), the one
-/// `estimate_route`'s legs are in, of the same walk ([`crate::routes`], "One
-/// graph"), so a chip's figure and a route's agree and neither is ever
+/// `estimate_route`'s legs are in, of the same walk ([`crate::routes`], "The
+/// asking seat's graph"), so a chip's figure and a route's agree and neither is ever
 /// optimistic. `Ok(None)` when the rules table gives the commander no speed,
 /// so it walks nowhere.
 ///
@@ -320,9 +341,11 @@ pub enum Site {
 pub struct Candidate {
     /// Its name.
     pub feature_id: String,
-    /// Game milliseconds from the origin: the walk the router serves there,
-    /// which is what "nearest" ranks by.
+    /// Game milliseconds from the origin: the walk the router serves there.
     pub travel_ms: Ms,
+    /// Whether that walk crosses ground the seat has never seen, which makes
+    /// `travel_ms` an upper bound.
+    pub at_most: bool,
 }
 
 /// What one `gp.v1.FeatureRef` reads now: one `gp.api.v1.ResolvedRef`, plus
@@ -349,6 +372,8 @@ pub struct Resolved {
     /// The wire says which with `ResolvedRef.reachable` (decisions-log item
     /// 133 (3) (i)), and writes `travel_ms` only beside `reachable: true`.
     pub travel_ms: Option<Ms>,
+    /// [`Candidate::at_most`] of that travel; `false` where there is none.
+    pub at_most: bool,
     /// Every reachable candidate that matched, nearest first.
     pub candidates: Vec<Candidate>,
     /// How many features matched before reachability was asked.
@@ -510,6 +535,7 @@ impl Reader<'_> {
                     Candidate {
                         feature_id: self.name(index)?,
                         travel_ms,
+                        at_most: walk.fogged,
                     },
                 ))
             })
@@ -525,7 +551,7 @@ impl Reader<'_> {
             .map_err(|_| Error::internal("the feature table holds more rows than a count names"))
     }
 
-    /// The pick's travel, from the listing it was ranked in.
+    /// Tell `resolved` the pick's travel, from the listing it was ranked in.
     ///
     /// A **ranked** pick (`spec` is "nearest") is always listed: the sim
     /// ranked it with the same [`Ranker`] over the same filter, so a pick the
@@ -537,21 +563,27 @@ impl Reader<'_> {
     /// # Errors
     ///
     /// [`crate::error::Code::Internal`] for a ranked pick the listing lacks.
-    fn travel_of(
+    fn tell_travel(
+        resolved: &mut Resolved,
         listed: &[(usize, Candidate)],
         feature: usize,
         spec: FeatureSpec,
-    ) -> Result<Option<Ms>, Error> {
+    ) -> Result<(), Error> {
         let found = listed
             .iter()
             .find(|(index, _)| *index == feature)
-            .map(|(_, candidate)| candidate.travel_ms);
+            .map(|(_, candidate)| candidate);
         match (spec, found) {
             (FeatureSpec::Nearest { .. }, None) => Err(Error::internal(
                 "the sim ranked a feature its own filter did not list: the pick and the filter \
                  have drifted apart",
             )),
-            (_, found) => Ok(found),
+            (_, None) => Ok(()),
+            (_, Some(candidate)) => {
+                resolved.travel_ms = Some(candidate.travel_ms);
+                resolved.at_most = candidate.at_most;
+                Ok(())
+            }
         }
     }
 
@@ -602,7 +634,7 @@ impl Reader<'_> {
                     .standing(x, y)
                     .ok_or_else(|| Error::internal("the sim chose a covering site off the map"))?;
                 resolved.feature_id = self.name(found.feature)?;
-                resolved.travel_ms = Reader::travel_of(&listed, found.feature, spec)?;
+                Reader::tell_travel(&mut resolved, &listed, found.feature, spec)?;
                 resolved.site_voxel = Some(crate::view::voxel_of(point));
                 Ok(CoveringRead {
                     resolved,
@@ -675,7 +707,7 @@ impl Reader<'_> {
                     .standing(x, y)
                     .ok_or_else(|| Error::internal("the sim chose a `toward` site off the map"))?;
                 resolved.feature_id = self.name(found.feature)?;
-                resolved.travel_ms = Reader::travel_of(&listed, found.feature, spec)?;
+                Reader::tell_travel(&mut resolved, &listed, found.feature, spec)?;
                 resolved.site_voxel = Some(crate::view::voxel_of(point));
                 Ok(CoveringRead {
                     resolved,
@@ -774,7 +806,7 @@ impl Reader<'_> {
         match read {
             Ok(found) => {
                 resolved.feature_id = self.name(found.feature)?;
-                resolved.travel_ms = Reader::travel_of(&listed, found.feature, spec)?;
+                Reader::tell_travel(&mut resolved, &listed, found.feature, spec)?;
             }
             Err(failed) => resolved.failure = Some(failed.reason),
         }
@@ -855,6 +887,7 @@ fn empty(
         kind,
         feature_id: String::new(),
         travel_ms: None,
+        at_most: false,
         candidates: Vec::new(),
         matched: 0,
         failure: None,
@@ -936,7 +969,7 @@ pub fn resolve_playbook(
     plan: &Plan,
     scratch: &mut Scratch,
 ) -> Result<Vec<Resolved>, Error> {
-    let ground = world.ground();
+    let ground = ground_told(world, seat)?;
     let mut reader = Reader {
         world,
         ground,

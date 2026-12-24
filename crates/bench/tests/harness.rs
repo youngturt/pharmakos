@@ -962,10 +962,13 @@ fn a_covering_resolve_serves_longer_walks_from_the_far_point() {
                 + scratch.abstract_expansions().expect("a count")
                 + scratch.visits().expect("a count")
         };
+        let ground = world
+            .ground(seat, pharmakos_sim::pathing::Purpose::Walk)
+            .expect("seat 0 plays");
         let resolve = |scratch: &mut Scratch, from: [i32; 2]| {
             let before = walked(scratch);
             let resolved = cover_counted(
-                &world.ground(),
+                &ground,
                 scratch,
                 seat,
                 at(from),
@@ -980,8 +983,7 @@ fn a_covering_resolve_serves_longer_walks_from_the_far_point() {
             );
             walked(scratch) - before
         };
-        let fresh =
-            || Scratch::for_map(surface, world.clusters().size()).expect("a scratch for the map");
+        let fresh = || world.new_scratch().expect("a scratch for the map");
         let home = [core.at[0], core.at[1]];
         let near = resolve(&mut fresh(), home);
         let mut scratch = fresh();

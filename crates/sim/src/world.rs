@@ -78,6 +78,7 @@ use crate::mapgen::{self, MapError};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Damage, Hp, Money, Ms, Tick};
 use crate::pathing::clusters::Clusters;
+use crate::pathing::graph::{Graph, Graphs, Purpose, SeatGraph};
 use crate::pathing::repair::{RepairReport, Repairer, repair_served};
 use crate::pathing::router::{Router, ServeReport, WalkState};
 use crate::pathing::search::Scratch;
@@ -92,7 +93,7 @@ use crate::tables::{
     StructureId, StructureKind, StructureTable, TargetKind, TargetTable, TargetsFull, UnitId,
     UnitKind, UnitTable, WreckTable,
 };
-use crate::targeting::{Ground, NO_FEATURE};
+use crate::targeting::{Ground, Land, NO_FEATURE};
 use crate::voxels::{Material, VoxelEdit, VoxelStore};
 
 /// The twelve named phases of a tick, in the order they run.
@@ -731,6 +732,9 @@ pub struct World {
     surface: Surface,
     /// The HPA\* decomposition. Derived, as above.
     clusters: Clusters,
+    /// The graph of each seat's own ground, by seat
+    /// ([`crate::pathing::graph`]). Derived from `grounds`, as above.
+    seat_graphs: Vec<SeatGraph>,
     /// The search's buffers, reused across every query of every tick.
     scratch: Scratch,
     /// The repair's working sets, and the dirty-cluster list the voxel phase
@@ -1815,6 +1819,12 @@ impl World {
             ],
             broadphase,
             repairer: Repairer::new(clusters.cluster_count()),
+            // Each seat's ground is the generated map's until it is told
+            // another, so its graph begins as the true one.
+            seat_graphs: vec![
+                SeatGraph::copied(&surface, &clusters);
+                crate::math::index::row(config.seats)
+            ],
             surface,
             clusters,
             scratch,
@@ -1910,6 +1920,7 @@ impl World {
         // M7's `sense1b`: the groups as the founding Stakes stand, so the
         // core speaks for its seat from the first Lull.
         world.regroup();
+        world.open_the_masks();
         Ok(world)
     }
 
@@ -2316,14 +2327,13 @@ impl World {
         &self.features
     }
 
-    /// Everything the resolver reads, borrowed read-only
-    /// ([`crate::targeting::Ground`]). A caller outside the tick -- a gateway
-    /// preview -- brings its own [`Scratch`] for the estimator.
+    /// The world as it stands, borrowed read-only, with no graph in it
+    /// ([`crate::targeting::Land`]): what a caller with no seat reads, and one
+    /// that asks nothing of a way.
     #[must_use]
-    pub fn ground(&self) -> Ground<'_> {
-        Ground {
-            surface: &self.surface,
-            clusters: &self.clusters,
+    pub fn land(&self) -> Land<'_> {
+        Land {
+            heights: &self.surface,
             voxels: &self.voxels,
             features: &self.features,
             beacons: &self.beacons,
@@ -2332,16 +2342,48 @@ impl World {
             rules: &self.rules,
             spiral: &self.spiral,
             // The view a reader outside a decision borrows charges nothing; a
-            // reader that counts lends its own meter (`Ground { work, .. }`).
+            // reader that counts lends its own meter (`Ground::with_meter`).
             work: &(),
         }
+    }
+
+    /// Everything the resolver reads, borrowed read-only
+    /// ([`crate::targeting::Ground`]), its ways asked of the graph `seat` is
+    /// answered from for `purpose` ([`World::graph`]). A caller outside the tick
+    /// -- a gateway preview -- brings its own [`Scratch`] for the estimator.
+    /// `None` for a seat the match has not got.
+    #[must_use]
+    pub fn ground(&self, seat: SeatId, purpose: Purpose) -> Option<Ground<'_>> {
+        Some(Ground {
+            land: self.land(),
+            graph: self.graph(seat, purpose)?,
+        })
+    }
+
+    /// The graph `seat` is answered from: the true ground's for a walk, and the
+    /// seat's own for an estimate ([`crate::pathing::graph`]). `None` for a seat
+    /// the match has not got.
+    #[must_use]
+    pub fn graph(&self, seat: SeatId, purpose: Purpose) -> Option<Graph<'_>> {
+        Graphs {
+            surface: &self.surface,
+            clusters: &self.clusters,
+            seats: &self.seat_graphs,
+            grounds: &self.grounds,
+            rules: &self.rules,
+        }
+        .of(seat, purpose)
     }
 
     /// The resolver's view and the world's own search scratch, borrowed
     /// together, counting nothing ([`World::ground_and_scratch_metered`] with
     /// `()`).
-    pub(crate) fn ground_and_scratch(&mut self) -> (Ground<'_>, &mut Scratch) {
-        self.ground_and_scratch_metered(&())
+    pub(crate) fn ground_and_scratch(
+        &mut self,
+        seat: SeatId,
+        purpose: Purpose,
+    ) -> Option<(Ground<'_>, &mut Scratch)> {
+        self.ground_and_scratch_metered(seat, purpose, &())
     }
 
     /// The resolver's view, its work reported to `meter`, and the world's own
@@ -2349,23 +2391,30 @@ impl World {
     /// its seat's tally (dunit part 2).
     pub(crate) fn ground_and_scratch_metered<'a>(
         &'a mut self,
+        seat: SeatId,
+        purpose: Purpose,
         meter: &'a dyn crate::seams::Meter,
-    ) -> (Ground<'a>, &'a mut Scratch) {
-        (
-            Ground {
-                surface: &self.surface,
-                clusters: &self.clusters,
-                voxels: &self.voxels,
-                features: &self.features,
-                beacons: &self.beacons,
-                structures: &self.structures,
-                targets: &self.targets,
-                rules: &self.rules,
-                spiral: &self.spiral,
-                work: meter,
-            },
-            &mut self.scratch,
-        )
+    ) -> Option<(Ground<'a>, &'a mut Scratch)> {
+        let graph = Graphs {
+            surface: &self.surface,
+            clusters: &self.clusters,
+            seats: &self.seat_graphs,
+            grounds: &self.grounds,
+            rules: &self.rules,
+        }
+        .of(seat, purpose)?;
+        let land = Land {
+            heights: &self.surface,
+            voxels: &self.voxels,
+            features: &self.features,
+            beacons: &self.beacons,
+            structures: &self.structures,
+            targets: &self.targets,
+            rules: &self.rules,
+            spiral: &self.spiral,
+            work: meter,
+        };
+        Some((Ground { land, graph }, &mut self.scratch))
     }
 
     /// Whether the feature at `index` is still there
@@ -2403,16 +2452,17 @@ impl World {
         &self.broadphase
     }
 
-    /// The pathing graph's surface. Derived from the chunk store.
+    /// Each column's top as it stands. Derived from the chunk store.
     #[must_use]
     pub const fn surface(&self) -> &Surface {
         &self.surface
     }
 
-    /// The HPA\* decomposition. Derived from the surface.
+    /// The HPA\* decomposition `seat` is answered from for `purpose`:
+    /// [`World::graph`]'s.
     #[must_use]
-    pub const fn clusters(&self) -> &Clusters {
-        &self.clusters
+    pub fn clusters(&self, seat: SeatId, purpose: Purpose) -> Option<&Clusters> {
+        self.graph(seat, purpose).map(|graph| graph.clusters)
     }
 
     /// The router: routes, walk states and the repath queue.
@@ -2437,6 +2487,14 @@ impl World {
         &mut self.scratch
     }
 
+    /// A search scratch of a caller's own, for this match's map: one serves the
+    /// true ground's graph and every seat's, which are of one shape. `None` when
+    /// the map cannot be decomposed, which the world that holds it was.
+    #[must_use]
+    pub fn new_scratch(&self) -> Option<Scratch> {
+        Scratch::for_map(&self.surface, self.clusters.size())
+    }
+
     /// Whether the world's search scratch serves its graph
     /// ([`Scratch::serves`]): true of the scratch the world made, and of any
     /// a caller put in its place that is as large. What the tick and a
@@ -2451,13 +2509,13 @@ impl World {
         self.repair_report
     }
 
-    /// Whether no cluster is waiting for a repair: the graph agrees with the
-    /// surface. True at every tick boundary (lane `settle`: the graph is
-    /// settled in the phase that edits the terrain), which is what a snapshot
-    /// relies on to carry no pending set.
+    /// Whether no cluster is waiting for a repair, in the true ground's graph or
+    /// a seat's: each agrees with its surface. True at every tick boundary (lane
+    /// `settle`: the graph is settled in the phase that edits the terrain), which
+    /// is what a snapshot relies on to carry no pending set.
     #[must_use]
     pub(crate) fn graph_settled(&self) -> bool {
-        !self.repairer.is_dirty()
+        !self.repairer.is_dirty() && self.seat_graphs.iter().all(SeatGraph::is_settled)
     }
 
     /// How many times the graph was repaired in the tick that last ran: one,
@@ -3601,7 +3659,7 @@ impl World {
         // wins and the other's target waits. The Build mandate skips such a
         // target rather than asking for it, and reports the wait
         // ([`crate::mandate::blocked_by`]); this is the backstop.
-        if self.ground().building_on(x, y) {
+        if self.land().building_on(x, y) {
             return false;
         }
         // A `set` already filed on the column this tick (a dig credited, a
@@ -3796,7 +3854,7 @@ impl World {
         meter: &dyn crate::seams::Meter,
     ) -> Option<[Fx; 3]> {
         let [bx, by] = crate::targeting::column_of(centre);
-        let ground = self.ground();
+        let land = self.land();
         // One unit a spiral column, and the rows each test on it reads, to
         // the meter the caller passed (dunit part 2).
         for &[dx, dy] in &self.spiral {
@@ -3807,19 +3865,19 @@ impl World {
             let (Some(x), Some(y)) = (bx.checked_add(dx), by.checked_add(dy)) else {
                 continue;
             };
-            let Some(node) = ground.surface.node_of(x, y) else {
+            let Some(node) = land.heights.node_of(x, y) else {
                 continue;
             };
-            if !ground.surface.walkable(node)
-                || ground.features.at_column_metered(x, y, meter).is_some()
-                || crate::targeting::metered::building_on(&ground, [x, y], meter)
-                || crate::targeting::metered::own_target_on(&ground, (seat, None), [x, y], meter)
+            if !land.heights.walkable(node)
+                || land.features.at_column_metered(x, y, meter).is_some()
+                || crate::targeting::metered::building_on(&land, [x, y], meter)
+                || crate::targeting::metered::own_target_on(&land, (seat, None), [x, y], meter)
                 || self.set_queued_on_metered([x, y], meter)
                 || self.wall_box_holds(seat, x, y, meter)
             {
                 continue;
             }
-            if let Some(point) = ground.standing(x, y)
+            if let Some(point) = land.standing(x, y)
                 && !crate::mandate::protected_metered(self, beacon, point, meter)
             {
                 return Some(point);
@@ -4738,24 +4796,25 @@ impl World {
                     .and_then(|at| self.beacons.seats().get(at).copied())
                     .map(SeatId::new);
                 if let (Some(centre), Some(seat)) = (centre, seat) {
-                    let found = {
-                        let (ground, scratch) = self.ground_and_scratch();
-                        crate::targeting::on_vent_in(
-                            &ground,
-                            scratch,
-                            (seat, centre),
-                            Some(beacon),
-                            None,
-                            crate::targeting::FeatureSpec::Nearest {
-                                kind: crate::features::FeatureKind::Vent,
-                                uncovered: false,
-                            },
-                        )
-                        .ok()
-                    };
+                    let found = self.ground_and_scratch(seat, Purpose::Walk).and_then(
+                        |(ground, scratch)| {
+                            crate::targeting::on_vent_in(
+                                &ground,
+                                scratch,
+                                (seat, centre),
+                                Some(beacon),
+                                None,
+                                crate::targeting::FeatureSpec::Nearest {
+                                    kind: crate::features::FeatureKind::Vent,
+                                    uncovered: false,
+                                },
+                            )
+                            .ok()
+                        },
+                    );
                     if let Some(site) = found {
                         let [x, y] = site.column;
-                        let at = self.ground().standing(x, y);
+                        let at = self.land().standing(x, y);
                         if let (Some(at), Some(slot)) =
                             (at, self.targets.anchors_mut().get_mut(row))
                         {
@@ -5887,7 +5946,12 @@ impl World {
         if !self.scratch_serves() {
             return Err(TickError::MisfitScratch);
         }
+        let first = self.tick == Tick::ZERO;
         self.tick = self.tick.next().ok_or(TickError::PastTheLast)?;
+        if first {
+            // The seats look for themselves from here on.
+            self.grounds.cover_the_unseen();
+        }
         self.shots.clear();
         self.work.reset();
         self.repairer.start_tick();
@@ -6800,9 +6864,16 @@ impl World {
         let zones = &self.route_zones;
         let spans = &self.route_spans;
         let multiplier = self.rules.attack().step_multiplier;
+        let graphs = Graphs {
+            surface: &self.surface,
+            clusters: &self.clusters,
+            seats: &self.seat_graphs,
+            grounds: &self.grounds,
+            rules: &self.rules,
+        };
+        let seats = self.units.seats();
         self.serve_report = self.router.serve_in(
-            &self.surface,
-            &self.clusters,
+            |unit| graphs.of(seat_at(seats, unit)?, Purpose::Walk),
             &mut self.scratch,
             (self.units.positions(), self.units.destinations()),
             self.rules.repath_cap_per_tick(),
@@ -6844,9 +6915,16 @@ impl World {
             &mut self.repairer,
         );
         if report.dirty > 0 {
+            let graphs = Graphs {
+                surface: &self.surface,
+                clusters: &self.clusters,
+                seats: &self.seat_graphs,
+                grounds: &self.grounds,
+                rules: &self.rules,
+            };
+            let seats = self.units.seats();
             self.router.rearm_sealed(
-                &self.surface,
-                &self.clusters,
+                |unit| graphs.of(seat_at(seats, unit)?, Purpose::Walk),
                 self.repairer.repaired(),
                 self.units.positions(),
                 self.units.destinations(),
@@ -9158,6 +9236,8 @@ impl World {
         self.clusters
             .rebuild_all_served(&self.surface, &mut self.scratch);
         self.repairer = Repairer::new(self.clusters.cluster_count());
+        self.rebuild_seat_graphs();
+        self.open_the_masks();
         self.repair_report = RepairReport::default();
         self.serve_report = ServeReport::default();
         // A restore lands between ticks: no tick is open, and the queues are
@@ -9456,6 +9536,14 @@ fn core_of_generated(generated: &crate::mapgen::GeneratedMap, seat: SeatId) -> B
         }
     }
     best.map_or(BeaconId::NONE, BeaconId::new)
+}
+
+/// The seat of the unit in row `unit`, off its table's seat column.
+fn seat_at(seats: &[u8], unit: u32) -> Option<SeatId> {
+    seats
+        .get(crate::math::index::row(unit))
+        .copied()
+        .map(SeatId::new)
 }
 
 /// Mark every cluster a settled chunk's footprint overlaps.
@@ -11522,7 +11610,7 @@ mod decision_visits {
     //! decision hands its seat's tally, every other caller `()`. Each count
     //! here is made from the tables.
 
-    use super::{BuildEntry, World, WorldConfig};
+    use super::{BuildEntry, Purpose, World, WorldConfig};
     use crate::math::fixed::Fx;
     use crate::math::quantity::Money;
     use crate::seams::{MandateKind, Meter as _, NoFigure, UnitTally};
@@ -11617,10 +11705,12 @@ mod decision_visits {
                 .is_ok()
         );
         // A planning read: a `covering` resolve over the world's own view.
-        let ground = world.ground();
-        let mut scratch =
-            crate::pathing::search::Scratch::for_map(world.surface(), world.clusters().size())
-                .unwrap_or_else(|| panic!("a scratch for the map"));
+        let ground = world
+            .ground(SeatId::new(0), Purpose::Walk)
+            .unwrap_or_else(|| panic!("a seat of the match"));
+        let mut scratch = world
+            .new_scratch()
+            .unwrap_or_else(|| panic!("a scratch for the map"));
         let read = crate::targeting::cover_counted(
             &ground,
             &mut scratch,
@@ -11670,12 +11760,12 @@ mod decision_visits {
             let _ = runner.step().unwrap_or_else(|error| panic!("{error:?}"));
             if read {
                 let world = runner.world();
-                let ground = world.ground();
-                let mut scratch = crate::pathing::search::Scratch::for_map(
-                    world.surface(),
-                    world.clusters().size(),
-                )
-                .unwrap_or_else(|| panic!("a scratch for the map"));
+                let ground = world
+                    .ground(SeatId::new(0), Purpose::Walk)
+                    .unwrap_or_else(|| panic!("a seat of the match"));
+                let mut scratch = world
+                    .new_scratch()
+                    .unwrap_or_else(|| panic!("a scratch for the map"));
                 for seat in [SeatId::new(0), SeatId::new(1)] {
                     let read = crate::targeting::cover_counted(
                         &ground,
@@ -12260,7 +12350,7 @@ mod decision_visits {
     /// The first spiral columns round the core that every other test passes:
     /// where a wall box and a protected area go, so both tests read rows.
     fn free_columns(world: &World, seat: SeatId, centre: [Fx; 3], count: usize) -> Vec<[i32; 2]> {
-        let ground = world.ground();
+        let land = world.land();
         let [bx, by] = crate::targeting::column_of(centre);
         let mut free = Vec::new();
         for &[dx, dy] in &world.spiral {
@@ -12268,14 +12358,14 @@ mod decision_visits {
                 continue;
             }
             let (x, y) = (bx + dx, by + dy);
-            let Some(node) = ground.surface.node_of(x, y) else {
+            let Some(node) = land.heights.node_of(x, y) else {
                 continue;
             };
-            if ground.surface.walkable(node)
-                && ground.features.at_column(x, y).is_none()
-                && !ground.structure_on(x, y)
-                && !ground.stacks_on_own(seat, x, y)
-                && !ground.own_target_on(seat, None, x, y)
+            if land.heights.walkable(node)
+                && land.features.at_column(x, y).is_none()
+                && !land.structure_on(x, y)
+                && !land.stacks_on_own(seat, x, y)
+                && !land.own_target_on(seat, None, x, y)
                 && !world.set_queued_on(x, y)
             {
                 free.push([x, y]);
@@ -12300,7 +12390,7 @@ mod decision_visits {
         let mut walled = false;
         let mut sheltered = false;
         {
-            let ground = world.ground();
+            let land = world.land();
             let [bx, by] = crate::targeting::column_of(centre);
             let probe = UnitTally::new();
             for &[dx, dy] in &world.spiral {
@@ -12309,16 +12399,16 @@ mod decision_visits {
                     continue;
                 }
                 let (x, y) = (bx + dx, by + dy);
-                let Some(node) = ground.surface.node_of(x, y) else {
+                let Some(node) = land.heights.node_of(x, y) else {
                     continue;
                 };
                 probe.reset();
-                let mut blocked = !ground.surface.walkable(node)
-                    || ground.features.at_column_metered(x, y, &probe).is_some()
-                    || crate::targeting::metered::structure_on(&ground, [x, y], &probe)
-                    || crate::targeting::metered::stacks_on_own(&ground, seat, [x, y], &probe)
+                let mut blocked = !land.heights.walkable(node)
+                    || land.features.at_column_metered(x, y, &probe).is_some()
+                    || crate::targeting::metered::structure_on(&land, [x, y], &probe)
+                    || crate::targeting::metered::stacks_on_own(&land, seat, [x, y], &probe)
                     || crate::targeting::metered::own_target_on(
-                        &ground,
+                        &land,
                         (seat, None),
                         [x, y],
                         &probe,
@@ -12334,7 +12424,7 @@ mod decision_visits {
                 if blocked {
                     continue;
                 }
-                if ground.standing(x, y).is_some() {
+                if land.standing(x, y).is_some() {
                     let (inside, rows) = protected_rows(world, core, [x, y]);
                     search += rows;
                     sheltered |= inside;

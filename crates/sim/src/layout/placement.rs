@@ -55,7 +55,7 @@ impl<'w> Placement<'w> {
 
     /// The point a walker stands at on column `(x, y)`.
     pub(crate) fn standing(&self, x: i32, y: i32) -> Option<[Fx; 3]> {
-        self.world.ground().standing(x, y)
+        self.world.land().standing(x, y)
     }
 
     /// The units `seat` holds.
@@ -96,7 +96,7 @@ impl<'w> Placement<'w> {
     /// Whether a building stands on the column `(x, y)`, whoever's it is: the
     /// sim's own rule, one building to a column (decisions-log item 246).
     pub(crate) fn building_on(&self, x: i32, y: i32) -> bool {
-        self.world.ground().building_on(x, y)
+        self.world.land().building_on(x, y)
     }
 
     /// The seat's core, as the grid names it.

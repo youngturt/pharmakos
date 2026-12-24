@@ -632,7 +632,7 @@ impl World {
     /// through its own eyes ([`Sensor::sees_ground`]).
     pub(crate) fn unit_row_sees_ground(&self, row: usize, x: i32, y: i32) -> bool {
         self.unit_sensor(row)
-            .is_some_and(|sensor| sensor.sees_ground(self.ground().surface, x, y))
+            .is_some_and(|sensor| sensor.sees_ground(self.land().heights, x, y))
     }
 
     /// Whether the party homed to `home` sees `target` (M7's `sense1a`;
@@ -642,7 +642,7 @@ impl World {
     /// nothing.
     #[must_use]
     pub fn party_sees(&self, home: BeaconId, target: Target) -> bool {
-        let surface = self.ground().surface;
+        let surface = self.land().heights;
         self.units()
             .homes()
             .iter()
@@ -798,7 +798,7 @@ impl World {
     /// seat is *shown* is [`World::told_ground_shown_from`]'s.
     #[must_use]
     pub fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
-        let surface = self.ground().surface;
+        let surface = self.land().heights;
         let mut at: usize = 0;
         while let Some((sensor, next)) = self.sensor_at(at) {
             at = next;
@@ -834,7 +834,7 @@ impl World {
     /// Allocates nothing.
     #[must_use]
     pub fn told_by(&self, seat: SeatId, target: Target) -> bool {
-        let surface = self.ground().surface;
+        let surface = self.land().heights;
         let mut at: usize = 0;
         while let Some((sensor, next)) = self.told_sensor_at(seat, at) {
             at = next;
@@ -850,7 +850,7 @@ impl World {
     /// sees ([`World::told_sensor_at`]) sees the column's ground, else `None`.
     #[must_use]
     pub fn told_ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
-        let surface = self.ground().surface;
+        let surface = self.land().heights;
         let mut at: usize = 0;
         while let Some((sensor, next)) = self.told_sensor_at(seat, at) {
             at = next;
@@ -865,7 +865,7 @@ impl World {
     /// ([`Sensor::sees`]): the one question for a sensor.
     #[must_use]
     pub fn sensor_sees(&self, sensor: &Sensor, target: Target) -> bool {
-        sensor.sees(self.ground().surface, target)
+        sensor.sees(self.land().heights, target)
     }
 
     /// What a line of sight is drawn to for the asset at `row` of its table,
@@ -965,7 +965,7 @@ impl World {
         target: Target,
         meter: &M,
     ) -> bool {
-        let surface = self.ground().surface;
+        let surface = self.land().heights;
         let mut at: usize = 0;
         while let Some((sensor, next)) = self.sensor_at_metered(at, meter) {
             at = next;
@@ -1017,7 +1017,7 @@ impl World {
             sensors,
             holders,
             eyes,
-            tops: self.ground().surface.tops(),
+            tops: self.land().heights.tops(),
         }
     }
 

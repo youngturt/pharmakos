@@ -243,15 +243,26 @@ impl Grid {
     }
 
     /// The columns of cluster `cluster`, ascending.
-    fn columns_of(self, cluster: u32) -> impl Iterator<Item = u32> {
-        let across = parts(self.width, self.edge);
-        // E7: cannot miss: a map has a column, so at least one cluster across
-        let cx = cluster.checked_rem(across).unwrap_or(0);
+    pub(crate) fn columns_of(self, cluster: u32) -> impl Iterator<Item = u32> {
+        self.columns_in(cluster, self.edge)
+    }
+
+    /// The columns of the cell numbered `cell`, ascending.
+    fn columns_of_cell(self, cell: u32) -> impl Iterator<Item = u32> {
+        self.columns_in(cell, Self::CELL)
+    }
+
+    /// The columns of the square numbered `number`, ascending, where the map is
+    /// laid in squares `edge` columns wide, numbered row by row.
+    fn columns_in(self, number: u32, edge: NonZeroU32) -> impl Iterator<Item = u32> {
+        let across = parts(self.width, edge);
+        // E7: cannot miss: a map has a column, so at least one square across
+        let cx = number.checked_rem(across).unwrap_or(0);
         // E7: cannot miss: as above
-        let cy = cluster.checked_div(across).unwrap_or(0);
+        let cy = number.checked_div(across).unwrap_or(0);
         let span = move |c: u32, extent: NonZeroU32| {
-            let low = c.saturating_mul(self.edge.get());
-            low..low.saturating_add(self.edge.get()).min(extent.get())
+            let low = c.saturating_mul(edge.get());
+            low..low.saturating_add(edge.get()).min(extent.get())
         };
         span(cy, self.depth).flat_map(move |y| {
             span(cx, self.width).map(move |x| y.saturating_mul(self.width.get()).saturating_add(x))
@@ -1126,6 +1137,9 @@ pub struct GroundTables {
     waiting: Reserved<u32>,
     /// The cells each seat has seen, one bit a cell.
     seen: Reserved<u64>,
+    /// Whether each column lies in a cell its seat has never seen, seat by seat:
+    /// the fog mask of the seat's estimates. Derived from `seen`.
+    unseen: Reserved<bool>,
     /// [`Ask::Wrong`]'s bits, seat by seat and row by row. Derived.
     wrong: Reserved<u64>,
     /// [`Ask::Unheard`]'s bits. Derived.
@@ -1171,6 +1185,7 @@ impl GroundTables {
             order: Reserved::default(),
             waiting: Reserved::default(),
             seen: Reserved::default(),
+            unseen: Reserved::default(),
             wrong: Reserved::default(),
             unheard: Reserved::default(),
             units: GroundBlocks::new(grid, 0, rooms.unit_columns),
@@ -1195,6 +1210,7 @@ impl GroundTables {
         } = rooms;
         let clusters = slot(seats.saturating_mul(grid.clusters()));
         let words = slot(seats.saturating_mul(grid.cell_words()));
+        let columns = slot(seats.saturating_mul(grid.columns()));
         let bits = slot(
             seats
                 .saturating_mul(grid.row_words())
@@ -1206,6 +1222,7 @@ impl GroundTables {
         self.order.reserve_total(clusters);
         self.waiting.reserve_total(slot(seats));
         self.seen.reserve_total(words);
+        self.unseen.reserve_total(columns);
         self.wrong.reserve_total(bits);
         self.unheard.reserve_total(bits);
         self.units.reserve(units);
@@ -1215,6 +1232,7 @@ impl GroundTables {
         self.order.resize(clusters, 0);
         self.waiting.resize(slot(seats), 0);
         self.seen.resize(words, 0);
+        self.unseen.resize(columns, true);
         self.wrong.resize(bits, 0);
         self.unheard.resize(bits, 0);
         self.fresh.resize(slot(grid.cell_words()), 0);
@@ -1454,13 +1472,61 @@ impl GroundTables {
     pub(crate) fn see(&mut self, seat: SeatId, cell: u32) {
         let (word, mask) = bit(cell);
         let span = GroundBlocks::span(usize::from(seat.raw()), self.grid.cell_words());
-        if let Some(held) = self
+        let new = self
             .seen
             .get_mut(span)
             .and_then(|words| words.get_mut(word))
-        {
-            *held |= mask;
+            .is_some_and(|held| {
+                let new = *held & mask == 0;
+                *held |= mask;
+                new
+            });
+        if new {
+            self.uncover(seat, cell);
         }
+    }
+
+    /// Take the cell numbered `cell` out of `seat`'s mask.
+    pub(crate) fn uncover(&mut self, seat: SeatId, cell: u32) {
+        let columns = self.unseen_span(seat);
+        if let Some(unseen) = self.unseen.get_mut(columns) {
+            for column in self.grid.columns_of_cell(cell) {
+                if let Some(unseen) = unseen.get_mut(slot(column)) {
+                    *unseen = false;
+                }
+            }
+        }
+    }
+
+    /// Make every seat's mask again from the cells it has seen.
+    pub(crate) fn cover_the_unseen(&mut self) {
+        self.unseen.fill(true);
+        let words = crate::math::index::row(self.grid.cell_words().max(1));
+        for seat in (0..=u8::MAX)
+            .take(self.seen.len().div_euclid(words))
+            .map(SeatId::new)
+        {
+            for cell in 0..self.grid.cells() {
+                if self.has_seen(seat, cell) {
+                    self.uncover(seat, cell);
+                }
+            }
+        }
+    }
+
+    /// Where `seat`'s columns lie in the mask.
+    fn unseen_span(&self, seat: SeatId) -> core::ops::Range<usize> {
+        GroundBlocks::span(usize::from(seat.raw()), self.grid.columns())
+    }
+
+    /// One entry a column of the map, by its number: `true` where `seat` has
+    /// never seen the cell it lies in. The fog mask of what the seat is told of
+    /// a way ([`crate::pathing::estimate::Fog`]). Before a match's first tick,
+    /// which no look has come before, the cells its sensors stand in sight of
+    /// are out of it too. `None` for a seat the match has not got.
+    #[must_use]
+    pub fn unseen(&self, seat: SeatId) -> Option<&[bool]> {
+        self.unseen.get(self.unseen_span(seat))
     }
 
     /// The cells `seat` has seen, by number, ascending.

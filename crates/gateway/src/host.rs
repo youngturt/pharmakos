@@ -406,26 +406,29 @@ impl Host {
         self.runner.world().rules()
     }
 
-    /// The travel estimator's adapter (item 100 (1)), over the hosted world's
-    /// own graph ([`RouteAdapter::over`]; `crate::routes`, "One graph"),
-    /// searching in the match's planning scratch.
-    #[must_use]
-    pub fn routes(&self) -> RouteAdapter<'_> {
-        RouteAdapter::over(self.runner.world(), &self.planning_scratch)
+    /// The travel estimator's adapter (item 100 (1)), over the graph `seat` is
+    /// answered from ([`RouteAdapter::over`]; `crate::routes`, "The asking
+    /// seat's graph"), searching in the match's planning scratch.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for a seat the match has not got.
+    pub fn routes(&self, seat: SeatId) -> Result<RouteAdapter<'_>, Error> {
+        RouteAdapter::over(self.runner.world(), seat, &self.planning_scratch)
     }
 
-    /// The match's planning scratch, lent for one search over the hosted
-    /// world's graph and made now if this is the first (`crate::routes`, "One
-    /// scratch"): what a ranking, a site or a preview searches in.
+    /// The match's planning scratch, lent for one search over the graph `seat`
+    /// is answered from and made now if this is the first (`crate::routes`,
+    /// "One scratch"): what a ranking, a site or a preview searches in.
     ///
     /// # Errors
     ///
     /// [`PlanningScratch::lend`]'s: the scratch already lent, a map that
-    /// sizes none, or a scratch that does not fit the hosted world's graph.
-    pub fn planning_scratch(&self) -> Result<std::cell::RefMut<'_, Scratch>, Error> {
-        let world = self.runner.world();
-        self.planning_scratch
-            .lend(world.surface(), world.clusters())
+    /// sizes none, or a scratch that does not fit the graph; and
+    /// [`crate::error::Code::Internal`] for a seat the match has not got.
+    pub fn planning_scratch(&self, seat: SeatId) -> Result<std::cell::RefMut<'_, Scratch>, Error> {
+        let graph = crate::routes::graph_told(self.runner.world(), seat)?;
+        self.planning_scratch.lend(&graph)
     }
 
     /// How many search scratches the match's planning reads have made: none
@@ -1165,7 +1168,7 @@ mod tests {
         .expect("a match");
         assert_eq!(host.runner().phase(), MatchPhase::Lull);
         assert_eq!(host.runner().round(), 1);
-        assert!(host.routes().columns() > 0);
+        assert!(host.routes(SeatId::new(0)).expect("seat 0 plays").columns() > 0);
         assert_eq!(host.safe_playbook(), safe_playbook().expect("the fallback"));
         assert_eq!(host.library(), None);
     }

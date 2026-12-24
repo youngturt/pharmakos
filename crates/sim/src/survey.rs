@@ -181,6 +181,7 @@ use crate::knowledge::{AssetId, AssetKind, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::Ms;
 use crate::pathing::estimate::{PastTicks, WalkError, ticks_of, walk_cost_in};
+use crate::pathing::graph::Purpose;
 use crate::pathing::surface::Node;
 use crate::pathing::{Speed, ticks_for_cost};
 use crate::picture::{Glimpse, Holder, Look, Strike, Word, Wrote};
@@ -913,7 +914,10 @@ fn each_cell(
     let now = world.tick().raw();
     let surface = world.surface();
     let [hx, hy] = column_of(here);
-    let Some(start) = surface.node_of(hx, hy) else {
+    let Some((walk, start)) = world
+        .graph(known.seat, Purpose::Walk)
+        .zip(surface.node_of(hx, hy))
+    else {
         return;
     };
     for (index, area) in probe_areas(world, home).enumerate() {
@@ -935,7 +939,7 @@ fn each_cell(
             let Some(node) = surface.node_of(x, y) else {
                 continue;
             };
-            if !world.clusters().connected(surface, start, node) {
+            if !walk.connected(start, node) {
                 continue;
             }
             each(cell, world.standing_point([x, y, 0]));
@@ -973,12 +977,9 @@ fn scan_walk(
     let wanted = world
         .explored_as_known(known.seat, known.scout, cell)
         .is_none_or(|explored| cell_due(world, explored, now));
-    let surface = world.surface();
-    let [hx, hy] = column_of(here);
-    let reachable = surface
-        .node_of(hx, hy)
-        .zip(surface.node_of(x, y))
-        .is_some_and(|(start, node)| world.clusters().connected(surface, start, node));
+    let reachable = world
+        .graph(known.seat, Purpose::Walk)
+        .is_some_and(|walk| walk.joins(column_of(here), [x, y]));
     (wanted && reachable).then_some((cell, point))
 }
 
@@ -2453,8 +2454,7 @@ fn insert<M: crate::seams::Meter + ?Sized>(
             continue;
         }
         let due = entry.due;
-        let [gx, gy] = column_of(due.place);
-        let goal = world.surface().node_of(gx, gy);
+        let goal = column_of(due.place);
         // The best place among lists with no sighting under the same gun, and
         // among the rest.
         // The best place in each preference tier: at the end of a list (rank
@@ -2474,12 +2474,9 @@ fn insert<M: crate::seams::Meter + ?Sized>(
             let Some(start) = world.units().positions().get(row).copied() else {
                 continue;
             };
-            let [sx, sy] = column_of(start);
-            let reachable =
-                goal.zip(world.surface().node_of(sx, sy))
-                    .is_some_and(|(goal, from)| {
-                        world.clusters().connected(world.surface(), from, goal)
-                    });
+            let reachable = world
+                .graph(seat, Purpose::Walk)
+                .is_some_and(|walk| walk.joins(column_of(start), goal));
             if !reachable {
                 continue;
             }
@@ -2973,7 +2970,10 @@ fn list_leaves_time<M: crate::seams::Meter + ?Sized>(
     len: usize,
     meter: &M,
 ) -> bool {
-    let Some(start) = world.units().positions().get(row).copied() else {
+    let (Some(start), Some(seat)) = (
+        world.units().positions().get(row).copied(),
+        world.units().seats().get(row).copied().map(SeatId::new),
+    ) else {
         return true;
     };
     // The walk ends at home, where what the scout saw is told (M7's
@@ -3026,7 +3026,7 @@ fn list_leaves_time<M: crate::seams::Meter + ?Sized>(
                 ) else {
                     return None;
                 };
-                served_walk_ticks(world, a, b, speed, meter)?
+                served_walk_ticks(world, seat, (a, b), speed, meter)?
             } else {
                 bound_ticks(world, from, *to)
             };
@@ -3071,8 +3071,8 @@ fn has_scan(world: &World, seat: SeatId, row: usize, threats: &[([Fx; 3], Sq)]) 
     nearest_cell(world, known, home, here, Pick::Unexplored, &open).is_some()
 }
 
-/// The ticks a scout takes, at the latest, on the walk the router serves from
-/// `start` to `goal` at `speed` ([`ticks_of`]), or `None` when it serves
+/// The ticks a scout of `seat` takes, at the latest, on the walk the router
+/// serves from `start` to `goal` at `speed` ([`ticks_of`]), or `None` when it serves
 /// none: `NoPath` (counted, [`Scratch::survey_unserved`](crate::pathing::search::Scratch)),
 /// or a chain whose queries stop falling (counted,
 /// [`Scratch::stalled`](crate::pathing::search::Scratch)), or a walker with no
@@ -3080,16 +3080,16 @@ fn has_scan(world: &World, seat: SeatId, row: usize, threats: &[([Fx; 3], Sq)]) 
 /// any Push.
 fn served_walk_ticks<M: crate::seams::Meter + ?Sized>(
     world: &mut World,
-    start: Node,
-    goal: Node,
+    seat: SeatId,
+    pair: (Node, Node),
     speed: Speed,
     meter: &M,
 ) -> Option<i64> {
-    let (ground, scratch) = world.ground_and_scratch();
+    let (ground, scratch) = world.ground_and_scratch(seat, Purpose::Walk)?;
     // A served walk is charged the nodes its searches pop, the change in the
     // scratch's own counters over the call (decisions-log item 175 (1)).
     let before = crate::targeting::popped(scratch);
-    let walked = walk_cost_in(ground.surface, ground.clusters, scratch, (start, goal));
+    let walked = walk_cost_in(&ground.graph, scratch, pair);
     meter.measured(crate::targeting::popped(scratch).and_then(|after| {
         after
             .checked_sub(before?)
@@ -4384,9 +4384,9 @@ mod tests {
         // a restore of the world's own save.
         let save =
             crate::Snapshot::capture(world).unwrap_or_else(|error| panic!("a save: {error}"));
-        *world.scratch_mut() =
-            crate::pathing::search::Scratch::for_map(world.surface(), world.clusters().size())
-                .unwrap_or_else(|| panic!("a scratch for the map"));
+        *world.scratch_mut() = world
+            .new_scratch()
+            .unwrap_or_else(|| panic!("a scratch for the map"));
         assert_eq!(world.scratch_mut().survey.rooms(), made_for_a_map);
         save.restore_into(world)
             .unwrap_or_else(|error| panic!("a restore: {error}"));
