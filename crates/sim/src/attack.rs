@@ -134,7 +134,7 @@ use crate::ids::Row;
 use crate::knowledge::{AssetId, AssetKind, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Damage, Hp, Money, Ms};
-use crate::pathing::graph::Purpose;
+use crate::pathing::graph::Graph;
 use crate::pathing::surface::{Node, Surface};
 use crate::picture::{Holder, Strike};
 use crate::reserved::Reserved;
@@ -142,7 +142,7 @@ use crate::rules::RulesError;
 use crate::seams::MandateKind;
 use crate::sight::Target;
 use crate::tables::{BeaconId, ColumnBox, SeatId, StructureId, UnitId, UnitKind};
-use crate::voxels::VoxelEdit;
+use crate::voxels::{Material, VoxelEdit};
 use crate::world::{Roe, World};
 
 /// No target: a row whose force has nothing to go after, or a voxel target.
@@ -1897,7 +1897,9 @@ fn node_of_point(surface: &Surface, at: [Fx; 3]) -> Option<Node> {
     surface.node_of(x.floor_voxels(), y.floor_voxels())
 }
 
-/// The sealed way, or the breach that opens it (see the module docs).
+/// The sealed way, or the breach that opens it (see the module docs), asked of
+/// one ground: what the force has learnt laid over its seat's
+/// ([`World::lay_the_force`]).
 fn seal_or_breach(
     world: &mut World,
     row: &mut AttackRow,
@@ -1911,6 +1913,13 @@ fn seal_or_breach(
     ) else {
         return;
     };
+    world.lay_the_force(post.seat, row.beacon);
+    ask_the_way(world, row, post, (from, to));
+    world.take_up_the_force(post.seat);
+}
+
+/// [`seal_or_breach`] from the column `from` to `to`, once the ground is laid.
+fn ask_the_way(world: &mut World, row: &mut AttackRow, post: &Post, (from, to): (Node, Node)) {
     let Some(way) = SealedWay::of(world, post.seat, from, to) else {
         // The way is open: a breach in hand is over, whatever opened it. A
         // planted charge still fires; it is in the world.
@@ -1925,7 +1934,7 @@ fn seal_or_breach(
         plan_breach(world, row, post, way, None);
         return;
     };
-    if !wall_stands(world, breach.wall) {
+    if !wall_stands(world, (post.seat, row.beacon), breach.wall) {
         // The wall at the breach is gone and the way is still sealed. A charge
         // carried for it is planned again now, kept for the new breach;
         // otherwise the next tick searches again.
@@ -1992,10 +2001,11 @@ fn plan_breach(
     }
 }
 
-/// Whether a walker of `seat` from `from` reaches the column of `plant`.
+/// Whether a walker of the force from `from` reaches the column of `plant`,
+/// over the ground laid.
 fn plant_reached(world: &World, seat: SeatId, from: Node, plant: [i32; 3]) -> bool {
     world
-        .graph(seat, Purpose::Walk)
+        .known_ground(seat)
         .zip(world.surface().node_of(plant[0], plant[1]))
         .is_some_and(|(graph, column)| graph.connected(from, column))
 }
@@ -2037,12 +2047,14 @@ impl Breach {
     }
 }
 
-/// Whether the voxel `at` is still a wall voxel.
-fn wall_stands(world: &World, at: [i32; 3]) -> bool {
-    world
-        .voxels()
-        .get(at)
-        .is_some_and(|material| material.wall_of().is_some())
+/// Whether a wall as high as the voxel `at` still stands in its column, as far
+/// as the force of the Stake `beacon`, of `seat`, knows.
+fn wall_stands(world: &World, (seat, beacon): (SeatId, BeaconId), at: [i32; 3]) -> bool {
+    let [x, y, z] = at;
+    world.surface().node_of(x, y).is_some_and(|column| {
+        let column = world.column_to_the_force(seat, beacon, column);
+        Material::from_raw(column.material).wall_of().is_some() && i32::from(column.top) >= z
+    })
 }
 
 /// A raider's tick under an Attack beacon: `false` when its home is no Attack
@@ -2204,7 +2216,7 @@ pub(crate) fn breach_aim(
 ) -> Option<[Fx; 3]> {
     let breach = world.attack().row_of(home)?.breach?;
     let picture = world.picture_of_beacon(home)?;
-    if !wall_stands(world, breach.wall) {
+    if !breach_stands(world, home, breach) {
         return None;
     }
     let aim = voxel_centre(breach.wall);
@@ -2223,7 +2235,12 @@ pub(crate) fn holds_a_standing_breach(world: &World, home: BeaconId) -> bool {
         .attack()
         .row_of(home)
         .and_then(|row| row.breach)
-        .is_some_and(|breach| wall_stands(world, breach.wall))
+        .is_some_and(|breach| breach_stands(world, home, breach))
+}
+
+/// [`wall_stands`] for the breach the Attack writ of `home` holds.
+fn breach_stands(world: &World, home: BeaconId, breach: Breach) -> bool {
+    wall_stands(world, (world.seat_of_beacon(home), home), breach.wall)
 }
 
 /// The target a raider of the Attack beacon `home` fires at first, when it is
@@ -2265,9 +2282,10 @@ pub enum BreachRefused {
     NoWay,
 }
 
-/// A way the oracle calls sealed: what a breach is searched for. Only
-/// [`SealedWay::of`] makes one, so the breach search is never asked of an open
-/// way, and it has no "open" answer to give.
+/// A way the oracle calls sealed over the ground a seat knows, a force's laid on
+/// it while one asks: what a breach is searched for. Only [`SealedWay::of`]
+/// makes one, so the breach search is never asked of an open way, and it has no
+/// "open" answer to give.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SealedWay {
     start: Node,
@@ -2279,8 +2297,8 @@ impl SealedWay {
     /// `None` when a walker of `seat` from `start` reaches `goal`.
     #[must_use]
     pub fn of(world: &World, seat: SeatId, start: Node, goal: Node) -> Option<SealedWay> {
-        let walk = world.graph(seat, Purpose::Walk)?;
-        (!walk.connected(start, goal)).then_some(SealedWay { start, goal })
+        let known = world.known_ground(seat)?;
+        (!known.connected(start, goal)).then_some(SealedWay { start, goal })
     }
 }
 
@@ -2413,36 +2431,27 @@ const fn column_of(state: u32) -> (Node, bool) {
     (state >> 1, state & 1 == 1)
 }
 
-/// A column as the breach search reads it: the top a walker stands on there,
-/// and, for a breachable wall column, its footing. A wall column of another
-/// seat, or a neutral one, stands on its footing; the seat's own wall is no
-/// breach (spec section 9's friendly-fire avoidance) and stands on its top.
+/// A column as the breach search reads it, over the ground laid: the top a
+/// walker stands on there, and, for a breachable wall column, its footing. A
+/// wall column of another seat, or a neutral one, stands on its footing; the
+/// seat's own wall is no breach (spec section 9's friendly-fire avoidance) and
+/// stands on its top.
 fn breach_column(world: &World, seat: SeatId, node: Node) -> Option<(i32, Option<i32>)> {
-    let surface = world.surface();
+    let surface = world.known_ground(seat)?.surface;
     if !surface.walkable(node) {
         return None;
     }
-    let top = surface.top(node);
+    let column = world.force_column(seat, node);
+    let top = i32::from(column.top);
     let (x, y) = surface.coord_of(node);
-    let material = world.voxels().get([x, y, top])?;
-    if material.wall_of().is_none() || world.wall_owner([x, y, top]) == Some(seat) {
-        return Some((top, None));
+    let own = |builder: SeatId| builder == seat && world.wall_is_held(builder, [x, y, top]);
+    match Material::from_raw(column.material).wall_of() {
+        Some((builder, _)) if !own(builder) => {
+            let footing = i32::from(column.footing);
+            (footing >= 0).then_some((footing, Some(footing)))
+        }
+        Some(_) | None => Some((top, None)),
     }
-    let mut z = top;
-    while z >= 0
-        && world
-            .voxels()
-            .get([x, y, z])
-            .is_some_and(|below| below.wall_of().is_some())
-    {
-        z = z.saturating_sub(1);
-    }
-    let footing = world
-        .voxels()
-        .get([x, y, z])
-        .filter(|ground| ground.is_solid())
-        .map(|_| z)?;
-    Some((footing, Some(footing)))
 }
 
 /// The breach search (E23's second cost mode): A\* over the 2.5D graph from a
@@ -2479,7 +2488,9 @@ pub fn breach_search(
     way: SealedWay,
 ) -> Result<Breach, BreachRefused> {
     use crate::pathing::search::Item;
-    let surface = world.surface();
+    let Some(Graph { surface, .. }) = world.known_ground(seat) else {
+        return Err(BreachRefused::NoWay);
+    };
     let after = |node: Node| breach_column(world, seat, node).map(|(z, _)| z);
     let wall_at = |node: Node| breach_column(world, seat, node).and_then(|(_, footing)| footing);
     scratch.begin();
@@ -2600,7 +2611,7 @@ fn remaining(surface: &Surface, state: u32, goal: Node) -> i32 {
 /// The breach a found way makes: walking its states back from `goal` to the
 /// crossing, the step from the last state before any wall to the first after.
 fn crossing_of(world: &World, scratch: &BreachScratch, seat: SeatId, goal: u32) -> Option<Breach> {
-    let surface = world.surface();
+    let surface = world.known_ground(seat)?.surface;
     let mut current = goal;
     let mut guard: usize = 0;
     while guard <= scratch.came.len() {

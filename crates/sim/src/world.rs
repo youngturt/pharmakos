@@ -43,6 +43,7 @@
 
 mod cable;
 mod combat;
+mod force;
 mod ground;
 mod holdfast;
 mod news;
@@ -54,6 +55,7 @@ mod ways;
 
 /// An install row's turn: a voxel of the Sentry's column and its facing.
 pub(crate) type Turn = ([Fx; 3], QuarterTurns);
+use force::ForceGround;
 pub(crate) use ground::{ground_rooms_of, made_columns};
 /// An install row's reline: a voxel of the House's column and its line (M5).
 pub(crate) type Reline = ([Fx; 3], crate::study::Line);
@@ -862,6 +864,9 @@ pub struct World {
     /// Voxels phase once the cuts are made and learnt
     /// ([`World::learn_the_cuts`]).
     fired_charges: Reserved<crate::attack::Charge>,
+    /// Scratch for what a raid's force has learnt of the ground, laid while the
+    /// raid asks its way and empty between.
+    force_ground: ForceGround,
     /// Scratch for a protect list resolved at a commit (lane `simroom`): the
     /// beacons it names, distinct and the seat's own, so at most
     /// [`seat_beacon_limit_of`] the seat count, its room. Lent out only by
@@ -1872,6 +1877,10 @@ impl World {
             stone_scratch: Reserved::with_capacity(crate::math::index::row(breach_nodes)),
             breach_scratch: crate::attack::BreachScratch::new(breach_nodes),
             fired_charges: Reserved::with_capacity(crate::math::index::row(beacon_limit)),
+            force_ground: ForceGround::new(
+                (unit_ceiling, config.rules.sensing().unit_ground_room.get()),
+                (beacon_limit, config.rules.sensing().group_ground_room.get()),
+            ),
             protect_scratch: Reserved::with_capacity(crate::math::index::row(
                 seat_beacon_limit_of(config.seats),
             )),
@@ -5128,7 +5137,7 @@ impl World {
 
     /// The seat that owns `beacon`, or [`SeatId::NEUTRAL`] for a row the table
     /// does not hold.
-    fn seat_of_beacon(&self, beacon: BeaconId) -> SeatId {
+    pub(crate) fn seat_of_beacon(&self, beacon: BeaconId) -> SeatId {
         self.beacons
             .row_of(beacon)
             .ok()

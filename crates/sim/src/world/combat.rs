@@ -3695,9 +3695,17 @@ impl World {
     #[must_use]
     pub fn wall_owner(&self, at: [i32; 3]) -> Option<SeatId> {
         let (builder, _) = self.voxels.get(at)?.wall_of()?;
-        let point = voxel_point(at)?;
+        self.wall_is_held(builder, at).then_some(builder)
+    }
+
+    /// Whether a wall `builder` raised at `at` is still its own: inside the
+    /// sphere of one of its living beacons.
+    pub(crate) fn wall_is_held(&self, builder: SeatId, at: [i32; 3]) -> bool {
+        let Some(point) = voxel_point(at) else {
+            return false;
+        };
         let beacons = &self.beacons;
-        let owned = beacons
+        beacons
             .seats()
             .iter()
             .zip(beacons.hit_points())
@@ -3718,8 +3726,7 @@ impl World {
                         point,
                     )
                 }
-            });
-        owned.then_some(builder)
+            })
     }
 
     /// An asset's threat (decision 12): its weapon's damage per second from

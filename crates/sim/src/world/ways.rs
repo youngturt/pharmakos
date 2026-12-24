@@ -25,32 +25,32 @@
 //! map's borders, and after that it waits.
 
 use super::World;
-use crate::ground::{Column, GroundBlocks, GroundTables};
+use crate::ground::{Column, GroundBlocks, GroundTables, Learnt};
 use crate::pathing::graph::{Graphs, Purpose};
 use crate::pathing::look::{Square, way_out, way_round};
 use crate::pathing::route::Terms;
 use crate::pathing::router::{Refused, WalkState};
 use crate::pathing::surface::Node;
 use crate::picture::Holder;
-use crate::tables::{SeatId, UnitKind};
+use crate::tables::SeatId;
 
 /// Whose word of the ground one unit goes by: its seat's, with what it and
 /// those it stands with have learnt laid over it.
 #[derive(Clone, Copy, Debug)]
-struct Overlay {
+pub(super) struct Overlay {
     seat: SeatId,
     /// The unit's own list, where it holds one.
-    unit: Option<usize>,
+    pub(super) unit: Option<usize>,
     /// The list of the group it stands with, cut off from its core.
-    group: Option<usize>,
+    pub(super) group: Option<usize>,
     /// Whether what its seat was told and waits counts: at a Stake in touch.
-    queue: bool,
+    pub(super) queue: bool,
 }
 
 impl Overlay {
-    /// How `column` stands by the word seen last. Of two seen on one tick, its
-    /// own.
-    fn column(self, grounds: &GroundTables, column: u32) -> Column {
+    /// The word of `column` seen last, and of two seen on one tick its own.
+    /// `None` where nobody it goes by has one.
+    pub(super) fn last_word(self, grounds: &GroundTables, column: u32) -> Option<Learnt> {
         let of = |blocks: &GroundBlocks, b: Option<usize>| blocks.of(b?, column);
         let told = grounds.told(self.seat, column);
         let queued = self.queue.then(|| grounds.queued(self.seat, column));
@@ -64,7 +64,12 @@ impl Overlay {
         .flatten()
         // item 62: of two words of one tick the later in this fixed order counts.
         .max_by_key(|row| row.seen)
-        .map_or_else(|| grounds.ground(self.seat, column), |row| row.what)
+    }
+
+    /// How `column` stands to it: by the word seen last, or as the map was made.
+    fn column(self, grounds: &GroundTables, column: u32) -> Column {
+        self.last_word(grounds, column)
+            .map_or_else(|| grounds.ground(self.seat, column), |row| row.what)
     }
 
     /// Every column of `square` a list has a word of, one with two words twice.
@@ -115,7 +120,7 @@ impl World {
     }
 
     /// Whose word the unit in `row` goes by.
-    fn overlay_of(&self, row: usize) -> Option<Overlay> {
+    pub(super) fn overlay_of(&self, row: usize) -> Option<Overlay> {
         let holder = self.holder_of_unit_row(row)?;
         let own = self.block_key(Holder::Unit(row));
         let group = match holder {
@@ -194,14 +199,7 @@ impl World {
         for charge in &fired {
             let [x, y, _] = charge.centre;
             for row in 0..crate::math::index::row(self.units.len()) {
-                let raids = self.units.homes().get(row) == Some(&charge.beacon)
-                    && self.units.kinds().get(row) == Some(&UnitKind::Raider.id())
-                    && self
-                        .units
-                        .hit_points()
-                        .get(row)
-                        .is_some_and(|hp| hp.is_alive());
-                if !raids {
+                if !self.raids_for(row, charge.beacon) {
                     continue;
                 }
                 for [dx, dy] in disc(radius) {

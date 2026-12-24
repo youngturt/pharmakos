@@ -313,6 +313,28 @@ pub(crate) fn repair_beside(
     report
 }
 
+/// Rebuild what [`Clusters::connected`] reads, and nothing a route does, for the
+/// clusters marked since the last repair: their parts, their borders and the one
+/// rebuild of what joins them. Run again once the surface is as it was, it
+/// leaves the graph as it was.
+pub(crate) fn rejoin(surface: &Surface, clusters: &mut Clusters, repairer: &mut Repairer) {
+    if repairer.dirty.is_empty() {
+        return;
+    }
+    for cluster in &repairer.dirty {
+        let index = usize::from(*cluster);
+        clusters.rebuild_local_comp(surface, index);
+        let (cx, cy) = clusters.cluster_coord(index);
+        clusters.rebuild_vborder(surface, cx, cy);
+        clusters.rebuild_vborder(surface, cx.saturating_sub(1), cy);
+        clusters.rebuild_hborder(surface, cx, cy);
+        clusters.rebuild_hborder(surface, cx, cy.saturating_sub(1));
+    }
+    clusters.rebuild_components();
+    clear_flags(&repairer.dirty, &mut repairer.dirty_flag);
+    repairer.dirty.clear();
+}
+
 /// Take back the flags [`mark_in`] set for `list`.
 fn clear_flags(list: &[u16], flags: &mut [bool]) {
     for cluster in list {

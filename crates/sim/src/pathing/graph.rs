@@ -29,7 +29,7 @@
 use crate::ground::GroundTables;
 use crate::pathing::clusters::Clusters;
 use crate::pathing::estimate::{Fog, FogPrice};
-use crate::pathing::repair::{Repairer, repair_beside};
+use crate::pathing::repair::{Repairer, rejoin, repair_beside};
 use crate::pathing::search::Scratch;
 use crate::pathing::surface::{Node, Surface};
 use crate::rules::RulesTable;
@@ -128,6 +128,21 @@ impl SeatGraph {
     /// decomposition stays the seat's.
     pub(crate) fn lay(&mut self, column: Node, top: i16) {
         self.surface.set_top(column, top);
+    }
+
+    /// [`SeatGraph::lay`], marking the column's cluster for
+    /// [`SeatGraph::rejoin`] where that is another height.
+    pub(crate) fn lay_and_mark(&mut self, column: Node, top: i16) {
+        if self.surface.set_top(column, top) {
+            self.repairer.mark(self.clusters.cluster_of(column));
+        }
+    }
+
+    /// Make [`Clusters::connected`] answer for the heights
+    /// [`SeatGraph::lay_and_mark`] laid. A route cannot be asked for until the
+    /// seat's own are laid again and this is run again.
+    pub(crate) fn rejoin(&mut self) {
+        rejoin(&self.surface, &mut self.clusters, &mut self.repairer);
     }
 
     /// Mend the clusters [`SeatGraph::take`] marked. `truth` is the settled
