@@ -2364,6 +2364,64 @@ fn a_second_raid_from_a_cut_off_stake_does_not_walk_to_the_same_wall() {
     assert!(nearest[1] >= 36, "the second stayed away: {nearest:?}");
 }
 
+/// Built (section 5): a unit leaving a cut-off Stake is handed the columns nearest
+/// to where it is bound, and no more than half its room of them, so it can still
+/// learn on its way.
+#[test]
+fn a_unit_is_handed_half_its_room_of_ground_the_nearest_first() {
+    let world = world_of(2, LONG);
+    let at = field(&world);
+    let mut runner = pushing(world);
+    level(&mut runner, at, 12);
+    let place = on(runner.world(), at);
+    let bound = [at[0] + 60, at[1]];
+    let goal = on(runner.world(), bound)
+        .map(|axis| i16::try_from(axis.floor_voxels()).expect("on the map"));
+    let world = runner.world_mut();
+    let post = world
+        .place_beacon_directly(OURS, place, MandateKind::Attack, PRIORITY_NORMAL)
+        .expect("a Stake");
+    let quiet = Common {
+        roe: HOLD_FIRE,
+        retreat_hp_pct: 0,
+    };
+    world.set_common(post, quiet);
+    let sent = AttackSettings {
+        aim: Aim::Voxel(goal),
+        force_size: Some(1),
+        waves: 1,
+        ..AttackSettings::default()
+    };
+    assert!(world.set_attack(post, sent, &[]), "an Attack row");
+    play(&mut runner, A_DECISION, &mut Vec::new());
+    let around: Vec<[i32; 2]> = (-6..=6)
+        .flat_map(|dx| (-6..=6).map(move |dy| [at[0] + dx, at[1] + dy]))
+        .collect();
+    raise(&mut runner, &around);
+    play(&mut runner, A_DECISION, &mut Vec::new());
+    let raider = unit(runner.world_mut(), post, UnitKind::Raider, place);
+    held(&mut runner, raider, place, A_DECISION);
+    let away = on(runner.world(), [at[0], at[1] + 60]);
+    held(&mut runner, raider, away, A_DECISION);
+
+    let world = runner.world();
+    let columns = |list: &[Learnt]| -> Vec<u32> { list.iter().map(|row| row.column).collect() };
+    let kept = world.ground_kept_at(post).expect("the Stake's list");
+    let kept = columns(kept.columns());
+    let handed = world.ground_carried_by(raider).expect("its own");
+    let handed = columns(handed.columns());
+    let room = usize::try_from(rules().sensing().unit_ground_room.get()).unwrap();
+    assert!(kept.len() > room, "more than it could hold: {}", kept.len());
+    assert_eq!(handed.len() * 2, room);
+    let far = |column: &u32| {
+        let [x, y] = self::place(world, *column);
+        (x - bound[0]).pow(2) + (y - bound[1]).pow(2)
+    };
+    let farthest = handed.iter().map(far).max();
+    let left = kept.iter().filter(|column| !handed.contains(column));
+    assert!(farthest <= left.map(far).min(), "the nearest first");
+}
+
 /// Decided (section 5): a scout that finds its way to a cell closed has looked at
 /// it as far as it can, and goes home to tell of the wall. It does not stand
 /// there or go on to its next cell first; that one it takes next.

@@ -3045,7 +3045,7 @@ impl Snapshot {
         let defend = self.restore_defend(&beacons)?;
         let explored = self.restore_explored()?;
         self.check_charges(world.rules(), beacon_limit)?;
-        let attack = self.restore_attack(&beacons)?;
+        let attack = self.restore_attack(&beacons, world.rules())?;
         let licences = self.restore_licences(&seats)?;
         let rotes = self.restore_rotes(&beacons, beacon_limit, world.rules())?;
         let holdfast = self.restore_holdfast(crate::math::index::row(seat_count))?;
@@ -4606,6 +4606,7 @@ impl Snapshot {
     fn restore_attack(
         &self,
         beacons: &BeaconTable,
+        rules: &crate::rules::RulesTable,
     ) -> Result<crate::attack::AttackTable, SnapshotError> {
         let writ = crate::seams::MandateKind::Attack.id();
         let live_on = |raw: u32| {
@@ -4632,7 +4633,7 @@ impl Snapshot {
             .restore(live_on, &ascending, self.seat_id.len())
             .map_err(SnapshotError::OutOfRange)?;
         self.raid
-            .restore(&mut table, self.tick)
+            .restore(&mut table, self.tick, rules.map_last_voxel())
             .map_err(SnapshotError::OutOfRange)?;
         Ok(table)
     }

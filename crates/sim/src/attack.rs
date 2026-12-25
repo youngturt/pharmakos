@@ -57,8 +57,8 @@
 //!   Where the force walks, whom it retargets and when it ends are decided by
 //!   what its raiders know, and by the orders it left with: a beacon told
 //!   something else while the force is in the field keeps those
-//!   ([`AttackRow::orders`]) until a raider of it stands in touch
-//!   (`docs/design/sensing.md`, section 4.1).
+//!   ([`AttackRow::orders`]), its raiders' `roe` among them, until none of the
+//!   force is out of touch (`docs/design/sensing.md`, section 4.1).
 //! * **Retreat** (`retreat`): fewer than `force_below_pct` of the launch force
 //!   alive, or `after_launch_ms` since the launch, ends the attack, as does a
 //!   force wiped out.
@@ -100,10 +100,11 @@
 //!   that stands in touch. It buys none for a force in the field, and none with
 //!   nobody in touch to take it. A search refused is counted, and asked again
 //!   once `sensing.shut_in_wait_ms` is over;
-//! * the mortars of the beacon in range of the wall, under `FREE_FIRE`, shell
-//!   its top voxel from the launch on ([`AttackRow::shelling`], [`breach_aim`];
+//! * the mortars of the beacon in range of the wall shell its top voxel from the
+//!   launch on ([`AttackRow::shelling`], [`breach_aim`];
 //!   decision 41: an enemy wall is a target for a breach only), while the group
-//!   knows it to stand and has not heard that the raid is over.
+//!   knows it to stand and has not heard that the raid is over, which a raider
+//!   in touch tells it. A force lost to the last tells nobody.
 //!
 //! **The force** asks by what it knows, from its carrier's column, or its
 //! lead's:
@@ -581,6 +582,12 @@ impl AttackRow {
     #[must_use]
     pub fn force_settings(&self) -> AttackSettings {
         self.orders.map_or(self.settings, |orders| orders.settings)
+    }
+
+    /// The `roe` the force goes by, as [`AttackRow::force_settings`]: `held` is
+    /// the one its Stake holds.
+    pub(crate) fn force_roe(&self, held: u8) -> u8 {
+        self.orders.map_or(held, |orders| orders.roe)
     }
 
     /// The breach's charge, where it holds one in this state.
@@ -1228,9 +1235,8 @@ fn post_of(world: &World, row: &AttackRow) -> Option<Post> {
     }
     let picture = world.holder_of_beacon_row(at)?;
     let centre = beacons.positions().get(at).copied()?;
-    let written = beacons.commons().get(at)?.roe;
-    let roe = row.orders.map_or(written, |orders| orders.roe);
-    let roe = Roe::of_setting(roe, MandateKind::Attack)?;
+    let held = beacons.commons().get(at)?.roe;
+    let roe = Roe::of_setting(row.force_roe(held), MandateKind::Attack)?;
     let staging = row
         .settings
         .staging
@@ -1248,8 +1254,9 @@ fn post_of(world: &World, row: &AttackRow) -> Option<Post> {
 /// update, so every raider of a beacon reads one answer this tick.
 pub(crate) fn update(world: &mut World) {
     let mut index: usize = 0;
-    while let Some(row) = world.attack().rows().get(index).copied() {
+    while let Some(mut row) = world.attack().rows().get(index).copied() {
         index = index.saturating_add(1);
+        hear_the_orders(world, &mut row);
         let Some(post) = post_of(world, &row) else {
             continue;
         };
@@ -1342,7 +1349,6 @@ fn advance(world: &mut World, mut row: AttackRow, post: &Post) -> AttackRow {
         row.waves_used = 0;
     }
     row.mark = NO_TARGET;
-    hear_the_orders(world, &mut row, post);
     mind_the_mortars(world, &mut row, post);
     match row.phase {
         Phase::Gathering => gather(world, &mut row, post),
@@ -1374,11 +1380,14 @@ fn in_touch(world: &World, beacon: BeaconId, picture: Holder) -> Option<u32> {
         .find(|unit| world.unit_in_touch(crate::math::index::row(*unit), picture))
 }
 
-/// Whether what the Stake `beacon` is told now reaches its raiders in the field:
-/// none is out, or one of them stands at a Stake of its group.
+/// Whether what the Stake `beacon` is told now reaches its force: each raider of
+/// it stands at a Stake of its group. A force goes by one set of orders, so while
+/// one of it is out, the ones at home go by what the force left with too: they
+/// have no wire to tell the others by.
 pub(crate) fn force_hears(world: &World, beacon: BeaconId) -> bool {
     world.picture_of_beacon(beacon).is_none_or(|picture| {
-        lead_of(world, beacon).is_none() || in_touch(world, beacon, picture).is_some()
+        crate::defend::homed(world, beacon, UnitKind::Raider)
+            .all(|unit| world.unit_in_touch(crate::math::index::row(unit), picture))
     })
 }
 
@@ -1424,25 +1433,28 @@ fn roe_of(world: &World, beacon: BeaconId) -> Option<u8> {
 }
 
 /// A force that left with other orders than its Stake holds now takes them up
-/// once one of it stands at a Stake of its group: a new target recalls it.
-fn hear_the_orders(world: &World, row: &mut AttackRow, post: &Post) {
+/// once it hears of them ([`force_hears`]): a new target recalls it. One with
+/// nobody left hears nothing.
+fn hear_the_orders(world: &World, row: &mut AttackRow) {
     let Some(orders) = row.orders else {
         return;
     };
-    if row.phase == Phase::Launched && in_touch(world, row.beacon, post.picture).is_none() {
+    if lead_of(world, row.beacon).is_none() || !force_hears(world, row.beacon) {
         return;
     }
     row.orders = None;
-    if row.phase == Phase::Launched && orders.settings.aim != row.settings.aim {
+    if orders.settings.aim != row.settings.aim {
         row.recall();
     }
 }
 
 impl AttackRow {
-    /// Send the force back to gather for another target. A charge carried stays
-    /// with its carrier, for the wall the next launch finds in its way.
+    /// Send the force back to gather for another target, by its Stake's orders. A
+    /// charge carried stays with its carrier, for the wall the next launch finds
+    /// in its way.
     pub(crate) fn recall(&mut self) {
         self.phase = Phase::Gathering;
+        self.orders = None;
         self.target = NO_TARGET;
         self.mark = NO_TARGET;
         self.launched_at = NEVER;
@@ -1453,19 +1465,19 @@ impl AttackRow {
 }
 
 /// The wall the Stake's mortars shell, by what its group knows: another once it
-/// knows that one is down and the way is closed still, and none once it hears
-/// that the raid is over.
+/// knows that one is down and the way is closed still, and none once a raider in
+/// touch tells it that the raid is over.
 fn mind_the_mortars(world: &mut World, row: &mut AttackRow, post: &Post) {
     let Some(wall) = row.shelling else {
         return;
     };
-    if row.phase != Phase::Launched {
-        if force_hears(world, row.beacon) {
-            row.shelling = None;
-        }
+    let over = row.phase != Phase::Launched;
+    let told = over && in_touch(world, row.beacon, post.picture).is_some();
+    if stands_to(world, post, wall) && !told {
         return;
     }
-    if stands_to(world, post, wall) {
+    row.shelling = None;
+    if over {
         return;
     }
     let target = launch_target(world, row, post);
@@ -1747,8 +1759,9 @@ fn launch_target(world: &World, row: &AttackRow, post: &Post) -> Option<(u32, [F
 enum Known {
     /// Its Stake's group's, as the force is sent.
     Stake(Holder),
-    /// The force's own: what each of it carries, or its Stake's group's where it
-    /// stands at one.
+    /// The force's own: what each of it in the field carries, or the picture of
+    /// the Stakes it stands at where none of it is out
+    /// ([`World::speakers_of`]).
     Force,
 }
 
@@ -1773,13 +1786,22 @@ impl Known {
             Known::Force => world.party_sees(home, target),
         }
     }
+
+    /// Whether one of those it reads has struck `asset` off as of a look taken on
+    /// `seen` or earlier: for its Stake, any of its force ([`struck_by_force`]).
+    fn struck(self, world: &World, home: BeaconId, asset: u32, seen: u32) -> bool {
+        match self {
+            Known::Stake(_) => struck_by_force(world, home, asset, seen),
+            Known::Force => holders_of(world, home).any(|by| struck_in(world, by, asset, seen)),
+        }
+    }
 }
 
-/// What each living member of the force of `home` writes to, in ascending unit
-/// row.
+/// What each raider the force of `home` goes by the word of writes to, in
+/// ascending unit row ([`World::speakers_of`]).
 fn holders_of(world: &World, home: BeaconId) -> impl Iterator<Item = Holder> + '_ {
-    (0..crate::math::index::row(world.units().len()))
-        .filter(move |row| force_member(world, home, *row))
+    world
+        .speakers_of(home)
         .filter_map(|row| world.holder_of_unit_row(row))
 }
 
@@ -1908,19 +1930,22 @@ fn force_member(world: &World, home: BeaconId, row: usize) -> bool {
 fn struck_by_force(world: &World, home: BeaconId, asset: u32, seen: u32) -> bool {
     (0..crate::math::index::row(world.units().len())).any(|row| {
         force_member(world, home, row)
-            && world.holder_of_unit_row(row).is_some_and(|holder| {
-                world
-                    .struck_of(holder)
-                    .iter()
-                    .any(|gone| gone.asset == asset && gone.strike.latest() >= seen)
-            })
+            && world
+                .holder_of_unit_row(row)
+                .is_some_and(|holder| struck_in(world, holder, asset, seen))
     })
+}
+
+/// Whether `holder` has struck `asset` off as of a look taken on `seen` or earlier.
+fn struck_in(world: &World, holder: Holder, asset: u32, seen: u32) -> bool {
+    let mut struck = world.struck_of(holder).iter();
+    struck.any(|gone| gone.asset == asset && gone.strike.latest() >= seen)
 }
 
 /// The nearest enemy beacon `known` holds a look of, of any age,
 /// nearest `from`, ties to the lowest id, other than `not` when it names one,
-/// one those it reads see is gone, and one a member of the force
-/// has struck off since its look ([`struck_by_force`]): `NEAREST_KNOWN`'s
+/// one those it reads see is gone, and one struck off since its look
+/// ([`Known::struck`]): `NEAREST_KNOWN`'s
 /// retarget, which excludes the lost target, and [`Aim::NearestKnownBeacon`]'s
 /// launch, which excludes nothing. A look's age does not bar it (M7's
 /// `reach1`, decisions-log item 355 (1)): a Stake stands still, and the raid
@@ -1944,7 +1969,7 @@ fn nearest_known_beacon(
         }
         if (!alive(world, seen.asset)
             && known.sees(world, home, Target::beacon(world.rules(), seen.at)))
-            || struck_by_force(world, home, seen.asset, seen.tick)
+            || known.struck(world, home, seen.asset, seen.tick)
         {
             return;
         }
@@ -1958,9 +1983,9 @@ fn nearest_known_beacon(
 
 /// A hunted commander as the force homed to `home` knows it: where it stands
 /// when the force's own eyes see it now (`true`; M7's `sense1a`, the party's
-/// eyes), else where the freshest look one of the force has puts it, while that
-/// is fresh (`false`): its own list's, or its Stake's group's where it stands at
-/// one. `None` once it is dead or the look has gone stale.
+/// eyes), else where the freshest look the force goes by puts it, while that is
+/// fresh (`false`; [`World::speakers_of`]). `None` once it is dead or the look
+/// has gone stale.
 fn track_commander(world: &World, home: BeaconId, asset: u32) -> Option<([Fx; 3], bool)> {
     // Seen alive, it is followed; seen dead, it is gone. Unseen, its death is
     // nothing the seat knows (the owner's answer of 2026-10-26: the seat's
@@ -3521,13 +3546,19 @@ impl RaidColumns {
     /// Lay these columns into `table`, restored from the same save, whose tick is
     /// `tick`, checked before anything is written: one length a row, every row of
     /// an Attack beacon, ascending, and holding something; a wall nobody shells
-    /// written as zeroes, a tick that is past, and orders of a force that is out,
-    /// under a `roe` this build names.
+    /// written as zeroes and one they do on the map, whose last voxel is `last`, a
+    /// tick that is past, and orders of a force that is out, under a `roe` this
+    /// build names, with nothing beside them.
     ///
     /// # Errors
     ///
     /// `Err(column)`, naming the column a check refuses.
-    pub fn restore(&self, table: &mut AttackTable, tick: u32) -> Result<(), &'static str> {
+    pub fn restore(
+        &self,
+        table: &mut AttackTable,
+        tick: u32,
+        last: [i16; 3],
+    ) -> Result<(), &'static str> {
         let n = self.beacon.len();
         let walls = self.shelling.as_chunks::<3>();
         if self.shells.len() != n || walls.0.len() != n || !walls.1.is_empty() {
@@ -3541,6 +3572,9 @@ impl RaidColumns {
             || !self.orders.avoid_by.is_empty()
             || !self.orders.avoid_box.is_empty()
             || !self.orders.charge_beacon.is_empty()
+            || !self.orders.charge_seat.is_empty()
+            || !self.orders.charge_at.is_empty()
+            || !self.orders.charge_fires.is_empty()
         {
             return Err("raid_orders");
         }
@@ -3552,7 +3586,11 @@ impl RaidColumns {
         let columns = self.beacon.iter().zip(&self.shells).zip(walls.0);
         for (((beacon, shells), wall), refused_at) in columns.zip(&self.refused_at) {
             let held = table.row_of(BeaconId::new(*beacon)).ok_or("raid_beacon")?;
-            if !shells && *wall != [0; 3] {
+            let on_the_map = wall
+                .iter()
+                .zip(last)
+                .all(|(axis, last)| (0..=i32::from(last)).contains(axis));
+            if !on_the_map || (!shells && *wall != [0; 3]) {
                 return Err("raid_shelling");
             }
             if *refused_at != NEVER && *refused_at > tick {
@@ -3812,8 +3850,8 @@ mod tests {
 
     /// Decided (`docs/design/sensing.md`, sections 4 and 4.1): what a Stake is told
     /// reaches its force in the field by no wire. The force goes on by what it left
-    /// with until one of it stands at a Stake of its group, and then takes up the
-    /// new orders: a new target recalls it. One in touch is recalled at once.
+    /// with until it stands at a Stake of its group, and then takes up the new
+    /// orders: a new target recalls it. One in touch is recalled at once.
     #[test]
     fn a_force_in_the_field_goes_on_by_the_orders_it_left_with() {
         use super::{Aim, AttackEdit, Orders, Phase, Post, hear_the_orders, post_of};
@@ -3859,7 +3897,7 @@ mod tests {
             "nor is it stood down"
         );
         let mut held = row(&world);
-        hear_the_orders(&world, &mut held, &posted(&world));
+        hear_the_orders(&world, &mut held);
         assert_eq!(held, told, "out of touch");
         // The change taken back is no change.
         let back = AttackEdit {
@@ -3872,13 +3910,8 @@ mod tests {
         other.set_beacon_common(at, 3, None);
         assert_eq!(super::roe_of(&other, post), Some(3));
         assert_eq!(row(&other).orders.is_none(), roe == 3);
-        // It comes home.
-        let home = crate::defend::live_beacon_at(&world, post).unwrap_or_else(|| panic!("stands"));
-        let at = crate::math::index::row(unit);
-        let id = world.units().ids().get(at).copied();
-        let id = id.unwrap_or_else(|| panic!("alive"));
-        assert!(world.place_unit_directly(crate::tables::UnitId::new(id), home));
-        hear_the_orders(&world, &mut held, &posted(&world));
+        bring_home(&mut world, post, unit);
+        hear_the_orders(&world, &mut held);
         assert_eq!(
             (held.phase, held.orders),
             (Phase::Gathering, None),
@@ -3894,13 +3927,164 @@ mod tests {
         assert_eq!(row, Some((Phase::Gathering, None)), "in touch");
     }
 
-    /// [`a_raid_out`]'s world a tick on, between ticks, so it hashes and saves.
-    fn a_raid_a_tick_out() -> (crate::world::World, crate::tables::BeaconId) {
-        let (mut world, post, _) = a_raid_out(60);
+    /// Put the unit in row `unit` at the Stake `post`.
+    fn bring_home(world: &mut crate::world::World, post: crate::tables::BeaconId, unit: u32) {
+        let home = crate::defend::live_beacon_at(world, post).unwrap_or_else(|| panic!("stands"));
+        let id = world.units().ids().get(crate::math::index::row(unit));
+        let id = id.copied().unwrap_or_else(|| panic!("alive"));
+        assert!(world.place_unit_directly(crate::tables::UnitId::new(id), home));
+    }
+
+    /// Set the Stake `post`'s `roe`, as a settings row does.
+    fn tell_the_roe(world: &mut crate::world::World, post: crate::tables::BeaconId, roe: u8) {
+        let at = world.beacons().row_of(post);
+        let at = at.unwrap_or_else(|error| panic!("{error:?}")).index();
+        world.set_beacon_common(at, roe, None);
+    }
+
+    /// [`a_raid_out`] in a Push, where its programs run.
+    fn a_raid_in_a_push() -> (crate::runner::Runner, crate::tables::BeaconId, u32) {
+        let (world, post, unit) = a_raid_out(60);
+        let mut runner =
+            crate::runner::Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(runner.begin_push(), Ok(true));
+        push(&mut runner);
+        (runner, post, unit)
+    }
+
+    /// A tick of `runner`'s Push.
+    fn push(runner: &mut crate::runner::Runner) {
+        let ran = runner
+            .step()
+            .unwrap_or_else(|error| panic!("a tick: {error}"));
+        assert!(ran.is_some(), "still in the Push");
+    }
+
+    /// A tick of `world`, with no Push on.
+    fn a_tick(world: &mut crate::world::World) {
         let mut enc = crate::encoding::Enc::with_capacity(0);
         world
             .step(&mut enc)
             .unwrap_or_else(|error| panic!("a tick: {error}"));
+    }
+
+    /// Decided (`docs/design/sensing.md`, section 4.1): a raider at its Stake has no
+    /// wire to the ones in the field, so the force hears of a new target only once
+    /// they are home too.
+    #[test]
+    fn one_raider_at_home_does_not_speak_for_the_ones_in_the_field() {
+        use super::{Aim, AttackEdit, Phase};
+        use crate::tables::{SeatId, UnitKind};
+        let (mut runner, post, out) = a_raid_in_a_push();
+        let world = runner.world_mut();
+        let home = crate::defend::live_beacon_at(world, post).unwrap_or_else(|| panic!("stands"));
+        let stays = world.field_unit(SeatId::new(0), post, UnitKind::Raider, home);
+        assert!(stays.is_some(), "a raider at its Stake");
+        let aim = Aim::Voxel([20, 20, 20]);
+        world.set_attack_settings(post, &AttackEdit::default(), Some(aim), &());
+        let held = |world: &crate::world::World| {
+            let row = world.attack().row_of(post);
+            row.map(|row| (row.phase, row.orders.is_some()))
+        };
+        push(&mut runner);
+        let kept = held(runner.world());
+        assert_eq!(kept, Some((Phase::Launched, true)), "one is out");
+        bring_home(runner.world_mut(), post, out);
+        push(&mut runner);
+        let kept = held(runner.world());
+        assert_eq!(kept, Some((Phase::Gathering, false)), "all home");
+    }
+
+    /// Decided (section 4.1): a new `roe` is an order too. A raider in the field
+    /// goes on firing after its Stake is told to hold fire, and holds it once its
+    /// force is home.
+    #[test]
+    fn a_raider_out_of_touch_fires_by_the_roe_it_left_with() {
+        use crate::tables::{SeatId, UnitKind};
+        let hurts = |home: bool| {
+            let (mut runner, post, unit) = a_raid_in_a_push();
+            let world = runner.world_mut();
+            tell_the_roe(world, post, 1);
+            if home {
+                bring_home(world, post, unit);
+            }
+            let [x, y, _] = super::position_of(world, unit).unwrap_or_else(|| panic!("it stands"));
+            let beside = [x.floor_voxels().saturating_add(3), y.floor_voxels(), 0];
+            let beside = world.standing_point(beside);
+            let theirs = SeatId::new(1);
+            let core = crate::power::core_of(world, theirs).unwrap_or_else(|| panic!("a core"));
+            let prey = world
+                .field_unit(theirs, core, UnitKind::BuildDrone, beside)
+                .unwrap_or_else(|| panic!("a drone"));
+            let whole = world.rules().unit(UnitKind::BuildDrone).hp;
+            (0..60).any(|_| {
+                push(&mut runner);
+                let world = runner.world();
+                let row = world.units().row_of(prey).ok();
+                let hp = row.and_then(|row| world.units().hit_points().get(row.index()).copied());
+                hp != Some(whole)
+            })
+        };
+        assert!(hurts(false), "it was told nothing");
+        assert!(!hurts(true), "home, it holds its fire");
+    }
+
+    /// A force that comes home to a new target and an order to hold fire hears both
+    /// at once: it launches nothing.
+    #[test]
+    fn a_force_home_to_a_new_target_and_hold_fire_does_not_launch() {
+        use super::{Aim, AttackEdit, Phase};
+        use crate::events::EventKind;
+        let (mut runner, post, unit) = a_raid_in_a_push();
+        let world = runner.world_mut();
+        if let Some(row) = world.attack_mut().row_mut(post) {
+            row.settings.launch_ms = Some(0);
+            row.settings.waves = 3;
+            row.waves_used = 1;
+        }
+        tell_the_roe(world, post, 1);
+        let aim = Aim::Voxel([20, 20, 20]);
+        world.set_attack_settings(post, &AttackEdit::default(), Some(aim), &());
+        bring_home(world, post, unit);
+        runner.clear_events();
+        for _ in 0..3 {
+            push(&mut runner);
+        }
+        let told = runner.world().attack().row_of(post);
+        let told = *told.unwrap_or_else(|| panic!("a row"));
+        assert_eq!(told.phase, Phase::Gathering);
+        assert_eq!((told.waves_used, told.orders), (1, None));
+        let launched = |kind| matches!(kind, EventKind::AttackLaunched | EventKind::AttackEnded);
+        assert!(!runner.events().iter().any(|event| launched(event.kind)));
+    }
+
+    /// A force that comes into touch between two changes is recalled by the second,
+    /// and keeps none of the orders it left with: the match saves and resumes.
+    #[test]
+    fn a_recall_leaves_no_orders_kept() {
+        use super::{Aim, AttackEdit, Phase};
+        let (mut world, post, unit) = a_raid_out(60);
+        a_tick(&mut world);
+        tell_the_roe(&mut world, post, 1);
+        let kept = |world: &crate::world::World| {
+            let row = world.attack().row_of(post);
+            row.map(|row| (row.phase, row.orders.is_some()))
+        };
+        assert_eq!(kept(&world), Some((Phase::Launched, true)));
+        bring_home(&mut world, post, unit);
+        let aim = Aim::Voxel([20, 20, 20]);
+        world.set_attack_settings(post, &AttackEdit::default(), Some(aim), &());
+        assert_eq!(kept(&world), Some((Phase::Gathering, false)));
+        let save = crate::snapshot::Snapshot::capture(&world);
+        let save = save.unwrap_or_else(|error| panic!("a save: {error}"));
+        let copy = restored(&save).unwrap_or_else(|error| panic!("it loads: {error}"));
+        assert_eq!(copy.attack(), world.attack());
+    }
+
+    /// [`a_raid_out`]'s world a tick on, between ticks, so it hashes and saves.
+    fn a_raid_a_tick_out() -> (crate::world::World, crate::tables::BeaconId) {
+        let (mut world, post, _) = a_raid_out(60);
+        a_tick(&mut world);
         (world, post)
     }
 
@@ -3968,7 +4152,18 @@ mod tests {
         assert_eq!(copy.attack(), world.attack());
         assert_eq!(copy.state_hash(), world.state_hash());
 
-        let bends: [(&str, Bend); 13] = [
+        let bends: [(&str, Bend); 18] = [
+            ("raid_shelling", |save| {
+                save.raid.shelling = vec![i32::MAX; 3];
+            }),
+            ("raid_shelling", |save| save.raid.shelling = vec![-1, 5, 5]),
+            ("raid_orders", |save| save.raid.orders.charge_seat = vec![0]),
+            ("raid_orders", |save| {
+                save.raid.orders.charge_at = vec![1; 3];
+            }),
+            ("raid_orders", |save| {
+                save.raid.orders.charge_fires = vec![1];
+            }),
             ("raid_shelling", |save| save.raid.shelling.push(0)),
             ("raid_shelling", |save| save.raid.shells.clear()),
             ("raid_shelling", |save| save.raid.shells = vec![false]),

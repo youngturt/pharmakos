@@ -625,17 +625,27 @@ impl World {
     /// just come, is counted on the next decision.
     pub(crate) fn unit_in_touch(&self, row: usize, picture: Holder) -> bool {
         match self.holder_of_unit_row(row) {
-            Some(Holder::Unit(_)) => {
-                let units = &self.units;
-                let home = units.homes().get(row);
-                let home = home.and_then(|home| self.beacons.row_of(*home).ok());
-                let seat = units.seats().get(row).copied();
-                let place = units.positions().get(row).copied();
-                home.and_then(|home| self.reach_of(home.index()))
-                    .is_some_and(|home| in_reach(&home, seat, place))
-            }
+            Some(Holder::Unit(_)) => self.stands_at_its_home(row),
             holder => holder == Some(picture),
         }
+    }
+
+    /// Whether the unit in `row` is in the field: it stands at no Stake of its
+    /// seat, its home counted as [`World::unit_in_touch`] counts it.
+    pub(super) fn unit_in_the_field(&self, row: usize) -> bool {
+        matches!(self.holder_of_unit_row(row), Some(Holder::Unit(_)))
+            && !self.stands_at_its_home(row)
+    }
+
+    /// Whether the unit in `row` stands in the reach of its home now.
+    fn stands_at_its_home(&self, row: usize) -> bool {
+        let units = &self.units;
+        let home = units.homes().get(row);
+        let home = home.and_then(|home| self.beacons.row_of(*home).ok());
+        let seat = units.seats().get(row).copied();
+        let place = units.positions().get(row).copied();
+        home.and_then(|home| self.reach_of(home.index()))
+            .is_some_and(|home| in_reach(&home, seat, place))
     }
 
     /// Whether `seat`'s living commander stands by the Stake `stake`'s group: in

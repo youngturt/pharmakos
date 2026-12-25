@@ -2836,10 +2836,9 @@ impl World {
     /// silent about; `aim` is the target the commit resolved, when the row
     /// names one. A row that names a target sends a force that hears of it
     /// back to gathering: the target is changed on site, and the force regroups
-    /// for it. One in the field hears nothing at its Stake and goes on by the
-    /// settings it left with ([`crate::attack::AttackRow::orders`]) until one of
-    /// it stands in touch. A beacon on another writ has no Attack row, and the edit writes
-    /// nothing there.
+    /// for it. One with a raider in the field goes on by the settings it left with
+    /// ([`crate::attack::AttackRow::orders`]) until none of it is out of touch. A
+    /// beacon on another writ has no Attack row, and the edit writes nothing there.
     ///
     /// **An order brings what it names** (M7's `sense1b2`;
     /// `docs/design/sensing.md`, section 3.2): where the target is a beacon's

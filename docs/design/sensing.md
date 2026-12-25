@@ -278,9 +278,16 @@ this section adds as built).*
     the force gathers and hands it to a raider in touch, and the raid waits for it. With nobody in touch to
     take it, none is bought and the raid leaves without.
   - Its mortars shell from the launch until the group knows the wall to be down or hears that the raid is
-    over: the Stake is not told that the force is already through.
-  - Orders changed at a Stake whose force is in the field, a new target among them, reach the force when
-    one of it stands in touch. Until then it goes on by the orders it left with.
+    over: the Stake is not told that the force is already through. A raider in touch once the raid is over
+    tells it. A force lost to the last tells nobody, so they shell on until the group knows the wall to be
+    down or the Stake has fielded another raider. A mortar works for a breach, and draws for it, while the
+    wall it is given is in its range.
+  - While the charge is carried and burns, the raiders that carry nothing come to the wall and wait out of its
+    blast.
+  - Orders changed at a Stake whose force is in the field, a new target and a new `roe` among them, reach
+    the force when none of it is out of touch. Until then it goes on, and fires, by the orders it left with.
+  - A raider at a Stake does not speak for the ones in the field: while any of the force is out, it goes by what
+    those in the field know, of contacts and of the ground, and not by what the one at the Stake has heard.
 - **The seat's own Keybearer is spared as now**, by its true place, seen or not (items 300 and 301).
 - **Other friends.** Clear line, clear blast and "furthest from my own" read the units of the seat's
   that the gun sees. Clear blast spares the seat's own buildings and Stakes too, by their true places;

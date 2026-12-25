@@ -940,10 +940,11 @@ fn only_a_breach_shells_an_enemy_wall() {
     let _ = (inside, other_mortar);
 }
 
-/// A gun whose shell has a blast and whose beacon holds a standing breach is
-/// working, whatever its rote holds (decisions-log item 302 (3) and (9)): it
-/// draws its kind's draw and not its idle row while the breach stands, so a
-/// rote that holds its fire changes nothing it draws.
+/// A gun whose shell has a blast is working while its beacon has it shell a wall
+/// in its range, whatever its rote holds (decisions-log item 302 (3) and (9),
+/// narrowed by M7's `sense1c-raid` to a wall it can reach): it draws its kind's
+/// draw and not its idle row, so a rote that holds its fire changes nothing it
+/// draws.
 #[test]
 fn a_mortar_asked_by_a_breach_draws_as_a_working_gun() {
     let (mut runner, post, _, _) = walled(3);
@@ -2113,13 +2114,184 @@ fn a_raid_shut_in_goes_home_and_says_so() {
     );
 }
 
+/// Built (section 4.1): the raider that is to carry the charge waits for it at its
+/// Stake, however far off the force gathers, and the raid leaves with it.
+#[test]
+fn the_raider_that_is_to_carry_a_charge_waits_at_its_stake_for_it() {
+    let fresh = world();
+    let staging = voxel(ground(&fresh, field(&fresh), 0, -44));
+    let (mut runner, post, raider, _) = walled_with(24, 3, true, |settings| AttackSettings {
+        staging: Some(staging),
+        ..settings
+    });
+    let home = beacon_at(runner.world(), post);
+    runner.world_mut().set_treasury(seat(0), Money::new(0));
+    let mut log = Vec::new();
+    play(&mut runner, 400, &mut log);
+    assert_eq!(charge_of(runner.world(), post), Some(ChargeState::Wanted));
+    assert!(within(unit_at(runner.world(), raider), home, 4), "it waits");
+    runner.world_mut().set_treasury(seat(0), Money::new(10_000));
+    let left = play_until(&mut runner, 2_000, &mut log, |world, _| {
+        row(world, post).phase == Phase::Launched
+    });
+    assert!(left, "the raid leaves");
+    assert_eq!(charge_of(runner.world(), post), Some(ChargeState::Loaded));
+}
+
+/// Built (section 4.1): while the charge is carried and burns, the raider that
+/// carries nothing comes to the wall and waits out of the blast.
+#[test]
+fn the_rest_of_the_force_waits_out_of_the_blast() {
+    let (mut runner, post, force, _, mut log) = carrying(2, |settings, _, _| settings);
+    let breach = row(runner.world(), post).breach.expect("a breach");
+    let other = force.into_iter().find(|unit| unit.raw() != breach.carrier);
+    let other = other.expect("a raider that is not the carrier");
+    let hp = |world: &World| {
+        let row = world.units().row_of(other).expect("alive").index();
+        world.units().hit_points()[row]
+    };
+    let whole = hp(runner.world());
+    let mut wall = [0; 3];
+    let fires = play_until(&mut runner, 4_000, &mut log, |world, log| {
+        if let Some(breach) = row(world, post).breach {
+            wall = breach.wall;
+        }
+        fired(log, EventKind::ChargeDetonated) > 0
+    });
+    assert!(fires, "the charge fires");
+    play(&mut runner, 1, &mut log);
+    assert_eq!(hp(runner.world()), whole, "the blast does not reach it");
+    let wall = wall.map(|axis| Fx::from_voxels(i16::try_from(axis).unwrap()));
+    assert!(within(unit_at(runner.world(), other), wall, 12), "it came");
+}
+
+/// Built (section 4.1): a raider walled in on its way home is not waited for: the
+/// next raid gathers and leaves without it.
+#[test]
+fn a_raider_shut_in_on_its_way_home_does_not_hold_up_the_next_raid() {
+    let (mut runner, post, raider, _) = walled_with(60, 3, false, |settings| AttackSettings {
+        waves: 2,
+        after: AfterAction::ReturnHome,
+        ..settings
+    });
+    let mut log = Vec::new();
+    assert!(play_until(&mut runner, 6_000, &mut log, |world, _| {
+        row(world, post).phase == Phase::Returning
+    }));
+    box_in(&mut runner, raider);
+    let home = beacon_at(runner.world(), post);
+    unit(runner.world_mut(), seat(0), post, UnitKind::Raider, home);
+    let again = play_until(&mut runner, 1_000, &mut log, |world, _| {
+        row(world, post).waves_used == 2
+    });
+    assert!(again, "the next raid leaves");
+    assert!(!within(unit_at(runner.world(), raider), home, 36));
+}
+
+/// Built (section 4.1): a Stake's mortars shell on after the raid is over until a
+/// raider in touch tells it so. A force lost to the last tells nobody, and they
+/// shell on until the Stake has fielded another.
+#[test]
+fn the_mortars_shell_on_until_the_stake_hears_that_the_raid_is_over() {
+    for lost in [false, true] {
+        let (mut runner, post, raider, _) = walled_with(60, 3, true, |settings| AttackSettings {
+            after: AfterAction::ReturnHome,
+            retreat_ms: (!lost).then_some(40_000),
+            ..settings
+        });
+        let home = beacon_at(runner.world(), post);
+        let shells = |world: &World| row(world, post).shelling.is_some();
+        let mut log = Vec::new();
+        let out = play_until(&mut runner, 2_000, &mut log, |world, _| {
+            !within(unit_at(world, raider), home, 36)
+        });
+        assert!(out && shells(runner.world()), "the raid is out");
+        runner.world_mut().set_treasury(seat(0), Money::new(0));
+        if lost {
+            let raider = DamageTarget::Unit(raider);
+            hit(runner.world_mut(), raider, 1_000_000, seat(1));
+        }
+        let ended = play_until(&mut runner, 1_000, &mut log, |_, log| {
+            fired(log, EventKind::AttackEnded) > 0
+        });
+        assert!(ended, "the raid is over");
+        assert_eq!(ended_with(&log), Some(if lost { 3 } else { 2 }));
+        let there = |world: &World, id| within(unit_at(world, id), home, 28);
+        if lost {
+            play(&mut runner, 100, &mut log);
+            assert!(shells(runner.world()), "nobody told the Stake");
+            unit(runner.world_mut(), seat(0), post, UnitKind::Raider, home);
+        } else {
+            assert!(!there(runner.world(), raider), "it is out still");
+            let back = play_until(&mut runner, 2_000, &mut log, |world, _| {
+                assert!(shells(world) || within(unit_at(world, raider), home, 32));
+                there(world, raider)
+            });
+            assert!(back, "it comes home");
+        }
+        play(&mut runner, 2, &mut log);
+        assert!(!shells(runner.world()), "the Stake has heard");
+    }
+}
+
+/// Built (section 4.1): once a Stake knows the wall its mortars shell to be down,
+/// and the way is closed still, they shell the next one.
+#[test]
+fn the_mortars_are_given_the_next_wall_once_one_is_down() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let inside = ground(&fixture, here, 24, 0);
+    for half in [4, 8] {
+        wall_ring(&mut fixture, inside, half, 3, seat(1));
+    }
+    let settings = AttackSettings {
+        breach: true,
+        ..raid(Aim::Voxel(voxel(inside)), 1)
+    };
+    let post = attack(&mut fixture, seat(0), here, FREE_FIRE, settings);
+    unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
+    let world = runner.world_mut();
+    world.step(&mut Enc::default()).expect("the walls settle");
+    world.know_ground_directly(seat(0));
+    assert_eq!(runner.begin_push(), Ok(true));
+    let mut log = Vec::new();
+    let shelled = |world: &World| row(world, post).shelling;
+    let left = play_until(&mut runner, 400, &mut log, |world, _| {
+        shelled(world).is_some()
+    });
+    assert!(left, "the raid leaves");
+    let from_inside = |[x, y, _]: [i32; 3]| {
+        let [cx, cy] = column(inside);
+        (x - cx).abs().max((y - cy).abs())
+    };
+    let first = shelled(runner.world()).expect("a wall");
+    assert_eq!(from_inside(first), 8, "the outer wall");
+    for down in 0..3 {
+        let [x, y, z] = first;
+        let gone = VoxelEdit::Set {
+            at: [x, y, z - down],
+            material: Material::AIR,
+            by: None,
+        };
+        let filed = runner.world_mut().request_voxel_edit(gone);
+        filed.expect("the voxel is filed");
+    }
+    play(&mut runner, 1, &mut log);
+    assert_eq!(shelled(runner.world()), Some(first), "nobody has told it");
+    runner.world_mut().know_ground_directly(seat(0));
+    play(&mut runner, 1, &mut log);
+    let next = shelled(runner.world()).expect("another wall");
+    assert_eq!(from_inside(next), 4, "the inner wall");
+}
+
 /// Decided (section 4.1): a Stake's mortars shell a wall where their group knows
 /// it to stand, in sight or not, and never one it has not been told of, whatever
 /// its raid has met.
 #[test]
 fn a_wall_its_group_never_saw_is_not_shelled() {
     for told in [true, false] {
-        let (mut runner, post, _, _) = walled_and(3, told);
+        let (mut runner, post, _, _) = walled_with(34, 3, told, |settings| settings);
         let at = ground(runner.world(), field(runner.world()), -6, -4);
         let mortar = pharmakos_sim::tables::StructureKind::Mortar;
         // Stood down, so nothing but the breach makes it fire.
@@ -2132,10 +2304,15 @@ fn a_wall_its_group_never_saw_is_not_shelled() {
             .raise_structure(seat(0), post, mortar, at)
             .expect("a mortar");
         let mut log = Vec::new();
+        let mut unseen = None;
         play_until(&mut runner, 6_000, &mut log, |world, log| {
             assert!(told || world.shells().is_empty(), "no shell flies");
+            if let Some(aim) = world.shells().aims().first() {
+                unseen.get_or_insert(!world.seen_by(seat(0), Target::place(*aim)));
+            }
             fired(log, EventKind::AttackEnded) > 0
         });
+        assert_eq!(unseen, told.then_some(true), "out of sight");
         assert!(told || runner.world().ways().counts().refused > 0, "met");
         let shelled = fired(&log, EventKind::ShellLanded) > 0;
         assert_eq!(shelled, told, "told: {told}");
@@ -3404,33 +3581,33 @@ fn a_charge_carried_when_the_way_opens_is_announced_lost() {
     );
 }
 
+/// Wall `raider` in where it stands with stone five high.
+fn box_in(runner: &mut Runner, raider: UnitId) {
+    let [x, y] = column(unit_at(runner.world(), raider));
+    for (dx, dy) in ring(1) {
+        let Some(top) = runner.world().voxels().top_solid_z(x + dx, y + dy) else {
+            continue;
+        };
+        for z in top + 1..=top + 5 {
+            runner
+                .world_mut()
+                .request_voxel_edit(VoxelEdit::Set {
+                    at: [x + dx, y + dy, z],
+                    material: Material::STONE,
+                    by: None,
+                })
+                .expect("the voxel is filed");
+        }
+    }
+}
+
 /// The lead walled in by stone while the charge is carried: no breach is left
 /// to plan, the attack ends `ShutIn` with the refusal counted, and the
 /// charge is announced lost, once.
 #[test]
 fn a_charge_carried_when_a_replan_finds_no_breach_is_announced_lost() {
     let (mut runner, _, force, _, mut log) = carrying(1, |settings, _, _| settings);
-    let [x, y] = column(unit_at(runner.world(), force[0]));
-    for dy in -1..=1_i32 {
-        for dx in -1..=1_i32 {
-            if (dx, dy) == (0, 0) {
-                continue;
-            }
-            let Some(top) = runner.world().voxels().top_solid_z(x + dx, y + dy) else {
-                continue;
-            };
-            for z in top + 1..=top + 5 {
-                runner
-                    .world_mut()
-                    .request_voxel_edit(VoxelEdit::Set {
-                        at: [x + dx, y + dy, z],
-                        material: Material::STONE,
-                        by: None,
-                    })
-                    .expect("the voxel is filed");
-            }
-        }
-    }
+    box_in(&mut runner, force[0]);
     let ended = play_until(&mut runner, 200, &mut log, |_, log| {
         fired(log, EventKind::AttackEnded) > 0
     });
@@ -3967,11 +4144,13 @@ fn a_retarget_never_goes_back_to_a_stake_the_force_found_gone() {
 /// A raid of one with `settings`, launched on what a scout that stood 60 columns
 /// out told its Stake; then another scout, which stands 60 columns on from there,
 /// tells the Stake what it sees, with the raider out of touch. Answers the run,
-/// the Stake, the first place and the log.
+/// the Stake, the raider that stays where `split` has a second of the force stand
+/// at the Stake, the first place and the log.
 fn told_after_it_left(
     mut fixture: World,
     settings: AttackSettings,
-) -> (Runner, BeaconId, [Fx; 3], Vec<Event>) {
+    split: bool,
+) -> (Runner, BeaconId, Option<UnitId>, [Fx; 3], Vec<Event>) {
     let here = field(&fixture);
     let post = attack(&mut fixture, seat(0), here, FREE_FIRE, settings);
     let raider = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
@@ -3986,74 +4165,148 @@ fn told_after_it_left(
         !within(unit_at(world, raider), here, 36)
     });
     assert!(out, "the raid is out of touch");
+    let stays = split.then(|| unit(runner.world_mut(), seat(0), post, UnitKind::Raider, here));
     if settings.aim == Aim::Commander(None) {
         let hunted = runner.world().commander_of(seat(1)).expect("a commander");
         assert!(runner.world_mut().place_unit_directly(hunted, second));
     }
     assert!(runner.world_mut().place_unit_directly(far, second));
+    if let Some(stays) = stays {
+        assert!(!play_split(
+            &mut runner,
+            Some(stays),
+            30,
+            &mut log,
+            |_, _| false
+        ));
+    }
     bring_news(&mut runner, far, post, &mut log);
-    (runner, post, first, log)
+    (runner, post, stays, first, log)
+}
+
+/// [`play_until`], the raider `stays` held where it stands.
+fn play_split(
+    runner: &mut Runner,
+    stays: Option<UnitId>,
+    limit: u32,
+    log: &mut Vec<Event>,
+    mut done: impl FnMut(&World, &[Event]) -> bool,
+) -> bool {
+    let held = stays.map(|unit| (unit, unit_at(runner.world(), unit)));
+    for _ in 0..limit {
+        if done(runner.world(), log) {
+            return true;
+        }
+        if let Some((unit, at)) = held {
+            assert!(runner.world_mut().place_unit_directly(unit, at));
+        }
+        play(runner, 1, log);
+    }
+    done(runner.world(), log)
 }
 
 /// Decided (`docs/design/sensing.md`, section 4.1): a Stake that hears of another
 /// enemy Stake once its force is in the field has no wire to tell it by, so the
-/// force, its target gone, does not turn to that one.
+/// force, its target gone, does not turn to that one: nor where one of it stands
+/// at the Stake, and knows.
 #[test]
 fn a_force_does_not_retarget_by_what_its_stake_heard_since() {
-    let mut fixture = world();
-    let here = field(&fixture);
-    let [first, second] = [0, 60].map(|on| {
-        let at = ground(&fixture, here, 60, on);
-        beacon(&mut fixture, seat(1), at, MandateKind::Build, HOLD_FIRE)
-    });
-    let settings = AttackSettings {
-        retarget: pharmakos_sim::attack::Retarget::NearestKnown,
-        ..raid(Aim::NearestKnownBeacon, 1)
-    };
-    let (mut runner, post, _, mut log) = told_after_it_left(fixture, settings);
-    let heard = play_until(&mut runner, 100, &mut log, |world, _| {
-        known_at(world, post, second)
-    });
-    assert!(heard, "the Stake hears of the second");
-    hit(
-        runner.world_mut(),
-        DamageTarget::Beacon(first),
-        1_000_000,
-        seat(1),
-    );
-    let other = AssetId::of_beacon(second).unwrap().raw();
-    let ended = play_until(&mut runner, 4_000, &mut log, |world, log| {
-        assert_ne!(row(world, post).target, other, "nobody told the force");
-        fired(log, EventKind::AttackEnded) > 0
-    });
-    assert!(ended, "the attack ends");
-    assert_eq!(ended_with(&log), Some(1), "it ends `TargetGone`");
+    for split in [false, true] {
+        let mut fixture = world();
+        let here = field(&fixture);
+        let [first, second] = [0, 60].map(|on| {
+            let at = ground(&fixture, here, 60, on);
+            beacon(&mut fixture, seat(1), at, MandateKind::Build, HOLD_FIRE)
+        });
+        let settings = AttackSettings {
+            retarget: pharmakos_sim::attack::Retarget::NearestKnown,
+            ..raid(Aim::NearestKnownBeacon, 1)
+        };
+        let (mut runner, post, stays, _, mut log) = told_after_it_left(fixture, settings, split);
+        let heard = play_split(&mut runner, stays, 100, &mut log, |world, _| {
+            known_at(world, post, second)
+        });
+        assert!(heard, "the Stake hears of the second");
+        hit(
+            runner.world_mut(),
+            DamageTarget::Beacon(first),
+            1_000_000,
+            seat(1),
+        );
+        let other = AssetId::of_beacon(second).unwrap().raw();
+        let ended = play_split(&mut runner, stays, 4_000, &mut log, |world, log| {
+            assert_ne!(row(world, post).target, other, "nobody told the force");
+            fired(log, EventKind::AttackEnded) > 0
+        });
+        assert!(ended, "the attack ends");
+        assert_eq!(ended_with(&log), Some(1), "it ends `TargetGone`");
+    }
 }
 
 /// The same for a commander hunted (section 4.1): the force goes to where it last
 /// knew the commander to be, not to where its Stake has heard of it since.
 #[test]
 fn a_force_does_not_follow_what_its_stake_heard_since() {
-    let mut fixture = world();
-    let hunted = fixture.commander_of(seat(1)).expect("a commander");
-    let at = ground(&fixture, field(&fixture), 60, 0);
-    assert!(fixture.place_unit_directly(hunted, at));
-    let raw = AssetId::of_unit(hunted).unwrap().raw();
-    let (mut runner, post, first, mut log) =
-        told_after_it_left(fixture, raid(Aim::Commander(None), 1));
-    let second = unit_at(runner.world(), hunted);
-    let heard = play_until(&mut runner, 100, &mut log, |world, _| {
-        let look = world.picture_holds(post, raw);
-        look.is_some_and(|(at, _)| within(at, second, 4))
+    for split in [false, true] {
+        let mut fixture = world();
+        let hunted = fixture.commander_of(seat(1)).expect("a commander");
+        let at = ground(&fixture, field(&fixture), 60, 0);
+        assert!(fixture.place_unit_directly(hunted, at));
+        let raw = AssetId::of_unit(hunted).unwrap().raw();
+        let hunt = raid(Aim::Commander(None), 1);
+        let (mut runner, post, stays, first, mut log) = told_after_it_left(fixture, hunt, split);
+        let second = unit_at(runner.world(), hunted);
+        let heard = play_split(&mut runner, stays, 100, &mut log, |world, _| {
+            let look = world.picture_holds(post, raw);
+            look.is_some_and(|(at, _)| within(at, second, 4))
+        });
+        assert!(heard, "the Stake hears where the commander went");
+        let ended = play_split(&mut runner, stays, 4_000, &mut log, |world, log| {
+            let hunt = row(world, post);
+            assert!(hunt.phase != Phase::Launched || within(hunt.aim_at, first, 4));
+            fired(log, EventKind::AttackEnded) > 0
+        });
+        assert!(ended, "the hunt ends where the commander was");
+        assert_eq!(ended_with(&log), Some(1), "it ends `TargetGone`");
+    }
+}
+
+/// The same for the ground (section 4.1): a Stake told of the ring its force walks
+/// to has no wire to tell it by, though one of the force stands there and knows.
+/// The raider in the field finds its way closed only at the wall.
+#[test]
+fn a_force_does_not_turn_back_by_the_ground_its_stake_heard_of_since() {
+    let (mut runner, post, raider, inside) = walled_with(60, 3, false, |settings| settings);
+    let here = beacon_at(runner.world(), post);
+    let mut log = Vec::new();
+    let out = play_until(&mut runner, 2_000, &mut log, |world, _| {
+        !within(unit_at(world, raider), here, 32)
     });
-    assert!(heard, "the Stake hears where the commander went");
-    let ended = play_until(&mut runner, 4_000, &mut log, |world, log| {
-        let hunt = row(world, post);
-        assert!(hunt.phase != Phase::Launched || within(hunt.aim_at, first, 4));
+    assert!(out, "the raid is out of touch");
+    let world = runner.world_mut();
+    let stays = Some(unit(world, seat(0), post, UnitKind::Raider, here));
+    let scout = unit(world, seat(0), post, UnitKind::Scout, inside);
+    // From inside the ring and from two sides, so that it sees every corner of it.
+    for (dx, dy) in [(0, 0), (-8, -8), (-8, 8)] {
+        let looks = ground(runner.world(), inside, dx, dy);
+        assert!(runner.world_mut().place_unit_directly(scout, looks));
+        play_split(&mut runner, stays, 12, &mut log, |_, _| false);
+    }
+    assert!(runner.world_mut().place_unit_directly(scout, here));
+    let heard = play_split(&mut runner, stays, 12, &mut log, |world, _| {
+        keeps_the_ring(world, post, inside)
+    });
+    assert!(heard, "the Stake hears of the ring");
+    assert_eq!(fired(&log, EventKind::AttackEnded), 0, "the raid goes on");
+    let ended = play_split(&mut runner, stays, 4_000, &mut log, |_, log| {
         fired(log, EventKind::AttackEnded) > 0
     });
-    assert!(ended, "the hunt ends where the commander was");
-    assert_eq!(ended_with(&log), Some(1), "it ends `TargetGone`");
+    assert!(ended, "it finds its way closed");
+    assert_eq!(ended_with(&log), Some(7), "it ends `ShutIn`");
+    assert!(
+        within(unit_at(runner.world(), raider), inside, 8),
+        "at the wall"
+    );
 }
 
 /// M7's `reach1` keeps the window for a commander, which moves: a hunt with
