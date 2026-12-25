@@ -50,7 +50,7 @@ the two seem to differ, the full text governs and you say so in your PR. Which d
 - `crates/verifier/**` or `proto/**`, and before you take a task §11 may rule out:
   [`not-in-v1.md`](docs/agents/not-in-v1.md) (§11).
 
-**Status of this repository:** the toolchain is installed and `cargo xtask ci` is green: sixteen
+**Status of this repository:** the toolchain is installed and `cargo xtask ci` is green: seventeen
 steps, every one required, a missing input a failure, and only three skips (`screenshot` off Linux,
 `stage-client` on macOS, `test-research` when `--package` leaves the sim out); a missing tool skips
 locally and fails under `PHARMAKOS_REQUIRE_TOOLS=1`. The stage now is S4 "Signals"
@@ -494,7 +494,7 @@ cargo xtask ci --shard 2/3   # one of CI's shards (below); never needed locally
 a failure, never a target the shards stop testing, and the leg's own job, `cargo xtask ci (<os>)`,
 is the required check. `--shard` is never needed locally.
 
-> **Status.** Sixteen steps cover items 1–10 below, and every step is required: a step whose input
+> **Status.** Seventeen steps cover items 1–10 below, and every step is required: a step whose input
 > is missing fails rather than skips. Item 11's alarms sit outside the step table; `perf-alarms`
 > never gates. Both in full: [`xtask-ci.md`](docs/agents/xtask-ci.md).
 
@@ -518,7 +518,10 @@ is the required check. `--shard` is never needed locally.
    stops at its first mismatch is re-run and blessed until `golden` reports nothing missing.
 8. **Schema** — `buf lint` and `buf breaking` against `main` (`WIRE_JSON`); generated outputs must
    match what is committed.
-9. **Licensing** — the REUSE check and §8's library-quote rule, then the `placeholders` step.
+9. **Licensing** — the REUSE check and §8's library-quote rule, then the `placeholders` step and the
+   `rule-files` step: this file and `CLAUDE.md` each have a size budget that only shrinks. Over it,
+   move detail to the area doc the map names and leave a short pointer; never drop a rule or raise
+   the budget.
 10. **Scenarios** — every committed scenario played with `gamectl scenario run`, and the Linux
     screenshots. A lane that changes `godot/scripts/` runs the headless watch check
     (`godot/scripts/watch_check.gd` against a real `gamectl host`) by hand, with CI's `client
@@ -531,8 +534,8 @@ is the required check. `--shard` is never needed locally.
 Items 2, 4 and 6 to 10 in full: [`xtask-ci.md`](docs/agents/xtask-ci.md).
 
 **The docs-only fast path.** A pull request whose merge commit changes only `docs/**`, `AGENTS.md`,
-`CLAUDE.md`, `.claude/**` and top-level `*.md` runs the DCO walk and the `reuse` step in place of
-the suite. A file a test reads is never prose: a test that starts to read one adds it to
+`CLAUDE.md`, `.claude/**` and top-level `*.md` runs the DCO walk and the `reuse` and `rule-files`
+steps in place of the suite. A file a test reads is never prose: a test that starts to read one adds it to
 `xtask/src/scope.rs` in the same pull request. Nothing can force the fast path.
 
 **The package.** `cargo xtask package` is not a step and runs alone; it fails rather than skips on a

@@ -36,7 +36,7 @@ plus its leg job (decisions-log item 148). `--shard` goes with `ci` alone and re
 `--fix` and `--bless`; without it, `cargo xtask ci` runs every step, as it does locally and in the
 merge train's local check.
 
-> **Status.** `xtask/src/main.rs` is green, and its sixteen steps cover items 1–10 below. Every step
+> **Status.** `xtask/src/main.rs` is green, and its seventeen steps cover items 1–10 below. Every step
 > is required: a step whose input is missing fails rather than skips (decisions-log item
 > 116 (6)(g)). A test that needs a tool (`crates/proto/tests/generated.rs` needs buf and
 > `protoc-gen-prost`) still skips, and lets its step report `ok`, unless
@@ -50,12 +50,14 @@ merge train's local check.
 > section 16 set.
 
 **The docs-only fast path.** A pull request whose merge commit changes only `docs/**`, `AGENTS.md`,
-`CLAUDE.md`, `.claude/**` and top-level `*.md` runs the DCO walk and the `reuse` step in place of the
-suite; either can still fail it. A file a test reads is never prose, wherever it lies
+`CLAUDE.md`, `.claude/**` and top-level `*.md` runs the DCO walk and the `reuse` and `rule-files` steps
+in place of the suite; any of them can still fail it. A file a test reads is never prose, wherever it lies
 (decisions-log item 230): `CHANGELOG.md` (the version test), `docs/design/s3-plan.md` (the bench's
 certifying test) and the `.jsonc` and `.json` files under `docs/demo` (the reader corpus walks
 that folder). A test that starts to read a file on the allow-list adds it to the lists in
-`xtask/src/scope.rs` (`READ_BY_THE_SUITE`, `CORPUS_UNDER_PROSE`) in the same pull request. Every other required job skips its remaining steps and reports
+`xtask/src/scope.rs` (`READ_BY_THE_SUITE`, `CORPUS_UNDER_PROSE`) in the same pull request; the
+`rule-files` step reads `AGENTS.md` and `CLAUDE.md` and runs on the fast path itself, so they stay
+prose, and no test may read them. Every other required job skips its remaining steps and reports
 success; each job that builds, and the cross-OS guard, says so in a `::notice::`. Each building
 job's scope step decides (each shard, not the leg's `cargo xtask ci (<os>)` job, which takes prose
 only when every one of its shards' reports says so): it answers `full` in bash,
@@ -65,6 +67,15 @@ any event but `pull_request` and on any error. Nothing can force it. The `perf a
 `g3 budget (ubuntu-24.04)` job and the `authoring budgets (ubuntu-24.04)` job, which are not
 required, follow the same pattern. The full suite runs on `main`'s push
 (decisions-log items 115 (4) and 116).
+
+**The rule files' budgets.** Every agent session loads `AGENTS.md` and `CLAUDE.md` whole, so the
+`rule-files` step holds each to a budget in bytes, `BUDGETS` in `xtask/src/rule_files.rs`, set about
+2 KB over the file. A file over its budget fails: move detail to the area doc under `docs/agents/`
+that AGENTS.md's map names for it (`CLAUDE.md`'s also to a path-scoped file under `.claude/rules/`)
+and leave a short pointer that keeps each *must* and *never*; never drop a rule to fit. The budgets
+only shrink: a file more than 4 KB under its budget fails too, naming the lower figure to set, and
+xtask's tests hold each budget at or under the one it began with. A missing file fails. Raising a
+budget is a contract change (§5) that needs the owner's word.
 
 **The package.** `cargo xtask package` is not a step either: `cargo xtask ci` never runs it, and it
 runs alone (decisions-log item 117). It builds this platform's unsigned zip: the client library
@@ -152,7 +163,7 @@ runs stand as this section describes them.
 `PLACEHOLDER` marker in the tracked tree, parses each against the one-line grammar
 `<what> — <who>, <when>`, prints the register grouped by when and by who, and with `--check` fails
 while any marker is off the grammar; without `--check` it lists the register and never fails.
-Since S1's `tune`, `cargo xtask placeholders --check` is one of the sixteen steps, `placeholders`,
+Since S1's `tune`, `cargo xtask placeholders --check` is one of the seventeen steps, `placeholders`,
 run after `reuse`, and it fails on any marker off the grammar (decisions-log items 128, 129 and
 137).
 
@@ -179,7 +190,7 @@ passing its suite, merges their outputs (a file two shards wrote must be byte-id
 `--fix` and `--bless`. In full, with the Status note:
 [`docs/agents/xtask-ci.md`](xtask-ci.md).
 
-> **Status.** Sixteen steps cover items 1–10 below, and every step is required: a step whose
+> **Status.** Seventeen steps cover items 1–10 below, and every step is required: a step whose
 > input is missing fails rather than skips (decisions-log item 116 (6)(g)), and a test that needs
 > a tool skips only while `PHARMAKOS_REQUIRE_TOOLS=1` is unset. Item 11's budget alarms
 > (`g3-budget`, `p3-budget`, `p1-budget`) sit outside the step table and can go red; every
@@ -274,8 +285,8 @@ passing its suite, merges their outputs (a file two shards wrote must be byte-id
 *AGENTS.md's former short form of the docs-only fast path, held in full above; the text above governs.*
 
 **The docs-only fast path.** A pull request whose merge commit changes only `docs/**`,
-`AGENTS.md`, `CLAUDE.md`, `.claude/**` and top-level `*.md` runs the DCO walk and the `reuse` step
-in place of the suite. A file a test reads is never prose (today `CHANGELOG.md`,
+`AGENTS.md`, `CLAUDE.md`, `.claude/**` and top-level `*.md` runs the DCO walk and the `reuse` and
+`rule-files` steps in place of the suite. A file a test reads is never prose (today `CHANGELOG.md`,
 `docs/design/s3-plan.md` and the `.jsonc` and `.json` files under `docs/demo`): a test that starts
 to read one adds it to `xtask/src/scope.rs`'s lists in the same pull request. Nothing can force
 the fast path; a change to `xtask/`, `.github/` or `.cargo/`, any event but `pull_request` and

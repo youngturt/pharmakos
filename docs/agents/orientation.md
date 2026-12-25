@@ -11,7 +11,7 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
 
 **Status of this repository:** the toolchain is installed — rustc 1.98.1 (MSVC host on Windows),
 `protoc` 36, `buf` 1.73, `cargo-deny`, `reuse`, Godot 4.7.2 and its export templates — and
-`cargo xtask ci` is green: sixteen steps, every one required. A missing input is a failure, and
+`cargo xtask ci` is green: seventeen steps, every one required. A missing input is a failure, and
 only three skips remain, each
 a statement about the platform or the caller (`screenshot` off Linux, `stage-client` on macOS,
 `test-research` when `--package` leaves the sim out); a missing tool skips locally and fails under
