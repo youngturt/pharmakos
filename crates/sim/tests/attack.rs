@@ -28,7 +28,7 @@ use pharmakos_sim::events::{Event, EventKind};
 use pharmakos_sim::interpreter::{Action, Plan, Row};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::{Fx, Sq};
-use pharmakos_sim::math::quantity::Damage;
+use pharmakos_sim::math::quantity::{Damage, Money};
 use pharmakos_sim::pathing::route::{Surcharge, Zone, route, route_with};
 use pharmakos_sim::pathing::search::Scratch;
 use pharmakos_sim::runner::{MatchPhase, Runner, SealRefused};
@@ -1994,6 +1994,69 @@ fn a_raid_that_blows_a_wall_out_of_touch_walks_the_gap() {
         let heard = ground.queued(column).or_else(|| ground.told(column));
         assert_eq!(heard, None, "its seat has not heard of it");
     }
+}
+
+/// A raid's breach stands while its force knows of the wall, and falls once one of
+/// the force sees the gap: a wall that comes down out of everybody's sight still
+/// stands to it. The seat cannot pay for a charge, so the breach is held as it
+/// was found.
+#[test]
+fn a_breach_stands_until_the_force_sees_its_wall_is_down() {
+    let (mut runner, post, raider, inside) = walled(3);
+    runner.world_mut().set_treasury(seat(0), Money::new(0));
+    let camp = unit_at(runner.world(), raider);
+    let mut log = Vec::new();
+    let mut held = |runner: &mut Runner, at: [Fx; 3], ticks: u32| {
+        for _ in 0..ticks {
+            assert!(runner.world_mut().place_unit_directly(raider, at));
+            play(runner, 1, &mut log);
+        }
+        row(runner.world(), post).breach.map(|breach| breach.wall)
+    };
+    let found = held(&mut runner, camp, 40).expect("a breach of the wall it knows");
+    // A screen goes up before the camp, and behind it the wall comes down.
+    let mut screen = Vec::new();
+    for dy in -8..=8 {
+        let [sx, sy, z] = ground(runner.world(), camp, 8, dy).map(Fx::floor_voxels);
+        screen.extend((z..z + 10).map(|z| ([sx, sy, z], Material::STONE)));
+    }
+    for (at, material) in screen {
+        let by = None;
+        let edit = VoxelEdit::Set { at, material, by };
+        runner.world_mut().request_voxel_edit(edit).expect("filed");
+    }
+    assert_eq!(held(&mut runner, camp, 12), Some(found));
+    let [x, y] = column(inside);
+    let [wx, wy, _] = found;
+    assert_eq!((wx - x).abs().max((wy - y).abs()), 4, "a wall of the ring");
+    for z in runner.world().standing_point([wx, wy, 0])[2].floor_voxels() - 3.. {
+        let world = runner.world_mut();
+        if world.voxels().get([wx, wy, z]).is_none_or(Material::is_air) {
+            break;
+        }
+        let edit = VoxelEdit::Set {
+            at: [wx, wy, z],
+            material: Material::AIR,
+            by: None,
+        };
+        world.request_voxel_edit(edit).expect("filed");
+    }
+    for _ in 0..60 {
+        assert_eq!(
+            held(&mut runner, camp, 1),
+            Some(found),
+            "it stands to the raid"
+        );
+    }
+    let wall = runner.world().voxels().get(found).expect("on the map");
+    assert!(wall.is_air(), "though it is down");
+    let before = ground(
+        runner.world(),
+        inside,
+        wx - x - 3 * (x - wx).signum(),
+        wy - y,
+    );
+    assert_ne!(held(&mut runner, before, 12), Some(found), "it saw the gap");
 }
 
 #[test]
