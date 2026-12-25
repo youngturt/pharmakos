@@ -186,12 +186,11 @@ fn drive(world: &mut World, unit: u32) {
         && is_drivable(world, row)
         && !retreating(world, unit)
     {
-        // A drone chooses its stand over the ground it knows, and any other
-        // unit goes by its seat's (M7's `sense1c-walk`).
+        // A drone chooses its stand over the ground it knows (M7's
+        // `sense1c-walk`). It stays laid until another drone's is, or a scout's
+        // program asks a way ([`ScoutProgram`]); a raider's asks none.
         if kind.is_some_and(is_a_drone) {
             world.lay_the_drones(row);
-        } else {
-            world.take_up_the_drones();
         }
         program.run(world, unit);
     }
@@ -500,7 +499,9 @@ impl Program for ScoutProgram {
             return;
         }
         // Any other scout: scan, refresh, or idle at home, decided alone, by
-        // the same rules (spec section 6's Survey row, in `crate::survey`).
+        // the same rules (spec section 6's Survey row, in `crate::survey`), and
+        // over its seat's ground.
+        world.take_up_the_drones();
         crate::survey::run_scout(world, unit);
     }
 }
