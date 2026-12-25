@@ -6631,17 +6631,18 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".int
         #[prost(uint32, tag="4")]
         pub ground_clusters_per_tick: u32,
         /// Searches for a way round what a unit did not expect, a tick, across all
-        /// units, in the order repaths are served (section 5). Read from
-        /// `sense1c`, which measures how often steps are refused before it sets
-        /// the number.
+        /// units, dealt in turn to the seats (section 5). Read from `sense1c-walk`,
+        /// which counted 7,303 refused steps over 318 matches and 14.8 million
+        /// ticks, at most 3 in one tick, and at most 5 ticks waited for a search.
         ///
-        /// PLACEHOLDER: tuning, 1 — owner, at S4's stage demo, set by `sense1c`'s measurement.
+        /// PLACEHOLDER: tuning, 1 — owner, at S4's stage demo.
         ///
         /// 1
         #[prost(uint32, tag="5")]
         pub surprise_searches_per_tick: u32,
         /// How long a unit shut in waits before its borders open and it forgets
-        /// what it learnt and cannot now see (section 5). Read from `sense1c`.
+        /// what it learnt and cannot now see (section 5). Read from `sense1c-walk`,
+        /// which found no unit shut in over the same matches.
         ///
         /// PLACEHOLDER: the shut-in wait, 10 s — owner, at S4's stage demo.
         ///
@@ -6659,11 +6660,11 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".int
         #[prost(uint32, tag="7")]
         pub news_room: u32,
         /// The columns a unit may learn of the ground it meets or sees otherwise
-        /// than its seat believes (section 5). Read from `sense1c`, which found at
-        /// most 38 carried at once over the committed scenarios, one match of each
-        /// nightly arm and one of seven arena pairings.
+        /// than its seat believes (section 5). Read from `sense1c`. `sense1c-walk`
+        /// found at most 39 carried at once over the same matches but for one, where
+        /// a unit filled the room and learnt 54 columns fewer than it saw.
         ///
-        /// PLACEHOLDER: a unit's ground room, 64 — owner, at S4's stage demo, measured again by `sense1c-walk`.
+        /// PLACEHOLDER: a unit's ground room, 64 — owner, at S4's stage demo.
         ///
         /// 64
         #[prost(uint32, tag="8")]

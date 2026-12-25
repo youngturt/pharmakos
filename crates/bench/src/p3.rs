@@ -27,7 +27,8 @@
 //! 1. **Repath, cold.** One unit's repath is one call of the sim's router,
 //!    `Router::serve` with one waiting unit and a cap of one: the abstract
 //!    search, each leg's refinement, the smoothing and the route's digest,
-//!    exactly the per-unit work a tick's Pathing phase does. No route or
+//!    exactly the per-unit work a tick's Pathing phase does, over ground the
+//!    seat has seen; the same search at the price of unseen ground is 4's. No route or
 //!    search result is reused between queries; the search scratch is, as in
 //!    the tick.
 //! 2. **Repath under the crater stream.** A crater a tick, G3′'s 20 a second
@@ -1123,7 +1124,7 @@ const ASKING: SeatId = SeatId::new(0);
 fn told_graph(lull: &PlanningLull) -> Result<(pathing::Graph<'_>, &[bool]), Error> {
     let world = hosted::world(lull.surface())?;
     world
-        .graph(ASKING, pathing::Purpose::Estimate)
+        .graph(ASKING)
         .zip(world.grounds().unseen(ASKING))
         .ok_or_else(|| Error::Drift("the hosted match has no seat 0".to_owned()))
 }

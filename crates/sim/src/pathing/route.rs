@@ -189,6 +189,29 @@ impl<'a> Terms<'a> {
         self.surcharge.step(surface, to, priced)
     }
 
+    /// The terms to search inside `cluster` on: these, less the fog price
+    /// where its seat has seen no column of the cluster. Every step there is at
+    /// the fog price, so the cheapest way is the one that is cheapest without
+    /// it, and a search that leaves it out goes straight there: the way ahead is
+    /// guessed at a step's own cost, and at the fog price the search spreads.
+    fn inside(self, surface: &Surface, clusters: &Clusters, cluster: u16) -> Terms<'a> {
+        let size = clusters.size();
+        let (cx, cy) = clusters.cluster_coord(usize::from(cluster));
+        let (x0, y0) = (cx.saturating_mul(size), cy.saturating_mul(size));
+        let fog = self.price.fog();
+        let unseen = (y0..y0.saturating_add(size)).all(|y| {
+            (x0..x0.saturating_add(size)).all(|x| {
+                surface
+                    .node_of(x, y)
+                    .is_none_or(|column| fog.is_unknown(column))
+            })
+        });
+        Terms {
+            price: if unseen { FogPrice::CLEAR } else { self.price },
+            ..self
+        }
+    }
+
     /// Whether a step from `from` to `to` crosses a closed border.
     pub(crate) fn bars(self, clusters: &Clusters, from: Node, to: Node) -> bool {
         self.closed.is_some_and(|closed| {
@@ -769,7 +792,7 @@ pub(crate) fn route_and_abstract(
                 Bound::Cluster(clusters.of_node(), ca),
                 scratch,
                 (a, b),
-                terms,
+                terms.inside(surface, clusters, ca),
                 &mut leg,
             )
             .is_none()

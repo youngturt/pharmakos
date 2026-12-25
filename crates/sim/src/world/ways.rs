@@ -26,7 +26,7 @@
 
 use super::World;
 use crate::ground::{Column, GroundBlocks, GroundTables, Learnt};
-use crate::pathing::graph::{Graphs, Purpose};
+use crate::pathing::graph::Graphs;
 use crate::pathing::look::{Square, way_out, way_round};
 use crate::pathing::route::Terms;
 use crate::pathing::router::{Refused, WalkState};
@@ -38,7 +38,7 @@ use crate::tables::SeatId;
 /// those it stands with have learnt laid over it.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Overlay {
-    seat: SeatId,
+    pub(super) seat: SeatId,
     /// The unit's own list, where it holds one.
     pub(super) unit: Option<usize>,
     /// The list of the group it stands with, cut off from its core.
@@ -211,24 +211,50 @@ impl World {
         self.fired_charges = fired;
     }
 
-    /// `holder` was shown a column that stands otherwise than it knew: the unit,
-    /// or every unit that stands with the group.
-    pub(super) fn has_news(&mut self, holder: Holder) {
+    /// Each drone whose edit this tick made learns the column it worked, which
+    /// it may not see from where it stands.
+    pub(super) fn learn_the_works(&mut self) {
+        let mut worked = core::mem::take(&mut self.worked);
+        for (unit, at) in &worked {
+            self.unit_meets(crate::math::index::row(*unit), *at);
+        }
+        worked.clear();
+        self.worked = worked;
+    }
+
+    /// `holder` was shown a column that stands otherwise than it knew, lower
+    /// where it `fell`: the unit, or every unit that stands with the group.
+    pub(super) fn has_news(&mut self, holder: Holder, fell: bool) {
         match holder {
             Holder::Unit(row) => {
                 if let Ok(unit) = u32::try_from(row) {
-                    self.ways.set_news(unit, true);
+                    self.unit_has_news(unit, fell);
                 }
             }
             Holder::Group(_) => {
                 for unit in 0..self.units.len() {
                     let row = crate::math::index::row(unit);
-                    if !self.ways.has_news(unit) && self.holder_of_unit_row(row) == Some(holder) {
-                        self.ways.set_news(unit, true);
+                    if (fell || !self.ways.has_news(unit))
+                        && self.holder_of_unit_row(row) == Some(holder)
+                    {
+                        self.unit_has_news(unit, fell);
                     }
                 }
             }
             Holder::Seat(_) => {}
+        }
+    }
+
+    /// `unit` has news. Where a column `fell`, a wall may be down: one that walks
+    /// round a border it took for closed opens it and asks again.
+    fn unit_has_news(&mut self, unit: u32, fell: bool) {
+        self.ways.set_news(unit, true);
+        if fell
+            && self.router.state(unit) == WalkState::Walking
+            && !self.ways.closed(unit).is_none()
+        {
+            self.ways.open(unit);
+            self.router.request(unit);
         }
     }
 
@@ -237,26 +263,28 @@ impl World {
     pub(super) fn begin_a_way(&mut self, unit: u32) {
         let row = crate::math::index::row(unit);
         self.ways.let_out(unit);
-        let carries = self
-            .overlay_of(row)
-            .and_then(|overlay| overlay.unit)
-            .is_some_and(|b| !self.grounds.units.rows(b).is_empty());
-        if carries || !self.ways.closed(unit).is_none() {
+        if self.carries_ground(row) || !self.ways.closed(unit).is_none() {
             self.ways.set_news(unit, true);
         }
     }
 
+    /// Whether the unit in `row` has learnt of ground its seat was not told of,
+    /// and so may find a way its seat knows nothing of.
+    pub(crate) fn carries_ground(&self, row: usize) -> bool {
+        self.overlay_of(row)
+            .and_then(|overlay| overlay.unit)
+            .is_some_and(|b| !self.grounds.units.rows(b).is_empty())
+    }
+
     /// The unit in `row` told a Stake what it had learnt, which its seat's graph
-    /// takes in its turn: its borders open, and it asks again if it was shut in.
+    /// takes in its turn: its borders open, and one that is shut in has news.
     pub(super) fn begin_again(&mut self, row: usize) {
         let Ok(unit) = u32::try_from(row) else {
             return;
         };
         self.ways.open(unit);
-        self.ways.let_out(unit);
         if self.router.state(unit) == WalkState::Sealed {
             self.ways.set_news(unit, true);
-            self.router.request(unit);
         }
     }
 
@@ -296,13 +324,13 @@ impl World {
 
     /// Each unit that is shut in asks for a way again if it has news, or if it
     /// has waited long enough: then it opens its borders and forgets what it
-    /// cannot see. One that has nowhere to go is shut in no longer.
+    /// cannot see. One that walks, or has nowhere to go, is shut in no longer.
     pub(super) fn wake_the_shut_in(&mut self) {
         let now = self.tick.raw();
         let wait = self.rules.sensing().shut_in_wait_ticks.get();
         for unit in 0..self.units.len() {
             match self.router.state(unit) {
-                WalkState::Idle => self.ways.let_out(unit),
+                WalkState::Idle | WalkState::Walking => self.ways.let_out(unit),
                 WalkState::Sealed => {
                     let waited = self
                         .ways
@@ -317,7 +345,7 @@ impl World {
                         self.router.request(unit);
                     }
                 }
-                WalkState::Waiting | WalkState::Walking | WalkState::Looking => {}
+                WalkState::Waiting | WalkState::Looking => {}
             }
         }
     }
@@ -433,13 +461,11 @@ impl World {
             }
         }
         let graphs = Graphs {
-            surface: &self.surface,
-            clusters: &self.clusters,
             seats: &self.seat_graphs,
             grounds: &self.grounds,
             rules: &self.rules,
         };
-        let look = if let Some(graph) = graphs.of(overlay.seat, Purpose::Estimate) {
+        let look = if let Some(graph) = graphs.of(overlay.seat) {
             let surcharge = super::surcharge_in(
                 (&self.route_zones, &self.route_spans),
                 self.rules.attack().step_multiplier,
@@ -470,9 +496,17 @@ impl World {
         look
     }
 
+    /// Whether the unit in `row`, on `at`, goes by a word of a column near it
+    /// that is not in its seat's graph.
+    fn has_a_word_near(&self, row: usize, at: Node) -> bool {
+        let square = Square::about(&self.clusters, at);
+        self.overlay_of(row)
+            .is_some_and(|own| own.columns(&self.grounds, &square).next().is_some())
+    }
+
     /// Whether `seat`'s graph has a way from `from` to `to`.
     fn knows_a_way(&self, seat: SeatId, from: Node, to: Node) -> bool {
-        self.graph(seat, Purpose::Estimate)
+        self.graph(seat)
             .is_some_and(|graph| graph.connected(from, to))
     }
 
@@ -508,8 +542,9 @@ impl World {
     }
 
     /// Each unit this tick's serving found no route for looks round for one if
-    /// it has news and its seat knows of no way, asks again without its closed
-    /// borders if they alone were in the way, and is shut in otherwise.
+    /// it has news, its seat knows of no way and it goes by a word about the
+    /// ground near it that its seat's graph has not taken, asks again without its
+    /// closed borders if they alone were in the way, and is shut in otherwise.
     pub(super) fn settle_the_sealed(&mut self) {
         let mut at: usize = 0;
         while let Some(unit) = self.router.sealed_this_tick().get(at).copied() {
@@ -525,8 +560,12 @@ impl World {
             let closed = !self.ways.closed(unit).is_none();
             self.ways.open(unit);
             if !self.knows_a_way(seat, from, to) {
-                self.router.look(unit);
-                self.ways.begin_waiting(unit, self.tick.raw());
+                if self.has_a_word_near(row, from) {
+                    self.router.look(unit);
+                    self.ways.begin_waiting(unit, self.tick.raw());
+                } else {
+                    self.shut_in(unit);
+                }
             } else if closed {
                 self.ways.set_news(unit, false);
                 self.router.request(unit);

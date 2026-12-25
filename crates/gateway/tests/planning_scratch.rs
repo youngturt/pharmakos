@@ -369,7 +369,7 @@ fn a_read_outside_a_lull_makes_no_scratch() {
 /// columns off.
 #[test]
 fn a_leg_over_ground_never_seen_is_an_upper_bound() {
-    use pharmakos_sim::pathing::{Purpose, Speed};
+    use pharmakos_sim::pathing::Speed;
     let mut surface = support::hosted(2, SEGMENT_MS, ROUNDS);
     play_to_the_next_lull(&mut surface, 1);
     let [x, y, z] = support::commander_voxel(&surface, 0);
@@ -403,11 +403,9 @@ fn a_leg_over_ground_never_seen_is_an_upper_bound() {
             panic!("a leg has a time: {leg:?}");
         };
         let told: i32 = told.parse().expect("a whole number");
-        // The walk itself, over the ground as it is.
+        // The same way with no fog price.
         let world = surface.host().expect("hosted").world();
-        let walk = world
-            .graph(SeatId::new(0), Purpose::Walk)
-            .expect("seat 0 plays");
+        let walk = world.graph(SeatId::new(0)).expect("seat 0 plays");
         let node = |x: i32| walk.surface.node_of(x, y).expect("on the map");
         let clear = pharmakos_sim::pathing::estimate(
             walk.surface,
@@ -415,7 +413,7 @@ fn a_leg_over_ground_never_seen_is_an_upper_bound() {
             &mut world.new_scratch().expect("a scratch"),
             node(x),
             node(to),
-            walk.price.fog(),
+            pharmakos_sim::pathing::Fog::Clear,
             Speed::commander_of(world),
         )
         .expect("the commander's speed")

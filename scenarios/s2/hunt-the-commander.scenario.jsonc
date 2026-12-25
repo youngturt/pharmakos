@@ -53,7 +53,7 @@
   ],
 
   "assertions": [
-    { "assert": "event_fired", "event": "beacon_placed", "seat": 0, "by_tick": 700,
+    { "assert": "event_fired", "event": "beacon_placed", "seat": 0, "by_tick": 800,
       "note": "The Attack beacon is placed with its initial settings." },
     { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 6300,
       "note": "The force launches at the commander once the seat sights it." },

@@ -81,7 +81,7 @@ use crate::mapgen::{self, MapError};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Damage, Hp, Money, Ms, Tick};
 use crate::pathing::clusters::Clusters;
-use crate::pathing::graph::{Graph, Graphs, Purpose, SeatGraph};
+use crate::pathing::graph::{Graph, Graphs, SeatGraph};
 use crate::pathing::repair::{RepairReport, Repairer, repair_served};
 use crate::pathing::router::{Router, ServeReport, WalkState};
 use crate::pathing::search::Scratch;
@@ -127,8 +127,8 @@ pub enum Phase {
     /// settled.
     Pathing,
     /// Apply this tick's voxel edits, refresh the chunks they touched (T5), and
-    /// settle the pathing graph: repair the clusters they marked and re-arm the
-    /// units the repair freed (lane `settle`).
+    /// settle the pathing graphs: repair the clusters they marked, and those a
+    /// seat's turn takes (lane `settle`; M7's `sense1c-graph`).
     Voxels,
     /// Settle the match: local elimination, seat elimination and defeat, the
     /// one-tick match-end rule and the segment's end (T10).
@@ -864,6 +864,10 @@ pub struct World {
     /// Voxels phase once the cuts are made and learnt
     /// ([`World::learn_the_cuts`]).
     fired_charges: Reserved<crate::attack::Charge>,
+    /// Each drone whose edit the open tick filed, by its row, and the column it
+    /// worked, sized to the unit ceiling (a drone files one a tick). Written and
+    /// emptied as `fired_charges` is ([`World::learn_the_works`]).
+    worked: Reserved<(u32, [i32; 2])>,
     /// Scratch for what a raid's force has learnt of the ground, laid while the
     /// raid asks its way and empty between.
     force_ground: ForceGround,
@@ -1877,6 +1881,7 @@ impl World {
             stone_scratch: Reserved::with_capacity(crate::math::index::row(breach_nodes)),
             breach_scratch: crate::attack::BreachScratch::new(breach_nodes),
             fired_charges: Reserved::with_capacity(crate::math::index::row(beacon_limit)),
+            worked: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
             force_ground: ForceGround::new(
                 (unit_ceiling, config.rules.sensing().unit_ground_room.get()),
                 (beacon_limit, config.rules.sensing().group_ground_room.get()),
@@ -2293,6 +2298,11 @@ impl World {
         self.fired_charges = fired.into();
     }
 
+    /// The drone in unit row `unit` filed an edit of the column at `at`.
+    pub(crate) fn has_worked(&mut self, unit: u32, at: [i32; 2]) {
+        self.worked.push((unit, at));
+    }
+
     /// The core's bore ([`crate::bore`]; S2's plan, E31). Derived, never
     /// hashed.
     #[must_use]
@@ -2366,30 +2376,27 @@ impl World {
 
     /// Everything the resolver reads, borrowed read-only
     /// ([`crate::targeting::Ground`]), its ways asked of the graph `seat` is
-    /// answered from for `purpose` ([`World::graph`]). A caller outside the tick
+    /// answered from ([`World::graph`]). A caller outside the tick
     /// -- a gateway preview -- brings its own [`Scratch`] for the estimator.
     /// `None` for a seat the match has not got.
     #[must_use]
-    pub fn ground(&self, seat: SeatId, purpose: Purpose) -> Option<Ground<'_>> {
+    pub fn ground(&self, seat: SeatId) -> Option<Ground<'_>> {
         Some(Ground {
             land: self.land(),
-            graph: self.graph(seat, purpose)?,
+            graph: self.graph(seat)?,
         })
     }
 
-    /// The graph `seat` is answered from: the true ground's for a walk, and the
-    /// seat's own for an estimate ([`crate::pathing::graph`]). `None` for a seat
-    /// the match has not got.
+    /// The graph `seat` is answered from, and its units walk by: its own
+    /// ([`crate::pathing::graph`]). `None` for a seat the match has not got.
     #[must_use]
-    pub fn graph(&self, seat: SeatId, purpose: Purpose) -> Option<Graph<'_>> {
+    pub fn graph(&self, seat: SeatId) -> Option<Graph<'_>> {
         Graphs {
-            surface: &self.surface,
-            clusters: &self.clusters,
             seats: &self.seat_graphs,
             grounds: &self.grounds,
             rules: &self.rules,
         }
-        .of(seat, purpose)
+        .of(seat)
     }
 
     /// The resolver's view and the world's own search scratch, borrowed
@@ -2398,9 +2405,8 @@ impl World {
     pub(crate) fn ground_and_scratch(
         &mut self,
         seat: SeatId,
-        purpose: Purpose,
     ) -> Option<(Ground<'_>, &mut Scratch)> {
-        self.ground_and_scratch_metered(seat, purpose, &())
+        self.ground_and_scratch_metered(seat, &())
     }
 
     /// The resolver's view, its work reported to `meter`, and the world's own
@@ -2409,17 +2415,14 @@ impl World {
     pub(crate) fn ground_and_scratch_metered<'a>(
         &'a mut self,
         seat: SeatId,
-        purpose: Purpose,
         meter: &'a dyn crate::seams::Meter,
     ) -> Option<(Ground<'a>, &'a mut Scratch)> {
         let graph = Graphs {
-            surface: &self.surface,
-            clusters: &self.clusters,
             seats: &self.seat_graphs,
             grounds: &self.grounds,
             rules: &self.rules,
         }
-        .of(seat, purpose)?;
+        .of(seat)?;
         let land = Land {
             heights: &self.surface,
             voxels: &self.voxels,
@@ -2475,11 +2478,10 @@ impl World {
         &self.surface
     }
 
-    /// The HPA\* decomposition `seat` is answered from for `purpose`:
-    /// [`World::graph`]'s.
+    /// The HPA\* decomposition `seat` is answered from: [`World::graph`]'s.
     #[must_use]
-    pub fn clusters(&self, seat: SeatId, purpose: Purpose) -> Option<&Clusters> {
-        self.graph(seat, purpose).map(|graph| graph.clusters)
+    pub fn clusters(&self, seat: SeatId) -> Option<&Clusters> {
+        self.graph(seat).map(|graph| graph.clusters)
     }
 
     /// The router: routes, walk states and the repath queue.
@@ -4814,22 +4816,20 @@ impl World {
                     .and_then(|at| self.beacons.seats().get(at).copied())
                     .map(SeatId::new);
                 if let (Some(centre), Some(seat)) = (centre, seat) {
-                    let found = self.ground_and_scratch(seat, Purpose::Walk).and_then(
-                        |(ground, scratch)| {
-                            crate::targeting::on_vent_in(
-                                &ground,
-                                scratch,
-                                (seat, centre),
-                                Some(beacon),
-                                None,
-                                crate::targeting::FeatureSpec::Nearest {
-                                    kind: crate::features::FeatureKind::Vent,
-                                    uncovered: false,
-                                },
-                            )
-                            .ok()
-                        },
-                    );
+                    let found = self.ground_and_scratch(seat).and_then(|(ground, scratch)| {
+                        crate::targeting::on_vent_in(
+                            &ground,
+                            scratch,
+                            (seat, centre),
+                            Some(beacon),
+                            None,
+                            crate::targeting::FeatureSpec::Nearest {
+                                kind: crate::features::FeatureKind::Vent,
+                                uncovered: false,
+                            },
+                        )
+                        .ok()
+                    });
                     if let Some(site) = found {
                         let [x, y] = site.column;
                         let at = self.land().standing(x, y);
@@ -6894,15 +6894,13 @@ impl World {
         let ways = &self.ways;
         let multiplier = self.rules.attack().step_multiplier;
         let graphs = Graphs {
-            surface: &self.surface,
-            clusters: &self.clusters,
             seats: &self.seat_graphs,
             grounds: &self.grounds,
             rules: &self.rules,
         };
         let seats = self.units.seats();
         self.serve_report = self.router.serve_in(
-            |unit| graphs.of(seat_at(seats, unit)?, Purpose::Walk),
+            |unit| graphs.of(seat_at(seats, unit)?),
             &mut self.scratch,
             (self.units.positions(), self.units.destinations()),
             self.rules.repath_cap_per_tick(),
@@ -6911,21 +6909,12 @@ impl World {
         self.settle_the_sealed();
     }
 
-    /// Repair the clusters this tick's edits marked and re-arm the units the
-    /// repair may have freed: the end of the Voxels phase, the phase that
-    /// edits the terrain (lane `settle`).
-    ///
-    /// Item 60's order, repair then the oracle asked again about every sealed
-    /// unit, unchanged; what moved is the tick it happens on. It used to run
-    /// in the next tick's Pathing phase, so the Programs, Quartermaster and
-    /// Decision phases in between, a recap, a whole Lull and the gateway's
-    /// reads of the hosted world saw a fresh surface against a stale graph;
-    /// and a world saved in that window restored with its graph rebuilt
-    /// fresh and nothing marked, so it repaired and re-armed nothing where the
-    /// live world did, and the two played different chains. Settled here, the
-    /// graph agrees with the surface at every tick boundary
-    /// ([`World::graph_settled`]), which is what lets a snapshot carry no
-    /// pending set. The repair is the same work it was, one phase earlier.
+    /// Repair the clusters this tick's edits marked: the end of the Voxels
+    /// phase, the phase that edits the terrain (lane `settle`), so the graph
+    /// agrees with the surface at every tick boundary
+    /// ([`World::graph_settled`]) and a snapshot carries no pending set. A unit
+    /// shut in is not woken by it: what it knows of the ground is unchanged
+    /// ([`crate::pathing::ways`]).
     fn settle_graph(&mut self) {
         let report = repair_served(
             &self.surface,
@@ -6933,22 +6922,6 @@ impl World {
             &mut self.scratch,
             &mut self.repairer,
         );
-        if report.dirty > 0 {
-            let graphs = Graphs {
-                surface: &self.surface,
-                clusters: &self.clusters,
-                seats: &self.seat_graphs,
-                grounds: &self.grounds,
-                rules: &self.rules,
-            };
-            let seats = self.units.seats();
-            self.router.rearm_sealed(
-                |unit| graphs.of(seat_at(seats, unit)?, Purpose::Walk),
-                self.repairer.repaired(),
-                self.units.positions(),
-                self.units.destinations(),
-            );
-        }
         self.repair_report = report;
     }
 
@@ -7090,11 +7063,10 @@ impl World {
         self.voxels.settle(&mut self.chunks);
         // The pathing graph is settled in the phase that changed the bytes
         // (lane `settle`): the columns are refreshed and the clusters the edit
-        // dirtied are marked here, then repaired, and the walkers they sealed
-        // in re-armed, below, before the phase ends. So no later phase, no
-        // next tick, no recap, no Lull and no restore reads a cluster graph
-        // that disagrees with the surface, and no mark is pending at a tick
-        // boundary (`World::graph_settled`).
+        // dirtied are marked here, then repaired, below, before the phase ends.
+        // So no later phase, no next tick, no recap, no Lull and no restore
+        // reads a cluster graph that disagrees with the surface, and no mark is
+        // pending at a tick boundary (`World::graph_settled`).
         let mut at = 0;
         while at < self.voxels.settled().len() {
             let Some(chunk) = self.voxels.settled().get(at).copied() else {
@@ -7119,6 +7091,7 @@ impl World {
         // stands, and the tick's turns are taken (M7's `sense1c-ground`).
         self.compare_settled_ground();
         self.learn_the_cuts();
+        self.learn_the_works();
         self.take_ground_turns();
         touched.clear();
         self.touched = touched;
@@ -11653,7 +11626,7 @@ mod decision_visits {
     //! decision hands its seat's tally, every other caller `()`. Each count
     //! here is made from the tables.
 
-    use super::{BuildEntry, Purpose, World, WorldConfig};
+    use super::{BuildEntry, World, WorldConfig};
     use crate::math::fixed::Fx;
     use crate::math::quantity::Money;
     use crate::seams::{MandateKind, Meter as _, NoFigure, UnitTally};
@@ -11749,7 +11722,7 @@ mod decision_visits {
         );
         // A planning read: a `covering` resolve over the world's own view.
         let ground = world
-            .ground(SeatId::new(0), Purpose::Walk)
+            .ground(SeatId::new(0))
             .unwrap_or_else(|| panic!("a seat of the match"));
         let mut scratch = world
             .new_scratch()
@@ -11804,7 +11777,7 @@ mod decision_visits {
             if read {
                 let world = runner.world();
                 let ground = world
-                    .ground(SeatId::new(0), Purpose::Walk)
+                    .ground(SeatId::new(0))
                     .unwrap_or_else(|| panic!("a seat of the match"));
                 let mut scratch = world
                     .new_scratch()

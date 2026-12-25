@@ -78,6 +78,7 @@ pub mod clusters;
 pub mod estimate;
 pub mod graph;
 pub(crate) mod look;
+pub(crate) mod meet;
 pub mod reach;
 pub mod repair;
 pub mod route;
@@ -88,7 +89,7 @@ pub mod ways;
 
 pub use clusters::{ClusterShape, Clusters, Trans};
 pub use estimate::{Estimate, Fog, Speed, estimate, ticks_for_cost};
-pub use graph::{Graph, Purpose, SeatGraph};
+pub use graph::{Graph, SeatGraph};
 pub use repair::{RepairReport, repair};
 pub use route::{AbstractResult, RouteOutcome, abstract_search, route};
 pub use router::{Router, WalkState};

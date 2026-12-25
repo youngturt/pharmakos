@@ -19,7 +19,7 @@ use super::World;
 use crate::events::{Emission, EventKind};
 use crate::ground::{
     Ask, Column, Grid, GroundBlocks, GroundList, GroundRooms, GroundTables, Learnt, Made,
-    SeatGround, Wrote, column_as_seen,
+    SeatGround, Word, Wrote, column_as_seen,
 };
 use crate::knowledge::AssetId;
 use crate::math::fixed::Fx;
@@ -208,11 +208,22 @@ impl World {
                 && let Some(at) = self.grounds.grid().place(column)
             {
                 let row = self.as_seen_now(seat, column, at);
-                self.lay_ground(seat, row);
+                self.lay_ground(seat, row, Word::Seen);
             }
         }
         for cell in 0..self.grounds.grid().cells() {
             self.grounds.see(seat, cell);
+        }
+    }
+
+    /// [`World::tell_ground_directly`], and every turn taken at once, each
+    /// cluster mended in its own: the seat walks by the map as it stands, with
+    /// no fog price on it. For a harness, whose layout went up out of sight.
+    pub fn know_ground_directly(&mut self, seat: SeatId) {
+        self.tell_ground_directly(seat);
+        while let Some(cluster) = self.take_a_turn(seat) {
+            self.mend_the_graphs();
+            self.wake_those_near(seat, cluster);
         }
     }
 
@@ -278,14 +289,25 @@ impl World {
             let Some(seat) = turn else {
                 return;
             };
-            let taken = self.grounds.take_turn(SeatId::new(seat));
-            if let Some(cluster) = taken
-                && let Some(graph) = self.seat_graphs.get_mut(usize::from(seat))
-            {
-                graph.take(&self.grounds, SeatId::new(seat), cluster);
+            if let Some(cluster) = self.take_a_turn(SeatId::new(seat)) {
                 self.wake_those_near(SeatId::new(seat), cluster);
             }
         }
+        self.mend_the_graphs();
+    }
+
+    /// `seat`'s oldest waiting cluster changes in its ground, and its graph is
+    /// marked there. The cluster, or `None` where nothing waits.
+    fn take_a_turn(&mut self, seat: SeatId) -> Option<u32> {
+        let cluster = self.grounds.take_turn(seat)?;
+        if let Some(graph) = self.seat_graphs.get_mut(usize::from(seat.raw())) {
+            graph.take(&self.grounds, seat, cluster);
+        }
+        Some(cluster)
+    }
+
+    /// Mend each seat's graph where its turns marked it.
+    fn mend_the_graphs(&mut self) {
         let truth = Graph::clear(&self.surface, &self.clusters);
         for graph in &mut self.seat_graphs {
             graph.mend(truth, &mut self.scratch);
@@ -377,7 +399,7 @@ impl World {
                 }
                 if let Some(column) = self.grounds.grid().column(found, y) {
                     let row = self.as_seen_now(seat, column, [found, y]);
-                    self.lay_ground(seat, row);
+                    self.lay_ground(seat, row, Word::Seen);
                 }
             }
         }
@@ -394,8 +416,8 @@ impl World {
 
     /// `seat` is told `row`: it waits its turn, and the seat's sensors are asked
     /// about the column again only while it stands otherwise.
-    fn lay_ground(&mut self, seat: SeatId, row: Learnt) {
-        if self.grounds.lay(seat, row)
+    fn lay_ground(&mut self, seat: SeatId, row: Learnt, word: Word) {
+        if self.grounds.lay(seat, row, word)
             && let Some(at) = self.grounds.grid().place(row.column)
         {
             let truth = self.true_column(seat, at);
@@ -410,16 +432,16 @@ impl World {
     /// A unit, or those that stand with the group, have news of their way where
     /// the column stands higher or lower than the holder knew
     /// ([`World::has_news`]).
-    fn list_learns(&mut self, holder: Holder, row: Learnt) -> bool {
+    fn list_learns(&mut self, holder: Holder, row: Learnt, word: Word) -> bool {
         let known = self
             .claimed(holder)
             .and_then(|(blocks, b)| blocks.of(b, row.column))
             .map(|held| held.what);
         let wrote = match holder {
-            Holder::Unit(b) => self.grounds.unit_learns(b, row),
-            Holder::Group(b) => self.grounds.group_learns(b, row),
+            Holder::Unit(b) => self.grounds.unit_learns(b, row, word),
+            Holder::Group(b) => self.grounds.group_learns(b, row, word),
             Holder::Seat(seat) => {
-                self.lay_ground(seat, row);
+                self.lay_ground(seat, row, word);
                 return true;
             }
         };
@@ -428,9 +450,10 @@ impl World {
             Some(self.grounds.ground(seat, row.column))
         });
         if matches!(wrote, Wrote::Learnt | Wrote::LearntOverOldest)
-            && known.is_some_and(|known| known.top != row.what.top)
+            && let Some(known) = known
+            && known.top != row.what.top
         {
-            self.has_news(holder);
+            self.has_news(holder, row.what.top < known.top);
         }
         matches!(wrote, Wrote::Learnt | Wrote::Known)
     }
@@ -458,7 +481,7 @@ impl World {
             return true;
         }
         let row = self.as_seen_now(seat, column, at);
-        self.list_learns(holder, row)
+        self.list_learns(holder, row, Word::Seen)
     }
 
     /// Keep `holder`'s block for the unit or the group it is, emptying it if it
@@ -519,7 +542,7 @@ impl World {
             }
             if held.seen < now && sensor.sees_ground(&self.surface, x, y) {
                 let row = self.as_seen_now(seat, held.column, [x, y]);
-                self.list_learns(holder, row);
+                self.list_learns(holder, row, Word::Seen);
             }
         }
         for y in y0..=y1 {
@@ -541,7 +564,7 @@ impl World {
                     Holder::Seat(_) => false,
                 };
                 let row = self.as_seen_now(seat, column, [found, y]);
-                self.list_learns(holder, row);
+                self.list_learns(holder, row, Word::Seen);
                 if spent {
                     return;
                 }
@@ -717,7 +740,7 @@ impl World {
             let Some(row) = self.list(source).get(at).copied() else {
                 break;
             };
-            self.list_learns(to, row);
+            self.list_learns(to, row, Word::PassedOn);
         }
         for cell in 0..self.grounds.grid().cells() {
             let Some((blocks, b)) = self.blocks_of(source) else {

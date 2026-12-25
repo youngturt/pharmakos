@@ -523,8 +523,10 @@ const RENEWAL_TICK: u32 = 3_961;
 /// move. Re-blessed by M7's `sense1b2`: the units' and the Stakes' last
 /// reports are hashed; the tick did not move. Re-blessed by M7's
 /// `sense1c-ground`: the seats' ground, the cells they saw and what the scout
-/// carries are hashed; the tick did not move.
-const RENEWAL_HASH: u64 = 0xa720_d6a9_84f3_3ccc;
+/// carries are hashed; the tick did not move. Re-blessed by M7's
+/// `sense1c-walk`: units walk by the ground their seat knows, round what it has
+/// never seen where that is cheaper; the tick did not move.
+const RENEWAL_HASH: u64 = 0x9e3e_4da5_d211_6fd5;
 
 /// Fix pass 1, C1 (AGENTS.md section 4.8, the second place): a save and a
 /// restore with both of snapshot 16's columns filled. A Survey scout has

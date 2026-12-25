@@ -42,7 +42,7 @@
   "assertions": [
     { "assert": "event_fired", "event": "structure_completed", "seat": 1, "by_tick": 600,
       "note": "Seat 1's mortar and autocannon stand." },
-    { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 800,
+    { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 900,
       "note": "Seat 0's two raiders launch at the mortar." },
     { "assert": "event_fired", "event": "unit_destroyed", "seat": 0, "by_tick": 6100,
       "note": "Seat 1's guns kill them." },

@@ -892,10 +892,7 @@ mod tick {
     /// What a walk of seat 0's is asked of.
     fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
         world
-            .ground(
-                pharmakos_sim::tables::SeatId::new(0),
-                pharmakos_sim::pathing::Purpose::Walk,
-            )
+            .ground(pharmakos_sim::tables::SeatId::new(0))
             .expect("seat 0 plays")
     }
 
@@ -995,11 +992,12 @@ mod tick {
         );
 
         // The seats' ground is hashed by the clusters it was told of and what
-        // still waits, which every crater in sight changes, so its blocks are
-        // measured apart.
+        // still waits, and the units' ways by who has news, which every crater in
+        // sight changes, so their blocks are measured apart.
         let ground = |world: &World| {
             let mut enc = Enc::with_capacity(0);
             world.grounds().encode(&mut enc);
+            world.ways().encode(&mut enc);
             enc.encoded_len()
         };
         let capacity_after_warmup = enc.encoded_len() - ground(runner.world());
@@ -2085,7 +2083,7 @@ mod tick {
         // The graph, copied out before counting so that the world's scratch can
         // be borrowed beside it; the copy is the only allocation and it is not
         // counted.
-        let surface = world.surface().clone();
+        let surface = walk_ground(world).graph.surface.clone();
         let clusters = walk_ground(world).graph.clusters.clone();
         let speed = Speed::commander(world.rules());
         // The pairs, drawn before counting: a column every 37 cells along the
@@ -2226,6 +2224,7 @@ mod tick {
             }
         }
         world.step(&mut Enc::default()).expect("the walls settle");
+        world.know_ground_directly(SeatId::new(0));
         let surface = world.surface();
         let (from, to) = (
             surface.node_of(start[0], start[1]).expect("a column"),
@@ -2295,6 +2294,7 @@ mod tick {
         let (ax, ay) = world.surface().coord_of(a);
         let (cx, cy) = (ax + 6, ay);
         wall_in(&mut world, cx, cy);
+        world.know_ground_directly(pharmakos_sim::tables::SeatId::new(0));
         let surface = world.surface().clone();
         let clusters = walk_ground(&world).graph.clusters.clone();
         let speed = Speed::commander(world.rules());

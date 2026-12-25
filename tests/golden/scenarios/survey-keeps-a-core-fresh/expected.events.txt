@@ -59,7 +59,8 @@
 6086	step_completed	0
 6086	fallback_engaged	0
 7011	enemy_beacon_found	0
-15371	sighting_refreshed	0
+15351	sighting_refreshed	0
+15381	sighting_refreshed	0
 15600	segment_ended	-
 15600	recap_opened	-
 15600	settled	0
@@ -80,8 +81,7 @@
 15686	visit_ended	0
 15686	step_completed	0
 15686	fallback_engaged	0
-24956	sighting_refreshed	0
-24966	sighting_refreshed	0
+24946	sighting_refreshed	0
 25200	segment_ended	-
 25200	recap_opened	-
 25200	settled	0

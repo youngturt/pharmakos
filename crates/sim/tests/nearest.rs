@@ -43,9 +43,7 @@ use pharmakos_sim::{RulesTable, World, WorldConfig};
 
 /// What a walk of seat 0's is asked of.
 fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
-    world
-        .ground(SeatId::new(0), pharmakos_sim::pathing::Purpose::Walk)
-        .expect("seat 0 plays")
+    world.ground(SeatId::new(0)).expect("seat 0 plays")
 }
 
 /// The golden seed.
@@ -64,9 +62,11 @@ fn rules() -> RulesTable {
     .expect("the committed rules table loads")
 }
 
+/// A world whose seat 0 has seen the whole map: these tests hold its answers to
+/// oracles over the true ground at each step's own cost.
 fn world_of(seed: u64, seats: u32) -> World {
     let rules = rules();
-    World::new(&WorldConfig {
+    let mut world = World::new(&WorldConfig {
         match_seed: seed,
         seats,
         rules: rules.clone(),
@@ -76,7 +76,9 @@ fn world_of(seed: u64, seats: u32) -> World {
             first_round: None,
         },
     })
-    .expect("the committed rules table describes a world")
+    .expect("the committed rules table describes a world");
+    world.know_ground_directly(SeatId::new(0));
+    world
 }
 
 /// A seeded xorshift, for draws the test repeats exactly.
@@ -118,11 +120,12 @@ fn wall_column(world: &mut World, enc: &mut Enc, x: i32, y: i32, high: i32) {
     }
 }
 
-/// Step until the graph has settled every edit filed.
+/// Step until every edit filed is made, and tell seat 0 of them.
 fn settle(world: &mut World, enc: &mut Enc) {
     for _ in 0..3 {
         world.step(enc).expect("a tick");
     }
+    world.know_ground_directly(SeatId::new(0));
 }
 
 /// Seventy stone walls three high in random runs and forty craters: terrain

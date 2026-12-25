@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The one ground a raid asks (M7's `sense1c-walk`; `docs/design/sensing.md`,
-//! section 5): its seat's, with what the force has learnt laid on it.
+//! The one ground a raid asks, and the one a drone asks (M7's `sense1c-walk`;
+//! `docs/design/sensing.md`, section 5): its seat's, with what the force or the
+//! drone has learnt laid on it.
 //!
 //! The force is the living raiders of one Attack Stake. What each goes by
 //! ([`super::ways::Overlay`]) is one word of the ground between them, the word
@@ -11,16 +12,21 @@
 //! to plant at, and where to cut ([`crate::attack`]). So a wall blown open is a
 //! gap to the raid that blew it, out of touch or not, and one its force has not
 //! seen fall still stands to it.
+//!
+//! A drone of a group cut off from its core knows what the group has seen, and
+//! its seat does not. Its program chooses where to stand over that ground, so it
+//! never sets out for the far side of a wall it raised itself.
 
 use super::World;
-use crate::ground::{Column, GroundTables, Learnt};
-use crate::pathing::graph::{Graph, Purpose};
+use crate::ground::{Column, GroundBlocks, GroundTables, Learnt};
+use crate::pathing::graph::Graph;
+use crate::pathing::meet::{Meeting, meeting};
 use crate::pathing::surface::Node;
 use crate::reserved::Reserved;
 use crate::tables::{BeaconId, SeatId, UnitKind};
 
-/// What a force has learnt, gathered for one of its questions; empty between
-/// them.
+/// What a force or a drone has learnt, gathered for its questions; empty
+/// between them.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub(super) struct ForceGround {
     /// Each column on a list of the force's, ascending, by the word seen last.
@@ -30,7 +36,15 @@ pub(super) struct ForceGround {
     /// Whether one of the force stands at a Stake in touch, and so goes by what
     /// its seat was told and waits.
     queue: bool,
+    /// The drone's word that is laid.
+    drone: Option<DroneWord>,
+    /// Whether it holds a column otherwise than the drone's seat does.
+    otherwise: bool,
 }
+
+/// Whose words a drone goes by: its seat, and the blocks of its group and its
+/// own that hold any.
+type DroneWord = (SeatId, Option<usize>, Option<usize>);
 
 impl ForceGround {
     /// Room for the lists of `units` units of `unit_room` columns and of
@@ -46,6 +60,8 @@ impl ForceGround {
             rows: Reserved::with_capacity(crate::math::index::row(rows)),
             groups: Reserved::with_capacity(crate::math::index::row(beacons)),
             queue: false,
+            drone: None,
+            otherwise: false,
         }
     }
 
@@ -53,6 +69,16 @@ impl ForceGround {
         self.rows.clear();
         self.groups.clear();
         self.queue = false;
+        self.drone = None;
+        self.otherwise = false;
+    }
+
+    /// Keep one word of each column, the one seen last, ascending by column.
+    fn keep_the_latest(&mut self) {
+        // item 62: the key holds the whole row, so two that tie are the same.
+        self.rows
+            .sort_unstable_by_key(|row| (row.column, latest_first(row)));
+        self.rows.dedup_by_key(|row| row.column);
     }
 
     /// The word of `column` on the lists.
@@ -116,13 +142,82 @@ impl World {
                 force.rows.extend_from_slice(self.grounds.groups.rows(b));
             }
         }
-        // item 62: the key holds the whole row, so two that tie are the same.
-        force
-            .rows
-            .sort_unstable_by_key(|row| (row.column, latest_first(row)));
-        force.rows.dedup_by_key(|row| row.column);
+        force.keep_the_latest();
         self.force_ground = force;
         self.lay_force_tops(seat, true);
+    }
+
+    /// Lay what the drone in `row` goes by over its seat's heights for its
+    /// program: [`World::a_way_joins`] answers for that ground until another
+    /// drone's is laid or [`World::take_up_the_drones`]. What its seat was told
+    /// and waits is not laid: it is the seat's own ground within seconds.
+    pub(crate) fn lay_the_drones(&mut self, row: usize) {
+        let Some(overlay) = self.overlay_of(row) else {
+            return;
+        };
+        let held =
+            |blocks: &GroundBlocks, b: Option<usize>| b.filter(|b| !blocks.rows(*b).is_empty());
+        let group = held(&self.grounds.groups, overlay.group);
+        let unit = held(&self.grounds.units, overlay.unit);
+        let word = (group.is_some() || unit.is_some()).then_some((overlay.seat, group, unit));
+        let laid = self.force_ground.drone;
+        if word == laid || (word.is_none() && laid.is_none_or(|(seat, ..)| seat != overlay.seat)) {
+            return;
+        }
+        self.take_up_the_drones();
+        let Some((seat, group, unit)) = word else {
+            return;
+        };
+        let force = &mut self.force_ground;
+        force.drone = word;
+        let rows = |blocks: &GroundBlocks, b: Option<usize>, to: &mut Reserved<Learnt>| {
+            if let Some(b) = b {
+                to.extend_from_slice(blocks.rows(b));
+            }
+        };
+        rows(&self.grounds.groups, group, &mut force.rows);
+        rows(&self.grounds.units, unit, &mut force.rows);
+        force.keep_the_latest();
+        if let Some(graph) = self.seat_graphs.get_mut(usize::from(seat.raw())) {
+            let mut otherwise = false;
+            for row in &force.rows {
+                let top = force.column(&self.grounds, seat, row.column).top;
+                otherwise |= graph.lay(row.column, top);
+            }
+            force.otherwise = otherwise;
+        }
+    }
+
+    /// Take up again what [`World::lay_the_drones`] laid.
+    pub(crate) fn take_up_the_drones(&mut self) {
+        let force = &mut self.force_ground;
+        let Some((seat, ..)) = force.drone else {
+            return;
+        };
+        if let Some(graph) = self.seat_graphs.get_mut(usize::from(seat.raw())) {
+            for row in &force.rows {
+                graph.lay(row.column, self.grounds.ground(seat, row.column).top);
+            }
+        }
+        force.clear();
+    }
+
+    /// Whether a way joins the columns `a` and `b` over the ground `seat` knows,
+    /// or over the ground of its drone while that is laid. Past the square about
+    /// the two ([`crate::pathing::meet`]) a drone goes by its seat's.
+    pub(crate) fn a_way_joins(&self, seat: SeatId, a: Node, b: Node) -> bool {
+        let Some(graph) = self.graph(seat) else {
+            return false;
+        };
+        let force = &self.force_ground;
+        if !force.otherwise || force.drone.is_none_or(|(whose, ..)| whose != seat) {
+            return graph.connected(a, b);
+        }
+        match meeting(graph.surface, a, b) {
+            Meeting::Joined => true,
+            Meeting::Apart => false,
+            Meeting::Out(a, b) => graph.connected(a, b),
+        }
     }
 
     /// Take up again what [`World::lay_the_force`] laid.
@@ -182,6 +277,6 @@ impl World {
 
     /// The ground `seat` knows, with the force's laid on it while it is.
     pub(crate) fn known_ground(&self, seat: SeatId) -> Option<Graph<'_>> {
-        self.graph(seat, Purpose::Estimate)
+        self.graph(seat)
     }
 }

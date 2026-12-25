@@ -36,9 +36,9 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    Lull prices each leg at the walk the router would serve over the asking seat's own graph, the one
    of the ground that seat was told of, at the fog price over ground it never saw
    (`RouteAdapter::over`: that seat's borrowed `Graph` and the match's lent planning scratch, no
-   `World`); every way, time and connection the gateway answers is asked for `Purpose::Estimate`, and
-   it never names `Purpose::Walk`, the graph of the true ground (`tests/targeting.rs`'s
-   `the_gateway_never_asks_for_the_walks_graph` is the guard),
+   `World`), which is the graph that seat's units walk by; every way, time and connection the
+   gateway answers comes from it, the world keeps no other (`tests/targeting.rs`'s
+   `no_planning_read_knows_a_wall_its_seat_never_saw` is the guard),
    `estimate_route`'s `covering` legs read through the same resolver, and the gateway's knowledge and
    view reads read the frozen snapshot or the live world through the fog filter, and none of them
    steps anything; `submit_plan`

@@ -1336,10 +1336,6 @@ fn open_as_scenario(
     (surface, lean)
 }
 
-/// The step seat 0 waits in, as the scenario's file has it and as Easy now
-/// suggests it.
-const THE_HOLD: (&str, &str) = (r#""hold": {"ms": 13100}"#, r#""hold": {"ms": 12600}"#);
-
 /// The scenario's committed playbook for seat 0, held to Easy's
 /// `instantiate_template{suggested}` answer for seat 0: that answer with a header
 /// and one comment block in place of its first two lines. The header is the
@@ -1347,11 +1343,6 @@ const THE_HOLD: (&str, &str) = (r#""hold": {"ms": 13100}"#, r#""hold": {"ms": 12
 /// carries the library's licence, because the answer reproduces a library template;
 /// the block holds comments only. The fresh answer is written to the target
 /// directory either way.
-///
-/// One value differs, [`THE_HOLD`]: M7's `sense1c-graph` quotes the last columns
-/// of the leg, in a cell seat 0 has never seen, at the fog price, so Easy holds
-/// 500 ms less. The file, and with it the scenario's chain, is derived again by
-/// the next lane that moves the chains.
 fn committed_as_suggested(
     surface: &mut Surface,
     token: &Token,
@@ -1390,9 +1381,6 @@ fn committed_as_suggested(
         .splitn(3, '\n')
         .nth(2)
         .expect("the template's header");
-    let (committed_hold, live_hold) = THE_HOLD;
-    assert_eq!(below.matches(live_hold).count(), 1, "Easy's hold moved");
-    let below = below.replace(live_hold, committed_hold);
     let (header, rest) = committed.split_at(committed.len().saturating_sub(below.len()));
     assert!(
         rest == below,

@@ -63,12 +63,23 @@
             "target": {"voxel": {"x": 355, "y": 62, "z": 36}},
             "retarget": "NONE",
             "staging": {"x": 358, "y": 40, "z": 36},
-            "launch": {"segment_ms": 280000},
+            "launch": {"segment_ms": 330000},
             "after_action": "REGROUP_AT_STAGING",
             "breach_allowed": true,
             "waves": 1}}}
         ]},
         "on_fail": {"action": "ABORT_ROUTE"}},
+      // The commander walks round the ring, so the seat's own ground holds every
+      // side of it when the force asks for its way.
+      {"label": "round_the_west", "timeout_ms": 60000,
+        "move": {"to": {"voxel": {"x": 346, "y": 62, "z": 35}}, "pace": "DIRECT"},
+        "on_fail": {"action": "SKIP"}},
+      {"label": "round_the_south", "timeout_ms": 60000,
+        "move": {"to": {"voxel": {"x": 355, "y": 71, "z": 36}}, "pace": "DIRECT"},
+        "on_fail": {"action": "SKIP"}},
+      {"label": "round_the_east", "timeout_ms": 60000,
+        "move": {"to": {"voxel": {"x": 364, "y": 62, "z": 36}}, "pace": "DIRECT"},
+        "on_fail": {"action": "SKIP"}},
       // The commander stands within its sight of the ring, out of a shell's
       // splash, so the seat sees the wall the mortar is asked to shell.
       {"label": "watch", "timeout_ms": 100000,

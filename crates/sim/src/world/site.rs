@@ -89,7 +89,6 @@ use crate::ids::Row;
 use crate::knowledge::{AssetId, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Hp, Money, Ms, TICK_HZ};
-use crate::pathing::graph::Purpose;
 use crate::rules::RulesError;
 use crate::tables::{
     BeaconId, ColumnBox, NO_WALL, NO_WORK, SeatId, StructureId, StructureKind, TargetKind, UnitId,
@@ -2291,12 +2290,13 @@ impl Walker {
 }
 
 /// Whether a walker on `here`'s column can walk to the column `(x, y)`: both
-/// are walkable and the abstract graph joins them (the same two array reads
-/// that refuse a route, item 60).
+/// are walkable and a way joins them over the ground it knows
+/// ([`World::a_way_joins`]).
 fn reachable(world: &World, here: Walker, x: i32, y: i32) -> bool {
-    world
-        .graph(here.seat, Purpose::Walk)
-        .is_some_and(|walk| walk.joins(crate::targeting::column_of(here.at), [x, y]))
+    let node = |[x, y]: [i32; 2]| world.surface().node_of(x, y);
+    node(crate::targeting::column_of(here.at))
+        .zip(node([x, y]))
+        .is_some_and(|(a, b)| world.a_way_joins(here.seat, a, b))
 }
 
 /// Whether `here` stands beside the column `(x, y)`: within the arrival
@@ -2830,6 +2830,7 @@ fn work_voxel(
         }
         return;
     }
+    world.has_worked(unit, [job.at[0], job.at[1]]);
     clear_busy(world, row);
     if job.work == VoxelWork::Cable {
         tell_cable_laid(world, home, seat, point, tick, busy);

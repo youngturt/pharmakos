@@ -962,9 +962,7 @@ fn a_covering_resolve_serves_longer_walks_from_the_far_point() {
                 + scratch.abstract_expansions().expect("a count")
                 + scratch.visits().expect("a count")
         };
-        let ground = world
-            .ground(seat, pharmakos_sim::pathing::Purpose::Walk)
-            .expect("seat 0 plays");
+        let ground = world.ground(seat).expect("seat 0 plays");
         let resolve = |scratch: &mut Scratch, from: [i32; 2]| {
             let before = walked(scratch);
             let resolved = cover_counted(

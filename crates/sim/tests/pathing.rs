@@ -47,8 +47,8 @@ use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::TICK_HZ;
 use pharmakos_sim::pathing::MAX_ROUTE_NODES;
 use pharmakos_sim::pathing::clusters::{Clusters, FIELDS_PER_CLUSTER};
-use pharmakos_sim::pathing::estimate::{Fog, Speed, ticks_for_cost};
-use pharmakos_sim::pathing::graph::{Graph, Purpose};
+use pharmakos_sim::pathing::estimate::{Fog, FogPrice, Speed, ticks_for_cost, walk_cost_over};
+use pharmakos_sim::pathing::graph::Graph;
 use pharmakos_sim::pathing::repair::{Repairer, Repairs, conservative_affected, repair};
 use pharmakos_sim::pathing::route::{NoPath, Surcharge, abstract_search, route, route_with};
 use pharmakos_sim::pathing::router::WalkState;
@@ -62,9 +62,7 @@ use pharmakos_sim::{MatchSettings, RulesTable, World, WorldConfig, mapgen};
 
 /// What a walk of seat 0's is asked of.
 fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
-    world
-        .ground(SeatId::new(0), Purpose::Walk)
-        .expect("seat 0 plays")
+    world.ground(SeatId::new(0)).expect("seat 0 plays")
 }
 
 /// The sim's [`pharmakos_sim::pathing::estimate::estimate`], its error a test
@@ -776,7 +774,7 @@ fn the_estimate_is_never_optimistic_at_any_percentile() {
 /// Fog never makes a route look cheaper, and item 61's markup caps it: over
 /// one graph the fogged estimate prices the clear one's own walk, each step at
 /// the markup, so it is at least the clear estimate and at most `fog_price` of
-/// it. The clear estimate is the served route's cost, near pair or far, and
+/// what the way it chose costs without it. The clear estimate is the served route's cost, near pair or far, and
 /// never more than the abstract search's.
 #[test]
 fn fog_never_makes_a_route_look_cheaper() {
@@ -854,19 +852,63 @@ fn fog_never_makes_a_route_look_cheaper() {
             "a route priced through fog must say so, or the editor renders a bound as an ETA"
         );
         assert!(!clear.fogged, "a clear route must not claim to be fogged");
-        // Item 61's +50 %, exactly: the markup is truncated on each step, so
-        // no rounding is allowed for.
+        // Item 61's +50 % on the way it chose, exactly: the markup is truncated
+        // on each step, so no rounding is allowed for.
+        let own = walk_cost_over(
+            &Graph {
+                surface: &fixture.surface,
+                clusters: &fixture.clusters,
+                price: FogPrice::of_speed(Fog::Unknown(&unknown), speed),
+            },
+            &mut fixture.scratch,
+            (*start, *goal),
+        )
+        .expect("the walk the estimate priced");
+        assert_eq!(own.cost, i64::from(fogged.cost));
         assert!(
-            i64::from(fogged.cost) * 2 <= i64::from(clear.cost) * 3,
-            "the fogged estimate is more than 3/2 of the clear one: {} against {}",
-            fogged.cost,
-            clear.cost
+            own.clear <= own.cost && own.cost * 2 <= own.clear * 3,
+            "the fogged estimate is not between its way's own cost and 3/2 of it: {own:?}"
         );
     }
     assert!(
         near > 0 && far > 0,
         "the draw must hold both kinds, or the served walk is untested on one ({near} near, {far} \
          far)"
+    );
+}
+
+/// A way over ground its seat has never seen is found with about the work of a
+/// way over ground it knows: inside a cluster it has seen nothing of, every step
+/// is at one price, and the search is not told of it.
+#[test]
+fn unseen_ground_takes_no_more_searching() {
+    let mut fixture = Fixture::build(SEED, CLUSTER);
+    let speed = fixture.commander_speed();
+    let set = pairs(&fixture, 40, 0x5EED_0005);
+    let nodes = usize::try_from(fixture.surface.node_count()).expect("fits");
+    let unknown = vec![true; nodes];
+    let mut work = |fog: Fog<'_>| {
+        fixture.scratch.reset_counters();
+        for (start, goal) in &set {
+            estimate(
+                &fixture.surface,
+                &fixture.clusters,
+                &mut fixture.scratch,
+                *start,
+                *goal,
+                fog,
+                speed,
+            )
+            .expect("an estimate");
+        }
+        fixture.scratch.expansions().expect("a count")
+    };
+    let clear = work(Fog::Clear);
+    let unseen = work(Fog::Unknown(&unknown));
+    println!("::notice::columns searched: {clear} clear, {unseen} unseen");
+    assert!(
+        unseen * 4 <= clear * 5,
+        "{unseen} columns searched over unseen ground, {clear} over clear"
     );
 }
 
@@ -2342,10 +2384,10 @@ fn a_walker_arrives_on_the_tick_the_estimate_promised() {
     clippy::too_many_lines,
     reason = "one case per construct or step, each the whole of what it checks; split, the halves would share every fixture"
 )]
-fn a_sealed_in_walker_parks_and_is_re_armed_when_the_graph_changes() {
-    // Item 60's designed state: park and report, never a repath loop — and try
-    // again exactly when the graph that refused the route has been repaired.
-    let mut world = harness_world(0);
+fn a_sealed_in_walker_parks_and_walks_once_its_seat_sees_the_way_open() {
+    // Item 60's designed state: park and report, never a repath loop, and try
+    // again when there is something new to go by.
+    let mut world = harness_world_in_a_push();
     let mut enc = pharmakos_sim::encoding::Enc::with_capacity(64 * 1024);
     let _ = world.step(&mut enc).unwrap();
     let _ = world.step(&mut enc).unwrap();
@@ -2388,17 +2430,14 @@ fn a_sealed_in_walker_parks_and_is_re_armed_when_the_graph_changes() {
                 .is_ok()
         );
     }
+    let _ = world.step(&mut enc).unwrap();
+    world.know_ground_directly(OURS);
     // The map's middle, far from every core.
     let far = world.standing_point([192, 192, 0]);
     world.send_unit_directly(unit, far);
-    let mut tick = 0;
-    while tick < 12 {
-        let _ = world.step(&mut enc).unwrap();
-        tick += 1;
-    }
-    assert_eq!(
-        world.router().state(unit),
-        WalkState::Sealed,
+    assert!(
+        step_until(&mut world, 40, |world| world.router().state(unit)
+            == WalkState::Sealed),
         "a walker with no route must park as sealed in, not keep asking"
     );
     assert_eq!(world.sealed_units(), 1, "exactly one walker is sealed in");
@@ -2443,8 +2482,8 @@ fn a_sealed_in_walker_parks_and_is_re_armed_when_the_graph_changes() {
          on the twenty-five after it"
     );
 
-    // Take the wall down again: the repair publishes the clusters it rebuilt,
-    // and the walker standing in one of them is re-armed.
+    // Take the wall down again: the core sees it go, and the walker standing
+    // there hears of it once its seat's ground takes the news.
     for at in &wall {
         assert!(
             world
@@ -2456,110 +2495,17 @@ fn a_sealed_in_walker_parks_and_is_re_armed_when_the_graph_changes() {
                 .is_ok()
         );
     }
-    let mut tick = 0;
-    while tick < 12 {
-        let _ = world.step(&mut enc).unwrap();
-        tick += 1;
-    }
     assert!(
-        world.router().served_total() > parked,
-        "the repair did not re-arm the sealed walker"
+        step_until(&mut world, 40, |world| world.router().state(unit)
+            == WalkState::Walking),
+        "the walker walks once its way out is open"
     );
+    assert!(world.router().served_total() > parked);
     assert_eq!(
         world.sealed_units(),
         0,
         "the walker is still parked after its way out was opened"
     );
-}
-
-#[test]
-fn a_sealed_in_walker_is_re_armed_by_a_repair_nowhere_near_it() {
-    // The narrow rule — re-arm only a unit standing in a repaired cluster or
-    // bound for one — leaves a unit behind a moat parked for the rest of the
-    // match when the moat is opened more than a cluster away. The rule is the
-    // oracle's answer instead: on a tick whose repair rebuilt the components,
-    // a sealed unit the oracle now calls connected asks again, wherever the
-    // repair happened. This test hands `rearm_sealed` a repaired list holding
-    // neither the unit's cluster nor its destination's, which is exactly the
-    // case the narrow rule misses.
-    let mut fixture = Fixture::build(SEED, CLUSTER);
-    let rules = rules();
-    let mut router = pharmakos_sim::pathing::router::Router::new(1, &rules);
-
-    let (start, goal) = pairs(&fixture, 1, 0x5EED_0007)[0];
-    let (sx, sy) = fixture.surface.coord_of(start);
-    let (gx, gy) = fixture.surface.coord_of(goal);
-    let point = |x: i32, y: i32, z: i32| {
-        [
-            Fx::from_voxels(i16::try_from(x).expect("a map coordinate fits an i16")),
-            Fx::from_voxels(i16::try_from(y).expect("a map coordinate fits an i16")),
-            Fx::from_voxels(i16::try_from(z).expect("a map height fits an i16")),
-        ]
-    };
-    let positions = vec![point(sx, sy, fixture.surface.standing_z(start))];
-    let destinations = vec![point(gx, gy, fixture.surface.standing_z(goal))];
-
-    // Wall the start in: a solid voxel five above each of its eight
-    // neighbours, so every step out is a five-voxel climb the one-voxel rule
-    // refuses. The columns stay walkable, so the seal is in the step rule.
-    let mut wall: Vec<[i32; 3]> = Vec::new();
-    for dy in -1..=1_i32 {
-        for dx in -1..=1_i32 {
-            if dx == 0 && dy == 0 {
-                continue;
-            }
-            let top = fixture
-                .store
-                .top_solid_z(sx + dx, sy + dy)
-                .expect("a column with a floor");
-            wall.push([sx + dx, sy + dy, top + 5]);
-        }
-    }
-    for at in &wall {
-        fixture.store.set(*at, Material::STONE);
-    }
-    fixture.settle_and_mark();
-    fixture.repair();
-
-    router.request(0);
-    let report = router
-        .serve(
-            &fixture.surface,
-            &fixture.clusters,
-            &mut fixture.scratch,
-            &positions,
-            &destinations,
-            1,
-        )
-        .expect("the scratch serves");
-    assert_eq!(report.sealed, 1, "the walled-in walker did not seal");
-    assert_eq!(router.state(0), WalkState::Sealed);
-
-    // Open the way out again, then publish a repaired list that deliberately
-    // names neither end of the unit's journey.
-    for at in &wall {
-        fixture.store.set(*at, Material::AIR);
-    }
-    fixture.settle_and_mark();
-    fixture.repair();
-
-    let here = fixture.clusters.cluster_of(start);
-    let there = fixture.clusters.cluster_of(goal);
-    let elsewhere: Vec<u16> = (0..u16::try_from(fixture.clusters.cluster_count()).expect("fits"))
-        .filter(|cluster| *cluster != here && *cluster != there)
-        .take(3)
-        .collect();
-    assert!(
-        !elsewhere.is_empty(),
-        "the map has no cluster that is neither end of the journey"
-    );
-    let graph = Graph::clear(&fixture.surface, &fixture.clusters);
-    let rearmed = router.rearm_sealed(|_| Some(graph), &elsewhere, &positions, &destinations);
-    assert_eq!(
-        rearmed, 1,
-        "a repair that reconnected the walker left it parked because it happened elsewhere"
-    );
-    assert_eq!(router.state(0), WalkState::Waiting);
 }
 
 #[test]
@@ -2998,6 +2944,13 @@ fn harness_world(movers: u32) -> World {
     world
 }
 
+/// [`harness_world`] with no movers, in a Push: its machines look and report.
+fn harness_world_in_a_push() -> World {
+    let mut runner = pharmakos_sim::runner::Runner::new(harness_world(0)).expect("a runner");
+    assert!(runner.begin_push().expect("between ticks"));
+    runner.into_world()
+}
+
 // ---------------------------------------------------------------------------
 // P3's accuracy on real commanders (S3's plan, E11 and section 5.1 item 3)
 // ---------------------------------------------------------------------------
@@ -3294,6 +3247,8 @@ impl Walker {
                 error: format!("{error:?}"),
             })?;
         }
+        // A walk over ground the seat has seen: what the bar is on.
+        world.know_ground_directly(SeatId::new(P3_SEAT));
         let speed = Speed::commander(world.rules());
         // The commander's id for the fixture calls, and its row for the
         // router's.
@@ -4286,6 +4241,7 @@ fn chained_walk(folds: i32) -> (u32, i32, i32) {
     let _ = world.step(&mut enc).unwrap();
     let _ = world.step(&mut enc).unwrap();
     let ([sx, sy], [gx, gy]) = serpentine_in(&mut world, &mut enc, folds);
+    world.know_ground_directly(OURS);
     let commander = world.commander_of(SeatId::new(0)).expect("a commander");
     let unit = world.units().row_of(commander).expect("in the table").raw();
     assert!(
@@ -4448,8 +4404,7 @@ fn a_partial_near_route_is_answered_at_its_walk() {
 // ---------------------------------------------------------------------------
 //
 // A tick's Voxels phase writes the terrain and refreshes the surface; the
-// clusters an edit dirtied are repaired, and the walkers it sealed in re-armed,
-// before the phase ends. So no later phase, no next tick, no recap, no Lull and
+// clusters an edit dirtied are repaired before the phase ends. So no later phase, no next tick, no recap, no Lull and
 // no restore reads a cluster graph that disagrees with the surface, and a world
 // saved after any tick resumes onto the chain the live world plays.
 
@@ -4475,6 +4430,15 @@ fn wall_in_commander(world: &mut World) -> Vec<[i32; 3]> {
     }
     file_wall(world, &wall, Material::STONE);
     wall
+}
+
+/// Step `world` until `done`, for at most `ticks`; whether it was.
+fn step_until(world: &mut World, ticks: u32, done: impl Fn(&World) -> bool) -> bool {
+    let mut enc = pharmakos_sim::encoding::Enc::with_capacity(64 * 1024);
+    (0..ticks).any(|_| {
+        let _ = world.step(&mut enc).unwrap();
+        done(world)
+    })
 }
 
 /// File one `Set` per voxel of `wall`.
@@ -4516,28 +4480,25 @@ fn first_parting(live: &mut World, resumed: &mut World, ticks: u32) -> Option<u3
 }
 
 /// The walled-in commander: sealed, and its wall comes down in tick t's
-/// Voxels phase; the world is saved after tick t. The live world and the one
-/// resumed from that save play the same chain from tick t + 1. Before lane
-/// `settle` the live world repaired and re-armed the commander in tick t + 1's
-/// Pathing phase while the resumed one, its graph rebuilt fresh with nothing
-/// marked, left it sealed: the chains parted on the first tick after the save.
+/// Voxels phase; the world is saved after tick t, before its seat has seen it.
+/// The live world and the one resumed from that save play the same chain from
+/// tick t + 1, in which the seat sees the way open and the commander walks.
 /// The control takes the wall down after the save, on both sides.
 #[test]
 fn a_world_saved_after_a_terrain_edit_resumes_onto_the_live_chain() {
     for wall_down_before_the_save in [true, false] {
-        let mut world = harness_world(0);
+        let mut world = harness_world_in_a_push();
         let mut enc = pharmakos_sim::encoding::Enc::with_capacity(64 * 1024);
         let _ = world.step(&mut enc).unwrap();
         let _ = world.step(&mut enc).unwrap();
         let wall = wall_in_commander(&mut world);
+        let _ = world.step(&mut enc).unwrap();
+        world.know_ground_directly(OURS);
         let far = world.standing_point([192, 192, 0]);
         world.send_unit_directly(0, far);
-        for _ in 0..12 {
-            let _ = world.step(&mut enc).unwrap();
-        }
-        assert_eq!(
-            world.router().state(0),
-            WalkState::Sealed,
+        assert!(
+            step_until(&mut world, 40, |world| world.router().state(0)
+                == WalkState::Sealed),
             "the wall seals it in"
         );
         if wall_down_before_the_save {
@@ -4564,10 +4525,10 @@ fn a_world_saved_after_a_terrain_edit_resumes_onto_the_live_chain() {
     }
 }
 
-/// A read in the tick after a crater sees the repaired graph: between tick t,
-/// whose Voxels phase craters seat 0's route to its nearest vent, and tick
-/// t + 1's Decision phase, the world's clusters are the ones a fresh build
-/// over the cratered surface makes, and the estimate and the "nearest" the
+/// A read in the tick after a seat's ground takes a crater sees the repaired
+/// graph: between that tick, on seat 0's route to its nearest vent, and the
+/// next one's Decision phase, the seat's clusters are the ones a fresh build
+/// over the ground it knows makes, and the estimate and the "nearest" the
 /// Decision phase would read are the answers on that fresh graph. Before lane
 /// `settle` the window's estimate was 1 014 against 392 after the repair.
 #[test]
@@ -4590,9 +4551,9 @@ fn the_tick_after_a_crater_reads_the_repaired_graph() {
             })
             .is_ok()
     );
-    // Tick t.
     let _ = world.step(&mut enc).unwrap();
-    let surface = world.surface().clone();
+    world.know_ground_directly(OURS);
+    let surface = walk_ground(&world).graph.surface.clone();
     let mut scratch =
         Scratch::for_map(&surface, walk_ground(&world).graph.clusters.size()).expect("a scratch");
     let fresh = Clusters::new(
@@ -4641,7 +4602,10 @@ fn the_tick_after_a_crater_reads_the_repaired_graph() {
     let on_fresh = cover(
         &Ground {
             land: world.land(),
-            graph: Graph::clear(world.surface(), &fresh),
+            graph: Graph {
+                clusters: &fresh,
+                ..walk_ground(&world).graph
+            },
         },
         &mut scratch,
         SeatId::new(0),
@@ -4655,7 +4619,7 @@ fn the_tick_after_a_crater_reads_the_repaired_graph() {
     assert_eq!(
         whole(walk_ground(&world).graph.clusters),
         whole(&fresh),
-        "the graph after the editing tick is not the graph the terrain makes"
+        "the graph after the turn is not the graph the seat's ground makes"
     );
 }
 
@@ -4810,12 +4774,12 @@ fn mixed_edits(world: &World, rng: &mut Rng) -> Vec<VoxelEdit> {
     edits
 }
 
-/// After every fifth tick of mixed terrain edits, the repaired graph is the
-/// one a fresh build over the surface makes, compared as whole structures (every
-/// array, the stale tails past each live length and the scratch included),
-/// and the surface is the one a fresh refresh of the store makes. Twenty
-/// raiders walk, re-sent every seventh tick, so routes are served, sealed and
-/// re-armed against the edits. Before lane `settle` a repaired graph left
+/// After every fifth tick of mixed terrain edits, all told to seat 0, its mended
+/// graph is the one a fresh build over the ground it knows makes, compared as
+/// whole structures (every array, the stale tails past each live length and the
+/// scratch included), and the surface is the one a fresh refresh of the store
+/// makes. Twenty raiders walk, re-sent every seventh tick, so routes are served
+/// and refused against the edits. Before lane `settle` a repaired graph left
 /// stale tails behind its live lengths and the graph lagged the surface by a
 /// tick.
 #[test]
@@ -4830,6 +4794,9 @@ fn the_repaired_graph_is_a_fresh_build_under_mixed_edits() {
         for edit in mixed_edits(&world, &mut rng) {
             // A full queue refuses an edit; the tick still runs the rest.
             let _ = world.request_voxel_edit(edit);
+        }
+        if tick % 5 == 0 {
+            world.know_ground_directly(OURS);
         }
         if tick % 7 == 0 {
             for unit in 0..world.units().len() {
@@ -4848,19 +4815,8 @@ fn the_repaired_graph_is_a_fresh_build_under_mixed_edits() {
         if tick % 5 != 0 {
             continue;
         }
+        assert_a_seats_graph(&world, OURS, &format!("after tick {tick}"));
         let surface = world.surface().clone();
-        let mut scratch = Scratch::for_map(&surface, walk_ground(&world).graph.clusters.size())
-            .expect("a scratch");
-        let fresh = Clusters::new(
-            &surface,
-            walk_ground(&world).graph.clusters.shape(),
-            &mut scratch,
-        )
-        .expect("a graph");
-        assert!(
-            *walk_ground(&world).graph.clusters == fresh,
-            "after tick {tick} the repaired graph is not the one a fresh build makes"
-        );
         let mut refreshed = surface.clone();
         refreshed.refresh_all(world.voxels());
         assert!(
@@ -4872,10 +4828,10 @@ fn the_repaired_graph_is_a_fresh_build_under_mixed_edits() {
 }
 
 /// The stale window, for a near pair (lane `p3fix` on lane `settle`'s tick):
-/// between tick t, whose Voxels phase craters the ground between seat 0's
-/// commander and a column eleven east and ten north of it, and tick t + 1's
-/// Decision phase, the near estimate of that pair is the one a fresh graph
-/// over the cratered surface gives, and it is the cost of the route the
+/// between the tick seat 0's ground takes a crater between its commander and a
+/// column eleven east and ten north of it, and the next one's Decision phase,
+/// the near estimate of that pair is the one a fresh graph over the ground it
+/// knows gives, and it is the cost of the route the
 /// router serves on it. The query is clear, so the estimate takes the served
 /// walk (`Scratch::served_estimates` counts it). Before lane `settle` the
 /// marks waited for tick t + 1's Pathing phase, and a near leg search against
@@ -4897,9 +4853,9 @@ fn a_near_estimate_in_the_tick_after_a_crater_reads_the_repaired_graph() {
             })
             .is_ok()
     );
-    // Tick t.
     let _ = world.step(&mut enc).unwrap();
-    let surface = world.surface().clone();
+    world.know_ground_directly(OURS);
+    let surface = walk_ground(&world).graph.surface.clone();
     let mut scratch =
         Scratch::for_map(&surface, walk_ground(&world).graph.clusters.size()).expect("a scratch");
     let fresh = Clusters::new(
@@ -5004,9 +4960,7 @@ const RING: i32 = 5;
 
 /// The graph `seat` is told of a way from.
 fn told(world: &World, seat: SeatId) -> Graph<'_> {
-    world
-        .graph(seat, Purpose::Estimate)
-        .expect("a seat of the match")
+    world.graph(seat).expect("a seat of the match")
 }
 
 /// What `seat` is told of the way between `pair`.
@@ -5016,6 +4970,13 @@ fn quoted(
     pair: (Node, Node),
 ) -> Option<pharmakos_sim::pathing::Estimate> {
     priced(world, told(world, seat), pair)
+}
+
+/// The decomposition of the true ground, which no seat is answered from.
+fn true_clusters(world: &World) -> Clusters {
+    let shape = told(world, OURS).clusters.shape();
+    let mut scratch = world.new_scratch().expect("a scratch");
+    Clusters::new(world.surface(), shape, &mut scratch).expect("a graph")
 }
 
 /// The estimate of the way between `pair` over `graph`.
@@ -5099,13 +5060,14 @@ fn an_estimate_does_not_know_a_wall_its_seat_never_saw() {
     let pair = in_the_field(&world);
     let before = quoted(&world, OURS, pair);
     ring_round(&mut world, pair.1, false);
-    let walk = walk_ground(&world).graph;
+    let truth = true_clusters(&world);
+    let truth = Graph::clear(world.surface(), &truth);
     assert_eq!(
-        priced(&world, walk, pair),
+        priced(&world, truth, pair),
         None,
-        "the ring shuts a walk out"
+        "the ring shuts the way in"
     );
-    assert!(!walk.connected(pair.0, pair.1));
+    assert!(!truth.connected(pair.0, pair.1));
     assert_eq!(quoted(&world, OURS, pair), before, "and nobody saw it");
     assert!(told(&world, OURS).connected(pair.0, pair.1));
     tell_all(&mut world, OURS);
@@ -5129,11 +5091,6 @@ fn two_seats_are_quoted_different_ways_over_the_same_ground() {
     tell_all(&mut world, OURS);
     let round = quoted(&world, OURS, pair).expect("a way through the gap");
     assert!(round.ticks > before.ticks, "{round:?} against {before:?}");
-    assert_eq!(
-        Some(round),
-        priced(&world, walk_ground(&world).graph, pair),
-        "it is the way a unit walks"
-    );
     assert_eq!(quoted(&world, THEIRS, pair), Some(before));
 }
 
@@ -5144,7 +5101,9 @@ fn an_estimate_over_ground_never_seen_is_priced_as_a_bound() {
     let mut world = harness_world(0);
     let pair = in_the_field(&world);
     let bound = quoted(&world, OURS, pair).expect("a way");
-    let clear = priced(&world, walk_ground(&world).graph, pair).expect("a way");
+    let known = told(&world, OURS);
+    let clear = Graph::clear(known.surface, known.clusters);
+    let clear = priced(&world, clear, pair).expect("a way");
     assert!(bound.fogged, "nobody has seen the field");
     assert!(!clear.fogged);
     assert!(clear.cost < bound.cost && bound.cost * 2 <= clear.cost * 3);

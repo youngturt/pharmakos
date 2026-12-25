@@ -74,7 +74,7 @@ use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Ms;
 use pharmakos_sim::pathing::estimate::{ServedWalk, walk_ticks};
 use pharmakos_sim::pathing::search::{Misfit, Unanswered};
-use pharmakos_sim::pathing::{Purpose, Scratch, Speed};
+use pharmakos_sim::pathing::{Scratch, Speed};
 use pharmakos_sim::seams::UnitTally;
 use pharmakos_sim::snapshot::Snapshot;
 use pharmakos_sim::tables::{BeaconId, SeatId};
@@ -125,7 +125,7 @@ pub struct FeatureRead {
 /// names a seat of its match.
 pub fn ground_told(world: &World, seat: SeatId) -> Result<Ground<'_>, Error> {
     world
-        .ground(seat, Purpose::Estimate)
+        .ground(seat)
         .ok_or_else(|| Error::internal("a planning read asks for a seat the match has not got"))
 }
 

@@ -1322,7 +1322,7 @@ fn graph_reads(surface: &mut Surface, vent: &str) -> Vec<Json> {
 /// Seat 0's nearest vent by its own `get_map_summary`, and three craters at
 /// the quarters of the route its commander would walk there.
 fn nearest_vent_and_its_way(surface: &mut Surface) -> (String, Vec<[i32; 3]>) {
-    use pharmakos_sim::pathing::{Purpose, route::route};
+    use pharmakos_sim::pathing::route::route;
     let token = support::seat_token(surface, 0);
     let mut left = FIRST_LULL_MS;
     let summary = result(
@@ -1355,9 +1355,7 @@ fn nearest_vent_and_its_way(surface: &mut Surface) -> (String, Vec<[i32; 3]>) {
         )
         .expect("the vent's column");
     let mut scratch = world.new_scratch().expect("a scratch");
-    let walked = world
-        .graph(SeatId::new(0), Purpose::Walk)
-        .expect("seat 0 plays");
+    let walked = world.graph(SeatId::new(0)).expect("seat 0 plays");
     let mut walk = Vec::new();
     route(
         walked.surface,
@@ -1815,46 +1813,6 @@ fn no_planning_read_knows_a_wall_its_seat_never_saw() {
     assert!(!timed(&told), "and that the leg goes nowhere");
 }
 
-/// Every graph the gateway asks for is the asking seat's: its sources name the
-/// purpose that gives it, and never the walk's, whose ground a seat may not
-/// have been told of.
-#[test]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "clippy.toml sanctions read_dir when the listing is collected and sorted before use, which is what happens here"
-)]
-fn the_gateway_never_asks_for_the_walks_graph() {
-    let mut folders = vec![support::workspace_root().join("crates/gateway/src")];
-    let mut files = Vec::new();
-    while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(&folder).expect("a source folder") {
-            let path = entry.expect("an entry").path();
-            if path.is_dir() {
-                folders.push(path);
-            } else {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    let mut asked = 0;
-    for path in files {
-        let text = std::fs::read_to_string(&path).expect("a source file");
-        let code = text
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("//"));
-        for line in code {
-            for (at, _) in line.match_indices("Purpose::") {
-                let name = &line[at + "Purpose::".len()..];
-                assert!(name.starts_with("Estimate"), "{}: {line}", path.display());
-                asked += 1;
-            }
-            assert!(!line.contains("Purpose as"), "{}: {line}", path.display());
-        }
-    }
-    assert!(asked >= 2, "the scan reads the gateway's sources");
-}
-
 /// The match of [`every_lull_reads_and_plays_on_as_its_save_does`], resumed
 /// from `saved` on a fresh surface and host.
 fn resumed_from(saved: &pharmakos_gateway::save::SavedMatch) -> Surface {
@@ -1999,12 +1957,10 @@ fn push_cratered_on_its_last_tick(
 /// restores, and plays on to the chain its save plays on to (lane `settle`).
 /// Each Push craters seat 0's way to its nearest vent on its last tick, so
 /// every Lull after the first opens on a terrain edit. In round 1 seat 0's
-/// commander, sealed to walk forty columns, is walled in for the whole Push and its
-/// wall comes down on the last tick: the Voxels phase that takes it down
-/// re-arms it, so at round 2's Lull it is waiting rather than sealed, saved
-/// that way, and walks in round 2 live and resumed alike (a dropped
-/// re-arm leaves it sealed in place). The graph is settled
-/// in the phase that edits the terrain, so at every Lull the hosted world
+/// commander, sent to walk forty columns, is walled in for the whole Push and
+/// its wall comes down on the last tick: round 2's Lull is saved with it shut
+/// in, and in round 2 it sees the way open and walks, live and resumed alike.
+/// The graph is settled in the phase that edits the terrain, so at every Lull the hosted world
 /// that `get_map_summary`, `resolve_refs` and `estimate_route` read is the one
 /// a resume from that Lull's save rebuilds: the answers are byte-equal, and
 /// the next Push's chain is the same tick for tick. Before the lane the last

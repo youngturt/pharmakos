@@ -1473,8 +1473,8 @@ fn a_plan_error_reaches_a_seat_only_through_the_gateways_own_sentence() {
 /// `estimate_route` several times over P3's bar (`src/routes.rs`, "One
 /// scratch"), so shipped code makes exactly one, the hosted match's, in
 /// `PlanningScratch::lend`. The same goes for the graph the scratch searches:
-/// the gateway reads the hosted world's own and builds no second
-/// decomposition (`graph_for` was the copy `routes.rs` built before S1's
+/// the gateway reads the one the world keeps for the asking seat and builds no
+/// second decomposition (`graph_for` was the copy `routes.rs` built before S1's
 /// `oper`).
 const OWN_SCRATCH: &[(&str, &str)] = &[
     (
@@ -1492,11 +1492,11 @@ const OWN_SCRATCH: &[(&str, &str)] = &[
     ),
     (
         "graph_for",
-        "the gateway searches the hosted world's own graph and builds no copy of it",
+        "the gateway searches the graph the world keeps for the asking seat and builds no copy of it",
     ),
     (
         "Clusters::new",
-        "the gateway searches the hosted world's own graph and builds no copy of it",
+        "the gateway searches the graph the world keeps for the asking seat and builds no copy of it",
     ),
 ];
 
@@ -1650,7 +1650,7 @@ fn every_planning_read_searches_in_the_matchs_one_scratch() {
             uses_in("src/routes.rs", "Clusters::new"),
         ),
         (0, 0),
-        "`routes.rs` reads the hosted world's graph and builds none"
+        "`routes.rs` reads the asking seat's graph and builds none"
     );
 }
 

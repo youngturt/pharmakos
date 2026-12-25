@@ -173,10 +173,16 @@ pub(crate) fn run_all(world: &mut World) {
             && is_drivable(world, row)
             && !retreating(world, unit)
         {
+            // A drone chooses its stand over the ground it knows (M7's
+            // `sense1c-walk`).
+            if kind.is_some_and(is_a_drone) {
+                world.lay_the_drones(row);
+            }
             program.run(world, unit);
         }
         unit = unit.saturating_add(1);
     }
+    world.take_up_the_drones();
     if world.is_decision_tick() {
         // M7's `sense1b`: the units' comings and goings first, so a unit
         // that came home this tick looks into its Stake's picture.
@@ -185,6 +191,15 @@ pub(crate) fn run_all(world: &mut World) {
     }
     // M7's `sense1c-ground`: the ground each sensor sees.
     world.take_ground_looks();
+}
+
+/// Whether a unit of `kind` works beside columns: a build, a mining or a repair
+/// drone.
+const fn is_a_drone(kind: UnitKind) -> bool {
+    matches!(
+        kind,
+        UnitKind::BuildDrone | UnitKind::MiningDrone | UnitKind::RepairDrone
+    )
 }
 
 /// A retreating unit walks to the beacon it retreats to instead of running
@@ -648,7 +663,7 @@ fn finish_dig(world: &mut World, unit: u32) {
         material: crate::voxels::Material::AIR,
         by: Some(me.seat),
     }) {
-        Ok(()) => {}
+        Ok(()) => world.has_worked(unit, [ore[0], ore[1]]),
         // Mining's back-off: a full queue, which the queue's sizing makes
         // unreachable in a legal world (S2's plan, E5), leaves the voxel for
         // the drone's next tick rather than dropping the dig.

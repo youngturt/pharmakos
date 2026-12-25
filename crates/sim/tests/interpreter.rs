@@ -2325,13 +2325,9 @@ fn commander_walk(world: &World) -> pharmakos_sim::pathing::router::WalkState {
 
 /// The interpreter's read of a freed commander (lane `settle`): a commander
 /// sealed in on a `move`, whose wall comes down in the tick before a decision
-/// tick, keeps walking. The repair that frees it and the re-arm run in the
-/// Voxels phase of the tick that took the wall down, so that decision's
-/// `sealed_in` (`interpreter/exec.rs`, the read `move`, a visit's walk in and a
-/// deploy's walk in share) finds it `Waiting`, as a world resumed from a save
-/// of that tick does. Before the lane the re-arm waited for the next tick's
-/// Pathing phase, after its Decision phase, and the step failed with
-/// `no_path` on a commander whose way was already open.
+/// tick, and whose seat is told of it, keeps walking. That decision's `sealed_in`
+/// (`interpreter/exec.rs`, the read `move`, a visit's walk in and a deploy's walk
+/// in share) finds it `Waiting`, as a world resumed from a save of that tick does.
 #[test]
 fn a_commander_freed_in_the_tick_before_a_decision_walks_on() {
     let plan = compile(&far_move()).expect("a move to a voxel inside the map compiles");
@@ -2409,6 +2405,9 @@ fn a_commander_freed_in_the_tick_before_a_decision_walks_on() {
         }
     }
     step(&mut runner, &mut body);
+    runner
+        .world_mut()
+        .know_ground_directly(SeatId::new(CASE_SEAT));
     assert!(next_tick_decides(runner.world()), "the next tick decides");
     for _ in 0..20 {
         step(&mut runner, &mut body);

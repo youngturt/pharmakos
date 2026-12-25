@@ -46,9 +46,7 @@ use std::path::PathBuf;
 
 /// What a walk of seat 0's is asked of.
 fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
-    world
-        .ground(SeatId::new(0), pharmakos_sim::pathing::Purpose::Walk)
-        .expect("seat 0 plays")
+    world.ground(SeatId::new(0)).expect("seat 0 plays")
 }
 
 /// The economy tests' seed: seat 0's core stands at (359, 27) beside its
@@ -588,7 +586,9 @@ fn a_seam_choice_counts_its_ranking_and_a_kept_seam_its_dig_search() {
     // visit of each loop it runs; `mining.rs`'s own tests count every one of
     // them, `a_seam_choice_charges_what_it_visits` and
     // `a_kept_seam_charges_its_dig_search`).
-    let fixture = world(&[180_000]);
+    let mut fixture = world(&[180_000]);
+    // Over ground it has seen, where no fog price widens the walk's search.
+    fixture.know_ground_directly(SEAT);
     let features = u32::try_from(fixture.features().len()).expect("a few");
     let pops = starting_walk_pops(&fixture);
     let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
@@ -619,8 +619,9 @@ fn a_seam_choice_counts_its_ranking_and_a_kept_seam_its_dig_search() {
     // the whole of a cluster, which a lookup now stands for (1,399 without
     // them), and its second commit counts the 193 visits of that walk's
     // loops that pop nothing. Keeping a seam walks nowhere, so it is as it
-    // was.
-    assert_eq!((first, kept), (1_592, 1_334));
+    // was. M7's `sense1c-walk` prices each of that walk's twelve steps by what
+    // the seat has seen: 1,592 before it.
+    assert_eq!((first, kept), (1_604, 1_334));
 }
 
 /// The nodes the walk from seat 0's core to its starting seam pops, priced

@@ -34,14 +34,9 @@
 //! One walker in the spike was buried by its own destruction, and "no path"
 //! fired on 4.5 % of repaths. So a unit whose route the oracle refuses **parks
 //! and reports** — [`WalkState::Sealed`] — rather than asking again every tick.
-//! It tries again exactly when the graph that refused it has changed: on a tick
-//! whose repair rebuilt the components, the oracle is asked again about every
-//! sealed unit, and one it now calls connected to its destination is re-armed.
-//! The question is the same two array reads that refused the route in the first
-//! place (item 60), and asking it of the whole graph rather than of the
-//! repaired clusters alone is what stops a unit whose moat was opened two
-//! clusters away from parking for the rest of the match. That is the difference
-//! between a state and a repath loop.
+//! It tries again when it has something new to ask with, or after a stated wait
+//! ([`crate::pathing::ways`]): that is the difference between a state and a
+//! repath loop.
 //!
 //! # The speed accumulator (item 90)
 //!
@@ -724,52 +719,6 @@ impl Router {
         bytes.clear();
         self.digest_bytes = bytes;
         self.set_route_len(unit, len, 0, hash, partial || take < nodes.len());
-    }
-
-    /// Re-arm the sealed units the repair might have freed.
-    ///
-    /// The repair publishes the clusters it rebuilt; a non-empty list means the
-    /// components were rebuilt with them, so **the oracle is asked again about
-    /// every sealed unit**: one that is now connected to its destination asks
-    /// for a route, and one that is still cut off stays parked. That is two
-    /// array reads per sealed unit (item 60), and it is the whole property
-    /// rather than a local approximation of it — an earlier version re-armed
-    /// only a unit standing in a repaired cluster or bound for one, which left
-    /// a unit behind a moat parked for the rest of the match when the moat was
-    /// opened two clusters away.
-    ///
-    /// What keeps this from being the repath loop item 60 rules out is that it
-    /// runs only on a tick whose repair changed the graph, and only for a unit
-    /// the oracle has changed its mind about.
-    ///
-    /// Each unit is asked over the graph `graph_of` gives it, the one it walks.
-    pub fn rearm_sealed<'g>(
-        &mut self,
-        graph_of: impl Fn(u32) -> Option<Graph<'g>>,
-        repaired: &[u16],
-        positions: &[[Fx; 3]],
-        destinations: &[[Fx; 3]],
-    ) -> u32 {
-        if repaired.is_empty() {
-            return 0;
-        }
-        let mut rearmed: u32 = 0;
-        let mut unit: u32 = 0;
-        while unit < self.len() {
-            if self.state(unit) == WalkState::Sealed {
-                let freed = graph_of(unit).is_some_and(|graph| {
-                    node_at(graph.surface, positions, unit)
-                        .zip(node_at(graph.surface, destinations, unit))
-                        .is_some_and(|(here, there)| graph.connected(here, there))
-                });
-                if freed {
-                    self.set_state(unit, WalkState::Waiting);
-                    rearmed = rearmed.saturating_add(1);
-                }
-            }
-            unit = unit.saturating_add(1);
-        }
-        rearmed
     }
 
     /// Advance every walking unit along its route by one tick.

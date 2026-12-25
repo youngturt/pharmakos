@@ -600,7 +600,7 @@ const GROWS: &[&str] = &[
     "sim:world/site.rs::ruin_in_sphere",
     "sim:world/site.rs::repair_work",
     "sim:world/site.rs::salvage_work",
-    "sim:world/combat.rs::wall_owner",
+    "sim:world/combat.rs::wall_is_held",
     "sim:world.rs::wreck_in_sphere",
     // Mine's area.
     "sim:mining.rs::remaining_yield",
@@ -671,7 +671,7 @@ const KEEPS_THE_BASE: &[&str] = &[
     "sim:targeting.rs::cover_in",
     // A wall's owner: a beacon a Spire ever grew keeps the grown radius for
     // its walls, decision 6's "works stand", and every other the one function.
-    "sim:world/combat.rs::wall_owner",
+    "sim:world/combat.rs::wall_is_held",
     // The gateway's previews of a `covering` site, and the verifier scope's
     // licence half, which reads the base to set only a grown radius.
     "gateway:surface/knowledge.rs::covering_site",

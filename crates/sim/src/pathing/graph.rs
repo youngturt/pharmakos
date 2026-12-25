@@ -4,15 +4,16 @@
 //! Whose ground a question of a way is asked of (M7's `sense1c-graph`;
 //! `docs/design/sensing.md`, section 5).
 //!
-//! The world holds the graph of the ground as it stands, and one for each seat
-//! over the ground that seat knows ([`SeatGraph`]). A caller names the seat it
-//! asks for and what the answer is for ([`Purpose`]), and [`Graphs::of`] is the
-//! one place that chooses:
+//! The world holds a graph for each seat over the ground that seat knows
+//! ([`SeatGraph`]), and one of the ground as it stands. A caller names the seat
+//! it asks for, and [`Graphs::of`] is the one place that chooses: that seat's
+//! own, at the fog price over what the seat has never seen. A unit walks by its
+//! seat's, and a seat is told of ways by it, so an estimate and the walk are of
+//! one ground, and neither tells the seat what it was not told.
 //!
-//! - **a walk**, and everything that must agree with one, is asked of the true
-//!   ground: every unit still walks it;
-//! - **an estimate** is asked of the seat's, at the fog price over what the
-//!   seat has never seen, so it tells the seat nothing it was not told.
+//! The fog price steers a route and slows nobody: a step costs its walker what
+//! it costs over the true heights, which every step is held to
+//! ([`crate::pathing::router::Router::advance`]).
 //!
 //! A caller with no seat has no graph to ask: it reads
 //! [`crate::targeting::Land`], which has none.
@@ -34,15 +35,6 @@ use crate::pathing::search::Scratch;
 use crate::pathing::surface::{Node, Surface};
 use crate::rules::RulesTable;
 use crate::tables::SeatId;
-
-/// What the answer to a question of a way is for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Purpose {
-    /// A unit walks by it, or it must agree with the one that does.
-    Walk,
-    /// A seat is told it.
-    Estimate,
-}
 
 /// The ground one answer is read from: its columns, their decomposition, and
 /// what a step of it costs the seat that asks.
@@ -123,11 +115,11 @@ impl SeatGraph {
         }
     }
 
-    /// Hold `column` at the height `top` while one unit looks for its way over
-    /// what it has learnt, or at the seat's own again once it has. The
-    /// decomposition stays the seat's.
-    pub(crate) fn lay(&mut self, column: Node, top: i16) {
-        self.surface.set_top(column, top);
+    /// Hold `column` at the height `top` while one unit looks for its way or
+    /// chooses its work over what it has learnt, or at the seat's own again once it has. The
+    /// decomposition stays the seat's. `true` where that is another height.
+    pub(crate) fn lay(&mut self, column: Node, top: i16) -> bool {
+        self.surface.set_top(column, top)
     }
 
     /// [`SeatGraph::lay`], marking the column's cluster for
@@ -185,14 +177,9 @@ impl SeatGraph {
     }
 }
 
-/// Every graph a world holds, lent together, and the one place that chooses
-/// among them.
+/// Every seat's graph, lent together, and the one place that chooses among them.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Graphs<'a> {
-    /// The columns as they stand.
-    pub(crate) surface: &'a Surface,
-    /// Their decomposition.
-    pub(crate) clusters: &'a Clusters,
     /// Each seat's graph.
     pub(crate) seats: &'a [SeatGraph],
     /// What each seat has never seen.
@@ -202,22 +189,14 @@ pub(crate) struct Graphs<'a> {
 }
 
 impl<'a> Graphs<'a> {
-    /// The graph of the ground as it stands, which no seat is told of.
-    pub(crate) const fn truth(self) -> Graph<'a> {
-        Graph::clear(self.surface, self.clusters)
-    }
-
-    /// The graph `seat` is answered from, for `purpose`; `None` for a seat the
-    /// match has not got.
-    pub(crate) fn of(self, seat: SeatId, purpose: Purpose) -> Option<Graph<'a>> {
+    /// The graph `seat` is answered from; `None` for a seat the match has not
+    /// got.
+    pub(crate) fn of(self, seat: SeatId) -> Option<Graph<'a>> {
         let own = self.seats.get(usize::from(seat.raw()))?;
-        match purpose {
-            Purpose::Walk => Some(self.truth()),
-            Purpose::Estimate => Some(Graph {
-                surface: &own.surface,
-                clusters: &own.clusters,
-                price: FogPrice::of_rules(Fog::Unknown(self.grounds.unseen(seat)?), self.rules),
-            }),
-        }
+        Some(Graph {
+            surface: &own.surface,
+            clusters: &own.clusters,
+            price: FogPrice::of_rules(Fog::Unknown(self.grounds.unseen(seat)?), self.rules),
+        })
     }
 }

@@ -133,17 +133,6 @@ impl Repairer {
         !self.dirty.is_empty()
     }
 
-    /// The clusters the last repair rebuilt, ascending.
-    ///
-    /// The router reads it to re-arm the units it parked as sealed in: a walker
-    /// that could not reach its destination tries again exactly when the graph
-    /// it was refused by has changed, which is what keeps "sealed in" a state
-    /// rather than a repath loop (item 60).
-    #[must_use]
-    pub fn repaired(&self) -> &[u16] {
-        &self.repaired
-    }
-
     /// How many times [`repair`] has run since the last
     /// [`Repairer::start_tick`].
     #[must_use]

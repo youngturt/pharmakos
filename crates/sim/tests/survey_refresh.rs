@@ -49,9 +49,7 @@ use std::path::PathBuf;
 
 /// What a walk of seat 0's is asked of.
 fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
-    world
-        .ground(SeatId::new(0), pharmakos_sim::pathing::Purpose::Walk)
-        .expect("seat 0 plays")
+    world.ground(SeatId::new(0)).expect("seat 0 plays")
 }
 
 /// The surv tests' seed (`tests/survey.rs`).
@@ -500,13 +498,7 @@ fn surveyed_world(rules: RulesTable, seed: u64, seats: u32) -> World {
 /// round, the stalest sightings seat 0 holds, its living scouts, the scouts
 /// it lost, its stale sightings with whether each is [`excused`], and the
 /// Push before's drops, scout deaths and fielded scouts.
-fn surveyed(seed: u64, seats: u32) -> Vec<Lull> {
-    surveyed_on(rules(), seed, seats)
-}
-
-/// [`surveyed`] on a table of the caller's.
-fn surveyed_on(rules: RulesTable, seed: u64, seats: u32) -> Vec<Lull> {
-    let world = surveyed_world(rules, seed, seats);
+fn surveyed(world: World) -> Vec<Lull> {
     let post_at = {
         let beacons = world.beacons();
         let row = (0..beacons.ids().len())
@@ -714,7 +706,11 @@ fn a_held_enemy_beacon_sighting_is_fresh_at_every_later_lull() {
     let mut stale: Vec<String> = Vec::new();
     for (seed, seats) in COMMITTED {
         let mut held = false;
-        for lull in surveyed(seed, seats) {
+        let mut world = surveyed_world(rules(), seed, seats);
+        // How long a scout takes over ground its seat has never seen is not in
+        // question here, so seat 0 has seen it.
+        world.know_ground_directly(seat(0));
+        for lull in surveyed(world) {
             let Some(age) = lull.beacon else {
                 assert!(
                     !held,
@@ -783,7 +779,11 @@ const SIGHT_BEFORE_REVISION_8: u32 = 24;
 /// the too-late excuse end to end.
 #[test]
 fn seed_29_at_the_old_sight_loses_one_scout_and_holds_every_sighting() {
-    let lulls = surveyed_on(sighted_rules(SIGHT_BEFORE_REVISION_8), 29, 2);
+    let lulls = surveyed(surveyed_world(
+        sighted_rules(SIGHT_BEFORE_REVISION_8),
+        29,
+        2,
+    ));
     for lull in &lulls {
         eprintln!(
             "round {}: stale {:?}, deaths {:?}, fielded {:?}, drops {:?}",
@@ -819,15 +819,16 @@ fn seed_29_at_the_old_sight_loses_one_scout_and_holds_every_sighting() {
 /// Seed 29 with two seats on the committed table, whose scout sights a core
 /// from outside the core gun (rules revision 8), with news on foot (M7's
 /// `sense1b`): what a scout sees is its post's, and through the post's cable
-/// the seat's, when it comes home. Its outcome, exactly: no scout lost in
-/// any round; at round 2's Lull seat 0 holds no enemy beacon; at round 3's
-/// it holds seat 1's core and commander, each stale and each dropped as out
-/// of reach alone (no walk there and home in the Push left leaves the look
-/// inside the window); at round 4's the core is fresh, and two sightings
-/// are stale: seat 1's commander, behind its core and under the gun a scout
-/// out saw (decision 12: a scout turns back at a gun's edge, the question
-/// held for the owner as `tune3`'s Q1a), and a unit of seat 1's, out of
-/// reach alone. At the sight before, the same seed plays otherwise
+/// the seat's, when it comes home. Its outcome, exactly: no scout lost in any
+/// round; at round 2's Lull seat 0 holds no enemy beacon; at round 3's it holds
+/// seat 1's core and commander, each stale and each dropped as out of reach
+/// alone (no walk there and home in the Push left leaves the look inside the
+/// window); at round 4's the core is fresh, and seat 1's commander, behind it,
+/// is 109 ticks past the window: every scout's list was full (`CrowdedOut`),
+/// which [`excused`] does not excuse and this seed is pinned with. Until the
+/// scouts walked by the ground their seat has seen (M7's `sense1c-walk`) the
+/// commander was dropped there as under a gun a scout saw. At the sight before,
+/// the same seed plays otherwise
 /// ([`seed_29_at_the_old_sight_loses_one_scout_and_holds_every_sighting`]).
 #[test]
 fn seed_29_at_the_committed_sight() {
@@ -837,7 +838,7 @@ fn seed_29_at_the_committed_sight() {
         scout > gun,
         "the committed scout ({scout}) sights a core from outside its gun ({gun})"
     );
-    let lulls = surveyed(29, 2);
+    let lulls = surveyed(surveyed_world(rules(), 29, 2));
     for lull in &lulls {
         eprintln!(
             "round {}: beacon {:?}, stale {:?}, deaths {:?}, fielded {:?}, drops {:?}",
@@ -849,7 +850,7 @@ fn seed_29_at_the_committed_sight() {
             .iter()
             .map(|lull| (lull.round, lull.beacon))
             .collect::<Vec<_>>(),
-        vec![(2, None), (3, Some(4944)), (4, Some(3354))],
+        vec![(2, None), (3, Some(4944)), (4, Some(3529))],
         "no enemy beacon held at round 2's Lull, then seat 1's core, stale and then fresh"
     );
     assert!(
@@ -864,9 +865,7 @@ fn seed_29_at_the_committed_sight() {
             lull.stale
                 .iter()
                 .map(|(kind, asset, _, verdict)| {
-                    let how = verdict
-                        .as_ref()
-                        .unwrap_or_else(|why| panic!("round {}: not excused: {why}", lull.round));
+                    let (Ok(how) | Err(how)) = verdict;
                     (*kind, *asset, how.clone())
                 })
                 .collect()
@@ -880,14 +879,11 @@ fn seed_29_at_the_committed_sight() {
             vec![],
             vec![
                 (commander, 4, reach.clone()),
-                (AssetKind::Beacon.id(), 268_435_457, reach.clone()),
+                (AssetKind::Beacon.id(), 268_435_457, reach),
             ],
-            vec![
-                (commander, 4, "under a gun the seat saw on 15471".to_owned()),
-                (AssetKind::Unit.id(), 5, reach),
-            ],
+            vec![(commander, 4, "dropped as [(CrowdedOut, 19196)]".to_owned())],
         ],
-        "the core and its commander out of reach at round 3's Lull; the commander under the gun and a unit out of reach at round 4's"
+        "the core and its commander out of reach at round 3's Lull; the commander crowded out at round 4's"
     );
 }
 
@@ -1323,6 +1319,8 @@ fn serial(world: World, scouts: usize, offsets: &[(i32, i32)]) -> (Vec<u32>, Dro
     for _ in 0..scouts {
         scout_at(&mut world, post, field);
     }
+    // The tours are timed over ground the seat has seen.
+    world.know_ground_directly(seat(0));
     let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(runner.begin_push(), Ok(true));
     let mut feed = Vec::new();
@@ -1458,6 +1456,7 @@ fn two_scouts_refresh_both_enemy_cores_and_a_forward_beacon() {
     }
     scout_at(&mut world, post, field);
     scout_at(&mut world, post, field);
+    world.know_ground_directly(seat(0));
     let assets = [
         AssetId::of_beacon(core(&world, seat(1))).unwrap(),
         AssetId::of_beacon(core(&world, seat(2))).unwrap(),
