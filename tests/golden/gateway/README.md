@@ -438,7 +438,8 @@ suggested, as `templates.rs` asks), and the two scenario playbooks under
 that answer has no report or prose golden, because the real operator is
 reachable only from `crates/gamectl/tests` (`instantiate_suggested` pins the
 page's shape with a scripted advisor). `demo_against_easy_*` is Hold & Build
-as Easy fills it. The same test asserts each text's byte
+as Easy fills it; M7's `sense1c-walk` derived it again, and its hold went from
+13.1 to 12.6 s. The same test asserts each text's byte
 round trip through plan-core (`Document::parse(text).to_text() == text`) and
 that each FULL report qualifies; neither has a file here.
 
@@ -572,6 +573,10 @@ a way over the ground it knows, at the fog price where it has never seen it, and
 the opening Lull it has seen what its sensors stand in sight of. `vent_324_16` went
 from 39 200 to 46 600 ms, told as "at most 47 s".
 
+M7's `sense1c-walk` moved one far vent's `travel_ms` in both, 451 700 to
+451 500 ms, and nothing else. The rule: the fog price steers the walk quoted, as
+it steers the unit's, where before it only priced a walk found without it.
+
 ### `briefing/`, `economy_forecast/` and `recap/`
 
 S1's economy surfaces (S1's plan, task `econ`; the register's X-03, X-16,
@@ -697,6 +702,8 @@ saved feed line's `seen_ms`, `null` on every line of round 1's `lull` file, whic
 public. M7's `sense1b3-news` made it version 17, moving the stamp's `format_version` and
 `snapshot_version`, the `snapshot` line and the reports' hashes, and adding each saved feed
 line's `told_at`, `null` in round 1, and the lines held for a seat (`held`), none in round 1.
+M7's `sense1c-walk` moved the stamp's `snapshot_version` to 33, the `snapshot` line and the
+reports' hashes, and no format version.
 
 A save file, whole: the stamp, the config line, the boundary, the snapshot and
 each seat's seal with the `plan_fingerprint` stamped beside it. A save is a format

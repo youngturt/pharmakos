@@ -901,7 +901,7 @@ pub enum StepFailure {
     /// A late-bound selector resolved to nothing. Never a silent skip: it is a
     /// step failure and `on_fail` decides.
     NoTarget,
-    /// No route exists to the target — the walker is sealed in (item 60).
+    /// The walker knows of no way to the target: it is sealed in (item 60).
     NoPath,
     /// The commander left the visit's range mid-visit (spec section 5).
     OutOfRange,

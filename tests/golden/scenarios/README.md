@@ -383,8 +383,9 @@ chain.** The rule: the pathing graph is settled in the phase that edits the
 terrain. The cluster repair, and the re-arming of the walkers it frees, ran in
 the next tick's Pathing phase; they run at the end of the Voxels phase of the
 tick that edited the terrain, so no later phase, Lull or restore reads a graph
-that disagrees with the surface (`crates/sim/src/world.rs`,
-`World::settle_graph`). Each chain moves where a read in the tick after an edit
+that disagrees with the surface (then `World::settle_graph` in
+`crates/sim/src/world.rs`; M7's `sense1c-walk` removed it, and a seat's turns
+mend its graph in the same phase). Each chain moves where a read in the tick after an edit
 changed:
 
 * `breach-and-raze` from line 1697 and `mortar-breaks-wall` from line 1828:
@@ -414,7 +415,9 @@ diagonally between two wall sides, so the ring still seals the way, and the
 breach search reads a diagonal's sides the same way, so it does not slip
 through a corner either. It names a box's wall; the lead raider plants a
 charge at tick 5826, the charge fires at 5926, the raiders destroy the beacon
-at 6300, and the attack ends at 6450. Before the lane's second fix pass the
+at 6300, and the attack ends at 6450 (these ticks, and the next section's
+ticks and columns, are that lane's; M7's `sense1c-walk`, below, moved them).
+Before the lane's second fix pass the
 breach search read a diagonal's sides at their footing, walked through an open
 corner, reached the target across no wall, and the attack ended sealed at
 tick 3120 with nothing planted. The chain is that rule, played. It pins
@@ -629,6 +632,31 @@ which its seat now hears of when the scout comes home and no longer at once:
 * `survey-keeps-a-core-fresh` at 3261;
 * `survey-finds-the-enemy` at 3606. Its `area_surveyed` comes at 6601, with the
   scout, where it came with the scan, so its assertion's `by_tick` is now 7,200.
+
+**M7's `sense1c-walk` moved every chain here, and the determinism chain.** The
+rule: a unit walks by the ground its seat knows, and learns what it meets
+(`docs/design/sensing.md`, section 5); what a unit learnt, the borders it took
+for closed and the units shut in are hashed. Each chain first differs on the
+tick a core's mining drone digs its first column and learns it, and the walks
+part from there: `sealed-replay` at 143, the determinism chain at 203,
+`enemy-known-rule`, `resonance-spire`, `spire-lost`, `toward-stepping-stone` and
+`turn-the-sentry-to-a-sighting` at 211, and every other at 155. What each
+scenario asserts stands; its ticks and deadlines follow the walk.
+
+* **The three breaches come some 700 ticks later.** Seat 1's ring is one seat 0
+  never saw, so its raiders walk up to it and round it before they know that it
+  is closed. `breach-at-a-corner` plants by tick 6700 and ends by 7500;
+  `breach-at-a-slant` names the wall column [361, 334], plants at [362, 334] by
+  7050 and ends by 7800. It still pins which wall column is chosen and from
+  where.
+* **`mortar-breaks-wall` has a new playbook.** The commander walks round the ring
+  and back into touch, and the raid launches 50 s later, or its seat would not
+  know the ring is closed and the raider would find that out before the mortar
+  fired.
+* **The events logs** of `resonance-spire`, `spire-lost` and
+  `survey-keeps-a-core-fresh` moved in the ticks their events fire on.
+* **`arena-result`** moved in one seat's holdings in one match, 620 to 612;
+  `nightly-result` did not move.
 
 `expand-east-segment` carries one more thing worth knowing before its chain is
 read. The playbook it seals **does not qualify against either seat's own frozen

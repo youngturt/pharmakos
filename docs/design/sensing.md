@@ -324,8 +324,8 @@ decided.*
   it twice was measured and dropped: 7 ms a walk with four clusters wrong, where the bar is 5.
 - **A unit that meets what it did not expect learns what it sees.** When its step is refused it takes in
   the columns that step read, in its sight or not, since it has bumped into them, and every column in its
-  own sight that stands otherwise than its seat believes. A charge teaches the raiders that planted it the
-  columns it cut, and a drone learns each column it digs, clears or raises. It looks for a way round over its seat's ground
+  own sight that stands otherwise than its seat believes. A charge teaches its Stake's raiders in the field the
+  columns it cut, and one at the Stake only those it sees; a drone learns each column it digs, clears or raises. It looks for a way round over its seat's ground
   with those laid over it, in the cluster it stands in and the eight around it, to the farthest place on
   its route there. Built (`sense1c-walk`). Finding none, or with no room to learn more, it takes the border to the next cluster
   of its route for closed and asks for a route without it. It knows nothing it has not seen, met or been
