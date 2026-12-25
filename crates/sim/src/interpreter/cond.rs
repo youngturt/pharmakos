@@ -1023,7 +1023,7 @@ fn live_commander_wounded(world: &World, seat: SeatId) -> bool {
 }
 
 /// Decision 12's sphere threat for a live beacon row. The scan reports the
-/// rows it reads to `meter` ([`crate::defend::for_each_known_threat_metered`]):
+/// rows it reads to `meter` ([`crate::defend::sphere_threat`]):
 /// a decision's view passes the decision tally, a read outside a decision
 /// passes `()`.
 fn live_row_threat<M: crate::seams::Meter + ?Sized>(
