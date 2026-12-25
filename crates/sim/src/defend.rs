@@ -150,9 +150,10 @@ fn for_each_known_threat_near<F: FnMut(Known)>(
     );
 }
 
-/// The walk behind [`for_each_known_threat_metered`] and
-/// [`for_each_known_threat_near`]: `near`, when given, passes over an asset
-/// outside it before its line of sight is asked.
+/// The walk behind [`for_each_known_threat_metered`],
+/// [`for_each_known_threat_near`] and [`sphere_threat`]: `near`, when given,
+/// passes over an asset outside it before its line of sight is asked, and a
+/// beacon outside it before its seat's core is looked for.
 fn walk_known_threats<M, F>(
     world: &World,
     eyes: Holder,
@@ -218,7 +219,7 @@ fn walk_known_threats<M, F>(
         .zip(Row::all());
     for (((owner, hp), at), row) in rows {
         meter.rows(1);
-        if !hp.is_alive() || !enemy(seat, *owner) {
+        if !hp.is_alive() || !enemy(seat, *owner) || !is_near(near, *at) {
             continue;
         }
         let Some(id) = beacons.id_of(row) else {
@@ -244,6 +245,12 @@ pub(crate) fn enemy(seat: SeatId, owner: u8) -> bool {
     SeatId::new(owner).is_some() && owner != seat.raw()
 }
 
+/// Whether `at` stands inside `near`, a centre and a squared radius: its edge is
+/// inside, and with none given everywhere is.
+fn is_near(near: Option<([Fx; 3], Sq)>, at: [Fx; 3]) -> bool {
+    near.is_none_or(|(centre, limit)| Sq::between(at, centre) <= limit)
+}
+
 /// Hand one armed enemy asset to `each` when the sensors of `eyes` see it
 /// (and it stands inside `near`, when that is given).
 fn report<M: crate::seams::Meter + ?Sized, F: FnMut(Known)>(
@@ -255,9 +262,7 @@ fn report<M: crate::seams::Meter + ?Sized, F: FnMut(Known)>(
     meter: &M,
     each: &mut F,
 ) {
-    if near.is_none_or(|(centre, limit)| Sq::between(target.at, centre) <= limit)
-        && world.holder_sees_metered(eyes, target, meter)
-    {
+    if is_near(near, target.at) && world.holder_sees_metered(eyes, target, meter) {
         each(Known {
             at: target.at,
             threat: Threat::of(Some(weapon)),
@@ -272,10 +277,9 @@ fn report<M: crate::seams::Meter + ?Sized, F: FnMut(Known)>(
 /// 12's `most_threatened` and `safest` term). Saturates by rule: a sum past
 /// `u64` is no sum a map can hold.
 ///
-/// Reports the rows its scan reads to `meter`
-/// ([`for_each_known_threat_metered`]). A ranking asks this of every beacon a
-/// seat has, so an asset outside the sphere is passed over before its line of
-/// sight is asked.
+/// Reports the rows its scan reads to `meter` ([`walk_known_threats`]). A
+/// ranking asks this of every beacon a seat has, so what stands outside the
+/// sphere is passed over first.
 #[must_use]
 pub(crate) fn sphere_threat<M: crate::seams::Meter + ?Sized>(
     world: &World,

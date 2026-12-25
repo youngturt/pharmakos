@@ -1115,7 +1115,7 @@ impl pharmakos_sim::seams::Meter for Columns {
 /// finished structure and core, the sensor walk asking whether `seat` sees
 /// it ([`seen_rows`]); and for each living enemy beacon, every beacon row
 /// (the search for its seat's core). Held to a sphere by `near`, its centre and
-/// radius, an asset outside it asks no sensor walk.
+/// radius, an asset outside it asks no sensor walk and no core search.
 fn threat_scan_rows(world: &World, seat: SeatId, near: Option<([Fx; 3], Fx)>) -> u64 {
     let rules = world.rules();
     let inside = |at: [Fx; 3]| {
@@ -1188,7 +1188,7 @@ fn threat_scan_rows(world: &World, seat: SeatId, near: Option<([Fx; 3], Fx)>) ->
         .zip(beacons.positions())
         .zip(beacons.ids())
     {
-        if !hp.is_alive() || !enemy(*owner) {
+        if !hp.is_alive() || !enemy(*owner) || !inside(*at) {
             continue;
         }
         rows += beacon_rows;
@@ -1200,7 +1200,7 @@ fn threat_scan_rows(world: &World, seat: SeatId, near: Option<([Fx; 3], Fx)>) ->
             .filter(|(seat, _)| *seat == owner)
             .map(|(_, id)| *id)
             .min();
-        if core == Some(*id) && inside(*at) {
+        if core == Some(*id) {
             rows += seen_rows(
                 world,
                 seat,
@@ -1495,7 +1495,7 @@ fn safest_decision(world: World, wound: bool) -> Runner {
 /// sees, with the sensor walk each armed enemy asks and the core search each
 /// enemy beacon asks: one unit a row each reads (lane `dunit`), beside the
 /// selector's one unit a candidate. An armed enemy outside the candidate's sphere
-/// asks no walk. Here seat 0 sees an armed enemy beside
+/// asks no walk and no search. Here seat 0 sees an armed enemy beside
 /// its core. Before the lane the scan was charged nothing; before its fix
 /// pass 1 the sensor walks and core searches were charged nothing.
 #[test]
@@ -1524,7 +1524,7 @@ fn a_safest_selector_counts_the_threat_scan_it_reads() {
         "a scan asks sensor walks and core searches beside its own rows"
     );
     // Seat 1's core stands armed and far off: weighing a beacon asks no line of
-    // sight to what is outside its sphere.
+    // sight to what is outside its sphere, and no core search for it.
     assert!(
         scans < beacons * threat_scan_rows(world, seat, None),
         "a scan passes over what stands outside the sphere before it asks who sees it"

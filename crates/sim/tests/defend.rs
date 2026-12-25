@@ -749,6 +749,48 @@ fn the_frozen_snapshot_ranks_as_the_live_world_does() {
     }
 }
 
+/// A threat ranking counts the threat a beacon's sphere holds, its edge with it:
+/// an enemy exactly the radius away counts and one a raw step further does not,
+/// though the seat sees both, and each beacon is weighed by its own sphere. The
+/// frozen snapshot agrees.
+#[test]
+fn a_ranking_counts_a_threat_on_the_spheres_edge_and_none_past_it() {
+    for (past, counted) in [(0, true), (1, false)] {
+        let mut world = world();
+        // The core, whose picture is its commander's, and an outpost far off.
+        let core = core(&world, seat(0));
+        let here = beacon_at(&world, core);
+        let field = field(&world);
+        let outpost = beacon(&mut world, seat(0), field, MandateKind::Build, 0);
+        let away = ground(&world, field, 3 * sphere(), 0);
+        let enemy_home = beacon(&mut world, seat(1), away, MandateKind::Build, HOLD_FIRE);
+        let [x, y, z] = here;
+        let radius = world.sphere_radius_of(core);
+        let at = [Fx::from_raw(x.raw() + radius.raw() + past), y, z];
+        // The scout that sees the place, one of the core's eyes once a tick has
+        // ended.
+        let beside = ground(&world, here, radius.floor_voxels() - 2, 1);
+        unit(&mut world, seat(0), core, UnitKind::Scout, beside);
+        let mut runner = pushing(world);
+        play(&mut runner, 2);
+        let mut world = runner.into_world();
+        unit(&mut world, seat(1), enemy_home, UnitKind::Raider, at);
+        let raider = pharmakos_sim::sight::Target::unit(world.rules(), UnitKind::Raider, at);
+        assert!(world.seen_by(seat(0), raider), "{past} past: in sight");
+        let snapshot = Snapshot::capture(&world).expect("a world between ticks");
+        // Of two whole beacons with no threat, the core is the lower id.
+        let want = if counted { outpost } else { core };
+        let live = resolve_beacon_now(&world, seat(0), BeaconSpec::Safest);
+        assert_eq!(live, Some(want), "{past} past the edge");
+        let spec = BeaconSpec::Safest;
+        assert_eq!(
+            resolve_beacon_in(&snapshot, world.rules(), &world, seat(0), spec, None),
+            live,
+            "{past} past: the frozen snapshot's"
+        );
+    }
+}
+
 #[test]
 fn a_guard_in_pursuit_survives_save_and_restore() {
     let mut fixture = world();
