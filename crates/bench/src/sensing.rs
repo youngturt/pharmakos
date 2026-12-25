@@ -256,7 +256,7 @@ struct Stands<'a> {
 impl<'a> Stands<'a> {
     fn new(world: &'a World) -> Stands<'a> {
         Stands {
-            surface: world.ground().surface,
+            surface: world.surface(),
             off_the_map: Cell::new(0),
         }
     }
@@ -284,7 +284,7 @@ impl<'a> Stands<'a> {
 
 /// The generated map's height at `node`, as the surface writes it.
 fn generated_top(world: &World, node: Node) -> i32 {
-    let (x, y) = world.ground().surface.coord_of(node);
+    let (x, y) = world.surface().coord_of(node);
     world.generated_surface().top(x, y).unwrap_or(-1)
 }
 
@@ -408,7 +408,7 @@ fn ground_line(
     x: i32,
     y: i32,
 ) -> Result<Option<(End, End)>, Error> {
-    let surface = world.ground().surface;
+    let surface = world.surface();
     let Some(node) = surface.node_of(x, y) else {
         return Ok(None);
     };
@@ -461,7 +461,7 @@ struct Grounds {
 impl Grounds {
     /// Every seat believing the generated map.
     fn new(world: &World) -> Result<Grounds, Error> {
-        let generated: Vec<i32> = (0..world.ground().surface.node_count())
+        let generated: Vec<i32> = (0..world.surface().node_count())
             .map(|node| generated_top(world, node))
             .collect();
         let seats = hosted::seat_ids(GATE_SEATS)?
@@ -478,13 +478,13 @@ impl Grounds {
     /// first second, in which every seat first looks round what the layout
     /// built, is told and not counted.
     fn read(&mut self, world: &World, tick: u64) -> Result<(), Error> {
-        let ground = world.ground();
-        let surface = ground.surface;
+        let surface = world.surface();
+        let grid = world.grounds().grid();
         let stands = Stands::new(world);
         let sight = world.sight();
         let (mut mends, mut lines, mut most_wrong) = (0, 0, 0);
         for (seat, believed) in &mut self.seats {
-            let mut told: BTreeSet<u16> = BTreeSet::new();
+            let mut told: BTreeSet<u32> = BTreeSet::new();
             let mut wrong = 0;
             for (node, height) in (0..surface.node_count()).zip(believed.iter_mut()) {
                 if surface.top(node) == *height {
@@ -504,7 +504,7 @@ impl Grounds {
                 }
                 if seen {
                     *height = surface.top(node);
-                    told.insert(ground.clusters.cluster_of(node));
+                    told.extend(grid.cluster_of(node));
                 } else {
                     wrong += 1;
                 }
@@ -765,13 +765,13 @@ impl Books {
 
 /// The columns and clusters whose height is not the generated map's.
 fn moved(world: &World) -> Moved {
-    let ground = world.ground();
-    let mut clusters: BTreeSet<u16> = BTreeSet::new();
+    let surface = world.surface();
+    let mut clusters: BTreeSet<u32> = BTreeSet::new();
     let mut columns: usize = 0;
-    for node in 0..ground.surface.node_count() {
-        if generated_top(world, node) != ground.surface.top(node) {
+    for node in 0..surface.node_count() {
+        if generated_top(world, node) != surface.top(node) {
             columns += 1;
-            clusters.insert(ground.clusters.cluster_of(node));
+            clusters.extend(world.grounds().grid().cluster_of(node));
         }
     }
     Moved {

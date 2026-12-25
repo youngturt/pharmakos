@@ -1838,7 +1838,7 @@ fn flat_pair(world: &World) -> ([i32; 2], i32) {
         for dx in -8..=7 {
             let (x, y) = (cx + dx, cy + dy);
             let open = |x: i32| {
-                world.features().at_column(x, y).is_none() && !world.ground().structure_on(x, y)
+                world.features().at_column(x, y).is_none() && !world.land().structure_on(x, y)
             };
             if open(x) && open(x + 1) && top(world, x, y) == top(world, x + 1, y) {
                 return ([x, y], top(world, x, y));

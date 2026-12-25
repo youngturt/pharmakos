@@ -880,9 +880,9 @@ mod tests {
     fn the_queues_counters_are_what_the_search_did() {
         let world = world();
         let surface = world.surface();
-        let mut scratch =
-            crate::pathing::search::Scratch::for_map(surface, world.clusters().size())
-                .unwrap_or_else(|| panic!("a scratch for the map"));
+        let mut scratch = world
+            .new_scratch()
+            .unwrap_or_else(|| panic!("a scratch for the map"));
         let reach = &mut scratch.reach;
         let [sx, sy, _] = surface.size();
         let from = surface

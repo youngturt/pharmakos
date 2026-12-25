@@ -646,7 +646,7 @@ pub(crate) fn blocked_by(
     if crate::site::own_building_on(world, seat, x, y) {
         return Ok(Some(TargetBlocked::OwnBuildingOnColumn));
     }
-    if world.ground().building_on(x, y) {
+    if world.land().building_on(x, y) {
         return Ok(Some(TargetBlocked::OtherBuildingOnColumn));
     }
     match crate::site::stand_voxel(world, x, y) {

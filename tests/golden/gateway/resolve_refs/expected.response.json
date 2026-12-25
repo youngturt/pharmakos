@@ -6,54 +6,54 @@
       {
         "pointer": "/declarative/route/0/place_beacon/at/covering",
         "feature_id": "vent_324_16",
-        "travel_ms": 39200,
+        "travel_ms": 46600,
         "candidates": [
           {
             "feature_id": "vent_324_16",
-            "travel_ms": 39200,
-            "travel_text": "40 s"
+            "travel_ms": 46600,
+            "travel_text": "at most 47 s"
           },
           {
             "feature_id": "vent_148_117",
-            "travel_ms": 267800,
-            "travel_text": "4:28"
+            "travel_ms": 384400,
+            "travel_text": "at most 6:25"
           },
           {
             "feature_id": "vent_103_111",
-            "travel_ms": 309800,
-            "travel_text": "5:10"
+            "travel_ms": 451700,
+            "travel_text": "at most 7:32"
           },
           {
             "feature_id": "vent_98_135",
-            "travel_ms": 321800,
-            "travel_text": "5:22"
+            "travel_ms": 465400,
+            "travel_text": "at most 7:46"
           },
           {
             "feature_id": "vent_314_356",
-            "travel_ms": 369200,
-            "travel_text": "6:10"
+            "travel_ms": 540100,
+            "travel_text": "at most 9:01"
           }
         ],
         "matched": 5,
         "failure": "",
         "reachable": true,
-        "travel_text": "40 s"
+        "travel_text": "at most 47 s"
       },
       {
         "pointer": "/declarative/route/0/place_beacon/initial/mandate/build/targets/0/anchor/on",
         "feature_id": "vent_324_16",
-        "travel_ms": 13000,
+        "travel_ms": 19500,
         "candidates": [
           {
             "feature_id": "vent_324_16",
-            "travel_ms": 13000,
-            "travel_text": "13 s"
+            "travel_ms": 19500,
+            "travel_text": "at most 20 s"
           }
         ],
         "matched": 1,
         "failure": "",
         "reachable": true,
-        "travel_text": "13 s"
+        "travel_text": "at most 20 s"
       }
     ],
     "_status": {

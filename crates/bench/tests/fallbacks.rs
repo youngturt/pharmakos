@@ -49,7 +49,7 @@ const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
     ),
     (
         "src/g3/watch.rs",
-        "let Some(way) = SealedWay::of(world, from, to) else {",
+        "let Some(way) = SealedWay::of(world, SeatId::new(*seat), from, to) else {",
         "a way the oracle does not call sealed has no breach search to run; it is counted in the \
          probe's `ways` and not its `sealed`, and the notice prints both",
     ),

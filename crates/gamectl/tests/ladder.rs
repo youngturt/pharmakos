@@ -783,10 +783,13 @@ fn round_one_sends_scouts_and_the_start_vents_generator_follows() {
 /// `(match, seat, the round its start vent's Generator is placed)`, `None`
 /// where no round of the five places one: round 2 on eight seats, round 5 on
 /// one, and none on three, which walk stones toward richer ground instead.
+/// M7's `sense1c-graph`, which quotes a way over unseen ground at the fog price,
+/// moved two: `14/2`'s seat 0 from `None` to 5, and `102030405060708/2`'s seat 0
+/// from 5 to `None`.
 const START_VENT_ROUNDS: [(&str, u8, Option<u32>); 12] = [
-    ("14/2", 0, None),
+    ("14/2", 0, Some(5)),
     ("14/2", 1, Some(2)),
-    ("102030405060708/2", 0, Some(5)),
+    ("102030405060708/2", 0, None),
     ("102030405060708/2", 1, Some(2)),
     ("102030405060708/3", 0, None),
     ("102030405060708/3", 1, Some(2)),

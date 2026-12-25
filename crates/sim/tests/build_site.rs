@@ -422,7 +422,7 @@ fn a_full_structure_share_is_told_as_a_wait() {
                 break 'rows;
             }
             let [x, y] = [cx - 12 + dx, cy - 12 - dy];
-            if world.features().at_column(x, y).is_some() || world.ground().building_on(x, y) {
+            if world.features().at_column(x, y).is_some() || world.land().building_on(x, y) {
                 continue;
             }
             world
@@ -700,12 +700,12 @@ fn an_on_column_passes_over_a_beacons_column() {
         .find(|(_, feature)| feature.kind == FeatureKind::Vent && feature.footprint.len() > 1)
         .map(|(index, feature)| (index, feature.anchor))
         .expect("a vent of more than one column");
-    assert_eq!(world.ground().on_column(index, SEAT, None), Some(anchor));
+    assert_eq!(world.land().on_column(index, SEAT, None), Some(anchor));
     let standing = [anchor[0], anchor[1], top(&world, anchor) + 1];
     world
         .place_beacon_directly(OTHER, point(standing), MandateKind::Mine, 1)
         .expect("room for a beacon");
-    let column = world.ground().on_column(index, SEAT, None);
+    let column = world.land().on_column(index, SEAT, None);
     assert!(
         column.is_some_and(|column| column != anchor),
         "another footprint column: {column:?}"

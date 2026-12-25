@@ -686,7 +686,7 @@ pub fn footing_at_room(root: &Path, seed: u64) -> Result<FootingQuery, Error> {
             if dx == 0 && dy == 0 {
                 continue;
             }
-            if let Some(at) = world.ground().standing(cx + dx, cy + dy) {
+            if let Some(at) = world.land().standing(cx + dx, cy + dy) {
                 sites.push(at);
             }
         }

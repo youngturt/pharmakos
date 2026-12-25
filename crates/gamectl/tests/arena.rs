@@ -702,8 +702,8 @@ fn the_arenas_result_counts_each_seats_study() {
 /// Two seeds, one with the Sapper at each seat. Until M7's `sense1b`
 /// (decisions-log item 357) one seed served for both: since then the Sapper
 /// strips only a gun its seat has been told of, which a scout must carry home
-/// first, and on the committed hundred seeds it strips in 29 of the 200
-/// matches, never in both of one seed's. Where it strips, the rest of the loop
+/// first, and on the committed hundred seeds it strips in 28 of the 200
+/// matches (29 until M7's `sense1c-graph`), never in both of one seed's. Where it strips, the rest of the loop
 /// plays every time. So each seed is pinned with the rotation it strips in,
 /// and the other rotation of the same seed, where it is told of no gun, strips
 /// nothing. When a change moves the chains and these two stop stripping,
@@ -719,7 +719,7 @@ fn a_sapper_strips_a_sentry_and_easy_scans_the_stake_it_left_in_doubt() {
     let contestants = arena::contestants_of(&loaded).expect("two contestants");
     // (seed, the rotation the Sapper strips in): rotation 0 seats it at seat
     // 1, rotation 1 at seat 0.
-    let pinned: [(u64, usize); 2] = [(0xbed5_f6ab_eb7b_aabd, 0), (0x6bf9_98d4_c092_d0ea, 1)];
+    let pinned: [(u64, usize); 2] = [(0xce3f_b78e_83d8_b8e4, 0), (0x6bf9_98d4_c092_d0ea, 1)];
     let seeds = pinned.map(|(seed, _)| Listed { seed, line: 1 });
     let result = arena::play_seeds(
         &root(),

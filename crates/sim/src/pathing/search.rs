@@ -200,10 +200,9 @@ pub struct Scratch {
     pub(crate) leg: Reserved<u32>,
     pub(crate) line: Reserved<u32>,
     pub(crate) prefix: Reserved<i32>,
-    /// The route a served walk prices, for a clear estimate and for every
-    /// "nearest" ([`crate::pathing::estimate`]'s "A clear query"): the
-    /// router's own route,
-    /// written here rather than into a caller's buffer so that an estimate,
+    /// The route a served walk prices, for an estimate and for every
+    /// "nearest" ([`crate::pathing::estimate`]'s "The served walk"): the
+    /// router's own route, written here rather than into a caller's buffer so that an estimate,
     /// inside a tick or out of one, allocates nothing.
     pub(crate) served: Reserved<u32>,
     /// The grid optimum's search ([`crate::pathing::reach`]): what a `toward`

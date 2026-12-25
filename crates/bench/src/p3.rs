@@ -48,11 +48,11 @@
 //!    tick of its clock (`Surface::set_host_clock`), so the limiter, which
 //!    counts in ticks, sees a client calling once a tick.
 //! 4. **The sim's estimator alone**, `pathing::estimate::estimate` over the
-//!    pristine graph, unfogged, at the commander's speed, for the same pairs,
+//!    pristine graph, under seat 0's own mask, at the commander's speed, for the same pairs,
 //!    timed pair by pair in turn with 3's one-leg call, so neither figure is
-//!    taken on a machine the other has warmed or left cold. The hosted graph
-//!    is checked to be the bench's first: the world's facts, and the route
-//!    adapter's columns and cluster edge.
+//!    taken on a machine the other has warmed or left cold. Seat 0's graph
+//!    is checked to be the bench's first: its facts, and the route adapter's
+//!    columns and cluster edge.
 //!
 //! Every figure is a nearest-rank percentile from [`crate::stats`], and every
 //! notice names the seed, the committed `rules_hash` and the graph it ran on,
@@ -71,6 +71,7 @@ use pharmakos_proto::json::{self, Json};
 use pharmakos_sim::chunks::ChunkDigests;
 use pharmakos_sim::hex;
 use pharmakos_sim::math::fixed::Fx;
+use pharmakos_sim::pathing;
 use pharmakos_sim::pathing::clusters::Clusters;
 use pharmakos_sim::pathing::estimate::{Fog, Speed, estimate};
 use pharmakos_sim::pathing::repair::{Repairer, repair};
@@ -78,10 +79,11 @@ use pharmakos_sim::pathing::router::{Router, WalkState};
 use pharmakos_sim::pathing::search::{Bound, Scratch, dijkstra_bounded};
 use pharmakos_sim::pathing::surface::{Node, StepCosts, Surface as Ground};
 use pharmakos_sim::rules::RulesTable;
+use pharmakos_sim::tables::SeatId;
 use pharmakos_sim::voxels::{CHUNK_EDGE_I32, VoxelStore};
 
 use crate::error::Error;
-use crate::hosted::PlanningLull;
+use crate::hosted::{self, PlanningLull};
 use crate::stats::{Summary, micros, millis};
 
 /// The prefix and format version of the line `cargo xtask p3-budget` reads
@@ -976,6 +978,7 @@ fn measure_seed(rules: &RulesTable, seed: u64, pairs: usize) -> Result<SeedRepor
     let mut lull = PlanningLull::open(rules, seed, P3_SEATS)?;
     check_hosted_graph(&lull, &graph, seed)?;
     let walker = Speed::commander(rules);
+    let unseen = told_graph(&lull)?.1.to_vec();
     let alone = |graph: &mut Graph, a: Node, b: Node| -> Result<u128, Error> {
         let started = Instant::now();
         let answer = estimate(
@@ -984,7 +987,7 @@ fn measure_seed(rules: &RulesTable, seed: u64, pairs: usize) -> Result<SeedRepor
             &mut graph.scratch,
             a,
             b,
-            Fog::Clear,
+            Fog::Unknown(&unseen),
             walker,
         );
         let ns = started.elapsed().as_nanos();
@@ -1112,27 +1115,39 @@ fn voxel(surface: &Ground, node: Node) -> Json {
     )])
 }
 
-/// The hosted graph is the bench's: the world's own surface and clusters
-/// have the bench graph's facts, and the gateway's route adapter, whose
-/// graph `estimate_route` searches, has its columns and its cluster edge.
-/// The adapter's transitions and edges are not reachable without a gateway
-/// getter, so they are compared through the world's, which the adapter is
-/// built from (`crates/gateway/src/routes.rs`).
+/// The seat whose token a [`PlanningLull`] calls with.
+const ASKING: SeatId = SeatId::new(0);
+
+/// The graph [`ASKING`] is answered from in `lull`'s match, and the columns it
+/// has never seen.
+fn told_graph(lull: &PlanningLull) -> Result<(pathing::Graph<'_>, &[bool]), Error> {
+    let world = hosted::world(lull.surface())?;
+    world
+        .graph(ASKING, pathing::Purpose::Estimate)
+        .zip(world.grounds().unseen(ASKING))
+        .ok_or_else(|| Error::Drift("the hosted match has no seat 0".to_owned()))
+}
+
+/// The graph seat 0's estimates are answered from is the bench's: it has the
+/// bench graph's facts, and the gateway's route adapter, which borrows it
+/// (`crates/gateway/src/routes.rs`), has its columns and its cluster edge.
 fn check_hosted_graph(lull: &PlanningLull, graph: &Graph, seed: u64) -> Result<(), Error> {
     let host = lull
         .surface()
         .host()
         .map_err(|error| Error::gateway("reading the hosted match", &error))?;
-    let world = host.world();
-    let hosted = GraphFacts::of(world.surface(), world.clusters());
+    let (told, _) = told_graph(lull)?;
+    let hosted = GraphFacts::of(told.surface, told.clusters);
     let bench = graph.facts();
-    let routes = host.routes();
+    let routes = host
+        .routes(ASKING)
+        .map_err(|error| Error::gateway("borrowing the route adapter", &error))?;
     if hosted != bench
         || routes.columns() != bench.nodes
         || routes.cluster_voxels() != bench.cluster_voxels
     {
         return Err(Error::Drift(format!(
-            "the hosted graph is not the bench's on seed 0x{seed:016x}: the world's {hosted:?}, \
+            "seat 0's graph is not the bench's on seed 0x{seed:016x}: the seat's {hosted:?}, \
              the route adapter's {} columns at cluster {}, the bench's {bench:?}",
             routes.columns(),
             routes.cluster_voxels()
