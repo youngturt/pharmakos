@@ -222,7 +222,7 @@ pub fn placing(event: &Event) -> Placing {
 }
 
 /// Whether an `attack_ended` line's reason tells of the enemy: its target is
-/// gone, or the way to it is sealed. One this build does not name does too.
+/// gone, or the way to it is closed, known as it left or met on the way. One this build does not name does too.
 pub(crate) fn ended_by_the_target(value: i64) -> bool {
     use pharmakos_sim::attack::Ended;
     ![

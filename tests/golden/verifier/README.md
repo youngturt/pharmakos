@@ -684,6 +684,13 @@ the seats' places in the turn. No other line of a report moved, and the verifier
 gateway's `demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five reports
 moved with it.
 
+**What a raid and its Stake know apart is kept (`SNAPSHOT_VERSION` 34; M7's `sense1c-raid`).** Every
+`report_hash` moved, by the snapshot's encoding alone: the wall a Stake's mortars shell, its last
+refused search and the orders a force left with. No other line of a report moved, and the verifier's
+version stands. The gateway's `demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the
+wizard's five reports moved with it. The Raid template's two reports moved their `plan_fingerprint` too,
+by the template's new note.
+
 **One list of the seat's guns, and a feature's height (`VERIFIER_VERSION` 0.1.0-s4.20,
 `REPORT_HASH_DOMAIN` `/11`; M7's `sense2b`).** Every `report_hash` moved, by the version (input 4)
 and by the domain, which went from `gp.api.v1/report/10` to `/11` because the seat's view gained the

@@ -68,7 +68,7 @@ impl Overlay {
     }
 
     /// How `column` stands to it: by the word seen last, or as the map was made.
-    fn column(self, grounds: &GroundTables, column: u32) -> Column {
+    pub(super) fn column(self, grounds: &GroundTables, column: u32) -> Column {
         self.last_word(grounds, column)
             .map_or_else(|| grounds.ground(self.seat, column), |row| row.what)
     }
@@ -124,19 +124,22 @@ impl World {
     pub(super) fn overlay_of(&self, row: usize) -> Option<Overlay> {
         let holder = self.holder_of_unit_row(row)?;
         let own = self.block_key(Holder::Unit(row));
-        let group = match holder {
-            Holder::Group(b) => {
-                let key = self.block_key(holder);
-                (key.is_some() && self.grounds.groups.key(b) == key).then_some(b)
-            }
-            Holder::Seat(_) | Holder::Unit(_) => None,
-        };
         Some(Overlay {
             seat: self.units.seats().get(row).copied().map(SeatId::new)?,
             unit: (own.is_some() && self.grounds.units.key(row) == own).then_some(row),
-            group,
+            group: self.group_ground(holder),
             queue: matches!(holder, Holder::Seat(_)),
         })
+    }
+
+    /// The block of the list `holder` keeps, where it is a group cut off from its
+    /// core that keeps one.
+    pub(super) fn group_ground(&self, holder: Holder) -> Option<usize> {
+        let Holder::Group(b) = holder else {
+            return None;
+        };
+        let key = self.block_key(holder);
+        (key.is_some() && self.grounds.groups.key(b) == key).then_some(b)
     }
 
     /// Every unit the ground refused a step on this tick learns the columns the

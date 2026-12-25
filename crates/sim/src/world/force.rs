@@ -22,6 +22,7 @@ use crate::ground::{Column, GroundBlocks, GroundTables, Learnt};
 use crate::pathing::graph::Graph;
 use crate::pathing::meet::{Joins, Meeting, meeting};
 use crate::pathing::surface::Node;
+use crate::picture::Holder;
 use crate::reserved::Reserved;
 use crate::seams::Meter;
 use crate::tables::{BeaconId, SeatId, UnitKind};
@@ -151,6 +152,32 @@ impl World {
         force.keep_the_latest();
         self.force_ground = force;
         self.lay_force_tops(seat, true);
+    }
+
+    /// Lay what the Stakes of the group `picture` know over `seat`'s graph, as
+    /// [`World::lay_the_force`] lays a force's: what a group cut off from its core
+    /// has learnt, or what the seat was told and waits.
+    pub(crate) fn lay_the_group(&mut self, seat: SeatId, picture: Holder) {
+        let mut force = core::mem::take(&mut self.force_ground);
+        force.clear();
+        force.queue = matches!(picture, Holder::Seat(_));
+        if let Some(b) = self.group_ground(picture) {
+            force.rows.extend_from_slice(self.grounds.groups.rows(b));
+        }
+        self.force_ground = force;
+        self.lay_force_tops(seat, true);
+    }
+
+    /// How `column` stands to the Stakes of the group `picture`, of `seat`: by the
+    /// word seen last, asked for the one column.
+    pub(crate) fn column_to_a_group(&self, seat: SeatId, picture: Holder, column: Node) -> Column {
+        let overlay = super::ways::Overlay {
+            seat,
+            unit: None,
+            group: self.group_ground(picture),
+            queue: matches!(picture, Holder::Seat(_)),
+        };
+        overlay.column(&self.grounds, column)
     }
 
     /// Lay what the drone in `row` goes by over its seat's heights for its

@@ -1,6 +1,6 @@
 Raid an Enemy Beacon
 Written from a built-in template.
-Walk to your core, place an Attack beacon beside it, and send its raiders against the nearest enemy beacon you know of.
+Walk to your core, place an Attack beacon beside it, and send its raiders against the nearest enemy beacon that it, or any beacon cabled to it, has seen or been told of.
 
 Route
   1. to_core: walk to beacon "b_00".

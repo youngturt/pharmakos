@@ -26,7 +26,7 @@ use crate::math::fixed::Fx;
 use crate::picture::{Holder, NO_HOLDER};
 use crate::rules::RulesTable;
 use crate::sight::Sensor;
-use crate::tables::{BeaconId, SeatId, UnitId};
+use crate::tables::{BeaconId, SeatId, UnitId, UnitKind};
 use crate::terrain::GeneratedSurface;
 use crate::voxels::{CHUNK_EDGE_I32, VoxelStore};
 
@@ -89,6 +89,19 @@ pub(crate) fn made_columns(
     // A column lies in one feature, so the ids are distinct.
     ore.sort_unstable();
     Made { columns, ore }
+}
+
+/// One part in how many of a unit's ground room the list of the Stake it leaves
+/// may take: the rest stays free for what it learns on its way.
+///
+/// PLACEHOLDER: the share of a unit's ground room its Stake's list may take, one half — owner, at S4's stage demo.
+const HANDED_SHARE: u32 = 2;
+
+/// The square of how far the columns `a` and `b` lie apart.
+fn square_between([ax, ay]: [i32; 2], [bx, by]: [i32; 2]) -> i64 {
+    let apart = |a: i32, b: i32| i64::from(a).saturating_sub(i64::from(b));
+    let (dx, dy) = (apart(ax, bx), apart(ay, by));
+    dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
 }
 
 /// Whose list a telling reads: a unit's by its row, or a group's.
@@ -772,6 +785,55 @@ impl World {
                 Holder::Group(b) => self.grounds.group_explores(b, cell, tick),
             }
         }
+    }
+
+    /// Unit row `row`, leaving a Stake of the group `holder`, cut off from its
+    /// core, is handed the columns the group learnt: the ones nearest to where it
+    /// is bound, ties to the lowest, up to [`HANDED_SHARE`] of the unit's room.
+    /// Not the cells the group saw: those it tells for itself.
+    ///
+    /// A Stake in touch hands nothing over: what it learns is its seat's ground.
+    pub(super) fn hand_the_ground(&mut self, row: usize, holder: Holder) {
+        let Holder::Group(group) = holder else {
+            return;
+        };
+        let Some([x, y, _]) = self.bound_for(row) else {
+            return;
+        };
+        let to = [x.floor_voxels(), y.floor_voxels()];
+        if !self.claim_ground(Holder::Unit(row)) {
+            return;
+        }
+        let room = self.grounds.units.room().div_ceil(HANDED_SHARE);
+        let mut last: Option<(i64, u32)> = None;
+        for _ in 0..room {
+            let grid = self.grounds.grid();
+            let next = self
+                .list(Source::Group(group))
+                .iter()
+                .filter_map(|held| {
+                    let away = square_between(grid.place(held.column)?, to);
+                    Some(((away, held.column), *held))
+                })
+                .filter(|(key, _)| last.is_none_or(|last| *key > last))
+                // item 62: the key ends in the column, unique within a list.
+                .min_by_key(|(key, _)| *key);
+            let Some((key, held)) = next else {
+                return;
+            };
+            self.grounds.unit_learns(row, held, Word::PassedOn);
+            last = Some(key);
+        }
+    }
+
+    /// Where the unit in `row` is bound: a raider for what its Stake sends its
+    /// force at, any other unit for where it walks.
+    fn bound_for(&self, row: usize) -> Option<[Fx; 3]> {
+        let raids = self.units.kinds().get(row) == Some(&UnitKind::Raider.id());
+        let home = self.units.homes().get(row).copied();
+        home.filter(|_| raids)
+            .and_then(|home| crate::attack::sent_at(self, home))
+            .or_else(|| self.units.destinations().get(row).copied())
     }
 
     /// Unit row `row` tells the group `holder` of the Stake `stake`, which it

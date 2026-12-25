@@ -13,7 +13,7 @@
     reason = "clippy.toml sets allow-expect-in-tests and allow-unwrap-in-tests, but that configuration only recognises #[test] functions and #[cfg(test)] modules, not an integration test's helpers. A panic is this file's failure report, an out-of-bounds index in an assertion among them: these are panic lints, not determinism lints (AGENTS.md section 5)."
 )]
 
-use pharmakos_sim::attack::Charge;
+use pharmakos_sim::attack::{Aim, AttackSettings, Charge, Phase};
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::events::{Event, EventKind};
 use pharmakos_sim::features::FeatureKind;
@@ -40,6 +40,8 @@ const OURS: SeatId = SeatId::new(0);
 const THEIRS: SeatId = SeatId::new(1);
 /// `MandateSettings.Roe`'s hold fire.
 const HOLD_FIRE: u8 = 1;
+/// Its free fire.
+const FREE_FIRE: u8 = 3;
 /// More ticks than a decision interval, so every machine has decided, looked
 /// and reported at least once.
 const A_DECISION: u32 = 12;
@@ -2280,4 +2282,137 @@ fn a_unit_on_the_long_way_round_turns_back_when_a_wall_falls() {
     let there = |world: &World| stands(world, commander) == inside;
     let took = play_until(&mut runner, 400, there);
     assert!(took.is_some(), "{:?}", stands(runner.world(), commander));
+}
+
+/// The columns of a square ring `reach` out from `at`.
+fn ring(at: [i32; 2], reach: i32) -> Vec<[i32; 2]> {
+    (-reach..=reach)
+        .flat_map(|dx| (-reach..=reach).map(move |dy| [dx, dy]))
+        .filter(|[dx, dy]| dx.abs().max(dy.abs()) == reach)
+        .map(|[dx, dy]| [at[0] + dx, at[1] + dy])
+        .collect()
+}
+
+/// Raise a wall of seat 1's three high four columns out from `at`.
+fn walled_round(runner: &mut Runner, at: [i32; 2]) {
+    let wall = Material::wall(THEIRS, false).expect("a wall");
+    let walls: Vec<_> = ring(at, 4)
+        .into_iter()
+        .flat_map(|[x, y]| {
+            let top = top(runner.world(), [x, y]);
+            (1..=3).map(move |up| ([x, y, top + up], wall))
+        })
+        .collect();
+    set_voxels(runner, &walls);
+}
+
+/// Decided (`docs/design/sensing.md`, section 5): a group cut off from its core
+/// hands each unit that leaves the ground it was told of. The first raid of a
+/// Stake no cable joins walks to a wall that rings its target and brings the news
+/// home; the second leaves its staging point, out of its Stake's reach, knowing
+/// the way is closed, and does not walk there again.
+#[test]
+fn a_second_raid_from_a_cut_off_stake_does_not_walk_to_the_same_wall() {
+    let world = world_of(2, LONG);
+    let at = field(&world);
+    let mut runner = pushing(world);
+    let [stands, staging, target] = [-44, 0, 44].map(|out| [at[0], at[1] + out]);
+    walled_round(&mut runner, target);
+    let place = on(runner.world(), stands);
+    let [gather, goal] = [staging, target].map(|at| {
+        on(runner.world(), at).map(|axis| i16::try_from(axis.floor_voxels()).expect("on the map"))
+    });
+    let world = runner.world_mut();
+    let post = world
+        .place_beacon_directly(OURS, place, MandateKind::Attack, PRIORITY_NORMAL)
+        .expect("a Stake");
+    let sent = AttackSettings {
+        aim: Aim::Voxel(goal),
+        staging: Some(gather),
+        force_size: Some(1),
+        waves: 2,
+        ..AttackSettings::default()
+    };
+    let free = Common {
+        roe: FREE_FIRE,
+        retreat_hp_pct: 0,
+    };
+    world.set_common(post, free);
+    assert!(world.set_attack(post, sent, &[]), "an Attack row");
+    let raider = unit(world, post, UnitKind::Raider, place);
+    let mut nearest = [i32::MAX; 2];
+    let mut raids = 0;
+    for _ in 0..12_000 {
+        play(&mut runner, 1, &mut Vec::new());
+        let world = runner.world();
+        let row = world.attack().row_of(post).expect("an Attack Stake");
+        raids = usize::try_from(row.waves_used).expect("a count");
+        if row.phase == Phase::Launched {
+            let row = world.units().row_of(raider).expect("alive").index();
+            let [x, y, _] = world.units().positions()[row];
+            let far = (x.floor_voxels() - target[0])
+                .abs()
+                .max((y.floor_voxels() - target[1]).abs());
+            let held = &mut nearest[raids - 1];
+            *held = far.min(*held);
+        } else if raids == 2 {
+            break;
+        }
+    }
+    assert_eq!(raids, 2, "a second raid leaves");
+    assert!(nearest[0] <= 6, "the first met the wall: {nearest:?}");
+    assert!(nearest[1] >= 36, "the second stayed away: {nearest:?}");
+}
+
+/// Decided (section 5): a scout that finds its way to a cell closed has looked at
+/// it as far as it can, and goes home to tell of the wall. It does not stand
+/// there or go on to its next cell first; that one it takes next.
+#[test]
+fn a_scout_shut_in_goes_home_and_tells_of_the_wall() {
+    let world = world_of(2, LONG);
+    let at = field(&world);
+    let mut runner = pushing(world);
+    let stands = on(runner.world(), at);
+    let post = stake(runner.world_mut(), OURS, stands);
+    let cells = probe(runner.world_mut(), post, at, &[[-4, 0], [-5, 0]]);
+    let middle = [0, 1].map(|axis| (at[axis].div_euclid(16) - [4, 0][axis]) * 16 + 8);
+    walled_round(&mut runner, middle);
+    let scout = unit(runner.world_mut(), post, UnitKind::Scout, stands);
+    let west = |world: &World| {
+        let row = world.units().row_of(scout).expect("it lives").index();
+        at[0] - world.units().positions()[row][0].floor_voxels()
+    };
+    let keeps = |world: &World| {
+        let list = world.ground_kept_at(post);
+        list.is_some_and(|list| {
+            let column = |at| number(world, at);
+            let known = |at| list.columns().iter().any(|row| row.column == column(at));
+            ring(middle, 4).into_iter().all(known) && list.explored_on(cells[0]).is_some()
+        })
+    };
+    let mut out = false;
+    let mut told = false;
+    for _ in 0..3_000 {
+        play(&mut runner, 1, &mut Vec::new());
+        out |= west(runner.world()) > 40;
+        told = keeps(runner.world());
+        if told {
+            break;
+        }
+    }
+    assert!(out, "it went to look");
+    assert!(
+        told,
+        "its Stake knows of the wall and that the cell was looked at"
+    );
+    let list = runner.world().ground_kept_at(post).expect("its list");
+    assert!(
+        list.explored_on(cells[1]).is_none(),
+        "it came straight home"
+    );
+    let next = play_until(&mut runner, 3_000, |world| {
+        let list = world.ground_kept_at(post);
+        list.is_some_and(|list| list.explored_on(cells[1]).is_some())
+    });
+    assert!(next.is_some(), "it looks at the next cell");
 }

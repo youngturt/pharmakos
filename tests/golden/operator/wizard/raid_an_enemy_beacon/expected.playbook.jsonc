@@ -10,8 +10,9 @@
 // condition holds. They walk to the target and fight it: an enemy beacon is
 // hit at its weak point, the lowest-HP structure of that seat's inside its
 // sphere, else the beacon itself. If the target has moved or died when they
-// arrive, "nearest known" sends them on to the nearest enemy beacon their
-// beacon knows of, however long ago it was seen. They break off once fewer
+// arrive, "nearest known" sends them on to the nearest enemy beacon they
+// know of, by what they left with and what they have seen since, however long
+// ago it was seen. They break off once fewer
 // than half the launch force is left -- with two raiders, as soon as one is
 // lost -- and the survivors regroup at the staging point.
 //
@@ -46,7 +47,7 @@
   "meta": {
     "title": "Raid an Enemy Beacon",
     "author_kind": "BUILTIN",
-    "note": "Walk to your core, place an Attack beacon beside it, and send its raiders against the nearest enemy beacon you know of."
+    "note": "Walk to your core, place an Attack beacon beside it, and send its raiders against the nearest enemy beacon that it, or any beacon cabled to it, has seen or been told of."
   },
   "kind": "PLAYBOOK",
   "declarative": {

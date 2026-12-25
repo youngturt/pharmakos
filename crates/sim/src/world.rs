@@ -2834,9 +2834,11 @@ impl World {
     /// Write what a committed settings row says about an Attack beacon's
     /// settings (S2's `atk`): each field the row names, and nothing it is
     /// silent about; `aim` is the target the commit resolved, when the row
-    /// names one. A row that names a target sends a launched force back to
-    /// gathering: the target is changed on site, and the force regroups for
-    /// it. A beacon on another writ has no Attack row, and the edit writes
+    /// names one. A row that names a target sends a force that hears of it
+    /// back to gathering: the target is changed on site, and the force regroups
+    /// for it. One in the field hears nothing at its Stake and goes on by the
+    /// settings it left with ([`crate::attack::AttackRow::orders`]) until one of
+    /// it stands in touch. A beacon on another writ has no Attack row, and the edit writes
     /// nothing there.
     ///
     /// **An order brings what it names** (M7's `sense1b2`;
@@ -2854,18 +2856,18 @@ impl World {
         aim: Option<crate::attack::Aim>,
         meter: &dyn crate::seams::Meter,
     ) {
+        let hears = crate::attack::force_hears(self, beacon);
+        crate::attack::keep_the_orders(self, beacon);
         let Some(row) = self.attack.row_mut(beacon) else {
             return;
         };
-        let settings = &mut row.settings;
         if let Some(aim) = aim {
-            settings.aim = aim;
-            row.phase = crate::attack::Phase::Gathering;
-            row.target = crate::attack::NO_TARGET;
-            row.mark = crate::attack::NO_TARGET;
-            row.launched_at = crate::attack::NEVER;
-            row.breach = None;
+            row.settings.aim = aim;
+            if hears {
+                row.recall();
+            }
         }
+        let settings = &mut row.settings;
         if let Some(retarget) = edit.retarget {
             settings.retarget = retarget;
         }
@@ -2889,6 +2891,7 @@ impl World {
         if let Some(waves) = edit.waves {
             settings.waves = waves;
         }
+        crate::attack::settle_the_orders(self, beacon);
         if let Some(list) = edit.avoid.as_ref() {
             self.attack.set_avoid_metered(beacon, list, meter);
             self.reserve_route_zones();
@@ -4262,6 +4265,10 @@ impl World {
     /// (0 is `ROE_UNSPECIFIED`); `retreat_hp_pct` by its presence, so a
     /// written 0 turns the beacon's retreat off (decisions-log item 177 (3)).
     pub(crate) fn set_beacon_common(&mut self, row: usize, roe: u8, retreat_hp_pct: Option<u8>) {
+        let id = self.beacons.ids().get(row).copied().map(BeaconId::new);
+        if let Some(id) = id {
+            crate::attack::keep_the_orders(self, id);
+        }
         if let Some(slot) = self.beacons.commons_mut().get_mut(row) {
             if roe != 0 {
                 slot.roe = roe;
@@ -4269,6 +4276,9 @@ impl World {
             if let Some(pct) = retreat_hp_pct {
                 slot.retreat_hp_pct = pct;
             }
+        }
+        if let Some(id) = id {
+            crate::attack::settle_the_orders(self, id);
         }
     }
 

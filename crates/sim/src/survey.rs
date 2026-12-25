@@ -153,7 +153,7 @@
 //!   prices a known threat's range is `AVOID_KNOWN_THREATS`, S2's `atk`'s.
 //!   A scout walking to a cell's scan column when its seat sees a gun over
 //!   that column has looked at the cell: the scout marks the cell on that tick as a
-//!   scan does ([`seen_under_a_gun`]), so it is due again only once the
+//!   scan does ([`looked_from_afar`]), so it is due again only once the
 //!   mark is older than reach memory, and until then it draws no scout back.
 //!   That holds a scout's walk steady although which cells are open moves
 //!   with what its seat sees on the tick: every cell under a gun turns a
@@ -950,7 +950,7 @@ fn each_cell(
 /// longer ago than reach memory, which the scout can reach.
 ///
 /// Read for one thing: a scout walking to a scan column a known threat
-/// covers has looked at that cell ([`seen_under_a_gun`]). It gives a walk no
+/// covers has looked at that cell ([`looked_from_afar`]). It gives a walk no
 /// hold on its cell: a scout takes the nearest open cell afresh on every
 /// decision, an unexplored one before a due one ([`depart_or_scan`]).
 fn scan_walk(
@@ -981,7 +981,8 @@ fn scan_walk(
 
 /// Mark `cell` looked at on this tick by the scout in unit row `row`, of `home`
 /// and at `here`, that was walking to the cell's scan column when its seat saw
-/// a gun over that column; the mark goes where [`explore`]'s does, and
+/// a gun over that column, or the scout found its way there closed; the mark
+/// goes where [`explore`]'s does, and
 /// `area_surveyed` is reported as it is there.
 ///
 /// The seat has learnt what the scan was for: an armed enemy asset stands
@@ -994,7 +995,7 @@ fn scan_walk(
 /// none, a turn for home and a turn back, on the spot, for the rest of the
 /// match. No cell is opened or closed by this: a cell under a seen gun is no
 /// destination (decision 12) before and after it.
-fn seen_under_a_gun(
+fn looked_from_afar(
     world: &mut World,
     (seat, home): (SeatId, BeaconId),
     row: usize,
@@ -2728,7 +2729,7 @@ fn index_legs(index: usize) -> i64 {
 /// that arrived parks.
 ///
 /// A member walking to a scan column a known threat covers has looked at
-/// that cell ([`seen_under_a_gun`]), whether it then leaves for its list or
+/// that cell ([`looked_from_afar`]), whether it then leaves for its list or
 /// scans on. A member that scans on takes the nearest open cell, read afresh
 /// on every decision: an unexplored one first, then one due a re-scan.
 fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
@@ -2784,7 +2785,20 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
         if let Some((cell, point)) = scan_walk(world, known, home, here, to)
             && threatened(point)
         {
-            seen_under_a_gun(world, (seat, home), row, here, cell);
+            looked_from_afar(world, (seat, home), row, here, cell);
+        }
+        // One shut in has looked at the cell as far as it can, and goes home to
+        // tell of the wall it met, without turning back on the way (M7's
+        // `sense1c-raid`; `docs/design/sensing.md`, section 5).
+        let shut = world.ways().shut_since(unit).is_some();
+        if shut && let Some((cell, _)) = scan_walk(world, known, home, here, to) {
+            looked_from_afar(world, (seat, home), row, here, cell);
+        }
+        let homeward =
+            crate::defend::live_beacon_at(world, home) == Some(to) && world.carries_ground(row);
+        if shut || homeward {
+            crate::programs::idle_at_home(world, unit);
+            continue;
         }
         // News travels on foot (M7's `sense1b`; `docs/design/sensing.md`,
         // section 3.2): a scout out from its Stake with news its Stake's

@@ -658,6 +658,24 @@ scenario asserts stands; its ticks and deadlines follow the walk.
 * **`arena-result`** moved in one seat's holdings in one match, 620 to 612;
   `nightly-result` did not move.
 
+**M7's `sense1c-raid` moved four chains here, and no other.** The rules: a force
+is ordered by what its Stake knows as it leaves, and one that finds its way closed
+goes home to say so (`docs/design/sensing.md`, section 4.1); and a unit leaving a
+Stake cut off from its core is handed the ground that Stake learnt (section 5).
+
+* **The three breaches are two rounds long.** Seat 0 never saw seat 1's ring, so
+  the first raid finds it closed and goes home, and the second brings the charge.
+  Each chain first differs on the tick the first raid finds its way closed, where
+  the beacon used to buy a charge for a raider at the far end of the map:
+  `breach-and-raze` at 6438, `breach-at-a-corner` at 6418 and `breach-at-a-slant`
+  at 6828. That last names the wall column [361, 333] and plants at [362, 333]:
+  the search is asked from the staging point, not from where the raider stood
+  when it found the ring closed.
+* **`mortar-breaks-wall`** at 3836, where the mason, a Stake with no cable to its
+  core, is recycled and its two drones leave with the ground it learnt. The charge
+  is bought as the force gathers rather than at its launch, and the mortar shells
+  on until the core hears that the raid is over.
+
 `expand-east-segment` carries one more thing worth knowing before its chain is
 read. The playbook it seals **does not qualify against either seat's own frozen
 snapshot** on this map: `E0401` for `b_01`, which since S1 names each seat's own
