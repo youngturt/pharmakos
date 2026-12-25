@@ -7,7 +7,9 @@
 //!
 //! The force is the living raiders of one Attack Stake. What each goes by
 //! ([`super::ways::Overlay`]) is one word of the ground between them, the word
-//! seen last of each column. A raid asks it whether its way is sealed, whether
+//! seen last of each column. While one of the force is in the field, a raider at a
+//! Stake has no word in it: what that Stake has heard since reaches the others by
+//! no wire ([`World::speakers_of`]). A raid asks it whether its way is sealed, whether
 //! the wall it means to blow still stands, whether its carrier reaches the place
 //! to plant at, and where to cut ([`crate::attack`]). So a wall blown open is a
 //! gap to the raid that blew it, out of touch or not, and one its force has not
@@ -22,6 +24,7 @@ use crate::ground::{Column, GroundBlocks, GroundTables, Learnt};
 use crate::pathing::graph::Graph;
 use crate::pathing::meet::{Joins, Meeting, meeting};
 use crate::pathing::surface::Node;
+use crate::picture::Holder;
 use crate::reserved::Reserved;
 use crate::seams::Meter;
 use crate::tables::{BeaconId, SeatId, UnitKind};
@@ -34,8 +37,8 @@ pub(super) struct ForceGround {
     rows: Reserved<Learnt>,
     /// The groups whose lists are in `rows`.
     groups: Reserved<usize>,
-    /// Whether one of the force stands at a Stake in touch, and so goes by what
-    /// its seat was told and waits.
+    /// Whether the force stands at a Stake in touch, and so goes by what its seat
+    /// was told and waits.
     queue: bool,
     /// The drone's word that is laid.
     drone: Option<DroneWord>,
@@ -129,14 +132,25 @@ impl World {
                 .is_some_and(|hp| hp.is_alive())
     }
 
+    /// The unit rows whose word the force of the Stake `beacon` goes by, ascending:
+    /// its raiders in the field, or all of them where none is.
+    pub(crate) fn speakers_of(&self, beacon: BeaconId) -> impl Iterator<Item = usize> + '_ {
+        let rows = 0..crate::math::index::row(self.units.len());
+        let out = rows
+            .clone()
+            .any(|row| self.raids_for(row, beacon) && self.unit_in_the_field(row));
+        rows.filter(move |row| {
+            self.raids_for(*row, beacon) && (!out || self.unit_in_the_field(*row))
+        })
+    }
+
     /// Lay what the force of `beacon` has learnt over `seat`'s graph, which
     /// answers for that ground until [`World::take_up_the_force`].
     pub(crate) fn lay_the_force(&mut self, seat: SeatId, beacon: BeaconId) {
         let mut force = core::mem::take(&mut self.force_ground);
         force.clear();
-        for row in 0..crate::math::index::row(self.units.len()) {
-            let raids = self.raids_for(row, beacon);
-            let Some(overlay) = raids.then(|| self.overlay_of(row)).flatten() else {
+        for row in self.speakers_of(beacon) {
+            let Some(overlay) = self.overlay_of(row) else {
                 continue;
             };
             force.queue |= overlay.queue;
@@ -151,6 +165,32 @@ impl World {
         force.keep_the_latest();
         self.force_ground = force;
         self.lay_force_tops(seat, true);
+    }
+
+    /// Lay what the Stakes of the group `picture` know over `seat`'s graph, as
+    /// [`World::lay_the_force`] lays a force's: what a group cut off from its core
+    /// has learnt, or what the seat was told and waits.
+    pub(crate) fn lay_the_group(&mut self, seat: SeatId, picture: Holder) {
+        let mut force = core::mem::take(&mut self.force_ground);
+        force.clear();
+        force.queue = matches!(picture, Holder::Seat(_));
+        if let Some(b) = self.group_ground(picture) {
+            force.rows.extend_from_slice(self.grounds.groups.rows(b));
+        }
+        self.force_ground = force;
+        self.lay_force_tops(seat, true);
+    }
+
+    /// How `column` stands to the Stakes of the group `picture`, of `seat`: by the
+    /// word seen last, asked for the one column.
+    pub(crate) fn column_to_a_group(&self, seat: SeatId, picture: Holder, column: Node) -> Column {
+        let overlay = super::ways::Overlay {
+            seat,
+            unit: None,
+            group: self.group_ground(picture),
+            queue: matches!(picture, Holder::Seat(_)),
+        };
+        overlay.column(&self.grounds, column)
     }
 
     /// Lay what the drone in `row` goes by over its seat's heights for its
@@ -281,8 +321,7 @@ impl World {
         beacon: BeaconId,
         column: Node,
     ) -> Column {
-        (0..crate::math::index::row(self.units.len()))
-            .filter(|row| self.raids_for(*row, beacon))
+        self.speakers_of(beacon)
             .filter_map(|row| self.overlay_of(row)?.last_word(&self.grounds, column))
             // item 62: the key holds the whole word.
             .min_by_key(latest_first)

@@ -25,8 +25,9 @@
 // ring's first column, the core's mortar (FREE_FIRE) shells it, the first
 // shell cracking its voxels and the second breaking them, and the gap the
 // craters leave opens the way before the raider, carrying the charge the
-// beacon bought for it, reaches the wall; the force walks in and the attack
-// on the voxel ends there. The charge's own cut is breach-and-raze's.
+// beacon bought for it as it gathered, reaches the wall; the force walks in
+// and the attack on the voxel ends there. The core does not see the ring, so
+// its mortar shells on until the raid is over. The charge's own cut is breach-and-raze's.
 {
   "format": "pharmakos.scenario.v1",
   "name": "mortar-breaks-wall",
@@ -55,7 +56,7 @@
     { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 6700,
       "note": "The force launches at the walled ground." },
     { "assert": "event_fired", "event": "shell_landed", "seat": 0, "by_tick": 6800,
-      "note": "The breach asks the mortar to shell the wall: two shells land on the wall's first column, the second breaking what the first cracked." },
+      "note": "The core has its mortar shell the wall its force was sent through: the first two shells land on the wall's first column, the second breaking what the first cracked." },
     { "assert": "event_fired", "event": "attack_ended", "seat": 0, "by_tick": 7200,
       "note": "Through the shells' gap, the raider reaches the walled ground." },
     { "assert": "hash_chain_equals",

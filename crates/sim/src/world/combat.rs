@@ -862,7 +862,7 @@ impl World {
                 let roe = if machine.is_some() {
                     Roe::Free
                 } else {
-                    Roe::of_setting(self.beacons.commons().get(row.index())?.roe, mandate)?
+                    self.unit_roe(row.index(), raiding, mandate)?
                 };
                 (roe, guarding, raiding)
             }
@@ -887,6 +887,20 @@ impl World {
             machine,
             eyes: self.sensor_of(asset),
         })
+    }
+
+    /// The rules of engagement of a unit homed to the Stake in beacon row `row`,
+    /// of `mandate`: the ones the Stake holds, or, for a raider of the Attack Stake
+    /// `raiding`, the ones its force goes by (`sensing.md`, section 4.1).
+    fn unit_roe(
+        &self,
+        row: usize,
+        raiding: Option<BeaconId>,
+        mandate: crate::seams::MandateKind,
+    ) -> Option<Roe> {
+        let held = self.beacons.commons().get(row)?.roe;
+        let raid = raiding.and_then(|home| self.attack.row_of(home));
+        Roe::of_setting(raid.map_or(held, |raid| raid.force_roe(held)), mandate)
     }
 
     /// Whether `gun`'s own eyes see `target` (M7's `sense1a`).

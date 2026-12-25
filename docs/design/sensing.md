@@ -211,8 +211,8 @@ seen, the tick this holder was told, and whether it is unconfirmed.
 | A card that marks | its own eyes, as today |
 | A raider, or any unit, firing or firing back | its own eyes |
 | A unit fleeing, following, or choosing whom to chase | its party's eyes |
-| Attack: whether to launch, at what, by which way, and whether that way is closed | its Stake's group's picture, as the force leaves (built in `sense1b`, item 357) |
-| Attack in the field: the weak point, lost, gone, retarget, whether the way is closed and where to breach | the party's eyes and the ground it has learnt, then what it left with (built for the weak point, lost, gone and arrival in `sense1a`; an unseen quarry is followed, and a retarget chosen, by its Stake's group's picture since `sense1b`, less every Stake a member of the force has found gone, which the force tells its group when it comes home: items 354 (3) and 357) |
+| Attack: whether to launch, at what, by which way, and whether that way is closed | its Stake's group's picture and ground, as the force leaves (built in `sense1b`, item 357, and the ground in `sense1c-raid`) |
+| Attack in the field: the weak point, lost, gone, retarget, whether the way is closed and where to breach | the party's eyes and the ground it has learnt, then what it left with (built for the weak point, lost, gone and arrival in `sense1a`, and for the way, an unseen quarry and a retarget in `sense1c-raid`; a Stake a member of the force has found gone is left out, and told to its group when the force comes home: items 354 (3) and 357) |
 | Defend: a warning, sending guards, a picket | its Stake's group's picture; once out, the party's eyes (built in `sense1a`: "once out" is past the sphere, where a quarry is chosen and kept only by what a guard or picket sees; item 354 (4)) |
 | Survey: which contacts and which ground to look at again | its Stake's group's picture as it leaves; once out, what it carries, the cells it has covered included (built in `sense1b`, item 357) |
 | Build and Mine crews: whom they flee | in their Stake's ground, its group's picture; away from it, their own eyes; seam safety, the group's picture |
@@ -251,8 +251,8 @@ Consequences worth saying:
 ### 4.1 Marks, and the mortar
 
 *Ruled: the mortar may fire on a marked contact in range that it cannot see. The rest is decided, and
-all of it but the breach is built in `sense1b2-marks` (the owner can veto what this section adds as
-built).*
+all of it is built: the breach in `sense1c-raid`, the rest in `sense1b2-marks` (the owner can veto what
+this section adds as built).*
 
 - **A mark names a place.** While the machine that marked it still sees the contact, the mark moves
   with it; once it does not, the mark stays where the contact was last seen until it lapses, and the
@@ -272,8 +272,22 @@ built).*
 - **A breach stays the Attack writ's order to its own Stake's mortars** (item 302 (3)), and they shell
   the wall where their group knows it to stand. A wall the group has never seen is not shelled. A
   force carries a charge from the start where its Stake knows the way is closed; one that meets a
-  wall nobody knew of looks for a way round, and where there is none goes home and says so. Today the Stake buys a charge for a raider already in
-  the field, which is an order by no wire. So some breaches now wait for a second raid, or for radio.
+  wall nobody knew of looks for a way round, and where there is none, or no room to learn more, goes home
+  and says so. So some breaches now wait for a second raid, or for radio. As built:
+  - The Stake asks whether the way is closed from the place the force gathers at. It buys the charge while
+    the force gathers and hands it to a raider in touch, and the raid waits for it. With nobody in touch to
+    take it, none is bought and the raid leaves without.
+  - Its mortars shell from the launch until the group knows the wall to be down or hears that the raid is
+    over: the Stake is not told that the force is already through. A raider in touch once the raid is over
+    tells it. A force lost to the last tells nobody, so they shell on until the group knows the wall to be
+    down or the Stake has fielded another raider. A mortar works for a breach, and draws for it, while the
+    wall it is given is in its range.
+  - While the charge is carried and burns, the raiders that carry nothing come to the wall and wait out of its
+    blast.
+  - Orders changed at a Stake whose force is in the field, a new target and a new `roe` among them, reach
+    the force when none of it is out of touch. Until then it goes on, and fires, by the orders it left with.
+  - A raider at a Stake does not speak for the ones in the field: while any of the force is out, it goes by what
+    those in the field know, of contacts and of the ground, and not by what the one at the Stake has heard.
 - **The seat's own Keybearer is spared as now**, by its true place, seen or not (items 300 and 301).
 - **Other friends.** Clear line, clear blast and "furthest from my own" read the units of the seat's
   that the gun sees. Clear blast spares the seat's own buildings and Stakes too, by their true places;
@@ -333,9 +347,9 @@ decided.*
 - **Shut in.** With no way left, or with the place it wants walled off in its own cluster, it stands where
   it is, as today. It tries again at once when it sees a column it did not know, and otherwise after a
   stated wait: then its borders open and it forgets what it has learnt and cannot now see, so it goes to
-  look again. One that goes the long way round a border it took for closed takes it for open when it sees
-  a column lower than it knew: a wall may be down. A mended graph far off does not wake it. Built (`sense1c-walk`), but for this: a raid or a
-  scout shut in goes home (`sense1c-raid`; until then it stands and asks again). So no refused
+  look again. A raid shut in goes home whatever its orders for after, and a scout shut in counts the cell as looked
+  at and goes home (`sense1c-raid`): each tells its Stake of the wall it met. One that goes the long way round a border it took for closed takes it for open when it sees
+  a column lower than it knew: a wall may be down. A mended graph far off does not wake it. Built (`sense1c-walk`). So no refused
   walk is asked again without something new: each refusal teaches a column or closes one of the map's 264
   borders, and after that it waits. What it has learnt, its closed borders and its wait are hashed and
   saved, in a stated room; at a Stake it tells them and forgets them.
@@ -347,7 +361,9 @@ decided.*
   news included: the one thing that reaches it by no wire. A graph of its own for every group would cost
   33 MB each, so the exception is taken and said here. What its own units tell it of the ground it keeps
   as a list, hashed and saved in a stated room: it hands the list to each unit that leaves, so a second
-  raid does not walk to the wall the first one met, and tells it to the seat when it is joined again.
+  raid does not walk to the wall the first one met, and tells it to the seat when it is joined again. A unit
+  is handed the columns nearest to where it is bound, up to half its own room, so it can still learn on its way
+  (built, `sense1c-raid`).
   A drone of the group picks the columns it works from by that list and its own, laid over its seat's
   ground, or it would stand inside a wall the group had just raised (built, `sense1c-walk`).
 - **The fog price** (3/2) is put on columns the seat has never seen, in choosing a route and in the
@@ -553,7 +569,7 @@ the cable's are built in `sense1b3-news`.
 | `reach1` (item 355 (1)) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`) | yes | two |
 | `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then `sense1b2-marks` (built): marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`) and a cut-off Stake's last report after it falls. A report's word, the last reports, a homecoming line's age and an order bringing its target: `sense1b2` (built; it moves the chains because the last reports are hashed, no gun reads the word and it bars no mandate) | yes | two each |
 | `sense1b3` (planned in `m7-plan-3.md`, as are the rows below that name it) | seen gone for every machine (`sense1b3-gone`, the sim; built, item 371); carried news, the kind of a remembered unit, and the lines of the seat's machines out of touch (`sense1b3-news`, the sim and the gateway; built, item 375) | yes | two each |
-| `sense1c` (`m7-plan-3.md`) | the sim: a seat's ground (`sense1c-ground`, built, item 377), its graph and times quoted by it (`sense1c-graph`, built, item 381: section 5's fallback), walking by it and meeting what was not expected (`sense1c-walk`, built, item 384), the raid's rules (`sense1c-raid`), and rule A with openness (`sense1c-reads`) | yes | two each |
+| `sense1c` (`m7-plan-3.md`) | the sim: a seat's ground (`sense1c-ground`, built, item 377), its graph and times quoted by it (`sense1c-graph`, built, item 381: section 5's fallback), walking by it and meeting what was not expected (`sense1c-walk`, built, item 384), the raid's rules (`sense1c-raid`, built), and rule A with openness (`sense1c-reads`) | yes | two each |
 | `sense1d` (`m7-plan-3.md`) | the Sensor Spire: its kind and licence in every reader (`sense1d-contract`), then the licence earned and the pulse (`sense1d-pulse`) | yes | two each |
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
 | `sense2a` | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |

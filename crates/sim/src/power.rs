@@ -542,10 +542,10 @@ impl PowerRules {
 /// What the structure in `row` draws, of `kind`: its kind's draw, or its
 /// kind's idle draw for a finished gun whose rote at its home holds no card
 /// that fires ([`crate::rote::RoteTable::stands_down`]). A gun whose shell
-/// has a blast, homed to a beacon that holds a standing breach, is working
+/// has a blast, with a wall in its range that its beacon has it shell, is working
 /// whatever its rote holds: the breach is the Attack writ's order, which it
 /// fires on before its cards (decisions-log item 302 (3);
-/// [`crate::attack::holds_a_standing_breach`]). A stood-down gun whose rote
+/// [`crate::attack::breach_aim`]). A stood-down gun whose rote
 /// arms it ([`crate::rote::RoteTable::arms`]) draws its whole draw on a tick it
 /// holds a stranger in its Stake's holding (M5, the arming alg;
 /// [`World::holds_a_stranger`]) or is still engaged on a contact it fired on,
@@ -558,13 +558,18 @@ fn structure_draw_at(world: &World, rules: PowerRules, row: usize, kind: Structu
         .rules()
         .structure(kind)
         .and_then(|row| row.weapon)
-        .is_some_and(|weapon| weapon.projectile.is_some());
+        .filter(|weapon| weapon.projectile.is_some());
     let stood_down = crate::rote::Machine::of_kind(kind).is_some_and(|machine| {
         structures.building().get(row) == Some(&false)
             && structures.homes().get(row).is_some_and(|home| {
                 let runs = world.structure_runs(row);
                 world.rotes().stands_down(*home, machine, runs)
-                    && !(shells && crate::attack::holds_a_standing_breach(world, *home))
+                    && shells
+                        .zip(structures.positions().get(row).copied())
+                        .and_then(|(gun, at)| {
+                            crate::attack::breach_aim(world, *home, at, gun.range())
+                        })
+                        .is_none()
                     && !(world.rotes().arms(*home, machine, runs)
                         && (world.holds_a_stranger(row, *home) || engaged(structures, row)))
             })

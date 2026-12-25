@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // S3's `settle`: breach-and-raze with seat 0's raiders gathered off a corner
-// of seat 1's ring, so they come at it on a slant, on the golden seed, in one
-// eight-minute segment.
+// of seat 1's ring, so they come at it on a slant, on the golden seed, in two
+// eight-minute rounds.
 //
 //   seat 0  seals scenarios/s3/breach-at-a-slant.playbook.jsonc: an Attack
 //           beacon by its core with `breach_allowed`, its force staged off the
@@ -11,19 +11,20 @@
 //   seat 1  seals scenarios/s2/breach-and-raze.enemy.playbook.jsonc: the
 //           walled beacon.
 //
-// Their seat has never seen the ring, so the raiders walk up to its corner
-// and on round it until what they see closes it; from there the cheapest way
-// in crosses its wall near a corner. The breach search reads a diagonal step's
-// two sides where a walker stands, so it steps onto a wall column only
+// Their seat has never seen the ring, so the first raid walks up to its corner
+// and on round it until what it sees closes it, and goes home to say so. The
+// second leaves the staging point with a charge, and from there the cheapest
+// way in crosses the wall near that corner. The breach search reads a diagonal
+// step's two sides where a walker stands, so it steps onto a wall column only
 // cardinally from a column a walker stands on, or diagonally where neither
-// side is a wall: it names the wall column [361, 334] and plants at
-// [362, 334]. Before lane `settle`'s second fix pass the search read a wall
+// side is a wall: it names the wall column [361, 333] and plants at
+// [362, 333]. Before lane `settle`'s second fix pass the search read a wall
 // side at its footing and stepped onto the wall diagonally. This scenario plays
 // the rule in a chain.
 {
   "format": "pharmakos.scenario.v1",
   "name": "breach-at-a-slant",
-  "summary": "Seat 0's raiders, staged off a corner of seat 1's wall ring, breach it and destroy the beacon inside.",
+  "summary": "Seat 0's raiders, staged off a corner of seat 1's wall ring, find it closed and go home; their second raid breaches it and destroys the beacon inside.",
 
   "map": {
     "seed": "0x00000000ca5caded",
@@ -31,7 +32,7 @@
   },
 
   "rules": "rules/rules.v1.json",
-  "round_limit": 1,
+  "round_limit": 2,
 
   "seats": [
     { "seat": 0, "kind": "playbook", "playbook": "scenarios/s3/breach-at-a-slant.playbook.jsonc" },
@@ -39,20 +40,21 @@
   ],
 
   "segments": [
-    { "index": 0, "length_ms": 480000, "note": "The ring, the raid on a slant, the breach and the raze." }
+    { "index": 0, "length_ms": 480000, "note": "Round 1: the ring, and a raid on a slant that finds it closed and goes home." },
+    { "index": 1, "length_ms": 480000, "note": "Round 2: the raid with a charge, the breach on a slant and the raze." }
   ],
 
   "assertions": [
     { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 6100,
       "note": "Seat 0's three raiders, gathered off the ring's corner, launch at the walled beacon." },
-    { "assert": "event_fired", "event": "charge_planted", "seat": 0, "by_tick": 7050,
-      "note": "The lead raider plants a charge at [362, 334], cardinally beside the wall column [361, 334]." },
-    { "assert": "event_fired", "event": "charge_detonated", "seat": 0, "by_tick": 7150,
+    { "assert": "event_fired", "event": "attack_ended", "seat": 0, "by_tick": 7000,
+      "note": "The first raid finds its way closed and turns for home at tick 6828." },
+    { "assert": "event_fired", "event": "charge_planted", "seat": 0, "by_tick": 17600,
+      "note": "The second raid launches at tick 17163 with a charge and plants it at [362, 333], cardinally beside the wall column [361, 333]." },
+    { "assert": "event_fired", "event": "charge_detonated", "seat": 0, "by_tick": 17700,
       "note": "The charge cuts the wall flat to its footing." },
-    { "assert": "event_fired", "event": "beacon_destroyed", "seat": 1, "by_tick": 7600,
-      "note": "Through the gap, the raiders destroy the beacon inside the ring." },
-    { "assert": "event_fired", "event": "attack_ended", "seat": 0, "by_tick": 7800,
-      "note": "With nothing left in reach, the attack is over." },
+    { "assert": "event_fired", "event": "beacon_destroyed", "seat": 1, "by_tick": 18100,
+      "note": "Through the gap, the raiders destroy the beacon inside the ring. With nothing left in reach, the attack is over at tick 18121." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/breach-at-a-slant/expected.hashes.txt",
       "note": "Byte-identical on Windows, Linux and macOS; pins the breach on a slant, the cut and the raze. Re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }

@@ -108,7 +108,7 @@ fn wall_ring(world: &mut World, centre: [Fx; 3], half: i32, height: i32, of: Sea
 
 /// `tests/attack.rs`'s walled raid: an Attack beacon of seat 0 aimed at a
 /// voxel inside a ring of seat 1's wall, with `breach_allowed`, and one
-/// raider; the treasury holds a charge.
+/// raider; the treasury holds a charge, and the seat was told of the ring.
 fn walled() -> (Runner, BeaconId) {
     let mut fixture = world();
     let here = field(&fixture);
@@ -144,6 +144,7 @@ fn walled() -> (Runner, BeaconId) {
         .world_mut()
         .step(&mut Enc::default())
         .expect("the walls settle");
+    runner.world_mut().know_ground_directly(SeatId::new(0));
     assert_eq!(runner.begin_push(), Ok(true));
     (runner, post)
 }

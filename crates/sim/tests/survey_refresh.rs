@@ -1626,7 +1626,7 @@ fn never_turned_on_the_spot(walked: &[Vec<(u32, [i32; 2])>]) -> usize {
 /// over the same two columns, because the cell stayed unexplored and was open
 /// again whenever the gun left its sight. A scout walking to a cell whose
 /// scan column a seen gun covers has now looked at it
-/// (`survey::seen_under_a_gun`), so the cell draws it back only once, a
+/// (`survey::looked_from_afar`), so the cell draws it back only once, a
 /// reach memory later. Held here: no scout walks for a minute inside a box
 /// of eight columns. (A scout that sights a gun over the cell it set off for
 /// does turn round, once, and walks back the way it came: that is the rule,

@@ -368,7 +368,16 @@ use serde::{Deserialize, Serialize};
 /// ([`WaysFile`]); and a unit may wait for its look round
 /// ([`crate::pathing::router::WalkState::Looking`]). A version-32 file is
 /// refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 33;
+///
+/// **Version 34 is what a raid and its Stake know apart** (M7's `sense1c-raid`;
+/// `docs/design/sensing.md`, sections 4.1 and 5). It adds the wall each Attack
+/// Stake has its mortars shell, the tick it last found no wall to breach on a
+/// closed way, and the orders a force in the field left with where its Stake has
+/// since been told others ([`crate::attack::RaidColumns`]). A breach asks for a
+/// charge while its force gathers and never after, so a file that holds one
+/// otherwise is refused. A version-33 file is refused rather than read, by the
+/// same rule.
+pub const SNAPSHOT_VERSION: u32 = 34;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
 /// was seen on, its top, its footing, its top's material and whether a vent or
@@ -1402,6 +1411,8 @@ pub struct Snapshot {
     /// S2's `atk` (version 14): the Attack table, its avoid areas and its
     /// planted charges.
     pub attack: crate::attack::AttackColumns,
+    /// What an Attack row holds beside those columns (M7's `sense1c-raid`).
+    pub raid: crate::attack::RaidColumns,
     /// S3's `lic` (version 15): each Ledger licence's seat, per row, ascending
     /// by seat then licence ([`crate::licence::LicenceTable`]).
     pub licence_seat: Vec<u8>,
@@ -1728,6 +1739,7 @@ impl Default for Snapshot {
             explored_cell: Vec::new(),
             explored_at: Vec::new(),
             attack: crate::attack::AttackColumns::default(),
+            raid: crate::attack::RaidColumns::default(),
             licence_seat: Vec::new(),
             licence_kind: Vec::new(),
             licence_round: Vec::new(),
@@ -2515,6 +2527,7 @@ impl Snapshot {
             explored_cell: explored.rows().iter().map(|(_, cell)| *cell).collect(),
             explored_at: explored.explored_at().to_vec(),
             attack: crate::attack::AttackColumns::of(world.attack()),
+            raid: crate::attack::RaidColumns::of(world.attack()),
             licence_seat: world.licences().rows().iter().map(|row| row.seat).collect(),
             licence_kind: world
                 .licences()
@@ -3032,7 +3045,7 @@ impl Snapshot {
         let defend = self.restore_defend(&beacons)?;
         let explored = self.restore_explored()?;
         self.check_charges(world.rules(), beacon_limit)?;
-        let attack = self.restore_attack(&beacons)?;
+        let attack = self.restore_attack(&beacons, world.rules())?;
         let licences = self.restore_licences(&seats)?;
         let rotes = self.restore_rotes(&beacons, beacon_limit, world.rules())?;
         let holdfast = self.restore_holdfast(crate::math::index::row(seat_count))?;
@@ -4593,6 +4606,7 @@ impl Snapshot {
     fn restore_attack(
         &self,
         beacons: &BeaconTable,
+        rules: &crate::rules::RulesTable,
     ) -> Result<crate::attack::AttackTable, SnapshotError> {
         let writ = crate::seams::MandateKind::Attack.id();
         let live_on = |raw: u32| {
@@ -4614,9 +4628,14 @@ impl Snapshot {
             .collect();
         let mut ascending = attack_beacons;
         ascending.sort_unstable();
-        self.attack
+        let mut table = self
+            .attack
             .restore(live_on, &ascending, self.seat_id.len())
-            .map_err(SnapshotError::OutOfRange)
+            .map_err(SnapshotError::OutOfRange)?;
+        self.raid
+            .restore(&mut table, self.tick, rules.map_last_voxel())
+            .map_err(SnapshotError::OutOfRange)?;
+        Ok(table)
     }
 
     /// The rote table (S4's slice 1, version 18), checked before anything is

@@ -3,8 +3,8 @@
 //
 // S2's `atk` (S2's plan, task `atk`, its `breach-and-eliminate` less the
 // elimination; see below): a breach whose way reopens through a demolition
-// charge's cut, through the playbook door, on the golden seed, in one
-// eight-minute segment.
+// charge's cut, through the playbook door, on the golden seed, in two
+// eight-minute rounds.
 //
 //   seat 0  seals scenarios/s2/breach-and-raze.playbook.jsonc: an Attack
 //           beacon by its core with `breach_allowed`, launching three raiders
@@ -13,9 +13,11 @@
 //           beacon at its core's sphere edge that walls itself in.
 //
 // The raiders walk the length of the map. Their seat has never seen the
-// ring, so they walk up to it and round it, and by what they see there the
-// target is cut off: the breach search finds a column of the ring, the beacon
-// buys a charge and loads it on its lead raider, who plants it at the wall.
+// ring, so the first raid walks up to it and round it, finds the target cut
+// off, and goes home to say so. By what it tells there its beacon knows the
+// way is closed: the breach search finds a column of the ring, the beacon
+// buys a charge and hands it to a raider, and the second raid leaves with it
+// and plants it at the wall.
 // The charge cuts the wall flat to its footing (decision 40), with
 // seat 0 on the edit; the raiders walk the gap -- a raider at the walled
 // beacon proves it, since nothing outside the ring is in a raider's range
@@ -34,7 +36,7 @@
 {
   "format": "pharmakos.scenario.v1",
   "name": "breach-and-raze",
-  "summary": "Seat 0's raiders breach seat 1's wall ring with a demolition charge and destroy the beacon inside.",
+  "summary": "Seat 0's first raid finds seat 1's wall ring and goes home; its second breaches it with a demolition charge and destroys the beacon inside.",
 
   "map": {
     "seed": "0x00000000ca5caded",
@@ -42,7 +44,7 @@
   },
 
   "rules": "rules/rules.v1.json",
-  "round_limit": 1,
+  "round_limit": 2,
 
   "seats": [
     { "seat": 0, "kind": "playbook", "playbook": "scenarios/s2/breach-and-raze.playbook.jsonc" },
@@ -50,20 +52,21 @@
   ],
 
   "segments": [
-    { "index": 0, "length_ms": 480000, "note": "The ring, the raid, the breach and the raze." }
+    { "index": 0, "length_ms": 480000, "note": "Round 1: the ring, and a raid that finds it closed and goes home." },
+    { "index": 1, "length_ms": 480000, "note": "Round 2: the raid with a charge, the breach and the raze." }
   ],
 
   "assertions": [
     { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 900,
       "note": "Seat 0's three raiders launch at the walled beacon." },
-    { "assert": "event_fired", "event": "charge_planted", "seat": 0, "by_tick": 6700,
-      "note": "The raiders find the ring closed all round: the lead raider plants a charge at its wall." },
-    { "assert": "event_fired", "event": "charge_detonated", "seat": 0, "by_tick": 6800,
+    { "assert": "event_fired", "event": "attack_ended", "seat": 0, "by_tick": 6600,
+      "note": "The first raid finds its way closed and turns for home. It has planted nothing: no charge is planted before tick 16697." },
+    { "assert": "event_fired", "event": "charge_planted", "seat": 0, "by_tick": 16900,
+      "note": "The second raid leaves at tick 11622 with a charge, and its carrier plants it at the ring." },
+    { "assert": "event_fired", "event": "charge_detonated", "seat": 0, "by_tick": 17000,
       "note": "The charge cuts the wall flat to its footing." },
-    { "assert": "event_fired", "event": "beacon_destroyed", "seat": 1, "by_tick": 7300,
-      "note": "Through the gap, the raiders destroy the beacon inside the ring." },
-    { "assert": "event_fired", "event": "attack_ended", "seat": 0, "by_tick": 7500,
-      "note": "With nothing left in reach, the attack is over." },
+    { "assert": "event_fired", "event": "beacon_destroyed", "seat": 1, "by_tick": 17400,
+      "note": "Through the gap, the raiders destroy the beacon inside the ring. With nothing left in reach, the attack is over at tick 17375." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/breach-and-raze/expected.hashes.txt",
       "note": "Byte-identical on Windows, Linux and macOS; pins the breach, the cut and the raze. Re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }

@@ -322,7 +322,7 @@ at S4's stage demo. The row moves `rules_hash`; no chain moves by it until a
 House finishes the kin line.
 
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
-`crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
+`crates/sim/src/survey.rs`'s `looked_from_afar`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
 the 65 % band, and Easy launches a raid in 3 of the 60 matches, where it
 launched in 2 at a sight of 24. All three are against the Turtle; against the
@@ -335,7 +335,7 @@ Easy's guard stands only beside its core.
 
 Earlier figures are not this tree's and are kept only as a pointer for tuning.
 Before the Survey fix, with a scout stuck at the edge of its sight of a core
-(the defect `seen_under_a_gun` cures) standing as an accidental sentinel, the
+(the defect `looked_from_afar` cures) standing as an accidental sentinel, the
 Rusher read 16 of 20; a raider priced at 40 or 45 left it there; and a
 scratch build in which Easy re-took the ground a beacon fell on with a Defend
 post read Rusher 12, Hunter 9 and Turtle 0. A build of this lane in which a
@@ -480,7 +480,7 @@ so it is the first place the omission is visible.
 | `sensing.group_room_per_stake` 160, `sensing.unit_room` 32 | `sensing.md` §3, item 352 (revision 21) | **PLACEHOLDER** — owner, at S4's stage demo, measured again by `sense1b`. The rows a cabled group may hold for each Stake, and a unit away from its Stakes |
 | `sensing.unit_strike_off_ms` 60000 | item 351, the owner's answer to `sensing.md` §9's question 6 (revision 21) | Ruled, not a placeholder: a unit whose last look is a minute old is struck off by any machine that sees its place empty; a Stake or a building at once |
 | `sensing.ground_clusters_per_tick` 2, `sensing.surprise_searches_per_tick` 1, `sensing.shut_in_wait_ms` 10000 | `sensing.md` §5, item 352 (revision 21) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How fast a seat's ground is mended and how a unit that meets the unexpected looks again. `sense1c-walk` counted 7,303 refused steps over 318 matches and 14.8 million ticks (the nightly arms, the Sapper's hundred seeds and the other arena pairings), at most 3 in one tick; the longest wait for a search was 5 ticks, and no unit was shut in |
-| `sensing.news_room` 8, `sensing.unit_ground_room` 64, `sensing.group_ground_room` 256 | `sensing.md` §§5 and 7, item 352 (revision 21) | **PLACEHOLDER** — owner, at S4's stage demo, the group's measured again by `sense1c-raid`. The rooms for carried news and learnt ground. `sense1b3` found at most 3 pieces of news held at once over the committed scenarios and one match of each nightly arm and arena pairing; `sense1c-ground` found at most 38 columns carried by a unit and 43 kept by a cut-off group over the committed scenarios, one match of each nightly arm and one of seven arena pairings; under the tick budget's gate a unit carried at most 22, and one cut-off group filled its 256 and let go of 152,574 over the 9,600 ticks. Since units walk by their seat's ground (`sense1c-walk`), a unit carried at most 39 over 318 matches but for one, where it filled the 64 and did not learn 54 columns it saw |
+| `sensing.news_room` 8, `sensing.unit_ground_room` 64, `sensing.group_ground_room` 256 | `sensing.md` §§5 and 7, item 352 (revision 21) | **PLACEHOLDER** — owner, at S4's stage demo. The rooms for carried news and learnt ground. `sense1b3` found at most 3 pieces of news held at once over the committed scenarios and one match of each nightly arm and arena pairing; `sense1c-ground` found at most 38 columns carried by a unit and 43 kept by a cut-off group over the committed scenarios, one match of each nightly arm and one of seven arena pairings; under the tick budget's gate a unit carried at most 22, and one cut-off group filled its 256 and let go of 152,574 over the 9,600 ticks. Since units walk by their seat's ground (`sense1c-walk`), a unit carried at most 39 over 318 matches but for one, where it filled the 64 and did not learn 54 columns it saw. Since a cut-off group hands a unit that leaves what it learnt (`sense1c-raid`), over the committed scenarios and 840 matches of 37 million ticks a group kept at most 75 and let go of none, and units filled the 64 in 2 of 18 arms and pairings and did not learn 121 columns |
 | `units.kin_tag_cost_dollars` 5 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each unit a beacon makes while its kin-tag setting is on pays for its tag, on top of its kind's price; loaded only as a positive whole number, since a free part would be a tag on every unit |
 | `interface_times.recycle_structure_ms` 2500 | decisions-log item 249, the owner's answer of 2026-11-29 | Ruled, not a placeholder: the owner's 2.5 s. The time of `recycle_structure`, which recycles one of the visited beacon's structures by its column, as long as removing a Build target |
 | `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at S4's stage demo. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |

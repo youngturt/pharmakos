@@ -1397,6 +1397,7 @@ fn attack_ended_reason(value: i64) -> String {
         4 => String::from("its way is sealed"),
         5 => String::from("it reached its target"),
         6 => String::from("its rules of engagement stood it down"),
+        7 => String::from("it found its way closed and is going home"),
         other => format!("reason {other}"),
     }
 }
@@ -3063,6 +3064,23 @@ mod tests {
     use pharmakos_sim::math::quantity::{Ms, Tick};
     use pharmakos_sim::runner::{MatchEndReason, MatchPhase};
     use pharmakos_sim::tables::SeatId;
+
+    #[test]
+    fn every_reason_an_attack_ends_for_has_its_words() {
+        use pharmakos_sim::attack::Ended;
+        for why in [
+            Ended::TargetGone,
+            Ended::Retreat,
+            Ended::ForceLost,
+            Ended::Sealed,
+            Ended::Arrived,
+            Ended::StoodDown,
+            Ended::ShutIn,
+        ] {
+            let words = super::attack_ended_reason(i64::from(why.id()));
+            assert!(!words.starts_with("reason "), "{why:?}: {words}");
+        }
+    }
 
     fn event(kind: EventKind, seat: Option<u8>, value: i64) -> Event {
         Event {

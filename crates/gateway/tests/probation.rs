@@ -889,14 +889,19 @@ fn the_human_seat_reads_a_death_it_caused_once() {
 }
 
 /// **Dark Stake**: one of the human seat's beacons destroyed issues the memo
-/// once (`scenarios/s2/breach-and-raze`: seat 0's raiders destroy seat 1's
-/// walled beacon). The memo survives a save and a resume, through the file's
-/// own text, as the store a later trigger is checked against.
+/// once (`scenarios/s2/breach-and-raze` with one wall of the four, so seat 0's
+/// raiders walk round it and destroy the beacon in the first Push). The memo
+/// survives a save and a resume, through the file's own text, as the store a
+/// later trigger is checked against.
 #[test]
 fn a_beacon_destroyed_issues_the_dark_stake_memo() {
     let mut surface = hosted_under("m-stake", Preset::Probation, Some(1), 480_000, 2);
     let admin = admin_token(&mut surface);
     let mut elapsed = 0_i32;
+    let walled_in = committed("scenarios/s2/breach-and-raze.enemy.playbook.jsonc");
+    let (first, rest) = walled_in.split_once("}}},\n").expect("four walls");
+    let (_, after) = rest.split_once("]}}}},").expect("the walls' end");
+    let behind_one_wall = format!("{first}}}}}}}]}}}}}}}},{after}");
     submit(
         &mut surface,
         &admin,
@@ -904,13 +909,7 @@ fn a_beacon_destroyed_issues_the_dark_stake_memo() {
         0,
         &committed("scenarios/s2/breach-and-raze.playbook.jsonc"),
     );
-    submit(
-        &mut surface,
-        &admin,
-        &mut elapsed,
-        1,
-        &committed("scenarios/s2/breach-and-raze.enemy.playbook.jsonc"),
-    );
+    submit(&mut surface, &admin, &mut elapsed, 1, &behind_one_wall);
     play_push(&mut surface);
     assert!(fired(&surface, "beacon_destroyed", 1) > 0, "the recipe");
     assert_eq!(

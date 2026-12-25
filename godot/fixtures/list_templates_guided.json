@@ -35,7 +35,7 @@
         "tags": [
           "raid"
         ],
-        "summary": "Walk to your core, place an Attack beacon beside it, and send its raiders against the nearest enemy beacon you know of."
+        "summary": "Walk to your core, place an Attack beacon beside it, and send its raiders against the nearest enemy beacon that it, or any beacon cabled to it, has seen or been told of."
       },
       {
         "template_id": "safe_playbook",

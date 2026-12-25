@@ -620,6 +620,34 @@ impl World {
         self.stake_in_row(self.pictures.at_stake(row))
     }
 
+    /// Whether the unit in `row` stands at a Stake of the group `picture`, its
+    /// home's: one it is counted at, or its home itself, where one just made, or
+    /// just come, is counted on the next decision.
+    pub(crate) fn unit_in_touch(&self, row: usize, picture: Holder) -> bool {
+        match self.holder_of_unit_row(row) {
+            Some(Holder::Unit(_)) => self.stands_at_its_home(row),
+            holder => holder == Some(picture),
+        }
+    }
+
+    /// Whether the unit in `row` is in the field: it stands at no Stake of its
+    /// seat, its home counted as [`World::unit_in_touch`] counts it.
+    pub(super) fn unit_in_the_field(&self, row: usize) -> bool {
+        matches!(self.holder_of_unit_row(row), Some(Holder::Unit(_)))
+            && !self.stands_at_its_home(row)
+    }
+
+    /// Whether the unit in `row` stands in the reach of its home now.
+    fn stands_at_its_home(&self, row: usize) -> bool {
+        let units = &self.units;
+        let home = units.homes().get(row);
+        let home = home.and_then(|home| self.beacons.row_of(*home).ok());
+        let seat = units.seats().get(row).copied();
+        let place = units.positions().get(row).copied();
+        home.and_then(|home| self.reach_of(home.index()))
+            .is_some_and(|home| in_reach(&home, seat, place))
+    }
+
     /// Whether `seat`'s living commander stands by the Stake `stake`'s group: in
     /// the reach of a Stake of it, whose news it then tells as a Push closes
     /// ([`World::commanders_tell_their_seats`]).
@@ -908,7 +936,8 @@ impl World {
     /// or a re-check plans by. A commander is handed before all of them the
     /// contacts its sealed plan's Attack orders name, in the plan's order: an
     /// order brings what it names (section 3.2;
-    /// [`World::set_attack_settings`]).
+    /// [`World::set_attack_settings`]). It is handed its news and the ground a
+    /// group cut off from its core learnt too ([`World::hand_the_ground`]).
     fn hand_off(&mut self, row: usize, holder: Holder, now: u32) {
         let room = crate::math::index::row(self.picture_cap(Holder::Unit(row)));
         let target = self.unit_target_asset(row);
@@ -956,6 +985,7 @@ impl World {
         moved.clear();
         self.pictures.moved = moved;
         self.hand_news(row, holder);
+        self.hand_the_ground(row, holder);
     }
 
     /// Each look unit row `row` would be handed leaving a Stake of
