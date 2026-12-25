@@ -79,11 +79,10 @@
 //!   loaded the queue is;
 //! * the fog price only ever adds to a step's cost.
 //!
-//! It is a promise about the ground of the graph priced. An estimate for a
-//! seat is priced over the ground that seat knows ([`crate::pathing::graph`]),
-//! while every unit still walks the true one (M7's `sense1c-graph`;
-//! `docs/design/sensing.md`, section 5): where the two differ, a unit can be
-//! later than its seat was quoted.
+//! It is a promise about the ground of the graph priced, the one the seat knows
+//! and its units walk by ([`crate::pathing::graph`]; `docs/design/sensing.md`,
+//! section 5): where the ground stands otherwise, a unit that meets it looks for
+//! a way round and can be later than its seat was quoted.
 //!
 //! **A chained walk is priced at its re-asks' bound.** A walker at the end of
 //! a partial route banks nothing into the next one and waits for the repath
@@ -119,10 +118,12 @@
 //! item 168 (10)): what the seat has not seen is read as it last knew it, the
 //! generated map's until it is told otherwise. So the walk itself is priced
 //! under a mask as it is without one, and tells the seat nothing it was not
-//! told. The price does not steer the walk while units walk without one.
+//! told. The price steers the walk, the estimate's and the unit's alike, round
+//! unseen ground where that is cheaper, and slows nobody: a unit pays each step
+//! its own cost ([`ServedWalk::clear`]).
 //!
-//! The fogged estimate is never below the clear one of the same pair and never
-//! more than ×3/2 of it, item 61's cap
+//! The fogged estimate is never below what its own walk costs without a mask, and
+//! never more than ×3/2 of that, item 61's cap
 //! (`fog_never_makes_a_route_look_cheaper`).
 //!
 //! # No cache
@@ -149,9 +150,12 @@ use crate::math::quantity::TICK_HZ;
 use crate::pathing::MAX_ROUTE_NODES;
 use crate::pathing::clusters::Clusters;
 use crate::pathing::graph::Graph;
-use crate::pathing::route::{AbstractResult, NoPath, RouteOutcome, Surcharge, route_and_abstract};
+use crate::pathing::route::{
+    AbstractResult, NoPath, RouteOutcome, Surcharge, Terms, route_and_abstract,
+};
 use crate::pathing::search::{Scratch, Tally, Unanswered};
 use crate::pathing::surface::{Node, Surface};
+use crate::pathing::ways::Closed;
 
 /// What the query knows about the terrain it is pricing.
 ///
@@ -584,7 +588,8 @@ impl std::error::Error for EstimateError {}
 /// A query that does not fall is [`WalkError::Stalled`], never a missing
 /// route. `tests/pathing.rs`'s `a_partial_route_chain_spends_its_abstract_cost`
 /// holds real chains to the fall, and this module's tests reach `Stalled`
-/// with a router that does not progress.
+/// with a router that does not progress. At a fog price a query is held to a
+/// fall of one: no such count bounds that chain, and its cost does.
 ///
 /// # Errors
 ///
@@ -600,11 +605,24 @@ pub fn walk_cost(
     scratch: &mut Scratch,
     pair: (Node, Node),
 ) -> Result<ServedWalk, Unanswered<WalkError>> {
-    if !scratch.serves(world, clusters) {
+    walk_cost_over(&Graph::clear(world, clusters), scratch, pair)
+}
+
+/// [`walk_cost`] over `graph`, at its fog price: the walk a unit of the seat
+/// whose graph it is would be served.
+///
+/// # Errors
+///
+/// As [`walk_cost`].
+pub fn walk_cost_over(
+    graph: &Graph<'_>,
+    scratch: &mut Scratch,
+    pair: (Node, Node),
+) -> Result<ServedWalk, Unanswered<WalkError>> {
+    if !scratch.serves(graph.surface, graph.clusters) {
         return Err(Unanswered::Misfit);
     }
-    let graph = Graph::clear(world, clusters);
-    walk_cost_in(&graph, scratch, pair).map_err(Unanswered::Ran)
+    walk_cost_in(graph, scratch, pair).map_err(Unanswered::Ran)
 }
 
 /// [`walk_cost`] over `graph`, at its fog price, in a scratch already held to
@@ -653,8 +671,8 @@ impl Walked {
 }
 
 /// [`walk_cost`] and [`estimate`]'s one walk: [`walk_chain`] over the router's
-/// own function, in the scratch's own buffer, under no surcharge, each step of
-/// what it serves at `price`. In a scratch its caller has already held to
+/// own function, in the scratch's own buffer, under no surcharge, on ground
+/// priced at `price`, each step of what it serves at that price too. In a scratch its caller has already held to
 /// [`Scratch::serves`].
 fn served_walk(
     world: &Surface,
@@ -664,13 +682,14 @@ fn served_walk(
     price: FogPrice<'_>,
 ) -> Result<Walked, WalkError> {
     let mut served = core::mem::take(&mut scratch.served);
-    let cheapest = world.costs().cheapest();
+    let terms = Terms::new(Surcharge::NONE, price, Closed::NONE);
+    let fall = least_fall(price, world.costs().cheapest());
     // What the fog adds: at most half an `i32` cost a route, over the few
     // routes a chain holds ([`max_partials`]), inside an `i64`.
     let mut over: i64 = 0;
     let mut fogged = false;
-    let walked = walk_chain(pair, cheapest, &mut served, |pair, out| {
-        let answer = route_and_abstract(world, clusters, scratch, pair, Surcharge::NONE, out)?;
+    let walked = walk_chain(pair, fall, &mut served, |pair, out| {
+        let answer = route_and_abstract(world, clusters, scratch, pair, terms, out)?;
         if matches!(price.fog(), Fog::Unknown(_)) {
             let (cost, unseen) = price
                 .walk(world, out, &mut scratch.visits)
@@ -695,9 +714,8 @@ pub enum WalkError {
     /// The router serves no route from where the walk stands: its reason,
     /// always one about the ground.
     NoPath(NoPath),
-    /// A partial route's next query did not fall by [`PARTIAL_PROGRESS`]
-    /// cardinal steps (`walk_cost`'s "The chain ends"): a router that broke
-    /// the argument the chain's end rests on. `partials` is how many partial
+    /// A partial route's next query did not fall as it must (`walk_cost`'s "The
+    /// chain ends"): a router that broke the argument the chain's end rests on. `partials` is how many partial
     /// routes the walk had chained.
     Stalled {
         /// The partial routes chained before the query that did not fall.
@@ -729,6 +747,20 @@ pub fn max_partials(surface: &Surface) -> u64 {
     most.div_euclid(fall)
 }
 
+/// The least the abstract cost of a walk's next query lies under its last one's,
+/// one partial route on ([`walk_cost`]'s "The chain ends"): what the route's
+/// steps cost at the least; or, with ground at the fog price on it, one. An
+/// abstract edge is priced whole by its two ends, so what is left of one from the
+/// column a route stops on may be at the fog price where the whole was not, and
+/// takes back part of the fall.
+fn least_fall(price: FogPrice<'_>, cheapest: core::num::NonZeroI32) -> i64 {
+    match price.fog() {
+        // At most `PARTIAL_PROGRESS` (a `u32`) times an `i32`: inside an `i64`.
+        Fog::Clear => i64::from(PARTIAL_PROGRESS) * i64::from(cheapest.get()),
+        Fog::Unknown(_) => 1,
+    }
+}
+
 /// The fall check guards this loop's end: pricing chains every partial route
 /// to the goal in one call, so it must know the chain ends. The walker runs
 /// no such loop: the router serves it one partial route, it walks it and asks
@@ -740,19 +772,16 @@ pub fn max_partials(surface: &Surface) -> u64 {
 /// [`walk_cost`]'s chain over `route` (the router, or a test's double), with
 /// the served buffer the caller took out of the scratch. The loop carries the
 /// last query's abstract cost and refuses a query that does not fall below it
-/// by [`PARTIAL_PROGRESS`] × `cheapest`, so it cannot run past that cost's
-/// fall: an `i32` cost, at least `PARTIAL_PROGRESS` units a partial route.
+/// by `fall` ([`least_fall`]), so it cannot run past that cost's fall.
 pub(crate) fn walk_chain<R>(
     (start, goal): (Node, Node),
-    cheapest: core::num::NonZeroI32,
+    fall: i64,
     served: &mut Vec<Node>,
     mut route: R,
 ) -> Result<Walked, WalkError>
 where
     R: FnMut((Node, Node), &mut Vec<Node>) -> Result<(AbstractResult, RouteOutcome), NoPath>,
 {
-    // At most `PARTIAL_PROGRESS` (a `u32`) times an `i32`: inside an `i64`.
-    let fall = i64::from(PARTIAL_PROGRESS) * i64::from(cheapest.get());
     let (first, mut outcome) = route((start, goal), served)?;
     let legs = first.legs;
     let mut left = i64::from(first.cost);
@@ -761,10 +790,10 @@ where
     while let Some(end) = outcome.rest {
         let (next, then) = route((end, goal), served)?;
         let now = i64::from(next.cost);
-        // The cost carried falls by at least `fall` a turn and starts at no
-        // more than `i32::MAX`, so this loop turns fewer than `i32::MAX /
-        // PARTIAL_PROGRESS` times, a `u32` count; the walk's summed cost,
-        // that many routes of at most `i32::MAX` each, fits an `i64`.
+        // The cost carried falls by at least `fall`, itself at least one, a
+        // turn and starts at no more than `i32::MAX`, so this loop turns at most
+        // that often, a `u32` count; the walk's summed cost, that many routes of
+        // at most `i32::MAX` each, fits an `i64`.
         if now < 0 || now > left.saturating_sub(fall) {
             return Err(WalkError::Stalled { partials });
         }
@@ -784,14 +813,13 @@ where
 
 #[cfg(test)]
 mod walk_tests {
-    use super::{AbstractResult, RouteOutcome, WalkError, walk_chain};
+    use super::{AbstractResult, PARTIAL_PROGRESS, RouteOutcome, WalkError, walk_chain};
     use crate::pathing::route::NoPath;
 
-    /// A cardinal step of ten units, the committed table's.
-    const TEN: core::num::NonZeroI32 = match core::num::NonZeroI32::new(10) {
-        Some(ten) => ten,
-        None => core::num::NonZeroI32::MIN,
-    };
+    /// The fall of steps of ten units, the committed table's.
+    fn ten() -> i64 {
+        10 * i64::from(PARTIAL_PROGRESS)
+    }
 
     fn answer(abstract_cost: i32, cost: i32, rest: Option<u32>) -> (AbstractResult, RouteOutcome) {
         (
@@ -815,7 +843,7 @@ mod walk_tests {
     fn a_router_that_does_not_progress_is_stalled_not_unreachable() {
         let mut served = Vec::new();
         let mut asked = 0_u32;
-        let answer_of = walk_chain((0, 9), TEN, &mut served, |_, _| {
+        let answer_of = walk_chain((0, 9), ten(), &mut served, |_, _| {
             asked += 1;
             Ok(answer(50_000, 10_230, Some(5)))
         });
@@ -823,7 +851,7 @@ mod walk_tests {
         assert_eq!(asked, 2, "the first query, then the one that did not fall");
         // One that falls once, then stops falling.
         let mut costs = [60_000, 49_000, 48_999].into_iter();
-        let falls_once = walk_chain((0, 9), TEN, &mut served, |_, _| {
+        let falls_once = walk_chain((0, 9), ten(), &mut served, |_, _| {
             Ok(answer(costs.next().unwrap_or(0), 10_230, Some(5)))
         });
         assert_eq!(falls_once, Err(WalkError::Stalled { partials: 1 }));
@@ -836,7 +864,7 @@ mod walk_tests {
     fn the_fall_is_counted_in_cardinal_steps() {
         let mut served = Vec::new();
         let mut costs = [60_000, 60_000 - 5_000].into_iter();
-        let short = walk_chain((0, 9), TEN, &mut served, |_, _| {
+        let short = walk_chain((0, 9), ten(), &mut served, |_, _| {
             Ok(answer(costs.next().unwrap_or(0), 10_230, Some(5)))
         });
         assert_eq!(short, Err(WalkError::Stalled { partials: 0 }));
@@ -853,7 +881,7 @@ mod walk_tests {
             (9_540, 9_540, None),
         ]
         .into_iter();
-        let walked = walk_chain((0, 9), TEN, &mut served, |_, _| {
+        let walked = walk_chain((0, 9), ten(), &mut served, |_, _| {
             let (a, c, rest) = turns.next().unwrap_or((0, 0, None));
             Ok(answer(a, c, rest))
         });
@@ -868,7 +896,7 @@ mod walk_tests {
             }),
             "the three routes' costs, the first query's abstract edges and the two partials"
         );
-        let none = walk_chain((0, 9), TEN, &mut served, |_, _| Err(NoPath::Unreachable));
+        let none = walk_chain((0, 9), ten(), &mut served, |_, _| Err(NoPath::Unreachable));
         assert_eq!(none, Err(WalkError::NoPath(NoPath::Unreachable)));
     }
 }

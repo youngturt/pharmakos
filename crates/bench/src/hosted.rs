@@ -25,7 +25,6 @@ use pharmakos_gateway::surface::Surface;
 use pharmakos_gateway::token::{Subject, Token};
 use pharmakos_proto::json::{self, Json};
 use pharmakos_sim::math::quantity::{Ms, Tick};
-use pharmakos_sim::pathing::Purpose;
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::runner::{Layout, LayoutMachines, LayoutSettings, MatchSettings};
 use pharmakos_sim::tables::SeatId;
@@ -355,10 +354,10 @@ pub const FAR_REACH: i32 = 45;
 /// [`Error::Layout`] when the match has not got `seat`, the core stands on no
 /// node, the map holds no vent, or no column qualifies.
 pub fn far_point(world: &World, seat: SeatId, core: [i32; 3]) -> Result<[i32; 2], Error> {
-    let surface = world.surface();
     let walked = world
-        .graph(seat, Purpose::Walk)
+        .graph(seat)
         .ok_or_else(|| Error::Layout("the match has no such seat".to_owned()))?;
+    let surface = walked.surface;
     let home = surface
         .node_of(core[0], core[1])
         .ok_or_else(|| Error::Layout(format!("a core stands on no node at {core:?}")))?;

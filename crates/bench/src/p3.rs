@@ -27,7 +27,8 @@
 //! 1. **Repath, cold.** One unit's repath is one call of the sim's router,
 //!    `Router::serve` with one waiting unit and a cap of one: the abstract
 //!    search, each leg's refinement, the smoothing and the route's digest,
-//!    exactly the per-unit work a tick's Pathing phase does. No route or
+//!    exactly the per-unit work a tick's Pathing phase does, over ground the
+//!    seat has seen; the same search at the price of unseen ground is 4's. No route or
 //!    search result is reused between queries; the search scratch is, as in
 //!    the tick.
 //! 2. **Repath under the crater stream.** A crater a tick, G3′'s 20 a second
@@ -58,11 +59,12 @@
 //! notice names the seed, the committed `rules_hash` and the graph it ran on,
 //! so the run reproduces from them.
 //!
-//! # Restated
+//! # Its own
 //!
-//! The marking of a settled chunk's clusters is `crates/sim/src/world.rs`'s
-//! private `mark_chunk_clusters`, restated in [`mark_chunk_clusters`];
-//! `tests/harness.rs` lists it with the check that holds it.
+//! The sim mends a seat's graph as the seat is told of the ground, a cluster at
+//! a time. The bench's crater stream marks the clusters each settled chunk
+//! covers itself ([`mark_chunk_clusters`]); `tests/harness.rs` lists it with the
+//! check that holds it.
 
 use std::path::Path;
 use std::time::Instant;
@@ -434,9 +436,9 @@ impl Graph {
 /// Land `craters` craters of the stream on a fresh graph of `seed`, refreshing
 /// and repairing after each as the measurement does, and answer the repaired
 /// graph's facts beside those of a graph rebuilt from scratch over the same
-/// cratered surface: equal facts are what hold [`mark_chunk_clusters`]'
-/// restatement to the sim's (`tests/harness.rs`), since a cluster the marking
-/// missed keeps its stale transitions and edges.
+/// cratered surface: equal facts are what hold [`mark_chunk_clusters`]
+/// (`tests/harness.rs`), since a cluster the marking missed keeps its stale
+/// transitions and edges.
 ///
 /// # Errors
 ///
@@ -685,12 +687,10 @@ pub fn detour_line(figure: &DetourFigure) -> String {
     )
 }
 
-/// Mark every cluster a settled chunk's footprint overlaps: `crates/sim/src/
-/// world.rs`'s private `mark_chunk_clusters`, restated (at the cluster edge of
-/// 32 a chunk's footprint is one cluster, item 58, and this is one mark). Each
-/// branch the sim's copy answers with a typed `MarkError` (since S3's `pred`;
-/// it returned quietly before) is an [`Error::Drift`] here, since a settled
-/// chunk always has an origin on a map the decomposition covers.
+/// Mark every cluster a settled chunk's footprint overlaps (at the cluster edge
+/// of 32 a chunk's footprint is one cluster, item 58, and this is one mark). A
+/// chunk that has none is an [`Error::Drift`], since a settled chunk always has
+/// an origin on a map the decomposition covers.
 ///
 /// # Errors
 ///
@@ -1123,7 +1123,7 @@ const ASKING: SeatId = SeatId::new(0);
 fn told_graph(lull: &PlanningLull) -> Result<(pathing::Graph<'_>, &[bool]), Error> {
     let world = hosted::world(lull.surface())?;
     world
-        .graph(ASKING, pathing::Purpose::Estimate)
+        .graph(ASKING)
         .zip(world.grounds().unseen(ASKING))
         .ok_or_else(|| Error::Drift("the hosted match has no seat 0".to_owned()))
 }

@@ -110,7 +110,7 @@ const TERRAIN_FINE_AMPLITUDE: i32 = 3;
 /// PLACEHOLDER: the terrain's skin, see [`TERRAIN_COARSE_SHIFT`] — owner, at S4's symmetric map.
 /// How many voxels of the column's
 /// top are dirt rather than stone.
-const TERRAIN_SKIN_VOXELS: i32 = 3;
+pub(crate) const TERRAIN_SKIN_VOXELS: i32 = 3;
 
 /// PLACEHOLDER: a zone centre's jitter, four voxels — owner, at S4, with the rest of map generation.
 /// How far a zone centre may be jittered off its layout position,

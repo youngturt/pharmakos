@@ -13,15 +13,18 @@
     reason = "clippy.toml sets allow-expect-in-tests and allow-unwrap-in-tests, but that configuration only recognises #[test] functions and #[cfg(test)] modules, not an integration test's helpers. A panic is this file's failure report, an out-of-bounds index in an assertion among them: these are panic lints, not determinism lints (AGENTS.md section 5)."
 )]
 
+use pharmakos_sim::attack::Charge;
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::events::{Event, EventKind};
 use pharmakos_sim::features::FeatureKind;
 use pharmakos_sim::ground::{Learnt, SeatGround};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
-use pharmakos_sim::math::quantity::Damage;
+use pharmakos_sim::math::quantity::{Damage, Money};
+use pharmakos_sim::pathing::router::WalkState;
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::site::WallBox;
 use pharmakos_sim::snapshot::{GroundRow, Snapshot};
 use pharmakos_sim::survey::cell_of;
 use pharmakos_sim::tables::{
@@ -49,10 +52,14 @@ fn rules() -> RulesTable {
 }
 
 fn world_of(seats: u32, segment_ms: i32) -> World {
+    world_by(rules(), seats, segment_ms)
+}
+
+fn world_by(rules: RulesTable, seats: u32, segment_ms: i32) -> World {
     World::new(&WorldConfig {
         match_seed: SEED,
         seats,
-        rules: rules(),
+        rules,
         match_settings: MatchSettings {
             segment_lengths_ms: vec![segment_ms],
             round_limit: 3,
@@ -162,19 +169,25 @@ fn raise(runner: &mut Runner, at: &[[i32; 2]]) {
     set_voxels(runner, &edits);
 }
 
-/// Bring the ground within `reach` columns of `at` to one height, and answer it.
-fn level(runner: &mut Runner, at: [i32; 2], reach: i32) -> i32 {
-    let level = top(runner.world(), at);
+/// What brings the ground within `reach` columns of `at` to its height.
+fn levelled(world: &World, at: [i32; 2], reach: i32) -> Vec<([i32; 3], Material)> {
+    let level = top(world, at);
     let mut edits = Vec::new();
     for x in (at[0] - reach)..=(at[0] + reach) {
         for y in (at[1] - reach)..=(at[1] + reach) {
-            let top = top(runner.world(), [x, y]);
+            let top = top(world, [x, y]);
             edits.extend(((top + 1)..=level).map(|z| ([x, y, z], Material::STONE)));
             edits.extend(((level + 1)..=top).map(|z| ([x, y, z], Material::AIR)));
         }
     }
+    edits
+}
+
+/// Bring the ground within `reach` columns of `at` to one height, and answer it.
+fn level(runner: &mut Runner, at: [i32; 2], reach: i32) -> i32 {
+    let edits = levelled(runner.world(), at, reach);
     set_voxels(runner, &edits);
-    level
+    top(runner.world(), at)
 }
 
 fn ground(world: &World, of: SeatId) -> SeatGround<'_> {
@@ -936,8 +949,9 @@ fn a_unit_made_between_decisions_carries_nothing_from_its_own_stake() {
 
 /// Another seat's cable is never read as one (`holdfast.md`, section 8): a
 /// scout that stands over it learns of no changed column, and one that looks
-/// into a pit dug down to it learns of the pit and of the ground under the
-/// cable, never of the cable.
+/// into a pit dug down to it learns what it learns of the pit beside it, which
+/// no cable crosses (decisions-log item 380 (7)). The ground under a cable is
+/// stone where the floor round it is dirt.
 #[test]
 fn another_seats_cable_is_read_as_the_ground_it_lies_in() {
     let world = world_of(2, LONG);
@@ -970,14 +984,27 @@ fn another_seats_cable_is_read_as_the_ground_it_lies_in() {
 
     let pit = [at[0], at[1] + 2];
     let down_to = cable(runner.world(), pit).expect("the cable");
-    let over = (down_to + 1)..=top(runner.world(), pit);
-    let dug: Vec<_> = over.map(|z| ([pit[0], pit[1], z], Material::AIR)).collect();
+    let deep = top(runner.world(), pit) - down_to;
+    let beside = [-1, 1]
+        .map(|dx| [pit[0] + dx, pit[1]])
+        .into_iter()
+        .find(|at| cable(runner.world(), *at).is_none())
+        .expect("a column no cable crosses");
+    let mut dug = Vec::new();
+    for x in (pit[0] - 1)..=(pit[0] + 1) {
+        for y in (pit[1] - 1)..=(pit[1] + 1) {
+            let top = top(runner.world(), [x, y]);
+            dug.extend(((top - deep + 1)..=top).map(|z| ([x, y, z], Material::AIR)));
+        }
+    }
     set_voxels(&mut runner, &dug);
     held(&mut runner, scout, by, A_DECISION);
-    let seen = carried(runner.world(), scout, pit).expect("it saw the pit");
-    assert_eq!(i32::from(seen.what.top), down_to);
+    let seen = |at| carried(runner.world(), scout, at).expect("it saw the pit");
+    assert_eq!(i32::from(seen(pit).what.top), down_to);
     let under = runner.world().voxels().get([pit[0], pit[1], down_to - 1]);
-    assert_eq!(Some(seen.what.material), under.map(Material::raw));
+    assert_eq!(under, Some(Material::STONE), "stone lies under it");
+    assert_eq!(seen(beside).what.material, Material::DIRT.raw());
+    assert_eq!(seen(pit).what.material, seen(beside).what.material);
 }
 
 /// Decided: a unit's list is full at `sensing.unit_ground_room` columns. It
@@ -1310,4 +1337,947 @@ fn a_restore_refuses_a_ground_no_run_writes() {
         let row = save.ground.told[0];
         save.ground.told.insert(0, row);
     });
+}
+
+/// A save whose units' ways no run writes is refused: a row no unit holds, a
+/// unit shut in since no tick. (What the ways refuse of themselves is
+/// `pathing/ways.rs`'s `parts_no_run_writes_are_refused`.)
+#[test]
+fn a_restore_refuses_the_ways_of_a_unit_no_table_holds() {
+    let (runner, save) = a_full_save();
+    let past = runner.world().units().len();
+    let refused = |what: &str, bend: &dyn Fn(&mut Snapshot)| {
+        let mut save = save.clone();
+        bend(&mut save);
+        let Err(error) = resumed(&save, 2) else {
+            panic!("{what} was restored");
+        };
+        assert!(error.contains("unit_ways"), "{what}: {error}");
+    };
+    refused("a border closed to no unit", &|save| {
+        save.ways.closed.push((past, 0));
+    });
+    refused("news of no unit", &|save| save.ways.news.push(past));
+    refused("a unit shut in since no tick", &|save| {
+        save.unit_walk_state[0] = WalkState::Sealed.id();
+        save.ways.shut.clear();
+    });
+}
+
+/// A wall too high to climb across the way of whoever walks east from `at`:
+/// the columns `ahead` of it, `reach` to either side.
+fn bar(world: &World, at: [i32; 2], ahead: i32, reach: i32) -> Vec<([i32; 3], Material)> {
+    let mut edits = Vec::new();
+    for dy in -reach..=reach {
+        let [x, y] = [at[0] + ahead, at[1] + dy];
+        let top = top(world, [x, y]);
+        edits.extend((1..=4).map(|z| ([x, y, top + z], Material::STONE)));
+    }
+    edits
+}
+
+/// File `edits` between two ticks: the next one makes them.
+fn filed(runner: &mut Runner, edits: &[([i32; 3], Material)]) {
+    for &(at, material) in edits {
+        let by = None;
+        let edit = VoxelEdit::Set { at, material, by };
+        runner.world_mut().request_voxel_edit(edit).expect("filed");
+    }
+}
+
+/// Ruled: a unit that meets what it did not expect learns it, and its seat does
+/// not until the unit reports. The wall goes up under the commander's next
+/// step on each tick of a decision interval in turn, so that no look can be
+/// what taught it.
+#[test]
+fn a_unit_learns_the_wall_it_bumps_into_and_its_seat_does_not() {
+    for wait in 0..5 {
+        let mut runner = pushing(world_of(2, LONG));
+        let at = field(runner.world());
+        level(&mut runner, at, 12);
+        let commander = runner.world().commander_of(OURS).expect("a commander");
+        let row = commander.raw();
+        let from = on(runner.world(), [at[0] - 8, at[1]]);
+        assert!(runner.world_mut().place_unit_directly(commander, from));
+        let to = on(runner.world(), [at[0] + 10, at[1]]);
+        runner.world_mut().send_unit_directly(row, to);
+        play(&mut runner, 30 + wait, &mut Vec::new());
+        let stands = runner.world().units().positions()[0];
+        let stands = [stands[0].floor_voxels(), stands[1].floor_voxels()];
+        let wall = bar(runner.world(), stands, 1, 3);
+        filed(&mut runner, &wall);
+        let mut met = None;
+        for _ in 0..20 {
+            play(&mut runner, 1, &mut Vec::new());
+            let world = runner.world();
+            if let Some(refused) = world.router().refused().first().copied() {
+                assert_eq!(refused.unit, row);
+                met = Some((world.tick().raw(), world.surface().coord_of(refused.to)));
+                break;
+            }
+        }
+        let (tick, (x, y)) = met.expect("the ground refuses a step");
+        let learnt = carried(runner.world(), commander, [x, y]).expect("it learnt the column");
+        assert_eq!(learnt.seen, tick, "as it met it");
+        assert_eq!(i32::from(learnt.what.top), top(runner.world(), [x, y]));
+        assert_eq!(told(runner.world(), [x, y]), None, "and told nobody");
+    }
+}
+
+/// Ruled: news comes to a Stake by cable or on foot. A raider that stands at its
+/// Stake when a charge of the Stake's goes off far away learns nothing of the
+/// cut, so neither does the Stake, in touch or not, until one that was out there
+/// comes to it.
+#[test]
+fn a_cut_nobody_at_the_stake_saw_waits_for_a_raider_to_come_home() {
+    for in_touch in [true, false] {
+        let mut runner = pushing(world_of(2, LONG));
+        let at = field(runner.world());
+        let post = if in_touch {
+            core(runner.world(), OURS)
+        } else {
+            let by = on(runner.world(), [at[0] - 60, at[1]]);
+            stake(runner.world_mut(), OURS, by)
+        };
+        let [far, home] = [
+            on(runner.world(), [at[0], at[1] + 60]),
+            at_stake(runner.world(), post),
+        ];
+        let out = unit(runner.world_mut(), post, UnitKind::Raider, far);
+        let stays = unit(runner.world_mut(), post, UnitKind::Raider, home);
+        let hold = |runner: &mut Runner, out_at: [Fx; 3], ticks: u32| {
+            for _ in 0..ticks {
+                assert!(runner.world_mut().place_unit_directly(out, out_at));
+                held(runner, stays, home, 1);
+            }
+        };
+        hold(&mut runner, far, 2 * A_DECISION);
+        let charge = Charge {
+            beacon: post,
+            seat: OURS,
+            centre: [at[0], at[1], top(runner.world(), at) - 2],
+            fires_at: runner.world().tick().raw() + 1,
+        };
+        let planted = runner.world_mut().plant_charge_directly(charge);
+        planted.expect("a charge");
+        hold(&mut runner, far, 2 * A_DECISION);
+        let heard = |world: &World| {
+            let kept = world.ground_kept_at(post).is_some_and(|list| {
+                let column = number(world, at);
+                list.columns().iter().any(|row| row.column == column)
+            });
+            kept || told(world, at).is_some()
+        };
+        assert!(
+            carried(runner.world(), out, at).is_some(),
+            "it was out there"
+        );
+        assert!(
+            !heard(runner.world()),
+            "in touch {in_touch}: nobody told it"
+        );
+        hold(&mut runner, home, 2 * A_DECISION);
+        assert!(heard(runner.world()), "in touch {in_touch}: now it did");
+    }
+}
+
+/// Decided: a charge teaches the raiders in the field of the force that planted
+/// it what it cut, wherever they stand, and nobody else.
+#[test]
+fn a_charge_teaches_its_force_the_columns_it_cut() {
+    let mut runner = pushing(world_of(2, LONG));
+    let at = field(runner.world());
+    let post = {
+        let by = on(runner.world(), [at[0] - 60, at[1]]);
+        stake(runner.world_mut(), OURS, by)
+    };
+    let home = core(runner.world(), OURS);
+    let by = on(runner.world(), [at[0], at[1] + 60]);
+    let raider = unit(runner.world_mut(), post, UnitKind::Raider, by);
+    let other = unit(runner.world_mut(), home, UnitKind::Raider, by);
+    let [x, y] = at;
+    let footing = top(runner.world(), at) - 2;
+    let charge = Charge {
+        beacon: post,
+        seat: OURS,
+        centre: [x, y, footing],
+        fires_at: runner.world().tick().raw() + 1,
+    };
+    let planted = runner.world_mut().plant_charge_directly(charge);
+    planted.expect("a charge");
+    held(&mut runner, raider, by, 2);
+    let world = runner.world();
+    assert_eq!(top(world, at), footing, "the ground is cut");
+    let learnt = carried(world, raider, at).expect("its force learns of it");
+    assert_eq!(i32::from(learnt.what.top), footing);
+    assert!(carried(world, other, at).is_none());
+    assert_eq!(told(world, at), None);
+}
+
+// ---------------------------------------------------------------------------
+// The walk by the seat's own ground (M7's `sense1c-walk`)
+// ---------------------------------------------------------------------------
+
+/// The ticks a unit shut in stands before it asks again.
+fn shut_in_wait() -> u32 {
+    rules().sensing().shut_in_wait_ticks.get()
+}
+
+/// The unit table's row of `unit`, by which the router knows it.
+fn row(world: &World, unit: UnitId) -> u32 {
+    world.units().row_of(unit).expect("a unit").raw()
+}
+
+/// The column `unit` stands on.
+fn stands(world: &World, unit: UnitId) -> [i32; 2] {
+    let row = world.units().row_of(unit).expect("a unit").index();
+    let [x, y, _] = world.units().positions()[row];
+    [x.floor_voxels(), y.floor_voxels()]
+}
+
+/// The columns of the route `unit` walks.
+fn route_of(world: &World, unit: UnitId) -> Vec<[i32; 2]> {
+    let route = world.router().route(row(world, unit)).iter();
+    route.map(|node| place(world, *node)).collect()
+}
+
+/// A Push in which seat 0's commander stands `from` columns from the middle of a
+/// floor of one height, `reach` columns every way, that its seat knows of.
+fn on_a_floor(reach: i32, from: [i32; 2]) -> (Runner, UnitId, [i32; 2]) {
+    let mut runner = pushing(world_of(2, LONG));
+    let at = field(runner.world());
+    level(&mut runner, at, reach);
+    runner.world_mut().know_ground_directly(OURS);
+    let commander = runner.world().commander_of(OURS).expect("a commander");
+    let by = on(runner.world(), [at[0] + from[0], at[1] + from[1]]);
+    assert!(runner.world_mut().place_unit_directly(commander, by));
+    (runner, commander, at)
+}
+
+/// Send `unit` to the column `to` and play the tick that serves its route.
+fn sent(runner: &mut Runner, unit: UnitId, to: [i32; 2]) {
+    let to = on(runner.world(), to);
+    let row = row(runner.world(), unit);
+    runner.world_mut().send_unit_directly(row, to);
+    play(runner, 1, &mut Vec::new());
+}
+
+/// Play until `done`, for at most `ticks`; the ticks it took.
+fn play_until(runner: &mut Runner, ticks: u32, done: impl Fn(&World) -> bool) -> Option<u32> {
+    (1..=ticks).find(|_| {
+        play(runner, 1, &mut Vec::new());
+        done(runner.world())
+    })
+}
+
+/// Ruled: a unit walks on what its seat knows. The way it is served crosses a
+/// wall nobody told its seat of; it walks to it, meets it, and finds its way
+/// round; and the seat is told by it when it is home, and not before.
+#[test]
+fn a_unit_walks_to_a_wall_its_seat_never_saw() {
+    let (mut runner, commander, at) = on_a_floor(20, [-16, 0]);
+    let wall = bar(runner.world(), at, 0, 8);
+    set_voxels(&mut runner, &wall);
+    let to = [at[0] + 16, at[1]];
+    sent(&mut runner, commander, to);
+    let crosses = |route: &[[i32; 2]]| {
+        let on_it = |column: &&[i32; 2]| column[0] == at[0] && (column[1] - at[1]).abs() <= 8;
+        route.iter().find(on_it).copied()
+    };
+    let through = crosses(&route_of(runner.world(), commander)).expect("the way it knows");
+    assert_eq!(runner.world().ways().counts().refused, 0);
+    let arrived = play_until(&mut runner, 1_500, |world| stands(world, commander) == to);
+    let counts = runner.world().ways().counts();
+    assert!(arrived.is_some(), "it comes round: {counts:?}");
+    assert!(counts.refused > 0, "it met the wall: {counts:?}");
+    assert!(counts.found > 0, "and looked round for the way: {counts:?}");
+    assert_eq!(
+        told(runner.world(), through),
+        None,
+        "its seat has not heard"
+    );
+}
+
+/// Ruled: what a unit met joins its seat's ground when the unit reports, and the
+/// next to walk there goes round.
+#[test]
+fn the_seat_learns_it_when_the_unit_is_home() {
+    let (mut runner, commander, at) = on_a_floor(20, [-6, 0]);
+    let wall = bar(runner.world(), at, 0, 3);
+    set_voxels(&mut runner, &wall);
+    sent(&mut runner, commander, [at[0] + 6, at[1]]);
+    let met = play_until(&mut runner, 400, |world| world.ways().counts().refused > 0);
+    assert!(met.is_some(), "it meets the wall");
+    assert!(carried(runner.world(), commander, at).is_some());
+    assert_eq!(told(runner.world(), at), None);
+    let home = at_stake(runner.world(), core(runner.world(), OURS));
+    held(&mut runner, commander, home, A_DECISION);
+    let heard = told(runner.world(), at).expect("it told its Stake");
+    assert_eq!(i32::from(heard.what.top), top(runner.world(), at));
+    assert!(runner.world().ground_carried_by(commander).is_none());
+    play(&mut runner, A_DECISION, &mut Vec::new());
+    let by = on(runner.world(), [at[0] - 6, at[1]]);
+    assert!(runner.world_mut().place_unit_directly(commander, by));
+    let refused = runner.world().ways().counts().refused;
+    sent(&mut runner, commander, [at[0] + 6, at[1]]);
+    let to = [at[0] + 6, at[1]];
+    let arrived = play_until(&mut runner, 400, |world| stands(world, commander) == to);
+    assert!(arrived.is_some());
+    assert_eq!(runner.world().ways().counts().refused, refused);
+}
+
+/// Decided: each seat walks by its own ground. Of two commanders sent the same
+/// way at once, the one whose seat was told of the wall goes round it, and the
+/// other goes to it.
+#[test]
+fn two_seats_walk_the_same_ground_by_different_ways() {
+    let (mut runner, ours, at) = on_a_floor(20, [-16, 0]);
+    runner.world_mut().know_ground_directly(THEIRS);
+    let wall = bar(runner.world(), at, 0, 8);
+    set_voxels(&mut runner, &wall);
+    runner.world_mut().know_ground_directly(OURS);
+    let theirs = runner.world().commander_of(THEIRS).expect("a commander");
+    let by = on(runner.world(), [at[0] - 16, at[1]]);
+    for commander in [ours, theirs] {
+        assert!(runner.world_mut().place_unit_directly(commander, by));
+        let row = row(runner.world(), commander);
+        let to = on(runner.world(), [at[0] + 16, at[1]]);
+        runner.world_mut().send_unit_directly(row, to);
+    }
+    play(&mut runner, 1, &mut Vec::new());
+    let past = |unit| {
+        let route = route_of(runner.world(), unit);
+        assert_eq!(route.last(), Some(&[at[0] + 16, at[1]]));
+        let over = route.iter().find(|column| column[0] == at[0]);
+        (over.expect("it passes the wall's line")[1] - at[1]).abs()
+    };
+    assert!(past(ours) > 8, "round its end: {}", past(ours));
+    assert!(past(theirs) <= 8, "into it: {}", past(theirs));
+}
+
+/// The middle of a cell in the middle of the map, far from every core.
+const MIDDLE: [i32; 2] = [200, 200];
+
+/// A match in which seat 0 has seen nothing but the cells of `seen`, and seat 1
+/// nothing at all.
+fn having_seen(seen: &[u32]) -> Runner {
+    let runner = pushing(world_of(2, LONG));
+    let mut save = Snapshot::capture(runner.world()).expect("between ticks");
+    let mut cells: Vec<(u8, u32)> = seen.iter().map(|cell| (OURS.raw(), *cell)).collect();
+    cells.sort_unstable();
+    cells.dedup();
+    save.ground.seen = cells;
+    resumed(&save, 2).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// The cells a walk from `from` to `to`, four cells apart along x, keeps in
+/// sight when it goes by the row of cells beside its own.
+fn a_way_beside(from: [i32; 2], to: [i32; 2]) -> Vec<u32> {
+    let along = (from[0]..=to[0]).map(|x| cell([x, from[1] + 16]));
+    let ends = [from, to].map(cell);
+    along.chain(ends).collect()
+}
+
+/// What the walk of `route` costs at each step's own cost, and what it costs
+/// seat 0 with the fog price on ground it has never seen.
+fn costs(world: &World, route: &[[i32; 2]]) -> (i32, i32) {
+    let graph = world.graph(OURS).expect("seat 0 plays");
+    let node = |at: [i32; 2]| world.surface().node_of(at[0], at[1]).expect("on the map");
+    route.windows(2).fold((0, 0), |(clear, priced), step| {
+        let (from, to) = (node(step[0]), node(step[1]));
+        let own = graph.surface.step_cost_between(from, to).expect("a step");
+        (clear + own, priced + graph.price.step(from, to, own).0)
+    })
+}
+
+/// Decided: the fog price steers a route. Sent across ground never seen beside
+/// ground it has seen, a unit goes by the ground seen where that is cheaper; one
+/// whose seat has seen neither goes straight.
+#[test]
+fn a_route_goes_round_ground_never_seen_where_it_is_cheaper() {
+    let [mx, my] = MIDDLE;
+    let (from, to) = ([mx - 40, my], [mx + 40, my]);
+    let served = |seen: &[u32]| {
+        let mut runner = having_seen(seen);
+        let commander = runner.world().commander_of(OURS).expect("a commander");
+        let by = on(runner.world(), from);
+        assert!(runner.world_mut().place_unit_directly(commander, by));
+        sent(&mut runner, commander, to);
+        let route = route_of(runner.world(), commander);
+        assert_eq!(route.last(), Some(&to));
+        (runner, route)
+    };
+    let beside = a_way_beside(from, to);
+    let (_, straight) = served(&[]);
+    let (runner, round) = served(&beside);
+    let over = |route: &[[i32; 2]]| {
+        let unseen = route.iter().filter(|at| !beside.contains(&cell(**at)));
+        unseen.count()
+    };
+    assert!(
+        over(&round) * 2 < over(&straight),
+        "{} columns of ground never seen against {}",
+        over(&round),
+        over(&straight)
+    );
+    let (own, priced) = costs(runner.world(), &round);
+    let (own_straight, priced_straight) = costs(runner.world(), &straight);
+    assert!(own > own_straight, "it is the longer way");
+    assert!(priced < priced_straight, "and the cheaper to its seat");
+}
+
+/// Decided: the estimate and the walk are one. Over ground never seen the seat
+/// is quoted the fog price of the very route its unit is served; and nobody
+/// walks slower over it: the unit arrives on the tick the route's own cost says.
+#[test]
+fn the_estimate_and_the_units_route_agree_over_unseen_ground() {
+    use pharmakos_sim::pathing::estimate::{Speed, estimate};
+    let [mx, my] = MIDDLE;
+    let mut fogged = 0;
+    for (from, to) in [
+        ([mx - 40, my], [mx + 40, my]),
+        ([mx, my - 40], [mx + 8, my + 40]),
+        ([mx - 12, my - 6], [mx + 9, my + 5]),
+    ] {
+        let mut runner = having_seen(&a_way_beside(from, to));
+        let world = runner.world();
+        let graph = world.graph(OURS).expect("seat 0 plays");
+        let node = |at: [i32; 2]| world.surface().node_of(at[0], at[1]).expect("on the map");
+        let quoted = estimate(
+            graph.surface,
+            graph.clusters,
+            &mut world.new_scratch().expect("a scratch"),
+            node(from),
+            node(to),
+            graph.price.fog(),
+            Speed::commander_of(world),
+        )
+        .expect("the scratch serves")
+        .expect("a way");
+        let commander = world.commander_of(OURS).expect("a commander");
+        let by = on(world, from);
+        assert!(runner.world_mut().place_unit_directly(commander, by));
+        sent(&mut runner, commander, to);
+        let (own, priced) = costs(runner.world(), &route_of(runner.world(), commander));
+        assert_eq!(quoted.cost, priced, "{from:?} to {to:?}");
+        fogged += u32::from(quoted.fogged);
+        let speed = Speed::commander_of(runner.world()).cost_per_second;
+        let due = pharmakos_sim::pathing::estimate::ticks_for_cost(own, speed);
+        let bound = u32::try_from(quoted.ticks).expect("fits");
+        let took = play_until(&mut runner, bound, |world| {
+            world.router().arrived().contains(&row(world, commander))
+        });
+        let took = took.map(|ticks| i32::try_from(ticks).expect("fits"));
+        assert_eq!(took, due, "at each step's own cost, within {bound}");
+    }
+    assert!(fogged >= 2, "over ground never seen");
+}
+
+/// Decided: no fog price is walked. Over ground its seat has seen and over
+/// ground it has not, a unit arrives on the tick each step's own cost says.
+#[test]
+fn nobody_walks_slower_over_it() {
+    use pharmakos_sim::pathing::estimate::{Speed, ticks_for_cost};
+    let [mx, my] = MIDDLE;
+    let (from, to) = ([mx - 10, my], [mx + 10, my]);
+    for knows in [false, true] {
+        let mut runner = having_seen(&[]);
+        if knows {
+            runner.world_mut().know_ground_directly(OURS);
+        }
+        let commander = runner.world().commander_of(OURS).expect("a commander");
+        let by = on(runner.world(), from);
+        assert!(runner.world_mut().place_unit_directly(commander, by));
+        sent(&mut runner, commander, to);
+        let (own, priced) = costs(runner.world(), &route_of(runner.world(), commander));
+        assert_eq!(own < priced, !knows, "the price is on ground never seen");
+        let speed = Speed::commander_of(runner.world()).cost_per_second;
+        let due = ticks_for_cost(own, speed).expect("a time");
+        let took = play_until(&mut runner, 1_000, |world| stands(world, commander) == to);
+        assert_eq!(took, u32::try_from(due).ok(), "known: {knows}");
+    }
+}
+
+/// Play `ticks` ticks, and the ticks of them on which the unit in `row` was
+/// served a search or any unit looked round.
+fn asked(runner: &mut Runner, row: u32, ticks: u32) -> Vec<u32> {
+    let mut on = Vec::new();
+    for _ in 0..ticks {
+        let looks = runner.world().ways().counts().looks;
+        play(runner, 1, &mut Vec::new());
+        let world = runner.world();
+        let served = world.router().served_this_tick().contains(&row);
+        if served || world.ways().counts().looks > looks {
+            on.push(world.tick().raw());
+        }
+    }
+    on
+}
+
+/// Decided: no walk is asked for ever without something new. A unit walled in
+/// asks no more until its wait is over, and then again; and sooner when it is
+/// shown a column that changed.
+#[test]
+fn a_unit_shut_in_asks_again_only_on_something_new_or_after_its_wait() {
+    let (mut runner, commander, at) = on_a_floor(20, [0, 0]);
+    let mut ring = Vec::new();
+    for dy in -4..=4_i32 {
+        for dx in -4..=4_i32 {
+            if dx.abs().max(dy.abs()) == 4 {
+                let [x, y] = [at[0] + dx, at[1] + dy];
+                let top = top(runner.world(), [x, y]);
+                ring.extend((1..=4).map(|z| ([x, y, top + z], Material::STONE)));
+            }
+        }
+    }
+    set_voxels(&mut runner, &ring);
+    sent(&mut runner, commander, [at[0] + 14, at[1]]);
+    let row = row(runner.world(), commander);
+    let sealed = |world: &World| world.router().state(row) == WalkState::Sealed;
+    let first = play_until(&mut runner, 1_000, sealed);
+    assert!(first.is_some(), "it finds no way");
+    // The rest of what stands about it comes into its sight at its next look.
+    let _ = asked(&mut runner, row, A_DECISION);
+    for _ in 0..2 {
+        assert!(sealed(runner.world()));
+        let since = runner.world().ways().shut_since(row).expect("shut in");
+        let again = since + shut_in_wait();
+        let left = again - runner.world().tick().raw();
+        assert_eq!(asked(&mut runner, row, left), [again], "after its wait");
+        assert!(play_until(&mut runner, 1_000, sealed).is_some());
+        let _ = asked(&mut runner, row, A_DECISION);
+    }
+    // A column changes in its sight, and one that does not.
+    raise(&mut runner, &[[at[0] + 14, at[1]]]);
+    assert_eq!(asked(&mut runner, row, A_DECISION), []);
+    raise(&mut runner, &[[at[0] + 2, at[1] + 2]]);
+    assert!(!asked(&mut runner, row, A_DECISION).is_empty(), "news");
+    assert!(play_until(&mut runner, 1_000, sealed).is_some());
+    let _ = asked(&mut runner, row, A_DECISION);
+    assert!(sealed(runner.world()));
+    let left = shut_in_wait().div_euclid(2);
+    assert_eq!(asked(&mut runner, row, left), [], "and no more");
+}
+
+/// The columns `half` from `at` on a side of the square about it.
+fn square_round(at: [i32; 2], half: i32) -> Vec<[i32; 2]> {
+    (-half..=half)
+        .flat_map(|dy| (-half..=half).map(move |dx| [dx, dy]))
+        .filter(|[dx, dy]| dx.abs().max(dy.abs()) == half)
+        .map(|[dx, dy]| [at[0] + dx, at[1] + dy])
+        .collect()
+}
+
+/// Stone too high to climb on each of `columns`.
+fn walls_on(world: &World, columns: &[[i32; 2]]) -> Vec<([i32; 3], Material)> {
+    let on = |at: &[i32; 2]| {
+        let [x, y] = *at;
+        let top = top(world, *at);
+        (1..=4).map(move |z| ([x, y, top + z], Material::STONE))
+    };
+    columns.iter().flat_map(on).collect()
+}
+
+/// Send `unit` to `to` and play `ticks` ticks: on how many of them it asked for a
+/// way, and on how many it was shut in.
+fn asks_and_waits(runner: &mut Runner, unit: UnitId, to: [i32; 2], ticks: u32) -> (usize, u32) {
+    sent(runner, unit, to);
+    let row = row(runner.world(), unit);
+    let (mut asks, mut waits) = (0, 0);
+    for _ in 0..ticks {
+        asks += asked(runner, row, 1).len();
+        waits += u32::from(runner.world().ways().shut_since(row).is_some());
+    }
+    (asks, waits)
+}
+
+/// Decided: a column a unit has no room for is no news to it. A unit whose list
+/// was full before it met the wall round it, at the corner of four clusters,
+/// closes its borders and waits as any other does.
+#[test]
+fn a_unit_with_a_full_list_that_is_shut_in_waits() {
+    for goal in [[-14, -14], [0, -14], [-14, 0], [14, 14]] {
+        let (mut runner, commander, at) = on_a_floor(24, [-6, -1]);
+        let middle = [at[0] - 6, at[1] - 1];
+        assert_eq!(middle.map(|v| v.rem_euclid(32)), [0, 0], "a corner");
+        let bumps: Vec<_> = (0..=5)
+            .flat_map(|half| square_round(middle, half))
+            .collect();
+        raise(&mut runner, &bumps);
+        play(&mut runner, 2 * A_DECISION, &mut Vec::new());
+        let list = runner.world().ground_carried_by(commander).expect("a list");
+        let room = runner.world().rules().sensing().unit_ground_room.get();
+        assert_eq!(list.columns().len(), usize::try_from(room).unwrap());
+        let ring = walls_on(runner.world(), &square_round(middle, 2));
+        set_voxels(&mut runner, &ring);
+        let to = [middle[0] + goal[0], middle[1] + goal[1]];
+        let ticks = 10 * shut_in_wait();
+        let (asks, waits) = asks_and_waits(&mut runner, commander, to, ticks);
+        let counts = runner.world().ways().counts();
+        assert!(counts.no_room > 0, "{goal:?}: {counts:?}");
+        assert!(2 * waits > ticks, "{goal:?}: {waits} of {ticks}");
+        assert!(asks <= 100, "{goal:?}: {asks} asks");
+    }
+}
+
+/// The same of a unit at a Stake out of touch that sees more columns than its
+/// group has room for: what the group learns by letting another go is no news.
+#[test]
+fn a_unit_shut_in_at_a_stake_with_a_full_list_waits() {
+    let (mut runner, commander, at) = on_a_floor(24, [0, 0]);
+    let place = on(runner.world(), at);
+    let post = stake(runner.world_mut(), OURS, place);
+    play(&mut runner, A_DECISION, &mut Vec::new());
+    // A trench shuts it in, over which it sees.
+    let mut trench = Vec::new();
+    for [x, y] in square_round(at, 2) {
+        let top = top(runner.world(), [x, y]);
+        trench.extend((0..4).map(|z| ([x, y, top - z], Material::AIR)));
+    }
+    set_voxels(&mut runner, &trench);
+    let bumps: Vec<_> = (3..=11).flat_map(|half| square_round(at, half)).collect();
+    raise(&mut runner, &bumps);
+    play(&mut runner, 2 * A_DECISION, &mut Vec::new());
+    let room = runner.world().rules().sensing().group_ground_room.get();
+    let list = runner.world().ground_kept_at(post).expect("a list");
+    assert_eq!(list.columns().len(), usize::try_from(room).unwrap());
+    let dropped = runner.world().grounds().dropped();
+    let ticks = 10 * shut_in_wait();
+    let to = [at[0] + 20, at[1]];
+    let (asks, waits) = asks_and_waits(&mut runner, commander, to, ticks);
+    assert!(runner.world().grounds().dropped() > dropped, "still full");
+    assert!(2 * waits > ticks, "{waits} of {ticks}");
+    assert!(asks <= 100, "{asks} asks");
+}
+
+/// Step `world`, outside a Push, `ticks` times: units walk where they were sent
+/// and no program sends them anywhere else.
+fn walk(world: &mut World, ticks: u32) {
+    let mut enc = Enc::with_capacity(0);
+    for _ in 0..ticks {
+        world.step(&mut enc).expect("the tick runs");
+    }
+}
+
+/// Send the unit `unit` to the column `to`.
+fn send(world: &mut World, unit: UnitId, to: [i32; 2]) {
+    let (row, to) = (row(world, unit), on(world, to));
+    world.send_unit_directly(row, to);
+}
+
+/// Thirty floors of one height, each in a cluster of its own, that both seats
+/// know of; a wall nobody saw across the middle of each; and a raider on each
+/// of the first `ours` for seat 0 and on each of the next `theirs` for seat 1,
+/// all sent across at once. The world is outside a Push, so nobody sees or tells
+/// anything, and its cores carry thirty raiders.
+fn thirty_floors(ours: usize, theirs: usize) -> (World, Vec<UnitId>) {
+    let mut message = rules().message().clone();
+    let power = message.power.as_mut().expect("a power block");
+    power.core_surplus_kw = 100;
+    power.map_ceiling_kw = 1_000;
+    let powered = RulesTable::from_message(&message).expect("a table");
+    let mut world = world_by(powered, 2, LONG);
+    let floors: Vec<[i32; 2]> = (0..30)
+        .map(|n: i32| [80 + (n % 6) * 40, 112 + n.div_euclid(6) * 40])
+        .collect();
+    let make = |world: &mut World, edits: Vec<([i32; 3], Material)>| {
+        for edits in edits.chunks(256) {
+            for &(at, material) in edits {
+                let by = None;
+                let edit = VoxelEdit::Set { at, material, by };
+                world.request_voxel_edit(edit).expect("filed");
+            }
+            walk(world, 1);
+        }
+    };
+    for at in &floors {
+        let edits = levelled(&world, *at, 6);
+        make(&mut world, edits);
+    }
+    world.know_ground_directly(OURS);
+    world.know_ground_directly(THEIRS);
+    for at in &floors {
+        let edits = bar(&world, *at, 1, 4);
+        make(&mut world, edits);
+    }
+    let seats = [OURS].repeat(ours);
+    let seats = seats.into_iter().chain([THEIRS].repeat(theirs));
+    let mut raiders = Vec::new();
+    for (seat, at) in seats.zip(&floors) {
+        let (home, by) = (core(&world, seat), on(&world, [at[0] - 3, at[1]]));
+        let raider = world.field_unit(seat, home, UnitKind::Raider, by);
+        raiders.push(raider.expect("a raider"));
+    }
+    for (raider, at) in raiders.iter().zip(&floors) {
+        send(&mut world, *raider, [at[0] + 5, at[1]]);
+    }
+    (world, raiders)
+}
+
+/// The units of `raiders` that wait to look round.
+fn looking(world: &World, raiders: &[UnitId]) -> usize {
+    let state = |unit: &&UnitId| world.router().state(row(world, **unit));
+    let looks = |unit: &&UnitId| state(unit) == WalkState::Looking;
+    raiders.iter().filter(looks).count()
+}
+
+/// Decided: `sensing.surprise_searches_per_tick` bounds the looks round of a
+/// tick, for all the seats together, with thirty units refused at once; and
+/// every one of them has its turn.
+#[test]
+fn no_more_than_the_rows_searches_run_in_a_tick() {
+    let row = u64::from(rules().sensing().surprise_searches_per_tick.get());
+    let (mut world, raiders) = thirty_floors(15, 15);
+    let (mut most, mut waiting) = (0, 0);
+    for _ in 0..400 {
+        let before = world.ways().counts().looks;
+        walk(&mut world, 1);
+        most = most.max(world.ways().counts().looks - before);
+        waiting = waiting.max(looking(&world, &raiders));
+    }
+    let counts = world.ways().counts();
+    println!("thirty refused at once: {counts:?}, {waiting} waiting together");
+    assert!(waiting >= 25, "refused at once: {waiting}");
+    assert_eq!(most, row);
+    assert_eq!(looking(&world, &raiders), 0, "each had its turn");
+    // Two seats of fifteen: the last of a seat's waits its fifteenth turn.
+    assert!(counts.longest_wait <= 2 * 15, "{counts:?}");
+}
+
+/// Decided: what thirty units learnt at once and tell at once is taken into
+/// their seats' grounds two clusters a tick, as any news is, and a look round
+/// leaves no mark on its seat's graph.
+#[test]
+fn no_more_than_the_rows_clusters_are_mended_in_a_tick() {
+    let (mut world, raiders) = thirty_floors(15, 15);
+    let clusters = world.grounds().grid().clusters();
+    let digests = |world: &World| -> Vec<u64> {
+        let of = |seat| (0..clusters).map(move |c| ground(world, seat).cluster_digest(c));
+        [OURS, THEIRS].into_iter().flat_map(of).collect()
+    };
+    let as_it_knows = |world: &World| {
+        [OURS, THEIRS].into_iter().all(|seat| {
+            let graph = world.graph(seat).expect("it plays");
+            let ground = ground(world, seat);
+            (0..graph.surface.node_count()).all(|column| {
+                let known = ground.column(column).expect("on the map");
+                graph.surface.top(column) == i32::from(known.top)
+            })
+        })
+    };
+    let before = digests(&world);
+    walk(&mut world, 200);
+    let carries = |raider: &&UnitId| world.ground_carried_by(**raider).is_some();
+    let met = raiders.iter().filter(carries).count();
+    let looks = world.ways().counts().looks;
+    assert!(met >= 25 && looks >= 25, "met: {met}, looks round: {looks}");
+    assert_eq!(digests(&world), before, "and their seats heard nothing");
+    assert!(as_it_knows(&world));
+    let mut runner = pushing(world);
+    for (at, raider) in raiders.iter().enumerate() {
+        let seat = if at < 15 { OURS } else { THEIRS };
+        let home = at_stake(runner.world(), core(runner.world(), seat));
+        assert!(runner.world_mut().place_unit_directly(*raider, home));
+    }
+    let row = usize::try_from(rules().sensing().ground_clusters_per_tick.get()).unwrap();
+    let (mut before, mut most, mut all) = (before, 0, 0);
+    for _ in 0..60 {
+        play(&mut runner, 1, &mut Vec::new());
+        let after = digests(runner.world());
+        let changed = before.iter().zip(&after).filter(|(a, b)| a != b).count();
+        (most, all) = (most.max(changed), all + changed);
+        before = after;
+    }
+    assert!(all >= 25, "their news reached it: {all} clusters");
+    assert_eq!(most, row);
+    assert!(as_it_knows(runner.world()));
+}
+
+/// Decided: the looks' places are dealt as the ground's turns are, so when a
+/// seat's unit looks says nothing of what the other seats' units wait for.
+#[test]
+fn a_seats_search_turn_comes_whatever_the_others_ask() {
+    let looks = |theirs: usize| {
+        let (mut world, raiders) = thirty_floors(3, theirs);
+        let mut turns = Vec::new();
+        let mut waited = [false; 3];
+        for tick in 0..200 {
+            walk(&mut world, 1);
+            for (at, raider) in raiders.iter().take(3).enumerate() {
+                let waits = world.router().state(row(&world, *raider)) == WalkState::Looking;
+                if waited[at] && !waits {
+                    turns.push((tick, at));
+                }
+                waited[at] = waits;
+            }
+        }
+        turns
+    };
+    let alone = looks(0);
+    assert!(alone.len() >= 3, "each of the three looked: {alone:?}");
+    assert_eq!(looks(27), alone);
+}
+
+/// Ruled: a unit walks on what its seat knows and is still held to the ground.
+/// With craters and walls going up all over that nobody is told of, no unit
+/// takes a step the ground it stands on refuses.
+#[test]
+fn no_step_is_taken_the_true_ground_refuses() {
+    let (mut world, raiders) = thirty_floors(15, 15);
+    let mut draw = 0x5E77_1E03_u64;
+    let mut below = |limit: i32| {
+        draw ^= draw << 13;
+        draw ^= draw >> 7;
+        draw ^= draw << 17;
+        i32::try_from(draw % u64::try_from(limit).unwrap()).unwrap()
+    };
+    let mut steps = 0;
+    for tick in 0..600 {
+        if tick % 60 == 0 {
+            for raider in &raiders {
+                let [x, y] = stands(&world, *raider);
+                let to = [x + below(81) - 40, y + below(81) - 40].map(|c| c.clamp(8, 375));
+                send(&mut world, *raider, to);
+            }
+        }
+        // Ground gone under a walker's next steps, and a wall across them.
+        let near = stands(&world, raiders[usize::try_from(below(30)).unwrap()]);
+        let at = [near[0] + below(9) - 4, near[1] + below(9) - 4];
+        if tick % 8 == 0 {
+            let edit = VoxelEdit::Crater {
+                centre: [at[0], at[1], top(&world, at)],
+                radius: 2,
+                by: None,
+            };
+            world.request_voxel_edit(edit).expect("filed");
+        } else if tick % 8 == 4 {
+            let wall = bar(&world, at, 1, 2);
+            for (at, material) in wall {
+                let by = None;
+                let edit = VoxelEdit::Set { at, material, by };
+                world.request_voxel_edit(edit).expect("filed");
+            }
+        }
+        let before = world.surface().clone();
+        let from: Vec<_> = raiders.iter().map(|r| stands(&world, *r)).collect();
+        walk(&mut world, 1);
+        for (raider, from) in raiders.iter().zip(from) {
+            let to = stands(&world, *raider);
+            if to == from {
+                continue;
+            }
+            steps += 1;
+            let node = |at: [i32; 2]| before.node_of(at[0], at[1]).expect("on the map");
+            let step = before.step_cost_between(node(from), node(to));
+            assert!(step.is_some(), "tick {tick}: {from:?} to {to:?}");
+        }
+    }
+    let counts = world.ways().counts();
+    println!("{steps} steps, {counts:?}");
+    assert!(steps > 500 && counts.refused > 100, "{steps}, {counts:?}");
+}
+
+/// A drone chooses where to stand over the ground it knows, and it knows each
+/// column it works in the tick it works it. The drones of a Stake cut off from its
+/// core, whose seat hears nothing of the walls they raise, close the ring they
+/// stand in.
+#[test]
+fn drones_out_of_touch_close_the_ring_they_stand_in() {
+    let mut runner = pushing(world_of(2, LONG));
+    let [mx, my] = MIDDLE;
+    let floor = level(&mut runner, MIDDLE, 8);
+    let middle = on(runner.world(), MIDDLE);
+    let world = runner.world_mut();
+    let post = world
+        .place_beacon_directly(OURS, middle, MandateKind::Build, PRIORITY_NORMAL)
+        .expect("a Stake");
+    let side = |min: [i32; 2], max: [i32; 2]| {
+        let at = |v: i32| i16::try_from(v).expect("on the map");
+        let column = |[x, y]: [i32; 2]| [at(mx + x), at(my + y)];
+        WallBox {
+            columns: ColumnBox::new(column(min), column(max)).expect("a box"),
+            floor: at(floor),
+            top: at(floor + 3),
+        }
+    };
+    let sides = [
+        side([-4, -4], [4, -4]),
+        side([-4, 4], [4, 4]),
+        side([-4, -3], [-4, 3]),
+        side([4, -3], [4, 3]),
+    ];
+    for wall in sides {
+        let [x, y] = wall.columns.min_column();
+        let anchor = on(world, [i32::from(x), i32::from(y)]);
+        world.add_wall_target(post, anchor, wall).expect("room");
+    }
+    world.set_site_funds_directly(post, Money::new(0), Money::new(1_000));
+    for _ in 0..2 {
+        unit(world, post, UnitKind::BuildDrone, middle);
+    }
+    let ring: Vec<_> = (-4..=4_i32)
+        .flat_map(|x| (-4..=4_i32).map(move |y| [x, y]))
+        .filter(|[x, y]| x.abs().max(y.abs()) == 4)
+        .map(|[x, y]| [mx + x, my + y])
+        .collect();
+    let stands = |world: &World| {
+        let kept = world.ground_kept_at(post);
+        for at in ring.iter().filter(|at| top(world, **at) > floor) {
+            let column = number(world, *at);
+            let known = kept.as_ref().and_then(|list| {
+                let rows = list.columns();
+                rows.iter().find(|row| row.column == column).copied()
+            });
+            let known = known.map(|row| i32::from(row.what.top));
+            assert_eq!(known, Some(top(world, *at)), "{at:?}");
+        }
+        ring.iter().all(|at| top(world, *at) >= floor + 3)
+    };
+    let took = play_until(&mut runner, 6_000, stands);
+    let world = runner.world();
+    let low: Vec<_> = ring
+        .iter()
+        .filter(|at| top(world, **at) < floor + 3)
+        .collect();
+    assert!(took.is_some(), "never raised: {low:?}");
+    let told = ring.iter().filter(|at| told(world, **at).is_some()).count();
+    assert_eq!(told, 0, "and its seat was told of none of it");
+}
+
+/// A unit that found no way in, and so walks the long way round a border it took
+/// for closed, turns back when it sees a wall of the ring come down.
+#[test]
+fn a_unit_on_the_long_way_round_turns_back_when_a_wall_falls() {
+    let mut runner = pushing(world_of(2, LONG));
+    // The ring's west side is the first file of its cluster.
+    let inside = [195, 200];
+    let floor = level(&mut runner, inside, 16);
+    runner.world_mut().know_ground_directly(OURS);
+    let commander = runner.world().commander_of(OURS).expect("a commander");
+    let by = on(runner.world(), [183, 200]);
+    assert!(runner.world_mut().place_unit_directly(commander, by));
+    let ring: Vec<_> = (-3..=3_i32)
+        .flat_map(|x| (-3..=3_i32).map(move |y| [x, y]))
+        .filter(|[x, y]| x.abs().max(y.abs()) == 3)
+        .flat_map(|[x, y]| (1..=3).map(move |z| [inside[0] + x, inside[1] + y, floor + z]))
+        .map(|at| (at, Material::STONE))
+        .collect();
+    set_voxels(&mut runner, &ring);
+    sent(&mut runner, commander, inside);
+    let row = row(runner.world(), commander);
+    let turned_away = |world: &World| {
+        !world.ways().closed(row).is_none() && world.router().state(row) == WalkState::Walking
+    };
+    play_until(&mut runner, 2_400, turned_away).expect("it goes the long way round");
+    let [x, y] = stands(runner.world(), commander);
+    // The wall nearest to it.
+    let gap = [192, y.clamp(inside[1] - 2, inside[1] + 2)];
+    println!("it stands on {x}, {y}; the gap is {gap:?}");
+    let open: Vec<_> = (1..=3)
+        .map(|z| ([gap[0], gap[1], floor + z], Material::AIR))
+        .collect();
+    set_voxels(&mut runner, &open);
+    let there = |world: &World| stands(world, commander) == inside;
+    let took = play_until(&mut runner, 400, there);
+    assert!(took.is_some(), "{:?}", stands(runner.world(), commander));
 }

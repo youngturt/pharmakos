@@ -120,7 +120,7 @@ pub enum EventKind {
     /// `seat_eliminated` line follows. `value` is 1 (it was the commander's
     /// death count for the Push while a commander came back).
     CommanderDied,
-    /// A unit was parked as sealed in: no route to its destination exists
+    /// A unit was parked as sealed in: it knows of no way to its destination
     /// (item 60, "park and report").
     UnitSealedIn,
     /// A seat sealed a playbook. `value` carries the route's length in steps.
@@ -168,7 +168,7 @@ pub enum EventKind {
     /// carries which exit it was: the commander reached the safest own beacon;
     /// there was no living own beacon to walk to (the line then lands on the
     /// same tick as its `reflex_fired`); the beacon it was walking to died on
-    /// the way; or no route to it exists and the walker was parked (item 60,
+    /// the way; or no way to it is known and the walker was parked (item 60,
     /// with its own `unit_sealed_in` beside this line). Splitting them is
     /// additive and costs a wire id, so it waits for a reader that needs it.
     ReflexCleared,

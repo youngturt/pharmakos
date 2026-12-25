@@ -86,9 +86,7 @@ use std::path::PathBuf;
 
 /// What a walk of seat 0's is asked of.
 fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
-    world
-        .ground(SeatId::new(0), pharmakos_sim::pathing::Purpose::Walk)
-        .expect("seat 0 plays")
+    world.ground(SeatId::new(0)).expect("seat 0 plays")
 }
 
 /// The seed the preset plays: `sim3a`'s search's finding when it was run

@@ -678,6 +678,12 @@ the ground. No other line of a report moved, and the verifier's version stands. 
 `demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved
 with it.
 
+**A unit's ways are kept (`SNAPSHOT_VERSION` 33; M7's `sense1c-walk`).** Every `report_hash` moved, by
+the snapshot's encoding alone: the borders a unit took for closed, the units shut in, their news and
+the seats' places in the turn. No other line of a report moved, and the verifier's version stands. The
+gateway's `demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five reports
+moved with it.
+
 **One list of the seat's guns, and a feature's height (`VERIFIER_VERSION` 0.1.0-s4.20,
 `REPORT_HASH_DOMAIN` `/11`; M7's `sense2b`).** Every `report_hash` moved, by the version (input 4)
 and by the domain, which went from `gp.api.v1/report/10` to `/11` because the seat's view gained the

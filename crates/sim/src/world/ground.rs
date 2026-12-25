@@ -13,17 +13,16 @@
 //!
 //! Survey asks a seat's ground which cells are explored ([`crate::survey`]),
 //! and what the seat is told of a way is asked of the graph over it
-//! ([`crate::pathing::graph`]). No unit walks by it yet.
+//! ([`crate::pathing::graph`]).
 
-use super::World;
+use super::{World, graphs_for};
 use crate::events::{Emission, EventKind};
 use crate::ground::{
-    Ask, Column, Grid, GroundBlocks, GroundList, GroundRooms, GroundTables, Learnt, SeatGround,
-    column_as_seen,
+    Ask, Column, Grid, GroundBlocks, GroundList, GroundRooms, GroundTables, Learnt, Made,
+    SeatGround, Word, Wrote, column_as_seen,
 };
 use crate::knowledge::AssetId;
 use crate::math::fixed::Fx;
-use crate::pathing::graph::{Graph, SeatGraph};
 use crate::picture::{Holder, NO_HOLDER};
 use crate::rules::RulesTable;
 use crate::sight::Sensor;
@@ -49,32 +48,47 @@ pub(crate) fn ground_rooms_of(
     }
 }
 
-/// Every column of the map as it was generated, in [`Grid::column`]'s order.
-/// `voxels` is the map before any edit.
+/// The map as it was generated. `voxels` is the map before any edit.
 pub(crate) fn made_columns(
     grid: Grid,
     voxels: &VoxelStore,
     surface: &GeneratedSurface,
     features: &crate::features::FeatureTable,
-) -> Vec<Column> {
+) -> Made {
     let read = |[x, y]: [i32; 2], feature: Option<&crate::features::Feature>| {
         // E7: rule: a column with no ground tops out at -1, as the pathing surface has it
         let top = surface.top(x, y).unwrap_or(-1);
         column_as_seen(None, [x, y], top, voxels, feature)
     };
-    let mut made: Vec<Column> = (0..grid.columns())
+    let ore_down = |[x, y]: [i32; 2], top: i32| {
+        (0..crate::features::SEAM_DEPTH_VOXELS)
+            .take_while(|depth| {
+                let held = voxels.get([x, y, top.saturating_sub(*depth)]);
+                held.is_some_and(|held| held.ore_richness().is_some())
+            })
+            .fold(0_i32, |deep, _| deep.saturating_add(1))
+    };
+    let mut ore: Vec<(u32, i32)> = Vec::new();
+    let mut columns: Vec<Column> = (0..grid.columns())
         .map_while(|column| grid.place(column))
         .map(|at| read(at, None))
         .collect();
     for feature in features.features() {
         for at in &feature.footprint {
-            let column = grid.column(at.x, at.y).map(crate::math::index::row);
-            if let Some(slot) = column.and_then(|column| made.get_mut(column)) {
+            let Some(column) = grid.column(at.x, at.y) else {
+                continue;
+            };
+            if let Some(slot) = columns.get_mut(crate::math::index::row(column)) {
                 *slot = read([at.x, at.y], Some(feature));
+            }
+            if feature.kind == crate::features::FeatureKind::Seam {
+                ore.push((column, ore_down([at.x, at.y], at.top)));
             }
         }
     }
-    made
+    // A column lies in one feature, so the ids are distinct.
+    ore.sort_unstable();
+    Made { columns, ore }
 }
 
 /// Whose list a telling reads: a unit's by its row, or a group's.
@@ -158,7 +172,8 @@ impl World {
             .then(|| self.features.at_column(x, y))
             .flatten()
             .and_then(|index| self.features.get(index));
-        column_as_seen(Some((seat, made)), [x, y], top, &self.voxels, feature)
+        let here = self.grounds.made_at(x, y, top);
+        column_as_seen(Some((seat, made, here)), [x, y], top, &self.voxels, feature)
     }
 
     /// Hold every column of the map against what each seat knows of it: what a
@@ -192,11 +207,22 @@ impl World {
                 && let Some(at) = self.grounds.grid().place(column)
             {
                 let row = self.as_seen_now(seat, column, at);
-                self.lay_ground(seat, row);
+                self.lay_ground(seat, row, Word::Seen);
             }
         }
         for cell in 0..self.grounds.grid().cells() {
             self.grounds.see(seat, cell);
+        }
+    }
+
+    /// [`World::tell_ground_directly`], and every turn taken at once, each
+    /// cluster mended in its own: the seat walks by the map as it stands, with
+    /// no fog price on it. For a harness, whose layout went up out of sight.
+    pub fn know_ground_directly(&mut self, seat: SeatId) {
+        self.tell_ground_directly(seat);
+        while let Some(cluster) = self.take_a_turn(seat) {
+            self.mend_the_graphs();
+            self.wake_those_near(seat, cluster);
         }
     }
 
@@ -248,8 +274,7 @@ impl World {
     /// the others were told.
     ///
     /// The seat's graph is mended with the cluster its turn took
-    /// ([`crate::pathing::graph`]), once a seat and tick, beside the true
-    /// graph, which this tick's edits have already mended.
+    /// ([`crate::pathing::graph`]), once a seat and tick.
     pub(super) fn take_ground_turns(&mut self) {
         let places = self.rules.sensing().ground_clusters_per_tick.get();
         let first = u64::from(self.tick.raw()).saturating_mul(u64::from(places));
@@ -262,31 +287,47 @@ impl World {
             let Some(seat) = turn else {
                 return;
             };
-            let taken = self.grounds.take_turn(SeatId::new(seat));
-            if let Some(cluster) = taken
-                && let Some(graph) = self.seat_graphs.get_mut(usize::from(seat))
-            {
-                graph.take(&self.grounds, SeatId::new(seat), cluster);
+            if let Some(cluster) = self.take_a_turn(SeatId::new(seat)) {
+                self.wake_those_near(SeatId::new(seat), cluster);
             }
         }
-        let truth = Graph::clear(&self.surface, &self.clusters);
+        self.mend_the_graphs();
+    }
+
+    /// `seat`'s oldest waiting cluster changes in its ground, and its graph is
+    /// marked there. The cluster, or `None` where nothing waits.
+    fn take_a_turn(&mut self, seat: SeatId) -> Option<u32> {
+        let cluster = self.grounds.take_turn(seat)?;
+        if let Some(graph) = self.seat_graphs.get_mut(usize::from(seat.raw())) {
+            graph.take(&self.grounds, seat, cluster);
+        }
+        Some(cluster)
+    }
+
+    /// Mend each seat's graph where its turns marked it.
+    fn mend_the_graphs(&mut self) {
         for graph in &mut self.seat_graphs {
-            graph.mend(truth, &mut self.scratch);
+            graph.mend(&mut self.scratch);
         }
     }
 
-    /// Build each seat's graph again from its restored ground, once the true
-    /// one is built.
+    /// Build each seat's graph again from its restored ground: the first seat's
+    /// whole, and each other's from it.
     pub(super) fn rebuild_seat_graphs(&mut self) {
-        let truth = Graph::clear(&self.surface, &self.clusters);
-        let seats = crate::math::index::row(self.seats.len());
-        self.seat_graphs.truncate(seats);
-        while self.seat_graphs.len() < seats {
-            self.seat_graphs
-                .push(SeatGraph::copied(&self.surface, &self.clusters));
+        let graphs = graphs_for(self.seats.len());
+        self.seat_graphs.truncate(graphs);
+        while self.seat_graphs.len() < graphs
+            && let Some(one) = self.seat_graphs.first().cloned()
+        {
+            self.seat_graphs.push(one);
         }
-        for (seat, graph) in (0..=u8::MAX).zip(&mut self.seat_graphs) {
-            graph.rebuild(&self.grounds, SeatId::new(seat), truth, &mut self.scratch);
+        let Some((first, others)) = self.seat_graphs.split_first_mut() else {
+            return;
+        };
+        let ground = |seat: u8| (&self.grounds, SeatId::new(seat));
+        first.rebuild(&self.surface, ground(0), &mut self.scratch);
+        for (seat, graph) in (1..=u8::MAX).zip(others) {
+            graph.rebuild_beside(first, ground(seat), &mut self.scratch);
         }
     }
 
@@ -360,7 +401,7 @@ impl World {
                 }
                 if let Some(column) = self.grounds.grid().column(found, y) {
                     let row = self.as_seen_now(seat, column, [found, y]);
-                    self.lay_ground(seat, row);
+                    self.lay_ground(seat, row, Word::Seen);
                 }
             }
         }
@@ -377,8 +418,8 @@ impl World {
 
     /// `seat` is told `row`: it waits its turn, and the seat's sensors are asked
     /// about the column again only while it stands otherwise.
-    fn lay_ground(&mut self, seat: SeatId, row: Learnt) {
-        if self.grounds.lay(seat, row)
+    fn lay_ground(&mut self, seat: SeatId, row: Learnt, word: Word) {
+        if self.grounds.lay(seat, row, word)
             && let Some(at) = self.grounds.grid().place(row.column)
         {
             let truth = self.true_column(seat, at);
@@ -386,18 +427,64 @@ impl World {
         }
     }
 
-    /// `holder`, a unit or a group, learns `row`.
-    fn list_learns(&mut self, holder: Holder, row: Learnt) {
-        match holder {
-            Holder::Unit(b) => {
-                self.grounds.unit_learns(b, row);
+    /// `holder` learns `row`: a unit or a group into its list, and a seat into
+    /// its queue. `false` where a list had no room for it, or made room by
+    /// letting another column go.
+    ///
+    /// A unit, or those that stand with the group, have news of their way where
+    /// the column stands higher or lower than the holder knew
+    /// ([`World::has_news`]). What a full group learns by letting another column
+    /// go is none: in sight of more than it can hold it would have news for ever.
+    fn list_learns(&mut self, holder: Holder, row: Learnt, word: Word) -> bool {
+        let known = self
+            .claimed(holder)
+            .and_then(|(blocks, b)| blocks.of(b, row.column))
+            .map(|held| held.what);
+        let wrote = match holder {
+            Holder::Unit(b) => self.grounds.unit_learns(b, row, word),
+            Holder::Group(b) => self.grounds.group_learns(b, row, word),
+            Holder::Seat(seat) => {
+                self.lay_ground(seat, row, word);
+                return true;
             }
-            Holder::Group(b) => {
-                self.grounds.group_learns(b, row);
-            }
-            // E7: a seat keeps no list; what it is told waits in its queue
-            Holder::Seat(seat) => self.lay_ground(seat, row),
+        };
+        let known = known.or_else(|| {
+            let seat = self.seat_of_holder(holder)?;
+            Some(self.grounds.ground(seat, row.column))
+        });
+        if wrote == Wrote::Learnt
+            && let Some(known) = known
+            && known.top != row.what.top
+        {
+            self.has_news(holder, row.what.top < known.top);
         }
+        matches!(wrote, Wrote::Learnt | Wrote::Known)
+    }
+
+    /// `holder` learns how the column at `at` stands now, where that is
+    /// otherwise than it knows: a unit's or a group's list by the rule of a look
+    /// ([`World::list_looks`]), which holds the columns the seat's ground has
+    /// wrong. `false` as [`World::list_learns`] answers it.
+    pub(super) fn learn_column(&mut self, seat: SeatId, holder: Holder, at: [i32; 2]) -> bool {
+        let [x, y] = at;
+        let Some(column) = self.grounds.grid().column(x, y) else {
+            return true;
+        };
+        let news = match holder {
+            Holder::Seat(seat) => self.grounds.asks(Ask::Unheard, seat, column),
+            Holder::Unit(_) | Holder::Group(_) => {
+                self.claim_ground(holder);
+                self.grounds.asks(Ask::Wrong, seat, column)
+                    || self
+                        .claimed(holder)
+                        .is_some_and(|(blocks, b)| blocks.of(b, column).is_some())
+            }
+        };
+        if !news {
+            return true;
+        }
+        let row = self.as_seen_now(seat, column, at);
+        self.list_learns(holder, row, Word::Seen)
     }
 
     /// Keep `holder`'s block for the unit or the group it is, emptying it if it
@@ -458,7 +545,7 @@ impl World {
             }
             if held.seen < now && sensor.sees_ground(&self.surface, x, y) {
                 let row = self.as_seen_now(seat, held.column, [x, y]);
-                self.list_learns(holder, row);
+                self.list_learns(holder, row, Word::Seen);
             }
         }
         for y in y0..=y1 {
@@ -480,7 +567,7 @@ impl World {
                     Holder::Seat(_) => false,
                 };
                 let row = self.as_seen_now(seat, column, [found, y]);
-                self.list_learns(holder, row);
+                self.list_learns(holder, row, Word::Seen);
                 if spent {
                     return;
                 }
@@ -656,7 +743,7 @@ impl World {
             let Some(row) = self.list(source).get(at).copied() else {
                 break;
             };
-            self.list_learns(to, row);
+            self.list_learns(to, row, Word::PassedOn);
         }
         for cell in 0..self.grounds.grid().cells() {
             let Some((blocks, b)) = self.blocks_of(source) else {
@@ -718,6 +805,7 @@ impl World {
             .copied()
             .is_some_and(|home| self.carries_explored(row, home));
         self.grounds.unit_told(row, keeps);
+        self.begin_again(row);
     }
 
     /// What `holder`, a unit's list or a group's, knows of the ground, told to
@@ -864,4 +952,38 @@ fn middles(x: [i32; 2], y: [i32; 2]) -> impl Iterator<Item = [i32; 2]> {
             .take_while(move |middle| *middle <= high)
     };
     along(y).flat_map(move |y| along(x).map(move |x| [x, y]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{MatchSettings, World, WorldConfig};
+    use crate::default_rules_path;
+    use crate::rules::RulesTable;
+    use crate::voxels::Material;
+
+    /// What the map made is told as deep as any seam, any skin and a voxel
+    /// below them go.
+    #[test]
+    fn what_the_map_made_at_a_height_is_what_it_made() {
+        let path = default_rules_path().unwrap_or_else(|| panic!("no rules table"));
+        let world = World::new(&WorldConfig {
+            match_seed: 0x00F1_2E00_5E45_0001,
+            seats: 3,
+            rules: RulesTable::load(&path).unwrap_or_else(|error| panic!("{error}")),
+            match_settings: MatchSettings::default(),
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
+        for column in 0..world.grounds.grid().columns() {
+            let Some([x, y]) = world.grounds.grid().place(column) else {
+                panic!("{column} is off the map");
+            };
+            let top = i32::from(world.grounds.made(x, y).top);
+            for z in (top - 5)..=(top + 1) {
+                let held = world.voxels.get([x, y, z]).unwrap_or(Material::AIR);
+                if !held.is_bedrock() {
+                    assert_eq!(world.grounds.made_at(x, y, z), held, "at {x}, {y}, {z}");
+                }
+            }
+        }
+    }
 }

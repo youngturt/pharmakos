@@ -26,9 +26,9 @@
 // once. It is home in round 2, and
 // the find is told then (`enemy_beacon_found`, tick 7011). In each later
 // Push the scouts renew the core's sighting and come home before the Lull
-// to tell it: the first `sighting_refreshed` is tick 15371, in round 2, and
-// the events log carries every later one (three in all: one in round 2, two
-// in round 3, the last on tick 24966), so the seat holds the sighting inside
+// to tell it: the first `sighting_refreshed` is tick 15351, in round 2, and
+// the events log carries every later one (three in all: two in round 2, one
+// in round 3, on tick 24946), so the seat holds the sighting inside
 // the window at the Lulls of rounds 2 and 3 although each of those Pushes is
 // longer than it. The walks home cost the scan its time: the area is no
 // longer reported surveyed. Before `sense1b` the find was told on sight,

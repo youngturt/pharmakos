@@ -12,10 +12,8 @@
 //! for no seat, holds a [`Land`], which has no graph. The sim
 //! asks it from the decision phase; the gateway asks the same functions over
 //! its hosted world with its own scratch (`resolve_refs`), so there is one rule
-//! and not two that agree. The graph differs by purpose
-//! ([`crate::pathing::graph::Purpose`]): a step is bound over the ground units
-//! walk, and a seat is told of the ground it knows, so the gateway's pick is
-//! the sim's wherever the seat knows the ground as it stands. The predicates a pick filters by -- [`matches_pick`],
+//! and not two that agree. The graph is the seat's own,
+//! which its units walk by, so the gateway's pick is the sim's. The predicates a pick filters by -- [`matches_pick`],
 //! [`on_candidate`], [`generator_on`] and the sphere test [`anchor_in_sphere`]
 //! -- are public for the same reason, so a preview counts candidates with the
 //! sim's own rule rather than a restatement of it (decisions-log items 133 (3)
@@ -77,9 +75,8 @@
 //!
 //! Liveness reads the **live** world, as the adopted design accepts for this
 //! stage (targeting.md, "Descriptions"; decisions-log item 108 (1)).
-//! Reachability, and the walk's price, are asked of the ground's graph: the
-//! true ground's for a choice a unit walks to, and the seat's own for a time it
-//! is told ([`crate::pathing::graph::Purpose`]; M7's `sense1c-graph`).
+//! Reachability, and the walk's price, are asked of the graph of the ground the
+//! seat knows ([`crate::pathing::graph`]; M7's `sense1c-walk`).
 //!
 //! # The sphere first
 //!
@@ -226,8 +223,7 @@ pub struct Land<'a> {
 }
 
 /// Everything the resolver reads, borrowed from one world: its [`Land`], and
-/// the graph its ways are asked of, which [`World::ground`] chooses by the seat
-/// and the purpose it is given.
+/// the graph its ways are asked of, which [`World::ground`] chooses by the seat.
 ///
 /// The estimator's scratch is passed beside it, which is what lets a caller
 /// holding only a `&World` (a gateway preview) bring its own.
@@ -1357,8 +1353,7 @@ pub struct Stone {
 /// key is under the stone's cost, at most the map's, and computes one `h` a
 /// column it reaches, each costing one octile a sphere that listed a site.
 ///
-/// The terrain is the graph's the ground was asked with, the true one for a
-/// step that is about to walk to the stone.
+/// The terrain is the graph's the ground was asked with: the asking seat's.
 ///
 /// Answers the stone and how many legal sites it weighed; or that there is
 /// no legal site, before any search; or that the feature is out of the

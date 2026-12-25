@@ -28,7 +28,7 @@ use pharmakos_sim::events::{Event, EventKind};
 use pharmakos_sim::interpreter::{Action, Plan, Row};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::{Fx, Sq};
-use pharmakos_sim::math::quantity::Damage;
+use pharmakos_sim::math::quantity::{Damage, Money};
 use pharmakos_sim::pathing::route::{Surcharge, Zone, route, route_with};
 use pharmakos_sim::pathing::search::Scratch;
 use pharmakos_sim::runner::{MatchPhase, Runner, SealRefused};
@@ -43,9 +43,7 @@ use std::path::PathBuf;
 
 /// What a walk of seat 0's is asked of.
 fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
-    world
-        .ground(SeatId::new(0), pharmakos_sim::pathing::Purpose::Walk)
-        .expect("seat 0 plays")
+    world.ground(SeatId::new(0)).expect("seat 0 plays")
 }
 
 const SEED: u64 = 0x00F1_2E00_C0DE_0001;
@@ -657,8 +655,14 @@ fn avoid_known_threats_routes_around_range() {
 }
 
 /// An Attack beacon of seat 0 aimed at a voxel inside a ring of neutral wall,
-/// with `breach_allowed`, and one raider; the treasury holds a charge.
+/// with `breach_allowed`, and one raider; the treasury holds a charge, and the
+/// seat has been told of the ring.
 fn walled(height: i32) -> (Runner, BeaconId, UnitId, [Fx; 3]) {
+    walled_and(height, true)
+}
+
+/// [`walled`], seat 0 told of the walls or not.
+fn walled_and(height: i32, told: bool) -> (Runner, BeaconId, UnitId, [Fx; 3]) {
     let mut fixture = world();
     let here = field(&fixture);
     let inside = ground(&fixture, here, 24, 0);
@@ -680,6 +684,9 @@ fn walled(height: i32) -> (Runner, BeaconId, UnitId, [Fx; 3]) {
         .world_mut()
         .step(&mut Enc::default())
         .expect("the walls settle");
+    if told {
+        runner.world_mut().know_ground_directly(seat(0));
+    }
     assert_eq!(runner.begin_push(), Ok(true));
     (runner, post, raider, inside)
 }
@@ -1821,6 +1828,12 @@ fn ring(half: i32) -> Vec<(i32, i32)> {
     columns
 }
 
+/// Settle what was filed, and tell seat 0 of it.
+fn settle_in_the_know(world: &mut World) {
+    world.step(&mut Enc::default()).expect("the layout settles");
+    world.know_ground_directly(seat(0));
+}
+
 /// A world with seat 1's wall on `columns` round a point 24 columns east of
 /// the field, settled: the field, and that point.
 fn enclosed(columns: &[(i32, i32)], height: i32) -> (World, [Fx; 3], [Fx; 3]) {
@@ -1828,7 +1841,7 @@ fn enclosed(columns: &[(i32, i32)], height: i32) -> (World, [Fx; 3], [Fx; 3]) {
     let here = field(&fixture);
     let inside = ground(&fixture, here, 24, 0);
     wall_columns(&mut fixture, inside, columns, height, seat(1));
-    fixture.step(&mut Enc::default()).expect("the walls settle");
+    settle_in_the_know(&mut fixture);
     (fixture, here, inside)
 }
 
@@ -1945,6 +1958,105 @@ fn the_breach_search_breaches_boxes_joined_corner_to_corner() {
         "the breach {:?} is on a box",
         breach.wall
     );
+}
+
+/// Ruled (`docs/design/sensing.md`, section 5): a raid that blows a wall out of
+/// touch walks the gap. Nobody told its seat of the ring; the raider meets it,
+/// finds its way sealed by what it learnt, cuts it, and walks through what its
+/// charge cut, and its seat has heard of neither.
+#[test]
+fn a_raid_that_blows_a_wall_out_of_touch_walks_the_gap() {
+    let (mut runner, post, raider, inside) = walled_and(3, false);
+    let mut log = Vec::new();
+    assert!(
+        play_until(&mut runner, 4_000, &mut log, |world, _| {
+            let row = world.attack().row_of(post);
+            row.is_some_and(|row| row.breach.is_some())
+        }),
+        "it finds its way sealed"
+    );
+    assert!(
+        runner.world().ways().counts().refused > 0,
+        "it met the wall"
+    );
+    assert!(
+        play_until(&mut runner, 4_000, &mut log, |world, _| {
+            within(unit_at(world, raider), inside, 2)
+        }),
+        "the raider walks the gap"
+    );
+    assert_eq!(fired(&log, EventKind::ChargeDetonated), 1);
+    let world = runner.world();
+    let ground = world.ground_of(seat(0)).expect("a seat");
+    let [x, y] = column(inside);
+    for (dx, dy) in ring(4) {
+        let column = ground.grid().column(x + dx, y + dy).expect("on the map");
+        let heard = ground.queued(column).or_else(|| ground.told(column));
+        assert_eq!(heard, None, "its seat has not heard of it");
+    }
+}
+
+/// A raid's breach stands while its force knows of the wall, and falls once one of
+/// the force sees the gap: a wall that comes down out of everybody's sight still
+/// stands to it. The seat cannot pay for a charge, so the breach is held as it
+/// was found.
+#[test]
+fn a_breach_stands_until_the_force_sees_its_wall_is_down() {
+    let (mut runner, post, raider, inside) = walled(3);
+    runner.world_mut().set_treasury(seat(0), Money::new(0));
+    let camp = unit_at(runner.world(), raider);
+    let mut log = Vec::new();
+    let mut held = |runner: &mut Runner, at: [Fx; 3], ticks: u32| {
+        for _ in 0..ticks {
+            assert!(runner.world_mut().place_unit_directly(raider, at));
+            play(runner, 1, &mut log);
+        }
+        row(runner.world(), post).breach.map(|breach| breach.wall)
+    };
+    let found = held(&mut runner, camp, 40).expect("a breach of the wall it knows");
+    // A screen goes up before the camp, and behind it the wall comes down.
+    let mut screen = Vec::new();
+    for dy in -8..=8 {
+        let [sx, sy, z] = ground(runner.world(), camp, 8, dy).map(Fx::floor_voxels);
+        screen.extend((z..z + 10).map(|z| ([sx, sy, z], Material::STONE)));
+    }
+    for (at, material) in screen {
+        let by = None;
+        let edit = VoxelEdit::Set { at, material, by };
+        runner.world_mut().request_voxel_edit(edit).expect("filed");
+    }
+    assert_eq!(held(&mut runner, camp, 12), Some(found));
+    let [x, y] = column(inside);
+    let [wx, wy, _] = found;
+    assert_eq!((wx - x).abs().max((wy - y).abs()), 4, "a wall of the ring");
+    for z in runner.world().standing_point([wx, wy, 0])[2].floor_voxels() - 3.. {
+        let world = runner.world_mut();
+        if world.voxels().get([wx, wy, z]).is_none_or(Material::is_air) {
+            break;
+        }
+        let edit = VoxelEdit::Set {
+            at: [wx, wy, z],
+            material: Material::AIR,
+            by: None,
+        };
+        world.request_voxel_edit(edit).expect("filed");
+    }
+    for _ in 0..60 {
+        assert_eq!(
+            held(&mut runner, camp, 1),
+            Some(found),
+            "it stands to the raid"
+        );
+    }
+    let wall = runner.world().voxels().get(found).expect("on the map");
+    assert!(wall.is_air(), "though it is down");
+    let before = ground(
+        runner.world(),
+        inside,
+        wx - x - 3 * (x - wx).signum(),
+        wy - y,
+    );
+    assert_ne!(held(&mut runner, before, 12), Some(found), "it saw the gap");
 }
 
 #[test]
@@ -2120,7 +2232,7 @@ fn raid_from_the_perch(
 #[test]
 fn a_lead_on_a_staircase_wall_breaches_from_where_a_walker_reaches() {
     let (mut fixture, perch, inside) = perched(&[((-8, 0), 1), ((-7, 0), 2)]);
-    fixture.step(&mut Enc::default()).expect("the walls settle");
+    settle_in_the_know(&mut fixture);
     let breach = search_between(&fixture, perch, column(inside)).expect("a breach");
     assert_a_breach(&fixture, perch, &breach);
     assert!(
@@ -2150,7 +2262,7 @@ fn a_lead_on_a_staircase_wall_breaches_from_where_a_walker_reaches() {
 fn a_lead_on_a_pillar_it_cannot_step_off_has_no_breach() {
     for (offset, height) in [((-6, 0), 2), ((-6, 0), 3), ((-14, 0), 3)] {
         let (mut fixture, perch, inside) = perched(&[(offset, height)]);
-        fixture.step(&mut Enc::default()).expect("the walls settle");
+        settle_in_the_know(&mut fixture);
         assert_eq!(
             search_between(&fixture, perch, column(inside)).map(|breach| breach.wall),
             Err(pharmakos_sim::attack::BreachRefused::NoWay),
@@ -2196,7 +2308,7 @@ fn a_raid_from_a_pillar_it_cannot_step_off_ends_sealed() {
 #[test]
 fn a_lead_on_a_stub_beside_the_ring_plants_where_a_walker_stands() {
     let (mut fixture, perch, inside) = perched(&[((-5, 0), 1)]);
-    fixture.step(&mut Enc::default()).expect("the walls settle");
+    settle_in_the_know(&mut fixture);
     let breach = search_between(&fixture, perch, column(inside)).expect("a breach");
     assert_a_breach(&fixture, perch, &breach);
     assert!(
@@ -2216,7 +2328,7 @@ fn the_breach_is_the_first_wall_crossed() {
         let inside = ground(&fixture, here, 24, 0);
         wall_columns(&mut fixture, inside, &outer, 3, seat(1));
         wall_columns(&mut fixture, inside, &inner, 3, seat(1));
-        fixture.step(&mut Enc::default()).expect("the walls settle");
+        settle_in_the_know(&mut fixture);
         let breach = search_between(&fixture, column(here), column(inside)).expect("a breach");
         assert_a_breach(&fixture, column(here), &breach);
         assert!(
@@ -2604,6 +2716,7 @@ fn generated_layout(base: &World, rng: &mut LayoutRng, centre: [i32; 2]) -> Worl
         });
         world.step(&mut Enc::default()).expect("the crater settles");
     }
+    world.know_ground_directly(seat(0));
     world
 }
 
@@ -2926,6 +3039,8 @@ fn a_breach_whose_plant_is_walled_off_is_planned_again() {
             }
         }
     }
+    play(&mut runner, 1, &mut log);
+    runner.world_mut().know_ground_directly(seat(0));
     play(&mut runner, 3, &mut log);
     let second = row(runner.world(), post)
         .breach
@@ -3006,6 +3121,7 @@ fn carrying(
         .world_mut()
         .step(&mut Enc::default())
         .expect("the walls settle");
+    runner.world_mut().know_ground_directly(seat(0));
     assert_eq!(runner.begin_push(), Ok(true));
     let mut log = Vec::new();
     assert!(
@@ -3123,6 +3239,8 @@ fn a_charge_carried_when_the_way_opens_is_announced_lost() {
             }
         }
     }
+    play(&mut runner, 1, &mut log);
+    runner.world_mut().know_ground_directly(seat(0));
     play(&mut runner, 3, &mut log);
     assert_eq!(charge_of(runner.world(), post), None, "the breach is gone");
     assert_eq!(
@@ -3268,7 +3386,7 @@ fn a_search_out_of_budget_is_exhausted_and_one_that_finishes_is_no_way() {
         MandateKind::Defend,
         FREE_FIRE,
     );
-    fixture.step(&mut Enc::default()).expect("the walls settle");
+    settle_in_the_know(&mut fixture);
     assert_eq!(
         search_between(&fixture, column(here), column(inside)).map(|breach| breach.wall),
         Err(pharmakos_sim::attack::BreachRefused::Exhausted),
@@ -3296,9 +3414,7 @@ fn a_search_out_of_budget_is_exhausted_and_one_that_finishes_is_no_way() {
             }
         }
     }
-    fixture
-        .step(&mut Enc::default())
-        .expect("the stone settles");
+    settle_in_the_know(&mut fixture);
     assert_eq!(
         search_between(&fixture, column(here), column(inside)).map(|breach| breach.wall),
         Err(pharmakos_sim::attack::BreachRefused::NoWay),

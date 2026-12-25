@@ -4,15 +4,17 @@
 //! Whose ground a question of a way is asked of (M7's `sense1c-graph`;
 //! `docs/design/sensing.md`, section 5).
 //!
-//! The world holds the graph of the ground as it stands, and one for each seat
-//! over the ground that seat knows ([`SeatGraph`]). A caller names the seat it
-//! asks for and what the answer is for ([`Purpose`]), and [`Graphs::of`] is the
-//! one place that chooses:
+//! The world holds a graph for each seat over the ground that seat knows
+//! ([`SeatGraph`]), and none of the ground as it stands: of that it holds the
+//! heights alone. A caller names the seat it asks for, and [`Graphs::of`] is the
+//! one place that chooses: that seat's own, at the fog price over what the seat
+//! has never seen. A unit walks by its seat's, and a seat is told of ways by it,
+//! so an estimate and the walk are of one ground, and neither tells the seat
+//! what it was not told.
 //!
-//! - **a walk**, and everything that must agree with one, is asked of the true
-//!   ground: every unit still walks it;
-//! - **an estimate** is asked of the seat's, at the fog price over what the
-//!   seat has never seen, so it tells the seat nothing it was not told.
+//! The fog price steers a route and slows nobody: a step costs its walker what
+//! it costs over the true heights, which every step is held to
+//! ([`crate::pathing::router::Router::advance`]).
 //!
 //! A caller with no seat has no graph to ask: it reads
 //! [`crate::targeting::Land`], which has none.
@@ -21,28 +23,19 @@
 //!
 //! A seat's graph is a pure function of the heights its ground holds, so it is
 //! neither hashed nor saved: a restore builds each again, and
-//! `tests/pathing.rs` holds the built one equal to the one it replaces. It is
-//! copied from the true one when the world is made, since each seat's ground is
-//! the generated map's then, and mended a cluster at a time as the seat's turn
-//! takes it (`World::take_ground_turns`).
+//! `tests/pathing.rs` holds the built one equal to the one it replaces. The
+//! seats' are copies of one when the world is made, since each seat's ground is
+//! the generated map's then, and each is mended a cluster at a time as the
+//! seat's turn takes it (`World::take_ground_turns`).
 
 use crate::ground::GroundTables;
 use crate::pathing::clusters::Clusters;
 use crate::pathing::estimate::{Fog, FogPrice};
-use crate::pathing::repair::{Repairer, repair_beside};
+use crate::pathing::repair::{Repairer, rejoin, repair_served};
 use crate::pathing::search::Scratch;
 use crate::pathing::surface::{Node, Surface};
 use crate::rules::RulesTable;
 use crate::tables::SeatId;
-
-/// What the answer to a question of a way is for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Purpose {
-    /// A unit walks by it, or it must agree with the one that does.
-    Walk,
-    /// A seat is told it.
-    Estimate,
-}
 
 /// The ground one answer is read from: its columns, their decomposition, and
 /// what a step of it costs the seat that asks.
@@ -99,14 +92,20 @@ pub struct SeatGraph {
 }
 
 impl SeatGraph {
-    /// The graph of a seat whose ground is the true one's.
+    /// The graph of a seat that knows the ground as `surface` has it, with its
+    /// built decomposition.
     #[must_use]
-    pub fn copied(surface: &Surface, clusters: &Clusters) -> SeatGraph {
+    pub fn new(surface: Surface, clusters: Clusters) -> SeatGraph {
         SeatGraph {
-            surface: surface.clone(),
-            clusters: clusters.clone(),
             repairer: Repairer::new(clusters.cluster_count()),
+            surface,
+            clusters,
         }
+    }
+
+    /// Whether `scratch` serves a search over it ([`Scratch::serves`]).
+    pub(crate) fn is_served_by(&self, scratch: &Scratch) -> bool {
+        scratch.serves(&self.surface, &self.clusters)
     }
 
     /// Take the heights `seat`'s ground now holds in `cluster`, and mark it for
@@ -123,38 +122,70 @@ impl SeatGraph {
         }
     }
 
-    /// Mend the clusters [`SeatGraph::take`] marked. `truth` is the settled
-    /// graph of the true ground: a cluster that stands there as the seat knows
-    /// it is copied from it, not searched again
-    /// ([`Clusters::copy_intra`]).
-    pub(crate) fn mend(&mut self, truth: Graph<'_>, scratch: &mut Scratch) {
+    /// Hold `column` at the height `top` while one unit looks for its way or
+    /// chooses its work over what it has learnt, or at the seat's own again once it has. The
+    /// decomposition stays the seat's. `true` where that is another height.
+    pub(crate) fn lay(&mut self, column: Node, top: i16) -> bool {
+        self.surface.set_top(column, top)
+    }
+
+    /// [`SeatGraph::lay`], marking the column's cluster for
+    /// [`SeatGraph::rejoin`] where that is another height.
+    pub(crate) fn lay_and_mark(&mut self, column: Node, top: i16) {
+        if self.surface.set_top(column, top) {
+            self.repairer.mark(self.clusters.cluster_of(column));
+        }
+    }
+
+    /// Make [`Clusters::connected`] answer for the heights
+    /// [`SeatGraph::lay_and_mark`] laid. A route cannot be asked for until the
+    /// seat's own are laid again and this is run again.
+    pub(crate) fn rejoin(&mut self) {
+        rejoin(&self.surface, &mut self.clusters, &mut self.repairer);
+    }
+
+    /// Mend the clusters [`SeatGraph::take`] marked, in a scratch that serves the
+    /// graph.
+    pub(crate) fn mend(&mut self, scratch: &mut Scratch) {
         if self.repairer.is_dirty() {
-            repair_beside(
+            repair_served(
                 &self.surface,
                 &mut self.clusters,
                 scratch,
                 &mut self.repairer,
-                Some(truth),
             );
         }
     }
 
-    /// Build the graph again from `seat`'s whole ground, beside `truth`, the
-    /// built graph of the true one: what a restore does.
+    /// Build the graph again, whole, from `seat`'s ground: what a restore does
+    /// for the first seat. `surface` is the map's, for the columns' costs.
     pub(crate) fn rebuild(
         &mut self,
-        grounds: &GroundTables,
-        seat: SeatId,
-        truth: Graph<'_>,
+        surface: &Surface,
+        (grounds, seat): (&GroundTables, SeatId),
         scratch: &mut Scratch,
     ) {
-        self.surface.clone_from(truth.surface);
-        self.clusters.clone_from(truth.clusters);
-        self.repairer = Repairer::new(self.clusters.cluster_count());
+        self.surface.clone_from(surface);
         for cluster in 0..grounds.grid().clusters() {
             self.take(grounds, seat, cluster);
         }
-        self.mend(truth, scratch);
+        self.clusters.rebuild_all_served(&self.surface, scratch);
+        self.repairer = Repairer::new(self.clusters.cluster_count());
+    }
+
+    /// Build the graph again from `seat`'s ground and `beside`, another seat's
+    /// built graph: a copy of it, mended where the two grounds differ.
+    pub(crate) fn rebuild_beside(
+        &mut self,
+        beside: &SeatGraph,
+        (grounds, seat): (&GroundTables, SeatId),
+        scratch: &mut Scratch,
+    ) {
+        self.clone_from(beside);
+        for cluster in 0..grounds.grid().clusters() {
+            self.take(grounds, seat, cluster);
+        }
+        self.mend(scratch);
     }
 
     /// Whether no cluster waits to be mended: true between ticks.
@@ -163,15 +194,10 @@ impl SeatGraph {
     }
 }
 
-/// Every graph a world holds, lent together, and the one place that chooses
-/// among them.
+/// Every seat's graph, lent together, and the one place that chooses among them.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Graphs<'a> {
-    /// The columns as they stand.
-    pub(crate) surface: &'a Surface,
-    /// Their decomposition.
-    pub(crate) clusters: &'a Clusters,
-    /// Each seat's graph.
+    /// Each seat's graph ([`crate::World`] holds one at the least).
     pub(crate) seats: &'a [SeatGraph],
     /// What each seat has never seen.
     pub(crate) grounds: &'a GroundTables,
@@ -180,22 +206,14 @@ pub(crate) struct Graphs<'a> {
 }
 
 impl<'a> Graphs<'a> {
-    /// The graph of the ground as it stands, which no seat is told of.
-    pub(crate) const fn truth(self) -> Graph<'a> {
-        Graph::clear(self.surface, self.clusters)
-    }
-
-    /// The graph `seat` is answered from, for `purpose`; `None` for a seat the
-    /// match has not got.
-    pub(crate) fn of(self, seat: SeatId, purpose: Purpose) -> Option<Graph<'a>> {
+    /// The graph `seat` is answered from; `None` for a seat the match has not
+    /// got.
+    pub(crate) fn of(self, seat: SeatId) -> Option<Graph<'a>> {
         let own = self.seats.get(usize::from(seat.raw()))?;
-        match purpose {
-            Purpose::Walk => Some(self.truth()),
-            Purpose::Estimate => Some(Graph {
-                surface: &own.surface,
-                clusters: &own.clusters,
-                price: FogPrice::of_rules(Fog::Unknown(self.grounds.unseen(seat)?), self.rules),
-            }),
-        }
+        Some(Graph {
+            surface: &own.surface,
+            clusters: &own.clusters,
+            price: FogPrice::of_rules(Fog::Unknown(self.grounds.unseen(seat)?), self.rules),
+        })
     }
 }

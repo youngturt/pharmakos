@@ -18,12 +18,11 @@
 //! # The asking seat's graph
 //!
 //! [`RouteAdapter`] borrows the graph the asking seat is answered from
-//! ([`World::graph`] for [`Purpose::Estimate`]): its columns as the seat was
-//! told of them, their decomposition, and the fog price over the columns it has
-//! never seen. It searches in the match's one planning scratch
-//! ([`PlanningScratch`]). The sim keeps that graph for each seat beside the one
-//! every unit walks ([`pharmakos_sim::pathing::graph`]), so nothing here builds
-//! one.
+//! ([`World::graph`]): its columns as the seat was told of them, their
+//! decomposition, and the fog price over the columns it has never seen. It
+//! searches in the match's one planning scratch ([`PlanningScratch`]). The sim
+//! keeps that graph for each seat, for its units to walk by
+//! ([`pharmakos_sim::pathing::graph`]), so nothing here builds one.
 //!
 //! * **One measure.** `estimate_route`, `get_map_summary`'s `travel_ms` and
 //!   `resolve_refs`' candidates all price the walk the router would serve over
@@ -31,9 +30,9 @@
 //!   [`crate::targeting`]), so a chip, a binding and a route agree by
 //!   construction: `crates/gateway/tests/targeting.rs`'s
 //!   `every_lull_reads_and_plays_on_as_its_save_does` holds them equal at every
-//!   Lull of a three-round match, live and resumed. The Push walks the true
-//!   ground, so a walk agrees with them where the seat knows the ground as it
-//!   stands.
+//!   Lull of a three-round match, live and resumed. A unit that carries nothing
+//!   its seat was not told of is served that very walk; it arrives as told
+//!   where the ground stands as the seat knows it.
 //! * **The graph is already settled.** The sim mends each graph in the tick
 //!   that changes the ground under it, and nothing steps the world in a Lull.
 //! * **No stepping.** The adapter holds a surface, a decomposition and a mask
@@ -89,7 +88,7 @@ use std::cell::{Cell, RefCell, RefMut};
 
 use pharmakos_plan_core::travel::{Estimate, TravelEstimator};
 use pharmakos_proto::gp::v1::Voxel;
-use pharmakos_sim::pathing::{Graph, Node, Purpose, Scratch, Speed, estimate};
+use pharmakos_sim::pathing::{Graph, Node, Scratch, Speed, estimate};
 use pharmakos_sim::tables::SeatId;
 use pharmakos_sim::world::World;
 
@@ -270,7 +269,7 @@ impl PlanningScratch {
 /// names a seat of its match.
 pub(crate) fn graph_told(world: &World, seat: SeatId) -> Result<Graph<'_>, Error> {
     world
-        .graph(seat, Purpose::Estimate)
+        .graph(seat)
         .ok_or_else(|| Error::internal("a planning read asks for a seat the match has not got"))
 }
 

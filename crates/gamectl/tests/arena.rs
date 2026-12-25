@@ -702,9 +702,9 @@ fn the_arenas_result_counts_each_seats_study() {
 /// Two seeds, one with the Sapper at each seat. Until M7's `sense1b`
 /// (decisions-log item 357) one seed served for both: since then the Sapper
 /// strips only a gun its seat has been told of, which a scout must carry home
-/// first, and on the committed hundred seeds it strips in 28 of the 200
-/// matches (29 until M7's `sense1c-graph`), never in both of one seed's. Where it strips, the rest of the loop
-/// plays every time. So each seed is pinned with the rotation it strips in,
+/// first, and on the committed hundred seeds it strips in 32 of the 200
+/// matches (28 until M7's `sense1c-walk`), in both of one seed's only once. Where
+/// it strips, the rest of the loop plays every time. So each seed is pinned with the rotation it strips in,
 /// and the other rotation of the same seed, where it is told of no gun, strips
 /// nothing. When a change moves the chains and these two stop stripping,
 /// find two again the way these were found: play the match-up over

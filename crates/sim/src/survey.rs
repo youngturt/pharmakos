@@ -180,8 +180,7 @@ use crate::ids::Row;
 use crate::knowledge::{AssetId, AssetKind, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::Ms;
-use crate::pathing::estimate::{PastTicks, WalkError, ticks_of, walk_cost_in};
-use crate::pathing::graph::Purpose;
+use crate::pathing::estimate::{PastTicks, ServedWalk, WalkError, ticks_of, walk_cost_in};
 use crate::pathing::surface::Node;
 use crate::pathing::{Speed, ticks_for_cost};
 use crate::picture::{Glimpse, Holder, Look, Strike, Word, Wrote};
@@ -914,10 +913,7 @@ fn each_cell(
     let now = world.tick().raw();
     let surface = world.surface();
     let [hx, hy] = column_of(here);
-    let Some((walk, start)) = world
-        .graph(known.seat, Purpose::Walk)
-        .zip(surface.node_of(hx, hy))
-    else {
+    let Some((walk, start)) = world.graph(known.seat).zip(surface.node_of(hx, hy)) else {
         return;
     };
     for (index, area) in probe_areas(world, home).enumerate() {
@@ -978,7 +974,7 @@ fn scan_walk(
         .explored_as_known(known.seat, known.scout, cell)
         .is_none_or(|explored| cell_due(world, explored, now));
     let reachable = world
-        .graph(known.seat, Purpose::Walk)
+        .graph(known.seat)
         .is_some_and(|walk| walk.joins(column_of(here), [x, y]));
     (wanted && reachable).then_some((cell, point))
 }
@@ -2475,7 +2471,7 @@ fn insert<M: crate::seams::Meter + ?Sized>(
                 continue;
             };
             let reachable = world
-                .graph(seat, Purpose::Walk)
+                .graph(seat)
                 .is_some_and(|walk| walk.joins(column_of(start), goal));
             if !reachable {
                 continue;
@@ -3085,7 +3081,7 @@ fn served_walk_ticks<M: crate::seams::Meter + ?Sized>(
     speed: Speed,
     meter: &M,
 ) -> Option<i64> {
-    let (ground, scratch) = world.ground_and_scratch(seat, Purpose::Walk)?;
+    let (ground, scratch) = world.ground_and_scratch(seat)?;
     // A served walk is charged the nodes its searches pop, the change in the
     // scratch's own counters over the call (decisions-log item 175 (1)).
     let before = crate::targeting::popped(scratch);
@@ -3106,7 +3102,13 @@ fn served_walk_ticks<M: crate::seams::Meter + ?Sized>(
             return None;
         }
     };
-    match ticks_of(walk, speed) {
+    // The fog price steers the walk and slows nobody, so the time is of the
+    // steps' own costs.
+    let walked = ServedWalk {
+        cost: walk.clear,
+        ..walk
+    };
+    match ticks_of(walked, speed) {
         Ok(ticks) => ticks.map(i64::from),
         Err(PastTicks::Cost { .. } | PastTicks::Ticks { .. }) => Some(i64::MAX),
     }

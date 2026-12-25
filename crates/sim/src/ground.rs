@@ -57,7 +57,7 @@ use crate::picture::NO_KEY;
 use crate::reserved::Reserved;
 use crate::survey::CELL_VOXELS;
 use crate::tables::SeatId;
-use crate::voxels::{Material, VoxelStore};
+use crate::voxels::{Material, TerrainKind, VoxelStore};
 
 /// The tick of a column nobody was told of, and of a cell nobody explored.
 const NEVER: u32 = u32::MAX;
@@ -76,19 +76,62 @@ pub struct Column {
     pub open: bool,
 }
 
+/// The ground where the map made `made`: that, or in raised ground the dirt it
+/// was raised with.
+#[must_use]
+pub fn made_or_filled(made: Material) -> Material {
+    if made.is_solid() {
+        made
+    } else {
+        Material::DIRT
+    }
+}
+
+/// The ground at a height the map made `made`, read from `beside`: the voxel
+/// there, or the one under another seat's cable that lies there.
+///
+/// Ground only falls, and only dirt is ever laid, so any other kind is never
+/// found higher than the map made it. Where `beside` would be, it is the ground
+/// under a cable, and told as such it would show the cable's run as a line of
+/// stone across a floor of dirt.
+#[must_use]
+pub fn ground_beside(beside: Material, made: Material) -> Material {
+    let kind = |material: Material| material.terrain().map(|(kind, _)| kind);
+    let may_lie_there = match (kind(beside), kind(made)) {
+        (Some(TerrainKind::Dirt), _) | (Some(_), Some(TerrainKind::Stone)) => true,
+        (beside, there) => made.is_solid() && beside == there,
+    };
+    if may_lie_there {
+        beside
+    } else {
+        made_or_filled(made)
+    }
+}
+
+/// The map as it was generated: every column in [`Grid::column`]'s order, and
+/// what the map made below their tops, as far as [`Made::at`] tells it.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Made {
+    /// Each column.
+    pub columns: Vec<Column>,
+    /// Each column of a seam, ascending, with how many voxels deep its ore goes
+    /// from its top.
+    pub ore: Vec<(u32, i32)>,
+}
+
 /// The column at `[x, y]` as a seat sees it where its top solid voxel is `top`.
-/// `by` is the seat and the column as it was generated, or `None` for the map as
-/// it was generated, which holds no cable.
+/// `by` is the seat, the column as it was generated and what the map made at
+/// that height, or `None` for the map as it was generated, which holds no cable.
 ///
 /// Another seat's cable is never read as one, wherever a seat looks
 /// (`holdfast.md`, section 8). A cable takes the place of the ground's top
 /// voxel, so such a top is read as the generated one where it lies as high, and
-/// in ground dug or raised since as what lies under it.
+/// in ground dug or raised since as the ground round it ([`ground_beside`]).
 ///
 /// `feature` is the vent or seam whose footprint holds the column.
 #[must_use]
 pub fn column_as_seen(
-    by: Option<(SeatId, Column)>,
+    by: Option<(SeatId, Column, Material)>,
     [x, y]: [i32; 2],
     top: i32,
     voxels: &VoxelStore,
@@ -98,9 +141,9 @@ pub fn column_as_seen(
     let at = |z: i32| voxels.get([x, y, z]).unwrap_or(Material::AIR);
     let hidden = |material: Material| {
         let owner = material.cable_of();
-        owner.is_some_and(|owner| by.is_some_and(|(seat, _)| owner != seat))
+        owner.is_some_and(|owner| by.is_some_and(|(seat, _, _)| owner != seat))
     };
-    let made = by.map(|(_, made)| made);
+    let made = by.map(|(_, made, _)| made);
     let mut material = at(top);
     if let Some(made) = made.filter(|made| hidden(material) && i32::from(made.top) == top) {
         material = Material::from_raw(made.material);
@@ -109,6 +152,11 @@ pub fn column_as_seen(
     while under > 0 && (hidden(material) || (under < top && material.is_air())) {
         under = under.saturating_sub(1);
         material = at(under);
+    }
+    if let Some((_, _, made)) = by
+        && under < top
+    {
+        material = ground_beside(material, made);
     }
     let mut footing = top;
     while footing >= 0 && (at(footing).wall_of().is_some() || at(footing).is_air()) {
@@ -522,6 +570,26 @@ impl Sheet {
     }
 }
 
+/// Whose word a column is written by, which settles two of one tick: the look
+/// was before the tick's edits and what a charge cut is learnt after them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Word {
+    /// The writer sees the column now, so its word is the later one.
+    Seen,
+    /// Another passed it on: a word seen on the same tick stands.
+    PassedOn,
+}
+
+impl Word {
+    /// Whether `row`, by this word, says something later than `held`.
+    fn is_later(self, held: &Learnt, row: &Learnt) -> bool {
+        match self {
+            Word::Seen => held.seen < row.seen || (held.seen == row.seen && held.what != row.what),
+            Word::PassedOn => held.seen < row.seen,
+        }
+    }
+}
+
 /// What a write into a full block does ([`GroundBlocks::write`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Full {
@@ -755,12 +823,12 @@ impl GroundBlocks {
             .flatten()
     }
 
-    /// Write `row` into block `b`: the word seen last is kept, and `full` says
+    /// Write `row` into block `b`: the later word is kept ([`Word`]), and `full` says
     /// what a new column does to a full block. Where the oldest makes way, ties
     /// go to the lowest column, and a column older than every one held is
     /// itself the one that does, so the order columns are written in changes
     /// nothing.
-    pub fn write(&mut self, b: usize, row: Learnt, full: Full) -> Wrote {
+    pub fn write(&mut self, b: usize, row: Learnt, word: Word, full: Full) -> Wrote {
         let low = Self::span(b, self.room).start;
         if b >= self.blocks() || self.room == 0 {
             return Wrote::Refused;
@@ -770,7 +838,7 @@ impl GroundBlocks {
             let Some(held) = self.rows.get_mut(low.saturating_add(at)) else {
                 return Wrote::Refused;
             };
-            if held.seen >= row.seen {
+            if !word.is_later(held, &row) {
                 return Wrote::Known;
             }
             *held = row;
@@ -995,7 +1063,7 @@ impl GroundBlocks {
             }
             for row in mine {
                 limits.check(row, self.grid, what)?;
-                self.write(b, *row, Full::TurnsAway);
+                self.write(b, *row, Word::PassedOn, Full::TurnsAway);
             }
         }
         let block = |b: u32| Some(slot(b)).filter(|b| *b < blocks).ok_or(ragged);
@@ -1126,6 +1194,8 @@ pub struct GroundTables {
     /// The map as it was generated: worked out again on a restore, never hashed
     /// or saved.
     made: Reserved<Column>,
+    /// [`Made::ore`], held beside it.
+    ore: Reserved<(u32, i32)>,
     /// What each seat was told, its turn having come.
     told: Sheet,
     /// What each seat was told that still waits.
@@ -1173,13 +1243,13 @@ impl GroundTables {
     /// The groups' lists' tag.
     pub const GROUP_HASH_TAG: u8 = 43;
 
-    /// Tables of `rooms` on a map generated as `made`, one [`Column`] a column,
-    /// nobody told anything.
+    /// Tables of `rooms` on a map generated as `made`, nobody told anything.
     #[must_use]
-    pub fn new(grid: Grid, made: Vec<Column>, rooms: GroundRooms) -> GroundTables {
+    pub fn new(grid: Grid, made: Made, rooms: GroundRooms) -> GroundTables {
         let mut tables = GroundTables {
             grid,
-            made: made.into(),
+            made: made.columns.into(),
+            ore: made.ore.into(),
             told: Sheet::new(grid, 0),
             queued: Sheet::new(grid, 0),
             order: Reserved::default(),
@@ -1217,6 +1287,8 @@ impl GroundTables {
                 .saturating_mul(grid.depth.get()),
         );
         self.made.reserve_total(slot(grid.columns()));
+        // Never written again: the seams are the map's.
+        self.ore.reserve_total(self.ore.len());
         self.told.reserve(seats);
         self.queued.reserve(seats);
         self.order.reserve_total(clusters);
@@ -1278,6 +1350,29 @@ impl GroundTables {
         made.unwrap_or_default()
     }
 
+    /// What the map made at height `z` of the column `(x, y)`: its top, a
+    /// seam's ore as deep as it goes, the dirt of the map's skin, and stone below
+    /// ([`crate::mapgen`]'s steps). The bedrock under it reads as stone, which
+    /// nothing is ever dug to.
+    pub(crate) fn made_at(&self, x: i32, y: i32, z: i32) -> Material {
+        let made = self.made(x, y);
+        let depth = i32::from(made.top).saturating_sub(z);
+        let ore = || {
+            let column = self.grid.column(x, y)?;
+            let at = self.ore.binary_search_by_key(&column, |(c, _)| *c).ok()?;
+            self.ore.get(at).map(|(_, deep)| *deep)
+        };
+        if depth < 0 {
+            Material::AIR
+        } else if depth == 0 || ore().is_some_and(|deep| depth < deep) {
+            Material::from_raw(made.material)
+        } else if depth < crate::mapgen::TERRAIN_SKIN_VOXELS {
+            Material::DIRT
+        } else {
+            Material::STONE
+        }
+    }
+
     /// `column` as `seat` holds it, its turn having come: the generated one
     /// until it is told another.
     pub(crate) fn ground(&self, seat: SeatId, column: u32) -> Column {
@@ -1298,14 +1393,33 @@ impl GroundTables {
             .or_else(|| self.told.get(seat, column))
     }
 
-    /// `seat` is told `row`: laid into its queue unless it was told a word seen
-    /// as late or later. `true` when it was laid.
-    pub(crate) fn lay(&mut self, seat: SeatId, row: Learnt) -> bool {
+    /// What `seat` was told of `column`, its turn having come.
+    pub(crate) fn told(&self, seat: SeatId, column: u32) -> Option<Learnt> {
+        self.told.get(seat, column)
+    }
+
+    /// What `seat` was told of `column` that still waits.
+    pub(crate) fn queued(&self, seat: SeatId, column: u32) -> Option<Learnt> {
+        self.queued.get(seat, column)
+    }
+
+    /// The columns of `cluster` that `seat` has waiting.
+    pub(crate) fn queued_in(&self, seat: SeatId, cluster: u32) -> impl Iterator<Item = u32> {
+        (self.queued.held(seat, cluster) > 0)
+            .then(|| self.grid.columns_of(cluster))
+            .into_iter()
+            .flatten()
+            .filter(move |column| self.queued.get(seat, *column).is_some())
+    }
+
+    /// `seat` is told `row`: laid into its queue unless what it was told last is
+    /// as late ([`Word`]). `true` when it was laid.
+    pub(crate) fn lay(&mut self, seat: SeatId, row: Learnt, word: Word) -> bool {
         let Some(cluster) = self.grid.cluster_of(row.column) else {
             return false;
         };
         let known = self.last_told(seat, row.column);
-        if known.is_some_and(|known| known.seen >= row.seen) {
+        if known.is_some_and(|known| !word.is_later(&known, &row)) {
             return false;
         }
         if self.queued.held(seat, cluster) == 0 {
@@ -1537,8 +1651,8 @@ impl GroundTables {
     }
 
     /// Write `row` into unit row `b`'s list, counting it where there is no room.
-    pub(crate) fn unit_learns(&mut self, b: usize, row: Learnt) -> Wrote {
-        let wrote = self.units.write(b, row, Full::TurnsAway);
+    pub(crate) fn unit_learns(&mut self, b: usize, row: Learnt, word: Word) -> Wrote {
+        let wrote = self.units.write(b, row, word, Full::TurnsAway);
         if wrote == Wrote::TurnedAway {
             self.unlearnt = self.unlearnt.saturating_add(1);
         }
@@ -1546,8 +1660,8 @@ impl GroundTables {
     }
 
     /// Write `row` into group `b`'s list, counting the column that made way.
-    pub(crate) fn group_learns(&mut self, b: usize, row: Learnt) -> Wrote {
-        let wrote = self.groups.write(b, row, Full::DropsTheOldest);
+    pub(crate) fn group_learns(&mut self, b: usize, row: Learnt, word: Word) -> Wrote {
+        let wrote = self.groups.write(b, row, word, Full::DropsTheOldest);
         if matches!(wrote, Wrote::LearntOverOldest | Wrote::TurnedAway) {
             self.dropped = self.dropped.saturating_add(1);
         }
@@ -1563,6 +1677,11 @@ impl GroundTables {
     /// Whether unit row `b`'s list is full.
     pub(crate) fn unit_is_full(&self, b: usize) -> bool {
         self.units.full_since(b).is_some()
+    }
+
+    /// The unit in row `b` forgets what it learnt of `column`.
+    pub(crate) fn unit_forgets(&mut self, b: usize, column: u32) {
+        self.units.remove(b, column);
     }
 
     /// Mark the cell numbered `cell` seen by the unit in row `b`.
@@ -1750,11 +1869,11 @@ impl GroundTables {
                 sheet.set(seat, *row);
             }
         }
-        // What waits is a later word than what was told before it.
+        // What waits is no earlier a word than what was told before it.
         let stale = parts.queued.iter().any(|(seat, row)| {
             self.told
                 .get(SeatId::new(*seat), row.column)
-                .is_some_and(|told| told.seen >= row.seen)
+                .is_some_and(|told| told.seen > row.seen)
         });
         if stale {
             return Err(GroundRefused::OutOfRange("ground_queued"));
@@ -1980,7 +2099,7 @@ mod tests {
     use super::GroundRefused::{OutOfRange, OverRoom, Ragged};
     use super::{
         Ask, Column, Full, Grid, GroundBlocks, GroundParts, GroundRefused, GroundRooms,
-        GroundTables, Learnt, Limits, Sheet, Wrote,
+        GroundTables, Learnt, Limits, Made, Sheet, Word, Wrote,
     };
     use crate::encoding::Enc;
     use crate::tables::SeatId;
@@ -2004,7 +2123,10 @@ mod tests {
 
     fn tables() -> GroundTables {
         let grid = grid();
-        let made = vec![column(10); crate::math::index::row(grid.columns())];
+        let made = Made {
+            columns: vec![column(10); crate::math::index::row(grid.columns())],
+            ore: Vec::new(),
+        };
         let rooms = GroundRooms {
             seats: 2,
             units: 3,
@@ -2064,7 +2186,7 @@ mod tests {
     fn every_write_marks_its_cluster() {
         let mut tables = tables();
         for (seat, at) in [(SEAT, 5), (SEAT, 6_999), (OTHER, 5)] {
-            assert!(tables.lay(seat, learnt(at, 7, 3)));
+            assert!(tables.lay(seat, learnt(at, 7, 3), Word::PassedOn));
         }
         tables.settle();
         assert!(digests_hold(&tables.queued) && digests_hold(&tables.told));
@@ -2082,7 +2204,7 @@ mod tests {
     #[test]
     fn a_write_that_skips_the_mark_is_found() {
         let mut tables = tables();
-        assert!(tables.lay(SEAT, learnt(5, 7, 3)));
+        assert!(tables.lay(SEAT, learnt(5, 7, 3), Word::PassedOn));
         tables.settle();
         let kept = tables.queued.at(SEAT, 5).unwrap_or(usize::MAX);
         if let Some(what) = tables.queued.what.get_mut(kept) {
@@ -2095,22 +2217,29 @@ mod tests {
     #[test]
     fn the_queue_keeps_an_entry_a_cluster_and_the_word_seen_last() {
         let mut tables = tables();
-        assert!(tables.lay(SEAT, learnt(40, 7, 3)));
-        assert!(tables.lay(SEAT, learnt(5, 8, 3)));
-        assert!(tables.lay(SEAT, learnt(41, 9, 3)));
+        assert!(tables.lay(SEAT, learnt(40, 7, 3), Word::PassedOn));
+        assert!(tables.lay(SEAT, learnt(5, 8, 3), Word::PassedOn));
+        assert!(tables.lay(SEAT, learnt(41, 9, 3), Word::PassedOn));
         assert_eq!(tables.waiting(SEAT), &[1, 0]);
-        assert!(!tables.lay(SEAT, learnt(41, 9, 5)), "seen no later");
-        assert!(tables.lay(SEAT, learnt(41, 10, 6)));
+        assert!(
+            !tables.lay(SEAT, learnt(41, 9, 5), Word::PassedOn),
+            "seen no later"
+        );
+        assert!(tables.lay(SEAT, learnt(41, 9, 5), Word::Seen), "seen now");
+        assert!(tables.lay(SEAT, learnt(41, 10, 6), Word::PassedOn));
         assert_eq!(tables.take_turn(SEAT), Some(1));
         assert_eq!(tables.waiting(SEAT), &[0]);
         assert_eq!(tables.told.get(SEAT, 41), Some(learnt(41, 10, 6)));
-        assert!(!tables.lay(SEAT, learnt(41, 4, 2)), "an older word");
+        assert!(
+            !tables.lay(SEAT, learnt(41, 4, 2), Word::PassedOn),
+            "an older word"
+        );
         assert!(tables.waiting(OTHER).is_empty());
         assert_eq!(tables.take_turn(OTHER), None);
         // Every cluster at once fits.
         for cluster in 0..tables.grid.clusters() {
             let at = tables.grid.columns_of(cluster).next();
-            assert!(tables.lay(OTHER, learnt(at.unwrap_or(u32::MAX), 9, 1)));
+            assert!(tables.lay(OTHER, learnt(at.unwrap_or(u32::MAX), 9, 1), Word::PassedOn));
         }
         assert_eq!(tables.waiting(OTHER).len(), 12);
     }
@@ -2119,23 +2248,54 @@ mod tests {
     fn a_full_unit_learns_no_more_and_a_full_group_drops_its_oldest() {
         let mut tables = tables();
         for (at, seen) in [(9, 5), (3, 6), (7, 7), (1, 8)] {
-            assert_eq!(tables.unit_learns(0, learnt(at, seen, 1)), Wrote::Learnt);
-            assert_eq!(tables.group_learns(0, learnt(at, seen, 1)), Wrote::Learnt);
+            assert_eq!(
+                tables.unit_learns(0, learnt(at, seen, 1), Word::PassedOn),
+                Wrote::Learnt
+            );
+            assert_eq!(
+                tables.group_learns(0, learnt(at, seen, 1), Word::PassedOn),
+                Wrote::Learnt
+            );
         }
         assert_eq!((tables.unlearnt(), tables.dropped()), (0, 0));
         let late = learnt(5, 9, 1);
-        assert_eq!(tables.unit_learns(0, late), Wrote::TurnedAway);
+        assert_eq!(
+            tables.unit_learns(0, late, Word::PassedOn),
+            Wrote::TurnedAway
+        );
         assert_eq!(tables.units.of(0, 5), None);
         assert_eq!(tables.units.of(0, 9), Some(learnt(9, 5, 1)));
-        assert_eq!(tables.group_learns(0, late), Wrote::LearntOverOldest);
+        assert_eq!(
+            tables.group_learns(0, late, Word::PassedOn),
+            Wrote::LearntOverOldest
+        );
         assert_eq!(tables.groups.of(0, 5), Some(late));
         assert_eq!(tables.groups.of(0, 9), None);
         assert_eq!((tables.unlearnt(), tables.dropped()), (1, 1));
         // A later word of a column it knows needs no room.
-        assert_eq!(tables.unit_learns(0, learnt(9, 9, 2)), Wrote::Learnt);
-        assert_eq!(tables.unit_learns(0, learnt(9, 9, 3)), Wrote::Known);
+        assert_eq!(
+            tables.unit_learns(0, learnt(9, 9, 2), Word::PassedOn),
+            Wrote::Learnt
+        );
+        assert_eq!(
+            tables.unit_learns(0, learnt(9, 9, 3), Word::PassedOn),
+            Wrote::Known
+        );
+        // Of two words of one tick, what it sees now is the later.
+        assert_eq!(
+            tables.unit_learns(0, learnt(9, 9, 3), Word::Seen),
+            Wrote::Learnt
+        );
+        assert_eq!(tables.units.of(0, 9), Some(learnt(9, 9, 3)));
+        assert_eq!(
+            tables.unit_learns(0, learnt(9, 9, 3), Word::Seen),
+            Wrote::Known
+        );
         // One older than all it holds is itself the one that makes way.
-        assert_eq!(tables.group_learns(0, learnt(2, 1, 1)), Wrote::TurnedAway);
+        assert_eq!(
+            tables.group_learns(0, learnt(2, 1, 1), Word::PassedOn),
+            Wrote::TurnedAway
+        );
         assert_eq!(tables.dropped(), 2);
         let columns: Vec<u32> = tables.groups.rows(0).iter().map(|row| row.column).collect();
         assert_eq!(columns, [1, 3, 5, 7]);
@@ -2162,7 +2322,7 @@ mod tests {
         assert_eq!(tables.next(Ask::Wrong, OTHER, 0, 0, 99), None);
         // Told of it, the seat needs no telling, but its ground is wrong until
         // its turn.
-        assert!(tables.lay(SEAT, learnt(70, 5, 4)));
+        assert!(tables.lay(SEAT, learnt(70, 5, 4), Word::PassedOn));
         tables.compare(SEAT, 70, column(4));
         assert_eq!(tables.differing(SEAT), [3, 2]);
         assert_eq!(tables.take_turn(SEAT), Some(2));
@@ -2172,18 +2332,18 @@ mod tests {
     /// Tables that hold something of everything.
     fn filled() -> GroundTables {
         let mut tables = tables();
-        assert!(tables.lay(SEAT, learnt(5, 7, 3)));
+        assert!(tables.lay(SEAT, learnt(5, 7, 3), Word::PassedOn));
         assert_eq!(tables.take_turn(SEAT), Some(0));
-        assert!(tables.lay(SEAT, learnt(40, 8, 3)));
-        assert!(tables.lay(SEAT, learnt(5, 9, 4)));
-        assert!(tables.lay(OTHER, learnt(6_999, 9, 4)));
+        assert!(tables.lay(SEAT, learnt(40, 8, 3), Word::PassedOn));
+        assert!(tables.lay(SEAT, learnt(5, 9, 4), Word::PassedOn));
+        assert!(tables.lay(OTHER, learnt(6_999, 9, 4), Word::PassedOn));
         tables.see(OTHER, 34);
         tables.units.reset(1, 77);
-        tables.unit_learns(1, learnt(8, 3, 2));
+        tables.unit_learns(1, learnt(8, 3, 2), Word::PassedOn);
         tables.unit_sees(1, 4);
         tables.unit_explores(1, 4, 6);
         tables.groups.reset(2, 9);
-        tables.group_learns(2, learnt(9, 3, 2));
+        tables.group_learns(2, learnt(9, 3, 2), Word::PassedOn);
         tables.group_explores(2, 30, 6);
         tables.settle();
         tables
@@ -2255,8 +2415,8 @@ mod tests {
             OutOfRange("ground_queued"),
         );
         refused(
-            "news no later than what was told",
-            &|p| at(&mut p.queued, 0).1.seen = 7,
+            "news older than what was told",
+            &|p| at(&mut p.queued, 0).1.seen = 6,
             OutOfRange("ground_queued"),
         );
         refused(
@@ -2314,7 +2474,7 @@ mod tests {
         let mut blocks = GroundBlocks::new(grid(), 2, 4);
         blocks.claim(1, 5);
         assert_eq!(
-            blocks.write(1, learnt(3, 3, 3), Full::TurnsAway),
+            blocks.write(1, learnt(3, 3, 3), Word::PassedOn, Full::TurnsAway),
             Wrote::Learnt
         );
         blocks.see(1, 3);
@@ -2326,7 +2486,7 @@ mod tests {
         blocks.claim(1, 6);
         assert!(!blocks.holds(1) && blocks.explored_on(1, 9).is_none());
         assert_eq!(
-            blocks.write(2, learnt(3, 3, 3), Full::TurnsAway),
+            blocks.write(2, learnt(3, 3, 3), Word::PassedOn, Full::TurnsAway),
             Wrote::Refused
         );
     }

@@ -1490,7 +1490,7 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
             "that Stake holds no hand vouch, and only a Stake vouched by hand may be put on the \
              roll"
         }
-        StepFailure::NoPath => "the commander could not reach its target",
+        StepFailure::NoPath => "your seat knew of no way to the commander's target",
         StepFailure::OutOfRange => "the commander left reach of its target mid-visit",
         StepFailure::BeaconGone => "the beacon it was visiting is gone",
         StepFailure::IllegalSite => {

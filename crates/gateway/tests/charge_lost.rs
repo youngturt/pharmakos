@@ -34,11 +34,11 @@ const LOST: &str =
 /// A hosted match laid out for a raid: seat 0's Attack beacon at the field
 /// between the cores with two raiders, `breach_allowed`, a retreat below 60 %
 /// of its force, aimed at a point twenty-four columns west, inside a ring of
-/// seat 1's wall three high, four columns out, filed for the Push's first
-/// tick. The Push begun and
+/// seat 1's wall three high, four columns out, which seat 0 knows of, so the
+/// raid buys its charge before it is at the wall. The Push begun and
 /// played until the breach's charge is carried: the surface and the beacon.
 fn carrying() -> (Surface, BeaconId) {
-    let mut surface = support::hosted(2, 240_000, 1);
+    let mut surface = support::hosted(2, 240_000, 3);
     let (_, a) = support::core_beacon(&surface, 0);
     let (_, b) = support::core_beacon(&surface, 1);
     let field = [i32::midpoint(a[0], b[0]), i32::midpoint(a[1], b[1])];
@@ -88,18 +88,17 @@ fn carrying() -> (Surface, BeaconId) {
     let post = *support::beacons_of(&surface, 0)
         .last()
         .expect("the Attack beacon");
+    let mut surface = support::edited_from(&surface, 240_000, |world| {
+        for at in ring {
+            let (material, by) = (wall, None);
+            let edit = VoxelEdit::Set { at, material, by };
+            world.request_voxel_edit(edit).expect("the queue has room");
+        }
+        let mut enc = pharmakos_sim::encoding::Enc::with_capacity(64 * 1024);
+        world.step(&mut enc).expect("the walls settle");
+        world.know_ground_directly(SeatId::new(0));
+    });
     surface.begin_push().expect("the Push begins");
-    for at in ring {
-        surface
-            .host_mut()
-            .expect("hosted")
-            .file_voxel_edit(VoxelEdit::Set {
-                at,
-                material: wall,
-                by: None,
-            })
-            .expect("the queue takes a wall voxel");
-    }
     for _ in 0..4_000 {
         if charge_of(&surface, post) == Some(ChargeState::Loaded) {
             return (surface, post);

@@ -1757,7 +1757,7 @@ fn collapse_credits_the_blast() {
     assert_eq!(
         pinned,
         vec![
-            (CUT_TICK - 1, 0xfacf_bad3_5944_554e),
+            (CUT_TICK - 1, 0x7872_7ce8_6fe0_7810),
             (CUT_TICK, 0x4017_2091_24cd_45d2),
             (CUT_TICK + 1, 0x93b3_feeb_6ee3_896b),
         ],

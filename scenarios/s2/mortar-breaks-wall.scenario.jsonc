@@ -19,8 +19,9 @@
 // and recycles the beacon: the walls then lie outside every live sphere of
 // seat 0 and read as nobody's (decision 42; E14). The Attack beacon is
 // the core itself, switched to Attack, whose sphere stops short of the ring,
-// and the commander stands in sight of the ring. When the force launches,
-// the oracle says the walled ground is cut off: the breach search finds the
+// and the commander walks round the ring, back into touch with the core, and
+// stands in sight of it. When the force launches, by what the seat was told
+// of the ring the walled ground is cut off: the breach search finds the
 // ring's first column, the core's mortar (FREE_FIRE) shells it, the first
 // shell cracking its voxels and the second breaking them, and the gap the
 // craters leave opens the way before the raider, carrying the charge the
@@ -51,11 +52,11 @@
   "assertions": [
     { "assert": "event_fired", "event": "beacon_recycled", "seat": 0, "by_tick": 3900,
       "note": "The mason is recycled once its walls stand." },
-    { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 5650,
+    { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 6700,
       "note": "The force launches at the walled ground." },
-    { "assert": "event_fired", "event": "shell_landed", "seat": 0, "by_tick": 5700,
+    { "assert": "event_fired", "event": "shell_landed", "seat": 0, "by_tick": 6800,
       "note": "The breach asks the mortar to shell the wall: two shells land on the wall's first column, the second breaking what the first cracked." },
-    { "assert": "event_fired", "event": "attack_ended", "seat": 0, "by_tick": 6100,
+    { "assert": "event_fired", "event": "attack_ended", "seat": 0, "by_tick": 7200,
       "note": "Through the shells' gap, the raider reaches the walled ground." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/mortar-breaks-wall/expected.hashes.txt",

@@ -48,9 +48,7 @@ use pharmakos_sim::{RulesTable, World, WorldConfig};
 
 /// What a walk of seat 0's is asked of.
 fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
-    world
-        .ground(SeatId::new(0), pharmakos_sim::pathing::Purpose::Walk)
-        .expect("seat 0 plays")
+    world.ground(SeatId::new(0)).expect("seat 0 plays")
 }
 
 /// The golden seed: every committed S1 scenario's map.
@@ -1828,8 +1826,13 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
             .get(row.index())
             .copied()
             .expect("the commander's row");
+        // The ground as seat 0 knows it on its first decision, before its first
+        // look: a tick played with nothing sealed.
+        let mut runner = Runner::new(fixture.clone()).unwrap_or_else(|error| panic!("{error}"));
+        assert!(runner.begin_push().unwrap());
+        let _ = play(&mut runner, 1, |_, _| {});
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = walk_ground(&fixture).with_meter(&tally);
+        let ground = walk_ground(runner.world()).with_meter(&tally);
         let mut scratch = fixture.new_scratch().unwrap();
         let cover = pharmakos_sim::targeting::cover_counted(
             &ground,
@@ -1909,12 +1912,14 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
     // transition fields instead (6,831 without them), and whose second
     // commit counts the 1,924 visits of the searches' loops that pop nothing.
     // Item 246 adds 4: the `on` column's "free" test reads the beacon rows
-    // once its column holds no structure (one building per column).
+    // once its column holds no structure (one building per column). M7's
+    // `sense1c-walk` adds 62: the walks are asked of seat 0's own graph, at the
+    // fog price.
     println!(
         "covering: {covering} = {resolve} for the resolve + {start} for the start + {bind} for the binding + {look} for the look + {seam} for the seam choice"
     );
     assert_eq!(
-        covering, 8_759,
+        covering, 8_821,
         "a covering resolution ranks every feature, walks and searches a spiral: {covering}"
     );
 }

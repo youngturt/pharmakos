@@ -47,7 +47,6 @@ use crate::knowledge::{AssetId, Position};
 use crate::math::fixed::Fx;
 use crate::math::quantity::Tick;
 use crate::pathing::Scratch;
-use crate::pathing::graph::Purpose;
 use crate::programs::within;
 use crate::tables::{AreaKind, BeaconId, SeatId, TargetKind};
 use crate::targeting::{DESCRIPTION_VOXEL, Ground, NO_FEATURE};
@@ -816,7 +815,7 @@ fn walk_ground<'a>(
     units: &'a dyn crate::seams::Meter,
 ) -> Result<(Ground<'a>, &'a mut Scratch), StepFailure> {
     world
-        .ground_and_scratch_metered(seat, Purpose::Walk, units)
+        .ground_and_scratch_metered(seat, units)
         .ok_or(StepFailure::NoPath)
 }
 
@@ -911,9 +910,11 @@ fn begin_deploy(
     Ok(())
 }
 
-/// Walk the commander to `to`, or fail `no_path` at once when no route can
-/// exist: the connectivity oracle's answer, two array reads (item 60), so a
-/// sealed-in commander does not spend its whole timeout learning it.
+/// Walk the commander to `to`, or fail `no_path` at once when its seat knows of
+/// no way there: the connectivity oracle's answer, two array reads (item 60),
+/// so a sealed-in commander does not spend its whole timeout learning it. One
+/// that has learnt of ground its seat was not told of sets out all the same,
+/// and looks for a way over that first ([`crate::pathing::look`]).
 fn walk_in(
     world: &mut World,
     seat: SeatId,
@@ -926,10 +927,13 @@ fn walk_in(
     let (Some(from), Some(goal)) = (surface.node_of(fx, fy), surface.node_of(tx, ty)) else {
         return Err(StepFailure::NoPath);
     };
-    if !world
-        .graph(seat, Purpose::Walk)
-        .is_some_and(|walk| walk.connected(from, goal))
-    {
+    let known = world
+        .graph(seat)
+        .is_some_and(|walk| walk.connected(from, goal));
+    let learnt = || {
+        commander_row(world, seat).is_some_and(|commander| world.carries_ground(commander.index()))
+    };
+    if !known && !learnt() {
         return Err(StepFailure::NoPath);
     }
     walk_commander(world, seat, to);
@@ -2564,11 +2568,13 @@ fn commander_row(world: &World, seat: SeatId) -> Option<crate::ids::Row> {
     world.units().row_of(commander).ok()
 }
 
-/// Whether the commander has been parked as sealed in — no route exists (item
-/// 60's "park and report").
+/// Whether the commander stands shut in (item 60's "park and report"): it knows
+/// of no way, and has learnt of nothing since it asked. One with news asks again
+/// in this tick's Pathing phase.
 fn sealed_in(world: &World, seat: SeatId) -> bool {
     commander_row(world, seat).is_some_and(|row| {
         world.router().state(row.raw()) == crate::pathing::router::WalkState::Sealed
+            && !world.ways().has_news(row.raw())
     })
 }
 

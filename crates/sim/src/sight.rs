@@ -735,7 +735,7 @@ impl World {
     /// alive and its home beacon is not dormant. A dormant beacon's units are
     /// powered down and see nothing (decisions-log item 146); the commander is
     /// homed to no grid's dormancy and keeps its own sight.
-    fn unit_sensor(&self, row: usize) -> Option<Sensor> {
+    pub(crate) fn unit_sensor(&self, row: usize) -> Option<Sensor> {
         let units = self.units();
         if !units.hit_points().get(row)?.is_alive() {
             return None;

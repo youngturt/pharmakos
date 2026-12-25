@@ -12,7 +12,8 @@
 //           walled beacon, its ring's corners open.
 //
 // A walker cannot step diagonally between two wall sides, so the open
-// corners do not open the ring: the oracle calls the target cut off. The
+// corners do not open the ring: the raiders, who walk up to it, find the
+// target cut off. The
 // breach search reads a diagonal's sides as a walker does, so it does not
 // slip through a corner either: it names a wall column of a box, the lead
 // raider plants a charge there, the charge cuts the wall flat, and the
@@ -46,15 +47,15 @@
   ],
 
   "assertions": [
-    { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 800,
+    { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 900,
       "note": "Seat 0's three raiders launch at the walled beacon." },
-    { "assert": "event_fired", "event": "charge_planted", "seat": 0, "by_tick": 5826,
+    { "assert": "event_fired", "event": "charge_planted", "seat": 0, "by_tick": 6700,
       "note": "The ring seals their way through its open corners too: the lead raider plants a charge at a box's wall. Before lane `settle`'s second fix pass nothing was planted, and the attack ended sealed at tick 3120." },
-    { "assert": "event_fired", "event": "charge_detonated", "seat": 0, "by_tick": 5926,
+    { "assert": "event_fired", "event": "charge_detonated", "seat": 0, "by_tick": 6800,
       "note": "The charge cuts the wall flat to its footing." },
-    { "assert": "event_fired", "event": "beacon_destroyed", "seat": 1, "by_tick": 6300,
+    { "assert": "event_fired", "event": "beacon_destroyed", "seat": 1, "by_tick": 7300,
       "note": "Through the gap, the raiders destroy the beacon inside the ring." },
-    { "assert": "event_fired", "event": "attack_ended", "seat": 0, "by_tick": 6450,
+    { "assert": "event_fired", "event": "attack_ended", "seat": 0, "by_tick": 7500,
       "note": "With nothing left in reach, the attack is over." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/breach-at-a-corner/expected.hashes.txt",

@@ -404,11 +404,6 @@ const NAMED_TICKS_KEPT: &[(&str, u32, &str)] = &[
         "the attack's end before lane `settle`'s second fix pass",
     ),
     (
-        "breach-at-a-slant.scenario.jsonc",
-        6114,
-        "the charge's plant before lane `settle`'s second fix pass",
-    ),
-    (
         "survey-keeps-a-core-fresh.scenario.jsonc",
         10631,
         "the first sighting before S3's `tune3` drew the probe area in",
@@ -1448,8 +1443,8 @@ fn the_survey_scenario_pins_its_beats() {
             // travels on foot).
             (7_011, "enemy_beacon_found", Some(0)),
             // The first refresh and the last.
-            (15_371, "sighting_refreshed", Some(0)),
-            (24_966, "sighting_refreshed", Some(0)),
+            (15_351, "sighting_refreshed", Some(0)),
+            (24_946, "sighting_refreshed", Some(0)),
         ],
     );
     let ticks_of = |kind: &str, seat: u8| -> Vec<u32> {
@@ -1485,7 +1480,7 @@ fn the_survey_scenario_pins_its_beats() {
             within(ROUND_2, ROUND_3),
             within(ROUND_3, u32::MAX)
         ),
-        (0, 1, 2),
+        (0, 2, 1),
         "no refresh is due in round 1, and each longer Push has its own: {refreshed:?}"
     );
     assert_eq!(

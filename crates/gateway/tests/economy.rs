@@ -672,10 +672,9 @@ fn the_next_bmi_is_the_band_held_now_and_spending_in_the_push_can_move_it() {
     // now"): held value counts a structure still going up at what it is worth
     // so far, so a seat that spends in the Push can drop down the ladder
     // before the Ledger reads it. On the golden seed the cover-and-build
-    // playbook's Generator is queued and paid for at tick 766, and is still
-    // going up when a 40-second segment ends at tick 800 (at 60 seconds the
-    // spender leads again).
-    let mut surface = support::hosted(2, 40_000, 3);
+    // playbook's Generator is queued and paid for by tick 840, and is still
+    // going up when a 45-second segment ends at tick 900.
+    let mut surface = support::hosted(2, 45_000, 3);
     let spender = seat_token(&mut surface, 0);
     let idle = seat_token(&mut surface, 1);
     let mut left = FIRST_LULL_MS;
