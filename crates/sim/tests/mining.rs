@@ -44,6 +44,11 @@ use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::{RulesTable, Urgency, World, WorldConfig, mandate_for};
 use std::path::PathBuf;
 
+/// What a walk of seat 0's is asked of.
+fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
+    world.ground(SeatId::new(0)).expect("seat 0 plays")
+}
+
 /// The economy tests' seed: seat 0's core stands at (359, 27) beside its
 /// starting seam, `seam_347_29`.
 const SEED: u64 = 0x00A1_B2C3_D4E5_F607;
@@ -581,7 +586,9 @@ fn a_seam_choice_counts_its_ranking_and_a_kept_seam_its_dig_search() {
     // visit of each loop it runs; `mining.rs`'s own tests count every one of
     // them, `a_seam_choice_charges_what_it_visits` and
     // `a_kept_seam_charges_its_dig_search`).
-    let fixture = world(&[180_000]);
+    let mut fixture = world(&[180_000]);
+    // Over ground it has seen, where no fog price widens the walk's search.
+    fixture.know_ground_directly(SEAT);
     let features = u32::try_from(fixture.features().len()).expect("a few");
     let pops = starting_walk_pops(&fixture);
     let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
@@ -612,8 +619,9 @@ fn a_seam_choice_counts_its_ranking_and_a_kept_seam_its_dig_search() {
     // the whole of a cluster, which a lookup now stands for (1,399 without
     // them), and its second commit counts the 193 visits of that walk's
     // loops that pop nothing. Keeping a seam walks nowhere, so it is as it
-    // was.
-    assert_eq!((first, kept), (1_592, 1_334));
+    // was. M7's `sense1c-walk` prices each of that walk's twelve steps by what
+    // the seat has seen: 1,592 before it.
+    assert_eq!((first, kept), (1_604, 1_334));
 }
 
 /// The nodes the walk from seat 0's core to its starting seam pops, priced
@@ -632,12 +640,8 @@ fn starting_walk_pops(fixture: &World) -> u64 {
             .copied()
             .expect("the core's row"),
     );
-    let ground = fixture.ground();
-    let mut scratch = pharmakos_sim::pathing::search::Scratch::for_map(
-        fixture.surface(),
-        fixture.clusters().size(),
-    )
-    .expect("the map takes a search");
+    let ground = walk_ground(fixture);
+    let mut scratch = fixture.new_scratch().expect("the map takes a search");
     let mut ranker = pharmakos_sim::targeting::Ranker::new(&ground, origin, |at| at == seam);
     assert!(
         ranker
@@ -658,7 +662,7 @@ fn starting_walk_pops(fixture: &World) -> u64 {
 /// position up to and including the first sensor of `seat`'s that sees it, or
 /// every position when none does. Counted from `World::sensor_at`'s own
 /// positions, not from the sim's walk.
-fn seen_rows(world: &World, seat: SeatId, point: [pharmakos_sim::math::fixed::Fx; 3]) -> u64 {
+fn seen_rows(world: &World, seat: SeatId, target: pharmakos_sim::sight::Target) -> u64 {
     let beacons = world.beacons().seats().len();
     let total = beacons + world.units().seats().len() + world.structures().seats().len();
     // Each beacon sensor the walk meets sizes its sphere: the Spire test's
@@ -670,17 +674,32 @@ fn seen_rows(world: &World, seat: SeatId, point: [pharmakos_sim::math::fixed::Fx
     );
     let sphere = u64::try_from(kinds.len()).expect("a count");
     let mut spheres = 0_u64;
+    // And each column a line of the seat's sensors in reach asks the ground
+    // about (M7's `sense1a`).
+    let lines = Columns::default();
     let mut at = 0_usize;
     while let Some((sensor, next)) = world.sensor_at(at) {
         at = next;
         if at <= beacons {
             spheres += sphere;
         }
-        if sensor.seat == seat && sensor.sees(&pharmakos_sim::sight::RadiusOnly, point) {
-            return u64::try_from(at).expect("a count") + spheres;
+        if sensor.seat == seat && sensor.sees_metered(world.surface(), target, &lines) {
+            return u64::try_from(at).expect("a count") + spheres + lines.0.get();
         }
     }
-    u64::try_from(total).expect("a count") + spheres
+    u64::try_from(total).expect("a count") + spheres + lines.0.get()
+}
+
+/// A meter that counts the rows it is told of.
+#[derive(Debug, Default)]
+struct Columns(std::cell::Cell<u64>);
+
+impl pharmakos_sim::seams::Meter for Columns {
+    fn rows(&self, rows: usize) {
+        self.0.set(self.0.get() + u64::try_from(rows).unwrap());
+    }
+
+    fn measured(&self, _units: Result<u64, pharmakos_sim::seams::Unmeasured>) {}
 }
 
 /// The rows one known-threat scan for `seat` reads, counted from the tables
@@ -710,7 +729,15 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .and_then(|kind| rules.unit(kind).weapon)
             .is_some();
         if hp.is_alive() && enemy(*owner) && armed {
-            rows += seen_rows(world, seat, *at);
+            rows += seen_rows(
+                world,
+                seat,
+                pharmakos_sim::sight::Target::unit(
+                    rules,
+                    pharmakos_sim::tables::UnitKind::from_id(*kind).expect("a kind"),
+                    *at,
+                ),
+            );
         }
     }
     let structures = world.structures();
@@ -727,7 +754,15 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .and_then(|row| row.weapon)
             .is_some();
         if hp.is_alive() && !*building && enemy(*owner) && armed {
-            rows += seen_rows(world, seat, *at);
+            rows += seen_rows(
+                world,
+                seat,
+                pharmakos_sim::sight::Target::structure(
+                    rules,
+                    StructureKind::from_id(*kind).expect("a kind"),
+                    *at,
+                ),
+            );
         }
     }
     let beacons = world.beacons();
@@ -751,7 +786,11 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .map(|(_, id)| *id)
             .min();
         if core == Some(*id) {
-            rows += seen_rows(world, seat, *at);
+            rows += seen_rows(
+                world,
+                seat,
+                pharmakos_sim::sight::Target::beacon(rules, *at),
+            );
         }
     }
     rows
@@ -873,16 +912,7 @@ fn a_safest_seam_choice_counts_the_threats_it_scans() {
 fn known_threats(world: &World, seat: SeatId) -> u64 {
     let rules = world.rules();
     let enemy = |owner: u8| SeatId::new(owner).is_some() && owner != seat.raw();
-    let sees = |point| {
-        let mut at = 0_usize;
-        while let Some((sensor, next)) = world.sensor_at(at) {
-            at = next;
-            if sensor.seat == seat && sensor.sees(&pharmakos_sim::sight::RadiusOnly, point) {
-                return true;
-            }
-        }
-        false
-    };
+    let sees = |target| world.seen_by(seat, target);
     let mut known = 0;
     let units = world.units();
     for (((owner, kind), hp), at) in units
@@ -895,7 +925,15 @@ fn known_threats(world: &World, seat: SeatId) -> u64 {
         let armed = UnitKind::from_id(*kind)
             .and_then(|kind| rules.unit(kind).weapon)
             .is_some();
-        if hp.is_alive() && enemy(*owner) && armed && sees(*at) {
+        if hp.is_alive()
+            && enemy(*owner)
+            && armed
+            && sees(pharmakos_sim::sight::Target::unit(
+                rules,
+                UnitKind::from_id(*kind).expect("a kind"),
+                *at,
+            ))
+        {
             known += 1;
         }
     }
@@ -912,7 +950,16 @@ fn known_threats(world: &World, seat: SeatId) -> u64 {
             .and_then(|kind| rules.structure(kind))
             .and_then(|row| row.weapon)
             .is_some();
-        if hp.is_alive() && !*building && enemy(*owner) && armed && sees(*at) {
+        if hp.is_alive()
+            && !*building
+            && enemy(*owner)
+            && armed
+            && sees(pharmakos_sim::sight::Target::structure(
+                rules,
+                StructureKind::from_id(*kind).expect("a kind"),
+                *at,
+            ))
+        {
             known += 1;
         }
     }
@@ -935,7 +982,7 @@ fn known_threats(world: &World, seat: SeatId) -> u64 {
             .filter(|(seat, _)| *seat == owner)
             .map(|(_, id)| *id)
             .min();
-        if core == Some(*id) && sees(*at) {
+        if core == Some(*id) && sees(pharmakos_sim::sight::Target::beacon(rules, *at)) {
             known += 1;
         }
     }
@@ -1108,7 +1155,10 @@ fn the_mine_mandate_files_its_drone_in_the_mine_band() {
     assert_eq!(request.urgency, Urgency::Mine, "spec section 7: mine last");
     assert_eq!(
         request.buys,
-        pharmakos_sim::Purchase::Unit(UnitKind::MiningDrone)
+        pharmakos_sim::Purchase::Unit {
+            kind: UnitKind::MiningDrone,
+            tagged: false
+        }
     );
 }
 

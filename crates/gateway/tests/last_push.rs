@@ -541,12 +541,37 @@ fn a_damaged_last_push_is_refused_and_only_as_an_argument() {
         .expect("the last Push")
         .render();
     let mut resumed = resume(MATCH_ID, &saved, None);
-    let count = nodes(&whole);
+    // The same member with two dropped wards in its record (M4's `sur4r`),
+    // so the damage reaches the rows' reader as well as the empty list's.
+    let mut seeded = whole.clone();
+    let drop = |ward: i128| {
+        Json::Object(vec![
+            (String::from("seat"), number(0)),
+            (String::from("after"), number(1)),
+            (String::from("ward"), number(ward)),
+            (String::from("guarantor"), number(0)),
+            (String::from("fell"), Json::Bool(true)),
+        ])
+    };
+    *at_path(&mut seeded, &["recap", "facts", "ward_drops"]) = Json::Array(vec![drop(1), drop(2)]);
+    LastPush::parse(&seeded)
+        .and_then(|last| resume(MATCH_ID, &saved, None).restore_last_push(Boundary::Lull, &last))
+        .expect("the seeded member is one this build writes");
+    for whole in [whole, seeded] {
+        damage_each(&mut resumed, &whole);
+    }
+}
+
+/// [`a_damaged_last_push_is_refused_and_only_as_an_argument`]'s loop over one
+/// member: every damage is refused as an argument and leaves the feed as it
+/// was, or is a member this build would write.
+fn damage_each(resumed: &mut Surface, whole: &Json) {
+    let count = nodes(whole);
     let (mut refused, mut taken) = (0_u32, 0_u32);
     for case in 0..DAMAGE_CASES {
         let mut rng = Rng::new(case);
         let mut at = rng.below(count);
-        let damaged = damage(&whole, &mut at, &mut rng);
+        let damaged = damage(whole, &mut at, &mut rng);
         // Damage the JSON reader itself refuses (a leading zero) never reaches
         // this decoder: `Save::parse` refuses the file as not JSON first.
         let Ok(read) = json::read(&json::write(&damaged)) else {
@@ -705,9 +730,10 @@ fn a_feed_past_its_line_bound_is_refused() {
         .expect("the last Push")
         .render();
     // Pinned, not computed from the constants it checks: three drains of a
-    // 512-event bus, a safe-playbook line for each of two seats, and one line
-    // for each of the five memos.
-    let most: usize = 3 * 512 + 2 + 5;
+    // 512-event bus, each event told in two lines at most, 256 lines held for
+    // each of two seats, a safe-playbook line for each, and one line for each of
+    // the five memos.
+    let most: usize = 3 * 512 * 2 + 2 * 256 + 2 + 5;
     if let Json::Object(entries) = &mut member
         && let Some((_, Json::Object(feed))) = entries.iter_mut().find(|(key, _)| key == "feed")
         && let Some((_, Json::Array(lines))) = feed.iter_mut().find(|(key, _)| key == "lines")
@@ -792,22 +818,29 @@ fn push_line(member: &mut Json, kind: &str, audience: Json, witnesses: Vec<Json>
             (String::from("witnesses"), Json::Array(witnesses)),
             (String::from("memo"), memo),
             (String::from("place"), Json::Null),
+            (String::from("seen_ms"), Json::Null),
+            (String::from("told_at"), Json::Null),
         ]));
     }
 }
 
 /// The member's last line told `place`.
 fn place_last(member: &mut Json, place: Json) {
+    set_last(member, "place", place);
+}
+
+/// The member's last line with `value` for its member `name`.
+fn set_last(member: &mut Json, name: &str, value: Json) {
     let Json::Array(lines) = at_path(member, &["feed", "lines"]) else {
         panic!("lines");
     };
     let Some(Json::Object(line)) = lines.last_mut() else {
         panic!("a last line");
     };
-    let Some((_, held)) = line.iter_mut().find(|(key, _)| key == "place") else {
-        panic!("a line's place");
+    let Some((_, held)) = line.iter_mut().find(|(key, _)| key == name) else {
+        panic!("a line's `{name}`");
     };
-    *held = place;
+    *held = value;
 }
 
 /// A world audience owned by `owner`.
@@ -841,8 +874,11 @@ fn restore_damages(
     anchor: i128,
     now: i128,
 ) -> Vec<(&'static str, &'static str, Damage)> {
-    let mut damages = record_damages(rows, now);
+    let mut damages = record_damages(now);
+    damages.extend(dark_damages(rows));
     damages.extend(place_damages());
+    damages.extend(seen_damages());
+    damages.extend(report_damages());
     damages.extend(feed_damages(anchor, now));
     damages
 }
@@ -920,8 +956,164 @@ fn place_damages() -> Vec<(&'static str, &'static str, Damage)> {
     ]
 }
 
+/// The seen times' damages of [`restore_damages`] (M7's `sense2`).
+fn seen_damages() -> Vec<(&'static str, &'static str, Damage)> {
+    /// A line of `kind` at the feed's end, told to seat 0 and seen as the
+    /// Push began.
+    fn seen_line(member: &mut Json, kind: &str, memo: Json) {
+        push_line(member, kind, private_of(0), Vec::new(), memo);
+        set_last(member, "seen_ms", number(0));
+    }
+    vec![
+        (
+            "M26 a line that tells no report given a seen time",
+            "which only a line told late to its own seat has",
+            Box::new(|member| seen_line(member, "beacon_placed", Json::Null)),
+        ),
+        (
+            "M26b a world line told a seen time",
+            "which only a line told late to its own seat has",
+            Box::new(|member| {
+                push_line(
+                    member,
+                    "enemy_beacon_found",
+                    world_of(0),
+                    Vec::new(),
+                    Json::Null,
+                );
+                set_last(member, "seen_ms", number(0));
+            }),
+        ),
+        (
+            "M27 a safe-playbook line told a seen time",
+            "a safe-playbook line of its feed is told a seen time",
+            Box::new(|member| seen_line(member, "safe_playbook_filed", Json::Null)),
+        ),
+        (
+            "M28 a memo line told a seen time",
+            "a memo line of its feed is told a seen time",
+            Box::new(|member| {
+                seen_line(
+                    member,
+                    "ledger_memo",
+                    Json::String(String::from("first_death")),
+                );
+            }),
+        ),
+        (
+            "M29 a report seen before the match began",
+            "is not a tick of the match before its telling",
+            Box::new(|member| {
+                seen_line(member, "enemy_beacon_found", Json::Null);
+                set_last(member, "seen_ms", number(-1_000_000));
+            }),
+        ),
+        (
+            "M30 a line told as it happened given a Stake",
+            "which only a line told late to its own seat has",
+            Box::new(|member| {
+                push_line(
+                    member,
+                    "ore_delivered",
+                    private_of(0),
+                    Vec::new(),
+                    Json::Null,
+                );
+                set_last(
+                    member,
+                    "told_at",
+                    Json::Array(vec![number(1), number(2), number(3)]),
+                );
+            }),
+        ),
+        (
+            "M30b a line's Stake that is not three coordinates",
+            "a line's `told_at` is not three coordinates",
+            Box::new(|member| {
+                seen_line(member, "enemy_beacon_found", Json::Null);
+                set_last(member, "told_at", Json::Array(vec![number(1), number(2)]));
+            }),
+        ),
+    ]
+}
+
+/// The late reports' damages of [`restore_damages`] (M7's `sense2`).
+fn report_damages() -> Vec<(&'static str, &'static str, Damage)> {
+    /// The record's late reports, `rows` of seat, telling and seen time.
+    fn reports(member: &mut Json, rows: &[(u8, i128, i128)]) {
+        *at_path(member, &["recap", "facts", "reports"]) = Json::Array(
+            rows.iter()
+                .map(|(seat, told, seen)| {
+                    Json::Object(vec![
+                        (String::from("kind"), Json::String(String::from("found"))),
+                        (String::from("seat"), number(i128::from(*seat))),
+                        (String::from("told_ms"), number(*told)),
+                        (String::from("seen_ms"), number(*seen)),
+                        (String::from("at"), Json::Null),
+                    ])
+                })
+                .collect(),
+        );
+    }
+    /// One late report, with `at` for its place.
+    fn report_at(member: &mut Json, at: Json) {
+        reports(member, &[(0, 100, 50)]);
+        let Json::Array(rows) = at_path(member, &["recap", "facts", "reports"]) else {
+            panic!("the late reports");
+        };
+        *at_path(rows.first_mut().expect("one"), &["at"]) = at;
+    }
+    vec![
+        (
+            "M30 a late report of a seat not in the match",
+            "its recap's late reports are not rows",
+            Box::new(|member| reports(member, &[(2, 100, 50)])),
+        ),
+        (
+            "M31 a late report told past the segment",
+            "its recap's late reports are not rows",
+            Box::new(|member| reports(member, &[(0, i128::from(SEGMENT_MS) + 50, 50)])),
+        ),
+        (
+            "M32 late reports out of the order they were told",
+            "its recap's late reports are not rows",
+            Box::new(|member| reports(member, &[(0, 150, 50), (0, 100, 50)])),
+        ),
+        (
+            "M33 a late report seen after its telling",
+            "is not a tick of the match before its telling",
+            Box::new(|member| reports(member, &[(0, 100, 150)])),
+        ),
+        (
+            "M33b a late report told off the tick",
+            "its recap's late reports are not rows",
+            Box::new(|member| reports(member, &[(0, 125, 50)])),
+        ),
+        (
+            "M33c a late report told before the segment",
+            "its recap's late reports are not rows",
+            Box::new(|member| reports(member, &[(0, -50, -100)])),
+        ),
+        (
+            "M33d a late report placed by two coordinates",
+            "a late report's place is not three coordinates",
+            Box::new(|member| report_at(member, Json::Array(vec![number(1), number(2)]))),
+        ),
+        (
+            "M33e a late report placed by a number",
+            "a late report's place is not three coordinates or null",
+            Box::new(|member| report_at(member, number(1))),
+        ),
+        (
+            "M34 more late reports than the segment can tell",
+            "late reports, past the",
+            Box::new(|member| reports(member, &vec![(0, 100, 50); 400_000])),
+        ),
+    ]
+}
+
 /// The lines' and the record's damages of [`restore_damages`].
-fn record_damages(rows: usize, now: i128) -> Vec<(&'static str, &'static str, Damage)> {
+fn record_damages(now: i128) -> Vec<(&'static str, &'static str, Damage)> {
     vec![
         (
             "M16 the recap telling the Lull's own round, with a feed of that round",
@@ -975,6 +1167,13 @@ fn record_damages(rows: usize, now: i128) -> Vec<(&'static str, &'static str, Da
                 );
             }),
         ),
+    ]
+}
+
+/// The record's dark-beacon damages of [`restore_damages`] (decisions-log
+/// item 333).
+fn dark_damages(rows: usize) -> Vec<(&'static str, &'static str, Damage)> {
+    vec![
         (
             "M22 more dark beacons than the world has rows",
             "dark beacons",
@@ -987,6 +1186,46 @@ fn record_damages(rows: usize, now: i128) -> Vec<(&'static str, &'static str, Da
                         (String::from("seat"), number(0)),
                         (String::from("ordinals"), Json::Array(ordinals)),
                         (String::from("shed_kw"), number(0)),
+                        (String::from("headroom_kw"), number(0)),
+                    ])]);
+            }),
+        ),
+        (
+            "M23 a seat listed dark with no dark beacon (decisions-log item 333)",
+            "dark beacons",
+            Box::new(|member| {
+                *at_path(member, &["recap", "facts", "dark"]) =
+                    Json::Array(vec![Json::Object(vec![
+                        (String::from("seat"), number(0)),
+                        (String::from("ordinals"), Json::Array(Vec::new())),
+                        (String::from("shed_kw"), number(0)),
+                        (String::from("headroom_kw"), number(0)),
+                    ])]);
+            }),
+        ),
+        (
+            "M24 a shed less its headroom that does not fit (decisions-log item 333)",
+            "dark beacons",
+            Box::new(|member| {
+                *at_path(member, &["recap", "facts", "dark"]) =
+                    Json::Array(vec![Json::Object(vec![
+                        (String::from("seat"), number(0)),
+                        (String::from("ordinals"), Json::Array(vec![number(1)])),
+                        (String::from("shed_kw"), number(i128::from(i32::MAX))),
+                        (String::from("headroom_kw"), number(-1)),
+                    ])]);
+            }),
+        ),
+        (
+            "M25 no headroom kept and a shed of nothing, which no build wrote",
+            "dark beacons",
+            Box::new(|member| {
+                *at_path(member, &["recap", "facts", "dark"]) =
+                    Json::Array(vec![Json::Object(vec![
+                        (String::from("seat"), number(0)),
+                        (String::from("ordinals"), Json::Array(vec![number(1)])),
+                        (String::from("shed_kw"), number(0)),
+                        (String::from("headroom_kw"), Json::Null),
                     ])]);
             }),
         ),

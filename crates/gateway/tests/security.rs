@@ -412,10 +412,14 @@ fn a_fogged_seat_never_sees_an_unseen_voxel() {
             audience: Audience::World {
                 owner: Some(SeatId::new(1)),
                 at: secret,
+                top: pharmakos_sim::sight::rows::Height::PLACE,
             },
             memo: None,
             place: None,
+            seen_ms: None,
+            brought_to: None,
             caption: None,
+            out_of_touch: false,
         })
         .expect("published");
 
@@ -438,6 +442,7 @@ fn a_fogged_seat_never_sees_an_unseen_voxel() {
     let elsewhere = Audience::World {
         owner: Some(SeatId::new(1)),
         at: secret,
+        top: pharmakos_sim::sight::rows::Height::PLACE,
     };
     assert!(!blind.visible(Viewer::Seat(SeatId::new(0)), &elsewhere));
     assert!(!blind.visible(Viewer::Spectator { nofog: false }, &elsewhere));
@@ -463,6 +468,7 @@ fn a_fogged_seat_never_sees_an_unseen_voxel() {
                     y: 300,
                     z: 40
                 },
+                top: pharmakos_sim::sight::rows::Height::PLACE,
             }
         ),
         "one voxel over is a different voxel"
@@ -511,10 +517,14 @@ fn elimination_lifts_fog_without_reissuing_a_token() {
             audience: Audience::World {
                 owner: Some(SeatId::new(1)),
                 at: Voxel { x: 9, y: 9, z: 9 },
+                top: pharmakos_sim::sight::rows::Height::PLACE,
             },
             memo: None,
             place: None,
+            seen_ms: None,
+            brought_to: None,
             caption: None,
+            out_of_touch: false,
         })
         .expect("published");
 

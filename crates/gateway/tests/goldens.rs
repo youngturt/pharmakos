@@ -147,6 +147,7 @@ fn the_fog_filter_golden() {
             Audience::World {
                 owner: Some(seat0),
                 at: seen,
+                top: pharmakos_sim::sight::rows::Height::PLACE,
             },
         ),
         (
@@ -154,6 +155,7 @@ fn the_fog_filter_golden() {
             Audience::World {
                 owner: Some(seat1),
                 at: seen,
+                top: pharmakos_sim::sight::rows::Height::PLACE,
             },
         ),
         (
@@ -161,6 +163,7 @@ fn the_fog_filter_golden() {
             Audience::World {
                 owner: Some(seat1),
                 at: unseen,
+                top: pharmakos_sim::sight::rows::Height::PLACE,
             },
         ),
         (
@@ -168,6 +171,7 @@ fn the_fog_filter_golden() {
             Audience::World {
                 owner: None,
                 at: unseen,
+                top: pharmakos_sim::sight::rows::Height::PLACE,
             },
         ),
         ("draft_saved", Audience::Private(seat0)),
@@ -244,7 +248,10 @@ fn the_segment_digest_golden() {
         audience: Audience::Public,
         memo: None,
         place: None,
+        seen_ms: None,
+        brought_to: None,
         caption: None,
+        out_of_touch: false,
     };
     // Three minutes of a segment: a busy first minute, a quiet second, a
     // closing third. The quiet minute is the case worth having a golden for --

@@ -62,12 +62,19 @@
 //! neither is shed. Idle expansions stay lit in a deficit.
 //!
 //! A dormant beacon revives only once supply exceeds draw by
-//! `power.revive_margin_kw` **with that beacon's own load added back**, so a
-//! grid on the edge does not oscillate and domes do not flicker. Reviving walks
+//! `power.revive_margin_kw` **with that beacon's own load added back, its guns
+//! armed** (item 340), so a grid on the edge does not oscillate and domes do not flicker. **A dormant
+//! beacon whose relighting would cost the grid nothing, or would add supply,
+//! revives at once, whatever the margin** (decisions-log item 335 (1), the
+//! owner's answer to item 333 (5)): the brownout order skips a beacon whose
+//! shed relieves nothing, so at the load it was weighed with it is not shed
+//! again. It is weighed with its guns armed ([`arming_draw`]; item 338 (1)):
+//! a stood-down gun draws more once its beacon is lit and it holds a
+//! stranger, a load the dark beacon does not show. Reviving walks
 //! the same order backwards: the core first, then highest priority, nearest the
 //! core, lowest id. A shed core brings its deep-bore surplus back with it, so
 //! its revival is weighed with that surplus credited, and a core shed by the
-//! load homed to it comes back once that load leaves the margin spare; the
+//! load homed to it comes back once its surplus covers that load; the
 //! surplus is lost for good only when the core is destroyed (spec section 5,
 //! the Core row).
 //!
@@ -80,20 +87,21 @@
 //! ([`swap_in`]), and holds no state of its own: a dark beacon swaps with the
 //! lit beacons that rank below it in the brownout order's first two terms (the
 //! core above every other beacon, then the knob), shedding them in the
-//! brownout order, skipping any whose shed relieves nothing, until its load
-//! fits. Dark beacons are tried highest rank first and, within a rank, lowest
+//! brownout order, skipping any whose shed relieves nothing, until its load,
+//! its guns armed (item 340), fits. Dark beacons are tried highest rank first and, within a rank, lowest
 //! id first, so of two seats the lower is settled first and of two equal
 //! beacons the lower id swaps first, wherever they stand (S1's plan, `grid`:
 //! "ties to the lowest seat and then the lowest beacon id").
 //!
 //! The swap asks for draw no higher than supply, **not** for the revival
 //! margin: a beacon whose load fits only once a lower beacon is shed relights
-//! at a headroom below the margin, down to 0 kW, because the ruling's bar is
-//! "draw no higher than supply after the swap". A beacon whose load fits
-//! without shedding anything is held by the revival margin alone, which the
+//! at a headroom below the margin, down to what its guns add as they arm,
+//! because the ruling's bar is "draw no higher than supply after the swap". A
+//! beacon whose load, its guns armed, fits without shedding anything is held by the revival margin alone, which the
 //! swap does not override. So a revival earlier in the same settle can be
 //! undone by the swap (a lower beacon revived on the margin, then shed for a
-//! higher one); the feed reports each seat's **net** change once per settle,
+//! higher one), and a swap that frees more than it needed is followed by a
+//! second revival; the feed reports each seat's **net** change once per settle,
 //! so a beacon lit and shed in one settle reports nothing ([`settle`]).
 //!
 //! Nothing in this module reads a clock and nothing in it divides: every figure
@@ -148,6 +156,12 @@ pub enum PowerRow {
     Sentry,
     /// The `units` block, whose starting force the draw bound counts.
     Units,
+    /// `structures.mortar.idle_draw_kw` (M3).
+    MortarIdle,
+    /// `structures.sentry.idle_draw_kw` (M3).
+    SentryIdle,
+    /// `structures.proving_house` (M5).
+    ProvingHouse,
 }
 
 impl PowerRow {
@@ -171,6 +185,9 @@ impl PowerRow {
             PowerRow::ResonanceSpire => "structures.resonance_spire.draw_kw",
             PowerRow::Sentry => "structures.sentry.draw_kw",
             PowerRow::Units => "units",
+            PowerRow::MortarIdle => "structures.mortar.idle_draw_kw",
+            PowerRow::SentryIdle => "structures.sentry.idle_draw_kw",
+            PowerRow::ProvingHouse => "structures.proving_house.draw_kw",
         }
     }
 }
@@ -209,6 +226,16 @@ pub enum PowerRulesError {
         /// What the table said.
         value: u32,
     },
+    /// A stood-down gun's draw is above its kind's working draw: the gun
+    /// stands down to draw less, never more (M3; decisions-log item 299 (5)).
+    IdleAboveDraw {
+        /// The idle row.
+        row: PowerRow,
+        /// What the table said for it.
+        idle: u32,
+        /// The kind's working draw, `draw_kw`.
+        draw: u32,
+    },
     /// The rows let a seat's supply or draw leave a signed 32-bit `kW`: the
     /// largest the sum can reach -- each `kW` row times the table room it
     /// counts over, summed ([`PowerRules::read`]) -- does not fit.
@@ -229,6 +256,12 @@ impl fmt::Display for PowerRulesError {
             PowerRulesError::OutOfRange { row, value } => write!(
                 f,
                 "`{}` is {value}, which does not fit a signed 32-bit kW",
+                row.path()
+            ),
+            PowerRulesError::IdleAboveDraw { row, idle, draw } => write!(
+                f,
+                "`{}` is {idle} kW, above the kind's draw of {draw} kW: a stood-down gun draws \
+                 no more than a working one",
                 row.path()
             ),
             PowerRulesError::SumOutOfRange { sum, most } => write!(
@@ -304,6 +337,15 @@ pub struct PowerRules {
     pub spire_draw: i32,
     /// `structures.sentry.draw_kw` (S4's slice 1).
     pub sentry_draw: i32,
+    /// `structures.mortar.idle_draw_kw`: a mortar's draw while it stands
+    /// down (M3; decisions-log item 299 (5)), at most `mortar_draw`.
+    pub mortar_idle_draw: i32,
+    /// `structures.sentry.idle_draw_kw`, as the mortar's, at most
+    /// `sentry_draw`.
+    pub sentry_idle_draw: i32,
+    /// `structures.proving_house.draw_kw` (M5): the recorders and the bench
+    /// run on heat while the House stands.
+    pub house_draw: i32,
 }
 
 impl PowerRules {
@@ -350,6 +392,20 @@ impl PowerRules {
             row.ok_or(PowerRulesError::MissingRow(name))
                 .and_then(|row| kw(row.draw_kw, name))
         };
+        // A charged gun's draw while it stands down: required, and no more
+        // than its working draw.
+        let idle = |row: Option<&gp::v1::rules_table::StructureKind>, name: PowerRow| {
+            let row = row.ok_or(PowerRulesError::MissingRow(name))?;
+            let value = row.idle_draw_kw.ok_or(PowerRulesError::MissingRow(name))?;
+            if value > row.draw_kw {
+                return Err(PowerRulesError::IdleAboveDraw {
+                    row: name,
+                    idle: value,
+                    draw: row.draw_kw,
+                });
+            }
+            kw(value, name)
+        };
         let rules = PowerRules {
             core_surplus: kw(power.core_surplus_kw, PowerRow::CoreSurplus)?,
             generator_lean: kw(by_richness.lean, PowerRow::GeneratorLean)?,
@@ -366,6 +422,9 @@ impl PowerRules {
                 PowerRow::ResonanceSpire,
             )?,
             sentry_draw: draw(structures.sentry.as_ref(), PowerRow::Sentry)?,
+            mortar_idle_draw: idle(structures.mortar.as_ref(), PowerRow::MortarIdle)?,
+            sentry_idle_draw: idle(structures.sentry.as_ref(), PowerRow::SentryIdle)?,
+            house_draw: draw(structures.proving_house.as_ref(), PowerRow::ProvingHouse)?,
         };
         let units = message
             .units
@@ -454,8 +513,76 @@ impl PowerRules {
             // A Sentry is a machine on a Stake's grid, and is charged: unlike
             // the autocannon, nothing in the spec runs it off the bore.
             StructureKind::Sentry => self.sentry_draw,
+            StructureKind::ProvingHouse => self.house_draw,
         }
     }
+
+    /// One structure kind's draw while its gun stands down: the rote it runs
+    /// holds no card that fires (M3; decisions-log item 299 (5); `study.md`
+    /// section 5, "the stood-down gun"). The recorders and the sensor stay
+    /// warm, the gun does not. A kind with no charged gun draws as it always
+    /// does ([`PowerRules::structure_draw`]): the autocannon runs off the
+    /// bore and draws nothing either way.
+    #[must_use]
+    pub const fn structure_idle_draw(&self, kind: StructureKind) -> i32 {
+        match kind {
+            StructureKind::Mortar => self.mortar_idle_draw,
+            StructureKind::Sentry => self.sentry_idle_draw,
+            StructureKind::Generator
+            | StructureKind::Autocannon
+            | StructureKind::SurveyPost
+            | StructureKind::ResonanceSpire
+            | StructureKind::Wall
+            | StructureKind::Cable
+            | StructureKind::ProvingHouse => self.structure_draw(kind),
+        }
+    }
+}
+
+/// What the structure in `row` draws, of `kind`: its kind's draw, or its
+/// kind's idle draw for a finished gun whose rote at its home holds no card
+/// that fires ([`crate::rote::RoteTable::stands_down`]). A gun whose shell
+/// has a blast, homed to a beacon that holds a standing breach, is working
+/// whatever its rote holds: the breach is the Attack writ's order, which it
+/// fires on before its cards (decisions-log item 302 (3);
+/// [`crate::attack::holds_a_standing_breach`]). A stood-down gun whose rote
+/// arms it ([`crate::rote::RoteTable::arms`]) draws its whole draw on a tick it
+/// holds a stranger in its Stake's holding (M5, the arming alg;
+/// [`World::holds_a_stranger`]) or is still engaged on a contact it fired on,
+/// so the tick its shot fells the stranger is a tick it draws for. The draw
+/// is settled after the tick's fire, as every draw is, so it follows the
+/// fire by the one tick every draw does.
+fn structure_draw_at(world: &World, rules: PowerRules, row: usize, kind: StructureKind) -> i32 {
+    let structures = world.structures();
+    let shells = world
+        .rules()
+        .structure(kind)
+        .and_then(|row| row.weapon)
+        .is_some_and(|weapon| weapon.projectile.is_some());
+    let stood_down = crate::rote::Machine::of_kind(kind).is_some_and(|machine| {
+        structures.building().get(row) == Some(&false)
+            && structures.homes().get(row).is_some_and(|home| {
+                let runs = world.structure_runs(row);
+                world.rotes().stands_down(*home, machine, runs)
+                    && !(shells && crate::attack::holds_a_standing_breach(world, *home))
+                    && !(world.rotes().arms(*home, machine, runs)
+                        && (world.holds_a_stranger(row, *home) || engaged(structures, row)))
+            })
+    });
+    if stood_down {
+        rules.structure_idle_draw(kind)
+    } else {
+        rules.structure_draw(kind)
+    }
+}
+
+/// Whether the structure in `row` is engaged on a target its gun fired on
+/// ([`crate::tables::Arms::engaged`]).
+fn engaged(structures: &crate::tables::StructureTable, row: usize) -> bool {
+    structures
+        .arms()
+        .get(row)
+        .is_some_and(|arms| arms.engaged != crate::tables::NO_ATTACKER)
 }
 
 /// A `uint32` row as the sim's signed `kW`, refused when it does not fit.
@@ -489,13 +616,24 @@ pub struct DarkLoad {
     /// deep-bore surplus, and every Generator homed to a dark beacon that would
     /// tap a vent no lit Generator taps.
     pub supply: Kw,
+    /// The seat's headroom as the world stands, its dark beacons dark: supply
+    /// less draw (decisions-log item 333).
+    pub headroom: Kw,
 }
 
 impl DarkLoad {
     /// The **shed kW**: what the brownout took off the grid net, the dark load
-    /// less the supply that went dark with it. Positive while the dark beacons
-    /// relieve the grid, which is every beacon the brownout order sheds
-    /// (a shed that relieves nothing is skipped).
+    /// less the supply that went dark with it. Positive when the brownout
+    /// order shed a beacon, since each beacon it sheds relieves the grid
+    /// when it is shed;
+    /// but it can fall to zero or below when the load leaves a dark beacon
+    /// (its units killed, a structure recycled) or the supply that went dark
+    /// with it comes to count again (a lit Generator on the same vent
+    /// destroyed), and it reads so until the next settle, which relights such
+    /// a beacon whatever the margin (decisions-log items 333 and 335 (1)): the
+    /// phases after the power phase can change a load that tick. A beacon
+    /// whose guns would cost the grid something armed is the exception: the
+    /// margin holds it dark at a shed of zero or less (item 338 (1)).
     ///
     /// # Errors
     ///
@@ -503,6 +641,22 @@ impl DarkLoad {
     pub fn shed(self) -> Result<Kw, PowerError> {
         self.draw
             .checked_sub(self.supply)
+            .ok_or(PowerError::Overflow)
+    }
+
+    /// How far the seat's draw would outrun its supply with every living
+    /// beacon lit: the shed less the headroom. Positive when the grid is short
+    /// of power, which is the recap's **shortfall**; zero or less when supply
+    /// would cover draw with every beacon lit, so that what keeps the dark
+    /// beacons dark is the revive margin, or that no settle has run since
+    /// their load left (decisions-log items 333 and 338 (4)).
+    ///
+    /// # Errors
+    ///
+    /// [`PowerError::Overflow`] when a difference does not fit.
+    pub fn short_by(self) -> Result<Kw, PowerError> {
+        self.shed()?
+            .checked_sub(self.headroom)
             .ok_or(PowerError::Overflow)
     }
 }
@@ -529,6 +683,11 @@ pub fn dark_load(world: &World, seat: SeatId) -> Result<DarkLoad, PowerError> {
         supply: Kw::new(
             supply_lit
                 .checked_sub(supply_now)
+                .ok_or(PowerError::Overflow)?,
+        ),
+        headroom: Kw::new(
+            supply_now
+                .checked_sub(draw_now)
                 .ok_or(PowerError::Overflow)?,
         ),
     })
@@ -581,7 +740,8 @@ pub(crate) fn settle(world: &mut World, order: &mut Vec<u32>) {
 }
 
 /// One seat's settle: for a seat still in the match, the brownout, the
-/// revival and the swap, with the net change reported; then the seat's supply
+/// revival and the swap, then a second revival where a swap was made, with the
+/// net change reported; then the seat's supply
 /// and draw as the columns will hold them.
 fn settle_seat(
     world: &mut World,
@@ -596,7 +756,12 @@ fn settle_seat(
         let base = order.len();
         brown_out(world, seat, rules, order, base)?;
         revive(world, seat, rules, order, base)?;
-        swap_in(world, seat, rules, order, base)?;
+        if swap_in(world, seat, rules, order, base)? {
+            // A swap can leave more spare than it needed, and the next settle
+            // would relight a beacon on it; done here, that beacon is never
+            // dark for one tick (item 340 (4)).
+            revive(world, seat, rules, order, base)?;
+        }
         report_changes(world, seat, order, base);
     }
     Ok((supply_of(world, seat, rules)?, draw_of(world, seat, rules)?))
@@ -809,7 +974,7 @@ fn draw_under(world: &World, seat: SeatId, rules: PowerRules, lighting: Lighting
                 .copied()
                 .and_then(StructureKind::from_id);
             if let Some(kind) = kind {
-                total = total.checked_add(rules.structure_draw(kind))?;
+                total = total.checked_add(structure_draw_at(world, rules, row, kind))?;
             }
         }
         row = row.saturating_add(1);
@@ -1265,6 +1430,15 @@ fn shed_order(world: &World, seat: SeatId, order: &mut Vec<u32>, base: usize) {
 /// and then be shed again next tick. That is the whole anti-flicker rule, and
 /// it holds only because [`revive_cost`] measures that load with the same
 /// [`supply_of`] and [`draw_of`] the next settle sheds by.
+///
+/// A beacon whose [`revive_cost`], its guns armed ([`arming_draw`]), is zero
+/// or less revives with no margin at all (decisions-log item 335 (1)):
+/// relighting it leaves the headroom where it was or raises it, so its shed
+/// would relieve nothing and the brownout order skips it (item 127 (8)). Any
+/// other waits for the margin, weighed with its guns armed as well (item 340).
+/// Weighed at its idle guns alone, a beacon whose guns arm themselves would
+/// relight, be shed as they armed and relight as they stood down (item 338
+/// (1)).
 fn revive(
     world: &mut World,
     seat: SeatId,
@@ -1285,10 +1459,15 @@ fn revive(
             };
             at = at.saturating_add(1);
             let cost = revive_cost(world, seat, rules, BeaconId::new(beacon))?;
+            let arming = arming_draw(world, seat, rules, BeaconId::new(beacon))?;
+            let working = cost.checked_add(arming).ok_or(PowerError::Overflow)?;
             let after = headroom(world, seat, rules)?
-                .checked_sub(cost)
+                .checked_sub(working)
                 .ok_or(PowerError::Overflow)?;
-            if after < rules.revive_margin {
+            // item 335 (1): a beacon that costs the grid nothing, or adds
+            // supply, needs no margin. Both bars weigh its guns armed (items
+            // 338 and 340).
+            if working > 0 && after < rules.revive_margin {
                 continue;
             }
             set_dark(world, beacon, false);
@@ -1388,6 +1567,53 @@ fn revive_cost(
     now.checked_sub(awake?).ok_or(PowerError::Overflow)
 }
 
+/// What the stood-down guns homed to `beacon` would add to its draw if each
+/// armed (M5, the arming alg; [`structure_draw_at`]): the whole draw less the
+/// draw it has now, over the seat's standing, finished guns there whose rote
+/// arms them. Zero where no gun there can arm itself, or each already draws
+/// its whole draw.
+///
+/// [`revive_cost`] cannot see this load: a dark beacon's guns hold no
+/// challenge, so they stand down until it is lit.
+///
+/// # Errors
+///
+/// [`PowerError::Overflow`] when the sum does not fit.
+fn arming_draw(
+    world: &World,
+    seat: SeatId,
+    rules: PowerRules,
+    beacon: BeaconId,
+) -> Result<i32, PowerError> {
+    let structures = world.structures();
+    let count = crate::math::index::row(structures.len());
+    let mut total: i32 = 0;
+    let mut row: usize = 0;
+    while row < count {
+        if structures.homes().get(row) == Some(&beacon)
+            && structure_counts(world, seat, row, Lighting::AllLit)
+            && let Some(kind) = structures
+                .kinds()
+                .get(row)
+                .copied()
+                .and_then(StructureKind::from_id)
+            && crate::rote::Machine::of_kind(kind).is_some_and(|machine| {
+                world
+                    .rotes()
+                    .arms(beacon, machine, world.structure_runs(row))
+            })
+        {
+            let more = rules
+                .structure_draw(kind)
+                .checked_sub(structure_draw_at(world, rules, row, kind))
+                .ok_or(PowerError::Overflow)?;
+            total = total.checked_add(more).ok_or(PowerError::Overflow)?;
+        }
+        row = row.saturating_add(1);
+    }
+    Ok(total)
+}
+
 /// The rank a swap compares (S1-22): the brownout order's first two terms, the
 /// core above every other beacon and then the priority knob. A dark beacon
 /// swaps only with lit beacons of a strictly lower rank, so two beacons of one
@@ -1405,7 +1631,7 @@ fn swap_rank(world: &World, core: Option<BeaconId>, id: u32) -> Option<(bool, u8
 
 /// Re-apply the brownout order after a priority change (item 127 (7), the
 /// register's S1-22): relight a dark beacon at once when shedding lit beacons
-/// of a lower rank covers its load.
+/// of a lower rank covers its load, its guns armed (item 340).
 ///
 /// The seat's dark beacons are tried highest [`swap_rank`] first and, within
 /// a rank, **lowest id first**, so the seat walk in [`settle`] and this order
@@ -1417,16 +1643,17 @@ fn swap_rank(world: &World, core: Option<BeaconId>, id: u32) -> Option<(bool, u8
 ///
 /// No state is kept: the check reads the priorities and dormancy the tables
 /// already hold, every settle, so a raise committed on site is seen at the next
-/// settle and nothing else is.
+/// settle and nothing else is. `true` when a swap was made.
 fn swap_in(
     world: &mut World,
     seat: SeatId,
     rules: PowerRules,
     order: &mut Vec<u32>,
     base: usize,
-) -> Result<(), PowerError> {
+) -> Result<bool, PowerError> {
     let core = core_of(world, seat);
     let core_at = core_site(world, core);
+    let mut swapped = false;
     order.truncate(base);
     {
         let beacons = world.beacons();
@@ -1476,23 +1703,28 @@ fn swap_in(
             // total.
             lower.sort_unstable_by_key(|id| shed_key(world, core, core_at, *id));
         }
-        relight(world, seat, rules, beacon, order, end)?;
+        swapped |= relight(world, seat, rules, beacon, order, end)?;
     }
     order.truncate(base);
-    Ok(())
+    Ok(swapped)
 }
 
 /// Try one swap: light `beacon`, then shed the lit beacons at `order[from..]`
-/// in that order, skipping any whose shed relieves nothing, until draw is no
-/// higher than supply. Committed only when at least one beacon was shed and
-/// the load then fits; otherwise every flag is put back as it was. `true` when
-/// the swap was committed. It reports nothing: [`settle`] reports the net
-/// change once the seat is settled.
+/// in that order, skipping any whose shed relieves nothing, until draw, with
+/// `beacon`'s guns armed ([`arming_draw`]), is no higher than supply. Committed
+/// only when at least one beacon was shed and the load then fits; otherwise
+/// every flag is put back as it was. `true` when the swap was committed. It
+/// reports nothing: [`settle`] reports the net change once the seat is settled.
+///
+/// The guns are weighed armed because a raised beacon that fitted only while
+/// they stood down would be shed as they armed, the one it took the place of
+/// would relight, and the two would trade places for as long as a stranger
+/// moved there (decisions-log item 340).
 ///
 /// A beacon whose load fits without shedding anything is not relit here: what
 /// holds it dark is the revival margin, which the swap does not override. A
 /// committed swap asks for draw no higher than supply and not for the margin,
-/// so it can leave the seat's headroom anywhere from 0 kW up.
+/// so it can leave the seat's headroom anywhere from what those guns add up.
 ///
 /// An error puts every flag back as it was, as a refused swap does, before it
 /// is returned.
@@ -1507,10 +1739,14 @@ fn relight(
     let Some(lower) = order.get(from..) else {
         return Ok(false);
     };
-    if lower.is_empty() || !set_dark(world, beacon, false) {
+    if lower.is_empty() {
         return Ok(false);
     }
-    let attempt = try_swap(world, seat, rules, lower);
+    let arming = arming_draw(world, seat, rules, BeaconId::new(beacon))?;
+    if !set_dark(world, beacon, false) {
+        return Ok(false);
+    }
+    let attempt = try_swap(world, seat, rules, lower, arming);
     if let Ok(true) = attempt {
         return Ok(true);
     }
@@ -1526,25 +1762,28 @@ fn relight(
 }
 
 /// [`relight`]'s attempt, with `beacon` already lit: `true` when shedding
-/// from `lower` made the load fit and shed at least one beacon. A load that
-/// fits with nothing shed is not a swap (the revival margin holds it).
+/// from `lower` made the load fit and shed at least one beacon. The load fits
+/// when the seat's headroom is at least `arming`, what `beacon`'s guns add as
+/// they arm. One that fits with nothing shed is not a swap (the revival margin
+/// holds it).
 fn try_swap(
     world: &mut World,
     seat: SeatId,
     rules: PowerRules,
     lower: &[u32],
+    arming: i32,
 ) -> Result<bool, PowerError> {
-    if headroom(world, seat, rules)? >= 0 {
+    if headroom(world, seat, rules)? >= arming {
         return Ok(false);
     }
     let mut shed_any = false;
     for candidate in lower {
-        if headroom(world, seat, rules)? >= 0 {
+        if headroom(world, seat, rules)? >= arming {
             break;
         }
         shed_any |= shed_if_it_relieves(world, seat, rules, *candidate)?;
     }
-    Ok(shed_any && headroom(world, seat, rules)? >= 0)
+    Ok(shed_any && headroom(world, seat, rules)? >= arming)
 }
 
 #[cfg(test)]
@@ -1729,7 +1968,8 @@ mod tests {
                 .mortar_draw
                 .max(power.survey_post_draw)
                 .max(power.spire_draw)
-                .max(power.sentry_draw),
+                .max(power.sentry_draw)
+                .max(power.house_draw),
         );
         let fielded = i64::from(crate::world::UNIT_TABLE_ROOM)
             + 1

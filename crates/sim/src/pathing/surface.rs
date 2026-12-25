@@ -149,6 +149,32 @@ impl StepCosts {
     }
 }
 
+/// Every column's top solid `z`, owned ([`Surface::tops`]): what a line of
+/// sight reads of the ground, without the walking graph.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Tops {
+    size: [i32; 2],
+    top: Vec<i16>,
+}
+
+impl Tops {
+    /// As [`Surface::surface_at`]: one above the column's top solid voxel,
+    /// or `i32::MIN` off the map.
+    #[must_use]
+    pub fn surface_at(&self, x: i32, y: i32) -> i32 {
+        let [size_x, size_y] = self.size;
+        if x < 0 || y < 0 || x >= size_x || y >= size_y {
+            return i32::MIN;
+        }
+        y.checked_mul(size_x)
+            .and_then(|row| row.checked_add(x))
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| self.top.get(index))
+            // E7: cannot miss: the bounds are checked above, and `top` holds one entry a column of the map
+            .map_or(i32::MIN, |top| i32::from(*top).saturating_add(1))
+    }
+}
+
 /// The surface graph over a chunk store.
 ///
 /// Derived state: a pure function of the store and the cost rows, rebuilt from
@@ -239,6 +265,27 @@ impl Surface {
         i32::from(self.top.get(index).copied().unwrap_or(-1))
     }
 
+    /// Every column's top, owned, for a host that asks many lines of sight
+    /// while the world moves on ([`crate::sight::Sight`]). Allocates; never
+    /// asked inside a tick.
+    #[must_use]
+    pub fn tops(&self) -> Tops {
+        let [size_x, size_y, _] = self.size;
+        Tops {
+            size: [size_x, size_y],
+            top: self.top.clone(),
+        }
+    }
+
+    /// The top surface of the column at `(x, y)` on a line of sight's scale
+    /// ([`crate::sight::line::End`]): one above its top solid voxel, or
+    /// `i32::MIN` off the map, which hides nothing.
+    #[must_use]
+    pub fn surface_at(&self, x: i32, y: i32) -> i32 {
+        self.node_of(x, y)
+            .map_or(i32::MIN, |node| self.top(node).saturating_add(1))
+    }
+
     /// Whether a column can be stood on.
     #[must_use]
     pub fn walkable(&self, node: Node) -> bool {
@@ -274,9 +321,8 @@ impl Surface {
     /// Called from the voxel phase with the chunks
     /// [`VoxelStore::settle`](crate::voxels::VoxelStore::settle) just settled,
     /// so the tops never lag the bytes: a walker's next step is validated
-    /// against the terrain as it is. The *cluster* repair follows in the same
-    /// phase, before it ends (`World::settle_graph`, lane `settle`), so the
-    /// graph never lags the surface either.
+    /// against the terrain as it is. No graph is mended by it: a seat's follows
+    /// what the seat is told ([`crate::pathing::graph`]).
     pub fn refresh_chunk(&mut self, store: &VoxelStore, chunk: u32) {
         let Some(origin) = store.chunk_origin(chunk) else {
             return;
@@ -303,6 +349,22 @@ impl Surface {
             return;
         };
         let top = store.top_solid_z(x, y).unwrap_or(-1);
+        self.write_top(index, top);
+    }
+
+    /// Give the column `node` the top `top`, -1 for none, as a seat knows it
+    /// ([`crate::pathing::graph`]). `true` when it had another.
+    pub(crate) fn set_top(&mut self, node: Node, top: i16) -> bool {
+        let index = crate::math::index::row(node);
+        let changed = self.top.get(index).is_some_and(|held| *held != top);
+        if changed {
+            self.write_top(index, i32::from(top));
+        }
+        changed
+    }
+
+    /// Write one column's top, and whether it can be stood on.
+    fn write_top(&mut self, index: usize, top: i32) {
         let [_, _, sz] = self.size;
         let walkable = top >= 0 && top.saturating_add(self.costs.headroom()) < sz;
         if let Some(slot) = self.top.get_mut(index) {

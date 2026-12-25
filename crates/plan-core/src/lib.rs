@@ -108,7 +108,7 @@ pub use context::PlanContext;
 pub use error::Error;
 pub use jsonc::Document;
 pub use library::{instantiate, instantiate_template};
-pub use patch::{Patch, patch_text};
+pub use patch::{Patch, patch_text, pointers_resolve};
 /// Spec section 5's interface arithmetic, which moved down into the verifier
 /// so its estimate stage could price a visit (S1's plan, task `proj`) and is
 /// re-exported here unchanged: one rate card for the prose, the editor and the

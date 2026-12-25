@@ -34,7 +34,7 @@ use pharmakos_client_gdext::editor::Editor;
 use pharmakos_client_gdext::pacer::CLOCK_REPORT_US;
 use pharmakos_client_gdext::rig::{ADMIN, Outgoing, Phase, Rig, SEAT};
 use pharmakos_client_gdext::targeting::{
-    ChipArm, FeatureKind, THIS_ROUND_LEAD, chips_of, features_of,
+    ChipArm, FeatureKind, THIS_ROUND_LEAD, UNITS_OUT_LEAD, chips_of, features_of,
 };
 use pharmakos_proto::json::{self, Json};
 
@@ -89,6 +89,35 @@ fn method_of(frame: &Outgoing) -> String {
         Some(Json::String(method)) => method.clone(),
         other => panic!("a method, not {other:?}"),
     }
+}
+
+/// The gateway's answer to `get_steward_draft` when the seat's Steward drafted nothing
+/// (M4's `draft2`).
+fn undrafted(frame: &Outgoing) -> String {
+    let id = json::read(&frame.text)
+        .expect("a request")
+        .get("id")
+        .map(json::write)
+        .expect("an id");
+    format!(
+        r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32004,"message":"drafted nothing","data":{{"code":"NOT_FOUND"}}}}}}"#
+    )
+}
+
+/// The seat's own Steward as `get_steward` answers it (M4's `stew1`).
+const OWN_STEWARD: &str = include_str!("../../../godot/fixtures/own_steward.json");
+
+/// The golden's `result` with no `_status` footer, as [`plain`] takes a result.
+fn own_steward_result() -> String {
+    let mut result = json::read(OWN_STEWARD)
+        .expect("the golden")
+        .get("result")
+        .cloned()
+        .expect("a result");
+    if let Json::Object(entries) = &mut result {
+        entries.retain(|(name, _)| name != "_status");
+    }
+    json::write(&result).trim_end().to_owned()
 }
 
 /// An answer to `frame` with `result` and a footer in `phase` of round 1.
@@ -191,6 +220,8 @@ fn answer_until(rig: &mut Rig, method: &str, case: &str, phase: &str) {
                     "list_drafts" => plain(&frame, r#"{"drafts":[]}"#, phase),
                     "list_templates" => plain(&frame, r#"{"templates":[]}"#, phase),
                     "get_map_summary" => plain(&frame, r#"{"features":[]}"#, phase),
+                    "get_steward_draft" => undrafted(&frame),
+                    "get_steward" => plain(&frame, &own_steward_result(), phase),
                     _ => plain(&frame, "{}", phase),
                 }
             };
@@ -239,6 +270,13 @@ fn the_briefing_golden_is_read_every_lull() {
         let Some(call) = editor.next_call(false) else {
             break;
         };
+        if call.method == "get_steward_draft" {
+            // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+            editor
+                .answered(Err(("NOT_FOUND", "drafted nothing")))
+                .expect("the draft's read");
+            continue;
+        }
         let answer = match call.method {
             "get_briefing" => {
                 read = true;
@@ -248,6 +286,7 @@ fn the_briefing_golden_is_read_every_lull() {
             "list_templates" => json::read(r#"{"templates":[]}"#).expect("json"),
             "get_map_summary" => result_of("map_summary"),
             "get_vocabulary" => json::read(r#"{"families":[]}"#).expect("json"),
+            "get_steward" => json::read(&own_steward_result()).expect("json"),
             other => panic!("not this test's call: {other}"),
         };
         editor.answered(Ok(&answer)).expect("the golden decodes");
@@ -268,10 +307,11 @@ fn the_briefing_golden_is_read_every_lull() {
     );
 }
 
-/// The words the client finds the "this round" sentence by are the gateway's own: if
-/// `strings::this_round` changes its lead, this fails and the client follows.
+/// The words the client finds the briefing's sentences by are the gateway's own: if
+/// `strings::this_round` or `strings::units_out` changes its lead, this fails and the client
+/// follows.
 #[test]
-fn the_this_round_lead_is_the_gateways_own_words() {
+fn the_sentences_leads_are_the_gateways_own_words() {
     let path = root()
         .join("crates")
         .join("gateway")
@@ -285,5 +325,11 @@ fn the_this_round_lead_is_the_gateways_own_words() {
         source.contains(&written),
         "crates/gateway/src/strings.rs no longer writes `{written}`; the client finds the \
          sentence by `{THIS_ROUND_LEAD}`"
+    );
+    let written = format!("Some(format!(\"{UNITS_OUT_LEAD}{{listed}}{{rest}}.\"))");
+    assert!(
+        source.contains(&written),
+        "crates/gateway/src/strings.rs no longer writes `{written}`; the client finds the \
+         sentence by `{UNITS_OUT_LEAD}`"
     );
 }

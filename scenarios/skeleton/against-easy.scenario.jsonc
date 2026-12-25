@@ -24,8 +24,10 @@
 //           can never produce: seat 1's `beacon_placed`. The fallback places
 //           nothing (crates/gateway/src/host.rs, decision C16), so a
 //           `plan_sealed` line alone would prove nothing. Two seats are
-//           enough: in this segment Easy places a Build beacon covering seat
-//           1's starting vent, by name, with a Generator on it.
+//           enough: in this segment Easy raises a Sentry at its core and
+//           places a Survey beacon beside it, whose two scouts go out (M7's
+//           `sense3-scouts`; until then it placed a Build beacon covering its
+//           starting vent, which now waits for round 2).
 //
 // Two seats and not one: a one-seat match is decided at its first Push tick,
 // because the last seat standing wins (decisions-log item 114 (2)), so nothing
@@ -41,7 +43,7 @@
 {
   "format": "pharmakos.scenario.v1",
   "name": "against-easy",
-  "summary": "Seat 0 seals Hold & Build as the built-in operator fills it for seat 0: it places a Build beacon covering its starting vent, vent_324_16, named, whose initial Build target is a Generator on that lean vent, and the Generator is completed. Seat 1 is a builtin seat played by Easy, which places a Build beacon covering its own starting vent -- something the gateway's fallback safe playbook never does, so it is Easy's own seal. One 80-second segment, sized from the run.",
+  "summary": "Seat 0 seals Hold & Build as the built-in operator fills it for seat 0: it places a Build beacon covering its starting vent, vent_324_16, named, whose initial Build target is a Generator on that lean vent, and the Generator is completed. Seat 1 is a builtin seat played by Easy, which places a Survey beacon beside its core for its scouts -- something the gateway's fallback safe playbook never does, so it is Easy's own seal. One 80-second segment, sized from the run.",
 
   // The seed every committed scenario names, so the three are about one map.
   // Seat 0's commander opens at 358, 22, 36 and its core `b_00` stands at
@@ -82,8 +84,8 @@
       "note": "Seat 0's submission reached the match: sealed in the Lull, reported on the tick the Push opens on." },
     { "assert": "event_fired", "event": "plan_sealed", "seat": 1, "by_tick": 1,
       "note": "Seat 1 sealed something. On its own this proves nothing about Easy -- the gateway's fallback would report the same line -- which is why the next assertion is here." },
-    { "assert": "event_fired", "event": "beacon_placed", "seat": 1, "by_tick": 800,
-      "note": "Easy's own seal, played: seat 1's commander set its core's dig depth at tick 71, then walked to the site covering its starting vent and deployed a Build beacon there at tick 736, whose initial Build target committed at tick 846 and whose Generator on that vent was completed at tick 1489 (S3's operator lane, fix pass 2: Easy's first Generator ranks first again). The gateway's fallback places nothing, so only a playbook Easy composed can report this." },
+    { "assert": "event_fired", "event": "beacon_placed", "seat": 1, "by_tick": 750,
+      "note": "Easy's own seal, played: seat 1's commander set its core's dig depth at tick 76, asked for a Sentry there at tick 161 (completed at tick 261), then walked a few voxels and deployed a Survey beacon beside the core at tick 606, whose two scouts were fabricated at ticks 661 and 666 (M7's `sense3-scouts`: Easy sends its scouts before anything else it places). The gateway's fallback places nothing, so only a playbook Easy composed can report this." },
     { "assert": "event_fired", "event": "beacon_placed", "seat": 0, "by_tick": 850,
       "note": "Seat 0's Build beacon, deployed at tick 721 on the site the covering rule read for vent_324_16: the step walked there itself (walk-in), since the sim deploys only while the commander stands within its interface range of the site." },
     { "assert": "event_fired", "event": "row_committed", "seat": 0, "by_tick": 900,

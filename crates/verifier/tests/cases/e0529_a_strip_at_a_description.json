@@ -1,0 +1,38 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "own",
+        "interface": {
+          "beacon": {
+            "nearest": {}
+          },
+          "rows": [
+            {
+              "tamper": {
+                "act": "STRIP_STAKE"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

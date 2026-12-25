@@ -1,0 +1,1677 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "the alg card-heavy size-budget fixture",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "s01",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 62,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 64,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0
+                }
+              }
+            },
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.algs",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s02",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.algs",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s03",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.algs",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s04",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.algs",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s05",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.algs",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s06",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.algs",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s07",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.algs",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s08",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.algs",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s09",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.algs",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s10",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.algs",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s11",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.algs",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s12",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.algs",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s13",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.algs",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_LINE",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s14",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.algs",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "stranger_in_holding": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {
+                          "check": "CLEAR_BLAST",
+                          "choose": "FURTHEST_FROM_OWN"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

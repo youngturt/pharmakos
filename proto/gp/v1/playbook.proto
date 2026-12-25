@@ -409,6 +409,10 @@ message MoveStep {
 //                         a standing Sentry
 //   recycle_structure     recycle one of the        recycle_structure_ms, 2.5 s
 //                         beacon's structures
+//   set_kin_tag           the kin-tag setting       set_kin_tag_ms, 1.5 s
+//   tamper                strip an enemy machine    tamper.strip_machine_ms 8 s,
+//                         or a whole enemy Stake    or tamper.strip_core_ms 20,
+//                                                   30 or 40 s by its grade
 //
 // The visit handshake (visit_handshake_ms, 1.5 s, once per visit) is charged
 // by the engine and is not an authored row; a deploy pays no separate
@@ -417,12 +421,22 @@ message MoveStep {
 // rows stay, and a resumed visit is a new visit that pays the handshake
 // again. A row that names a target reads it when the step starts and never
 // commits a lost one (docs/design/targeting.md, "Three reading rules").
+//
+// A visit to another seat's beacon (M6's `tamp0`; docs/design/study.md,
+// section 3.5). A step may name an enemy beacon, by its `e_NN`, for one thing
+// only: exactly one `tamper` row, alone in the step. The walk then ends at
+// that row's target, within `commander.interface_range_voxels` of the named
+// machine's column or of the key-core, and not at the beacon's own interface
+// point; a second target is a second step. Every other row is for the seat's
+// own beacons, and a `tamper` row is never for one of them.
 message InterfaceStep {
   // Which beacon to visit. Fixed id or selector. The commander walks to it
-  // first (walk-in, Step.interface).
+  // first (walk-in, Step.interface). An enemy beacon's `e_NN` only with a
+  // `tamper` row (above).
   BeaconRef beacon = 1;
 
-  // Applied in order. Each commits on its own.
+  // Applied in order. Each commits on its own. One row, and no other, when
+  // it is a `tamper` row.
   repeated InterfaceRow rows = 2;
 }
 
@@ -479,6 +493,16 @@ message InterfaceRow {
     // Recycle one of the beacon's own structures — 2.5 s (decisions-log item
     // 249).
     RecycleStructureRow recycle_structure = 10;
+
+    // Set the beacon's kin tag on or off — 1.5 s (M5's `study1k`;
+    // docs/design/study.md, sections 3.1 and 5). A setting of the beacon, as
+    // its priority is: it survives a mandate switch.
+    KinTagRow set_kin_tag = 11;
+
+    // Tamper with another seat's Stake by hand: strip one machine, or the
+    // whole Stake (M6's `tamp0`; docs/design/study.md, section 3.5). Alone in
+    // its step, at an enemy beacon (InterfaceStep above).
+    TamperRow tamper = 12;
   }
 
   // Belongs to the beacon, not the mandate: it survives a mandate switch (spec
@@ -506,6 +530,80 @@ message InterfaceRow {
 // seat's drones may salvage (decisions-log item 249). A core is never
 // recycled (`E0504`).
 message RecycleRow {}
+
+// A beacon's kin-tag setting (M5's `study1k`; docs/design/study.md, sections
+// 3.1 and 5). While it is on, each unit the beacon makes carries the seat's
+// kin mark outward and pays `units.kin_tag_cost_dollars` for the part, on
+// top of its own price; a machine at a Stake whose grade in force is at
+// least Vouched reads a tagged unit of its own seat as a friend with no
+// challenge wait. Units made while it is off, and units made before, carry
+// no tag: a tag is fitted at the press as the unit is made, never later.
+// Setting it on needs the seat to hold the kin tag (`Licence.KIN_TAG`), and
+// the Ledger refuses a row that sets it on where the seat does not
+// (`E0527`); setting it off needs nothing.
+message KinTagRow {
+  Tagging tagging = 1;
+
+  // Nested, as `InterfaceRow.QuartermasterPriority` is, so the bare names
+  // stay out of the package scope. Unspecified is no setting, which the
+  // Ledger refuses on a row (`E0111`) and reads as "leave it off" in
+  // `InitialSettings`.
+  enum Tagging {
+    TAGGING_UNSPECIFIED = 0;
+    // Units made here carry the tag.
+    ON = 1;
+    // Units made here carry none.
+    OFF = 2;
+  }
+}
+
+// The commander works by hand at another seat's machine or key-core (M6's
+// `tamp0`; docs/design/study.md, section 3.5). Only a commander tampers: no
+// unit, drone or machine carries this row.
+//
+// The commander walks to the target, spends the visit handshake, then works
+// for the act's own time, which is fixed when the work starts and never moves
+// after. The work is broken, with nothing applied and the time lost, when the
+// commander is hit, leaves reach of the target, or the target falls: the step
+// then fails `tamper_broken`. A hit that brings the commander low enough to
+// withdraw breaks the work too, and then the step starts again once it is
+// home, as a visit does, in place of failing. Everything about the target is
+// read when the commander arrives, never before, so a step that names a
+// machine or a Stake that is not there any more walks there to find out; a
+// Stake is walked to where its seat last saw it.
+//
+// A stripped machine ignores the rote its Stake installed and runs its kind's
+// basic rote, until its own seat's commander installs a rote for its kind
+// there again or scans the Stake. Stripping a machine that runs its basic rote already, or that
+// is stripped already, takes the same time and is told in the same words, so
+// the act tells nobody what another seat installed. No act changes a Stake's
+// grade, its record or its orders.
+message TamperRow {
+  // Which act. Required.
+  Act act = 1;
+
+  // The machine to strip, named by a voxel of its column at any height, as
+  // `InstallRoteRow.Turn.tower` names a Sentry: a finished Sentry,
+  // autocannon or mortar homed to the visited beacon. Required for
+  // STRIP_MACHINE and refused on STRIP_STAKE, whose target is the key-core.
+  // When no such machine stands there on arrival, the step fails
+  // `no_such_machine`. A core's own gun stands on no column of its own and is
+  // stripped with its Stake.
+  Voxel machine = 2;
+
+  enum Act {
+    ACT_UNSPECIFIED = 0;
+
+    // Strip one machine: `tamper.strip_machine_ms`.
+    STRIP_MACHINE = 1;
+
+    // Strip the Stake, at its key-core: every finished machine homed to it,
+    // the core's own gun among them at a core.
+    // `tamper.strip_core_ms`, by the grade in force at the Stake when the
+    // work starts.
+    STRIP_STAKE = 2;
+  }
+}
 
 // Recycles one structure of the visited beacon's: refunds
 // `economy.recycle_refund_percent` of its remaining value (its build cost
@@ -583,6 +681,41 @@ enum Licence {
   // Earned at a settlement (`rules_table.licences.resonance_vents`); lets a seat
   // queue `resonance_spire` at any of its beacons.
   RESONANCE_SPIRE = 1;
+
+  // The algs of the judgement line and the kin line's part (M5, research;
+  // docs/design/study.md, section 3.1). Each is granted at a settlement, as
+  // the step of its line (`BuildTarget.Line`) that the seat's entered proof
+  // reaches (`rules_table.study`), in the line's order: the judgement line
+  // is ARMING, CLEAR_LINE, CLEAR_BLAST and TARGET_CHOICE, and the kin line
+  // is KIN_TAG and KIN_NETWORK. The Ledger grants an alg and the seat holds
+  // it for the rest of the match; an eliminated seat's are voided. What each
+  // lets a card do is built with the alg's words (M5's `study1` and
+  // `study1k`), and a card may name an alg only where its seat holds it.
+
+  // A stood-down gun arms itself while a stranger is inside its Stake's
+  // holding.
+  ARMING = 2;
+
+  // Direct fire with no known friend near the line of fire.
+  CLEAR_LINE = 3;
+
+  // A splash gun's fire with no known friend inside the blast at the aimed
+  // point.
+  CLEAR_BLAST = 4;
+
+  // Choosers beyond "nearest": furthest from my own, nearest my Stake,
+  // marked first.
+  TARGET_CHOICE = 5;
+
+  // The kin tag, a part: units a beacon makes while its kin-tag setting is
+  // on carry the seat's kin mark outward.
+  KIN_TAG = 6;
+
+  // Kin on the network, a part (M7; docs/design/sensing.md, section 4.1): the
+  // place of a tagged unit that any Stake a gun's Stake is joined to sees now
+  // is passed to the gun, whose clear line, clear blast and choice of target
+  // spare it as they spare the friends the gun sees itself.
+  KIN_NETWORK = 7;
 }
 
 // Queues one licensed capability structure on the beacon's fabricator. The
@@ -616,12 +749,15 @@ message QueueStructureRow {
 // `turn`, when present, turns one standing Sentry of the beacon's: turning
 // is an install, never a rebuild. It rewrites the rotation of the Build
 // target that raised the Sentry as well, so a Sentry rebuilt after it falls
-// faces the way it was last turned. A row may carry the rote, the turn or
-// both; the verifier refuses a row with neither.
+// faces the way it was last turned. `reline`, when present, sets one
+// standing Proving House of the beacon's to a line (M5): relining is an
+// install too, and rewrites the line of the Build target that raised the
+// House. A row may carry the rote, the turn, the reline or any of them; the
+// verifier refuses a row with none.
 //
 // The row commits whole or not at all, as every row does: when `turn` names
-// a column where no Sentry of the beacon's stands, nothing is installed
-// either.
+// a column where no Sentry of the beacon's stands, or `reline` one where no
+// Proving House of the beacon's stands, nothing is installed either.
 //
 // The row is safe to repeat: a visit interrupted and resumed pays again and
 // installs the same rote.
@@ -629,11 +765,30 @@ message QueueStructureRow {
 // The reserved `program {builtin|script}` seam is left alone and carries
 // nothing: a rote is data in this row (AGENTS.md section 2).
 message InstallRoteRow {
-  // The rote to install. Absent on a row that only turns a Sentry.
+  // The rote to install. Absent on a row that only turns a Sentry or
+  // relines a House.
   Rote rote = 1;
 
   // Which Sentry to turn, and to where. Absent on a row that only installs.
   Turn turn = 2;
+
+  // Which Proving House to set to which line (M5; docs/design/study.md,
+  // section 3.2), changed on site as a Sentry's facing is. Absent on a row
+  // that does not reline.
+  Reline reline = 3;
+
+  // One standing Proving House and the line it is to study.
+  message Reline {
+    // The House, named by a voxel of its column: the seat's live House,
+    // standing or going up, homed to the visited beacon, on this voxel's
+    // column at any height, as `Turn.tower` names a Sentry. It rewrites the
+    // line of the Build target that raised it as well, so a House rebuilt
+    // after it falls studies the line it was last set to.
+    Voxel house = 1;
+
+    // The line it is to study. Required: an unspecified line is refused.
+    BuildTarget.Line line = 2;
+  }
 
   // One standing Sentry and the way it is to face.
   message Turn {
@@ -665,8 +820,8 @@ message InstallRoteRow {
 // changes nothing.
 //
 // Every kind of press shares this row. Slice 2 builds the vouch; slice 3
-// the commission and the strike; the underwrite and the oath arrive with
-// later stages, each a value added at the end of `Kind`.
+// the commission and the strike; M4 the underwrite (surety); M5 the scan;
+// the oath arrives with a later stage, a value added at the end of `Kind`.
 message PressRow {
   // Which press. Required.
   Kind kind = 1;
@@ -700,6 +855,41 @@ message PressRow {
     // the seat's roll. A beacon not on the roll is struck by nothing: the
     // press commits and changes nothing.
     STRIKE = 3;
+
+    // The underwrite (M4, surety; holdfast.md, section 7): the Keybearer
+    // pledges the beacon as a guarantor. From the end of the tick it is
+    // pressed, every entered Stake of the seat that stands inside the
+    // guarantor's holding (its sphere, grown by a Resonance Spire as the
+    // ground it holds is) and holds no hand vouch of its own is a ward:
+    // Vouched is in force there with no walk, worked out live at each
+    // tick's end and never stored, so a ward falls on the tick after its
+    // last guarantor falls or its holding shrinks away from it. Only a
+    // beacon vouched by hand may underwrite: one whose record holds no hand
+    // vouch, a ward among them, fails its step with the reason
+    // `not_vouched_by_hand` and presses nothing, so every Stake is at most
+    // one step from a hand. A ward is never admitted to the network: a
+    // commission still needs a hand vouch. An underwrite holds while the
+    // beacon stands; no press takes it off.
+    UNDERWRITE = 4;
+
+    // The scan (M5, research; docs/design/study.md, sections 1.6 and 3.8):
+    // the seat's commander looks into its own Stake's key-core and machines.
+    // Only the beacon's own seat scans it. It takes the rules table's
+    // `scan.base_ms`, and `scan.per_stripped_ms` more for each machine it has
+    // to mend, fixed at its first tick; the Ledger prices the base, since what
+    // the scan will find is settled when the commander stands there. Every
+    // stripped machine there runs its Stake's install again, a doubt ends, and
+    // the seat is told what was
+    // found (M6's `tamp1`). A scan that found something or ended a doubt
+    // restarts the Stake's run. One that did neither leaves the run alone,
+    // and at a Stake that is online (standing, lit, Vouched or
+    // better in force) and has not been countersigned this Push, the scan is
+    // the commander's countersign on the Stake's book: every bench at the
+    // Stake moves its loose proof to kept and gains `study.countersign_proof`
+    // kept. Anywhere else, or a second time in one Push, it commits and
+    // changes nothing. It never changes the grade. Finding a sleeper and
+    // purging a seeded key-core are the next stage's (decisions-log item 336).
+    SCAN = 5;
   }
 }
 
@@ -735,9 +925,8 @@ message Rote {
   // same catalogue, together with a closed list of machines no Build target
   // raises: today only `core`, the gun every seat's core carries
   // (decisions-log item 299). A string for good, as that field is. The
-  // machines that run a rote are the guns: `sentry`, and from M3's sim lane
-  // `autocannon`, `mortar` and `core` (S4's plan, section 8.5); until that
-  // lane the verifier refuses any but `sentry`, as the sim does.
+  // machines that run a rote are the guns: `sentry`, `autocannon`, `mortar`
+  // and `core` (S4's plan, section 8.5; M3).
   string machine = 2;
 
   // The cards, in the order they are read. At least one.
@@ -786,16 +975,19 @@ message Reading {
     // machine's challenge. Needs Vouched, as `answered` does.
     UnansweredInArc unanswered_in_arc = 3;
 
-    // A contact a machine of the seat's network marked, this one among them,
-    // lies inside this machine's reach, in any direction (S4's slice 3;
-    // holdfast.md, sections 6 and 12). Needs Commissioned.
+    // A contact a Stake not in doubt marked for the seat's network, this
+    // machine's own Stake among them, lies inside this machine's reach, in
+    // any direction (S4's slice 3; holdfast.md, sections 6 and 12;
+    // study.md, section 3.7). A card may fire at what it finds and never
+    // `mark` it (E0531). Needs Commissioned.
     MarkedInRange marked_in_range = 4;
 
     // Something moved inside the machine's reach on this beat, in any
     // direction: `motion_in_arc` for a gun with no arc (M3; decisions-log
     // item 299). Read by a gun whose sensor covers its whole reach, the
     // autocannon, the mortar and the core's gun, and refused on a machine
-    // with an arc, the Sentry, whose sensor sees only its quarter; as
+    // with an arc, the Sentry, whose motion sensor covers only its quarter
+    // (its eyes see all round: M7's `sense1a`); as
     // `motion_in_arc` is refused on a gun with no arc. Needs no grade.
     MotionInReach motion_in_reach = 5;
 
@@ -803,8 +995,38 @@ message Reading {
     // the machine's challenge: `unanswered_in_arc` for a gun with no arc,
     // refused on the Sentry as `motion_in_reach` is. Needs Vouched.
     UnansweredInReach unanswered_in_reach = 6;
+
+    // A stranger stands inside the machine's Stake's holding: the arming
+    // alg's reading (M5; docs/design/study.md, section 3.1). Needs Vouched,
+    // and a card may name it only where its seat holds `ARMING`.
+    StrangerInHolding stranger_in_holding = 7;
+
+    // A contact only Stakes in doubt marked lies inside this machine's reach,
+    // in any direction (M6; docs/design/study.md, section 3.7). It informs and
+    // never commands: a card that reads it may only hold its fire. Needs
+    // Commissioned.
+    UnconfirmedInRange unconfirmed_in_range = 8;
+
+    // A standing structure or Stake of another seat lies inside the machine's
+    // own eyes, all round (M7; docs/design/sensing.md, section 4.1). A card
+    // that reads it may only `mark` it (E0532). Needs Commissioned.
+    StructureInSight structure_in_sight = 9;
   }
 }
+
+// A contact the machine challenged that has run its challenge's time
+// without answering, and that stands inside the holding of the machine's
+// Stake (its sphere), inside the machine's sensor and its weapon's range,
+// moving or not, while the machine itself sees it (M7: its own eyes, by
+// radius and line of sight; sensing.md, section 4). A challenged stranger
+// that stops
+// is still read: this is the arming alg, "a stood-down gun arms itself
+// while a stranger is inside its Stake's holding" (study.md, section 3.1).
+// A gun whose every card that fires reads this stands down (draws its
+// `idle_draw_kw`) except on a tick it holds such a stranger or is engaged
+// on one it fired on. `fire` then takes such a contact, the nearest unless
+// its chooser picks another.
+message StrangerInHolding {}
 
 // The Sentry's motion sensor: a quarter-circle in front of it, out to its
 // weapon's range (the rules table's `structures.sentry`). The arc's reach is
@@ -814,15 +1036,14 @@ message MotionInArc {}
 
 // A gun's motion sensor with no arc: a circle about it, out to its weapon's
 // range, read as `MotionInArc` reads its quarter (motion only). No gun fires
-// on its own seat's Keybearer: from M3's sim lane that seat's Keybearer is no
-// contact to any gun, as it is no contact to a Sentry today while
-// `structures.sentry_fires_on_own_keybearer` is false (decisions-log
-// item 299 (11)).
+// on its own seat's Keybearer: while
+// `structures.sentry_fires_on_own_keybearer` is false that seat's Keybearer
+// is no contact to any gun (decisions-log item 299 (11)).
 message MotionInReach {}
 
 // The challenge (holdfast.md, section 4): a short sealed question and
 // answer between a machine and what its sensor sees, through the sim's sight
-// seam, which is radius-only. A machine at a Vouched beacon challenges each
+// rule, its radius and its line of sight (M7's `sense1a`). A machine at a Vouched beacon challenges each
 // contact its motion sensor reads (a unit or commander that moved in the arc,
 // or for a gun with no arc in its reach, of any seat), and holds the
 // challenge while the contact stays inside the arc and the reach, or the
@@ -852,17 +1073,52 @@ message UnansweredInReach {}
 // and it reaches every Stake the seat's network joins to that Stake, by
 // buried cable, while the network joins them. It is read only from a later
 // beat than the one it was posted on, and it lapses once the contact has
-// gone unmarked for the rules table's `structures.mark_ms`, or once the
-// contact is gone.
+// gone unmarked for the rules table's `structures.mark_ms`, or, for a
+// structure or a Stake, at once when the machine that marked it sees it gone
+// from its place.
 //
 // A mark names a contact of another seat: a `mark` card whose reading finds
 // one of the machine's own seat's units marks nothing.
 //
-// True while a marked contact lies inside the machine's weapon range, in
-// any direction, its arc or not, and its seat sees it: this is how a
-// Sentry fires outside its own arc (holdfast.md, section 18). `fire` then
-// takes the nearest such contact.
+// A mark names a place (M7; sensing.md, section 4.1): where the machine that
+// marked the contact last saw it. The place moves with the contact while that
+// machine sees it, and stands still from then on. Nobody is told where the
+// contact went after, nor whether it still stands.
+//
+// True while a marked contact lies inside the machine's weapon range, in any
+// direction, its arc or not: for a mortar, by the place its mark names,
+// whether it sees that place or not; for every other gun, while it sees the
+// contact itself, a unit. This is how a Sentry fires outside its own arc
+// (holdfast.md, section 18). `fire` then takes the nearest, and a mortar
+// shells the mark's place. Only a mortar fires on a marked structure or
+// Stake. A mark counts here only while a Stake that
+// is not in doubt posted one of the contact, as `UnconfirmedInRange` says.
 message MarkedInRange {}
+
+// A marked contact is unconfirmed while every mark of it that reached the
+// machine's Stake was posted by a Stake in doubt (docs/design/study.md,
+// section 3.7), the machine's own Stake included: `marked_in_range` does not
+// find it and the chooser `MARKED_FIRST` does not put it first. It counts
+// again, at once, when a Stake not in doubt marks it or a commander's scan
+// ends the doubt. A Stake in doubt keeps its grade, still reads its network's
+// marks and still fires on what its own sensors find.
+//
+// True while such a contact lies inside the machine's weapon range, in any
+// direction, read as `MarkedInRange` reads one: by the mark's place for a
+// mortar, and by its own sight for every other gun. The one action a card may
+// take on it is `hold_fire`. `fire` is refused, since no gun fires on a
+// doubtful Stake's word alone, and `mark` is refused, since a machine marks
+// only what its own sensor finds (E0531).
+message UnconfirmedInRange {}
+
+// True while a structure or a Stake of another seat stands inside the
+// machine's own eyes: its vision radius and its line of sight, all round, its
+// arc and its weapon's range or not (M7; sensing.md, section 4.1). A structure
+// still going up counts; a ruin, which is nobody's, does not. `mark` then
+// takes the nearest, ties to the lowest id, and is the one action a card may
+// take on it (E0532): no gun fires on a structure by a card that sees it, and
+// a mortar shells the place a mark of one names, through `marked_in_range`.
+message StructureInSight {}
 
 // What a card does: only what its machine has. One oneof, extended at the
 // end.
@@ -872,11 +1128,11 @@ message CardAction {
     // (for `motion_in_arc` and `motion_in_reach`, the nearest that moved),
     // ties broken as every gun's are (the sim's combat rule). A mortar's
     // shell is aimed at that contact's place and lands there, with no lead.
-    // From M3's sim lane a shell hits everything in its blast, the seat's
-    // own included, except that no gun fires one whose blast would hold its
-    // own seat's Keybearer or the gun itself; a contact either rule blocks
-    // is passed over. Until then a mortar keeps its check against a splash
-    // that holds any of its own seat's assets (decisions-log item 301).
+    // A shell hits everything in its blast, the seat's own included, except
+    // that no gun fires one whose blast would hold the gun itself, or its own
+    // seat's Keybearer while `structures.sentry_fires_on_own_keybearer` is
+    // false; a contact either rule blocks is passed over, and the next
+    // nearest is read (decisions-log item 301).
     Fire fire = 1;
 
     // Hold fire on this beat: the machine rests, as with no true card, and
@@ -885,7 +1141,10 @@ message CardAction {
     HoldFire hold_fire = 2;
 
     // Post the contact the reading found as a mark on the seat's network
-    // (S4's slice 3; see `MarkedInRange`). Needs Commissioned.
+    // (S4's slice 3; see `MarkedInRange`). Needs Commissioned. A machine
+    // marks only what its own sensor finds: a card that marks what
+    // `marked_in_range` or `unconfirmed_in_range` found is refused (E0531),
+    // since it would pass another Stake's word on as this one's own.
     //
     // A mark is a signal, not a shot: `fire` and `hold_fire` settle what the
     // machine's gun does, `mark` what it signals, and on each beat the first
@@ -896,8 +1155,56 @@ message CardAction {
   }
 }
 
-// Fire the machine's own weapon.
-message Fire {}
+// Fire the machine's own weapon. Left empty, a card fires at the nearest
+// contact its reading found, with no check: the raw words. The two fields
+// are the judgement line's algs (M5; docs/design/study.md, section 3.1),
+// each named on a card only where its seat holds the alg; left out, each is
+// its zero value, so a card written before M5 reads as it did.
+message Fire {
+  // The judgement the shot is held to: a contact that fails it is passed
+  // over, and the next one the chooser ranks is read.
+  Check check = 1;
+
+  // Which of the contacts the reading found the shot takes.
+  Chooser choose = 2;
+
+  enum Check {
+    // No check: the raw words.
+    CHECK_UNSPECIFIED = 0;
+    // Direct fire with no known friend near the line of fire: no friend the
+    // gun knows of lies within the rules table's
+    // `study.clear_line_voxels` of the line from the gun to the contact,
+    // the contact included. A gun knows of the units of the seat's own that
+    // it sees itself and, once the seat holds `KIN_NETWORK`, of each tagged
+    // one that a Stake its own is joined to sees now (M7;
+    // docs/design/sensing.md, section 4.1); the seat's Keybearer it knows of
+    // always. Needs `CLEAR_LINE`; refused on a gun whose
+    // shell bursts (E0525).
+    CLEAR_LINE = 1;
+    // A splash gun's fire with no known friend inside the blast at the
+    // aimed point: no unit the gun knows of (`CLEAR_LINE`), and no structure
+    // or beacon of the seat's own, stands inside the shell's blast where it is
+    // aimed. Needs `CLEAR_BLAST`; refused on a gun whose shot does not burst
+    // (E0525).
+    CLEAR_BLAST = 2;
+  }
+
+  enum Chooser {
+    // The nearest to the gun, ties as every gun's: the raw words.
+    CHOOSER_UNSPECIFIED = 0;
+    // The one furthest from the seat's own units inside the gun's range that
+    // the gun knows of (`CLEAR_LINE`): the contact whose nearest such unit is
+    // furthest away, the nearest to the gun on a tie or where none stands.
+    // Needs `TARGET_CHOICE`.
+    FURTHEST_FROM_OWN = 1;
+    // The one nearest the machine's Stake (its beacon). Needs
+    // `TARGET_CHOICE`.
+    NEAREST_MY_STAKE = 2;
+    // A contact a Stake not in doubt has marked for the seat's network
+    // before one none has, the nearest among each. Needs `TARGET_CHOICE`.
+    MARKED_FIRST = 3;
+  }
+}
 
 // Hold the machine's fire.
 message HoldFire {}
@@ -919,8 +1226,10 @@ message BuildTarget {
   // (docs/design/holdfast.md, section 12), refused the same way until
   // slice 1's sim lane gives it an effect. S4's slice 3 adds `cable`, a run
   // of buried cable between two of the seat's Stakes (holdfast.md, section
-  // 8), which is not a structure: see `cable_to`. These six are every id a
-  // Build target names before S4's licensed blueprints.
+  // 8), which is not a structure: see `cable_to`. M5 adds `proving_house`,
+  // the Proving House, which studies a line (docs/design/study.md, section
+  // 3.2): see `line`. These seven are every id a Build target names before
+  // S4's licensed blueprints.
   string blueprint_id = 1;
 
   // Where it goes. Must lie inside one of your own spheres: inside the
@@ -1025,6 +1334,31 @@ message BuildTarget {
   // Required on a `cable` target and refused on any other. A cable's
   // `rotation_quarter_turns` is 0.
   BeaconRef cable_to = 6;
+
+  // A `proving_house` target's line (M5, research; docs/design/study.md,
+  // section 3.2): the line the House raised by this target studies. Proof
+  // is credited per Stake per line, so a second House on one line at one
+  // Stake adds no proof; it keeps the line's bench standing if the first
+  // falls. An install row's `reline` changes it on site.
+  //
+  // Required on a `proving_house` target and refused on any other.
+  Line line = 7;
+
+  // A line of research (M5; docs/design/study.md, sections 3.1 and 3.2): the
+  // algs a Proving House studies, each granted in turn as the seat's entered
+  // proof on the line reaches its step's threshold (`rules_table.study`).
+  // Nested here, as every enum but `Licence` is (this file's header), since
+  // the target that raises a House owns its line; an install row's `reline`
+  // names the same enum.
+  enum Line {
+    LINE_UNSPECIFIED = 0;
+
+    // The judgement line: ARMING, CLEAR_LINE, CLEAR_BLAST, TARGET_CHOICE.
+    JUDGEMENT = 1;
+
+    // The kin line: KIN_TAG, KIN_NETWORK.
+    KIN = 2;
+  }
 }
 
 // An axis-aligned box of voxels, inclusive at both ends. Protected areas,
@@ -1068,6 +1402,10 @@ message InitialSettings {
   // Choosing the mandate type is free; every other initial setting costs its
   // normal interface time after the deploy.
   MandateSettings mandate = 2;
+
+  // The new beacon's kin-tag setting, at `set_kin_tag_ms` after the deploy
+  // (M5's `study1k`). Unset leaves it off, as a beacon starts.
+  KinTagRow.Tagging kin_tag = 3;
 }
 
 message WaitUntilStep {
@@ -1558,7 +1896,9 @@ message RuleFired {
 // Every enemy predicate must declare its freshness. Attack target selectors
 // do not: they take their freshness from the seat's reach memory N instead,
 // so there is one reach window and one verifier check (spec section 10,
-// "Knowledge").
+// "Knowledge"). An enemy beacon's look serves at any age, warned past N
+// (decisions-log item 355 (1): a Stake stands still); a commander's must be
+// inside N.
 message Freshness {
   Kind kind = 1;
 
@@ -1806,8 +2146,9 @@ message Voxel {
 }
 
 // A beacon, fixed or late-bound. The selector catalogue: the spec's worked
-// examples are "my weakest Defend beacon" and "the nearest known enemy beacon
-// within the reach window", and the editor's alt-click offers nearest,
+// examples are "my weakest Defend beacon" and "the nearest known enemy beacon"
+// (which the spec once bounded by the reach window, until decisions-log item
+// 355 (1) let a raid go on an old look of a Stake), and the editor's alt-click offers nearest,
 // weakest, safest and most threatened (spec section 13).
 //
 // A selector resolves at step start over the beacons that pass its filter and
@@ -1822,7 +2163,9 @@ message BeaconRef {
     // first-sighting order; a seat never sees another seat's `b_NN`. A name
     // that is hidden, absent or someone else's fails its step `no_target`,
     // one answer for all (docs/design/targeting.md, "Names"; decisions-log
-    // item 127 (13), from S1's targeting determinism pull request).
+    // item 127 (13), from S1's targeting determinism pull request). The one
+    // visit an `e_NN` may be given is a `tamper` row's, which walks to where
+    // its seat last saw that beacon.
     //
     // Names are bound per match: a saved playbook is bound to seat, round,
     // beacon ids and voxels, so cross-match reuse needs a rebind step
@@ -1903,7 +2246,8 @@ message BeaconFilter {
 
     // Enemy beacons the seat knows about. Freshness comes from the seat's
     // reach memory N, not from a per-selector window: one reach window, one
-    // verifier check (spec section 10, "Knowledge").
+    // verifier check (spec section 10, "Knowledge"). A look past N still
+    // serves, warned (decisions-log item 355 (1): a Stake stands still).
     ENEMY_KNOWN = 2;
   }
 
@@ -1950,9 +2294,8 @@ message MandateSettings {
   // Survey, FREE_FIRE on Defend and Attack; one of the five named defaults in
   // this file's header (decisions-log item 144 (11), S2's plan's decision 4,
   // and item 148 (2)). A machine that runs a rote reads none: everything it
-  // does is on its cards (holdfast.md, section 2). That is the Sentry, and
-  // from M3's sim lane every gun, so from then `roe` governs the beacon's
-  // armed units alone (decisions-log item 299).
+  // does is on its cards (holdfast.md, section 2). That is every gun, so
+  // `roe` governs the beacon's armed units alone (decisions-log item 299).
   Roe roe = 1;
 
   // A unit below this percentage of its HP retreats, following the rules of
@@ -1989,8 +2332,9 @@ message MandateSettings {
   }
 
   // The three readings are S2's plan's decision 4's (decisions-log item 144
-  // (11)). The core's autocannon, which has no mandate of its own, fires as
-  // FREE_FIRE (S2's plan's decision 8).
+  // (11)). The beacon's units read them; no machine that runs a rote does
+  // (decisions-log item 299): from M3 every gun, the core's included, fires
+  // by its rote's cards (item 302).
   enum Roe {
     // Omitted, this reads by writ (above).
     ROE_UNSPECIFIED = 0;
@@ -2147,9 +2491,13 @@ message DefendSettings {
     // A guard follows a threat as far as the sphere edge.
     SPHERE_EDGE = 2;
 
-    // A guard follows a threat until it leaves the seat's reach: its spheres,
-    // the live vision of its own units and structures, and Sensor Spire
-    // reveals (spec section 6; v1 has no relays).
+    // A guard follows a threat while the guards keep sight of it: inside
+    // the beacon's sphere by the beacon's own picture (its seat's, until a
+    // group of Stakes holds a picture of its own), and past it only by what
+    // one of its guards or pickets sees (M7: the party's eyes, by radius and
+    // line of sight; sensing.md, section 4). A threat is chosen by the same
+    // sight, so one they lose is let go and chosen again only where they see
+    // it.
     WHILE_IN_REACH = 3;
   }
 }
@@ -2182,8 +2530,10 @@ message MyCommander {}
 // attacks the weak point — the target beacon's lowest-HP structure inside its
 // sphere, else the beacon — then retreats or regroups (decision 14). The
 // target is pinned at the seal and launch never re-tests it, except an enemy
-// commander target, which retargets live while any of the seat's units sees
-// it (spec section 6; decisions-log item 13).
+// commander target, which the force follows by its own eyes while they see
+// it and by the seat's fresh sightings while they do not (spec section 6;
+// decisions-log items 13 and 354; what a force carries out with it is M7's
+// `sense1b`).
 message AttackSettings {
   // What to attack. Required.
   AttackTarget target = 1;
@@ -2278,8 +2628,9 @@ message AttackTarget {
 // table's `verifier.reach_memory_ms` (the seat's own knowledge, never ground
 // truth), nearest to the staging point (the lane's reading, open to the
 // owner's veto), ties to the lowest seat id, and holds that commander until
-// the seat sees it dead, its sighting goes stale, or the force reaches the
-// last sighting and finds it gone; then `retarget` decides (decisions-log
+// its force sees it dead, its sighting goes stale, or the force reaches the
+// last sighting and finds it gone (M7: the force's own eyes; sensing.md,
+// section 4); then `retarget` decides (decisions-log
 // item 13: decided on arrival).
 message EnemyCommander {
   // Set, the Attack hunts that seat's commander only. Naming the playbook's

@@ -26,11 +26,12 @@ use pharmakos_gateway::surface::Surface;
 use pharmakos_gateway::token::Token;
 use pharmakos_proto::json::Json;
 use pharmakos_sim::economy::{band_percent, bmi_for, ladder_place};
-use pharmakos_sim::math::quantity::{Money, Ms};
+use pharmakos_sim::math::quantity::{Damage, Money, Ms};
 use pharmakos_sim::rules::RulesTable;
-use pharmakos_sim::runner::MatchSettings;
-use pharmakos_sim::tables::SeatId;
-use pharmakos_sim::world::WorldConfig;
+use pharmakos_sim::runner::{Layout, LayoutBeacon, MatchSettings};
+use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::tables::{BeaconId, SeatId, UnitId, UnitKind};
+use pharmakos_sim::world::{DamageOrder, DamageTarget, WorldConfig};
 
 use support::{
     FIRST_LULL_MS, MATCH, SEED, SEGMENT_MS, admin_token, array_of, call, call_in_lull, quote,
@@ -671,10 +672,9 @@ fn the_next_bmi_is_the_band_held_now_and_spending_in_the_push_can_move_it() {
     // now"): held value counts a structure still going up at what it is worth
     // so far, so a seat that spends in the Push can drop down the ladder
     // before the Ledger reads it. On the golden seed the cover-and-build
-    // playbook's Generator is queued and paid for at tick 766, and is still
-    // going up when a 40-second segment ends at tick 800 (at 60 seconds the
-    // spender leads again).
-    let mut surface = support::hosted(2, 40_000, 3);
+    // playbook's Generator is queued and paid for by tick 840, and is still
+    // going up when a 45-second segment ends at tick 900.
+    let mut surface = support::hosted(2, 45_000, 3);
     let spender = seat_token(&mut surface, 0);
     let idle = seat_token(&mut surface, 1);
     let mut left = FIRST_LULL_MS;
@@ -729,5 +729,188 @@ fn the_next_bmi_is_the_band_held_now_and_spending_in_the_push_can_move_it() {
         promised,
         number(&spent, "bmi_dollars"),
         "the forecast said the band held in the Lull, and the Push moved it"
+    );
+}
+
+/// A seat 0 Build beacon eight columns east of its core with forty drones, laid
+/// out under a revive margin of 60 kW, so that the forty drones' draw sheds it
+/// and nothing short of 60 kW spare relights it. The Push begun: the surface
+/// and the beacon.
+fn a_heavy_expansion() -> (Surface, BeaconId) {
+    let json = support::rules_json().replace("\"revive_margin_kw\": 2", "\"revive_margin_kw\": 60");
+    assert!(
+        json.contains("\"revive_margin_kw\": 60"),
+        "the row was rewritten"
+    );
+    let rules = RulesTable::from_canonical_json(&json).expect("a rules table");
+    let seats = [SeatId::new(0), SeatId::new(1)];
+    let mut surface =
+        Surface::new(MATCH, SEED, rules.clone(), FogPolicy::fogged(), &seats).expect("a match");
+    let host = Host::open(
+        &WorldConfig {
+            match_seed: SEED,
+            seats: 2,
+            rules,
+            match_settings: MatchSettings {
+                segment_lengths_ms: vec![SEGMENT_MS],
+                round_limit: 3,
+                first_round: None,
+            },
+        },
+        None,
+    )
+    .expect("a match");
+    surface.attach(host).expect("attached");
+    surface
+        .set_phase_remaining_ms(Ms::new(FIRST_LULL_MS))
+        .expect("a custom match takes a countdown");
+    surface.open_lull().expect("the opening Lull");
+    let (_, core) = support::core_beacon(&surface, 0);
+    surface
+        .host_mut()
+        .expect("hosted")
+        .seed_layout(&Layout {
+            beacons: vec![LayoutBeacon {
+                seat: SeatId::new(0),
+                column: [core[0] + 8, core[1]],
+                mandate: MandateKind::Build,
+                units: vec![(UnitKind::BuildDrone, 40)],
+            }],
+        })
+        .expect("the lobby takes the layout");
+    let expansion = *support::beacons_of(&surface, 0)
+        .last()
+        .expect("the laid beacon");
+    assert!(surface.begin_push().expect("the Push begins"));
+    (surface, expansion)
+}
+
+/// The drones homed to `beacon`, in id order.
+fn homed_to(surface: &Surface, beacon: BeaconId) -> Vec<UnitId> {
+    let units = surface.host().expect("hosted").world().units();
+    units
+        .ids()
+        .iter()
+        .zip(units.homes())
+        .filter(|(_, home)| **home == beacon)
+        .map(|(id, _)| UnitId::new(*id))
+        .collect()
+}
+
+/// Kill each of `units` and play to the segment's end.
+fn kill_and_end_the_segment(surface: &mut Surface, units: &[UnitId]) {
+    for unit in units {
+        surface
+            .host_mut()
+            .expect("hosted")
+            .file_damage(DamageOrder {
+                target: DamageTarget::Unit(*unit),
+                amount: Damage::new(1_000_000).expect("a positive amount"),
+                by: SeatId::new(1),
+                source: None,
+            })
+            .expect("the damage is filed");
+    }
+    while let Some(report) = surface.step().expect("a tick") {
+        if report.segment_ended {
+            break;
+        }
+    }
+}
+
+/// Whether `beacon` is dormant as the world stands.
+fn is_dark(surface: &Surface, beacon: BeaconId) -> bool {
+    let world = surface.host().expect("hosted").world();
+    let beacons = world.beacons();
+    beacons
+        .ids()
+        .iter()
+        .position(|id| *id == beacon.raw())
+        .and_then(|row| beacons.dormant().get(row).copied())
+        .expect("the beacon has a row")
+}
+
+#[test]
+fn a_beacon_held_dark_by_the_margin_with_load_left_on_it_is_no_shortfall() {
+    // Decisions-log item 333 (2): a dark beacon still carrying draw, whose
+    // relighting supply would cover, is held dark by the revive margin and
+    // not by a shortage. The shed's sign alone would tell a shortfall here;
+    // the shed against the headroom tells none.
+    let (mut surface, expansion) = a_heavy_expansion();
+    support::step(&mut surface, 1);
+    assert!(is_dark(&surface, expansion), "forty drones shed the beacon");
+    let homed = homed_to(&surface, expansion);
+    let (kept, killed) = homed.split_at(1);
+    assert_eq!(kept.len(), 1);
+    kill_and_end_the_segment(&mut surface, killed);
+    assert!(is_dark(&surface, expansion), "the margin holds it dark");
+    let load =
+        pharmakos_sim::power::dark_load(surface.host().expect("hosted").world(), SeatId::new(0))
+            .expect("the grid's read");
+    let shed = load.shed().expect("it fits");
+    assert!(shed.raw() > 0, "the drone left on it draws: {load:?}");
+    assert!(
+        load.short_by().expect("it fits").raw() <= 0,
+        "supply would cover its draw lit: {load:?}"
+    );
+
+    let seat = seat_token(&mut surface, 0);
+    let recap = result(&call(&mut surface, &seat, "get_recap", "{}"), "get_recap");
+    assert!(
+        recap.get("shortfall").is_none(),
+        "the grid is short of nothing: {recap:?}"
+    );
+    let prose = text_of(&recap, "prose");
+    assert!(
+        prose.ends_with(
+            "When the segment ended, b_01 was dark, though supply would cover draw with it lit: \
+             during a Push a dark beacon relights at once if lighting it, with its guns armed, \
+             costs the grid nothing, and otherwise waits until the grid, with it lit and its guns \
+             armed, has at least 60 kW spare. Raising its priority can relight it sooner, \
+             where beacons that then rank below it can go dark instead."
+        ),
+        "{prose}"
+    );
+}
+
+#[test]
+fn a_dark_beacon_whose_load_has_left_relights_at_once_and_is_not_told_dark() {
+    // The 100-seed arena's finding (decisions-log item 333): a beacon the
+    // brownout shed can lose its load while it is dark (its units killed).
+    // The revive margin then held it dark, and the recap refused as INTERNAL
+    // over a shed of 0 kW and stopped the host. The owner's answer to that
+    // item's (5), "Relight at once" (item 335 (1)): lit, it costs the grid
+    // nothing, so it relights at the next settle, sixty kW of margin or not.
+    let (mut surface, expansion) = a_heavy_expansion();
+    support::step(&mut surface, 1);
+    assert!(
+        is_dark(&surface, expansion),
+        "forty drones' draw sheds the beacon"
+    );
+    let homed = homed_to(&surface, expansion);
+    assert_eq!(homed.len(), 40, "every drone is homed to the laid beacon");
+    kill_and_end_the_segment(&mut surface, &homed);
+    assert!(
+        !is_dark(&surface, expansion),
+        "it costs the grid nothing, so the margin does not hold it dark"
+    );
+    let load =
+        pharmakos_sim::power::dark_load(surface.host().expect("hosted").world(), SeatId::new(0))
+            .expect("the grid's read");
+    assert!(
+        load.headroom.raw() < 60,
+        "and the margin was not met: {load:?}"
+    );
+
+    let seat = seat_token(&mut surface, 0);
+    let recap = result(&call(&mut surface, &seat, "get_recap", "{}"), "get_recap");
+    assert!(
+        recap.get("shortfall").is_none(),
+        "the grid is short of nothing: {recap:?}"
+    );
+    let prose = text_of(&recap, "prose");
+    assert!(
+        !prose.contains("When the segment ended"),
+        "no beacon was dark at the segment's end: {prose}"
     );
 }

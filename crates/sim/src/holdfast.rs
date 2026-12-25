@@ -25,14 +25,27 @@
 //!
 //! # The challenge
 //!
-//! A Sentry at a Vouched Stake whose rote holds a card that reads a challenge
+//! A gun at a Vouched Stake whose rote holds a card that reads a challenge
 //! challenges each contact its motion sensor reads, and holds the challenge
-//! while the contact stays in its arc and reach, moving or not
-//! ([`HoldfastTable::challenges`]; `holdfast.md`, section 4). Every unit of
-//! the Sentry's own seat answers; another seat's never does. A challenge is
+//! while the contact stays in its sensor's cover (a Sentry's arc, every other
+//! gun's whole reach) and its reach, moving or not
+//! ([`HoldfastTable::challenges`]; `holdfast.md`, section 4; every gun from
+//! M3, decisions-log item 299). Every unit of the gun's own seat answers;
+//! another seat's never does. A challenge is
 //! read only once it has run `structures.sentry_challenge_ms`, so a fast
 //! mover may cross the arc before it is read, and only from an earlier beat,
 //! so the order machines act in changes nothing.
+//!
+//! # Surety
+//!
+//! A Stake vouched by hand may be **underwritten** (M4; `holdfast.md`,
+//! section 7): the press puts [`Pressed::UNDERWRITTEN`] on its record, and
+//! the Stake is a **guarantor** while it stands. Every entered Stake of its
+//! seat inside its holding that holds no hand vouch of its own is then a
+//! **ward**, with Vouched in force. Who is a ward is worked out at each
+//! tick's end, after the network, and never stored ([`Wards`]): a ward falls
+//! on the tick after its last guarantor falls or its holding shrinks away
+//! from it. A ward is never admitted to the network ([`may_join`]).
 //!
 //! # The skipped card
 //!
@@ -41,8 +54,9 @@
 //! rule 3). A skipped card that would otherwise have acted is told once, when
 //! the skipping begins ([`HoldfastTable::skips`]).
 
+use crate::knowledge::AssetId;
 use crate::reserved::Reserved;
-use crate::tables::{StructureId, UnitId};
+use crate::tables::{BeaconId, UnitId};
 
 /// A grade of holdfast (`holdfast.md`, section 6). Ordered: a higher grade
 /// unlocks every word a lower one does. Additive only: an id is never reused
@@ -96,16 +110,22 @@ impl Pressed {
     /// strike takes it off.
     pub const COMMISSIONED: u8 = 2;
 
+    /// A guarantor's pledge (M4, surety): an underwrite press, at a Stake
+    /// vouched by hand (`holdfast.md`, section 7). No press takes it off.
+    pub const UNDERWRITTEN: u8 = 4;
+
     /// Every bit this build defines.
-    pub const KNOWN: u8 = Pressed::VOUCHED | Pressed::COMMISSIONED;
+    pub const KNOWN: u8 = Pressed::VOUCHED | Pressed::COMMISSIONED | Pressed::UNDERWRITTEN;
 
     /// Whether `record` holds only bits this build defines, and no
-    /// commission without the hand vouch it rests on: a record no press
-    /// could have written is refused wherever one is read back.
+    /// commission or underwrite without the hand vouch each rests on: a
+    /// record no press could have written is refused wherever one is read
+    /// back.
     #[must_use]
     pub const fn is_known(record: u8) -> bool {
         record & !Pressed::KNOWN == 0
-            && (record & Pressed::COMMISSIONED == 0 || record & Pressed::VOUCHED != 0)
+            && (record & (Pressed::COMMISSIONED | Pressed::UNDERWRITTEN) == 0
+                || record & Pressed::VOUCHED != 0)
     }
 }
 
@@ -128,21 +148,41 @@ pub const fn grade_of_record(record: u8) -> Grade {
 /// another, worked out once a tick from the whole cables
 /// ([`crate::cable::Network`]): Commissioned is in force only at a Stake on
 /// the roll that is joined; one that is not is set apart and works as
-/// Vouched (the speaking rules).
+/// Vouched (the speaking rules). `warded` is whether a guarantor's holding
+/// covers the Stake, worked out once a tick ([`Wards`]): a Stake with no
+/// hand vouch that is a ward has Vouched in force (surety, section 7).
 #[must_use]
-pub const fn grade_in_force(record: u8, joined: bool) -> Grade {
+pub const fn grade_in_force(record: u8, joined: bool, warded: bool) -> Grade {
     match grade_of_record(record) {
         Grade::Commissioned if !joined => Grade::Vouched,
+        Grade::Unkeyed if warded => Grade::Vouched,
         grade => grade,
     }
 }
 
 /// Whether a Stake whose pressed record is `record` may join the seat's
-/// network: on the roll, and Vouched in force there (slice 3 builds no
-/// surety, so Vouched in force is the hand vouch on the record).
+/// network: on the roll, and vouched by hand. Surety never admits a Stake
+/// to the network (`holdfast.md`, section 7, the price): a ward's Vouched
+/// in force does not count.
 #[must_use]
 pub const fn may_join(record: u8) -> bool {
     record & Pressed::COMMISSIONED != 0 && record & Pressed::VOUCHED != 0
+}
+
+/// Whether an underwrite may be pressed at a Stake whose pressed record is
+/// `record`: only at one vouched by hand (`holdfast.md`, section 7: one step
+/// only, so a ward, which holds no hand vouch, cannot be underwritten). The
+/// run-time twin of the Ledger's refusal.
+#[must_use]
+pub const fn may_underwrite(record: u8) -> bool {
+    record & Pressed::VOUCHED != 0
+}
+
+/// Whether a Stake whose pressed record is `record` is a guarantor while it
+/// stands: underwritten, on a hand vouch.
+#[must_use]
+pub const fn is_guarantor(record: u8) -> bool {
+    record & Pressed::UNDERWRITTEN != 0 && record & Pressed::VOUCHED != 0
 }
 
 /// Whether a commission may be pressed at a Stake whose pressed record is
@@ -252,11 +292,25 @@ pub enum Press {
     Commission,
     /// The strike: off the seat's roll (S4's slice 3).
     Strike,
+    /// The underwrite: a guarantor's pledge (M4, surety).
+    Underwrite,
+    /// The scan: the commander looks into its own Stake (M5;
+    /// `docs/design/study.md`, section 3.8). It writes no bit of the
+    /// record: at an online Stake not yet countersigned this Push it is the
+    /// commander's countersign ([`crate::study`]), and anywhere else it
+    /// commits and changes nothing.
+    Scan,
 }
 
 impl Press {
     /// Every kind, in ascending id order.
-    pub const ALL: [Press; 3] = [Press::Vouch, Press::Commission, Press::Strike];
+    pub const ALL: [Press; 5] = [
+        Press::Vouch,
+        Press::Commission,
+        Press::Strike,
+        Press::Underwrite,
+        Press::Scan,
+    ];
 
     /// The `gp.v1.PressRow.Kind` wire value.
     #[must_use]
@@ -265,6 +319,8 @@ impl Press {
             Press::Vouch => 1,
             Press::Commission => 2,
             Press::Strike => 3,
+            Press::Underwrite => 4,
+            Press::Scan => 5,
         }
     }
 
@@ -277,13 +333,16 @@ impl Press {
             .find(|press| i32::from(press.id()) == value)
     }
 
-    /// The bit of the pressed record the press writes: sets for a vouch and a
-    /// commission, clears for a strike.
+    /// The bit of the pressed record the press writes: sets for a vouch, a
+    /// commission and an underwrite, clears for a strike; none for a scan,
+    /// which leaves the record as it is.
     #[must_use]
     pub const fn bit(self) -> u8 {
         match self {
             Press::Vouch => Pressed::VOUCHED,
             Press::Commission | Press::Strike => Pressed::COMMISSIONED,
+            Press::Underwrite => Pressed::UNDERWRITTEN,
+            Press::Scan => 0,
         }
     }
 
@@ -291,8 +350,9 @@ impl Press {
     #[must_use]
     pub const fn applied(self, record: u8) -> u8 {
         match self {
-            Press::Vouch | Press::Commission => record | self.bit(),
+            Press::Vouch | Press::Commission | Press::Underwrite => record | self.bit(),
             Press::Strike => record & !self.bit(),
+            Press::Scan => record,
         }
     }
 
@@ -324,35 +384,131 @@ impl VouchedBy {
     }
 }
 
-/// The most contacts one Sentry challenges at once. A technical bound: the
+/// One row whose ward-ness a pass changed ([`Wards::changes`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WardChange {
+    /// The row is a ward now: `by` is the lowest-id guarantor that covers it.
+    Covered {
+        /// The beacon row.
+        row: usize,
+        /// The guarantor that covers it, lowest id first.
+        by: BeaconId,
+    },
+    /// The row was a ward and no guarantor covers it now: `was` covered it.
+    Dropped {
+        /// The beacon row.
+        row: usize,
+        /// The guarantor that covered it at the last pass.
+        was: BeaconId,
+    },
+}
+
+/// Who is a ward, as the last tick's end worked it out (M4, surety;
+/// `holdfast.md`, section 7): for each beacon row, the lowest-id guarantor
+/// whose holding covers it, or `None`. Derived from the pressed records, the
+/// Ledger's entry, the beacons' places and the holdings, so never hashed or
+/// saved: a restore works it out again, as it does the network
+/// ([`crate::cable::Network`]).
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Wards {
+    /// Each beacon row's cover.
+    cover: Reserved<Option<BeaconId>>,
+    /// Each beacon row's cover as the last pass left it, held from the start
+    /// of a pass ([`Wards::begin`]) to its [`Wards::changes`] read, and empty
+    /// between passes, so it is never state.
+    before: Reserved<Option<BeaconId>>,
+}
+
+impl Wards {
+    /// Room for `beacon_rows` beacon rows, as the world's one statement of its
+    /// tables' rooms gives it.
+    pub fn reserve(&mut self, beacon_rows: u32) {
+        let rows = crate::math::index::row(beacon_rows);
+        self.cover.reserve_total(rows);
+        self.before.reserve_total(rows);
+    }
+
+    /// Whether the beacon at row `index` was a ward at the last tick's end.
+    #[must_use]
+    pub fn is_warded(&self, index: usize) -> bool {
+        self.cover(index).is_some()
+    }
+
+    /// The lowest-id guarantor that covered the beacon at row `index` at the
+    /// last tick's end, or `None` for one no guarantor covered.
+    #[must_use]
+    pub fn cover(&self, index: usize) -> Option<BeaconId> {
+        self.cover.get(index).copied().flatten()
+    }
+
+    /// Start a pass over `rows` beacon rows: the last pass's covers are kept
+    /// for [`Wards::changes`], and every row starts uncovered.
+    pub(crate) fn begin(&mut self, rows: usize) {
+        self.before.clear();
+        self.before.extend_from_slice(&self.cover);
+        self.cover.clear();
+        self.cover.resize(rows, None);
+    }
+
+    /// Say `guarantor` covers row `index`: the lower id is kept.
+    pub(crate) fn cover_with(&mut self, index: usize, guarantor: BeaconId) {
+        if let Some(slot) = self.cover.get_mut(index)
+            && slot.is_none_or(|held| guarantor < held)
+        {
+            *slot = Some(guarantor);
+        }
+    }
+
+    /// Each row whose ward-ness this pass changed, in row order. A row that
+    /// stays a ward under another guarantor is no change.
+    pub(crate) fn changes(&self) -> impl Iterator<Item = WardChange> + '_ {
+        self.cover.iter().enumerate().filter_map(|(row, now)| {
+            let was = self.before.get(row).copied().flatten();
+            match (was, *now) {
+                (None, Some(by)) => Some(WardChange::Covered { row, by }),
+                (Some(was), None) => Some(WardChange::Dropped { row, was }),
+                _ => None,
+            }
+        })
+    }
+
+    /// End a pass: the last pass's covers are dropped.
+    pub(crate) fn forget_before(&mut self) {
+        self.before.clear();
+    }
+}
+
+/// The most contacts one machine challenges at once. A technical bound: the
 /// table is reserved once, so a challenge made inside a tick allocates
-/// nothing. A Sentry holds the nearest contacts it reads, nearest first and
+/// nothing. A machine holds the nearest contacts it reads, nearest first and
 /// then by unit id: a nearer contact takes the slot of the farthest held, and
 /// one farther than every held is not challenged on that beat, so it is
 /// neither answered nor unanswered, and the drop is counted, once a beat it
-/// waits ([`HoldfastDrop::ChallengeRoom`]): a Sentry's sealed question can be
+/// waits ([`HoldfastDrop::ChallengeRoom`]): a machine's sealed question can be
 /// put to so many at once, and it puts it to what is nearest.
 ///
-/// PLACEHOLDER: the most contacts a Sentry challenges at once, 8 — owner, at the three towers' close.
+/// PLACEHOLDER: the most contacts a machine challenges at once, 8 — owner, at S4's stage demo.
 pub const MAX_CHALLENGES: usize = 8;
 
-/// One challenge a Sentry holds.
+/// One challenge a machine holds.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ChallengeRow {
-    /// The Sentry, by its raw structure id.
-    pub sentry: u32,
+    /// The machine, by its raw asset id ([`AssetId::raw`]): a structure's
+    /// or a core's.
+    pub machine: u32,
     /// The contact, by its raw unit id.
     pub unit: u32,
     /// The tick the challenge was put.
     pub since: u32,
 }
 
-/// One Sentry's told skip: the place, from 1, of the card whose skipping was
+/// One machine's told skip: the place, from 1, of the card whose skipping was
 /// last told, so the same skip is told once when it begins.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct SkipRow {
-    /// The Sentry, by its raw structure id.
-    pub sentry: u32,
+    /// The machine, by its raw asset id ([`AssetId::raw`]): a structure's
+    /// or a core's.
+    pub machine: u32,
     /// The card's place, from 1.
     pub place: u8,
 }
@@ -361,17 +517,26 @@ pub struct SkipRow {
 /// hashed or saved.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HoldfastDrop {
-    /// A Sentry already held [`MAX_CHALLENGES`] challenges.
+    /// A machine already held [`MAX_CHALLENGES`] challenges.
     ChallengeRoom,
     /// The table's room for skip rows was full. Its room is one row for
     /// every structure the world can stand, so no run reaches it; a counted
     /// reason, never a silent one, in case that bound ever moves.
     SkipRoom,
+    /// A surety pass could not read a row it needed: a guarantor's or a
+    /// ward's seat, id, record, place or holding, or a guarantor's id as an
+    /// asset. The pass reads only rows of the table and covers only with a
+    /// standing beacon's id, so no run reaches it; counted, never silent.
+    WardUnread,
 }
 
 impl HoldfastDrop {
     /// Every reason, in id order.
-    pub const ALL: [HoldfastDrop; 2] = [HoldfastDrop::ChallengeRoom, HoldfastDrop::SkipRoom];
+    pub const ALL: [HoldfastDrop; 3] = [
+        HoldfastDrop::ChallengeRoom,
+        HoldfastDrop::SkipRoom,
+        HoldfastDrop::WardUnread,
+    ];
 
     /// The reason's slot in [`HoldfastTable::drops`].
     #[must_use]
@@ -379,6 +544,7 @@ impl HoldfastDrop {
         match self {
             HoldfastDrop::ChallengeRoom => 0,
             HoldfastDrop::SkipRoom => 1,
+            HoldfastDrop::WardUnread => 2,
         }
     }
 
@@ -388,6 +554,7 @@ impl HoldfastDrop {
         match self {
             HoldfastDrop::ChallengeRoom => "challenge_room",
             HoldfastDrop::SkipRoom => "skip_room",
+            HoldfastDrop::WardUnread => "ward_unread",
         }
     }
 }
@@ -399,14 +566,17 @@ pub enum HoldfastRowError {
     Seats,
     /// The challenge or skip rows are not strictly ascending.
     Order,
-    /// A Sentry holds more than [`MAX_CHALLENGES`] challenges, a skip names
+    /// A machine holds more than [`MAX_CHALLENGES`] challenges, a skip names
     /// place 0, or the rows do not fit the room.
     Room,
+    /// A challenge or a skip names an asset that is no machine: neither a
+    /// structure nor a beacon (a core).
+    NotAMachine,
 }
 
 /// The holdfast state the world keeps beside the beacons' pressed records:
-/// each seat's entered mark, every challenge a Sentry holds and every skip a
-/// Sentry has told. Hashed (a block after the Build targets' waits that writes
+/// each seat's entered mark, every challenge a machine holds and every skip a
+/// machine has told. Hashed (a block after the Build targets' waits that writes
 /// each part only while it holds something) and saved.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct HoldfastTable {
@@ -415,7 +585,7 @@ pub struct HoldfastTable {
     challenge_room: usize,
     skips: Reserved<SkipRow>,
     skip_room: usize,
-    drops: [u64; 2],
+    drops: [u64; 3],
 }
 
 impl HoldfastTable {
@@ -423,17 +593,17 @@ impl HoldfastTable {
     pub const HASH_TAG: u8 = 13;
 
     /// An empty table for `seats` seats, with room for every challenge and
-    /// skip the `sentries` Sentries a world can stand may hold.
+    /// skip the `machines` machines a world can stand may hold.
     #[must_use]
-    pub fn with_room(seats: usize, sentries: usize) -> HoldfastTable {
-        let challenge_room = sentries.saturating_mul(MAX_CHALLENGES);
+    pub fn with_room(seats: usize, machines: usize) -> HoldfastTable {
+        let challenge_room = machines.saturating_mul(MAX_CHALLENGES);
         let mut table = HoldfastTable {
             entered: Reserved::with_capacity(seats),
             challenges: Reserved::with_capacity(challenge_room),
             challenge_room,
-            skips: Reserved::with_capacity(sentries),
-            skip_room: sentries,
-            drops: [0; 2],
+            skips: Reserved::with_capacity(machines),
+            skip_room: machines,
+            drops: [0; 3],
         };
         table.entered.extend(core::iter::repeat_n(0, seats));
         table
@@ -460,54 +630,54 @@ impl HoldfastTable {
         }
     }
 
-    /// Every challenge held, ascending by Sentry then contact.
+    /// Every challenge held, ascending by machine then contact.
     #[must_use]
     pub fn challenges(&self) -> &[ChallengeRow] {
         &self.challenges
     }
 
-    /// The challenges `sentry` holds.
-    pub fn challenges_of(&self, sentry: StructureId) -> impl Iterator<Item = ChallengeRow> + '_ {
-        let raw = sentry.raw();
-        let from = self.challenges.partition_point(|row| row.sentry < raw);
+    /// The challenges `machine` holds.
+    pub fn challenges_of(&self, machine: AssetId) -> impl Iterator<Item = ChallengeRow> + '_ {
+        let raw = machine.raw();
+        let from = self.challenges.partition_point(|row| row.machine < raw);
         self.challenges
             .iter()
             .skip(from)
-            .take_while(move |row| row.sentry == raw)
+            .take_while(move |row| row.machine == raw)
             .copied()
     }
 
-    /// Whether `sentry` holds a challenge on `unit`.
+    /// Whether `machine` holds a challenge on `unit`.
     #[must_use]
-    pub fn is_challenging(&self, sentry: StructureId, unit: UnitId) -> bool {
-        let key = (sentry.raw(), unit.raw());
+    pub fn is_challenging(&self, machine: AssetId, unit: UnitId) -> bool {
+        let key = (machine.raw(), unit.raw());
         self.challenges
-            // item 62: the key is the whole (Sentry, contact) pair, which no two rows share, so the search finds one row or none.
-            .binary_search_by(|row| (row.sentry, row.unit).cmp(&key))
+            // item 62: the key is the whole (machine, contact) pair, which no two rows share, so the search finds one row or none.
+            .binary_search_by(|row| (row.machine, row.unit).cmp(&key))
             .is_ok()
     }
 
-    /// Put a challenge from `sentry` to `unit` at `tick`, whose nearness is
+    /// Put a challenge from `machine` to `unit` at `tick`, whose nearness is
     /// `key`, its squared distance then its unit id; `key_of` gives a held
-    /// contact's. When the Sentry already holds [`MAX_CHALLENGES`], `unit`
+    /// contact's. When the machine already holds [`MAX_CHALLENGES`], `unit`
     /// takes the place of the farthest held when it is nearer, and is
     /// otherwise dropped, counted; so whatever order contacts arrive in, a
-    /// Sentry holds the nearest. A held contact `key_of` cannot place is the
+    /// machine holds the nearest. A held contact `key_of` cannot place is the
     /// farthest. `false` when `unit` was not admitted.
     pub(crate) fn challenge_nearest(
         &mut self,
-        (sentry, unit, tick): (StructureId, UnitId, u32),
+        (machine, unit, tick): (AssetId, UnitId, u32),
         key: (crate::math::fixed::Sq, u32),
         key_of: impl Fn(u32) -> Option<(crate::math::fixed::Sq, u32)>,
     ) -> bool {
-        let raw = sentry.raw();
-        let held = self.challenges_of(sentry).count();
+        let raw = machine.raw();
+        let held = self.challenges_of(machine).count();
         if held >= MAX_CHALLENGES {
             // The farthest held: an unplaceable contact first, then the
             // largest key.
             let farthest = self
-                .challenges_of(sentry)
-                // item 62: the key ends in the unit id, which no two of one Sentry's rows share, so the farthest is one row.
+                .challenges_of(machine)
+                // item 62: the key ends in the unit id, which no two of one machine's rows share, so the farthest is one row.
                 .max_by_key(|row| match key_of(row.unit) {
                     None => (true, (crate::math::fixed::Sq::default(), row.unit)),
                     Some(key) => (false, key),
@@ -522,23 +692,23 @@ impl HoldfastTable {
                 return false;
             }
             self.challenges
-                .retain(|row| !(row.sentry == raw && row.unit == far_unit));
+                .retain(|row| !(row.machine == raw && row.unit == far_unit));
         }
-        self.challenge(sentry, unit, tick)
+        self.challenge(machine, unit, tick)
     }
 
-    /// Put a challenge from `sentry` to `unit` at `tick`; `false`, counted,
-    /// when the Sentry already holds [`MAX_CHALLENGES`] or the table is full.
-    pub(crate) fn challenge(&mut self, sentry: StructureId, unit: UnitId, tick: u32) -> bool {
-        let key = (sentry.raw(), unit.raw());
+    /// Put a challenge from `machine` to `unit` at `tick`; `false`, counted,
+    /// when the machine already holds [`MAX_CHALLENGES`] or the table is full.
+    pub(crate) fn challenge(&mut self, machine: AssetId, unit: UnitId, tick: u32) -> bool {
+        let key = (machine.raw(), unit.raw());
         let Err(at) = self
             .challenges
-            // item 62: the key is the whole (Sentry, contact) pair, which no two rows share, so the search finds one row or none.
-            .binary_search_by(|row| (row.sentry, row.unit).cmp(&key))
+            // item 62: the key is the whole (machine, contact) pair, which no two rows share, so the search finds one row or none.
+            .binary_search_by(|row| (row.machine, row.unit).cmp(&key))
         else {
             return true;
         };
-        let held = self.challenges_of(sentry).count();
+        let held = self.challenges_of(machine).count();
         if held >= MAX_CHALLENGES || self.challenges.len() >= self.challenge_room {
             self.count(HoldfastDrop::ChallengeRoom);
             return false;
@@ -546,7 +716,7 @@ impl HoldfastTable {
         self.challenges.insert(
             at,
             ChallengeRow {
-                sentry: key.0,
+                machine: key.0,
                 unit: key.1,
                 since: tick,
             },
@@ -559,32 +729,32 @@ impl HoldfastTable {
         self.challenges.retain(|row| keep(row));
     }
 
-    /// Every told skip, ascending by Sentry.
+    /// Every told skip, ascending by machine.
     #[must_use]
     pub fn skips(&self) -> &[SkipRow] {
         &self.skips
     }
 
-    /// The place of the card whose skip `sentry` last told, if one is told.
+    /// The place of the card whose skip `machine` last told, if one is told.
     #[must_use]
-    pub fn told_skip(&self, sentry: StructureId) -> Option<u8> {
-        let raw = sentry.raw();
+    pub fn told_skip(&self, machine: AssetId) -> Option<u8> {
+        let raw = machine.raw();
         self.skips
-            // item 62: the key is the Sentry, which no two skip rows share, so the search finds one row or none.
-            .binary_search_by(|row| row.sentry.cmp(&raw))
+            // item 62: the key is the machine, which no two skip rows share, so the search finds one row or none.
+            .binary_search_by(|row| row.machine.cmp(&raw))
             .ok()
             .and_then(|at| self.skips.get(at))
             .map(|row| row.place)
     }
 
-    /// Record that `sentry` told the skip of the card at `place`, or, with
+    /// Record that `machine` told the skip of the card at `place`, or, with
     /// `None`, that it skips nothing that would act. `false`, counted, when
     /// the table has no room for a new row.
-    pub(crate) fn set_told_skip(&mut self, sentry: StructureId, place: Option<u8>) -> bool {
-        let raw = sentry.raw();
+    pub(crate) fn set_told_skip(&mut self, machine: AssetId, place: Option<u8>) -> bool {
+        let raw = machine.raw();
         match (
-            // item 62: the key is the Sentry, which no two skip rows share, so the search finds one row or none.
-            self.skips.binary_search_by(|row| row.sentry.cmp(&raw)),
+            // item 62: the key is the machine, which no two skip rows share, so the search finds one row or none.
+            self.skips.binary_search_by(|row| row.machine.cmp(&raw)),
             place,
         ) {
             (Ok(at), Some(place)) => {
@@ -603,7 +773,13 @@ impl HoldfastTable {
                     self.count(HoldfastDrop::SkipRoom);
                     return false;
                 }
-                self.skips.insert(at, SkipRow { sentry: raw, place });
+                self.skips.insert(
+                    at,
+                    SkipRow {
+                        machine: raw,
+                        place,
+                    },
+                );
                 true
             }
         }
@@ -616,20 +792,20 @@ impl HoldfastTable {
         self.skips.clear();
     }
 
-    /// Drop the challenges and the told skip of every Sentry `gone` names.
-    pub(crate) fn forget_sentries(&mut self, mut gone: impl FnMut(u32) -> bool) {
-        self.challenges.retain(|row| !gone(row.sentry));
-        self.skips.retain(|row| !gone(row.sentry));
+    /// Drop the challenges and the told skip of every machine `gone` names.
+    pub(crate) fn forget_machines(&mut self, mut gone: impl FnMut(u32) -> bool) {
+        self.challenges.retain(|row| !gone(row.machine));
+        self.skips.retain(|row| !gone(row.machine));
     }
 
     /// How many drops of each reason, by [`HoldfastDrop::slot`]: never hashed
     /// or saved.
     #[must_use]
-    pub const fn drops(&self) -> [u64; 2] {
+    pub const fn drops(&self) -> [u64; 3] {
         self.drops
     }
 
-    fn count(&mut self, reason: HoldfastDrop) {
+    pub(crate) fn count(&mut self, reason: HoldfastDrop) {
         if let Some(slot) = self.drops.get_mut(reason.slot()) {
             *slot = slot.saturating_add(1);
         }
@@ -666,13 +842,13 @@ impl HoldfastTable {
             let [before, after] = pair else {
                 continue;
             };
-            if (before.sentry, before.unit) >= (after.sentry, after.unit) {
+            if (before.machine, before.unit) >= (after.machine, after.unit) {
                 return Err(HoldfastRowError::Order);
             }
         }
-        let mut sentry: Option<u32> = None;
+        let mut machine: Option<u32> = None;
         for row in challenges {
-            run = if sentry == Some(row.sentry) {
+            run = if machine == Some(row.machine) {
                 run.saturating_add(1)
             } else {
                 1
@@ -680,18 +856,29 @@ impl HoldfastTable {
             if run > MAX_CHALLENGES {
                 return Err(HoldfastRowError::Room);
             }
-            sentry = Some(row.sentry);
+            machine = Some(row.machine);
         }
         for pair in skips.windows(2) {
             let [before, after] = pair else {
                 continue;
             };
-            if before.sentry >= after.sentry {
+            if before.machine >= after.machine {
                 return Err(HoldfastRowError::Order);
             }
         }
         if skips.iter().any(|row| row.place == 0) {
             return Err(HoldfastRowError::Room);
+        }
+        let is_a_machine = |raw: u32| {
+            matches!(
+                AssetId::new(raw).tag(),
+                AssetId::TAG_STRUCTURE | AssetId::TAG_BEACON
+            )
+        };
+        if !challenges.iter().all(|row| is_a_machine(row.machine))
+            || !skips.iter().all(|row| is_a_machine(row.machine))
+        {
+            return Err(HoldfastRowError::NotAMachine);
         }
         self.entered.clear();
         self.entered.extend_from_slice(entered);
@@ -709,11 +896,14 @@ mod tests {
 
     #[test]
     fn a_record_with_a_vouch_is_vouched_and_one_without_is_unkeyed() {
-        assert_eq!(grade_in_force(0, false), Grade::Unkeyed);
-        assert_eq!(grade_in_force(Pressed::VOUCHED, false), Grade::Vouched);
+        assert_eq!(grade_in_force(0, false, false), Grade::Unkeyed);
+        assert_eq!(
+            grade_in_force(Pressed::VOUCHED, false, false),
+            Grade::Vouched
+        );
         assert!(Grade::Vouched > Grade::Unkeyed);
         assert!(Pressed::is_known(Pressed::VOUCHED));
-        assert!(!Pressed::is_known(4), "a bit this build does not define");
+        assert!(!Pressed::is_known(8), "a bit this build does not define");
         assert!(
             !Pressed::is_known(Pressed::COMMISSIONED),
             "a commission with no hand vouch under it is no record a press writes"
@@ -725,13 +915,16 @@ mod tests {
         let record = Pressed::VOUCHED | Pressed::COMMISSIONED;
         assert!(Pressed::is_known(record));
         assert_eq!(grade_of_record(record), Grade::Commissioned);
-        assert_eq!(grade_in_force(record, true), Grade::Commissioned);
+        assert_eq!(grade_in_force(record, true, false), Grade::Commissioned);
         assert_eq!(
-            grade_in_force(record, false),
+            grade_in_force(record, false, false),
             Grade::Vouched,
             "set apart, it works as Vouched"
         );
-        assert_eq!(grade_in_force(Pressed::VOUCHED, true), Grade::Vouched);
+        assert_eq!(
+            grade_in_force(Pressed::VOUCHED, true, false),
+            Grade::Vouched
+        );
         assert!(may_join(record));
         assert!(!may_join(Pressed::VOUCHED));
         assert!(may_commission(Pressed::VOUCHED));
@@ -750,8 +943,90 @@ mod tests {
         );
         for press in Press::ALL {
             assert_eq!(Press::of_wire(i32::from(press.id())), Some(press));
+            assert_eq!(
+                pharmakos_proto::gp::v1::press_row::Kind::try_from(i32::from(press.id()))
+                    .map(|kind| kind.as_str_name()),
+                Ok(match press {
+                    Press::Vouch => "VOUCH",
+                    Press::Commission => "COMMISSION",
+                    Press::Strike => "STRIKE",
+                    Press::Underwrite => "UNDERWRITE",
+                    Press::Scan => "SCAN",
+                }),
+                "the sim's press and the wire's kind share an id"
+            );
         }
         assert_eq!(Press::of_wire(0), None);
+    }
+
+    #[test]
+    fn a_ward_has_vouched_in_force_and_nothing_more() {
+        assert_eq!(grade_in_force(0, false, true), Grade::Vouched);
+        assert_eq!(
+            grade_in_force(0, true, true),
+            Grade::Vouched,
+            "a ward is never joined into Commissioned"
+        );
+        assert_eq!(
+            grade_in_force(Pressed::VOUCHED | Pressed::COMMISSIONED, true, true),
+            Grade::Commissioned,
+            "a Stake vouched by hand keeps its own grade"
+        );
+        assert!(!may_join(0), "surety never admits a Stake to the network");
+        assert!(!may_commission(0));
+    }
+
+    #[test]
+    fn an_underwrite_rests_on_a_hand_vouch_and_holds() {
+        assert!(may_underwrite(Pressed::VOUCHED));
+        assert!(
+            !may_underwrite(0),
+            "one step only: a ward has no hand vouch"
+        );
+        let record = Press::Underwrite.applied(Pressed::VOUCHED);
+        assert!(Pressed::is_known(record));
+        assert!(is_guarantor(record));
+        assert!(Press::Underwrite.holds(record));
+        assert_eq!(grade_of_record(record), Grade::Vouched);
+        assert!(
+            !Pressed::is_known(Pressed::UNDERWRITTEN),
+            "an underwrite with no hand vouch under it is no record a press writes"
+        );
+        assert!(!is_guarantor(Pressed::UNDERWRITTEN));
+        assert_eq!(
+            Press::Strike.applied(Press::Commission.applied(record)),
+            record,
+            "a strike takes the commission off and leaves the pledge"
+        );
+    }
+
+    #[test]
+    fn a_pass_keeps_the_lowest_guarantor_and_names_each_change_once() {
+        let (three, five, nine) = (BeaconId::new(3), BeaconId::new(5), BeaconId::new(9));
+        let mut wards = Wards::default();
+        wards.reserve(4);
+        wards.begin(4);
+        wards.cover_with(1, nine);
+        wards.cover_with(1, three);
+        wards.cover_with(1, nine);
+        wards.cover_with(2, five);
+        assert_eq!(wards.cover(1), Some(three));
+        assert!(!wards.is_warded(0));
+        assert_eq!(
+            wards.changes().collect::<Vec<_>>(),
+            [
+                WardChange::Covered { row: 1, by: three },
+                WardChange::Covered { row: 2, by: five }
+            ]
+        );
+        wards.forget_before();
+        wards.begin(4);
+        wards.cover_with(1, nine);
+        assert_eq!(
+            wards.changes().collect::<Vec<_>>(),
+            [WardChange::Dropped { row: 2, was: five }],
+            "a ward still covered by another guarantor is no change"
+        );
     }
 
     #[test]
@@ -779,47 +1054,50 @@ mod tests {
         assert!(!FirstRound::HomeVouched.enters_at_once());
     }
 
+    /// A structure's asset id, as a machine is keyed.
+    fn structure(id: u32) -> AssetId {
+        AssetId::of_structure(crate::tables::StructureId::new(id))
+            .unwrap_or_else(|_| AssetId::new(0))
+    }
+
     #[test]
-    fn a_sentry_holds_at_most_its_room_of_challenges_and_the_drop_is_counted() {
+    fn a_machine_holds_at_most_its_room_of_challenges_and_the_drop_is_counted() {
         let mut table = HoldfastTable::with_room(2, 2);
-        let sentry = StructureId::new(5);
+        let machine = structure(5);
         for unit in 0..u32::try_from(MAX_CHALLENGES).unwrap_or(0) {
-            assert!(table.challenge(sentry, UnitId::new(unit.saturating_add(1)), 3));
+            assert!(table.challenge(machine, UnitId::new(unit.saturating_add(1)), 3));
         }
-        assert!(!table.challenge(sentry, UnitId::new(99), 3));
+        assert!(!table.challenge(machine, UnitId::new(99), 3));
         assert_eq!(
             table.drops().get(HoldfastDrop::ChallengeRoom.slot()),
             Some(&1)
         );
-        assert!(table.challenge(sentry, UnitId::new(1), 9), "already held");
-        assert_eq!(table.challenges_of(sentry).count(), MAX_CHALLENGES);
-        assert!(table.challenges_of(sentry).all(|row| row.since == 3));
-        table.forget_sentries(|raw| raw == 5);
+        assert!(table.challenge(machine, UnitId::new(1), 9), "already held");
+        assert_eq!(table.challenges_of(machine).count(), MAX_CHALLENGES);
+        assert!(table.challenges_of(machine).all(|row| row.since == 3));
+        table.forget_machines(|raw| raw == structure(5).raw());
         assert!(table.challenges().is_empty());
     }
 
     #[test]
     fn a_told_skip_is_set_changed_and_cleared() {
         let mut table = HoldfastTable::with_room(1, 1);
-        let sentry = StructureId::new(7);
-        assert_eq!(table.told_skip(sentry), None);
-        assert!(table.set_told_skip(sentry, Some(2)));
-        assert_eq!(table.told_skip(sentry), Some(2));
-        assert!(table.set_told_skip(sentry, Some(1)));
-        assert_eq!(table.told_skip(sentry), Some(1));
-        assert!(
-            !table.set_told_skip(StructureId::new(8), Some(1)),
-            "no room"
-        );
-        assert!(table.set_told_skip(sentry, None));
+        let machine = structure(7);
+        assert_eq!(table.told_skip(machine), None);
+        assert!(table.set_told_skip(machine, Some(2)));
+        assert_eq!(table.told_skip(machine), Some(2));
+        assert!(table.set_told_skip(machine, Some(1)));
+        assert_eq!(table.told_skip(machine), Some(1));
+        assert!(!table.set_told_skip(structure(8), Some(1)), "no room");
+        assert!(table.set_told_skip(machine, None));
         assert!(table.skips().is_empty());
     }
 
     #[test]
     fn a_restore_refuses_rows_out_of_order_or_past_the_room() {
         let mut table = HoldfastTable::with_room(2, 1);
-        let row = |sentry, unit| ChallengeRow {
-            sentry,
+        let row = |machine: u32, unit| ChallengeRow {
+            machine: structure(machine).raw(),
             unit,
             since: 0,
         };
@@ -833,11 +1111,24 @@ mod tests {
                 &[1, 1],
                 &[],
                 &[SkipRow {
-                    sentry: 1,
+                    machine: structure(1).raw(),
                     place: 0
                 }]
             ),
             Err(HoldfastRowError::Room)
+        );
+        assert_eq!(
+            table.restore(
+                &[1, 1],
+                &[ChallengeRow {
+                    machine: 1,
+                    unit: 1,
+                    since: 0
+                }],
+                &[]
+            ),
+            Err(HoldfastRowError::NotAMachine),
+            "a unit's id is no machine's"
         );
         assert_eq!(table.restore(&[1, 2], &[row(1, 1), row(1, 2)], &[]), Ok(()));
         assert_eq!(table.entered(), &[1, 2]);

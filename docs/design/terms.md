@@ -67,7 +67,7 @@ library's notes, commit messages, pull request bodies, review briefs, and questi
 | an unverified report, hearsay | unconfirmed (a contact, a report) | What radio carries and what a Stake in doubt passes on: it informs, never commands, and no gun fires on it alone (item 290 (12)). |
 | a factory reset, a factory-default takeover | stripped (a machine stripped to its factory rote) | The owner's factory-default idea in plain words (item 290 (10)). |
 | a rootkit, an implant, a backdoor | a sleeper | A hidden card in a machine that waits, then acts for the toucher. Names no real tool. |
-| seeding, a supply-chain implant | seeded (a key-core) | A sleeper that every machine raised at the Stake afterwards carries (the sleepers are a working draft, held: item 290 (13)). |
+| seeding, a supply-chain implant | seeded (a key-core) | A sleeper that every machine raised at the Stake afterwards carries (sleepers and seeding are S5's: item 336). |
 | inspection, forensics, an audit of a Stake | a scan | The commander's press that ends doubt and, at a clean Stake, countersigns its book (the owner's word, item 290 (11)). |
 | a takeover, a turned machine | turned | Held: not in S4 (item 290 (11)). |
 | a corroborating source, an attestation | a witness; to witness | The owner's word (item 290 (8)): the House's log, the network, the commander's scan and the Ledger's clean book witness proof; radio never does. |

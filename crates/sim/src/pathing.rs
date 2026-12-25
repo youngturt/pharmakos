@@ -27,10 +27,11 @@
 //!   entrances plus the neighbours whose shared border actually changed, then
 //!   their intra edges, then one connectivity rebuild per tick.
 //! * [`route`] — the abstract search, the per-leg refinement and the smoother.
-//! * [`estimate`] — item 61's query: the walk the router serves for a clear
-//!   query, near pair or far, with the allowance per extra route, and the
-//!   abstract search under a fog mask (its module docs); never a step, never
-//!   a fork.
+//! * [`estimate`] — item 61's query: the walk the router serves, near pair or
+//!   far, with the allowance per extra route, at the fog price over ground
+//!   the asking seat never saw; never a step, never a fork.
+//! * [`graph`] — whose ground a question is asked of: a seat's own, for what
+//!   its units walk by and for what the seat is told.
 //! * [`router`] — per-unit routes, the integer speed accumulator of item 90,
 //!   the per-tick repath cap of 16 served round-robin by `(seat, beacon, unit)`
 //!   (items 60 and 69), and **"sealed in" as a designed state** — park and
@@ -42,7 +43,7 @@
 //! only item 61's frozen contract over a simpler search. The recommendation —
 //! and what is built here — is the mechanism: cluster-32 HPA\*, the repair, the
 //! oracle, the cap and the estimator, with the committed path-hash golden. S3
-//! keeps the ±15 % certification on real code (pricing a clear query at the
+//! keeps the ±15 % certification on real code (pricing a query at the
 //! walk the router serves was what it needed; the corner entrance was measured
 //! and not built,
 //! [`clusters`]) and the endpoint-sweep work. A flat search could not produce `legs` or price fog per
@@ -75,15 +76,20 @@
 
 pub mod clusters;
 pub mod estimate;
+pub mod graph;
+pub(crate) mod look;
+pub(crate) mod meet;
 pub mod reach;
 pub mod repair;
 pub mod route;
 pub mod router;
 pub mod search;
 pub mod surface;
+pub mod ways;
 
 pub use clusters::{ClusterShape, Clusters, Trans};
 pub use estimate::{Estimate, Fog, Speed, estimate, ticks_for_cost};
+pub use graph::{Graph, SeatGraph};
 pub use repair::{RepairReport, repair};
 pub use route::{AbstractResult, RouteOutcome, abstract_search, route};
 pub use router::{Router, WalkState};

@@ -78,6 +78,7 @@ const SCENARIOS: &[&str] = &[
     BUILD_TARGET_OFF_THE_GROUND,
     RECYCLE_A_STRUCTURE,
     TURN_THE_SENTRY_TO_A_SIGHTING,
+    A_HOUSE_AT_THE_CORE,
 ];
 
 /// Turn a Sentry from a rule's visit (decisions-log item 250): a Sentry a
@@ -104,6 +105,11 @@ const BUILD_TARGET_ON_A_BEACON_COLUMN: &str =
 /// S4's slice 1: a Sentry built, its rote installed and the Sentry turned,
 /// through the playbook (decisions-log item 239).
 const A_SENTRY_AT_THE_CORE: &str = "scenarios/s4/a-sentry-at-the-core.scenario.jsonc";
+
+/// M5's `study0`: a Proving House raised, its Stake vouched and scanned, and
+/// the Ledger's entry of its proof, through `submit_plan` (decisions-log item
+/// 324), so the cross-OS guard compares the study table's hash block.
+const A_HOUSE_AT_THE_CORE: &str = "scenarios/s4/a-house-at-the-core.scenario.jsonc";
 
 /// A match played through the external seat, replayed from both seats' sealed
 /// files to the chain the match itself wrote (decisions-log item 232).
@@ -232,7 +238,20 @@ const TERRAFORM_LEVELS_A_FOOTPRINT: &str =
 /// where one stands (E0513). The scenario format seals one file for every
 /// round, and the codes in their notes are the proof the gateway's scope
 /// carries the licence, the grown sphere and the Spire round by round.
-const HARNESS_DOOR: &[&str] = &[REFUSING, MORTAR_BREAKS_WALL, RESONANCE_SPIRE, SPIRE_LOST];
+///
+/// M7's `sense1b` (decisions-log item 357) adds two for `mortar-breaks-wall`'s
+/// reason: news travels on foot to a Stake cabled to the core, so
+/// `survey-finds-the-enemy` and `survey-keeps-a-core-fresh` lay a cable from
+/// the core to the Survey post they deploy, named `b_01`, which does not
+/// exist when the seat seals (E0401).
+const HARNESS_DOOR: &[&str] = &[
+    REFUSING,
+    MORTAR_BREAKS_WALL,
+    RESONANCE_SPIRE,
+    SPIRE_LOST,
+    SURVEY_FINDS_THE_ENEMY,
+    SURVEY_KEEPS_A_CORE_FRESH,
+];
 
 /// What a doctored copy is named.
 ///
@@ -383,11 +402,6 @@ const NAMED_TICKS_KEPT: &[(&str, u32, &str)] = &[
         "breach-at-a-corner.scenario.jsonc",
         3120,
         "the attack's end before lane `settle`'s second fix pass",
-    ),
-    (
-        "breach-at-a-slant.scenario.jsonc",
-        6114,
-        "the charge's plant before lane `settle`'s second fix pass",
     ),
     (
         "survey-keeps-a-core-fresh.scenario.jsonc",
@@ -642,6 +656,7 @@ fn the_committed_list_is_the_whole_set() {
         (
             "s4",
             &[
+                "a-house-at-the-core",
                 "a-sentry-at-the-core",
                 "build-target-off-the-ground",
                 "build-target-on-a-beacon-column",
@@ -1202,8 +1217,8 @@ const S3_BEATS: &[Beats] = &[
             // The licence, at round 2's settlement and at no other.
             (9_600, "licence_awarded", Some(0)),
             // The Spire queued at the core, and finished 60 s later.
-            (9_816, "structure_queued", Some(0)),
-            (11_013, "structure_completed", Some(0)),
+            (9_896, "structure_queued", Some(0)),
+            (11_092, "structure_completed", Some(0)),
             // The target past the old sphere, bought and finished in round 4.
             (19_201, "structure_queued", Some(0)),
             (19_842, "structure_completed", Some(0)),
@@ -1423,11 +1438,13 @@ fn the_survey_scenario_pins_its_beats() {
         "survey-keeps-a-core-fresh",
         SURVEY_KEEPS_A_CORE_FRESH,
         &[
-            // A scout comes within sight of seat 1's core, in round 1.
-            (3_986, "enemy_beacon_found", Some(0)),
+            // A scout that saw seat 1's core in round 1 comes home with it
+            // in round 2 (M7's `sense1b`, decisions-log item 357: news
+            // travels on foot).
+            (7_011, "enemy_beacon_found", Some(0)),
             // The first refresh and the last.
-            (6_131, "sighting_refreshed", Some(0)),
-            (24_206, "sighting_refreshed", Some(0)),
+            (15_351, "sighting_refreshed", Some(0)),
+            (24_946, "sighting_refreshed", Some(0)),
         ],
     );
     let ticks_of = |kind: &str, seat: u8| -> Vec<u32> {
@@ -1440,13 +1457,15 @@ fn the_survey_scenario_pins_its_beats() {
     };
     assert_eq!(
         ticks_of("enemy_beacon_found", 0),
-        vec![3_986],
+        vec![7_011],
         "the core is found once"
     );
+    // Since M7's `sense1b` the scouts' walks home cost the scan its time:
+    // the area, reported surveyed once in round 2 before it, is not.
     assert_eq!(
         ticks_of("area_surveyed", 0),
         Vec::<u32>::new(),
-        "the area is never reported surveyed in the match"
+        "the area is not reported surveyed"
     );
     let refreshed = ticks_of("sighting_refreshed", 0);
     let within = |from: u32, to: u32| {
@@ -1461,19 +1480,18 @@ fn the_survey_scenario_pins_its_beats() {
             within(ROUND_2, ROUND_3),
             within(ROUND_3, u32::MAX)
         ),
-        (0, 9, 10),
+        (0, 2, 1),
         "no refresh is due in round 1, and each longer Push has its own: {refreshed:?}"
     );
-    let lost = vec![10_489, 11_032, 14_334, 17_635, 20_933, 24_247];
     assert_eq!(
         ticks_of("unit_destroyed", 0),
-        lost,
-        "six of seat 0's units are destroyed"
+        Vec::<u32>::new(),
+        "no unit of seat 0's is destroyed: seat 1's core gun stands down"
     );
     assert_eq!(
         ticks_of("kill_credited", 1),
-        lost,
-        "each credited to seat 1 on its tick, and seat 1 is credited with nothing else"
+        Vec::<u32>::new(),
+        "and seat 1 is credited with nothing"
     );
     assert_eq!(
         ticks_of("unit_destroyed", 1),
@@ -1496,6 +1514,22 @@ fn case_scenario(file: &str) -> String {
     )
 }
 
+/// The rotes Easy's doctrine names in a scratch library, and not
+/// `sentry.mark`, which the `marked` doctrine names.
+const EASYS_ROTES: [&str; 11] = [
+    "sentry.basic",
+    "sentry.kin",
+    "core.basic",
+    "core.stand_down",
+    "core.armed",
+    "autocannon.basic",
+    "autocannon.stand_down",
+    "autocannon.armed",
+    "mortar.basic",
+    "mortar.stand_down",
+    "mortar.armed",
+];
+
 /// A doctrine file a `builtin` seat names is read and checked when the
 /// scenario is: each way it can fail is said with its own reason, a
 /// doctrine the check refuses with the card it refuses, and a Sentry rote
@@ -1511,7 +1545,7 @@ fn a_seats_doctrine_is_read_and_checked_when_its_scenario_is() {
     let _ignored = std::fs::remove_dir_all(&base);
     let rotes = base.join("library").join("rotes");
     std::fs::create_dir_all(&rotes).expect("the scratch library");
-    for rote in ["sentry.basic", "sentry.kin"] {
+    for rote in EASYS_ROTES {
         std::fs::copy(
             root().join(format!("library/rotes/{rote}.jsonc")),
             rotes.join(format!("{rote}.jsonc")),
@@ -1544,13 +1578,14 @@ fn a_seats_doctrine_is_read_and_checked_when_its_scenario_is() {
         ),
         (
             "twice.jsonc",
+            // Easy's last card, the scans, plays the network again: a
+            // doctrine at its count of cards, so the refusal is the repeat.
             easy.replacen("\"id\": \"easy\"", "\"id\": \"twice\"", 1)
                 .replacen(
-                "{\"label\": \"the network\"",
-                "{\"label\": \"again\", \"when\": {\"always\": {}}, \"play\": {\"network\": {}}}, \
-                 {\"label\": \"the network\"",
-                1,
-            ),
+                    "\"play\": {\"scan\": {\"site\": {\"kind\": \"BENCHES\"}}}",
+                    "\"play\": {\"network\": {}}",
+                    1,
+                ),
         ),
         (
             "marked.jsonc",
@@ -1587,11 +1622,11 @@ fn a_seats_doctrine_is_read_and_checked_when_its_scenario_is() {
         ("stray.jsonc", "is not one doctrine this build reads"),
         (
             "twice.jsonc",
-            "is refused: card 6 plays what an earlier card already plays",
+            "is refused: card 10 plays what an earlier card already plays",
         ),
         (
             "marked.jsonc",
-            "names the rote `sentry.mark`, which the library does not ship",
+            "names the rote `sentry.mark` for the machine `sentry`, which the library does not ship",
         ),
     ] {
         let refused = load(file).expect_err(file).message;

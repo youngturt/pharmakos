@@ -230,7 +230,7 @@ the next Lull; it still has to be submitted again.
    - Headless, round 2: `enemy_beacon_found`, `sighting_refreshed` and `unit_destroyed` for seat
      0; `kill_credited` and `salvage_delivered` for seat 1. No `attack_launched` for either seat.
    - Proof: `scenarios/s2/survey-finds-the-enemy` (`area_surveyed` and `enemy_beacon_found` for
-     seat 0 by tick 6000); `crates/sim/tests/site.rs` `a_mortar_duel_repairs_and_salvages`.
+     seat 0, by ticks 7200 and 12000); `crates/sim/tests/site.rs` `a_mortar_duel_repairs_and_salvages`.
 
 ## Round 3: the raid
 
@@ -271,7 +271,9 @@ the next Lull; it still has to be submitted again.
       after round 2. By hand only.
     - Proof: `crates/sim/tests/attack.rs` `the_target_is_pinned_at_the_seal`;
       `tests/golden/verifier/e0418_an_attack_target_seen_too_long_ago/` for the refusal of a stale
-      target.
+      target, as S2 ran it (since M7's `reach1`, decisions-log items 355 (1) and 356, a stale beacon
+      target is warned, not refused, and the case is
+      `tests/golden/verifier/w0720_a_raid_on_an_old_look_of_a_beacon/`).
 12. **Optional: hunt the seatless enemy commander.** As in step 11, add a new placing step with
     no `skip_if` (the raid step's `skip_if` skips it once an Attack beacon stands), with the target
     `{"enemy_commander": {}}`. The check shows W0708 when no commander sighting is fresh, and the

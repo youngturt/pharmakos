@@ -4,10 +4,17 @@
 # CONTRACT FILE (AGENTS.md section 5).
 #
 # @claude on issues and pull requests, through the Claude GitHub App. Only the owner can
-# trigger it (author_association OWNER below, on top of the action's own write-access check),
-# so an outside comment never starts a run or spends the subscription. A run the owner starts
-# still reads the thread, so outside text can reach Claude; the limits below bound what it can
-# then do.
+# trigger it (the owner's own GitHub account, matched by its numeric id in all four tests
+# below, on top of the action's own write-access check), so an outside comment never starts a
+# run or spends the subscription. The id is the account `thomvisser-ux`'s, and an id never
+# changes or passes to another account, as a login can when it is renamed. This test replaced
+# `author_association == 'OWNER'` (decisions-log items 121 and 355 (3)): since the repository
+# moved to an organisation the owner's association is MEMBER, which every member of the
+# organisation shares, so that test admitted nobody, and MEMBER would admit too many. Only the
+# trigger is tied to the id: `include_comments_by_actor` below takes logins only, so a rename
+# of the owner's login changes that line and `.github/CODEOWNERS` in the same change. A run the
+# owner starts still reads the thread, so outside text can reach Claude; the limits below
+# bound what it can then do.
 #
 # What a run can do: the action exchanges this job's OIDC token (`id-token: write`) for the
 # Claude App's token, which can write contents, pull requests and issues. With it Claude posts
@@ -47,18 +54,18 @@ jobs:
     if: |
       (github.event_name == 'issue_comment'
         && contains(github.event.comment.body, '@claude')
-        && github.event.comment.author_association == 'OWNER') ||
+        && github.event.comment.user.id == 273865026) ||
       (github.event_name == 'pull_request_review_comment'
         && contains(github.event.comment.body, '@claude')
-        && github.event.comment.author_association == 'OWNER'
+        && github.event.comment.user.id == 273865026
         && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'pull_request_review'
         && contains(github.event.review.body, '@claude')
-        && github.event.review.author_association == 'OWNER'
+        && github.event.review.user.id == 273865026
         && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'issues'
         && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude'))
-        && github.event.issue.author_association == 'OWNER')
+        && github.event.issue.user.id == 273865026)
     # Job-level, so a run the `if` skips never joins the group and displaces a waiting request.
     concurrency:
       group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
@@ -92,11 +99,11 @@ jobs:
       # Claude Code 2.1.293 (the action's v1.0.245), failed in "Run Claude Code" with
       # "bubblewrap is required for subprocess env scrubbing and isolation" (decisions-log
       # item 124 (5)(d)). The Claude Code version comes with the action's pin: v1.0.270
-      # installs 2.1.321 and v1.0.277 installs 2.1.325 (src/entrypoints/run.ts sets
-      # claudeCodeVersion, base-action/action.yml's CLAUDE_CODE_VERSION matches it, and the
-      # root bun.lock pins the agent SDK at 0.3.321 and 0.3.325; re-check all three on a
-      # bump). The fix keeps the
-      # isolation rather than opting out of it. These are the steps the action runs itself,
+      # installs 2.1.321, v1.0.277 installs 2.1.325, and v1.0.295 and v1.0.296 install 2.1.337
+      # (src/entrypoints/run.ts sets claudeCodeVersion, base-action/action.yml's
+      # CLAUDE_CODE_VERSION matches it, and the root bun.lock pins the agent SDK at 0.3.321,
+      # 0.3.325 and 0.3.337; re-check all three on a bump). The fix keeps the isolation
+      # rather than opting out of it. These are the steps the action runs itself,
       # in its "Install subprocess isolation dependencies" step, when it scrubs for
       # `allowed_non_write_users` (an input this workflow does not set, since it would widen
       # who can start a run): bubblewrap and socat from the image's apt sources, three
@@ -136,9 +143,9 @@ jobs:
 
       # No persisted credentials: claude-code-action brings its own App token. From checkout
       # v6 the job's read-only token sits in a RUNNER_TEMP file pulled in by an
-      # `includeIf.gitdir` entry; claude-code-action (v1.0.245, and still at v1.0.270 and
-      # v1.0.277, src/github/operations/git-config.ts) clears the header from .git/config and
-      # `include.path` files only, so git would keep sending that token ahead
+      # `includeIf.gitdir` entry; claude-code-action (v1.0.245, and still at v1.0.270,
+      # v1.0.277 and v1.0.296, src/github/operations/git-config.ts) clears the header from
+      # .git/config and `include.path` files only, so git would keep sending that token ahead
       # of the App token and a push would be refused. Keep this line even if a later action
       # handles `includeIf`: nothing here needs the token. The action's first fetches run
       # before it sets its own remote and rely on the repository being public.
@@ -149,7 +156,7 @@ jobs:
           persist-credentials: false
 
       - name: Run Claude Code
-        uses: anthropics/claude-code-action@d1f58ad5e6f4d2b79547e63e37c2116064135896 # v1.0.277
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           include_comments_by_actor: "thomvisser-ux,claude[bot]"
@@ -171,11 +178,18 @@ jobs:
           # arguments after its own and the last --permission-mode wins
           # (src/modes/tag/index.ts; base-action/src/parse-sdk-options.ts overwrites a repeated
           # flag), and its docs/usage.md names this line as the opt-out for a workflow that
-          # relies on --allowedTools as a strict list. From v1.0.277 the action also adds a
-          # --disallowedTools of its own before these arguments when the workflow has deny
-          # rules (this one has none); these arguments still come last. Re-check all of this
-          # at every bump of the action. Keep comments out of the block below: it is passed
-          # as text.
+          # relies on --allowedTools as a strict list. From v1.0.273 the action also adds a
+          # --disallowedTools of its own before these arguments when they deny a git command its
+          # wrappers run (`git commit` and `git push`; by v1.0.277 also `git add` and `git rm`);
+          # these arguments deny nothing, and they still come last. From v1.0.296 every session
+          # also gets a deny rule for edits under ~/.mix, Elixir's tool folder, and under any
+          # folder the MIX_* variables name in its place
+          # (src/github/operations/session-guard.ts, mixHomeDenyRules). The action passes it
+          # outside these arguments, and it only takes away. So does the longer list it passes
+          # there on an open pull request whose author lacks write access, as bots do: it
+          # denies cargo, so a run on a Dependabot pull request cannot use the three commands
+          # below. All of this was re-checked at v1.0.296; re-check it at every bump of the
+          # action. Keep comments out of the block below: it is passed as text.
           claude_args: |
             --permission-mode acceptEdits
             --allowedTools "Bash(cargo fmt --all),Bash(cargo check --workspace --all-targets),Bash(cargo xtask ci --quick)"
@@ -183,38 +197,47 @@ jobs:
 
       # The action's own hardening for a scrubbed run (its "Pin bun binary for post-steps",
       # "Prepend system bin dirs to PATH" and "Re-prepend system bin dirs to PATH" steps, at
-      # v1.0.270 and at v1.0.277) is gated on `allowed_non_write_users`, which this workflow
-      # does not set, so none of it runs. A subprocess of Claude's that writes the runner's
-      # $GITHUB_ENV or $GITHUB_PATH file could otherwise steer every later step. At v1.0.270
-      # nothing else guards those files. From v1.0.273 (so at v1.0.277) the action, whatever
-      # its inputs, snapshots $GITHUB_ENV, $GITHUB_PATH and git's config files before the
-      # session and
-      # writes them back when it ends, inside "Run Claude Code Action", so the session's
-      # writes to them never reach a later step, its own post steps included
+      # v1.0.270, v1.0.277 and v1.0.296) is gated on `allowed_non_write_users`, which this
+      # workflow does not set, so none of it runs. A subprocess of Claude's that writes the
+      # runner's $GITHUB_ENV or $GITHUB_PATH file could otherwise steer every later step. At
+      # v1.0.270 nothing else guards those files. From v1.0.273 the action, whatever its
+      # inputs, snapshots $GITHUB_ENV, $GITHUB_PATH and git's config files before the
+      # session and writes them back when it ends, inside "Run Claude Code Action", so the
+      # session's writes to them never reach a later step, its own post steps included
       # (src/github/operations/session-guard.ts, snapshotSessionFiles, called from
-      # src/entrypoints/run.ts), and its "Revoke app token" step runs `curl -q`, which skips a
-      # ~/.curlrc the session could write. The action says that guard is not a sandbox: code
-      # running as the runner's user can stop the action before it restores anything, so this
-      # step stays at both pins. What a workflow can copy is the re-prepend and reset, after
-      # the action and `if: always()`:
-      # this step puts /usr/bin and /bin first again and clears BASH_ENV, LD_PRELOAD,
-      # LD_LIBRARY_PATH and the DYLD_* variables, as the action's step does, for the steps
-      # that follow it, which here are the checkout's post step (its `token` input is the
-      # job's read-only token). What a workflow cannot reach: the action's own steps after
-      # "Run Claude Code Action" ("Post buffered inline comments", which holds the App
-      # token, and "Revoke app token") run inside the action before any step here can, and
-      # the bun pin copies bun into the action's own folder after the action's own Install
-      # Bun step. At v1.0.270 those two stay open. From v1.0.273 the session guard above
-      # closes the $GITHUB_ENV and $GITHUB_PATH route to them for a session that writes only
-      # through its tools, and neither is closed against code that stops the action before
-      # it restores. That is not this workflow's case: its own allow rules run code the
-      # session can edit (`cargo xtask ci --quick` builds and runs xtask and the workspace's
-      # tests, and `cargo check` runs any build script or `.cargo/config.toml` wrapper the
-      # session adds), so here the guard is defence in depth and this step is the
-      # workflow's own guard for the steps after it. Both close fully only when the action runs its hardening without
-      # `allowed_non_write_users`, or this workflow finds a way to set it that does not
-      # widen who can start a run. The pre-run "Prepend" step is not copied: a PATH entry
-      # written before the run cannot outrank one written during it.
+      # src/entrypoints/run.ts). By v1.0.295 the guard also takes back what a session adds to
+      # $GITHUB_OUTPUT, keeps $GITHUB_STEP_SUMMARY's writes but not a link put in its place,
+      # and checks those two files' mode, owner and links; the others it compares by content
+      # and by whether a link stands in a file's place, and every file it restores gets its
+      # earlier mode and owner back. The action's
+      # "Revoke app token" step runs `curl -q`, which skips a ~/.curlrc the session could
+      # write. The action says that guard is not a sandbox: code running as the runner's
+      # user can stop the action before it restores anything, so this step stays at every
+      # pin. What a workflow can copy is the re-prepend and reset, after the action and
+      # `if: always()`: this step puts /usr/bin and /bin first again and clears BASH_ENV,
+      # LD_PRELOAD, LD_LIBRARY_PATH and the DYLD_* variables, as the action's step does, for
+      # the steps that follow it, which here are the checkout's post step (its `token` input
+      # is the job's read-only token). What a workflow cannot reach: the action's own steps
+      # after the run that run here ("Revoke app token", and at v1.0.277 "Post buffered
+      # inline comments", which held the App token; "Cleanup SSH signing key" runs only with
+      # `ssh_signing_key`, which this workflow does not set) run inside the action before
+      # any step here can, and the
+      # bun pin copies bun into the action's own folder after the action's own Install Bun
+      # step. By v1.0.295 the buffered inline comments are posted at the end of "Run Claude
+      # Code Action" itself, with the App token, only when a session ran and the action
+      # classifies inline comments, so no step of their own holds the App token after the
+      # run. At v1.0.270 the routes to those steps stay open. From v1.0.273
+      # the session guard above closes the $GITHUB_ENV and $GITHUB_PATH route to them for a
+      # session that writes only through its tools, and none is closed against code that
+      # stops the action before it restores. That is not this workflow's case: its own allow
+      # rules run code the session can edit (`cargo xtask ci --quick` builds and runs xtask
+      # and the workspace's tests, and `cargo check` runs any build script or
+      # `.cargo/config.toml` wrapper the session adds), so here the guard is defence in depth
+      # and this step is the workflow's own guard for the steps after it. Both close fully
+      # only when the action runs its hardening without `allowed_non_write_users`, or this
+      # workflow finds a way to set it that does not widen who can start a run. The pre-run
+      # "Prepend" step is not copied: a PATH entry written before the run cannot outrank one
+      # written during it.
       - name: Reset PATH and the loader variables after Claude Code
         if: always()
         shell: /bin/bash --noprofile --norc -e -o pipefail {0}

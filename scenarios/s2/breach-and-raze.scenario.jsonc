@@ -12,11 +12,11 @@
 //   seat 1  seals scenarios/s2/breach-and-raze.enemy.playbook.jsonc: a Build
 //           beacon at its core's sphere edge that walls itself in.
 //
-// The raiders walk the length of the map. Once seat 1's ring stands, the
-// oracle says the target is cut off: the breach search finds the ring's
-// first column, the beacon buys a charge and loads it on its lead raider,
-// who plants it at the wall, while the rest walk on as far as the seal lets
-// them. The charge cuts the wall flat to its footing (decision 40), with
+// The raiders walk the length of the map. Their seat has never seen the
+// ring, so they walk up to it and round it, and by what they see there the
+// target is cut off: the breach search finds a column of the ring, the beacon
+// buys a charge and loads it on its lead raider, who plants it at the wall.
+// The charge cuts the wall flat to its footing (decision 40), with
 // seat 0 on the edit; the raiders walk the gap -- a raider at the walled
 // beacon proves it, since nothing outside the ring is in a raider's range
 // of it -- and destroy the beacon and the drones it walled in with it.
@@ -54,15 +54,15 @@
   ],
 
   "assertions": [
-    { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 800,
+    { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 900,
       "note": "Seat 0's three raiders launch at the walled beacon." },
-    { "assert": "event_fired", "event": "charge_planted", "seat": 0, "by_tick": 5900,
-      "note": "The ring seals their way: the lead raider plants a charge at its first column." },
-    { "assert": "event_fired", "event": "charge_detonated", "seat": 0, "by_tick": 6000,
+    { "assert": "event_fired", "event": "charge_planted", "seat": 0, "by_tick": 6700,
+      "note": "The raiders find the ring closed all round: the lead raider plants a charge at its wall." },
+    { "assert": "event_fired", "event": "charge_detonated", "seat": 0, "by_tick": 6800,
       "note": "The charge cuts the wall flat to its footing." },
-    { "assert": "event_fired", "event": "beacon_destroyed", "seat": 1, "by_tick": 6400,
+    { "assert": "event_fired", "event": "beacon_destroyed", "seat": 1, "by_tick": 7300,
       "note": "Through the gap, the raiders destroy the beacon inside the ring." },
-    { "assert": "event_fired", "event": "attack_ended", "seat": 0, "by_tick": 6500,
+    { "assert": "event_fired", "event": "attack_ended", "seat": 0, "by_tick": 7500,
       "note": "With nothing left in reach, the attack is over." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/breach-and-raze/expected.hashes.txt",

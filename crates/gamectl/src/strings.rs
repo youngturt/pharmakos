@@ -295,6 +295,150 @@ pub fn operator_rote_missing(rote: &str) -> String {
     )
 }
 
+/// A built-in seat's guns at the core were not armed: the gateway refused
+/// a call composing or checking their step, or answered one malformed (M3's
+/// `gun3`; decisions-log item 306).
+#[must_use]
+pub fn operator_guns_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the guns at the core, so none \
+         was armed this round."
+    )
+}
+
+/// A built-in seat's doctrine arms a gun with a rote the library does not
+/// list, so that gun was left out (M3's `gun3`).
+#[must_use]
+pub fn operator_gun_rote_missing(rote: &str) -> String {
+    format!(
+        "The doctrine arms a gun with the rote {}, which the library does not list, so that \
+         gun was not armed this round.",
+        pharmakos_proto::json::grammar::quoted(rote)
+    )
+}
+
+/// A built-in seat stood a kind of gun at its core down because a way it
+/// walks runs inside the danger area of one (M3's `site`; decisions-log item
+/// 308). `gun` is one gun of the kind: `core gun`, `autocannon` or `mortar`.
+#[must_use]
+pub fn operator_gun_stood_down_walked(gun: &str) -> String {
+    format!(
+        "A way the seat walks runs inside the danger area of a {gun} at its core, which may \
+         fire on the seat's own units, so every {gun} there stands down this round."
+    )
+}
+
+/// A built-in seat stood a kind of gun at its core down because the view
+/// does not tell where one of them reaches (M3's `site`).
+#[must_use]
+pub fn operator_gun_stood_down_untold(gun: &str) -> String {
+    format!(
+        "The view does not tell the danger area of a {gun} at the seat's core, which may fire \
+         on its own units, or one the core's Build list raises has not risen yet, so every \
+         {gun} there stands down this round."
+    )
+}
+
+/// A built-in seat sealed again with a kind of gun stood down, on the
+/// Ledger's arc warning that names one of them (M3's `site`).
+#[must_use]
+pub fn operator_gun_stood_down_warned(gun: &str, code: &str) -> String {
+    format!(
+        "The Ledger warned with {code} that a {gun} at the seat's core fires on its own units, \
+         so the seat sealed again with every {gun} there stood down."
+    )
+}
+
+/// A built-in seat sealed again with a kind of gun stood down because the
+/// Ledger counted arc warnings past those it lists, which name no gun
+/// (M3's `site`).
+#[must_use]
+pub fn operator_gun_stood_down_counted(gun: &str, code: &str) -> String {
+    format!(
+        "The Ledger counted warnings with {code} past those it lists, so the seat took each \
+         {gun} at its core that may fire on its own units as warned, and sealed again with \
+         every {gun} there stood down."
+    )
+}
+
+/// Every rote a built-in seat's doctrine lists for a kind of gun at its
+/// core's grade names an alg the seat does not hold yet (M5's `study3`).
+#[must_use]
+pub fn operator_gun_locked(gun: &str) -> String {
+    format!(
+        "Every rote the doctrine lists for a {gun} at the core's grade waits on an alg the seat \
+         does not hold yet, so it keeps the rote it runs."
+    )
+}
+
+/// A built-in seat's gun at its core may fire on its own units, and the
+/// library lists no rote that stands its kind down (M3's `site`).
+#[must_use]
+pub fn operator_gun_no_stand_down(gun: &str) -> String {
+    format!(
+        "A {gun} at the seat's core may fire on its own units over a way the seat walks, and \
+         the library lists no rote that stands it down, so it keeps the rote it ran this round."
+    )
+}
+
+/// The Ledger warned that a built-in seat's gun at its core fires on its
+/// own units, and the library lists no rote that stands its kind down, so
+/// it was left as sealed (M3's `site`).
+#[must_use]
+pub fn operator_gun_warned_no_stand_down(gun: &str) -> String {
+    format!(
+        "The Ledger warned that a {gun} at the seat's core fires on its own units, and the \
+         library lists no rote that stands it down, so it was left as sealed this round."
+    )
+}
+
+/// The Ledger warned that a built-in seat's gun at its core fires on its
+/// own units, and the second seal with its kind stood down did not take the
+/// first one's place, for `why` (M3's `site`).
+#[must_use]
+pub fn operator_gun_last_word(why: &str) -> String {
+    format!(
+        "The Ledger warned that a gun at the seat's core fires on its own units, and {why}, so \
+         the first seal stands this round."
+    )
+}
+
+/// Why the second seal of [`operator_gun_last_word`] did not take the first
+/// one's place: the plan with the kind stood down did not qualify.
+pub const GUN_LAST_WORD_WITHDRAWN: &str = "the plan with its kind stood down did not qualify";
+/// The seal refused the plan with the kind stood down after the verifier.
+pub const GUN_LAST_WORD_NOT_SEALED: &str = "the seal refused the plan with its kind stood down";
+
+/// The gateway refused a call of a built-in seat's second seal over the
+/// Ledger's warnings on the guns at its core (M3's `site`).
+#[must_use]
+pub fn operator_gun_reseal_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) while the seat sealed again over \
+         the Ledger's warnings on the guns at its core, so the first seal stands this round."
+    )
+}
+
+/// A built-in seat could not read its seal's report for the Ledger's
+/// warnings on the guns at its core (M3's `site`).
+#[must_use]
+pub fn operator_gun_report_unread(message: &str) -> String {
+    format!(
+        "The seat could not read its seal's report for the Ledger's warnings on the guns at its \
+         core ({message}), so the first seal stands this round."
+    )
+}
+
+/// A built-in seat's core's Build list could not be read, so the guns it
+/// raises were left out and the core's own gun was not (M3's `gun3`).
+#[must_use]
+pub fn operator_gun_list_unread(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the core's Build list, so the \
+         guns it raises were not armed this round."
+    )
+}
+
 /// A built-in seat's network rows were not written: the gateway refused a
 /// call composing or checking them, or answered one malformed (S4's slice
 /// 3; decisions-log item 271).
@@ -303,6 +447,80 @@ pub fn operator_network_refused(method: &str, code: &str, message: &str) -> Stri
     format!(
         "The gateway refused {method} with {code} ({message}) for the network, so the round \
          went without putting its Stakes on the roll."
+    )
+}
+
+/// A built-in seat's Proving House was not written: the gateway refused a
+/// call composing its target, or answered one malformed (M5's `study3`).
+#[must_use]
+pub fn operator_house_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the Proving House, so the \
+         round went without raising one."
+    )
+}
+
+/// A built-in seat's scans were not written: the gateway refused a call
+/// offering them, or answered one malformed (M5's `study3`).
+#[must_use]
+pub fn operator_scan_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the scans, so the round \
+         went without them."
+    )
+}
+
+/// A built-in seat's scans of its Stakes in doubt were not written: the
+/// gateway refused a call offering them, or answered one malformed (M6's
+/// `tamp3`).
+#[must_use]
+pub fn operator_doubt_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the scans of the Stakes in \
+         doubt, so the round went without them."
+    )
+}
+
+/// A built-in seat's own plan did not read as a playbook with a route, so no
+/// Stake in doubt was scanned on its way (M6's `tamp3`).
+#[must_use]
+pub fn operator_doubt_unread() -> String {
+    String::from(
+        "The round's own plan did not read as a playbook with a route, so its Stakes in doubt \
+         were not scanned.",
+    )
+}
+
+/// A built-in seat's own plan did not read as a playbook with a route, so its
+/// strip was not written (M6's `tamp3`).
+#[must_use]
+pub fn operator_strip_unread() -> String {
+    String::from(
+        "The round's own plan did not read as a playbook with a route, so no enemy Sentry was \
+         stripped.",
+    )
+}
+
+/// A built-in seat's strip was not written: the gateway refused a call
+/// offering it, or answered one malformed (M6's `tamp3`).
+#[must_use]
+pub fn operator_strip_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the strip of an enemy \
+         Sentry, so the round went without it."
+    )
+}
+
+/// A card of a built-in seat's doctrine reads the last Push's own fire, and
+/// the briefing did not tell it, the Push's record having dropped lines or
+/// having been read from a save that kept no count of it (format version 9
+/// or earlier) (M5's `study3`): the card read false.
+#[must_use]
+pub fn operator_own_fire_untold() -> String {
+    String::from(
+        "The briefing did not tell the last Push's own fire, its record having dropped lines \
+         or come from an older save that kept no count of it, so the card that reads it read \
+         false.",
     )
 }
 
@@ -1282,7 +1500,8 @@ pub fn sealed_replay_refused(seat: u8, path: &str, round: u32, codes: &str) -> S
          ({codes}). A `sealed` seat replays what a match sealed, through the door a seat's own \
          playbook is sealed through and never the harness's, so this is not the match those \
          files came from: the map seed, the rules, the match's settings (`segment_lengths_ms`, \
-         `round_limit`), the other seats or this build differ from the ones it was played with."
+         `round_limit`, `first_round`), the other seats or this build differ from the ones it \
+         was played with."
     )
 }
 

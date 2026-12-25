@@ -37,6 +37,7 @@
 
 use core::fmt;
 
+use pharmakos_proto::gp::v1::rules_table;
 use pharmakos_sim::rules::RulesTable;
 
 /// How deeply a condition may nest (spec section 10, "Conditions").
@@ -128,7 +129,78 @@ pub struct Limits {
     beacon_sphere_radius_voxels: i32,
     wall_min_height_voxels: i32,
     sentry_range_voxels: i32,
+    autocannon_range_voxels: i32,
+    mortar_range_voxels: i32,
+    core_range_voxels: i32,
+    autocannon_blast_voxels: Option<i32>,
+    mortar_blast_voxels: Option<i32>,
+    core_blast_voxels: Option<i32>,
     sentry_fires_on_own_keybearer: bool,
+    sensing: Sensing,
+}
+
+/// How high the seat's guns look from and how far they see (M7's `sense2a`):
+/// what `W0723` reads a wall against.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Sensing {
+    sentry_eye: i32,
+    autocannon_eye: i32,
+    mortar_eye: i32,
+    stake_eye: i32,
+    sentry_vision: i32,
+    autocannon_vision: i32,
+    mortar_vision: i32,
+}
+
+impl Sensing {
+    fn from_rules(structures: &rules_table::Structures) -> Result<Sensing, RulesGap> {
+        let stake = structures
+            .beacon
+            .as_ref()
+            .ok_or(RulesGap::MissingBlock("structures.beacon"))?;
+        let sentry = structures
+            .sentry
+            .as_ref()
+            .ok_or(RulesGap::MissingBlock("structures.sentry"))?;
+        let autocannon = structures
+            .autocannon
+            .as_ref()
+            .ok_or(RulesGap::MissingBlock("structures.autocannon"))?;
+        let mortar = structures
+            .mortar
+            .as_ref()
+            .ok_or(RulesGap::MissingBlock("structures.mortar"))?;
+        Ok(Sensing {
+            sentry_eye: signed(
+                "structures.sentry.eye_height_voxels",
+                sentry.eye_height_voxels,
+            )?,
+            autocannon_eye: signed(
+                "structures.autocannon.eye_height_voxels",
+                autocannon.eye_height_voxels,
+            )?,
+            mortar_eye: signed(
+                "structures.mortar.eye_height_voxels",
+                mortar.eye_height_voxels,
+            )?,
+            stake_eye: signed(
+                "structures.beacon.eye_height_voxels",
+                stake.eye_height_voxels,
+            )?,
+            sentry_vision: signed(
+                "structures.sentry.vision_radius_voxels",
+                sentry.vision_radius_voxels,
+            )?,
+            autocannon_vision: signed(
+                "structures.autocannon.vision_radius_voxels",
+                autocannon.vision_radius_voxels,
+            )?,
+            mortar_vision: signed(
+                "structures.mortar.vision_radius_voxels",
+                mortar.vision_radius_voxels,
+            )?,
+        })
+    }
 }
 
 impl Limits {
@@ -166,6 +238,20 @@ impl Limits {
             .as_ref()
             .and_then(|sentry| sentry.weapon.as_ref())
             .ok_or(RulesGap::MissingBlock("structures.sentry.weapon"))?;
+        let autocannon_gun = structures
+            .autocannon
+            .as_ref()
+            .and_then(|autocannon| autocannon.weapon.as_ref())
+            .ok_or(RulesGap::MissingBlock("structures.autocannon.weapon"))?;
+        let mortar_gun = structures
+            .mortar
+            .as_ref()
+            .and_then(|mortar| mortar.weapon.as_ref())
+            .ok_or(RulesGap::MissingBlock("structures.mortar.weapon"))?;
+        let core_gun = beacon
+            .core_weapon
+            .as_ref()
+            .ok_or(RulesGap::MissingBlock("beacon.core_weapon"))?;
 
         Ok(Limits {
             size_budget_units: verifier.size_budget_units,
@@ -191,7 +277,29 @@ impl Limits {
                 "structures.sentry.weapon.range_voxels",
                 sentry_gun.range_voxels,
             )?,
+            autocannon_range_voxels: signed(
+                "structures.autocannon.weapon.range_voxels",
+                autocannon_gun.range_voxels,
+            )?,
+            mortar_range_voxels: signed(
+                "structures.mortar.weapon.range_voxels",
+                mortar_gun.range_voxels,
+            )?,
+            core_range_voxels: signed("beacon.core_weapon.range_voxels", core_gun.range_voxels)?,
+            autocannon_blast_voxels: blast(
+                "structures.autocannon.weapon.projectile.splash_radius_voxels",
+                autocannon_gun,
+            )?,
+            mortar_blast_voxels: blast(
+                "structures.mortar.weapon.projectile.splash_radius_voxels",
+                mortar_gun,
+            )?,
+            core_blast_voxels: blast(
+                "beacon.core_weapon.projectile.splash_radius_voxels",
+                core_gun,
+            )?,
             sentry_fires_on_own_keybearer: structures.sentry_fires_on_own_keybearer,
+            sensing: Sensing::from_rules(structures)?,
         })
     }
 
@@ -234,11 +342,13 @@ impl Limits {
     /// (`verifier.reach_memory_ms`).
     ///
     /// The one reach window of spec section 10: Attack target selectors take
-    /// their freshness from it rather than declaring their own. From S2 an
-    /// Attack target named by id, or one seat's commander, is compared
-    /// against it (`E0418`), as are the enemy commander with no seat named
-    /// (`W0708`) and the nearest known enemy beacon (`W0709`, S2's `atk2`),
-    /// each over the sightings the view carries. (`W0703`, for any other
+    /// their freshness from it rather than declaring their own. From S2 one
+    /// seat's commander as an Attack target is compared against it
+    /// (`E0418`), as is the enemy commander with no seat named (`W0708`); an
+    /// Attack target named by id and the nearest known enemy beacon (S2's
+    /// `atk2`) are warned past it (`W0720`, M7's `reach1`, decisions-log item
+    /// 355 (1): a Stake stands still), each over the sightings the view
+    /// carries. (`W0703`, for any other
     /// reference to an enemy beacon, retired with S3's `vfy6`: no other slot
     /// takes one, `E0421`.)
     ///
@@ -274,6 +384,55 @@ impl Limits {
         self.sentry_range_voxels
     }
 
+    /// How far an autocannon's gun reaches, in voxels
+    /// (`structures.autocannon.weapon.range_voxels`): the radius of its
+    /// danger area, which the Ledger's warnings read (M3's `gun2`).
+    #[must_use]
+    pub const fn autocannon_range_voxels(&self) -> i32 {
+        self.autocannon_range_voxels
+    }
+
+    /// How far a mortar's gun reaches, in voxels
+    /// (`structures.mortar.weapon.range_voxels`).
+    #[must_use]
+    pub const fn mortar_range_voxels(&self) -> i32 {
+        self.mortar_range_voxels
+    }
+
+    /// How far round where an autocannon's shell lands its blast reaches, in
+    /// voxels (`structures.autocannon.weapon.projectile.splash_radius_voxels`),
+    /// or `None` when its weapon fires no shell: the sim bursts a shell of any
+    /// weapon whose row has a projectile, so the Ledger reads it from the row
+    /// and not from the kind.
+    #[must_use]
+    pub const fn autocannon_blast_voxels(&self) -> Option<i32> {
+        self.autocannon_blast_voxels
+    }
+
+    /// How far round where a mortar's shell lands its blast reaches, in
+    /// voxels (`structures.mortar.weapon.projectile.splash_radius_voxels`),
+    /// or `None` when its weapon fires no shell: its danger area is its reach
+    /// widened by this.
+    #[must_use]
+    pub const fn mortar_blast_voxels(&self) -> Option<i32> {
+        self.mortar_blast_voxels
+    }
+
+    /// How far round where a core gun's shell lands its blast reaches, in
+    /// voxels (`beacon.core_weapon.projectile.splash_radius_voxels`), or
+    /// `None` when it fires no shell.
+    #[must_use]
+    pub const fn core_blast_voxels(&self) -> Option<i32> {
+        self.core_blast_voxels
+    }
+
+    /// How far a core's gun reaches, in voxels
+    /// (`beacon.core_weapon.range_voxels`).
+    #[must_use]
+    pub const fn core_range_voxels(&self) -> i32 {
+        self.core_range_voxels
+    }
+
     /// Whether a Sentry fires on its own seat's Keybearer
     /// (`structures.sentry_fires_on_own_keybearer`; decisions-log item 229,
     /// point 70). Only then is the commander's route a hazard in a Sentry's
@@ -295,6 +454,60 @@ impl Limits {
     pub const fn wall_min_height_voxels(&self) -> i32 {
         self.wall_min_height_voxels
     }
+
+    /// How high a Sentry's eye stands above its ground, in voxels
+    /// (`structures.sentry.eye_height_voxels`; M7's `sense2a`): what a wall's
+    /// top is read against (`W0723`).
+    #[must_use]
+    pub const fn sentry_eye_voxels(&self) -> i32 {
+        self.sensing.sentry_eye
+    }
+
+    /// How high an autocannon's eye stands above its ground, in voxels
+    /// (`structures.autocannon.eye_height_voxels`; M7's `sense2a`): what a wall's
+    /// top is read against (`W0723`).
+    #[must_use]
+    pub const fn autocannon_eye_voxels(&self) -> i32 {
+        self.sensing.autocannon_eye
+    }
+
+    /// How high a mortar's eye stands above its ground, in voxels
+    /// (`structures.mortar.eye_height_voxels`; M7's `sense2a`): what a wall's
+    /// top is read against (`W0723`).
+    #[must_use]
+    pub const fn mortar_eye_voxels(&self) -> i32 {
+        self.sensing.mortar_eye
+    }
+
+    /// How high a Stake's eye stands above its ground, in voxels, which its core's
+    /// gun looks from
+    /// (`structures.beacon.eye_height_voxels`; M7's `sense2a`): what a wall's
+    /// top is read against (`W0723`).
+    #[must_use]
+    pub const fn stake_eye_voxels(&self) -> i32 {
+        self.sensing.stake_eye
+    }
+
+    /// How far a Sentry sees, in voxels
+    /// (`structures.sentry.vision_radius_voxels`; M7's `sense2a`).
+    #[must_use]
+    pub const fn sentry_vision_voxels(&self) -> i32 {
+        self.sensing.sentry_vision
+    }
+
+    /// How far an autocannon sees, in voxels
+    /// (`structures.autocannon.vision_radius_voxels`; M7's `sense2a`).
+    #[must_use]
+    pub const fn autocannon_vision_voxels(&self) -> i32 {
+        self.sensing.autocannon_vision
+    }
+
+    /// How far a mortar sees, in voxels
+    /// (`structures.mortar.vision_radius_voxels`; M7's `sense2a`).
+    #[must_use]
+    pub const fn mortar_vision_voxels(&self) -> i32 {
+        self.sensing.mortar_vision
+    }
 }
 
 /// The schema spells several extents `uint32`; the checks here are signed,
@@ -303,6 +516,15 @@ impl Limits {
 /// (AGENTS.md section 4.3).
 fn signed(field: &'static str, value: u32) -> Result<i32, RulesGap> {
     i32::try_from(value).map_err(|_| RulesGap::OutOfRange { field, value })
+}
+
+/// A weapon's shell's blast radius, when its row has a projectile.
+fn blast(field: &'static str, weapon: &rules_table::Weapon) -> Result<Option<i32>, RulesGap> {
+    weapon
+        .projectile
+        .as_ref()
+        .map(|shell| signed(field, shell.splash_radius_voxels))
+        .transpose()
 }
 
 #[cfg(test)]

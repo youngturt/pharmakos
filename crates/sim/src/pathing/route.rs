@@ -40,19 +40,18 @@
 //! is legal at **every** step and costs no more than the sub-path it replaces.
 //! So the smoother can neither introduce an illegal step nor make a route
 //! worse; the only thing it can do is fail to find a shortcut. That is what
-//! makes a fogged estimate never optimistic (item 61): it prices the
-//! unsmoothed refinement, and the walker walks the smoothed one. A clear
-//! estimate, near pair or far, prices the smoothed route itself, the walk the
-//! router serves (`route_and_abstract`, through
-//! `pathing::estimate::walk_cost`).
+//! makes the abstract cost never less than the walk's. An estimate prices the
+//! smoothed route itself, the walk the router serves (`route_and_abstract`,
+//! through `pathing::estimate::walk_cost`).
 
 use crate::pathing::MAX_ROUTE_NODES;
 use crate::pathing::clusters::Clusters;
-use crate::pathing::estimate::{Fog, Speed, fog_price};
+use crate::pathing::estimate::{Fog, FogPrice, Speed};
 use crate::pathing::search::{
     Bound, Misfit, Scratch, Tally, Unanswered, astar_served, sweep_served,
 };
 use crate::pathing::surface::{Node, Surface};
+use crate::pathing::ways::Closed;
 
 /// One stretch of ground a route pays a surcharge to cross (S2's `atk`): a
 /// known threat's weapon range, or an Attack beacon's avoid area.
@@ -140,6 +139,91 @@ impl<'a> Surcharge<'a> {
     }
 }
 
+/// The terms one walker's way is searched on: what a step costs it, and the
+/// borders it may not cross.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Terms<'a> {
+    /// What it pays to cross a zone.
+    surcharge: Surcharge<'a>,
+    /// What its seat pays for ground it has never seen.
+    price: FogPrice<'a>,
+    /// The borders it takes for closed, where it takes any.
+    closed: Option<Closed<'a>>,
+}
+
+impl<'a> Terms<'a> {
+    /// Every step at its own cost, and every border open.
+    pub(crate) const PLAIN: Terms<'static> = Terms {
+        surcharge: Surcharge::NONE,
+        price: FogPrice::CLEAR,
+        closed: None,
+    };
+
+    /// The terms of a walker that pays `surcharge` and `price` and crosses none
+    /// of `closed`.
+    pub(crate) fn new(
+        surcharge: Surcharge<'a>,
+        price: FogPrice<'a>,
+        closed: Closed<'a>,
+    ) -> Terms<'a> {
+        Terms {
+            surcharge,
+            price,
+            closed: (!closed.is_none()).then_some(closed),
+        }
+    }
+
+    /// [`Terms::PLAIN`] but for `surcharge`.
+    pub(crate) const fn charged(surcharge: Surcharge<'a>) -> Terms<'a> {
+        Terms {
+            surcharge,
+            price: FogPrice::CLEAR,
+            closed: None,
+        }
+    }
+
+    /// What the step from `from` to `to` costs that would cost `cost`
+    /// ordinarily.
+    pub(crate) fn step(self, surface: &Surface, from: Node, to: Node, cost: i32) -> i32 {
+        let (priced, _) = self.price.step(from, to, cost);
+        self.surcharge.step(surface, to, priced)
+    }
+
+    /// The terms to search inside `cluster` on: these, less the fog price
+    /// where its seat has seen no column of the cluster. Every step there is at
+    /// the fog price, so the cheapest way is the one that is cheapest without
+    /// it, and a search that leaves it out goes straight there: the way ahead is
+    /// guessed at a step's own cost, and at the fog price the search spreads.
+    fn inside(self, surface: &Surface, clusters: &Clusters, cluster: u16) -> Terms<'a> {
+        let size = clusters.size();
+        let (cx, cy) = clusters.cluster_coord(usize::from(cluster));
+        let (x0, y0) = (cx.saturating_mul(size), cy.saturating_mul(size));
+        let fog = self.price.fog();
+        let unseen = (y0..y0.saturating_add(size)).all(|y| {
+            (x0..x0.saturating_add(size)).all(|x| {
+                surface
+                    .node_of(x, y)
+                    .is_none_or(|column| fog.is_unknown(column))
+            })
+        });
+        Terms {
+            price: if unseen { FogPrice::CLEAR } else { self.price },
+            ..self
+        }
+    }
+
+    /// Whether a step from `from` to `to` crosses a closed border.
+    pub(crate) fn bars(self, clusters: &Clusters, from: Node, to: Node) -> bool {
+        self.closed.is_some_and(|closed| {
+            clusters
+                .borders_between(clusters.cluster_of(from), clusters.cluster_of(to))
+                .into_iter()
+                .flatten()
+                .any(|border| closed.holds(border))
+        })
+    }
+}
+
 /// What an abstract search found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct AbstractResult {
@@ -175,10 +259,10 @@ impl RouteOutcome {
 
 /// Search the abstract graph from `start` to `goal`.
 ///
-/// **This is the whole of a fogged estimate**: no refinement, no stepping, no
-/// fork. [`crate::pathing::estimate::estimate`] is a contractual wrapper
-/// around it under a fog mask, and prices a clear query at the walk the
-/// router serves instead (its module docs' "A clear query").
+/// An abstract edge with either end on a column `fog` hides is at the fog price
+/// ([`FogPrice`]), so the search goes round unseen ground where that is
+/// cheaper. No walk and no estimate asks for that yet: both search with
+/// [`Fog::Clear`].
 ///
 /// # Errors
 ///
@@ -202,23 +286,23 @@ pub fn abstract_search(
         clusters,
         scratch,
         (start, goal),
-        fog,
-        speed,
-        Surcharge::NONE,
+        Terms {
+            price: FogPrice::of_speed(fog, speed),
+            ..Terms::PLAIN
+        },
     ))
 }
 
-/// [`abstract_search`] under a route surcharge (S2's `atk`): an abstract
-/// edge either end of which is surcharged costs the multiplier times its
-/// price. In a scratch its caller has already held to [`Scratch::serves`].
+/// [`abstract_search`] on `terms`: an abstract edge either end of which is
+/// surcharged costs the multiplier times its price (S2's `atk`), and an edge
+/// over a closed border is none. In a scratch its caller has already held to
+/// [`Scratch::serves`].
 fn abstract_search_with(
     surface: &Surface,
     clusters: &Clusters,
     scratch: &mut Scratch,
     (start, goal): (Node, Node),
-    fog: Fog<'_>,
-    speed: Speed,
-    surcharge: Surcharge<'_>,
+    terms: Terms<'_>,
 ) -> Option<AbstractResult> {
     scratch.abstract_path.clear();
     if !surface.walkable(start) || !surface.walkable(goal) {
@@ -269,9 +353,7 @@ fn abstract_search_with(
         temp_goal,
         start,
         goal,
-        fog,
-        speed,
-        surcharge,
+        terms,
     };
 
     abstract_begin(scratch);
@@ -297,18 +379,15 @@ fn abstract_search_with(
     Some(reconstruct(clusters, scratch, &query, capacity))
 }
 
-/// The six facts a query carries through the expansion: its two temporary
-/// endpoints, the two columns they stand on, what the asking seat cannot see
-/// and how the fog is priced.
+/// What a query carries through the expansion: its two temporary endpoints, the
+/// two columns they stand on, and the terms it searches on.
 #[derive(Clone, Copy, Debug)]
 struct Query<'a> {
     temp_start: u32,
     temp_goal: u32,
     start: Node,
     goal: Node,
-    fog: Fog<'a>,
-    speed: Speed,
-    surcharge: Surcharge<'a>,
+    terms: Terms<'a>,
 }
 
 impl Query<'_> {
@@ -405,6 +484,12 @@ fn expand(
         };
         index = index.saturating_add(1);
         scratch.visits.bump();
+        if query
+            .terms
+            .bars(clusters, from_cell, query.cell_of(clusters, target))
+        {
+            continue;
+        }
         let edge = Edge {
             from: node,
             target,
@@ -452,12 +537,13 @@ fn relax_edge(
     edge: Edge,
 ) {
     let to_cell = query.cell_of(clusters, edge.target);
-    let fogged = price(edge.cost, edge.from_cell, to_cell, query.fog, query.speed);
-    let priced = if query.surcharge.holds(surface, edge.from_cell)
-        || query.surcharge.holds(surface, to_cell)
-    {
+    let Terms {
+        surcharge, price, ..
+    } = query.terms;
+    let (fogged, _) = price.step(edge.from_cell, to_cell, edge.cost);
+    let priced = if surcharge.holds(surface, edge.from_cell) || surcharge.holds(surface, to_cell) {
         // E7: rule: as `Surcharge::step`, the dearest edge at worst
-        fogged.saturating_mul(query.surcharge.multiplier)
+        fogged.saturating_mul(surcharge.multiplier)
     } else {
         fogged
     };
@@ -511,7 +597,8 @@ fn reconstruct(
     let legs = u32::try_from(path.len().saturating_sub(1)).unwrap_or(0);
     let mut fogged = false;
     for node in &path {
-        if query.fog.is_unknown(query.cell_of(clusters, *node)) {
+        let cell = query.cell_of(clusters, *node);
+        if query.terms.price.fog().is_unknown(cell) {
             fogged = true;
         }
     }
@@ -605,10 +692,18 @@ pub fn route_with(
     if !scratch.serves(surface, clusters) {
         return Err(Unanswered::Misfit);
     }
-    route_served(surface, clusters, scratch, (start, goal), surcharge, out).map_err(Unanswered::Ran)
+    route_served(
+        surface,
+        clusters,
+        scratch,
+        (start, goal),
+        Terms::charged(surcharge),
+        out,
+    )
+    .map_err(Unanswered::Ran)
 }
 
-/// [`route_with`] in a scratch its caller has already held to
+/// [`route_with`] on `terms`, in a scratch its caller has already held to
 /// [`Scratch::serves`]: the router's, behind [`Router::serve`]'s door or in
 /// the world's own scratch, where the only way to no route is the ground's.
 ///
@@ -622,16 +717,16 @@ pub(crate) fn route_served(
     clusters: &Clusters,
     scratch: &mut Scratch,
     (start, goal): (Node, Node),
-    surcharge: Surcharge<'_>,
+    terms: Terms<'_>,
     out: &mut Vec<Node>,
 ) -> Result<RouteOutcome, NoPath> {
-    route_and_abstract(surface, clusters, scratch, (start, goal), surcharge, out)
+    route_and_abstract(surface, clusters, scratch, (start, goal), terms, out)
         .map(|(_, outcome)| outcome)
 }
 
 /// [`route_served`], and the abstract search's answer the route was refined
-/// from: the one function both the router ([`route_served`]) and a clear
-/// estimate ([`crate::pathing::estimate::walk_cost`]) run, so that what the estimate
+/// from: the one function both the router ([`route_served`]) and an estimate
+/// ([`crate::pathing::estimate::walk_cost`]) run, so that what the estimate
 /// prices is what the router serves by construction rather than by agreement.
 /// In a scratch its caller has already held to [`Scratch::serves`].
 ///
@@ -640,37 +735,19 @@ pub(crate) fn route_served(
 /// A typed [`NoPath`].
 #[allow(
     clippy::too_many_lines,
-    reason = "route's body under a surcharge: the abstract search, the leg refinement and the smoother in the order they run"
+    reason = "route's body on its terms: the abstract search, the leg refinement and the smoother in the order they run"
 )]
 pub(crate) fn route_and_abstract(
     surface: &Surface,
     clusters: &Clusters,
     scratch: &mut Scratch,
     (start, goal): (Node, Node),
-    surcharge: Surcharge<'_>,
+    terms: Terms<'_>,
     out: &mut Vec<Node>,
 ) -> Result<(AbstractResult, RouteOutcome), NoPath> {
     out.clear();
-    // A route is walked over terrain the sim can see in full, so nothing on it
-    // is priced through fog and the multiplier is never reached. Fog belongs to
-    // the *estimate*, which is a seat's question about a route it cannot see.
-    let speed = Speed {
-        cost_per_second: 1,
-        fog_numerator: 1,
-        fog_denominator: 1,
-        // Only the cost is read here; no tick is priced.
-        link_ticks: 0,
-    };
-    let result = abstract_search_with(
-        surface,
-        clusters,
-        scratch,
-        (start, goal),
-        Fog::Clear,
-        speed,
-        surcharge,
-    )
-    .ok_or(NoPath::Unreachable)?;
+    let result = abstract_search_with(surface, clusters, scratch, (start, goal), terms)
+        .ok_or(NoPath::Unreachable)?;
     if result.legs == 0 {
         out.push(start);
         return Ok((
@@ -715,7 +792,7 @@ pub(crate) fn route_and_abstract(
                 Bound::Cluster(clusters.of_node(), ca),
                 scratch,
                 (a, b),
-                surcharge,
+                terms.inside(surface, clusters, ca),
                 &mut leg,
             )
             .is_none()
@@ -758,11 +835,12 @@ pub(crate) fn route_and_abstract(
     let mut prefix = core::mem::take(&mut scratch.prefix);
     smooth_costed(
         surface,
+        clusters,
         &raw,
         out,
         (&mut line, &mut prefix),
-        surcharge,
-        (clusters.shape().smooth_lookahead, &mut scratch.visits),
+        terms,
+        &mut scratch.visits,
     );
     scratch.raw = raw;
     scratch.line = line;
@@ -853,7 +931,7 @@ fn insert_endpoint(
         Bound::Cluster(clusters.of_node(), tag),
         scratch,
         (cell, other),
-        Surcharge::NONE,
+        Terms::PLAIN,
         &mut leg,
     );
     leg.clear();
@@ -878,15 +956,6 @@ fn abstract_to_cell(
         // E7: cannot miss: `node` is on the abstract path a search just reconstructed, so it is
         // a node that search reached, and `Query::cell_of` says why each of those has a cell.
         clusters.abstract_cell(node).unwrap_or(start)
-    }
-}
-
-/// The fog rule, per abstract edge (item 61).
-fn price(cost: i32, from: Node, to: Node, fog: Fog<'_>, speed: Speed) -> i32 {
-    if fog.is_unknown(from) || fog.is_unknown(to) {
-        fog_price(cost, speed.fog_numerator, speed.fog_denominator)
-    } else {
-        cost
     }
 }
 
@@ -946,12 +1015,14 @@ fn abstract_relax(
 
 /// The greedy octile walk from `from` to `to`: diagonal while both axes need
 /// covering, then straight. Validated step by step, so it can only ever return
-/// a legal walk. Each column it stands on is counted in `visits`.
+/// a legal walk, and one that crosses no closed border. Each column it stands
+/// on is counted in `visits`.
 fn straight_walk(
     surface: &Surface,
+    clusters: &Clusters,
     (from, to): (Node, Node),
     out: &mut Vec<Node>,
-    surcharge: Surcharge<'_>,
+    terms: Terms<'_>,
     visits: &mut Tally,
 ) -> Option<i32> {
     out.clear();
@@ -974,8 +1045,11 @@ fn straight_walk(
             x.saturating_add(tx.saturating_sub(x).signum()),
             y.saturating_add(ty.saturating_sub(y).signum()),
         )?;
-        let step = surcharge.step(surface, next, surface.step_cost_between(current, next)?);
-        total = total.checked_add(step)?;
+        if terms.bars(clusters, current, next) {
+            return None;
+        }
+        let cost = surface.step_cost_between(current, next)?;
+        total = total.checked_add(terms.step(surface, current, next, cost))?;
         out.push(next);
         current = next;
     }
@@ -989,18 +1063,20 @@ fn straight_walk(
 /// illegal step and summing it into the prefix array, which with overflow
 /// checks on in every profile is a panic inside a tick.
 ///
-/// Under a route surcharge a shortcut is priced, and the sub-path it
-/// replaces, at the surcharge, so smoothing never cuts back into a zone the
+/// A shortcut and the sub-path it replaces are both priced on `terms`, so
+/// smoothing never cuts back into a zone, or into ground never seen, that the
 /// refinement went round. Every visit of its loops is counted in `visits`
 /// ([`Scratch::visits`]).
 fn smooth_costed(
     surface: &Surface,
+    clusters: &Clusters,
     path: &[Node],
     out: &mut Vec<Node>,
     (line, prefix): (&mut Vec<Node>, &mut Vec<i32>),
-    surcharge: Surcharge<'_>,
-    (lookahead, visits): (usize, &mut Tally),
+    terms: Terms<'_>,
+    visits: &mut Tally,
 ) {
+    let lookahead = clusters.shape().smooth_lookahead;
     out.clear();
     let Some(first) = path.first().copied() else {
         return;
@@ -1018,7 +1094,7 @@ fn smooth_costed(
             out.clear();
             return;
         };
-        total = total.saturating_add(surcharge.step(surface, to, step));
+        total = total.saturating_add(terms.step(surface, from, to, step));
         prefix.push(total);
     }
     out.push(first);
@@ -1043,7 +1119,7 @@ fn smooth_costed(
                 .unwrap_or(0)
                 // E7: cannot miss: as above
                 .saturating_sub(prefix.get(index).copied().unwrap_or(0));
-            if let Some(cost) = straight_walk(surface, (from, to), line, surcharge, visits)
+            if let Some(cost) = straight_walk(surface, clusters, (from, to), line, terms, visits)
                 && cost <= budget
             {
                 for node in line.iter().skip(1) {

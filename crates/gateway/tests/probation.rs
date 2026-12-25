@@ -948,6 +948,19 @@ fn a_beacon_destroyed_issues_the_dark_stake_memo() {
             issued.round = None;
         }
     }
+    // Version 7 wrote no gun fire members (format version 10), so its last
+    // Push reads back as the record without them.
+    roundless.last_push = saved.last_push.as_ref().map(|push| {
+        let wrapped = format!(
+            "{{\"last_push\":{}}}",
+            pharmakos_proto::json::write(&push.render())
+        );
+        let stripped =
+            pharmakos_proto::json::read(&without_gun_names(&wrapped)).expect("the record is JSON");
+        let record = stripped.get("last_push").expect("the record is kept");
+        pharmakos_gateway::surface::last_push::LastPush::parse_as(record, 7)
+            .expect("the last Push as version 7 wrote it reads")
+    });
     let mut resumed = resume_as(
         "m-stake",
         &saved,
@@ -994,10 +1007,72 @@ fn a_brownout_issues_the_shortfall_memo_and_a_recycle_is_no_dark_stake() {
     }
 }
 
-/// A save's text as format version 7 wrote it: stamped 7, and each memo its
-/// name alone, with no round (decisions-log item 285).
-fn as_version_7(text: &str) -> String {
+/// `text` without version 10's gun fire members (M3), nor any a later version
+/// added, which no older version wrote: the record's own blasts (`blast_own`),
+/// each Sentry fire row's machine, since every row an older version wrote was
+/// a Sentry's, and from version 16 each line's seen time and the late reports, and
+/// from version 17 the lines a seat was not told and where a late one was told.
+fn without_gun_names(text: &str) -> String {
     let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
+    if let Json::Object(save) = &mut root
+        && let Some((_, Json::Object(last_push))) =
+            save.iter_mut().find(|(key, _)| key == "last_push")
+        && let Some((_, Json::Object(feed))) = last_push.iter_mut().find(|(key, _)| key == "feed")
+        && let Some((_, Json::Array(lines))) = feed.iter_mut().find(|(key, _)| key == "lines")
+    {
+        for line in lines {
+            if let Json::Object(members) = line {
+                members.retain(|(key, _)| key != "seen_ms" && key != "told_at");
+            }
+        }
+        last_push.retain(|(key, _)| key != "held");
+    }
+    if let Json::Object(save) = &mut root
+        && let Some((_, Json::Object(last_push))) =
+            save.iter_mut().find(|(key, _)| key == "last_push")
+        && let Some((_, Json::Object(recap))) = last_push.iter_mut().find(|(key, _)| key == "recap")
+        && let Some((_, Json::Object(facts))) = recap.iter_mut().find(|(key, _)| key == "facts")
+    {
+        let had = facts.len();
+        facts.retain(|(key, _)| {
+            !matches!(
+                key.as_str(),
+                "blast_own" | "ward_drops" | "study" | "tampering" | "reports"
+            )
+        });
+        assert_eq!(
+            facts.len().saturating_add(5),
+            had,
+            "the record's own blasts, dropped wards, study, tampering and late reports were there \
+             to leave out"
+        );
+        if let Some((_, Json::Array(rows))) = facts.iter_mut().find(|(key, _)| key == "sentry_fire")
+        {
+            for row in rows {
+                let Json::Object(members) = row else {
+                    panic!("a fire row is an object");
+                };
+                let machine = members
+                    .iter()
+                    .find(|(key, _)| key == "machine")
+                    .map(|(_, value)| value.clone());
+                assert_eq!(
+                    machine,
+                    Some(Json::Number(String::from("7"))),
+                    "a row an older version can hold is a Sentry's"
+                );
+                members.retain(|(key, _)| key != "machine");
+            }
+        }
+    }
+    pharmakos_proto::json::write(&root)
+}
+
+/// A save's text as format version 7 wrote it: stamped 7, each memo its
+/// name alone, with no round (decisions-log item 285), and none of version
+/// 10's gun fire members.
+fn as_version_7(text: &str) -> String {
+    let mut root = pharmakos_proto::json::read(&without_gun_names(text)).expect("the save is JSON");
     let Json::Object(members) = &mut root else {
         panic!("a save is an object");
     };
@@ -1137,6 +1212,7 @@ fn advice(start: Option<&str>, templates: &[&str]) -> Advice {
             template_id: template.to_owned(),
             why: format!("Start with {template}: it is the advisor's pick."),
         }),
+        drafting: pharmakos_gateway::advice::Drafting::Nothing,
     }
 }
 
@@ -1709,9 +1785,9 @@ fn a_licence_earned_at_a_settlement_reaches_the_recap_the_feed_the_briefing_and_
 /// friendly-fire memo, once, and the other seat's feed carries none of the
 /// Sentry's lines; its recap names the Sentry by where it stands, the card
 /// and the reading, with the counts its feed's lines add up to, while the
-/// other seat's recap says nothing of it; and a Lull resumed from its save
-/// tells the same recap. The other seat, whose raider stands in sight of the
-/// Sentry, and a spectator with no fog are shown the same facing.
+/// other seat's recap says nothing of it; and the next Lull, resumed from its
+/// save too, tells the same recap and the scout's loss with it. The other seat, whose commander stands in sight of
+/// the Sentry, and a spectator with no fog are shown the same facing.
 #[test]
 fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
     let (mut surface, [x, y, z]) = a_match_with_the_persons_sentry();
@@ -1743,14 +1819,15 @@ fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
         .filter(|(kind, ..)| kind == "fired_on_card")
         .map(|(_, text, _)| text.as_str())
         .collect();
-    // Every line is the Sentry opening on the person's scout or on the other
-    // seat's raider, and it opened on each.
+    // Every line is the Sentry opening on the person's own units, its scout
+    // among them, or on the other seat's raider.
     let on = |whose: &str| {
         fire.iter()
-            .filter(|text| text.ends_with(&format!("(motion in arc) at {whose}.")))
+            .filter(|text| text.contains(&format!("(motion in arc) at {whose}")))
             .count()
     };
-    let (own, other) = (on("its own seat's scout"), on("another seat's raider"));
+    assert_eq!(on("its own seat's scout."), 1, "{fire:?}");
+    let (own, other) = (on("its own seat's "), on("another seat's raider."));
     assert!(own >= 1 && other >= 1, "{fire:?}");
     assert_eq!(own.saturating_add(other), fire.len(), "{fire:?}");
     assert_eq!(
@@ -1793,8 +1870,10 @@ fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
         "another seat's Sentry is on no recap of this seat's: {theirs}"
     );
 
-    // The next Lull tells the same recap, and so does that Lull resumed.
+    // The next Lull tells the same recap, the scout's loss with it, and so
+    // does that Lull resumed.
     next_lull(&mut surface);
+    assert_eq!(prose.matches("and lost 1 asset.").count(), 1, "{prose}");
     assert_eq!(text_of(&recap_of(&mut surface, 1), "prose"), prose);
     let saved = surface.lull_save().expect("a Lull saves");
     let mut resumed = resume("m-sentry", &saved, Preset::Probation, 10_000, 3);
@@ -1805,12 +1884,39 @@ fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
     );
 }
 
+/// A whole cable from `seat`'s core to its Stake `stake`, so that the seat is told
+/// what the Stake's machines do as it happens (M7's `sense1b3`).
+fn join_to_the_core(
+    world: &mut pharmakos_sim::world::World,
+    seat: SeatId,
+    stake: pharmakos_sim::tables::BeaconId,
+) {
+    let core = world
+        .beacons()
+        .ids()
+        .iter()
+        .zip(world.beacons().seats())
+        .find(|(_, owner)| **owner == seat.raw())
+        .map(|(id, _)| pharmakos_sim::tables::BeaconId::new(*id))
+        .expect("the seat's core");
+    assert!(world.lay_cable_directly(seat, core, stake), "it is laid");
+    let mut enc = pharmakos_sim::encoding::Enc::default();
+    for _ in 0..100 {
+        if world.is_cable_whole(0) {
+            return;
+        }
+        world.step(&mut enc).expect("a tick");
+    }
+    panic!("the cable was never whole");
+}
+
 /// A two-seat Probation match in its opening Lull, the person seat 1: in the
 /// field between the cores stands the person's Sentry, facing north, its
 /// Stake's rote the basic one, with the person's scout and seat 0's raider
-/// each sent walking across its arc. Every beacon holds its fire, so nothing
-/// but the Sentry shoots. Answers the match and the voxel the Sentry stands
-/// in.
+/// each sent walking across its arc, and seat 0's commander behind it. Every
+/// beacon holds its fire, so nothing but the Sentry shoots, and a cable joins the
+/// Sentry's Stake to the person's core. Answers the match and the voxel the
+/// Sentry stands in.
 fn a_match_with_the_persons_sentry() -> (Surface, [i32; 3]) {
     use pharmakos_sim::seams::MandateKind;
     use pharmakos_sim::tables::{Common, PRIORITY_NORMAL, StructureKind, UnitKind};
@@ -1869,10 +1975,11 @@ fn a_match_with_the_persons_sentry() -> (Surface, [i32; 3]) {
     world
         .install_rote(
             home,
-            StructureKind::Sentry,
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
             &pharmakos_sim::rote::SENTRY_BASIC,
         )
         .expect("room for the rote");
+    join_to_the_core(&mut world, person, home);
     let (scout_from, scout_to) = (ground(&world, -5, 9), ground(&world, 5, 12));
     let scout = world
         .field_unit(person, home, UnitKind::Scout, scout_from)
@@ -1885,6 +1992,14 @@ fn a_match_with_the_persons_sentry() -> (Surface, [i32; 3]) {
         .field_unit(SeatId::new(0), their_home, UnitKind::Raider, raider_from)
         .expect("the other seat's raider");
     world.send_unit_directly(raider.raw(), raider_to);
+    // Seat 0's commander stands behind the Sentry, out of its arc: what it
+    // sees its seat is told, and what the raider sees is not until it reports
+    // (M7's `sense2-told`).
+    let commander = world
+        .commander_of(SeatId::new(0))
+        .expect("seat 0's commander");
+    let behind = ground(&world, 0, -8);
+    assert!(world.place_unit_directly(commander, behind));
 
     let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
         .expect("a world between ticks")
@@ -2229,6 +2344,7 @@ impl pharmakos_gateway::serve::Advisor for SealReader {
             safe_playbook_jsonc: String::new(),
             suggestions: Vec::new(),
             start_here: None,
+            drafting: pharmakos_gateway::advice::Drafting::Nothing,
         }
     }
 }

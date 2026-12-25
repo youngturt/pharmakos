@@ -15,17 +15,523 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 
 ## 0.4.0-dev
 
-S4, Signals, in progress: builds from `main` between the `v0.4.0-m2` tag and S4's next tag. This
+S4, Signals, in progress: builds from `main` between the `v0.4.0-m6` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
+
+### Sight
+
+- **A raid may go on an old look of a Stake** (decisions-log items 355 and 356). A Stake stands
+  still, so an Attack beacon may name one you saw long ago: the Ledger warns how old your look is
+  (`W0720`) instead of refusing it, and a raid on the nearest known enemy beacon launches, and
+  retargets on arrival, on a look of any age. A raid that finds its target gone forgets it, so no
+  later wave goes back. A commander moves, so hunting one still needs a look from the last three
+  minutes.
+- **News travels by cable and on foot** (decisions-log item 357). Your side no longer learns at
+  once what any of its machines sees. Stakes joined by cable to your core share what they see with
+  you; a Stake not joined keeps its news to itself, and the machines working from it act on it. A
+  scout brings what it saw home: it walks back at once with the first enemy Stake its post has
+  seen, and otherwise just before the Lull. As the Push closes, your commander tells you what it
+  saw and what any Stake it stands by knows. Easy cables its posts to its core.
+- **With fog on, you are shown what you have been told** (decisions-log item 361): what the Stakes
+  that speak for you see, with everything cabled to them, and what your commander sees wherever it
+  stands. What a scout or a cut-off Stake sees reaches the map, the feed, the briefing and the
+  Ledger when it is reported, and is shown from then as remembered, with its age. Your
+  own machines and Stakes out of touch, and a loss that only a scout or a cut-off Stake saw, are
+  told by the later entries below.
+- **An order brings what it names** (decisions-log item 362). When your commander orders a raid on a
+  Stake or a commander it knows of, the raid's own Stake learns where that was seen, and when. The
+  game also now keeps whether a report came from a Stake you have not vouched for, or one in doubt,
+  and when each of your machines last reported.
+- **You are told when a thing was seen and when you heard of it** (decisions-log item 363). News a
+  scout carried home, or your commander brought from a cut-off Stake, says both times in the feed,
+  the recap and what you ask of an enemy Stake. A look only a Stake you have not vouched for, or one
+  in doubt, had is told as unconfirmed. In a Lull the briefing says how many of your units are still
+  out and since when.
+- **In a Push, your machines out of touch are shown where they last reported** (decisions-log item
+  366), with how long ago, and so is a Stake cut off from your core. You learn that one was lost when
+  the news reaches you, at the latest in the next Lull. Your commander is always shown live, and so
+  are your `$` and `kW`. They are drawn under ash that thickens as the report ages (item 374), a
+  Stake cut off says how long there has been no word, and in a Lull a unit still out says so.
+- **What your side remembers is drawn on the map** (decisions-log item 376). A machine or a Stake you
+  saw and lost stays where you last saw it, greyer the older the look, with how long ago it was seen
+  and, where the news travelled, how long ago you were told. A contact nobody you trust has confirmed
+  is an empty outline with the word over it. A marked building or Stake shows the line to the Stake
+  that marked it, as a marked unit does.
+- **Every built-in opponent sends scouts in its first round** (decisions-log item 364), before it
+  builds outward, so it looks for you from the start. Your own Steward's draft does the same. The
+  price is that Easy's first Generator usually comes a round later.
+- **A mark names a place, and a machine can mark a building** (decisions-log item 368). A mortar
+  shells the place a marked contact was last seen at, whether or not it is still there. A new
+  reading, `structure_in_sight`, lets a gun mark an enemy building or Stake for a mortar; its card
+  can do nothing else (`E0532`).
+- **A gun spares the friends it knows of** (decisions-log item 368): your units it can see, and your
+  commander always. A second step of the kin line, kin on the network, adds the tagged units that
+  Stakes cabled to the gun's can see.
+- **You learn that a cut-off Stake fell when the news reaches you** (decisions-log item 368), at the
+  latest in the next Lull, and so for all that fell with it.
+- **What is seen to be gone leaves the map** (decisions-log item 371). Any of your machines that
+  sees an old contact's place empty takes the contact off, not only a scout: a Stake or a building
+  at once, and a unit once your last look of it is a minute old.
+- **The game now keeps for the map what you remember** (decisions-log item 372): each enemy unit,
+  Stake and building you were told of and do not see now, where and when it was last seen. Marked
+  buildings and Stakes are told as marked units are, and in a Lull a unit still out says for how
+  long. The map itself draws them in a later build.
+- **News comes home with whoever saw it** (decisions-log item 375): a hand at work at your Stake,
+  the place your cable was cut, a machine of yours lost out of sight. You learn at once that a
+  cable is down, and where once somebody has seen it; the crew that mends it walks the run and
+  looks. What a gun out of touch killed is told, and counted in the recap, when the gun is back in
+  touch or your commander stands beside its Stake as the Push closes, and never if the last that
+  knew of it falls first. A raider you remember is told as a raider.
+- **A Survey scout brings its scan home** (decisions-log item 377). You learn that a place was
+  scanned when the scout is back in touch, not as it scans, and a scout that falls on the way takes
+  what it scanned with it.
+- **Your machines walk by the ground your side knows** (decisions-log item 384). They no longer
+  sense a wall or a pit nobody has seen. One that walks into it learns it, looks round for a way
+  on, turns back if a wall comes down, and stands and waits if it is shut in; your side hears of it
+  when the machine reports. Saves made before this do not resume.
+- **Ground you have never seen lies under ash** (decisions-log item 382). It is greyer and darker
+  than ground your side has looked at, with ash drifting over it, and it clears as your machines'
+  news of it reaches you. What stands on it, and every word over it, is drawn as before.
+- **Travel times are quoted over the ground your seat knows** (decisions-log item 381). A wall you
+  never saw does not lengthen a quoted time, and a way over ground you have never seen reads "at
+  most". Until a later build your units still walk by the ground as it is, so one may take longer
+  than it was quoted.
+- **Ground you have seen stays as you saw it** (decisions-log item 380). A crater a scout saw stays
+  on your map after the scout walks on, and changes again only when somebody tells you.
+- **Late news arrives as news** (decisions-log item 379). News brought to one of your Stakes sends
+  out a ring there with a low knock, and the camera goes there, and then to the place, for a loss or
+  an enemy Stake found, never away from something happening now. It is no longer shown or heard as if
+  it were happening at that moment. What you learn fades in on the map, and changed ground
+  cross-fades.
+- **The Ledger warns you of what your machines may not know** (decisions-log item 369): a raid
+  that picks its own target from a Stake with no cable home (`W0721`), a mortar on marks that may
+  shell your own raid (`W0722`), and a wall as high as a gun's eye, which may hide what is behind it
+  (`W0723`). Its words on an old look say when the thing was seen and when you were told. Every
+  warning about a gun now reads a gun raised in place of one your playbook recycles, and `W0723` one
+  raised on a vent or a seam too (item 378).
+- **A match saved by an earlier build does not load** (decisions-log items 368, 375, 377 and 378): the
+  rules table is at revision 22 and the save's world has changed.
+
+## 0.4.0-m6
+
+S4's sixth milestone build, tampering (decisions-log items 335 to 346), which also carries the
+first part of the seventh, M7, on sight (items 348 to 354). **Your commander can strip an enemy's guns by hand**, a gun or a
+whole Stake at a time, and a stripped gun runs its basic rote until its owner mends it. **A Stake
+an enemy touched is in doubt**: it stops studying, no gun fires on its word alone, and your
+commander's scan clears it. The Ledger warns about tampering before you seal, the map and the
+editor show it and send your commander from a click, and the recap tells both sides. A new
+opponent, Sapper, strips a Sentry of yours in round 5. From M7, **every gun but the mortar, and
+every raider, fires only on what it sees itself**, along lines of sight that the ground and walls
+block; a mortar may also shell a contact your machines have marked. Your side as a whole still
+learns at once what any of its machines sees; that changes in later builds of M7.
+Unsigned zips for Windows x86_64 and Linux x86_64, published as a prerelease. It holds everything
+`0.4.0-m5` holds; S4 closes at `0.4.0`.
+
+### Saves and replays
+
+A match saved by `0.4.0-m5` or earlier does not load in this build, and its private replay does
+not play back: the rules table changed (revision 19 adds the strip times, revision 20 the time a
+scan adds for each stripped gun, and revision 21 the heights a line of sight runs between and rows
+for later sensing), and the save is refused by its stamp. Finish or abandon an older match before upgrading. Within this build, saves
+are at format version 15.
+
+### Tampering
+
+- **Your commander can strip an enemy's guns by hand** (decisions-log item 339). Send it to an enemy
+  beacon and it can strip one gun (8 s), or the whole Stake at its key-core (20 to 40 s, longer
+  the higher the Stake's grade). A stripped gun forgets the rote it was given and runs its basic
+  one until its own commander installs a rote there again or scans the beacon; a stripped core's own gun falls silent.
+  If your commander is hit, or the target falls, the work breaks and the time is lost. The visit
+  holds nothing else (`tamper`; `E0528` to `E0530` say what it cannot do).
+- **A Stake an enemy touched is in doubt, and your commander's scan clears it** (decisions-log item
+  341). When your side sees an enemy commander at work at one of your Stakes, or a Proving House
+  there finds a gun running other than what you installed, that Stake stops studying and loses the
+  proof it had not yet secured. Scanning it by hand mends every stripped gun, ends the doubt and
+  tells you what was found. It takes 2 s longer for each gun it has to mend.
+- **No gun fires on a doubtful Stake's word alone** (decisions-log item 342). While a Stake is in
+  doubt, the contacts it marks for your network are unconfirmed: no gun fires on its word alone,
+  its own guns included, until a Stake not in doubt marks the same contact or your commander scans
+  the doubtful one. Every gun still fires on what its own sensor finds. A rote can read an
+  unconfirmed contact, and may only hold its fire on one (`unconfirmed_in_range`; `E0531`).
+- **A machine marks only what its own sensor finds** (decisions-log item 342). A card that marks a
+  contact because another Stake marked it is refused (`E0531`); no shipped rote had one.
+- **The Ledger warns about tampering before you seal** (decisions-log item 343). It warns when you
+  leave a Stake in doubt unscanned, with a Fix where your route already visits it; when every gun at
+  a Stake is left holding its fire and nothing else covers its key-core; and when your commander would
+  stand stripping something where an enemy gun you have seen may fire. It knows only the guns your
+  side has seen, never the rotes they run. It also says what a whole Stake's strip is priced at. Reports are verifier `0.1.0-s4.16`.
+- **The Ledger reads a stripped gun as it really fires** (decisions-log item 343). A gun of yours
+  that an enemy stripped runs its basic rote, so the arc warnings now read it that way until a
+  row of your route mends it, and on what it may run from then on.
+- **Easy scans a Stake an enemy touched, when its route passes it** (decisions-log item 344). It
+  makes no detour, and its notes name the Stakes it leaves in doubt. Easy itself never strips.
+- **A new opponent: Sapper** (decisions-log item 344). It builds and scouts for four rounds, then in
+  round 5 sends its commander to strip a Sentry of yours it has seen. It guards nothing, so while its
+  commander is away its home is unwatched.
+- **Your own doctrine can tamper and scan for doubt** (decisions-log item 344). A Steward's card can
+  now read "a Stake of yours is in doubt", scan the ones its route passes, and strip an enemy Sentry
+  you have seen.
+- **Tampering on the map and in the editor** (decisions-log item 346). Click an enemy's gun or Stake
+  to send your commander to strip it. The guns your side remembers but cannot see now are drawn
+  faint in the Lull, and take the same click. A Stake's Visit & change menu offers a scan by hand.
+  The map marks your Stakes in doubt, your stripped guns and the contacts only a Stake in doubt has
+  marked, which no card fires on from the mark alone. It shows your commander's work with the time
+  left, and the film stays on it unless something weightier happens.
+- **The recap tells both sides of tampering** (decisions-log item 345). Yours: what your commander
+  stripped and when, and why its work broke if it did. Theirs against you: the hand seen at work, or
+  the gun a Proving House logged running other than your rote, that put each Stake in doubt, what
+  each scan found, and which Stakes are still in doubt.
+
+### Line of sight
+
+- **Sight runs along lines** (decisions-log items 352 and 353). A machine or unit sees what stands
+  inside its radius only where no ground or wall rises above the line from its eye to the thing's
+  top. A Stake and every gun look from 3 voxels up, one above the lowest wall you can build, so
+  they see over your lowest wall, though such a wall still hides a unit standing just beyond it
+  (up to twice the wall's distance from the gun); a unit, the commander and every other building
+  look from 1 voxel up. What looks from a height is seen at that height too. Threat rankings in a
+  playbook (`most_threatened`, `SAFEST`) now count what your side sees along these lines, and a
+  scout or a Survey post sees a far Stake only where a line reaches it, so it may find it later
+  and refresh it less often.
+- **A strip can go unseen** (decisions-log items 341 and 354). An enemy commander at work behind
+  ground or a wall your machines cannot see past is not seen, so its strip puts no Stake in doubt
+  unless a Proving House there finds the gun running other than your rote.
+- **Every gun and raider fires only on what it sees itself** (decisions-log item 354). A gun whose
+  line a wall blocks holds its fire, even while another machine of yours sees the target; the
+  same goes for raiders and for Defend guards. A card that marks marks only what its own machine
+  sees, and a gun takes a mark only where it sees the contact itself. The mortar is the exception:
+  it sees 12 voxels but reaches 40, so beyond its own sight it shells only a contact one of your
+  machines has marked, while your side sees it. A mortar on a challenge rote now seldom fires on a
+  walker passing by.
+- **A raid follows by its own eyes** (decisions-log item 354). An Attack force finds its target's
+  weak point, decides it has arrived, and decides a hunt is lost or its quarry dead, by what the
+  force itself sees: a quarry your side sees step away is lost only once the raiders come to
+  look. Defend guards past
+  their Stake's sphere chase only what a guard or a picket sees.
+- **The map draws what your side can see** (decisions-log item 353). Ground is shown where a line
+  reaches it: a crater is seen into from its rim and drawn from its floor, a wall shows its foot,
+  and a tunnel under ground nobody has opened is never drawn, however near.
+
+### Remembered enemy Stakes
+
+- **The enemy Stakes you remember are on the map** (decisions-log items 349 and 350). In a Lull the
+  enemy Stakes your side has seen but cannot see now, but a core (drawn as its gun), are drawn
+  faint, each with its name and how long ago it was seen, and a click on one sends your commander
+  to strip it. A gun or a Stake last seen as the Push ended is now drawn too. A Stake your side can
+  see is gone is no longer listed or drawn, and Easy no longer raids it or goes to strip it. A
+  Stake that fell out of your sight is still drawn, as is a gone one once its place is out of
+  sight again, until a later build of M7 records what your side saw gone.
+
+### Power
+
+- **A beacon no longer flickers on a short grid as its own guns arm** (decisions-log item 340). A
+  dark beacon relights, on spare power or by a raised priority, only where the grid also carries its
+  guns once they arm. So raising a beacon can darken a lower one to make room for its guns even
+  while they are quiet, and a core that a brownout darkened, whose own supply cannot carry it with
+  its guns armed, stays dark until the seat has more power or less load there.
+- **A dark beacon that costs the grid nothing relights at once** (decisions-log items 335 (1) and 338).
+  Before, a beacon the brownout had shed stayed dark until the grid had 2 kW spare, even when its
+  load had gone or lighting it would have added power. A beacon that would take more power than it
+  brings, with its guns armed, still waits for that margin.
+
+### For programs and testing
+
+- **What the gateway tells a program of tampering** (decisions-log item 344): the beacon list says
+  which of the seat's own Stakes are in doubt (`in_doubt`), and the briefing, in a Lull, the enemy
+  guns the seat knows of, each with its owner, kind, place and the sighting's age (`known_guns`).
+- **The briefing tells the enemy Stakes a seat knows of** (decisions-log item 350): in a Lull, every
+  one but a core, each with its owner, the seat's name for it, its place and the sighting's age
+  (`known_stakes`); a core is told by its gun in `known_guns`. Each known gun and Stake says whether
+  the seat sees it now (`in_sight`), since an age of 0 does not. The beacon list, `get_beacon` and
+  the briefing leave out a remembered Stake whose place the seat sees is empty (item 349).
+- **Tampering and sight on the wire** (decisions-log items 345, 349, 352 and 353): `compose_tamper`
+  answers a click on an enemy's gun or Stake, in a Lull, with the visit and its `tamper` row; the
+  view marks Stakes in doubt (`in_doubt`), stripped guns (`stripped`), a commander's work by hand
+  (`hand_work`) and unconfirmed contacts (`unconfirmed`); `tamper_broken` says why the work broke;
+  a `list_beacons` cursor resumes after the last name shown; the rules table gives every kind an
+  eye and a top height and a `sensing` block; and the view sends only what a line reaches.
+- **Tampering counted** (experimental; decisions-log item 344): `gamectl match tally`
+  (`pharmakos.match-tally.v6`) and each match of `gamectl arena --format json`
+  (`pharmakos.arena-result.v4`) count each seat's strips, the marks against it, its scans and the
+  doubts they cleared (`tampering`).
+
+## 0.4.0-m5
+
+S4's fifth milestone build, research (decisions-log items 324 to 334). **Your Stakes can study**:
+raise a Proving House at a Stake on the judgement or kin line, and while that Stake is online it
+earns proof, which the Ledger enters at each settlement. The judgement line grants four **algs**
+your cards can then use (arming, clear line, clear blast and target choice); the kin line grants
+the kin tag. The beacon panel, the map and the recap show your study, and the editor shows each
+locked card word and what unlocks it. Bastion and Network now raise Proving Houses; Easy does
+not, and stands its home guns down once its core is vouched. Unsigned zips for Windows x86_64
+and Linux x86_64, published as a prerelease. It holds everything `0.4.0-m4` holds; S4 closes at
+`0.4.0`.
+
+### Saves and replays
+
+A match saved by `0.4.0-m4` or earlier does not load in this build, and its private replay does
+not play back: the rules table changed (revisions 16 to 18 add the Proving House, its proof
+figures, the scan's time, the clear line's width and the kin tag's price and time), and the save
+is refused by its stamp. Finish or abandon an older match before upgrading. Within this build,
+saves are at format version 14.
+
+### Research
+
+- **Proving Houses and proof** (decisions-log item 324): a Proving House ($300, 2 kW) studies one
+  line at its Stake, and you add it from the editor as a build target with its line. While that
+  Stake is online (standing, lit, and Vouched or better) it earns proof for its time online, more
+  while another online Stake on its network witnesses it; for each challenge its guns pass
+  (firing on a stranger that did not answer); for a clean book at each settlement; and for a
+  scan's countersign. Proof sits on the Stake's bench, loose until it is kept; at each
+  settlement the kept proof is entered and the Ledger grants each step it meets. A scan is not
+  offered in the editor yet: a playbook written by hand, or a Steward's doctrine, can scan.
+- **What you see of it** (decisions-log items 328 and 329): the beacon panel shows a Stake's study
+  under its holdfast, its line, whether it is online and witnessed, and the kept and loose proof
+  on its bench; in a Push the map shows the Ledger's book as a badge over the Stake and names each
+  Proving House with its line, and the feed tells you of a clean book and a countersign. The
+  recap tells you your own study, a sentence a kind: the
+  proof entered and the steps granted, the clean books, the challenges passed, the countersigns
+  and the benches that closed. No other seat is told any of it.
+- **The algs on cards** (decisions-log item 325): once the Ledger has granted your seat an alg, a
+  card may read a stranger in its Stake's holding (arming), hold its shot to a clear line (for a
+  direct-fire gun) or a clear blast (for the mortar), and choose its target: furthest from your
+  own, nearest its Stake, or a marked contact first. A card on an alg needs Vouched in force at
+  its Stake (a marked contact first needs Commissioned); below that it is skipped, and you are
+  told. The library ships an armed rote for every gun and starters for the other algs
+  (`sentry.clear`, `mortar.clear`, `sentry.choice`), listed locked in the rote list until your
+  seat holds the alg. The feed tells you when a gun at a Stake with a Proving House fires on your
+  own, or its blast catches them.
+- **Locks and warnings** (decisions-log items 327 and 329): a card word your seat does not hold
+  yet is offered locked, with what is missing named, and hovering any locked word or value says
+  which lock holds it (a later stage, not in this place, a licence or an alg); a value you cannot
+  pick yet is drawn greyed, never hidden. The Ledger refuses a card naming an alg your seat does
+  not hold (`E0526`), a check its gun cannot use (`E0525`) and a Proving House with no line
+  (`E0524`), and warns of a Proving House planned at a Stake with no hand vouch and no surety
+  that your playbook does not vouch for or cover by an underwrite (`W0510`, with a Fix that
+  vouches first), or at a new Stake (`W0511`). Reports are verifier `0.1.0-s4.13`.
+- **The kin tag** (decisions-log item 326): once the Ledger grants your seat the kin tag, a
+  beacon's kin-tag setting can be turned on at a visit, and each unit it then makes pays for a tag
+  ($5). A machine at a Vouched Stake knows a tagged unit of your own seat at once, with no
+  challenge to answer. The setting is not offered in the editor yet: a playbook written by hand,
+  or a Steward's doctrine, can set it (`E0527` refuses it without the kin tag).
+- **The built-in seats** (decisions-log items 330 and 332): Bastion now vouches its core and raises
+  a Proving House there on the kin line, and its Sentry takes the kin-mark rote once vouched;
+  Network raises one at its core on the judgement line and scans. Neither yet uses what it earns:
+  no doctrine turns the kin tag on, and Network's guns keep their kin-mark rotes. Easy's doctrine
+  raises a House only after its own fire has hit its own, and in 1,600 test matches that never
+  happened, so Easy does not study; once its core is vouched, it stands down its core gun,
+  autocannons and mortars (they hold their fire) until it holds Arming, which it never earns, and
+  its Sentry keeps the kin-mark rote.
+- **A Steward holds up to 32 cards**, up from 16 (decisions-log item 331), so your own Steward's
+  doctrine has room for more cards; a doctrine file may be up to 48 KiB.
+
+### Fixed
+
+- **A match no longer stops at a round's end over a dark beacon that carries no load**
+  (decisions-log item 333). A beacon that went dark in a brownout can lose its load while dark
+  (its units killed) and stay dark until the grid has a little power spare; the match stopped as
+  that round ended. The recap now tells a power shortfall only when draw would outrun supply with
+  every beacon lit, and otherwise says which beacons are dark and how much spare power relights
+  them.
+- **The beacon panel in a Push no longer keeps another beacon's sentence from the last Lull**
+  (decisions-log item 329): it shows the beacon's own heading and sentence, redrawn live.
+
+### For programs and testing
+
+- **What the gateway tells a program of study** (decisions-log items 327, 328 and 330): the
+  briefing gives each line of study its proof and its benches and, in a Lull, what a whole Push
+  online would enter, alone and witnessed throughout, with the steps each would earn, and how
+  often the seat's own fire hit its own last Push; the beacon list gives each beacon's writ and
+  the lines of the Proving Houses on its Build list; and the view gives each studying Stake's run,
+  witness, countersign, book and challenges. A doctrine can read whether the seat holds an alg,
+  whether a Proving House of its own stands on a line and how often its own fire hit its own, and
+  can raise a House or scan.
+- **Study counted** (experimental; decisions-log item 332): `gamectl match tally`
+  (`pharmakos.match-tally.v5`), which now replays under the match's own first-round setting, and
+  each match of `gamectl arena --format json` (`pharmakos.arena-result.v3`) count each seat's
+  Proving Houses, the algs the Ledger granted and the round of the first, proof and steps by
+  line, clean books, countersigns, benches lost, challenges passed and own fire; each arena match
+  also carries the tally's `shots` and `holdfast`. A scenario may name the first round's setting
+  (`first_round`), and the test opponents `never_prove`, `prove_early`, `prove_clear` and
+  `prove_choice`, their match-ups and a hundred-seed file live under `scenarios/`.
+- **The performance alarms read every gun on algs** (decisions-log item 334): the tick-time alarm
+  plays the raids against Sentries with every seat holding every alg and every gun on alg cards,
+  and fails unless those guns fire on the raiders; the verifier's time alarm adds a case of alg
+  cards at the size budget.
+
+## 0.4.0-m4
+
+S4's fourth milestone build (decisions-log items 312 to 322). **Your own Steward drafts your
+round**: each Lull the editor opens on the playbook your Steward wrote for you by its doctrine,
+each part named by the card that wrote it and why, and you can edit that doctrine card by card in
+the editor and save it to your own library. **Surety** lets one walk vouch a cluster: a Keybearer
+underwrites a Stake it has vouched by hand, and the entered Stakes in its holding have Vouched in
+force while it stands. Easy, First Watch and Network now pledge their core this way. Unsigned zips
+for Windows x86_64 and Linux x86_64, published as a prerelease. It holds everything `0.4.0-m3`
+holds; S4 closes at `0.4.0`.
+
+### Saves and replays
+
+A match saved by `0.4.0-m3` or earlier does not load in this build, and its private replay does
+not play back: the rules table changed (revision 15 adds the underwrite press's time), and the
+save is refused by its stamp. Finish or abandon an older match before upgrading. Within this
+build, saves are at format version 12.
+
+### Your own Steward
+
+- Your own Steward drafts your round each Lull: the round a built-in seat would play by your
+  doctrine, checked by the Ledger and never sealed, each part it wrote named by its card with its
+  reason, also written as a comment above it in the playbook. The lobby gives your seat First
+  Watch. A round in which your Steward drafts nothing of its own, such as one that could only fall
+  back to the safe playbook, has no draft.
+- The editor opens each Lull on your Steward's draft, checked against the new map, and the
+  panel's new section, Your Steward's draft, gives each part's card and line. When your Steward
+  drafted nothing, the section says why and the round opens on last round's orders, as before.
+  Redraft opens this Lull's draft again and Last round's orders opens your sealed orders, each in
+  place of the text on screen. Opening a round is one step of Undo, so whatever was on screen
+  before, sealed or not, comes back with Undo.
+- The lobby's switch, "Open each round on my Steward's draft", is on by default; turned off, each
+  round opens blank, with the draft and last round's orders each one click away.
+- The editor's panel shows your own Steward under its draft, one row a card: click its switch to
+  turn the card off or on, click its chooser to change what a lone card chooses, and use Up, Down,
+  Copy and Remove under each card. Each click is one change, checked by the gateway, with Undo
+  Steward change to take it back. Your Steward advises by the doctrine as you left it from the
+  next Lull, and the save keeps your edit; a new match starts your Steward again from First Watch.
+  Save Steward keeps it in your library under a name and title of your own.
+- The lobby does not yet let you choose your Steward's doctrine, so a doctrine you save waits in
+  your library for a later build. A match started by hand with `gamectl host` may name one for
+  your own seat (for example `0:bastion`, or one of your saved doctrines), never for a built-in
+  seat. Your Steward then drafts and advises by it, though the safe playbook stays Easy's own.
+  `match.json` and the save record it as they record a built-in seat's.
+- For programs that talk to the gateway: `get_steward_draft` answers a seat, in a Lull, the round
+  its own Steward drafted for it, a whole playbook with, for each part, its JSON Pointer, the card
+  that wrote it and one sentence of why. Only the seat itself is told it; no other seat and no
+  program at the external seat can read it (it answers `NOT_FOUND` there). `get_steward` answers
+  the seat's doctrine one sentence a card; `patch_doctrine` changes it one edit at a time (move,
+  copy or remove a card, switch it off or on, or change what a lone card chooses), refuses a
+  change the doctrine's check refuses, and answers each change with its undo; `save_doctrine`
+  saves it to the player's library under a new name. A doctrine's card can be switched off
+  (`"off": true`): it keeps its place and its words, and never plays. The vocabulary lists the
+  doctrines the player saved, after the shipped ones, to the player's own seat alone.
+
+### Surety
+
+- A Keybearer may now underwrite a Stake it has vouched by hand: a press row of kind
+  `UNDERWRITE`, 3 s on site. The Stake becomes a guarantor, and every entered Stake of the seat
+  inside its holding that no hand has vouched has Vouched in force while any guarantor covering
+  it stands. A ward never joins the cable network and cannot be commissioned or underwritten. The
+  feed tells you when a pledge is pressed, when a Stake becomes a ward and when it loses its
+  cover; the view tells you which of your Stakes are guarantors and each ward's guarantors. Rules
+  revision 15 adds `interface_times.press_underwrite_ms`.
+- The Ledger checks surety. An underwrite at a Stake with no hand vouch before it is refused
+  (`E0523`), or warned where the vouch is written but may come after it (`W0507`), as a
+  commission is, each with a Fix that vouches first where a vouch can hold. A rote's cards at a
+  ward are not warned as skipped, since Vouched is in force there; where the ward's Vouched rests
+  on one guarantor, the warning names it, and its Resonance Spire where the ward stands in its
+  holding only by the ground the Spire grows (`W0508`). Where an underwrite in the same playbook
+  is what will make a Stake a ward, the cards there are warned as resting on that pledge: they are
+  skipped until the tick after it, and again if the guarantor falls (`W0509`). Reports are
+  verifier `0.1.0-s4.12`.
+- A doctrine may underwrite: a new play, `underwrite` at the core, which a Steward writes once the
+  core's record holds a hand vouch and the pledge would cover an entered Stake in its holding.
+  Your Steward and the built-in opponents treat a ward as having no hand vouch, so a Steward
+  vouches for a ward by hand before it commissions it.
+- The map shows surety: a guarantor carries a solid surety badge and a ward an outlined one, on
+  the other side of the grade from the pressed-grade mark, with a dashed line from each guarantor
+  to its ward. A Stake's menu names a ward's guarantors and offers Underwrite where your hand has
+  vouched the Stake, or your orders vouch there, and no pledge is there yet. Commission is not
+  offered on a ward, which has no hand vouch.
+- The recap names each of your guarantors that fell and the wards it dropped to Unkeyed, at the
+  time on the Push's clock, and says where a guarantor still stands but its holding stopped
+  covering a ward.
+- The shipped doctrines take up the guns and surety. Easy, First Watch and Network vouch for their
+  core by hand and pledge it the round after, so the entered Stakes in its holding have Vouched in
+  force with no walk of their own; First Watch and Network arm the guns at the core as Easy does.
+  Bastion and Raider are unchanged. Your own Steward starts from First Watch, so its draft now
+  pledges the core and arms its guns.
+
+## 0.4.0-m3
+
+S4's third milestone build (decisions-log items 298 to 310). **Every gun now fires by its cards**,
+as the Sentry does: the autocannon, the mortar and each beacon's core gun run the rote a visit
+installs for them. A gun with none runs its basic rote: the autocannon's and the mortar's fire on
+anything that moves, your own units included, and the core gun's holds its fire. Each gun's
+danger area is drawn, the Ledger warns about every gun, and the Easy opponent arms its core gun
+once its core is vouched. Unsigned zips for Windows x86_64 and Linux x86_64, published as a
+prerelease. It holds everything `0.4.0-m2` holds; S4 closes at `0.4.0`.
+
+### Saves and replays
+
+A match saved by `0.4.0-m2` or earlier does not load in this build, and its private replay does
+not play back: the world a save holds changed, and the save is refused by its stamp. Finish or
+abandon an older match before upgrading. Within this build, saves are at format version 10.
+
+### Every gun on cards
+
+- **See every gun's danger area.** The autocannon's, the mortar's and the core gun's reach is drawn
+  about them as a see-through sphere, with the mortar's blast as a fainter shell past it, and a
+  planned gun's reach is outlined where the text places it. Install a rote's list says, under each
+  rote, the grades at which it spares your own units.
+- **Every gun runs a rote.** The autocannon, the mortar and each beacon's core gun now fire by the
+  cards of the rote installed for them, as the Sentry does. An autocannon or mortar with no rote
+  installed runs its basic rote: it fires on anything that moves within its reach, your own
+  units included, so a raw gun is a danger to your own side until you give it cards that spare
+  them. The core gun,
+  the autocannon and the mortar read all the way round; the Sentry keeps its quarter.
+- **The core gun starts stood down.** It fires on nothing until a visit to the core installs a
+  rote for it.
+- **No gun fires on your Keybearer, and no shell lands with the gun itself in its blast, or
+  where your Keybearer could walk into its blast before it lands.** A contact either rule would
+  put in the blast is passed over for the next one. These rules govern only where a gun fires: a
+  card that marks a contact marks it wherever it stands. A mortar no longer holds its fire
+  because one of your other assets would be in the blast: a shell aimed at an enemy can now hit
+  your own units and structures beside it, and the Ledger notes where.
+- **A breach is its own beacon's order.** A breach asks only the guns of the Attack beacon that
+  found it to shell the wall, whatever their cards say, and a gun shelling a breach draws its
+  full power even if its rote stands it down.
+- **A gun with no card that fires stands down** and draws less power: 1 kW for a Sentry or a
+  mortar. The autocannon and the core gun run off the core and draw nothing either way.
+- **The feed and the recap name the gun**, "An Autocannon of seat 0", "A core gun of seat 1",
+  and the recap tells when your own shells' blasts hit your own assets. In a Probation match
+  either one now prompts the friendly-fire memo.
+- **Every gun ships its rotes.** The library now holds four rotes for each gun: its basic rote,
+  its kin-mark rote (`.kin`, which spares your own units once the gun's Stake is vouched), its
+  marking rote (`.mark`, which shares strangers with your network once commissioned) and its
+  stand-down rote (`.stand_down`, which holds its fire). `core.basic` is the core gun's start,
+  stood down. The core gun has a fifth, `core.raw`, which arms it without a vouch: it fires on
+  anything that moves in its reach at any grade, your own units included but never your own
+  Keybearer.
+- **Easy arms its core gun.** Once its core is vouched, the Easy opponent installs the kin-mark
+  rote on its core gun, and on any autocannon or mortar its core raises, so its core gun fires on
+  strangers and spares its own. A doctrine says so with its new "arm the guns" card; the other
+  shipped opponents leave their core guns stood down.
+- **Easy keeps its guns with no arc off its own paths.** When a gun at Easy's core (its core gun,
+  or an autocannon or mortar its core's Build list raises) is on a rote that may fire on Easy's
+  own units, and a path Easy walks runs inside its danger area, Easy stands that kind of gun down
+  for the round, and puts it back on its card's rote once the path is clear. When the Ledger still
+  warns that a gun it left firing fires on its own, Easy seals again with that gun stood down.
+  The "arm the guns" card says so. Every rote Easy installs on its core gun spares its own units,
+  and Easy raises no autocannon or mortar of its own, so this changes no match against the
+  shipped Easy today; it applies to the guns a scenario or a doctrine gives it.
+- **The Ledger warns about every gun.** The warnings for a Sentry whose arc covers your
+  beacons, hauls, Build sites, cables or Keybearer now cover the autocannon's and the mortar's
+  reach as well. They also cover the core gun, once a visit gives it a rote that fires. Each
+  warning names the gun. Its Fix installs that gun's kin-mark rote, which challenges before it
+  fires, or puts the kin-mark rote in place of the rote the warned row installs. A mortar whose
+  rote spares your units, and may fire, still gets a note when your beacons, structures or other assets lie
+  within its shell's blast, because a shell aimed at an enemy beside them can hit them too.
+  Reports are verifier `0.1.0-s4.10`.
 
 ### Fixes
 
-- **Opponents now raid the enemy beacons they have seen.** Before an opponent raids, it checks its route to the
-  target. For an enemy beacon it could see, it named that beacon in a way the game answers only
+- **Opponents now raid the enemy beacons they have seen.** Before an opponent raids, it checks
+  its route to the target. For an enemy beacon it could see, it named that beacon in a way the game answers only
   for a seat's own beacons, so the check was refused and the raid set aside. It now checks the
   route to the beacon's place. In 160 test matches on the map `gamectl arena` plays, Raider now
   raids in 33 of its 40 and Network in 31 of its 40, where before no opponent raided at all.
-  This fixes `0.4.0-m2`'s known issue (decisions-log items 297 (2) and 298).
+  This fixes the cause `0.4.0-m2`'s known issue named; wins against Easy are still about even
+  (First Watch 19, Bastion 20, Raider 15 and Network 20 of 40 each; decisions-log items 297 (2)
+  and 298).
 - **Captions name an opponent by the doctrine it plays.** A built-in seat seated with Bastion,
   First Watch, Network or Raider was called "Easy" in every caption. It is now called by the title
   the lobby's chooser showed: "Bastion's raider is down." Two seats with the same title are told

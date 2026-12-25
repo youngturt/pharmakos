@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// sentry.choice.jsonc: the Sentry's target-choice rote
+// (M5's `study3`; decisions-log item 330; docs/design/study.md,
+// sections 3.1 and 6.4).
+//
+// The kin-mark rote that picks its mark: card 1 fires on what moves in the
+// arc and has not answered, taking the one furthest from your own units in
+// the Sentry's range, the nearest to the Sentry on a tie or where none
+// stands. Card 2 holds the fire while one of your own units that has
+// answered stands in the arc.
+//
+// Card 1 names the target-choice alg: the Ledger refuses this rote at the
+// seal until your seat holds it, and says so. Both cards need Vouched in
+// force at the Sentry's Stake.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "sentry.choice",
+  "machine": "sentry",
+  "cards": [
+    {"label": "the stranger furthest from my own", "when": {"unanswered_in_arc": {}}, "act": {"fire": {"choose": "FURTHEST_FROM_OWN"}}},
+    {"label": "a friend answers", "when": {"answered": {}}, "act": {"hold_fire": {}}}
+  ]
+}

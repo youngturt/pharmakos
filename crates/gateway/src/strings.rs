@@ -21,10 +21,10 @@
 //! [`crate::fog`]; what this module decides is what the line says.
 
 use pharmakos_proto::gp::v1::Voxel;
-use pharmakos_sim::events::{Event, EventKind};
+use pharmakos_sim::events::{Event, EventKind, SightingLine};
 use pharmakos_sim::math::quantity::Ms;
 use pharmakos_sim::runner::{MatchEndReason, MatchPhase};
-use pharmakos_sim::tables::SeatId;
+use pharmakos_sim::tables::{SeatId, UnitKind};
 
 /// One feed line, from a sim event.
 ///
@@ -119,9 +119,19 @@ pub fn event_text(event: &Event) -> String {
         EventKind::BeaconPlaced => format!("A beacon of {seat} was deployed."),
         // T14's economy lines. Every figure a line carries is named in words
         // as well as in the number, because a feed is read rather than parsed.
-        EventKind::BeaconBrownedOut => format!("A beacon of {seat} went dark: draw outran supply."),
+        EventKind::BeaconBrownedOut => {
+            format!("A beacon of {seat} went dark: the brownout order shed it.")
+        }
         EventKind::BeaconRevived => format!("A beacon of {seat} came back on."),
-        EventKind::UnitFabricated => format!("A fabricator of {seat} produced a unit."),
+        // M5's `study1k`: a unit made with the kin tag says so.
+        EventKind::UnitFabricated => {
+            match pharmakos_sim::events::Fabricated::of_value(event.value) {
+                Some(made) if made.tagged => {
+                    format!("A fabricator of {seat} produced a unit carrying the kin tag.")
+                }
+                _ => format!("A fabricator of {seat} produced a unit."),
+            }
+        }
         EventKind::StructureQueued => format!("{seat} paid for a structure; it is going up now."),
         EventKind::StructureCompleted => format!("A structure of {seat} is finished."),
         EventKind::OreDelivered => {
@@ -192,11 +202,24 @@ pub fn event_text(event: &Event) -> String {
         EventKind::AreaSurveyed => {
             format!("A Survey beacon of {seat} has scanned all of its probe areas.")
         }
-        EventKind::EnemyBeaconFound => format!("A Survey scout of {seat} found an enemy beacon."),
-        EventKind::SightingRefreshed => format!(
-            "A Survey scout of {seat} refreshed a sighting {} ms old.",
-            event.value
-        ),
+        // Who found it: a Survey scout, or, with none named, any of a cut-off
+        // group's sensors, whose picture the commander told (item 363 (8)).
+        EventKind::EnemyBeaconFound => match event.knower {
+            Some(_) => format!("A Survey scout of {seat} found an enemy beacon."),
+            None => format!("Word of an enemy beacon reached {seat}."),
+        },
+        // The value holds the replaced memory's age and, from M7's `sense1b2`,
+        // how long the look was carried home, which [`with_times`] says.
+        EventKind::SightingRefreshed => {
+            let age = match SightingLine::of_value(event.value) {
+                Some(line) => format!(" {} ms old", line.replaced_ms),
+                None => String::new(),
+            };
+            match event.knower {
+                Some(_) => format!("A Survey scout of {seat} refreshed a sighting{age}."),
+                None => format!("Fresher word of a sighting{age} reached {seat}."),
+            }
+        }
         EventKind::AttackLaunched => format!(
             "An Attack beacon of {seat} launched its force of {}.",
             event.value
@@ -236,12 +259,9 @@ pub fn event_text(event: &Event) -> String {
         EventKind::FiredOnCard => {
             let fire = CardFire::of(event.value);
             let card = fire.card;
-            let kind = u8::try_from(fire.target_kind)
-                .ok()
-                .and_then(pharmakos_sim::tables::UnitKind::from_id);
-            let target = match kind {
-                Some(kind) => unit_noun(kind).to_owned(),
-                None => String::from("a unit this build does not name"),
+            let target = match fire.target {
+                Some(kind) => contact_noun(kind),
+                None => "a contact this build does not name",
             };
             let own = event
                 .seat
@@ -252,8 +272,12 @@ pub fn event_text(event: &Event) -> String {
                 "another seat's"
             };
             let reading = reading_words(fire.reading);
-            format!("A Sentry of {seat} fired on card {card} ({reading}) at {whose} {target}.")
+            format!(
+                "{} fired on card {card} ({reading}) at {whose} {target}.",
+                gun_of(fire.machine, &seat)
+            )
         }
+        EventKind::BlastHitOwn => blast_hit_own_line(event, &seat),
         EventKind::KillingShot => killing_shot_line(event, ShotSight::Unseen),
         // S4's slice 2: holdfast's lines (`docs/design/holdfast.md`, section
         // 13), each its seat's own.
@@ -282,6 +306,60 @@ pub fn event_text(event: &Event) -> String {
         EventKind::StakeJoined => format!(
             "A Stake of {seat} on the roll joined the network: Commissioned is in force there."
         ),
+        // M4, surety (`holdfast.md`, section 7): the pledge, and each ward's
+        // cover as the tick's end found it.
+        EventKind::StakeUnderwritten => format!(
+            "A Stake of {seat} was underwritten by hand: it vouches for every entered Stake of its seat in its holding."
+        ),
+        EventKind::WardCovered => format!(
+            "A Stake of {seat} is a ward: a guarantor's holding covers it, so Vouched is in force there."
+        ),
+        EventKind::WardDropped => format!(
+            "A ward of {seat} lost its cover: no guarantor's holding covers it now, so it is Unkeyed and its Challenge cards are skipped."
+        ),
+        // M5: research. `value`'s layouts are the sim's
+        // (`pharmakos_sim::events::EventKind`).
+        EventKind::BookClean => format!(
+            "The Ledger found a clean book at a Stake of {seat}: its benches gained {} proof, kept.",
+            event.value
+        ),
+        EventKind::ChallengePassed => {
+            let kept = if (event.value >> 32) & 1 == 1 {
+                "kept"
+            } else {
+                "loose"
+            };
+            format!(
+                "A machine of {seat} passed a challenge on a stranger: its Stake's benches gained proof, {kept}."
+            )
+        }
+        EventKind::StakeCountersigned => format!(
+            "The commander of {seat} countersigned a Stake by a scan: {} proof became kept there.",
+            event.value
+        ),
+        EventKind::ProofEntered => {
+            let steps = (event.value >> 8) & 0xFF;
+            let noun = if steps == 1 { "step" } else { "steps" };
+            format!(
+                "The Ledger entered {} proof of {seat} on {}, granting {steps} {noun}.",
+                event.value >> 16,
+                line_name(event.value & 0xFF)
+            )
+        }
+        EventKind::OwnFire => own_fire_line(event, &seat),
+        EventKind::TamperDone => tamper_done_line(event, &seat),
+        EventKind::TamperBroken => tamper_broken_line(event, &seat),
+        EventKind::MarkedAgainst => marked_against_line(event, &seat),
+        EventKind::StakeScanned => stake_scanned_line(event, &seat),
+        EventKind::HandReported => hand_reported_line(event, &seat),
+        // What cut it is not said: nobody saw it happen.
+        EventKind::CutFound => format!("The place where a cable of {seat} is cut was found."),
+        EventKind::LossReported => loss_reported_line(event, &seat),
+        EventKind::BenchLost => format!(
+            "A bench of {seat} on {} went with its last House: {} loose proof was lost, and its kept proof is banked.",
+            line_name(event.value & 0xFF),
+            event.value >> 8
+        ),
         EventKind::BuildTargetBlocked => {
             let reason = u8::try_from(event.value & 0xFF)
                 .ok()
@@ -298,6 +376,251 @@ pub fn event_text(event: &Event) -> String {
             }
         }
     }
+}
+
+/// A `tamper_done` line (M6's `tamp0`): what was stripped and what it means.
+/// It is the same line whether or not a rote was installed there, which is
+/// another seat's to know (`study.md`, section 3.5).
+fn tamper_done_line(event: &Event, seat: &str) -> String {
+    use pharmakos_plan_core::vocabulary::blueprint_title;
+    use pharmakos_sim::tamper::Stripped;
+    match Stripped::of_value(event.value) {
+        Some(Stripped::Machine(kind)) => format!(
+            "The commander of {seat} stripped an enemy {}: it runs its basic rote until its own \
+             commander installs one there by hand or scans the Stake.",
+            blueprint_title(kind)
+        ),
+        Some(Stripped::Stake) => format!(
+            "The commander of {seat} stripped an enemy Stake: every machine there runs its basic \
+             rote until its own commander installs one by hand or scans the Stake."
+        ),
+        None => format!(
+            "The commander of {seat} stripped something this build does not name (code {}).",
+            event.value
+        ),
+    }
+}
+
+/// A `tamper_broken` line (M6's `tamp0`), with what broke the work from
+/// `tamp4a`.
+fn tamper_broken_line(event: &Event, seat: &str) -> String {
+    let lost = "Nothing was stripped, and the time is lost.";
+    let opening = format!("The commander of {seat} was working at an enemy's machines");
+    match pharmakos_sim::tamper::Broken::of_value(event.value) {
+        Some(pharmakos_sim::tamper::Broken { by: Some(by), .. }) => {
+            format!("{opening} when the work broke: {}. {lost}", broken_by(by))
+        }
+        Some(pharmakos_sim::tamper::Broken { by: None, .. }) => {
+            format!("{opening} when the work broke. {lost}")
+        }
+        None => format!(
+            "{opening} when the work broke, for a cause this build does not name (code {}). {lost}",
+            event.value
+        ),
+    }
+}
+
+/// What broke a commander's work, as a clause about the commander ("it was
+/// hit").
+const fn broken_by(by: pharmakos_sim::tamper::BrokenBy) -> &'static str {
+    use pharmakos_sim::tamper::BrokenBy;
+    match by {
+        BrokenBy::Hit => "it was hit",
+        BrokenBy::OutOfReach => "it left reach",
+        BrokenBy::TargetGone => "what it was working at was gone",
+        BrokenBy::Stopped => "its orders there ended",
+    }
+}
+
+/// What a commander at an enemy's gun or key-core is doing, for the view
+/// (`HandWork.title`): "Stripping a Sentry" once it works, "About to strip a
+/// Sentry" while its handshake runs.
+#[must_use]
+pub fn hand_work_title(strips: pharmakos_sim::tamper::Stripped, working: bool) -> String {
+    use pharmakos_sim::tamper::Stripped;
+    let what = match strips {
+        Stripped::Machine(kind) => {
+            a_machine(pharmakos_plan_core::vocabulary::blueprint_title(kind))
+        }
+        Stripped::Stake => String::from("a Stake"),
+    };
+    if working {
+        format!("Stripping {what}")
+    } else {
+        format!("About to strip {what}")
+    }
+}
+
+/// A machine's title with its article: "a Sentry", "an Autocannon".
+fn a_machine(title: &str) -> String {
+    let article = if title.starts_with(['A', 'E', 'I', 'O', 'U']) {
+        "an"
+    } else {
+        "a"
+    };
+    format!("{article} {title}")
+}
+
+/// A `marked_against` line (M6's `tamp1`): what the mark is, and that the Stake
+/// is in doubt until it is scanned (`study.md`, sections 3.4 and 3.8).
+fn marked_against_line(event: &Event, seat: &str) -> String {
+    use pharmakos_plan_core::vocabulary::blueprint_title;
+    use pharmakos_sim::tamper::Mark;
+    let doubt = "The Stake is in doubt: it studies nothing until its own commander scans it.";
+    match Mark::of_value(event.value) {
+        Some(Mark::HandSeen { by, machine }) => {
+            format!("{} {doubt}", hand_seen(by, machine, seat))
+        }
+        Some(Mark::LogAnomaly { machine }) => {
+            let what = match machine {
+                Some(kind) => a_machine(blueprint_title(kind)),
+                None => String::from("the core's own gun"),
+            };
+            format!(
+                "A Proving House of {seat} logged {what} at its Stake that runs other than the \
+                 rote installed for it. {doubt}"
+            )
+        }
+        None => format!(
+            "A Stake of {seat} was marked for a cause this build does not name (code {}). {doubt}",
+            event.value
+        ),
+    }
+}
+
+/// Whose hand was seen at work, and where at a Stake of `seat`.
+fn hand_seen(
+    by: SeatId,
+    machine: Option<pharmakos_sim::tables::StructureKind>,
+    seat: &str,
+) -> String {
+    let place = match machine {
+        Some(kind) => {
+            let title = pharmakos_plan_core::vocabulary::blueprint_title(kind);
+            format!("{} at a Stake", a_machine(title))
+        }
+        None => String::from("the key-core of a Stake"),
+    };
+    format!(
+        "The commander of seat {} was seen at work at {place} of {seat}.",
+        by.raw()
+    )
+}
+
+/// A `hand_reported` line (M7's `sense1b3`): a hand at a Stake, which its seat
+/// is told of and which is no mark against the Stake.
+fn hand_reported_line(event: &Event, seat: &str) -> String {
+    use pharmakos_sim::events::{HandReport, NewsLine};
+    match NewsLine::of_value(event.value).and_then(|line| HandReport::of_detail(line.detail)) {
+        Some(HandReport { by, machine }) => hand_seen(by, machine, seat),
+        None => format!(
+            "A hand was seen at a Stake of {seat} that this build does not name (code {}).",
+            event.value
+        ),
+    }
+}
+
+/// The line of an attack that ended for a reason that tells of the enemy, told to
+/// a seat whose force has not brought it ([`crate::held::Part::Both`]).
+#[must_use]
+pub(crate) fn attack_over(event: &Event) -> String {
+    match event.seat {
+        Some(seat) => format!("An Attack beacon of seat {} ended its attack.", seat.raw()),
+        None => String::from("An Attack beacon ended its attack."),
+    }
+}
+
+/// The line of a loss nobody saw, `event` being the world's own of it: its seat
+/// is told that the thing is gone, and not where or when.
+#[must_use]
+pub(crate) fn lost_untold(event: &Event) -> String {
+    use pharmakos_sim::events::ContactKind;
+    let kind = event.subject.and_then(|subject| {
+        let kind = match event.kind {
+            EventKind::BeaconDestroyed => 0,
+            _ => u8::try_from(event.value).ok()?,
+        };
+        ContactKind::of_tag(subject.tag(), kind)
+    });
+    let what = match kind {
+        Some(kind) => capitalise(&a_machine(contact_noun(kind))),
+        None => String::from("Something this build does not name"),
+    };
+    match event.seat {
+        Some(seat) => format!("{what} of seat {} was lost out of touch.", seat.raw()),
+        None => format!("{what} was lost out of touch."),
+    }
+}
+
+/// A `loss_reported` line (M7's `sense1b3`): what of `seat`'s fell, told by who
+/// saw it.
+fn loss_reported_line(event: &Event, seat: &str) -> String {
+    use pharmakos_sim::events::{ContactKind, NewsLine};
+    let kind = NewsLine::of_value(event.value).and_then(|line| {
+        u8::try_from(line.detail)
+            .ok()
+            .and_then(|kind| ContactKind::of_tag(event.subject?.tag(), kind))
+    });
+    match kind {
+        Some(kind) => format!(
+            "{} of {seat} was seen destroyed.",
+            capitalise(&a_machine(contact_noun(kind)))
+        ),
+        None => format!(
+            "Something of {seat} that this build does not name was seen destroyed (code {}).",
+            event.value
+        ),
+    }
+}
+
+/// A `stake_scanned` line (M6's `tamp1`): what the scan found, which it
+/// mended, and whether it ended a doubt (`study.md`, section 3.8).
+fn stake_scanned_line(event: &Event, seat: &str) -> String {
+    use pharmakos_sim::tamper::ScanFound;
+    let Some(found) = ScanFound::of_value(event.value) else {
+        return format!(
+            "The commander of {seat} scanned a Stake and found something this build does not \
+             name (code {}).",
+            event.value
+        );
+    };
+    let guns = stripped_guns(found);
+    let opening = format!("The commander of {seat} scanned a Stake");
+    match (guns.is_empty(), found.doubt) {
+        (true, false) => format!("{opening} and found nothing."),
+        (true, true) => format!(
+            "{opening} and found no machine stripped. It is no longer in doubt, and its run \
+             starts again."
+        ),
+        (false, doubt) => format!(
+            "{opening} and found stripped: {}. Each runs what its Stake installed for it again{}, \
+             and the Stake's run starts again.",
+            guns.join(", "),
+            if doubt {
+                ", the Stake is no longer in doubt"
+            } else {
+                ""
+            }
+        ),
+    }
+}
+
+/// The guns a scan found stripped, each kind with its count: "2 Sentries",
+/// "1 Mortar", "the core's own gun".
+fn stripped_guns(found: pharmakos_sim::tamper::ScanFound) -> Vec<String> {
+    let mut guns: Vec<String> = [
+        ("Sentry", "Sentries", found.sentries),
+        ("Autocannon", "Autocannons", found.autocannons),
+        ("Mortar", "Mortars", found.mortars),
+    ]
+    .into_iter()
+    .filter(|(_, _, count)| *count > 0)
+    .map(|(one, many, count)| format!("{count} {}", if count == 1 { one } else { many }))
+    .collect();
+    if found.core {
+        guns.push(String::from("the core's own gun"));
+    }
+    guns
 }
 
 /// Why a Build target waits, or was not written, in the player's words
@@ -327,6 +650,9 @@ pub const fn target_wait(reason: pharmakos_sim::mandate::TargetBlocked) -> &'sta
         }
         TargetBlocked::Walled => "a wall tops its column, and a structure stands only on ground",
         TargetBlocked::NoGround => "its column holds no ground a structure can stand on",
+        TargetBlocked::CutUnseen => {
+            "its cable is cut and nobody has seen where, so its crew walks the run and looks"
+        }
     }
 }
 
@@ -349,6 +675,25 @@ pub const READING_UNANSWERED_IN_ARC: &str = "unanswered motion in arc";
 /// A card's reading `marked_in_range` (S4's slice 3), as the recap names it.
 pub const READING_MARKED_IN_RANGE: &str = "a marked contact in range";
 
+/// The reading `motion_in_reach`, in the player's words (M3): a gun with no
+/// arc reads all the way round.
+pub const READING_MOTION_IN_REACH: &str = "motion in reach";
+
+/// The reading `unanswered_in_reach`, in the player's words (M3).
+pub const READING_UNANSWERED_IN_REACH: &str = "unanswered motion in reach";
+
+/// The reading `stranger_in_holding`, in the player's words (M5, the arming
+/// alg).
+pub const READING_STRANGER_IN_HOLDING: &str = "a stranger in the holding";
+
+/// The reading `unconfirmed_in_range`, in the player's words (M6): no gun
+/// fires on one, so no fire line says it.
+pub const READING_UNCONFIRMED_IN_RANGE: &str = "an unconfirmed contact in range";
+
+/// The reading `structure_in_sight`, in the player's words (M7): no gun fires
+/// on one by a card that sees it, so no fire line says it.
+pub const READING_STRUCTURE_IN_SIGHT: &str = "an enemy building or Stake in sight";
+
 /// A card's reading, from the id a `fired_on_card` value carries in bits
 /// 24-31 (`pharmakos_sim::rote::Reading::id`), which the sim writes on every
 /// line; an id this build does not name, 0 among them, is said as the code
@@ -365,6 +710,11 @@ pub fn reading_words(reading: i64) -> String {
         Some(Reading::Answered) => String::from(READING_ANSWERED),
         Some(Reading::UnansweredInArc) => String::from(READING_UNANSWERED_IN_ARC),
         Some(Reading::MarkedInRange) => String::from(READING_MARKED_IN_RANGE),
+        Some(Reading::MotionInReach) => String::from(READING_MOTION_IN_REACH),
+        Some(Reading::UnansweredInReach) => String::from(READING_UNANSWERED_IN_REACH),
+        Some(Reading::StrangerInHolding) => String::from(READING_STRANGER_IN_HOLDING),
+        Some(Reading::UnconfirmedInRange) => String::from(READING_UNCONFIRMED_IN_RANGE),
+        Some(Reading::StructureInSight) => String::from(READING_STRUCTURE_IN_SIGHT),
         None => format!("a reading this build does not name (code {reading})"),
     }
 }
@@ -382,7 +732,7 @@ pub const fn grade_name(grade: pharmakos_sim::holdfast::Grade) -> &'static str {
 /// A `card_skipped` line (S4's slice 2; `holdfast.md`, section 13: "Sentry 4
 /// at B3 saw a Raider at 4:20 and stayed quiet: card 2 needs Vouched; B3 is
 /// Unkeyed"). The contact was seen by the machine's seat, as every contact
-/// its sensor reads is, so its kind is told.
+/// its sensor reads is, so its kind is told; the machine is named (M3).
 fn card_skipped_line(event: &Event) -> String {
     let seat = match event.seat {
         Some(id) => format!("seat {}", id.raw()),
@@ -391,7 +741,7 @@ fn card_skipped_line(event: &Event) -> String {
     };
     let Some(skipped) = pharmakos_sim::events::CardSkipped::of_value(event.value) else {
         return format!(
-            "A Sentry of {seat} skipped a card, told in a form this build does not read (code {}).",
+            "A gun of {seat} skipped a card, told in a form this build does not read (code {}).",
             event.value
         );
     };
@@ -405,8 +755,8 @@ fn card_skipped_line(event: &Event) -> String {
         "another seat's"
     };
     format!(
-        "A Sentry of {seat} saw {whose} {contact} and stayed quiet: card {} needs {}, and its \
-         Stake is {}.",
+        "{} saw {whose} {contact} and stayed quiet: card {} needs {}, and its Stake is {}.",
+        gun_of(Some(skipped.machine), &seat),
         skipped.place,
         grade_name(skipped.needs),
         grade_name(skipped.in_force)
@@ -414,9 +764,9 @@ fn card_skipped_line(event: &Event) -> String {
 }
 
 /// A `challenge_read` line (decisions-log item 264; `holdfast.md`, section
-/// 4): a Sentry's challenge ran its time, and the contact answered or did
-/// not. The contact was seen by the Sentry's seat, as every contact it
-/// challenges is, so its kind is told.
+/// 4): a gun's challenge ran its time, and the contact answered or did
+/// not. The contact was seen by the gun's seat, as every contact it
+/// challenges is, so its kind is told; the machine is named (M3).
 fn challenge_read_line(event: &Event) -> String {
     let seat = match event.seat {
         Some(id) => format!("seat {}", id.raw()),
@@ -425,14 +775,11 @@ fn challenge_read_line(event: &Event) -> String {
     };
     let Some(read) = pharmakos_sim::events::ChallengeRead::of_value(event.value) else {
         return format!(
-            "A Sentry of {seat} read a challenge, told in a form this build does not read (code {}).",
+            "A gun of {seat} read a challenge, told in a form this build does not read (code {}).",
             event.value
         );
     };
-    let contact = match pharmakos_sim::tables::UnitKind::from_id(read.contact_kind) {
-        Some(kind) => unit_noun(kind).to_owned(),
-        None => String::from("a unit this build does not name"),
-    };
+    let contact = contact_noun(read.contact);
     let whose = if event.seat == Some(read.contact_seat) {
         "its own seat's"
     } else {
@@ -443,12 +790,16 @@ fn challenge_read_line(event: &Event) -> String {
     } else {
         "and no answer came"
     };
-    format!("A Sentry of {seat} challenged {whose} {contact}, {answer}.")
+    format!(
+        "{} challenged {whose} {contact}, {answer}.",
+        gun_of(Some(read.machine), &seat)
+    )
 }
 
 /// A `mark_posted` line (S4's slice 3): "A Sentry of seat 0 marked another
-/// seat's raider for its network." The contact was seen by the Sentry's
-/// seat, as every contact it marks is, so its kind is told.
+/// seat's raider for its network." The contact was seen by the gun's seat,
+/// as every contact it marks is, so its kind is told, a structure's and a
+/// Stake's as a unit's is (M7); the machine is named (M3).
 fn mark_posted_line(event: &Event) -> String {
     let seat = match event.seat {
         Some(id) => format!("seat {}", id.raw()),
@@ -457,49 +808,178 @@ fn mark_posted_line(event: &Event) -> String {
     };
     let Some(read) = pharmakos_sim::events::ChallengeRead::of_value(event.value) else {
         return format!(
-            "A Sentry of {seat} posted a mark, told in a form this build does not read (code {}).",
+            "A gun of {seat} posted a mark, told in a form this build does not read (code {}).",
             event.value
         );
     };
-    let contact = match pharmakos_sim::tables::UnitKind::from_id(read.contact_kind) {
-        Some(kind) => unit_noun(kind).to_owned(),
-        None => String::from("a unit this build does not name"),
-    };
+    let contact = contact_noun(read.contact);
     let whose = if event.seat == Some(read.contact_seat) {
         "its own seat's"
     } else {
         "another seat's"
     };
-    format!("A Sentry of {seat} marked {whose} {contact} for its network.")
+    format!(
+        "{} marked {whose} {contact} for its network.",
+        gun_of(Some(read.machine), &seat)
+    )
+}
+
+/// A contact's name inside a sentence (M7): a unit's noun ([`unit_noun`]), a
+/// structure's title, or "Stake".
+fn contact_noun(kind: pharmakos_sim::events::ContactKind) -> &'static str {
+    use pharmakos_sim::events::ContactKind;
+    match kind {
+        ContactKind::Unit(kind) => unit_noun(kind),
+        ContactKind::Structure(kind) => pharmakos_plan_core::vocabulary::blueprint_title(kind),
+        ContactKind::Stake => "Stake",
+    }
+}
+
+/// A machine's name as a line says it (M3; decisions-log item 299): a
+/// structure's title with its capital (decisions-log item 301 (3)), and the
+/// core's gun in lower case, which is no structure.
+#[must_use]
+pub const fn machine_title(machine: pharmakos_sim::rote::Machine) -> &'static str {
+    use pharmakos_sim::rote::Machine;
+    use pharmakos_sim::tables::StructureKind;
+    match machine {
+        Machine::Core => "core gun",
+        Machine::Structure(StructureKind::Sentry) => "Sentry",
+        Machine::Structure(StructureKind::Autocannon) => "Autocannon",
+        Machine::Structure(StructureKind::Mortar) => "Mortar",
+        // `Machine::of_kind` makes no other; a line naming one says so.
+        Machine::Structure(_) => "machine",
+    }
+}
+
+/// The lead of a gun's line: "A Sentry of seat 0", "An Autocannon of seat
+/// 1", "A core gun of seat 2", and, for a machine this build does not name,
+/// "A gun of seat 0 (a machine this build does not name)".
+fn gun_of(machine: Option<pharmakos_sim::rote::Machine>, seat: &str) -> String {
+    match machine {
+        Some(machine) => {
+            let title = machine_title(machine);
+            let article = if title.starts_with('A') { "An" } else { "A" };
+            format!("{article} {title} of {seat}")
+        }
+        None => format!("A gun of {seat} (a machine this build does not name)"),
+    }
+}
+
+/// What fired a shell, from its `Armament` byte, as a line names it: a
+/// structure's title, a unit kind's title, or the core's gun.
+fn armament_title(id: i64) -> String {
+    use pharmakos_sim::tables::Armament;
+    let named = match u8::try_from(id) {
+        Ok(byte) => Armament::from_id(byte),
+        Err(_) => None,
+    };
+    match named {
+        Some(Armament::Core) => String::from(machine_title(pharmakos_sim::rote::Machine::Core)),
+        Some(Armament::Structure(kind)) => match pharmakos_sim::rote::Machine::of_kind(kind) {
+            Some(machine) => String::from(machine_title(machine)),
+            None => String::from("structure"),
+        },
+        Some(Armament::Unit(kind)) => String::from(unit_title(kind)),
+        None => format!("weapon this build does not name (code {id})"),
+    }
+}
+
+/// A `blast_hit_own` line (M3; decisions-log item 301 (4)): "A Mortar shell
+/// of seat 0 hit two of its own seat's assets in its blast." The count is in
+/// the value's low 16 bits and the armament in bits 16-23.
+fn blast_hit_own_line(event: &Event, seat: &str) -> String {
+    let own = event.value & 0xFFFF;
+    let what = armament_title((event.value >> 16) & 0xFF);
+    let assets = match u32::try_from(own) {
+        Ok(1) => String::from("one of its own seat's assets"),
+        Ok(many) => format!("{} of its own seat's assets", number_word(many)),
+        Err(_) => format!("{own} of its own seat's assets"),
+    };
+    let article = if what.starts_with(['A', 'a']) {
+        "An"
+    } else {
+        "A"
+    };
+    format!("{article} {what} shell of {seat} hit {assets} in its blast.")
+}
+
+/// An `own_fire` line (M5; `study.md` section 3.4): the House at the
+/// machine's Stake logged a hit on the seat's own, which is no mark against
+/// the Stake. A shot names its card and what it hit; a blast, whose shell
+/// does not carry its card, how many of the seat's own it held.
+fn own_fire_line(event: &Event, seat: &str) -> String {
+    let Some(own) = pharmakos_sim::events::OwnFire::of(event.value) else {
+        return format!(
+            "The Proving House at a Stake of {seat} logged own fire this build cannot read (code {}). Own fire is no mark against the Stake.",
+            event.value
+        );
+    };
+    let gun = gun_of(Some(own.machine), seat);
+    let hit = if let Some(reading) = own.reading {
+        let target = match pharmakos_sim::tables::UnitKind::from_id(own.target_kind) {
+            Some(kind) => unit_noun(kind).to_owned(),
+            None => String::from("a unit this build does not name"),
+        };
+        format!(
+            "{gun} fired on card {} ({}) at its own seat's {target}",
+            own.card,
+            reading_words(i64::from(reading.id()))
+        )
+    } else {
+        let assets = match own.own {
+            1 => String::from("one of its own seat's assets"),
+            many => format!("{} of its own seat's assets", number_word(u32::from(many))),
+        };
+        format!("{gun} hit {assets} in a shell's blast")
+    };
+    format!(
+        "The Proving House at a Stake of {seat} logged own fire. {hit}. Own fire is no mark against the Stake."
+    )
 }
 
 /// What a `fired_on_card` event's value holds, by the sim's layout
 /// (`pharmakos_sim::events::EventKind::FiredOnCard`): the card in the low
-/// byte, the target's unit kind in the next and the target's seat in the
-/// third, and the card's reading in the fourth (S4's slice 2). Each as the
+/// byte, the target's kind in the next and the target's seat in the third,
+/// and the card's reading in the fourth (S4's slice 2), and from M3 the
+/// machine that fired ([`pharmakos_sim::events::machine_at`]), and from M7
+/// which of a unit, a structure and a Stake the target is
+/// ([`pharmakos_sim::events::ContactKind::at`]). The numbers each as the
 /// number it is; a reader that wants a `u8` asks for one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CardFire {
     /// The card that fired: its place in the rote, from 1.
     pub card: i64,
-    /// The unit kind fired on, the sim's id.
-    pub target_kind: i64,
-    /// The seat of the unit fired on.
+    /// What was fired on: a unit on a line written before M7, and `None` for
+    /// a kind this build does not name.
+    pub target: Option<pharmakos_sim::events::ContactKind>,
+    /// The seat of what was fired on.
     pub target_seat: i64,
     /// The card's reading, `pharmakos_sim::rote::Reading::id`
     /// ([`reading_words`]).
     pub reading: i64,
+    /// The machine that fired: a Sentry on a line written before M3, and
+    /// `None` for one this build does not name.
+    pub machine: Option<pharmakos_sim::rote::Machine>,
 }
 
 impl CardFire {
-    /// The three fields of `value`.
+    /// The fields of `value`.
     #[must_use]
-    pub const fn of(value: i64) -> CardFire {
+    pub fn of(value: i64) -> CardFire {
         CardFire {
             card: value & 0xFF,
-            target_kind: (value >> 8) & 0xFF,
+            target: pharmakos_sim::events::ContactKind::at(
+                value,
+                pharmakos_sim::events::FIRED_ON_CARD_KIND_SHIFT,
+                pharmakos_sim::events::FIRED_ON_CARD_CLASS_SHIFT,
+            ),
             target_seat: (value >> 16) & 0xFF,
             reading: (value >> 24) & 0xFF,
+            machine: pharmakos_sim::events::machine_at(
+                value,
+                pharmakos_sim::events::FIRED_ON_CARD_MACHINE_SHIFT,
+            ),
         }
     }
 }
@@ -513,6 +993,24 @@ fn facing_name(value: i64) -> String {
         2 => String::from("south"),
         3 => String::from("west"),
         other => format!("a way this build does not name (code {other})"),
+    }
+}
+
+/// A study line's name (M5), by the sim's id: an id it does not name is said
+/// as the code it is, in the words every other unknown value of the feed
+/// takes ("this build does not name (code N)").
+pub(crate) fn line_name(id: i64) -> String {
+    match u8::try_from(id)
+        .ok()
+        .and_then(pharmakos_sim::study::Line::from_id)
+    {
+        Some(pharmakos_sim::study::Line::Judgement) => {
+            format!("the {} line", pharmakos_plan_core::strings::LINE_JUDGEMENT)
+        }
+        Some(pharmakos_sim::study::Line::Kin) => {
+            format!("the {} line", pharmakos_plan_core::strings::LINE_KIN)
+        }
+        None => format!("a line this build does not name (code {id})"),
     }
 }
 
@@ -533,14 +1031,16 @@ fn licence_name(value: i64) -> String {
 /// A licence's name in the player's words: the title of the structure the
 /// licence lets a seat queue, as plan-core's blueprint list spells it (the
 /// vocabulary's and the view's one spelling, so the recap, the feed and the
-/// view cannot name one structure two ways; the review of #212). `None` for
-/// the enum's unspecified zero, and for any licence no blueprint names.
+/// view cannot name one structure two ways; the review of #212), or for a
+/// licence research grants, plan-core's word for it (M5). `None` for the
+/// enum's unspecified zero.
 #[must_use]
 pub fn licence_title(licence: pharmakos_proto::gp::v1::Licence) -> Option<&'static str> {
     pharmakos_plan_core::vocabulary::blueprints_by_slot()
         .into_iter()
         .find(|blueprint| blueprint.licence == Some(licence))
         .map(|blueprint| blueprint.title)
+        .or_else(|| pharmakos_plan_core::vocabulary::studied_licence_title(licence))
 }
 
 // ---------------------------------------------------------------------------
@@ -677,6 +1177,10 @@ pub fn caption(
             format!("{} raider is on its way.", whose(owner))
         }
         Caption::Breach { owner } => format!("{} charge cut a breach.", whose(owner)),
+        Caption::Homecoming { stake } => format!(
+            "News came home to {}.",
+            pharmakos_sim::tables::own_beacon_name(stake)
+        ),
     }
 }
 
@@ -986,8 +1490,8 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
             "that Stake holds no hand vouch, and only a Stake vouched by hand may be put on the \
              roll"
         }
-        StepFailure::NoPath => "the commander could not reach its target",
-        StepFailure::OutOfRange => "the commander left the beacon's range mid-visit",
+        StepFailure::NoPath => "your seat knew of no way to the commander's target",
+        StepFailure::OutOfRange => "the commander left reach of its target mid-visit",
         StepFailure::BeaconGone => "the beacon it was visiting is gone",
         StepFailure::IllegalSite => {
             "it found no legal site: what it matched had no site the seat may place on within \
@@ -1016,13 +1520,16 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
         StepFailure::NotLicensed => "the seat does not hold the licence that structure needs",
         StepFailure::NoStructureRoom => "the seat has no room for another structure",
         StepFailure::NoSuchMachine => {
-            "no Sentry of that beacon's stands where the row said to turn one, so nothing was \
-             installed"
+            "no machine of that beacon's that the row could work on stands where it said, so \
+             nothing was done"
         }
         StepFailure::RoteUnwritten => "the rote could not be stored, so nothing was installed",
         StepFailure::NoStructureThere => {
             "no structure of that beacon's stands on the column the row named, so nothing was \
              recycled"
+        }
+        StepFailure::TamperBroken => {
+            "the work at an enemy's machines was broken, so nothing was done and the time is lost"
         }
     }
 }
@@ -1166,13 +1673,142 @@ pub fn this_round(reads: &[RoundRead<'_>]) -> Option<String> {
 
 /// The one line a seat's Survey refreshes of one tick are said in, when there
 /// is more than one: how many, and the oldest memory one replaced (item 155
-/// (3) 6: one line a sighting flooded the feed).
+/// (3) 6: one line a sighting flooded the feed); `by_scouts` where a Survey scout
+/// brought each of them ([`pharmakos_sim::events::Event::knower`]).
 #[must_use]
-pub fn sightings_refreshed(seat: SeatId, count: usize, oldest_ms: i64) -> String {
+pub fn sightings_refreshed(seat: SeatId, count: usize, oldest_ms: i64, by_scouts: bool) -> String {
+    let seat = seat.raw();
+    if by_scouts {
+        format!(
+            "Survey scouts of seat {seat} refreshed {count} sightings, the oldest {oldest_ms} ms \
+             old."
+        )
+    } else {
+        format!(
+            "Fresher word of {count} sightings reached seat {seat}, the oldest {oldest_ms} ms old."
+        )
+    }
+}
+
+/// When a seat was told a report and when what it tells was seen, both on the
+/// segment's clock, where the two differ (`docs/design/sensing.md`, section
+/// 7).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ReportTimes {
+    /// When the seat was told.
+    pub told: Ms,
+    /// When it was seen: before `told`, and below zero for a look taken before
+    /// the Push began, by a scout out across rounds or a cut-off group.
+    pub seen: Ms,
+    /// Whether the report is of several looks, `seen` then being the first's.
+    pub several: bool,
+}
+
+/// When a report was seen, in words, where they read apart from when it was
+/// told: "seen at 3:40". Both are said in whole seconds, so two times of one
+/// second read the same, and `None` says there is no second time to give; the
+/// wire keeps both to the tick (`Event.seen_ms`). A look from before the Push
+/// is always apart from a telling in it.
+fn seen_apart(times: ReportTimes) -> Option<String> {
+    let ReportTimes {
+        told,
+        seen,
+        several,
+    } = times;
+    let word = if several { "the first seen" } else { "seen" };
+    if seen < Ms::ZERO {
+        let before = seen.raw().unsigned_abs();
+        return Some(if before < 1000 {
+            format!("{word} just before the Push began")
+        } else {
+            format!("{word} {} before the Push began", whole_seconds_ago(before))
+        });
+    }
+    let at = clock(seen);
+    (at != clock(told)).then(|| format!("{word} at {at}"))
+}
+
+/// Both times of a report, the one entry the feed and the recap say them by:
+/// "Reported at 5:10, seen at 3:40", or the telling alone where the two read
+/// the same, "Reported at 5:10" ([`seen_apart`]).
+#[must_use]
+pub fn reported_times(times: ReportTimes) -> String {
+    let told = clock(times.told);
+    match seen_apart(times) {
+        Some(seen) => format!("Reported at {told}, {seen}"),
+        None => format!("Reported at {told}"),
+    }
+}
+
+/// A feed line whose seat was told it later than it was seen: `line`, a whole
+/// sentence, and then both times ([`reported_times`]). Where the two read the
+/// same the line is left as it is, since the feed dates every line.
+#[must_use]
+pub fn with_times(line: &str, times: ReportTimes) -> String {
+    if seen_apart(times).is_none() {
+        return line.to_owned();
+    }
+    format!("{line} {}.", reported_times(times))
+}
+
+/// The recap's line for an enemy beacon its seat was told of later than it was
+/// seen, and where, where the seat was told the place.
+#[must_use]
+pub fn recap_found_late(times: ReportTimes, at: Option<[i32; 3]>) -> String {
+    let place = match at {
+        Some([x, y, z]) => format!(" at ({x}, {y}, {z})"),
+        None => String::new(),
+    };
+    format!("{}: an enemy beacon{place}.", reported_times(times))
+}
+
+/// The recap's line for the sightings one tick's reports refreshed, `looks` of
+/// them, told later than they were seen.
+#[must_use]
+pub fn recap_refreshed_late(times: ReportTimes, looks: u32) -> String {
     format!(
-        "Survey scouts of seat {} refreshed {count} sightings, the oldest {oldest_ms} ms old.",
-        seat.raw()
+        "{}: {} refreshed.",
+        reported_times(times),
+        count(looks, "sighting", "sightings")
     )
+}
+
+/// The recap's sentence after its late reports when there are more than it
+/// lists, as [`recap_sentry_fire_unlisted`] is for the guns.
+#[must_use]
+pub fn recap_reports_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
+    format!("Those are the first {listed} late reports; {more} more are not listed here.")
+}
+
+/// The briefing's sentence for the seat's own units that are out, each row its
+/// home Stake's name, its kind, how many and how long ago the first of them
+/// left, and `more` rows not listed (`docs/design/sensing.md`, sections 3.2 and
+/// 7). It never says what they have seen; `None` while none is out.
+#[must_use]
+pub fn units_out(rows: &[(String, UnitKind, u32, u32)], more: usize) -> Option<String> {
+    if rows.is_empty() {
+        return None;
+    }
+    let listed = rows
+        .iter()
+        .map(|(stake, kind, out, longest_ms)| {
+            let one = unit_noun(*kind);
+            let gone = whole_seconds_ago(*longest_ms);
+            let units = count(*out, one, &format!("{one}s"));
+            if *out == 1 {
+                format!("{units} of {stake}, gone {gone}")
+            } else {
+                format!("{units} of {stake}, the first gone {gone}")
+            }
+        })
+        .collect::<Vec<String>>()
+        .join("; ");
+    let rest = match more {
+        0 => String::new(),
+        1 => String::from("; and 1 more group"),
+        many => format!("; and {many} more groups"),
+    };
+    Some(format!("Still out, their news not in yet: {listed}{rest}."))
 }
 
 /// A step's or a rule's number as the playbook's own prose gives it: the sim's
@@ -1308,37 +1944,52 @@ pub fn memo_first_licence(vents: core::num::NonZeroU32, title: &str) -> String {
     )
 }
 
-/// The first friendly fire's memo (S4's plan, step 2): why a Sentry fired on
-/// the seat's own unit, what to do about it, and what the rules table's
-/// `structures.sentry_fires_on_own_keybearer` says of the Keybearer
-/// (decisions-log item 229, point 70), so the memo says this build's rule
-/// and never one of its own.
+/// The first friendly fire's memo (S4's plan, step 2; every gun from M3,
+/// decisions-log items 299 and 301): why a gun fired on the seat's own unit
+/// or a shell's blast hit the seat's own, what to do about it, and what the
+/// rules table's `structures.sentry_fires_on_own_keybearer` says of the
+/// Keybearer (decisions-log item 229, point 70), so the memo says this
+/// build's rule and never one of its own.
 #[must_use]
 pub fn memo_friendly_fire(fires_on_own_keybearer: bool) -> String {
     let keybearer = if fires_on_own_keybearer {
-        "It fires on your Keybearer too."
+        "Your guns fire on your Keybearer too."
     } else {
-        "It holds its fire for your Keybearer alone."
+        "No gun of yours fires on your Keybearer or puts it in a blast."
     };
     format!(
-        "Notice of fire. Your Sentry fired on one of your own units. Its sensor reads motion in \
-         the quarter it faces and not whose unit moves. Turn it away from the ground your units \
-         cross, or raise it where they do not walk. {keybearer}"
+        "Notice of fire. Your gun fired on your own. A gun's sensor reads motion, not whose unit \
+         moves, and a shell hits everything in its blast. Give the gun a card that waits for an \
+         answer, turn a Sentry away from the ground your units cross, or keep your units clear \
+         of where it fires. {keybearer}"
     )
 }
 
-/// The recap's line for one of the seat's own Sentries and one card of its
-/// rote (S4's plan, step 2: "the recap names the Sentry, the card and the
-/// reading"): where the Sentry stands, in whole voxels, the card, its reading
-/// and how often the gun opened fire on a unit of the seat's own (`own`) and
-/// of another seat's (`other`). What is counted is the gun opening fire, the
-/// sim's `fired_on_card`: its first shot at a target since it rested, since
-/// it fired on another, or since the Push began, and not each shot.
+/// The recap's line for one of the seat's own guns and one card of its rote
+/// (S4's plan, step 2: "the recap names the Sentry, the card and the
+/// reading"; every gun from M3): which gun (`machine`,
+/// `pharmakos_sim::rote::Machine::id`), where it stands, in whole voxels,
+/// the card, its reading and how often the gun opened fire on a unit of the
+/// seat's own (`own`) and of another seat's (`other`). What is counted is
+/// the gun opening fire, the sim's `fired_on_card`: its first shot at a
+/// target since it rested, since it fired on another, or since the Push
+/// began, and not each shot.
 #[must_use]
-pub fn recap_sentry_fire(at: [i32; 3], card: u8, reading: u8, own: u32, other: u32) -> String {
+pub fn recap_sentry_fire(
+    machine: u8,
+    at: [i32; 3],
+    card: u8,
+    reading: u8,
+    own: u32,
+    other: u32,
+) -> String {
     let [x, y, z] = at;
     let reading = reading_words(i64::from(reading));
-    let lead = format!("Your Sentry at ({x}, {y}, {z}) opened fire on card {card} ({reading})");
+    let gun = match pharmakos_sim::rote::Machine::from_id(machine) {
+        Some(named) => String::from(machine_title(named)),
+        None => format!("gun this build does not name (code {machine})"),
+    };
+    let lead = format!("Your {gun} at ({x}, {y}, {z}) opened fire on card {card} ({reading})");
     let times = |many: u32| match many {
         1 => String::from("once"),
         2 => String::from("twice"),
@@ -1358,14 +2009,408 @@ pub fn recap_sentry_fire(at: [i32; 3], card: u8, reading: u8, own: u32, other: u
     }
 }
 
-/// The recap's sentence after its Sentry lines when the seat's Sentries
-/// have more than the recap lists: `listed` were said and `more` were not.
-/// The recap's prose is bounded, and what it leaves out is counted.
+/// The recap's sentence after its gun lines when the seat's guns have more
+/// than the recap lists: `listed` were said and `more` were not. The recap's
+/// prose is bounded, and what it leaves out is counted.
 #[must_use]
 pub fn recap_sentry_fire_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
+    format!("Those are the first {listed} of your guns' lines; {more} more are not listed here.")
+}
+
+/// The recap's line for the seat's shells of one armament whose blasts hit
+/// its own (M3; decisions-log item 301 (4)): `shells` blasts held the seat's
+/// own assets, `hits` of them in all, an asset counted once a blast. Both
+/// counts are said in one voice: in words to ten, in numerals past it
+/// ("three times, in two blasts"; "40 times, in 12 blasts").
+#[must_use]
+pub fn recap_blast_own(armament: u8, shells: u32, hits: u32) -> String {
+    let what = armament_title(i64::from(armament));
+    let blasts = match shells {
+        1 => String::from("one blast"),
+        many => format!("{} blasts", number_word(many)),
+    };
+    let times = match hits {
+        1 => String::from("once"),
+        2 => String::from("twice"),
+        many => format!("{} times", number_word(many)),
+    };
+    format!("Your {what} shells hit your own assets {times}, in {blasts}.")
+}
+
+/// The recap's line for the wards that lost their cover at one moment under
+/// one guarantor (M4's surety; `holdfast.md`, sections 7 and 13; decisions-log
+/// item 321): `guarantor` and `wards` by the seat's own names, `at` game time
+/// since the Push began, and whether the guarantor had fallen or stood with
+/// its holding no longer reaching them (`Guarantor b_01 fell at 4:12: b_03
+/// and b_04 dropped to Unkeyed.`).
+#[must_use]
+pub fn recap_ward_drop(guarantor: &str, fell: bool, at: Ms, wards: &[String]) -> String {
+    let (names, pronoun) = match wards.split_last() {
+        None => (String::from("no ward"), "it"),
+        Some((last, [])) => (last.clone(), "it"),
+        Some((last, rest)) => (format!("{} and {last}", rest.join(", ")), "they"),
+    };
+    let at = clock(at);
+    if fell {
+        format!("Guarantor {guarantor} fell at {at}: {names} dropped to Unkeyed.")
+    } else {
+        format!(
+            "At {at} guarantor {guarantor}'s holding stopped covering {names}: {pronoun} dropped \
+             to Unkeyed."
+        )
+    }
+}
+
+/// The recap's sentence after its ward lines when more moments dropped wards
+/// than the recap lists, as [`recap_sentry_fire_unlisted`] is for the guns.
+#[must_use]
+pub fn recap_ward_drops_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
+    format!("Those are the first {listed} of your wards' lines; {more} more are not listed here.")
+}
+
+/// A Stake as a study line of the recap names it: its own name, or "a
+/// fallen Stake" where it no longer stood when the Ledger told it.
+fn stake_said(stake: Option<&str>) -> String {
+    match stake {
+        Some(name) => String::from(name),
+        None => String::from("a fallen Stake"),
+    }
+}
+
+/// `items` joined as the recap writes a list: "a", "a and b", "a, b and c".
+fn and_list(items: &[String]) -> String {
+    match items.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The recap's line for what the Ledger entered on one of the seat's lines
+/// at the settlement (M5's `study4`; `study.md` section 4): the proof and the
+/// steps it granted, each step also told by its licence.
+#[must_use]
+pub fn recap_study_entered(line: pharmakos_sim::study::Line, proof: u64, steps: u8) -> String {
+    let line = line_name(i64::from(line.id()));
+    match steps {
+        0 => format!("The Ledger entered {proof} proof on {line}, not enough for a step yet."),
+        1 => format!("The Ledger entered {proof} proof on {line} and granted one step."),
+        many => format!("The Ledger entered {proof} proof on {line} and granted {many} steps."),
+    }
+}
+
+/// `listed`, and then `more` of `what` not listed, joined as the recap
+/// writes a list: the recap names at most a page of each kind (M5's
+/// `study4`).
+fn listed_and_more(mut listed: Vec<String>, more: usize, what: (&str, &str)) -> String {
+    match more {
+        0 => {}
+        1 => listed.push(format!("1 more {}", what.0)),
+        many => listed.push(format!("{many} more {}", what.1)),
+    }
+    and_list(&listed)
+}
+
+/// The recap's line for the seat's clean books at the settlement: each
+/// Stake with the proof each of its benches on an open line gained, kept
+/// (M5's `study4`), and `more` Stakes not listed.
+#[must_use]
+pub fn recap_clean_books(books: &[(Option<&str>, u64)], more: usize) -> String {
+    let listed: Vec<String> = books
+        .iter()
+        .map(|(stake, proof)| format!("{} ({proof} proof on each bench, kept)", stake_said(*stake)))
+        .collect();
     format!(
-        "Those are the first {listed} of your Sentries' lines; {more} more are not listed here."
+        "The Ledger found a clean book at {}.",
+        listed_and_more(listed, more, ("Stake", "Stakes"))
     )
+}
+
+/// The recap's line for the challenges the seat's machines passed in the
+/// Push: each Stake with how many, and how many of them were kept, and
+/// `more` Stakes not listed.
+#[must_use]
+pub fn recap_challenges(rows: &[(Option<&str>, u32, u32)], more: usize) -> String {
+    let listed: Vec<String> = rows
+        .iter()
+        .map(|(stake, passed, kept)| {
+            let kept = match (*kept, *passed) {
+                (0, 1) => String::from("loose"),
+                (1, 1) => String::from("kept"),
+                (0, _) => String::from("all loose"),
+                (kept, passed) if kept == passed => String::from("all kept"),
+                (kept, _) => format!("{kept} kept"),
+            };
+            format!("{passed} at {} ({kept})", stake_said(*stake))
+        })
+        .collect();
+    format!(
+        "Challenges passed: {}.",
+        listed_and_more(listed, more, ("Stake", "Stakes"))
+    )
+}
+
+/// The recap's line for the commander's countersigns in the Push: each
+/// Stake with the proof kept over its benches there, its loose proof and
+/// the countersign's own together, and `more` Stakes not listed.
+#[must_use]
+pub fn recap_countersigned(rows: &[(Option<&str>, u64)], more: usize) -> String {
+    let listed: Vec<String> = rows
+        .iter()
+        .map(|(stake, proof)| format!("{} ({proof} proof kept)", stake_said(*stake)))
+        .collect();
+    format!(
+        "Your commander countersigned {}.",
+        listed_and_more(listed, more, ("Stake", "Stakes"))
+    )
+}
+
+/// The recap's line for the benches that closed in the Push, each because
+/// its last House fell or was relined: each Stake and line, how many times
+/// if more than once, and the loose proof lost; and `more` benches not
+/// listed.
+#[must_use]
+pub fn recap_benches_closed(
+    rows: &[(Option<&str>, pharmakos_sim::study::Line, u32, u64)],
+    more: usize,
+) -> String {
+    let listed: Vec<String> = rows
+        .iter()
+        .map(|(stake, line, times, loose)| {
+            let times = match times {
+                1 => String::new(),
+                2 => String::from(", twice"),
+                many => format!(", {many} times"),
+            };
+            let lost = match loose {
+                0 => String::from("no loose proof lost"),
+                loose => format!("{loose} loose proof lost"),
+            };
+            format!(
+                "at {} on {}{times} ({lost})",
+                stake_said(*stake),
+                line_name(i64::from(line.id()))
+            )
+        })
+        .collect();
+    let opening = match (rows, more) {
+        ([(_, _, 1, _)], 0) => "A bench closed",
+        _ => "Benches closed",
+    };
+    format!(
+        "{opening} {}.",
+        listed_and_more(listed, more, ("bench", "benches"))
+    )
+}
+
+/// An enemy Stake as the recap names it: by the reader's handle for it, or
+/// "a Stake of theirs" where it holds none.
+fn their_stake(stake: Option<&str>) -> String {
+    match stake {
+        Some(name) => format!("their Stake {name}"),
+        None => String::from("a Stake of theirs"),
+    }
+}
+
+/// The recap's line for the seat's commander's finished work at an enemy's
+/// (M6's `tamp4a`; `study.md` section 4): what was stripped, where and when,
+/// and never whether a rote was installed there, as the feed's line.
+#[must_use]
+pub fn recap_tamper_done(
+    stripped: pharmakos_sim::tamper::Stripped,
+    stake: Option<&str>,
+    at: [i32; 3],
+    when: Ms,
+) -> String {
+    use pharmakos_sim::tamper::Stripped;
+    let [x, y, z] = at;
+    let (when, stake) = (clock(when), their_stake(stake));
+    match stripped {
+        Stripped::Machine(kind) => format!(
+            "At {when} your commander stripped the {} at ({x}, {y}, {z}), of {stake}.",
+            pharmakos_plan_core::vocabulary::blueprint_title(kind)
+        ),
+        Stripped::Stake => {
+            format!("At {when} your commander stripped {stake}, every machine there.")
+        }
+    }
+}
+
+/// The recap's line for the seat's commander's work at an enemy's that broke
+/// (M6's `tamp4a`): when, how much of it was left, and why.
+#[must_use]
+pub fn recap_tamper_broken(
+    broken: pharmakos_sim::tamper::Broken,
+    stake: Option<&str>,
+    when: Ms,
+) -> String {
+    let left = Ms::from_ticks(broken.left);
+    let left = if left.raw() < 1_000 {
+        String::from("less than a second")
+    } else {
+        clock(left)
+    };
+    let why = match broken.by {
+        Some(by) => format!(": {}", broken_by(by)),
+        None => String::new(),
+    };
+    format!(
+        "Your commander's work at {} was broken at {}, with {left} of it left{why}.",
+        their_stake(stake),
+        clock(when)
+    )
+}
+
+/// The recap's line for a mark against one of the seat's own Stakes (M6's
+/// `tamp4a`; `study.md` section 4): when, and whose hand was seen at what, or
+/// what the Stake's House logged.
+#[must_use]
+pub fn recap_marked(
+    mark: pharmakos_sim::tamper::Mark,
+    stake: Option<&str>,
+    at: [i32; 3],
+    when: Ms,
+) -> String {
+    use pharmakos_plan_core::vocabulary::blueprint_title;
+    use pharmakos_sim::tamper::Mark;
+    let [x, y, z] = at;
+    let opening = format!("A mark against {} at {}", stake_said(stake), clock(when));
+    match mark {
+        Mark::HandSeen {
+            by,
+            machine: Some(kind),
+        } => format!(
+            "{opening}: the commander of seat {} was seen at work at your {} at ({x}, {y}, {z}).",
+            by.raw(),
+            blueprint_title(kind)
+        ),
+        Mark::HandSeen { by, machine: None } => format!(
+            "{opening}: the commander of seat {} was seen at work at its key-core.",
+            by.raw()
+        ),
+        Mark::LogAnomaly {
+            machine: Some(kind),
+        } => format!(
+            "{opening}: its Proving House logged your {} at ({x}, {y}, {z}) running other than \
+             the rote installed for it.",
+            blueprint_title(kind)
+        ),
+        Mark::LogAnomaly { machine: None } => format!(
+            "{opening}: its Proving House logged the core's own gun running other than the rote \
+             installed for it."
+        ),
+    }
+}
+
+/// The recap's line for a scan of one of the seat's own Stakes (M6's
+/// `tamp4a`; `study.md` section 4): when, what it found stripped, and whether
+/// it ended a doubt.
+#[must_use]
+pub fn recap_scanned(
+    found: pharmakos_sim::tamper::ScanFound,
+    stake: Option<&str>,
+    when: Ms,
+) -> String {
+    let opening = format!("Scan at {} at {}", stake_said(stake), clock(when));
+    let guns = stripped_guns(found);
+    match (guns.is_empty(), found.doubt) {
+        (true, false) => format!("{opening}: it found nothing."),
+        (true, true) => format!("{opening}: no machine was stripped, and its doubt ended."),
+        (false, doubt) => format!(
+            "{opening}: it found stripped, and mended, {}{}.",
+            and_list(&guns),
+            if doubt { "; its doubt ended" } else { "" }
+        ),
+    }
+}
+
+/// The recap's sentence after its tampering lines when there are more than it
+/// lists, as [`recap_sentry_fire_unlisted`] is for the guns.
+#[must_use]
+pub fn recap_tampering_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
+    format!("Those are the first {listed} lines of tampering; {more} more are not listed here.")
+}
+
+/// The recap's line for the seat's Stakes still in doubt as the segment ended
+/// (M6's `tamp4a`), and `more` not listed: what a doubt costs, and what ends
+/// it.
+#[must_use]
+pub fn recap_in_doubt(stakes: Vec<String>, more: usize) -> String {
+    format!(
+        "Still in doubt: {}. Until your own commander scans it, a Stake in doubt studies \
+         nothing, and a contact only Stakes in doubt have marked is unconfirmed.",
+        listed_and_more(stakes, more, ("Stake", "Stakes"))
+    )
+}
+
+/// `compose_tamper`'s title for stripping one gun.
+#[must_use]
+pub fn strip_gun_title(machine: pharmakos_sim::rote::Machine, at: [i32; 2]) -> String {
+    let [x, y] = at;
+    format!("Strip the {} at ({x}, {y})", machine_title(machine))
+}
+
+/// `compose_tamper`'s title for stripping a whole Stake, by the caller's
+/// handle for it.
+#[must_use]
+pub fn strip_stake_title(stake: &str) -> String {
+    format!("Strip the Stake {stake}")
+}
+
+/// A part of the round's record that a save an earlier build wrote did not
+/// keep, said by [`recap_unkept`] in place of that part's lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unkept {
+    /// The wards that lost their cover: a save of format version 11 or
+    /// earlier (`crate::save::WARD_DROPS_ABSENT`).
+    WardDrops,
+    /// What the seat's Sentries fired on: a save of format version 4
+    /// (`crate::save::SENTRY_FIRE_ABSENT`).
+    SentryFire,
+    /// The blasts that hit the seat's own: a save of format version 9 or
+    /// earlier (`crate::save::GUN_FIRE_ABSENT`).
+    BlastOwn,
+    /// The seat's study: a save of format version 12 or earlier
+    /// (`crate::save::STUDY_ABSENT`).
+    Study,
+    /// The seat's side of tampering: a save of format version 14 or earlier
+    /// (`crate::save::TAMPERING_ABSENT`).
+    Tampering,
+    /// The reports the seat was told late: a save of format version 15 or
+    /// earlier (`crate::save::SEEN_ABSENT`).
+    Reports,
+}
+
+impl Unkept {
+    /// The words for what was not kept.
+    const fn words(self) -> &'static str {
+        match self {
+            Self::WardDrops => "no record of the wards that lost their cover",
+            Self::SentryFire => "no count of Sentry fire",
+            Self::BlastOwn => "no count of the blasts that hit your own",
+            Self::Study => "no record of your study",
+            Self::Tampering => "no record of tampering",
+            Self::Reports => "no record of the reports that came late",
+        }
+    }
+}
+
+/// The recap's one sentence for every part of the round's record that the
+/// save it was resumed from did not keep, in the order the recap tells
+/// those parts; `None` when the record holds them all.
+#[must_use]
+pub fn recap_unkept(unkept: &[Unkept]) -> Option<String> {
+    let (last, rest) = unkept.split_last()?;
+    let what = if rest.is_empty() {
+        String::from(last.words())
+    } else {
+        let listed: Vec<&str> = rest.iter().map(|part| part.words()).collect();
+        format!("{} and {}", listed.join(", "), last.words())
+    };
+    Some(format!(
+        "This match was resumed from a save an earlier build wrote, which kept {what} for this \
+         round."
+    ))
 }
 
 /// The recap's sentence after its failed-step lines when the seat's playbook
@@ -1375,12 +2420,6 @@ pub fn recap_sentry_fire_unlisted(listed: usize, more: core::num::NonZeroUsize) 
 pub fn recap_step_failures_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
     format!("Those are the first {listed} kinds of failed step; {more} more are not listed here.")
 }
-
-/// The recap's sentence in place of its Sentry lines when the round's
-/// record holds no count of them: it was resumed from a save of format
-/// version 4, which kept none (`crate::save::SENTRY_FIRE_ABSENT`).
-pub const RECAP_SENTRY_FIRE_UNCOUNTED: &str = "This match was resumed from a save an earlier \
-     build wrote, which kept no count of Sentry fire for this round.";
 
 /// A count as the Ledger's prose writes it: in words to ten, in figures past.
 fn number_word(many: u32) -> String {
@@ -1509,14 +2548,52 @@ pub fn feed_lost(dropped: u64) -> String {
 /// (spec section 7, "flagged in plain language in the recap").
 #[must_use]
 pub fn shortfall(beacon_ids: &[String], shed_kw: i32) -> String {
-    let (verb, names) = match beacon_ids.split_last() {
-        None => ("was", String::from("none of your beacons")),
-        Some((last, [])) => ("was", last.clone()),
-        Some((last, rest)) => ("were", format!("{} and {last}", rest.join(", "))),
-    };
+    let (verb, _, names) = dark_names(beacon_ids);
     format!(
         "When the segment ended, {names} {verb} dark: draw outran supply, and the brownout shed \
          {shed_kw} kW."
+    )
+}
+
+/// `b_05`, `b_01 and b_05`, `b_01, b_02 and b_05`, with the verb and the
+/// pronoun that agree with them.
+fn dark_names(beacon_ids: &[String]) -> (&'static str, &'static str, String) {
+    match beacon_ids.split_last() {
+        None => ("was", "it", String::from("none of your beacons")),
+        Some((last, [])) => ("was", "it", last.clone()),
+        Some((last, rest)) => ("were", "them", format!("{} and {last}", rest.join(", "))),
+    }
+}
+
+/// The recap's line for a seat's beacons dark at the segment's end though
+/// supply would cover draw with them lit, so the grid is short of nothing and
+/// no shortfall is told (decisions-log item 333). It states the whole rule,
+/// because the record does not say which half holds: `margin_kw` is
+/// `power.revive_margin_kw`, which holds a beacon that would cost the grid
+/// power with its guns armed, and one that would not is dark only because no
+/// settle has run since its load left (items 335 (1) and 338 (4)). A priority
+/// raise relights a beacon past this rule (item 127 (7)).
+#[must_use]
+pub fn held_dark(beacon_ids: &[String], margin_kw: i32) -> String {
+    let (verb, pronoun, names) = dark_names(beacon_ids);
+    format!(
+        "When the segment ended, {names} {verb} dark, though supply would cover draw with \
+         {pronoun} lit: during a Push a dark beacon relights at once if lighting it, with its guns \
+         armed, costs the grid nothing, and otherwise waits until the grid, with it lit and its \
+         guns armed, has at least {margin_kw} kW spare. Raising its priority can relight it sooner, \
+         where beacons that then rank below it can go dark instead."
+    )
+}
+
+/// The recap's line for a seat short of power whose dark beacons shed
+/// nothing: with every beacon lit, draw would outrun supply by `short_by_kw`
+/// (decisions-log item 333).
+#[must_use]
+pub fn short_unrelieved(beacon_ids: &[String], short_by_kw: i32) -> String {
+    let (verb, _, names) = dark_names(beacon_ids);
+    format!(
+        "When the segment ended, {names} {verb} dark, and with every beacon lit, draw would \
+         outrun supply by {short_by_kw} kW."
     )
 }
 
@@ -1591,6 +2668,21 @@ pub fn own_beacon(id: &str, mandate: &str, hit_points: u32) -> String {
     format!("Yours. Beacon {id} carries the {mandate} mandate and has {hit_points} HP.")
 }
 
+/// `get_beacon`'s prose for one of the seat's own beacons told at its last
+/// report (M7's `sense2-push`): where it stands and how long ago it last
+/// reported, and nothing of how it is now.
+#[must_use]
+pub fn own_beacon_reported(id: &str, at: Voxel, age_ms: u32) -> String {
+    format!(
+        "Yours. Beacon {id} is out of touch at ({}, {}, {}). Its last report was {} ago, and how \
+         it is now is not known.",
+        at.x,
+        at.y,
+        at.z,
+        whole_seconds_ago(age_ms),
+    )
+}
+
 /// `get_beacon`'s prose for another seat's beacon in sight now: whose it is and
 /// its hit points, as its summary carries them, and never its mandate (S2's
 /// plan, E9 and decision 5).
@@ -1603,19 +2695,36 @@ pub fn foreign_beacon_in_sight(id: &str, owner: SeatId, (hp, max_hp): (u32, u32)
 }
 
 /// `get_beacon`'s prose for another seat's beacon the seat remembers: whose it
-/// was, where and how long ago it was last seen, and nothing it could not
-/// have seen then (S2's plan, E9 and decision 5).
+/// was, where and how long ago it was last seen, how long ago the seat was
+/// told where that is later (`told_ms`) and the two read apart in whole
+/// seconds, and nothing it could not have seen then (S2's plan, E9 and
+/// decision 5).
 #[must_use]
-pub fn foreign_beacon_remembered(id: &str, owner: SeatId, at: Voxel, age_ms: u32) -> String {
+pub fn foreign_beacon_remembered(
+    id: &str,
+    owner: SeatId,
+    at: Voxel,
+    age_ms: u32,
+    told_ms: Option<u32>,
+) -> String {
+    let seen = whole_seconds_ago(age_ms);
+    let told = match told_ms.map(whole_seconds_ago) {
+        Some(told) if told != seen => format!(", reported {told} ago"),
+        _ => String::new(),
+    };
     format!(
-        "Not yours. Beacon {id} is seat {}'s, last seen at ({}, {}, {}) {} ago.",
+        "Not yours. Beacon {id} is seat {}'s, last seen at ({}, {}, {}) {seen} ago{told}.",
         owner.raw(),
         at.x,
         at.y,
         at.z,
-        whole_seconds_ago(age_ms)
     )
 }
+
+/// `get_beacon`'s sentence after another seat's beacon's, where the look it is
+/// told by is unconfirmed (`docs/design/sensing.md`, section 3.3).
+pub const UNCONFIRMED_LOOK: &str = "That look is unconfirmed: only a Stake below Vouched, or one in \
+     doubt, had it.";
 
 /// An age in game milliseconds as `45 s` or `3:00`, rounded down, as
 /// [`clock`] renders a fact.
@@ -1736,6 +2845,17 @@ pub const NO_OWN_STRUCTURE_HERE: &str = "no structure of yours stands on this co
 /// going up on the clicked column, one answer for every cause (decisions-log
 /// item 256).
 pub const NO_OWN_SENTRY_HERE: &str = "no Sentry of yours stands on this column";
+/// `compose_tamper`: the calling seat has seen no enemy gun or Stake on the
+/// clicked column, one answer for every cause, so it never says that
+/// something unseen stands there (M6's `tamp4a`).
+pub const NO_ENEMY_SEEN_HERE: &str = "no enemy gun or Stake you have seen stands on this column";
+/// `compose_tamper`: the gun's seat has no Stake the calling seat knows of,
+/// so there is none to visit.
+pub const NO_STAKE_OF_THE_GUNS: &str = "you have seen no Stake of the seat this gun belongs to, and a gun is stripped on a visit to its Stake";
+/// `compose_tamper`: one machine asked for on a Stake's own column.
+pub const STAKE_IS_STRIPPED_WHOLE: &str = "a Stake stands on this column, and a Stake is stripped whole, its own gun with it: ask for `strip_stake`";
+/// `compose_tamper`: an act it does not know.
+pub const TAMPER_ACT_UNKNOWN: &str = "`act` is `strip_machine` or `strip_stake`";
 /// `compose_build_target`: a rotation past three quarter turns.
 pub const TARGET_ROTATION_PAST_THREE: &str =
     "`rotation_quarter_turns` is 0 to 3: quarter turns clockwise from north";
@@ -1834,12 +2954,110 @@ const fn cut_cause(cause: pharmakos_sim::events::CutCause) -> &'static str {
     }
 }
 
+/// One line of study in the briefing (M5's `study2`; `gp.api.v1.StudyLine`'s
+/// `prose`): where the line stands and, in a Lull, what a whole Push online
+/// would enter, as the Ledger's own arithmetic says it, never a prediction.
+#[must_use]
+pub fn study_line(line: &StudyLineWords<'_>) -> String {
+    let name = capitalise(&line_name(i64::from(line.line.id())));
+    let Some(next) = line.next else {
+        return if line.steps == 2 {
+            format!("{name} is complete: both of its steps are held.")
+        } else {
+            format!(
+                "{name} is complete: all {} of its steps are held.",
+                line.steps
+            )
+        };
+    };
+    let stands = format!(
+        "{name}: {} of {} steps held; {} of {} proof toward {next}",
+        line.steps_held, line.steps, line.carried, line.threshold
+    );
+    if line.stakes.is_empty() {
+        return format!(
+            "{stands}. No Proving House on it stands at a Stake, so the next settlement enters \
+             only what is banked."
+        );
+    }
+    let doubt = if line.in_doubt.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " In doubt: {}. A Stake in doubt studies again only once your commander scans it, its \
+             run from the start, and a Push it was in doubt in pays it no clean book.",
+            line.in_doubt.join(", ")
+        )
+    };
+    let Some(estimate) = line.estimate else {
+        return format!(
+            "{stands}. Its Proving Houses stand at {}.{doubt}",
+            line.stakes.join(", ")
+        );
+    };
+    let steps = |count: u32| match count {
+        0 => String::from("not yet enough for a step"),
+        1 => String::from("enough for one step"),
+        more => format!("enough for {more} steps"),
+    };
+    format!(
+        "{stands}. A whole Push online at {} would bring it to {} ({}); if the network \
+         witnesses it throughout, {} ({}).{doubt}",
+        line.stakes.join(", "),
+        estimate.if_online,
+        steps(estimate.steps_if_online),
+        estimate.if_witnessed,
+        steps(estimate.steps_if_witnessed)
+    )
+}
+
+/// What [`study_line`] says.
+#[derive(Clone, Copy, Debug)]
+pub struct StudyLineWords<'a> {
+    /// The line.
+    pub line: pharmakos_sim::study::Line,
+    /// The steps held.
+    pub steps_held: u32,
+    /// The line's length.
+    pub steps: u32,
+    /// The next step's name; `None` once the line is complete.
+    pub next: Option<&'static str>,
+    /// Proof the Ledger holds toward the next step now: entered, banked
+    /// and on the benches.
+    pub carried: u64,
+    /// The next step's threshold.
+    pub threshold: u64,
+    /// The Stakes with a bench on the line, by name.
+    pub stakes: &'a [String],
+    /// Those of them in doubt (M6's `tamp1`), which study nothing until a
+    /// scan.
+    pub in_doubt: &'a [String],
+    /// What the coming Push would bring, told in a Lull only.
+    pub estimate: Option<StudyEstimate>,
+}
+
+/// What a whole Push online would bring a line (M5's `study2`): the proof
+/// after it, alone and if the network witnesses it throughout, and the steps
+/// each figure would grant.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct StudyEstimate {
+    /// The proof after a whole Push online.
+    pub if_online: u64,
+    /// As `if_online`, witnessed every tick.
+    pub if_witnessed: u64,
+    /// The steps `if_online` would grant.
+    pub steps_if_online: u32,
+    /// The steps `if_witnessed` would grant.
+    pub steps_if_witnessed: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         ShotSight, briefing, capitalise, clock, count, event_text, failure_reason, feed_lost,
-        killing_shot_line, map_summary, no_recap, recap, recap_step_failed, settlement,
-        settlement_unbanded, shortfall, standing, step_failed, target_wait, target_waits_line,
+        held_dark, killing_shot_line, map_summary, no_recap, recap, recap_step_failed, settlement,
+        settlement_unbanded, short_unrelieved, shortfall, standing, step_failed, target_wait,
+        target_waits_line,
     };
     use pharmakos_sim::events::{Event, EventKind};
     use pharmakos_sim::math::quantity::{Ms, Tick};
@@ -1855,7 +3073,209 @@ mod tests {
             subject: None,
             at: None,
             value,
+            told_at: None,
+            knower: None,
         }
+    }
+
+    /// A unit made with the kin tag says so; one made without, or written
+    /// before the tag, reads as it always did (M5's `study1k`).
+    #[test]
+    fn a_tagged_unit_is_said_in_the_feed() {
+        use pharmakos_sim::events::Fabricated;
+        use pharmakos_sim::tables::UnitKind;
+        let said = |value| event_text(&event(EventKind::UnitFabricated, Some(0), value));
+        let tagged = Fabricated {
+            kind: UnitKind::Scout,
+            tagged: true,
+        };
+        assert_eq!(
+            said(tagged.encode()),
+            "A fabricator of seat 0 produced a unit carrying the kin tag."
+        );
+        assert_eq!(
+            said(i64::from(UnitKind::Scout.id())),
+            "A fabricator of seat 0 produced a unit."
+        );
+    }
+
+    /// The defender's two lines: a mark says whose hand was seen and where, or
+    /// what the log found; a scan says what it found and mended.
+    #[test]
+    fn a_mark_and_a_scan_say_what_was_found() {
+        use pharmakos_sim::tables::{SeatId, StructureKind};
+        use pharmakos_sim::tamper::{Mark, ScanFound};
+        let marked =
+            |mark: Mark| event_text(&event(EventKind::MarkedAgainst, Some(0), mark.encode()));
+        let doubt = "The Stake is in doubt: it studies nothing until its own commander scans it.";
+        let by = SeatId::new(1);
+        assert_eq!(
+            marked(Mark::HandSeen {
+                by,
+                machine: Some(StructureKind::Sentry)
+            }),
+            format!(
+                "The commander of seat 1 was seen at work at a Sentry at a Stake of seat 0. {doubt}"
+            )
+        );
+        assert_eq!(
+            marked(Mark::HandSeen {
+                by,
+                machine: Some(StructureKind::Autocannon)
+            }),
+            format!(
+                "The commander of seat 1 was seen at work at an Autocannon at a Stake of seat 0. \
+                 {doubt}"
+            )
+        );
+        assert_eq!(
+            marked(Mark::HandSeen { by, machine: None }),
+            format!(
+                "The commander of seat 1 was seen at work at the key-core of a Stake of seat 0. \
+                 {doubt}"
+            )
+        );
+        assert_eq!(
+            marked(Mark::LogAnomaly {
+                machine: Some(StructureKind::Mortar)
+            }),
+            format!(
+                "A Proving House of seat 0 logged a Mortar at its Stake that runs other than the \
+                 rote installed for it. {doubt}"
+            )
+        );
+        let scanned =
+            |found: ScanFound| event_text(&event(EventKind::StakeScanned, Some(0), found.encode()));
+        let quiet = ScanFound::default();
+        assert_eq!(
+            scanned(quiet),
+            "The commander of seat 0 scanned a Stake and found nothing."
+        );
+        assert_eq!(
+            scanned(ScanFound {
+                doubt: true,
+                ..quiet
+            }),
+            "The commander of seat 0 scanned a Stake and found no machine stripped. It is no \
+             longer in doubt, and its run starts again."
+        );
+        assert_eq!(
+            scanned(ScanFound {
+                sentries: 2,
+                core: true,
+                doubt: true,
+                ..quiet
+            }),
+            "The commander of seat 0 scanned a Stake and found stripped: 2 Sentries, the core's own \
+             gun. Each runs what its Stake installed for it again, the Stake is no longer in \
+             doubt, and the Stake's run starts again."
+        );
+        for kind in [EventKind::MarkedAgainst, EventKind::StakeScanned] {
+            assert!(event_text(&event(kind, Some(0), -1)).contains("(code -1)"));
+        }
+    }
+
+    /// M6's two lines: a strip says what it stripped and never whether a rote
+    /// was installed, and broken work says nothing came of it.
+    #[test]
+    fn a_strip_is_said_by_what_it_stripped() {
+        use pharmakos_sim::tables::StructureKind;
+        use pharmakos_sim::tamper::{Broken, BrokenBy, Stripped};
+        let said = |kind, value| event_text(&event(kind, Some(0), value));
+        assert_eq!(
+            said(
+                EventKind::TamperDone,
+                Stripped::Machine(StructureKind::Sentry).encode()
+            ),
+            "The commander of seat 0 stripped an enemy Sentry: it runs its basic rote until its \
+             own commander installs one there by hand or scans the Stake."
+        );
+        assert_eq!(
+            said(EventKind::TamperDone, Stripped::Stake.encode()),
+            "The commander of seat 0 stripped an enemy Stake: every machine there runs its basic \
+             rote until its own commander installs one by hand or scans the Stake."
+        );
+        assert!(said(EventKind::TamperDone, -1).contains("(code -1)"));
+        assert_eq!(
+            said(EventKind::TamperBroken, 40),
+            "The commander of seat 0 was working at an enemy's machines when the work broke. \
+             Nothing was stripped, and the time is lost.",
+            "a line written before the cause was said"
+        );
+        for (by, why) in [
+            (BrokenBy::Hit, "it was hit"),
+            (BrokenBy::OutOfReach, "it left reach"),
+            (BrokenBy::TargetGone, "what it was working at was gone"),
+            (BrokenBy::Stopped, "its orders there ended"),
+        ] {
+            let value = Broken {
+                left: 40,
+                by: Some(by),
+            };
+            assert_eq!(
+                said(EventKind::TamperBroken, value.encode()),
+                format!(
+                    "The commander of seat 0 was working at an enemy's machines when the work \
+                     broke: {why}. Nothing was stripped, and the time is lost."
+                )
+            );
+        }
+        assert!(said(EventKind::TamperBroken, -1).contains("(code -1)"));
+        // The view's words for the same work.
+        let sentry = Stripped::Machine(StructureKind::Sentry);
+        let cannon = Stripped::Machine(StructureKind::Autocannon);
+        assert_eq!(super::hand_work_title(sentry, true), "Stripping a Sentry");
+        assert_eq!(
+            super::hand_work_title(cannon, false),
+            "About to strip an Autocannon"
+        );
+        assert_eq!(
+            super::hand_work_title(Stripped::Stake, true),
+            "Stripping a Stake"
+        );
+    }
+
+    /// M5's five research lines and a studied licence, said in the feed's
+    /// words, an unknown line as the code it is.
+    #[test]
+    fn research_is_said_in_the_feed() {
+        let said = |kind, value| event_text(&event(kind, Some(0), value));
+        assert_eq!(
+            said(EventKind::BookClean, 1_200),
+            "The Ledger found a clean book at a Stake of seat 0: its benches gained 1200 proof, kept."
+        );
+        assert!(said(EventKind::ChallengePassed, (1 << 32) | 5).ends_with("gained proof, kept."));
+        assert!(said(EventKind::ChallengePassed, 5).ends_with("gained proof, loose."));
+        assert_eq!(
+            said(EventKind::StakeCountersigned, 700),
+            "The commander of seat 0 countersigned a Stake by a scan: 700 proof became kept there."
+        );
+        assert_eq!(
+            said(EventKind::ProofEntered, (5_000 << 16) | (2 << 8) | 1),
+            "The Ledger entered 5000 proof of seat 0 on the judgement line, granting 2 steps."
+        );
+        assert_eq!(
+            said(EventKind::ProofEntered, (100 << 16) | (1 << 8) | 2),
+            "The Ledger entered 100 proof of seat 0 on the kin line, granting 1 step."
+        );
+        assert_eq!(
+            said(EventKind::BenchLost, (30 << 8) | 2),
+            "A bench of seat 0 on the kin line went with its last House: 30 loose proof was lost, and its kept proof is banked."
+        );
+        assert!(
+            said(EventKind::BenchLost, (30 << 8) | 9)
+                .contains("on a line this build does not name (code 9) went")
+        );
+        assert_eq!(
+            said(
+                EventKind::LicenceAwarded,
+                i64::from(i32::from(pharmakos_proto::gp::v1::Licence::Arming))
+            ),
+            format!(
+                "The Ledger awarded seat 0 a licence: {}.",
+                pharmakos_plan_core::strings::LICENCE_ARMING
+            )
+        );
     }
 
     /// A cut the seat saw says what cut it; one it did not says only that a
@@ -1902,6 +3322,125 @@ mod tests {
             assert!(cable_cut_line(&cut(Some(cause)), CutSight::Seen).ends_with('.'));
         }
         assert_eq!(event_text(&cut(Some(CutCause::EnemyAimed))), down);
+    }
+
+    /// M3's own-blast words (decisions-log item 301 (4)): the feed line names
+    /// the armament and counts the assets in words; the recap's line counts
+    /// hits and blasts in one voice; and a record that kept no count says so.
+    #[test]
+    fn a_blast_that_hits_its_own_is_said_in_the_feed_and_the_recap() {
+        use super::recap_blast_own;
+        use pharmakos_sim::tables::{Armament, StructureKind};
+        let mortar = Armament::Structure(StructureKind::Mortar).id();
+        let blast = |own: i64| {
+            event_text(&event(
+                EventKind::BlastHitOwn,
+                Some(0),
+                own | (i64::from(mortar) << 16),
+            ))
+        };
+        assert_eq!(
+            blast(2),
+            "A Mortar shell of seat 0 hit two of its own seat's assets in its blast."
+        );
+        assert_eq!(
+            blast(1),
+            "A Mortar shell of seat 0 hit one of its own seat's assets in its blast."
+        );
+        assert_eq!(
+            blast(14),
+            "A Mortar shell of seat 0 hit 14 of its own seat's assets in its blast."
+        );
+        assert_eq!(
+            recap_blast_own(mortar, 1, 1),
+            "Your Mortar shells hit your own assets once, in one blast."
+        );
+        assert_eq!(
+            recap_blast_own(mortar, 2, 3),
+            "Your Mortar shells hit your own assets three times, in two blasts."
+        );
+        assert_eq!(
+            recap_blast_own(mortar, 12, 40),
+            "Your Mortar shells hit your own assets 40 times, in 12 blasts."
+        );
+    }
+
+    /// The recap's one sentence for every part of a round's record that an
+    /// earlier build's save did not keep, in the recap's order.
+    #[test]
+    fn what_an_earlier_save_did_not_keep_is_said_once() {
+        use super::{Unkept, recap_unkept};
+        let opening = "This match was resumed from a save an earlier build wrote, which kept";
+        assert_eq!(recap_unkept(&[]), None);
+        assert_eq!(
+            recap_unkept(&[Unkept::BlastOwn]).as_deref(),
+            Some(
+                format!("{opening} no count of the blasts that hit your own for this round.")
+                    .as_str()
+            )
+        );
+        assert_eq!(
+            recap_unkept(&[Unkept::WardDrops, Unkept::BlastOwn]).as_deref(),
+            Some(
+                format!(
+                    "{opening} no record of the wards that lost their cover and no count of the \
+                     blasts that hit your own for this round."
+                )
+                .as_str()
+            )
+        );
+        assert_eq!(
+            recap_unkept(&[Unkept::WardDrops, Unkept::SentryFire, Unkept::BlastOwn]).as_deref(),
+            Some(
+                format!(
+                    "{opening} no record of the wards that lost their cover, no count of Sentry \
+                     fire and no count of the blasts that hit your own for this round."
+                )
+                .as_str()
+            )
+        );
+        assert_eq!(
+            recap_unkept(&[Unkept::Study]).as_deref(),
+            Some(format!("{opening} no record of your study for this round.").as_str())
+        );
+    }
+
+    /// M4's surety in the recap (decisions-log item 321): a fallen
+    /// guarantor's wards in one line, a guarantor whose holding no longer
+    /// reached its ward in another, and the time on the Push's clock.
+    #[test]
+    fn a_dropped_ward_is_said_by_its_guarantor_and_its_time() {
+        use super::{recap_ward_drop, recap_ward_drops_unlisted};
+        let names = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        assert_eq!(
+            recap_ward_drop("b_01", true, Ms::new(252_000), &names(&["b_03", "b_04"])),
+            "Guarantor b_01 fell at 4:12: b_03 and b_04 dropped to Unkeyed."
+        );
+        assert_eq!(
+            recap_ward_drop(
+                "b_01",
+                true,
+                Ms::new(9_500),
+                &names(&["b_02", "b_03", "b_05"])
+            ),
+            "Guarantor b_01 fell at 9 s: b_02, b_03 and b_05 dropped to Unkeyed."
+        );
+        assert_eq!(
+            recap_ward_drop("b_00", false, Ms::new(61_000), &names(&["b_06"])),
+            "At 1:01 guarantor b_00's holding stopped covering b_06: it dropped to Unkeyed."
+        );
+        assert_eq!(
+            recap_ward_drop("b_00", false, Ms::new(61_000), &names(&["b_06", "b_07"])),
+            "At 1:01 guarantor b_00's holding stopped covering b_06 and b_07: they dropped to \
+             Unkeyed."
+        );
+        let more = core::num::NonZeroUsize::new(3).expect("three");
+        assert_eq!(
+            recap_ward_drops_unlisted(32, more),
+            "Those are the first 32 of your wards' lines; 3 more are not listed here."
+        );
     }
 
     #[test]
@@ -1954,21 +3493,151 @@ mod tests {
         );
     }
 
+    /// M4's surety (`sur0`; decisions-log item 314 (4)): the pledge and each
+    /// ward's cover name their seat, as the other holdfast lines do; the line's
+    /// place says which Stake, and the view names its guarantors. The value,
+    /// a guarantor's asset id, never reaches the words.
+    #[test]
+    fn the_surety_lines_name_their_seat_and_never_a_raw_id() {
+        assert_eq!(
+            event_text(&event(EventKind::StakeUnderwritten, Some(0), 0)),
+            "A Stake of seat 0 was underwritten by hand: it vouches for every entered Stake of \
+             its seat in its holding."
+        );
+        let covered = event_text(&event(EventKind::WardCovered, Some(1), 4_000_000_017));
+        assert_eq!(
+            covered,
+            "A Stake of seat 1 is a ward: a guarantor's holding covers it, so Vouched is in \
+             force there."
+        );
+        let dropped = event_text(&event(EventKind::WardDropped, Some(2), 4_000_000_017));
+        assert_eq!(
+            dropped,
+            "A ward of seat 2 lost its cover: no guarantor's holding covers it now, so it is \
+             Unkeyed and its Challenge cards are skipped."
+        );
+        for line in [covered, dropped] {
+            assert!(!line.contains("4000000017"), "{line}");
+        }
+    }
+
     /// S2's `surv`: the Survey's reports name the seat they belong to, and a
-    /// refresh says the age of the memory it replaced.
+    /// refresh says the age of the memory it replaced. A scout is named only
+    /// where one brought it: a cut-off group's find may be any of its sensors'.
     #[test]
     fn the_survey_lines_name_their_seat() {
+        let scouts = |kind: EventKind, seat: Option<u8>, value: i64| Event {
+            knower: Some(pharmakos_sim::tables::UnitId::new(7)),
+            ..event(kind, seat, value)
+        };
         let text = event_text(&event(EventKind::AreaSurveyed, Some(0), 0));
         assert_eq!(
             text,
             "A Survey beacon of seat 0 has scanned all of its probe areas."
         );
-        let text = event_text(&event(EventKind::EnemyBeaconFound, Some(1), 0));
+        let text = event_text(&scouts(EventKind::EnemyBeaconFound, Some(1), 0));
         assert_eq!(text, "A Survey scout of seat 1 found an enemy beacon.");
+        let text = event_text(&event(EventKind::EnemyBeaconFound, Some(1), 0));
+        assert_eq!(text, "Word of an enemy beacon reached seat 1.");
         let text = event_text(&event(EventKind::SightingRefreshed, Some(0), 61_500));
         assert_eq!(
             text,
+            "Fresher word of a sighting 61500 ms old reached seat 0."
+        );
+        let text = event_text(&scouts(EventKind::SightingRefreshed, Some(0), 61_500));
+        assert_eq!(
+            text,
             "A Survey scout of seat 0 refreshed a sighting 61500 ms old."
+        );
+        // One a scout carried home says the same; both its times are the
+        // line's own, which only the feed's clock can say ([`with_times`]).
+        let carried = pharmakos_sim::events::SightingLine {
+            replaced_ms: 61_500,
+            carried_ms: 5_000,
+        };
+        assert_eq!(
+            event_text(&scouts(
+                EventKind::SightingRefreshed,
+                Some(0),
+                carried.value()
+            )),
+            text
+        );
+    }
+
+    /// M7's `sense2`: a second time is said only where it reads apart from the
+    /// first. A look carried a quarter of a second may cross a whole second or
+    /// not; one from before the Push is always said, however short before.
+    #[test]
+    fn a_second_time_is_said_only_where_it_reads_apart() {
+        let times = |told: i32, seen: i32| super::ReportTimes {
+            told: Ms::new(told),
+            seen: Ms::new(seen),
+            several: false,
+        };
+        let line = "A Survey scout of seat 0 found an enemy beacon.";
+        for (both, said, on_the_line) in [
+            // 250 ms inside one second, and 250 ms across one.
+            (times(11_800, 11_550), "Reported at 11 s", false),
+            (
+                times(12_100, 11_850),
+                "Reported at 12 s, seen at 11 s",
+                true,
+            ),
+            (times(50, 0), "Reported at 0 s", false),
+            (
+                times(310_000, 220_000),
+                "Reported at 5:10, seen at 3:40",
+                true,
+            ),
+            (
+                times(100, -50),
+                "Reported at 0 s, seen just before the Push began",
+                true,
+            ),
+            (
+                times(100, -1_000),
+                "Reported at 0 s, seen 1 s before the Push began",
+                true,
+            ),
+        ] {
+            assert_eq!(super::reported_times(both), said, "{both:?}");
+            let expected = if on_the_line {
+                format!("{line} {said}.")
+            } else {
+                line.to_owned()
+            };
+            assert_eq!(super::with_times(line, both), expected, "{both:?}");
+        }
+        assert_eq!(
+            super::recap_found_late(times(11_800, 11_550), Some([4, 5, 6])),
+            "Reported at 11 s: an enemy beacon at (4, 5, 6)."
+        );
+        let several = super::ReportTimes {
+            several: true,
+            ..times(100, -50)
+        };
+        assert_eq!(
+            super::recap_refreshed_late(several, 2),
+            "Reported at 0 s, the first seen just before the Push began: 2 sightings refreshed."
+        );
+    }
+
+    /// And so for a beacon the seat remembers: how long ago it was told is said
+    /// only where it reads apart from how long ago it was seen.
+    #[test]
+    fn a_remembered_beacon_says_when_it_was_told_only_where_that_reads_apart() {
+        let at = pharmakos_proto::gp::v1::Voxel { x: 4, y: 5, z: 6 };
+        let said = |age_ms, told_ms| {
+            super::foreign_beacon_remembered("e_01", SeatId::new(1), at, age_ms, told_ms)
+        };
+        let once = "Not yours. Beacon e_01 is seat 1's, last seen at (4, 5, 6) 54 s ago.";
+        assert_eq!(said(54_950, None), once);
+        assert_eq!(said(54_950, Some(54_700)), once);
+        assert_eq!(
+            said(54_950, Some(53_950)),
+            "Not yours. Beacon e_01 is seat 1's, last seen at (4, 5, 6) 54 s ago, reported 53 s \
+             ago."
         );
     }
 
@@ -2119,6 +3788,55 @@ mod tests {
         );
     }
 
+    /// M7: a mark or a shot on a structure or a Stake names it, and never
+    /// reads its kind's id as a unit's.
+    #[test]
+    fn a_mark_or_a_shot_on_a_structure_names_the_structure() {
+        use pharmakos_sim::events::{ChallengeRead, ContactKind};
+        use pharmakos_sim::rote::Machine;
+        use pharmakos_sim::tables::{SeatId, StructureKind};
+        let mortar = ContactKind::Structure(StructureKind::Mortar);
+        let marked = |contact| {
+            let read = ChallengeRead {
+                answered: false,
+                contact,
+                contact_seat: SeatId::new(1),
+                machine: Machine::Structure(StructureKind::Sentry),
+            };
+            event_text(&event(EventKind::MarkPosted, Some(0), read.value()))
+        };
+        assert_eq!(
+            marked(mortar),
+            "A Sentry of seat 0 marked another seat's Mortar for its network."
+        );
+        assert_eq!(
+            marked(ContactKind::Stake),
+            "A Sentry of seat 0 marked another seat's Stake for its network."
+        );
+        let fired = |contact: ContactKind| {
+            let value = 1
+                | (1 << 16)
+                | (4 << 24)
+                | pharmakos_sim::events::machine_bits(
+                    Machine::Structure(StructureKind::Mortar),
+                    pharmakos_sim::events::FIRED_ON_CARD_MACHINE_SHIFT,
+                )
+                | contact.bits(
+                    pharmakos_sim::events::FIRED_ON_CARD_KIND_SHIFT,
+                    pharmakos_sim::events::FIRED_ON_CARD_CLASS_SHIFT,
+                );
+            event_text(&event(EventKind::FiredOnCard, Some(0), value))
+        };
+        for (contact, name) in [(mortar, "Mortar"), (ContactKind::Stake, "Stake")] {
+            let line = fired(contact);
+            assert!(
+                line.starts_with("A Mortar of seat 0 fired on card 1 (")
+                    && line.ends_with(&format!(") at another seat's {name}.")),
+                "{line}"
+            );
+        }
+    }
+
     /// Item 246: a Build target's wait says why in one sentence per reason,
     /// never whose or what another seat's building is; a target written on
     /// a claimed anchor says it was not written; and a reason this build
@@ -2182,20 +3900,23 @@ mod tests {
         );
     }
 
-    /// S4's slice 1: the friendly-fire memo says what the rules row says of
-    /// the Keybearer, either way, in one line of single spaces.
+    /// S4's slice 1, every gun from M3 (decisions-log item 301 (4)): the
+    /// friendly-fire memo speaks of any gun and its blast, and says what the
+    /// rules row says of the Keybearer, either way, in one line of single
+    /// spaces.
     #[test]
     fn the_friendly_fire_memo_says_the_rules_row_of_the_keybearer() {
         assert_eq!(
             super::memo_friendly_fire(false),
-            "Notice of fire. Your Sentry fired on one of your own units. Its sensor reads \
-             motion in the quarter it faces and not whose unit moves. Turn it away from the \
-             ground your units cross, or raise it where they do not walk. It holds its fire \
-             for your Keybearer alone."
+            "Notice of fire. Your gun fired on your own. A gun's sensor reads motion, not \
+             whose unit moves, and a shell hits everything in its blast. Give the gun a card \
+             that waits for an answer, turn a Sentry away from the ground your units cross, or \
+             keep your units clear of where it fires. No gun of yours fires on your Keybearer \
+             or puts it in a blast."
         );
         let fires = super::memo_friendly_fire(true);
         assert!(
-            fires.ends_with("do not walk. It fires on your Keybearer too."),
+            fires.ends_with("of where it fires. Your guns fire on your Keybearer too."),
             "{fires}"
         );
         assert!(!fires.contains("  "), "{fires}");
@@ -2205,7 +3926,7 @@ mod tests {
     /// the reading, and counts the gun's openings by whose unit it opened on.
     #[test]
     fn the_recaps_sentry_line_names_the_place_the_card_and_the_reading() {
-        let line = |own, other| super::recap_sentry_fire([362, 30, 36], 2, 1, own, other);
+        let line = |own, other| super::recap_sentry_fire(7, [362, 30, 36], 2, 1, own, other);
         let lead = "Your Sentry at (362, 30, 36) opened fire on card 2 (motion in arc)";
         assert_eq!(
             line(1, 0),
@@ -2225,11 +3946,22 @@ mod tests {
             format!("{lead}, 5 times on your own units and once on other seats'.")
         );
         assert_eq!(
-            super::recap_sentry_fire([-4, 0, 7], 1, 1, 2, 2),
+            super::recap_sentry_fire(7, [-4, 0, 7], 1, 1, 2, 2),
             "Your Sentry at (-4, 0, 7) opened fire on card 1 (motion in arc), twice on your own \
              units and twice on other seats'."
         );
         assert_eq!(line(0, 0), format!("{lead} at nothing."));
+        // Every gun from M3: the line names its machine, and a machine this
+        // build has no name for is said by its code.
+        assert_eq!(
+            super::recap_sentry_fire(0, [1, 2, 3], 1, 5, 0, 1),
+            "Your core gun at (1, 2, 3) opened fire on card 1 (motion in reach) once, on \
+             another seat's unit."
+        );
+        assert!(
+            super::recap_sentry_fire(200, [1, 2, 3], 1, 5, 0, 1)
+                .starts_with("Your gun this build does not name (code 200) at (1, 2, 3)"),
+        );
     }
 
     /// A `fired_on_card` value's four bytes, as the sim lays them out; the
@@ -2237,24 +3969,39 @@ mod tests {
     /// and read as motion in the arc.
     #[test]
     fn a_card_fires_value_is_read_byte_by_byte() {
-        let fire = super::CardFire::of(3 | (6 << 8) | (1 << 16) | (3 << 24));
+        use pharmakos_sim::events::ContactKind;
+        use pharmakos_sim::tables::{StructureKind, UnitKind};
+        let value = 3 | (6 << 8) | (1 << 16) | (3 << 24);
+        let fire = super::CardFire::of(value);
+        let scout = Some(ContactKind::Unit(UnitKind::Scout));
         assert_eq!(
-            (fire.card, fire.target_kind, fire.target_seat, fire.reading),
-            (3, 6, 1, 3)
+            (fire.card, fire.target, fire.target_seat, fire.reading),
+            (3, scout, 1, 3)
         );
+        // From M7 two bits above the machine say a structure or a Stake.
+        let structure = StructureKind::from_id(6).map(ContactKind::Structure);
+        assert!(structure.is_some(), "the scout's id names a structure too");
+        assert_eq!(super::CardFire::of(value | (1 << 41)).target, structure);
+        let stake = super::CardFire::of(3 | (1 << 16) | (1 << 42));
+        assert_eq!(stake.target, Some(ContactKind::Stake));
+        assert_eq!(super::CardFire::of(value | (3 << 41)).target, None);
         assert_eq!(
             super::CardFire::of(0),
             super::CardFire {
                 card: 0,
-                target_kind: 0,
+                target: None,
                 target_seat: 0,
                 reading: 0,
+                machine: Some(pharmakos_sim::rote::Machine::Structure(
+                    pharmakos_sim::tables::StructureKind::Sentry
+                )),
             }
         );
         assert!(super::reading_words(0).contains("code 0"));
         assert_eq!(super::reading_words(1), super::READING_MOTION_IN_ARC);
         assert_eq!(super::reading_words(3), super::READING_UNANSWERED_IN_ARC);
-        assert!(super::reading_words(9).contains("code 9"));
+        assert_eq!(super::reading_words(9), super::READING_STRUCTURE_IN_SIGHT);
+        assert!(super::reading_words(10).contains("code 10"));
     }
 
     /// S3's `gwr` (decision 4's copy): the first-licence memo says the rules
@@ -2497,6 +4244,34 @@ mod tests {
             ),
             "When the segment ended, b_01, b_02 and b_04 were dark: draw outran supply, and the \
              brownout shed 12 kW."
+        );
+        assert_eq!(
+            held_dark(&[String::from("b_05")], 2),
+            "When the segment ended, b_05 was dark, though supply would cover draw with it lit: \
+             during a Push a dark beacon relights at once if lighting it, with its guns armed, \
+             costs the grid nothing, and otherwise waits until the grid, with it lit and its guns \
+             armed, has at least 2 kW spare. Raising its priority can relight it sooner, \
+             where beacons that then rank below it can go dark instead."
+        );
+        assert_eq!(
+            held_dark(
+                &[
+                    String::from("b_01"),
+                    String::from("b_02"),
+                    String::from("b_05")
+                ],
+                2
+            ),
+            "When the segment ended, b_01, b_02 and b_05 were dark, though supply would cover \
+             draw with them lit: during a Push a dark beacon relights at once if lighting it, \
+             with its guns armed, costs the grid nothing, and otherwise waits until the grid, \
+             with it lit and its guns armed, has at least 2 kW spare. Raising its priority can relight it sooner, \
+             where beacons that then rank below it can go dark instead."
+        );
+        assert_eq!(
+            short_unrelieved(&[String::from("b_01"), String::from("b_05")], 4),
+            "When the segment ended, b_01 and b_05 were dark, and with every beacon lit, draw \
+             would outrun supply by 4 kW."
         );
     }
 
@@ -2922,6 +4697,42 @@ mod tests {
             "A step failed with a failure this build does not name (code 10). Its on_fail \
              decided what came next.",
             "the words are the line's before the count"
+        );
+    }
+
+    #[test]
+    fn own_fire_is_said_for_a_shot_and_for_a_blast() {
+        use pharmakos_sim::events::OwnFire;
+        use pharmakos_sim::rote::{Machine, Reading};
+        use pharmakos_sim::tables::{StructureKind, UnitKind};
+        let shot = OwnFire {
+            card: 2,
+            reading: Some(Reading::UnansweredInArc),
+            target_kind: UnitKind::Raider.id(),
+            own: 1,
+            machine: Machine::Structure(StructureKind::Sentry),
+        };
+        assert_eq!(
+            event_text(&event(EventKind::OwnFire, Some(0), shot.value())),
+            "The Proving House at a Stake of seat 0 logged own fire. A Sentry of seat 0 fired on \
+             card 2 (unanswered motion in arc) at its own seat's raider. Own fire is no mark \
+             against the Stake."
+        );
+        let blast = OwnFire {
+            card: 0,
+            reading: None,
+            target_kind: 0,
+            own: 3,
+            machine: Machine::Structure(StructureKind::Mortar),
+        };
+        assert_eq!(
+            event_text(&event(EventKind::OwnFire, Some(0), blast.value())),
+            "The Proving House at a Stake of seat 0 logged own fire. A Mortar of seat 0 hit three \
+             of its own seat's assets in a shell's blast. Own fire is no mark against the Stake."
+        );
+        assert!(
+            event_text(&event(EventKind::OwnFire, Some(0), -1)).contains("(code -1)"),
+            "a value that does not decode is said as its code"
         );
     }
 

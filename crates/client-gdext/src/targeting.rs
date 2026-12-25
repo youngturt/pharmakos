@@ -22,17 +22,23 @@
 //!   where it rides until v1.1 gives it a field (item 133 (3) (i)).
 
 use pharmakos_proto::gp::api::v1::map_feature::Kind;
-use pharmakos_proto::gp::api::v1::{GetMapSummaryResponse, ResolveRefsResponse};
+use pharmakos_proto::gp::api::v1::{
+    GetMapSummaryResponse, KnownGun, KnownStake, ResolveRefsResponse,
+};
 use pharmakos_proto::json::{self, Json};
 
 use crate::enums;
 use crate::error::BridgeError;
-use crate::view::split_footer;
+use crate::view::{LookAge, look_age_of, split_footer};
 
 /// The words the gateway's "this round" sentence starts with
 /// (`crates/gateway/src/strings.rs`, `this_round`). The client finds the sentence by them;
 /// `tests/targeting.rs` reads the gateway's source and fails if they move there.
 pub const THIS_ROUND_LEAD: &str = "This round: ";
+
+/// The words the gateway's sentence of the units still out starts with
+/// (`crates/gateway/src/strings.rs`, `units_out`), found and held as [`THIS_ROUND_LEAD`] is.
+pub const UNITS_OUT_LEAD: &str = "Still out, their news not in yet: ";
 
 /// What kind of feature a name or an answer names.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -715,6 +721,11 @@ pub enum PressKind {
     Commission,
     /// `STRIKE`, 3: struck from the roll by hand.
     Strike,
+    /// `UNDERWRITE`, 4: a pledge by hand that makes the Stake a guarantor (M4's surety).
+    Underwrite,
+    /// `SCAN`, 5: a scan by hand, which mends what was stripped and ends a doubt (M6's
+    /// `tamp1`).
+    Scan,
 }
 
 impl PressKind {
@@ -725,6 +736,8 @@ impl PressKind {
             Self::Vouch => "VOUCH",
             Self::Commission => "COMMISSION",
             Self::Strike => "STRIKE",
+            Self::Underwrite => "UNDERWRITE",
+            Self::Scan => "SCAN",
         }
     }
 
@@ -734,6 +747,8 @@ impl PressKind {
             Self::Vouch => "1",
             Self::Commission => "2",
             Self::Strike => "3",
+            Self::Underwrite => "4",
+            Self::Scan => "5",
         }
     }
 }
@@ -815,6 +830,128 @@ pub fn this_round_of(prose: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The gateway's sentence of the seat's units still out, found in a Lull briefing's prose, up to
+/// the round's own after it ([`this_round_of`]; M7's `sense4-own`). `rows` is whether the answer
+/// carries `units_out`, which the gateway sends exactly with the sentence; `None` without them.
+///
+/// # Errors
+///
+/// [`BridgeError::View`] for the rows without the sentence.
+pub fn units_out_of(prose: &str, rows: bool) -> Result<Option<String>, BridgeError> {
+    if !rows {
+        return Ok(None);
+    }
+    let from = prose
+        .find(UNITS_OUT_LEAD)
+        .and_then(|at| prose.get(at..))
+        .ok_or_else(|| {
+            BridgeError::View("the briefing counts units still out and does not say so".to_owned())
+        })?;
+    let said = match from.split_once(THIS_ROUND_LEAD) {
+        Some((said, _)) => said,
+        None => from,
+    };
+    Ok(Some(said.trim_end().to_owned()))
+}
+
+/// An enemy gun the seat remembers and does not see now, as the Lull's briefing tells it
+/// (`GetBriefingResponse.known_guns`; M6's `tamp4b`): drawn as a memory, and a click on it can
+/// ask for the visit that strips it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct RememberedGun {
+    /// Whose it was when it was seen.
+    pub owner: String,
+    /// What it is, as the gateway names a machine: `sentry`, `core`.
+    pub machine: String,
+    /// Where it stood, in the sim's axes.
+    pub at: [i32; 3],
+    /// How old the seat's look at it is, and whether it is trusted, as sent.
+    pub look: LookAge,
+}
+
+/// The guns the briefing tells that the seat does not see now, in the order sent: one the
+/// gateway says is in sight (`in_sight`) is on the view already.
+///
+/// # Errors
+///
+/// [`BridgeError::Rpc`] for a gun with no owner, no machine or no place, or of an age
+/// [`look_age_of`] refuses: it could be drawn nowhere the gateway said.
+pub fn remembered_guns(guns: &[KnownGun]) -> Result<Vec<RememberedGun>, BridgeError> {
+    let refused = |why: &str| BridgeError::Rpc(format!("get_briefing told a known gun {why}"));
+    let mut out = Vec::new();
+    for gun in guns {
+        let look = look_age_of(
+            gun.sighting_age_ms,
+            gun.told_age_ms,
+            gun.age_step,
+            gun.unconfirmed,
+        )
+        .map_err(refused)?;
+        let at = gun.at.as_ref().ok_or_else(|| refused("with no place"))?;
+        if gun.owner.is_empty() || gun.machine.is_empty() {
+            return Err(refused("with no owner or no machine"));
+        }
+        if !gun.in_sight {
+            out.push(RememberedGun {
+                owner: gun.owner.clone(),
+                machine: gun.machine.clone(),
+                at: [at.x, at.y, at.z],
+                look,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// An enemy Stake, not a core, the seat remembers and does not see now, as the Lull's briefing
+/// tells it (`GetBriefingResponse.known_stakes`; `known2`, decisions-log item 350): drawn as a
+/// memory, and a click on it can ask for the visit that strips it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct RememberedStake {
+    /// Whose it was when it was seen.
+    pub owner: String,
+    /// The seat's own handle for it, as the gateway sent it: `e_03`.
+    pub name: String,
+    /// Where it stood, in the sim's axes.
+    pub at: [i32; 3],
+    /// How old the seat's look at it is, and whether it is trusted, as sent.
+    pub look: LookAge,
+}
+
+/// The Stakes the briefing tells that the seat does not see now, in the order sent: one the
+/// gateway says is in sight (`in_sight`) is on the view already.
+///
+/// # Errors
+///
+/// [`BridgeError::Rpc`] for a Stake with no owner, no name or no place, or of an age
+/// [`look_age_of`] refuses: it could be drawn nowhere the gateway said.
+pub fn remembered_stakes(stakes: &[KnownStake]) -> Result<Vec<RememberedStake>, BridgeError> {
+    let refused = |why: &str| BridgeError::Rpc(format!("get_briefing told a known Stake {why}"));
+    let mut out = Vec::new();
+    for stake in stakes {
+        let look = look_age_of(
+            stake.sighting_age_ms,
+            stake.told_age_ms,
+            stake.age_step,
+            stake.unconfirmed,
+        )
+        .map_err(refused)?;
+        let at = stake.at.as_ref().ok_or_else(|| refused("with no place"))?;
+        if stake.owner.is_empty() || stake.name.is_empty() {
+            return Err(refused("with no owner or no name"));
+        }
+        if !stake.in_sight {
+            out.push(RememberedStake {
+                owner: stake.owner.clone(),
+                name: stake.name.clone(),
+                at: [at.x, at.y, at.z],
+                look,
+            });
+        }
+    }
+    Ok(out)
+}
+
 /// The route step a pointer is in, numbered from 1.
 fn step_of(pointer: &str) -> Option<usize> {
     let token = pointer
@@ -866,6 +1003,8 @@ pub(crate) fn at_pointer<'a>(document: &'a Json, pointer: &str) -> Option<&'a Js
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::view::AgeStep;
+    use pharmakos_proto::gp::api::v1::remembered_contact;
 
     /// **A planned cable is read by its two Stakes** (S4's slice 3): a Build target whose anchor
     /// is a `beacon_anchor` and which names a `cable_to` is a cable between the two, and a
@@ -889,7 +1028,9 @@ mod tests {
             {"interface":{"beacon":{"beacon_id":"b_02"},"rows":[{"press":{"kind":2}}]}},
             {"interface":{"beacon":{"beacon_id":"b_03"},"rows":[{"press":{"kind":"STRIKE"}}]}},
             {"interface":{"beacon":{"beacon_id":"b_04"},"rows":[{"press":{"kind":3}}]}},
-            {"interface":{"beacon":{"beacon_id":"b_05"},"rows":[{"press":{"kind":"COMMISSION"}}]}}]}"#;
+            {"interface":{"beacon":{"beacon_id":"b_05"},"rows":[{"press":{"kind":"COMMISSION"}}]}},
+            {"interface":{"beacon":{"beacon_id":"b_06"},"rows":[{"press":{"kind":"UNDERWRITE"}}]}},
+            {"interface":{"beacon":{"beacon_id":"b_07"},"rows":[{"press":{"kind":4}}]}}]}"#;
         assert_eq!(planned_presses(pressed, PressKind::Vouch), ["b_01"]);
         assert_eq!(
             planned_presses(pressed, PressKind::Commission),
@@ -899,6 +1040,114 @@ mod tests {
             planned_presses(pressed, PressKind::Strike),
             ["b_03", "b_04"]
         );
+        assert_eq!(
+            planned_presses(pressed, PressKind::Underwrite),
+            ["b_06", "b_07"]
+        );
+    }
+
+    /// The look the two tests below tell each row by: its step is the one sent, whatever its age.
+    fn a_minute_old(seen_ms: u32) -> LookAge {
+        LookAge {
+            seen_ms,
+            told_ms: Some(30_000),
+            step: AgeStep::AMinute,
+            unconfirmed: true,
+        }
+    }
+
+    /// The remembered guns (M6's `tamp4b`): each as told but one in live vision, which the view
+    /// draws; and a gun the briefing never tells is refused.
+    #[test]
+    fn the_remembered_guns_are_the_ones_out_of_sight() {
+        let gun = |age: i32, in_sight: bool| KnownGun {
+            owner: "seat.1".to_owned(),
+            machine: "sentry".to_owned(),
+            at: Some(pharmakos_proto::gp::v1::Voxel { x: 4, y: 5, z: 6 }),
+            sighting_age_ms: age,
+            in_sight,
+            told_age_ms: Some(30_000),
+            unconfirmed: true,
+            age_step: remembered_contact::AgeStep::AMinute.into(),
+        };
+        // One in sight is the view's; one remembered is drawn, even at an age of 0, which a
+        // sighting made on the tick the Lull began has out of sight too.
+        let told = |age_ms| RememberedGun {
+            owner: "seat.1".to_owned(),
+            machine: "sentry".to_owned(),
+            at: [4, 5, 6],
+            look: a_minute_old(age_ms),
+        };
+        assert_eq!(
+            remembered_guns(&[gun(0, true), gun(0, false), gun(45_000, false)]),
+            Ok(vec![told(0), told(45_000)])
+        );
+        let damages: [fn(&mut KnownGun); 6] = [
+            |one| one.owner.clear(),
+            |one| one.machine.clear(),
+            |one| one.at = None,
+            |one| one.sighting_age_ms = -1,
+            |one| one.told_age_ms = Some(-1),
+            |one| one.age_step = 0,
+        ];
+        for damage in damages {
+            let mut one = gun(0, true);
+            damage(&mut one);
+            assert!(
+                matches!(
+                    remembered_guns(std::slice::from_ref(&one)),
+                    Err(BridgeError::Rpc(_))
+                ),
+                "{one:?}"
+            );
+        }
+    }
+
+    /// The remembered Stakes (`known2`): each as told but one in live vision, which the view
+    /// draws; and a Stake the briefing never tells is refused.
+    #[test]
+    fn the_remembered_stakes_are_the_ones_out_of_sight() {
+        let stake = |age: i32, in_sight: bool| KnownStake {
+            owner: "seat.1".to_owned(),
+            name: "e_03".to_owned(),
+            at: Some(pharmakos_proto::gp::v1::Voxel { x: 4, y: 5, z: 6 }),
+            sighting_age_ms: age,
+            in_sight,
+            told_age_ms: Some(30_000),
+            unconfirmed: true,
+            age_step: remembered_contact::AgeStep::AMinute.into(),
+        };
+        // One in sight is the view's; one remembered is drawn, even at an age of 0, which a
+        // sighting made on the tick the Lull began has out of sight too.
+        let told = |age_ms| RememberedStake {
+            owner: "seat.1".to_owned(),
+            name: "e_03".to_owned(),
+            at: [4, 5, 6],
+            look: a_minute_old(age_ms),
+        };
+        assert_eq!(
+            remembered_stakes(&[stake(0, true), stake(0, false), stake(45_000, false)]),
+            Ok(vec![told(0), told(45_000)])
+        );
+        let damages: [fn(&mut KnownStake); 6] = [
+            |one| one.owner.clear(),
+            |one| one.name.clear(),
+            |one| one.at = None,
+            |one| one.sighting_age_ms = -1,
+            |one| one.told_age_ms = Some(-1),
+            |one| one.age_step = 0,
+        ];
+        for damage in damages {
+            let mut one = stake(0, true);
+            damage(&mut one);
+            assert!(
+                matches!(
+                    remembered_stakes(std::slice::from_ref(&one)),
+                    Err(BridgeError::Rpc(_))
+                ),
+                "{one:?}"
+            );
+        }
     }
 
     /// **The planned vouches are read as written** (S4's slice 2): a vouch press by name or by
@@ -1164,5 +1413,21 @@ mod tests {
             Some("This round: step 2 places a new beacon near (150, 20), $ 60.")
         );
         assert_eq!(this_round_of("Round 1 of 3, the Lull."), None);
+    }
+
+    #[test]
+    fn the_units_still_out_are_the_gateways_sentence_of_them() {
+        let out = "Still out, their news not in yet: 2 scouts of b_02, the first gone 41 s ago.";
+        let before = "Round 2 of 3, the Lull. You stand first of 3.";
+        for after in ["", " This round: step 2 places a new beacon."] {
+            let prose = format!("{before} {out}{after}");
+            assert_eq!(
+                units_out_of(&prose, true).expect("told"),
+                Some(out.to_owned())
+            );
+        }
+        assert_eq!(units_out_of(before, false).expect("none out"), None);
+        let error = units_out_of(before, true).expect_err("rows and no sentence");
+        assert!(matches!(error, BridgeError::View(_)), "{error}");
     }
 }

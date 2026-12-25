@@ -50,7 +50,9 @@ runs `cargo xtask package` before it merges (AGENTS.md section 9).
 
 - When Easy holds no fresh sighting of an enemy beacon but has seen one before, and its Survey
   post already stands beside its core, it raids **the place it last saw the nearest one**, as a
-  voxel target: a beacon by name needs a fresh sighting at the seal (`E0418`), a voxel needs none,
+  voxel target: a beacon by name needed a fresh sighting at the seal (`E0418`; since M7's `reach1`,
+  decisions-log item 355 (1), the Ledger warns of an old one instead, `W0720`, and Easy is kept as
+  built), a voxel needs none,
   and raiders sent at a voxel fire on any enemy the seat sees in their reach on the way and on
   arrival (`crates/sim/src/attack.rs`). Its staging is already its post's own site at home. The
   ruled order stays first: the Survey post goes up, and the last-seen place is raided only when

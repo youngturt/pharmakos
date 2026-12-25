@@ -1,0 +1,50 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0531",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act",
+      "message": "a card of a rote for `sentry` acts with `fire` on `unconfirmed_in_range`; a machine marks only what its own sensor finds, and fires at nothing that only Stakes in doubt marked.",
+      "beginner": "A machine marks only what it found for itself, so no card marks a contact because another Stake did. A contact is unconfirmed while only Stakes in doubt have marked it, and a card may only hold its fire on one. It counts again once a Stake not in doubt marks it, or your commander scans the doubtful one.",
+      "suggestions": [
+        {
+          "title": "Hold fire on it instead",
+          "json_patch": "[{\"op\":\"replace\",\"path\":\"/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act\",\"value\":{\"hold_fire\":{}}}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0505",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/install_rote",
+      "related_paths": [
+        "/declarative/route/0/interface/beacon/beacon_id"
+      ],
+      "message": "this rote's cards from card 1 on that need `b_01` to be Commissioned (1 in all) are skipped by the Sentries there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.",
+      "beginner": "Cards that mark, or read a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are."
+    }
+  ],
+  "report_hash": "T4YZy26w9qo=",
+  "rules_hash": "ew5zBKM5nac=",
+  "plan_fingerprint": "O5qFYe5Gs2s=",
+  "verifier_version": "0.1.0-s4.20",
+  "size_units": 2,
+  "size_budget": 128
+}
+

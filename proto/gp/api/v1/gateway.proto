@@ -170,6 +170,19 @@ enum Method {
   // PHASE_CLOSED outside a Lull, as the planning methods are.
   METHOD_SAVE_ROTE = 11 [(required_scope) = SCOPE_PLAN];
 
+  // "save_doctrine" — the calling seat's own Steward, the doctrine it advises
+  // by now, written to the player's own library under a new name and title
+  // the player gives, for a later match's lobby to offer as that seat's
+  // Steward (M4, "your own Steward"; docs/design/s4-plan.md section 8.6). As
+  // `save_rote`: the player's library is a folder beside the private match
+  // cache, never the shipped `library/`, and only the lobby's host keeps one;
+  // there, only the seat played at this machine may save to it; written as
+  // one `gp.v1.Doctrine`, never over a file that exists. It changes nothing in
+  // the match: the Steward advises on under the name the match recorded.
+  // PHASE_CLOSED outside a Lull, as the planning methods are. The seat's own
+  // only: no advisor's token calls it.
+  METHOD_SAVE_DOCTRINE = 12 [(required_scope) = SCOPE_PLAN];
+
   // --- Knowledge -----------------------------------------------------------
 
   // "get_briefing" — the main one. Carries the notebook, the seat's displayed
@@ -327,6 +340,47 @@ enum Method {
   // own Sentries only.
   METHOD_COMPOSE_TURN_SENTRY = 66 [(required_scope) = SCOPE_PLAN];
 
+  // "compose_tamper" — the visit that strips an enemy's gun or its whole
+  // Stake, from one map click on it (M6's `tamp4a`; docs/design/study.md,
+  // section 3.5): the enemy Stake the visit names and the `tamper` row. It
+  // answers from what the calling seat itself has seen, in sight now or
+  // remembered, and from nothing else. PHASE_CLOSED outside a Lull; it reads
+  // the frozen planning world and steps nothing (AGENTS.md section 3 rule 2).
+  METHOD_COMPOSE_TAMPER = 72 [(required_scope) = SCOPE_PLAN];
+
+  // "get_steward_draft" — the round the calling seat's own Steward drafted
+  // for it this Lull: a whole playbook, and for each part of it the JSON
+  // Pointer of the part, the doctrine card that wrote it and one sentence of
+  // why (M4, "your own Steward"; docs/design/s4-plan.md section 8.6). Advice
+  // and never an order: nothing seals a draft, and a seat seals what it
+  // submits. NOT_FOUND when its Steward drafted nothing this Lull. Not
+  // "get_draft", which is one of the seat's own saved drafts. PHASE_CLOSED
+  // outside a Lull, as the planning methods are. The seat's own only: no
+  // advisor's token reads it.
+  METHOD_GET_STEWARD_DRAFT = 67 [(required_scope) = SCOPE_PLAN];
+
+  // "get_steward" — the calling seat's own Steward: the doctrine it advises by
+  // now, as text, and its cards as the rule list draws them, each with the
+  // pointers a click's JSON Patch names (M4, "your own Steward"; s4-plan.md
+  // section 8.6). NOT_FOUND for a seat no Steward advises by a doctrine.
+  // PHASE_CLOSED outside a Lull, as the planning methods are. The seat's own
+  // only: no advisor's token reads it.
+  METHOD_GET_STEWARD = 68 [(required_scope) = SCOPE_PLAN];
+
+  // "patch_doctrine" — one JSON Patch to the calling seat's own Steward's
+  // doctrine, as `patch_plan` takes one for a playbook: the Steward advises by
+  // the patched doctrine from its next draft on, the match's save records it
+  // at the next boundary, and the answer is `get_steward`'s with the patch
+  // that undoes this one. Unlike `patch_plan`, the gateway holds the text:
+  // the Steward is the seat's, as its notebook is. A patch the doctrine's
+  // check refuses (`pharmakos_proto::doctrine::check`), or one that changes
+  // the doctrine's `id` (the name the match recorded it under;
+  // `save_doctrine` gives a new one), changes nothing and is
+  // INVALID_ARGUMENT, with words that name the card. NOT_FOUND and
+  // PHASE_CLOSED as `get_steward`. The seat's own only: no advisor's token
+  // calls it.
+  METHOD_PATCH_DOCTRINE = 69 [(required_scope) = SCOPE_PLAN];
+
   // --- Commit --------------------------------------------------------------
 
   // "submit_plan" — always runs FULL. The latest verified submission replaces
@@ -352,11 +406,11 @@ enum Method {
 
   // --- Match control -------------------------------------------------------
   //
-  // The four methods the local lobby drives the match with. `admin` covers
-  // lobby and match control (spec section 12) and can never read another
-  // seat's playbooks, drafts or knowledge, so none of these four reports
-  // anything about a seat beyond the one aggregate bit `report_host_clock`
-  // answers.
+  // The four methods the local lobby drives the match with, and the test
+  // switch of `get_view`. `admin` covers lobby and match control (spec section
+  // 12) and can never read another seat's playbooks, drafts or knowledge, so
+  // none of these five reports anything about a seat beyond the one aggregate
+  // bit `report_host_clock` answers.
   //
   // GAME MILLISECONDS ONLY. No tick and no state hash reaches the wire, here
   // or anywhere else: this file's transport note has said "times are game
@@ -378,6 +432,12 @@ enum Method {
   // "report_host_clock" — the host's own clock, reported to a gateway that
   // has none. Valid in every phase that consumes no sim tick.
   METHOD_REPORT_HOST_CLOCK = 93 [(required_scope) = SCOPE_ADMIN];
+
+  // "set_unreported_view" — turn the Push view's test switch on or off (M7's
+  // `sense2-push`; docs/design/sensing.md, section 7). NOT_FOUND in a match
+  // whose host was not started with the switch, which every match the lobby
+  // starts is.
+  METHOD_SET_UNREPORTED_VIEW = 94 [(required_scope) = SCOPE_ADMIN];
 
   // --- Roadmap -------------------------------------------------------------
 
@@ -725,6 +785,30 @@ message SaveRoteResponse {
   string title = 2;
 }
 
+// The calling seat's own Steward, saved to the player's library (M4's
+// `stew0`).
+message SaveDoctrineRequest {
+  // The name it is saved under, which becomes its `id` and its file's name,
+  // on `SaveRoteRequest.rote_id`'s grammar. A name off that grammar, a name a
+  // shipped doctrine or a saved one already holds, and a library already
+  // holding as many doctrines as `get_vocabulary` lists are each
+  // INVALID_ARGUMENT, with words that say which.
+  string doctrine_id = 1;
+
+  // Its title, as the lobby's chooser will show it: one line of at most 64
+  // characters, not blank, on `gp.v1.Doctrine.title`'s rule. Off it is
+  // INVALID_ARGUMENT.
+  string title = 2;
+}
+
+message SaveDoctrineResponse {
+  // The name it was saved under, as the request gave it.
+  string doctrine_id = 1;
+
+  // The doctrine as `get_vocabulary`'s `doctrines` will list it.
+  DoctrineSummary doctrine = 2;
+}
+
 // =============================================================================
 // Knowledge
 // =============================================================================
@@ -760,6 +844,353 @@ message GetBriefingResponse {
   // so its first fields stay in the one-byte tag range. T13 filled the prose
   // above and left this half for the stage that names its fields.
   reserved 6 to 15;
+
+  // The seat's lines of study, judgement then kin, each with its proof and
+  // its benches (M5's `study2`; `study.md` sections 3.3 and 3.9). The seat's
+  // OWN: no seat reads another seat's proof here. Left out while the seat
+  // has never raised a Proving House, entered proof or held a step. Outside a
+  // Lull, a bench at a Stake told at its last report
+  // (`BeaconSummary.last_report_age_ms`) is left out, its proof with it.
+  repeated StudyLine study = 16;
+
+  // What the seat's own fire hit of its own in the last Push (M5's
+  // `study3`; `docs/design/study.md`, section 6.4), from the record the
+  // recap reads: the seat's OWN, as every number here. Left out before the
+  // first Push has ended, where the last Push's record holds no count (a
+  // match resumed from a save of format version 9 or earlier), and where
+  // the sim's event bus dropped events in that Push, since the counts would
+  // then be short.
+  OwnFire own_fire = 17;
+
+  // In a Lull only: every enemy gun the seat knows of, the freshest first
+  // (M6's `tamp3`; `study.md`, section 4). It is the list the Ledger warns a
+  // commander's work by, from the seat's OWN live vision and its OWN memory,
+  // so a remembered gun may have moved hands or be gone. It never says what
+  // rote a gun runs, whether it is stripped or whether its Stake is in
+  // doubt: those are its own seat's. Left out while the seat knows of none.
+  repeated KnownGun known_guns = 18;
+
+  // In a Lull only: every enemy Stake the seat knows of but a core, the
+  // freshest first (`known2`; decisions-log item 350). A core is told by its
+  // gun in `known_guns` (machine "core"), at the core's place, and is
+  // stripped with its Stake. From the seat's OWN live vision and its OWN
+  // memory, under the rule `list_beacons` reads (decisions-log item 349): not
+  // a Stake remembered where the seat sees its place now, or has since seen
+  // something else on its column, nor one of a seat that has left the match;
+  // so a remembered Stake may have fallen out of sight. It never says a
+  // Stake's grade, doubt or rotes. Left out while the seat knows of none.
+  repeated KnownStake known_stakes = 19;
+
+  // In a Lull only: how many of the seat's OWN units are out, and since when
+  // (M7's `sense2`; docs/design/sensing.md, sections 3.2 and 7): one row for
+  // each home Stake and kind of unit, by the Stake's name and then the kind.
+  // A unit is out from the tick it last stood at a Stake that speaks for its
+  // seat, whatever list or orders it was given since, and across rounds until
+  // it is back at one. The seat's commander is in no row: what it has seen is
+  // known in a Lull. It counts the units that stand, as every number of the
+  // seat's own in a Lull does (decisions-log item 351 (4)), and never says
+  // what one of them has seen. Left out while none is out, and before the
+  // first Push.
+  repeated UnitsOut units_out = 20;
+}
+
+// The calling seat's units of one kind, homed at one Stake, that are out
+// (`GetBriefingResponse.units_out`).
+message UnitsOut {
+  // The Stake they are homed to, by the seat's own name for it: "b_02".
+  string beacon_id = 1;
+
+  // Their kind, spelt as ViewEntity.subtype spells a unit's: "scout".
+  string subtype = 2;
+
+  // How many of them are out, at least one.
+  uint32 count = 3;
+
+  // Game milliseconds since the first of them left, on match game time across
+  // Pushes, always above 0.
+  int32 longest_out_ms = 4;
+}
+
+// An enemy gun as the calling seat last saw it
+// (`GetBriefingResponse.known_guns`).
+message KnownGun {
+  // Whose it was when it was seen: "seat.1".
+  string owner = 1;
+
+  // What it is, as `gp.v1.Rote.machine` names one: "sentry", "autocannon",
+  // "mortar", or "core" for the gun of that seat's core, whose place is the
+  // core's.
+  string machine = 2;
+
+  // Where it stands, or stood when it was last seen.
+  gp.v1.Voxel at = 3;
+
+  // Game milliseconds since the seat last saw it; 0 while it is in live
+  // vision, and for one last seen on the tick the Lull began, which may be
+  // out of sight now: `in_sight` says which.
+  int32 sighting_age_ms = 4;
+
+  // Whether the seat sees it now, so the view feed tells it too (decisions-log
+  // item 350). False for one told from memory, whatever its age.
+  bool in_sight = 5;
+
+  // Game milliseconds since the seat was told the look `sighting_age_ms` dates
+  // (docs/design/sensing.md, section 7), always the smaller of the two: what a
+  // scout or a cut-off group saw is told when its report is. Unset while the
+  // two are the same, so also for one in sight now.
+  optional int32 told_age_ms = 6;
+
+  // True while the look told here is unconfirmed: only a Stake below Vouched,
+  // or one in doubt, had it (docs/design/sensing.md, section 3.3). An older
+  // look the seat trusts may be kept beside it, of the same place, since this
+  // stands still: this row is the newer look, and says nothing of the older.
+  bool unconfirmed = 7;
+
+  // How old `sighting_age_ms` is, as a client draws it: always set, and FRESH
+  // for one in sight now (M7's `sense2-seen`).
+  RememberedContact.AgeStep age_step = 8;
+}
+
+// An enemy Stake as the calling seat last saw it
+// (`GetBriefingResponse.known_stakes`).
+message KnownStake {
+  // Whose it was when it was seen: "seat.1".
+  string owner = 1;
+
+  // The seat's own handle for it, as a playbook names it: "e_03".
+  string name = 2;
+
+  // Where it stands, or stood when it was last seen.
+  gp.v1.Voxel at = 3;
+
+  // Game milliseconds since the seat last saw it; 0 while it is in live
+  // vision, and for one last seen on the tick the Lull began, which may be
+  // out of sight now: `in_sight` says which.
+  int32 sighting_age_ms = 4;
+
+  // Whether the seat sees it now, so the view feed tells it too (decisions-log
+  // item 350). False for one told from memory, whatever its age.
+  bool in_sight = 5;
+
+  // Game milliseconds since the seat was told the look `sighting_age_ms` dates
+  // (docs/design/sensing.md, section 7), always the smaller of the two: what a
+  // scout or a cut-off group saw is told when its report is. Unset while the
+  // two are the same, so also for one in sight now.
+  optional int32 told_age_ms = 6;
+
+  // True while the look told here is unconfirmed: only a Stake below Vouched,
+  // or one in doubt, had it (docs/design/sensing.md, section 3.3). An older
+  // look the seat trusts may be kept beside it, of the same place, since this
+  // stands still: this row is the newer look, and says nothing of the older.
+  bool unconfirmed = 7;
+
+  // How old `sighting_age_ms` is, as a client draws it: always set, and FRESH
+  // for one in sight now (M7's `sense2-seen`).
+  RememberedContact.AgeStep age_step = 8;
+}
+
+// The last Push's own fire (`GetBriefingResponse.own_fire`).
+message OwnFire {
+  // How many times one of the seat's guns opened fire on a unit of its own
+  // seat: the gun turning to a new target, as the recap counts it, never
+  // each shot.
+  uint32 fire_opened = 1;
+
+  // How many of the seat's own units, structures and beacons the blasts of
+  // its shells held, an asset counted once a blast.
+  uint32 blast_hits = 2;
+}
+
+// One line of study, as the Ledger holds it for the calling seat between
+// settlements (M5's `study2`). Proof is in the Ledger's units, which the
+// line's thresholds are written in. A STRING on the wire, as proto3's JSON
+// writes a uint64.
+message StudyLine {
+  // Which line. On the JSON-RPC wire lower case: "judgement", "kin".
+  gp.v1.BuildTarget.Line line = 1;
+
+  // Its name in the player's words: "the judgement line".
+  string title = 2;
+
+  // The steps the Ledger has granted, and the line's length: 2 of 4.
+  uint32 steps_held = 3;
+  uint32 steps = 4;
+
+  // The next step's title in the player's words, "Arming", "Clear blast"
+  // or "Kin tag"; left out once the line is complete.
+  string next = 5;
+
+  // Proof the Ledger carries toward the next step from earlier
+  // settlements, and the next step's threshold. Both 0 once the line is
+  // complete.
+  uint64 entered = 6;
+  uint64 threshold = 7;
+
+  // Proof banked for this line from benches that fell, entered at the next
+  // settlement.
+  uint64 banked = 8;
+
+  // Each of the seat's Stakes with a bench on this line, ascending by
+  // beacon id: proof held there now, and the coming Push's estimate.
+  repeated StudyBench benches = 9;
+
+  // In a Lull only, left out in a Push (as `MapSummary`'s `travel_ms`;
+  // decisions-log item 170), and 0 on a complete line: what the next
+  // settlement enters if every bench below is online for the whole coming
+  // Push, unwitnessed by the network, and nothing marks it:
+  // `entered` plus `banked` plus each bench's `kept`, `loose` and
+  // `if_online`. And the same with each bench witnessed for the whole Push.
+  // Ramp arithmetic over the Ledger's own rows and the rules table, never
+  // a prediction (AGENTS.md section 3 rule 2): it reads no ground, no gun
+  // and no enemy, and counts no challenge passed and no countersign, which
+  // only a Push can earn. The witnessed figure is a ceiling: being witnessed
+  // needs another online Stake of the seat's on the network.
+  uint64 if_online = 10;
+  uint64 if_witnessed = 11;
+
+  // The steps the Ledger would grant at the next settlement on
+  // `if_online`'s and on `if_witnessed`'s figure, beyond `steps_held`: each
+  // step whose threshold the figure meets, in order, the surplus carried. In
+  // a Lull only, as `if_online`.
+  uint32 steps_if_online = 12;
+  uint32 steps_if_witnessed = 13;
+
+  // The line in one sentence, the gateway's, in this shape: "The judgement
+  // line: 1 of 4 steps held; P of T proof toward Clear line. A whole Push
+  // online at b_01 would bring it to N (enough for one step); if the network
+  // witnesses it throughout, W (enough for one step)." In a Push it names
+  // the Stakes and gives no estimate.
+  string prose = 14;
+}
+
+// A commander's work by hand at another seat's gun or key-core, as the view
+// tells it to the commander's own seat (M6's `tamp4a`; `study.md`, section
+// 3.5; `ViewEntity.hand_work`).
+message HandWork {
+  // The enemy Stake, by this viewer's name for it.
+  string beacon_id = 1;
+
+  // Where the work is: the gun's voxel, or the key-core's.
+  gp.v1.Voxel at = 2;
+
+  // Which act.
+  gp.v1.TamperRow.Act act = 3;
+
+  // False while the commander spends the visit handshake, before the work
+  // starts; true from the work's first tick.
+  bool working = 4;
+
+  // Game milliseconds left of the handshake, or of the work while `working`,
+  // as the world stood at this view's tick. The work's end is fixed as it
+  // starts (`study.md`, section 3.5), so it only counts down.
+  int32 left_ms = 5;
+
+  // What the commander is doing, in the gateway's words: "Stripping a
+  // Sentry", "Stripping a Stake", and while the handshake runs "About to
+  // strip a Sentry".
+  string title = 6;
+}
+
+// A Stake's study as the view tells it to its own seat (M5's `study4`;
+// `study.md` section 3.3; `ViewEntity.study`): the four witnesses of its time
+// online, each its own fact, the challenges its machines passed, and the proof
+// on each of its benches. Read through the sim's own study pass
+// (`World::stake_study`), never worked out by the gateway.
+message StakeStudy {
+  // The Stake's run, in game milliseconds: its time online (the log's
+  // witness; `study.md` section 3.2). An outage and a doubt pause it, and a
+  // scan that found something or ended a doubt restarts it. Left out where
+  // the Stake has not been online since its run last started. An int32, as
+  // every duration on the wire is, and as the briefing's run is
+  // (`StudyBench.run_ms`).
+  optional int32 run_ms = 1;
+
+  // Online now: its seat holds a finished House, it stands, it is lit, it
+  // is not in doubt and Vouched or better is in force (`study.md` section
+  // 3.2).
+  bool online = 2;
+
+  // Witnessed by the network now: online, and another Stake its network
+  // joins to it by whole cable is online with a run of at least
+  // `study.witness_after_ms` (the network's witness), read with the runs the
+  // last tick's study pass left and the joins the next tick's reads. False
+  // where it is not online.
+  bool witnessed = 3;
+
+  // Its commander's countersign this Push (the commander's witness): a scan
+  // that found nothing, once per Stake per Push. Told in a Push only, and
+  // left out in every other phase, since the Ledger clears it at the
+  // settlement.
+  optional bool countersigned = 4;
+
+  // The Ledger's clean book (the Ledger's witness), as it stands this Push.
+  // Told in a Push only; BOOK_UNSPECIFIED in every other phase.
+  Book book = 5;
+
+  // The challenges its machines passed this Push (`study.md` section 3.3):
+  // each machine homed here, each stranger, once a Push, counted as the
+  // sim's `challenge_passed` events arrived. Told in a Push only, and left
+  // out in every other phase. A Push whose events the gateway's bus dropped
+  // (its recap says so) counts only those it took.
+  optional uint32 challenges_passed = 6;
+
+  // The proof on each of the Stake's benches, one a line, in the line's
+  // order (judgement, then kin).
+  repeated LineProof proof = 7;
+
+  // The Ledger's clean book for one Push (`study.md` section 3.3).
+  enum Book {
+    BOOK_UNSPECIFIED = 0;
+    // No clean book is due: not online yet this Push, or no bench here is on
+    // a line its seat has still to complete.
+    NOT_YET = 1;
+    // Online this Push, a bench here on an open line, and never in doubt:
+    // the clean book is due at the settlement.
+    DUE = 2;
+    // In doubt on at least one tick of this Push: no clean book (M6,
+    // tampering).
+    MARKED = 3;
+  }
+}
+
+// The proof on one of a Stake's benches (`StakeStudy.proof`).
+message LineProof {
+  gp.v1.BuildTarget.Line line = 1;
+
+  // Kept (witnessed by the network or swept up by a countersign) and loose
+  // (unwitnessed) proof. A settlement enters both; a bench that goes banks
+  // its kept proof and loses its loose.
+  uint64 kept = 2;
+  uint64 loose = 3;
+}
+
+// One Stake's bench on a line (M5's `study2`; `study.md` section 3.3): the
+// proof held there while a finished Proving House on the line stands.
+message StudyBench {
+  string beacon_id = 1;
+
+  // The Stake's run, in game milliseconds: its time online, as
+  // `StakeStudy.run_ms`. Left out where the Stake has not been online since
+  // its run last started: the Ledger counts it from 0 the first tick it is,
+  // and the estimate paces it from there.
+  optional int32 run_ms = 2;
+
+  // Proof kept (witnessed by the network or swept up by a countersign) and
+  // loose (unwitnessed). A settlement enters both; a bench that goes banks
+  // its kept proof and loses its loose (`study.md` section 3.2), and a mark
+  // against the Stake voids its loose (section 3.4).
+  uint64 kept = 3;
+  uint64 loose = 4;
+
+  // In a Lull only, as `StudyLine.if_online`: what the coming Push adds
+  // here if the Stake is online for the whole of
+  // it: the log's ramp from `run_ms` over the Push's length, and the clean
+  // book at its settlement; and the same plus the network's pace over every
+  // tick, as when the Stake is witnessed from the first. A Stake in doubt is
+  // told what it would add were its commander's scan done at once: the ramp
+  // from 0, and no clean book.
+  uint64 if_online = 5;
+  uint64 if_witnessed = 6;
 }
 
 // The seat's own place on the displayed standing (the full audit score of
@@ -779,6 +1210,18 @@ message GetRecapResponse {
   // opened fire in the segment, where it stands, the card that fired, the
   // card's reading and how often it opened on the seat's own units and on
   // other seats'. The seat's OWN Sentries, like every line of a seat's recap.
+  // From M5's `study4` it groups the seat's own study of the segment (`study.md`
+  // section 4): the proof the Ledger entered on each line and the steps it
+  // granted, the clean books, the challenges passed and the countersigns at
+  // each Stake, and each bench that went. From M6's `tamp4a` it tells the
+  // seat's own side of tampering (`study.md` section 4): its commander's work
+  // at an enemy's, done or broken and why; each mark against its own Stakes
+  // and each scan, with what it found; and its Stakes still in doubt. From
+  // M7's `sense2` it lists, in the order the seat was told them, the reports
+  // it was told later than they were seen (the lines `Event.seen_ms` is set
+  // on; docs/design/sensing.md, section 7), each with when it was told and,
+  // where the two read apart in whole seconds, when it was seen. What the seat
+  // was never told is not here, and nothing says that something is missing.
   string prose = 1;
 
   // The Ledger's settlement for the calling seat at this recap (spec section
@@ -786,7 +1229,12 @@ message GetRecapResponse {
   // on this surface: another seat's income is on no wire.
   Settlement settlement = 2;
 
-  // The grid's shortfall at segment end. Unset when supply covered draw.
+  // The grid's shortfall at segment end. Unset when none of the seat's beacons
+  // was dark, or when supply would cover draw with every beacon lit, so that
+  // what keeps them dark is the revive margin, or that no settle has run
+  // since their load left (decisions-log items 333 and 338). A recap of a
+  // save from before format version 14 tells it wherever the dark beacons shed
+  // draw, as the build that wrote it did.
   Shortfall shortfall = 3;
 
   // The calling seat's kills and losses, S2's (spec section 3: "The recap
@@ -904,6 +1352,9 @@ message Tally {
   uint32 shared_kills = 2;
 
   // This seat's own assets destroyed, whatever destroyed them.
+  // While a recap is open, GetRecapResponse.tally leaves out those the seat
+  // was not told of (M7's `sense2-push`; docs/design/sensing.md, section 7);
+  // the next Lull counts them.
   uint32 losses = 3;
 
   // The enemy value this seat destroyed, whole $: its settled shares of the
@@ -934,9 +1385,14 @@ message Settlement {
   int32 award_dollars = 4;
 }
 
-// A grid short of power at segment end (spec section 7, the brownout order).
+// A grid short of power at segment end, its draw outrunning its supply with
+// every beacon lit (spec section 7, the brownout order; decisions-log item
+// 333).
 message Shortfall {
-  // The draw the brownout order shed to bring draw within supply, whole kW.
+  // The draw the seat's dark beacons hold off the grid, less the supply that
+  // went dark with them, whole kW: what the brownout order shed to bring draw
+  // within supply. Zero or less when relighting them would draw nothing, which
+  // a grid short of power can still be.
   int32 kw = 1;
 
   // The seat's own beacons that were dark at segment end, as `b_NN`, in
@@ -966,7 +1422,8 @@ message ListBeaconsResponse {
 // stands — the frozen snapshot's in a Lull or a recap, the live world's in a
 // Push.
 //
-// A seat's OWN beacon carries all four. ANOTHER seat's beacon carries `owner`
+// A seat's OWN beacon carries all four, unless it is told at its last report
+// (`last_report_age_ms`). ANOTHER seat's beacon carries `owner`
 // and, of the fields from 7 up, what S2's decision 5 shows (below), and
 // nothing more: its core flag, priority and power state are that seat's
 // business (spec section 3 names only a seat's own), and are left unset rather
@@ -991,7 +1448,8 @@ message BeaconSummary {
   // this surface answers with is (decisions-log item 80): "normal".
   gp.v1.InterfaceRow.QuartermasterPriority priority = 5;
 
-  // OWN beacons only: false while the beacon is browned out (dormant).
+  // OWN beacons only: false while the beacon is browned out (dormant). It
+  // says nothing while `last_report_age_ms` is set.
   bool powered = 6;
 
   // Fields 7 to 9 are S2's (the register's S2-11), and what they show of
@@ -1001,9 +1459,10 @@ message BeaconSummary {
   // power state, units by role and build progress are never shown for
   // another seat's beacon, and this message has no field for them.
 
-  // Hit points now, whole HP. A seat's OWN beacons always carry it; another
-  // seat's beacon carries it only while it is in the seat's live vision, and
-  // is left unset when the seat knows it from memory.
+  // Hit points now, whole HP. A seat's OWN beacons carry it unless
+  // `last_report_age_ms` is set; another seat's beacon carries it only while
+  // it is in the seat's live vision, and is left unset when the seat knows it
+  // from memory.
   optional uint32 hp = 7;
 
   // The beacon's maximum hit points, whole HP, present exactly when `hp` is,
@@ -1027,6 +1486,52 @@ message BeaconSummary {
 
   // RESERVED — the rest of the tail, held for a further field.
   reserved 11 to 15;
+
+  // OWN beacons only: the writ it is on (M5's `study3`), so a seat that
+  // lists its beacons knows which of them raise Build targets without
+  // asking each. Unset on a beacon on no writ, and on another seat's
+  // beacon, whose mandate S2's plan's decision 5 never shows. On the
+  // JSON-RPC wire lower case: "build".
+  gp.v1.BeaconFilter.MandateKind mandate = 16;
+
+  // OWN beacons only: each line a Proving House Build target on its Build
+  // list studies, ascending and each once (M5's `study3`), so a seat knows
+  // a House it has written and not yet raised, or one fallen that its
+  // drones will raise again, without asking each beacon for its list. Read
+  // from the list whatever writ the beacon is on. Empty on another seat's
+  // beacon. On the JSON-RPC wire lower case: "judgement", "kin".
+  repeated gp.v1.BuildTarget.Line house_lines = 17;
+
+  // OWN beacons only: true while the Stake is in doubt (M6's `tamp3`;
+  // docs/design/study.md, section 3.4): something marked it, and no scan of
+  // its own commander's has cleared it since. False on another seat's beacon
+  // whatever the truth there: a seat is never told another's doubt.
+  bool in_doubt = 18;
+
+  // ANOTHER seat's beacon only: game milliseconds since the seat was told the
+  // look `sighting_age_ms` dates (docs/design/sensing.md, section 7), always
+  // the smaller of the two: what a scout or a cut-off group saw is told when
+  // its report is. Unset while the two are the same, so also in live vision,
+  // and on the seat's own beacons.
+  optional int32 told_age_ms = 19;
+
+  // ANOTHER seat's beacon only: true while the look told here is unconfirmed:
+  // only a Stake below Vouched, or one in doubt, had it
+  // (docs/design/sensing.md, section 3.3). False while the seat's commander
+  // has it in sight: what a unit saw itself is confirmed, and the commander's
+  // sight is the seat's as it happens. An older look the seat trusts may be
+  // kept beside an unconfirmed one, of the same place: this is the newer look,
+  // and says nothing of the older.
+  bool unconfirmed = 20;
+
+  // OWN beacons only, outside a Lull: game milliseconds since the last report
+  // of a Stake whose group does not speak for the seat, while no sensor that
+  // tells the seat sees it (M7's `sense2-push`; docs/design/sensing.md,
+  // section 7), always above 0. Such a row carries its id, its place, its
+  // owner, `core` and this, and nothing of how the Stake is now, nor does
+  // `get_beacon` beside it. Unset on every other beacon, and in a Lull, where
+  // a seat knows all its own.
+  optional int32 last_report_age_ms = 21;
 }
 
 message GetBeaconRequest {
@@ -1498,6 +2003,12 @@ message RefusedTemplates {
 
     // A doctrine whose `id` is not its file's name.
     DOCTRINE_NAMED_OTHERWISE = 9;
+
+    // A doctrine of the player's own library whose `id` a shipped doctrine
+    // already holds: the shipped one is listed and this one is not, so a
+    // name never means two doctrines (M4's `stew0`, as ROTE_ID_TAKEN for a
+    // rote).
+    DOCTRINE_ID_TAKEN = 10;
   }
 }
 
@@ -1579,8 +2090,12 @@ message GetVocabularyResponse {
   // Static, the same for every seat: a shipped doctrine is no seat's
   // secret. At most a bounded count is listed, as rotes are, so the answer
   // stays within its bound: the files past it are OVER_THE_COUNT in
-  // `doctrines_refused`. Only the shipped library's: a player's own library
-  // holds no doctrine.
+  // `doctrines_refused`. Then, for the seat played at this machine only, the
+  // doctrines of the player's own library (`save_doctrine`, M4's `stew0`),
+  // in file-name order, each marked `own`: a seat may name one for its own
+  // Steward, never a built-in seat's (AGENTS.md section 11: a player's own
+  // doctrine at a built-in seat waits for S5). The count is the shipped
+  // library's and the player's together, the shipped first.
   repeated DoctrineSummary doctrines = 9;
 
   // The doctrine files `doctrines` left out, by reason and count, as
@@ -1602,8 +2117,14 @@ message DoctrineSummary {
 
   // Its cards in the player's words, one sentence a card in list order, a
   // pool's cards after the pool's own sentence, each led by the card's
-  // place ("2.3"). A card's label is quoted in it, never laid bare.
+  // place ("2.3"). A card's label is quoted in it, never laid bare. A
+  // switched-off card's sentence says so.
   repeated string cards = 4;
+
+  // From the player's own library (`save_doctrine`, M4's `stew0`), not the
+  // shipped one: only the seat played at this machine may play it, and only
+  // as its own Steward.
+  bool own = 5;
 }
 
 message VocabularyFamily {
@@ -1618,6 +2139,10 @@ message VocabularyFamily {
   // Why the whole family cannot be used, when it cannot: "from S6" for a block
   // the schema still reserves. Unset when it can be picked.
   optional string locked = 4;
+
+  // Which lock `locked` names (M5's `study2`): set exactly when `locked` is,
+  // LOCK_UNSPECIFIED, left out, when the family can be picked.
+  Lock lock = 5;
 }
 
 message VocabularyEntry {
@@ -1634,8 +2159,9 @@ message VocabularyEntry {
   // starting value. Empty on a locked entry.
   string skeleton_json = 4;
 
-  // Why this seat cannot use the entry yet: a licence it does not hold, or
-  // "from S6". Unset when it can.
+  // Why this seat cannot use the entry yet: a licence it does not hold, an
+  // alg it does not hold, a slot that never takes it, or "from S6". Unset
+  // when it can.
   optional string locked = 5;
 
   // On an entry of GetVocabularyResponse.blueprints, how a Build target of that
@@ -1676,6 +2202,16 @@ message VocabularyEntry {
   // for a rote that may fire on the seat's own at every grade (a raw gun's
   // basic rote). Unset on every other entry.
   repeated ViewEntity.Grade spares = 10;
+
+  // Which lock `locked` names (M5's `study2`; `study.md` section 3.1): set
+  // exactly when `locked` is, LOCK_UNSPECIFIED, left out, when the entry is
+  // open. A library rote one of whose cards names an alg the calling seat
+  // does not hold is LOCK_ALG, its `locked` naming the first such alg in the
+  // line's order, and its `skeleton_json` empty, as every locked entry's is:
+  // the Ledger refuses the rote at the seal (`E0526`) until the seat holds
+  // it, and a seat never loses an alg in a match, so the entry opens for good
+  // at the settlement that grants it.
+  Lock lock = 11;
 
   enum AnchorShape {
     ANCHOR_SHAPE_UNSPECIFIED = 0;
@@ -1765,6 +2301,61 @@ message EnumShape {
   // value's JSON text (S3's `fixq`). Static words from plan-core's string
   // table, the same for every seat.
   repeated string titles = 2;
+
+  // The values of `values` the calling seat cannot pick here yet, each with
+  // the lock that holds it and why, in `values`' order (M5's `study2`;
+  // `study.md` section 3.1). Every value is still listed in `values` and
+  // `titles`, so a menu draws a locked one greyed with its reason and never
+  // hides it; a value not named here is open. Two locks reach a choice
+  // today: the alg lock, on a fire card's check and chooser and a card's
+  // reading, each where the word names an alg the seat does not hold; and
+  // the licence lock, on the kin tag's `ON` for a seat without the kin tag.
+  // Each is what the Ledger would refuse at the seal. A reading the
+  // machine's sensor does not read (the level) is not offered at all, as
+  // decisions-log item 299 decided; the grade lock is the Stake's, which a
+  // rote's words say per grade, not a value's. The calling seat's own
+  // licences only, read from the frozen snapshot.
+  repeated LockedValue locked = 3;
+}
+
+// One value of a choice the calling seat cannot pick yet (M5's `study2`).
+message LockedValue {
+  // The value, as `EnumShape.values` spells it.
+  string value = 1;
+
+  // Which lock holds it.
+  Lock lock = 2;
+
+  // Why, in the player's words, naming what is missing: "needs the alg
+  // Clear blast, which the Ledger grants on the judgement line at a
+  // settlement, from the proof your Proving Houses earn".
+  string reason = 3;
+}
+
+// What holds a word back from the calling seat (M5's `study2`; decisions-log
+// item 290 (1): every card word sits behind three locks, the level, the
+// grade in force and whether the seat holds it; `study.md` section 3.1):
+// the kind beside every `locked` sentence, so a client greys an entry or a
+// value with its reason and tells the locks apart without reading the
+// sentence. On the JSON-RPC wire lower case (decisions-log item 80):
+// "stage", "not_here", "licence", "alg".
+enum Lock {
+  // Open: left out.
+  LOCK_UNSPECIFIED = 0;
+
+  // The schema does not hold the word yet: "from S6".
+  LOCK_STAGE = 1;
+
+  // The slot never takes the word: the verifier's own sentence for the code
+  // that refuses it there (`E0009`, `E0010`, `E0028`).
+  LOCK_NOT_HERE = 2;
+
+  // A Ledger licence the seat does not hold: the Resonance Spire's.
+  LOCK_LICENCE = 3;
+
+  // An alg the seat does not hold: the Ledger grants it on a line of study,
+  // at a settlement, and never takes it back in a match.
+  LOCK_ALG = 4;
 }
 
 // A value picked from the world or the playbook rather than typed.
@@ -2591,6 +3182,41 @@ message ComposeTurnSentryResponse {
   gp.v1.InstallRoteRow row = 2;
 }
 
+// An enemy gun or Stake the calling seat has seen, from one map click on it,
+// and what its commander is to do there (M6's `tamp4a`).
+message ComposeTamperRequest {
+  // A voxel of the clicked gun's or Stake's column. Only its column is read.
+  gp.v1.Voxel at = 1;
+
+  // STRIP_MACHINE, on a gun's column: strip that gun. STRIP_STAKE, on a
+  // gun's or a Stake's column: strip the whole Stake. Required.
+  gp.v1.TamperRow.Act act = 2;
+}
+
+// The visit that strips it, as a route step writes it: `beacon_id` is the
+// calling seat's handle for the enemy Stake, `e_NN`, and `row` the `tamper`
+// row, which stands alone in its step.
+//
+// WHICH STAKE A GUN ANSWERS TO is its own seat's to know and is never told.
+// From a gun's column `beacon_id` is the Stake nearest to it, by the straight
+// line, of those the calling seat knows the gun's owner to hold. The step
+// fails `no_such_machine` once the commander is there where that guess is
+// wrong, where a gun the seat remembers has gone since, and where the gun is
+// still going up, which is its own seat's to know. NOT_FOUND, one answer for all, in the gateway's words "no enemy gun
+// or Stake you have seen stands on this column", where the seat has seen
+// neither there, so it never says that something unseen stands there; and
+// NOT_FOUND too where it knows of no Stake of the gun's owner.
+// INVALID_ARGUMENT for STRIP_MACHINE on a Stake's own column: a core's gun
+// is stripped with its Stake.
+message ComposeTamperResponse {
+  string beacon_id = 1;
+  gp.v1.TamperRow row = 2;
+
+  // What is stripped, in the gateway's words, for a client's button and its
+  // step's label: "Strip the Sentry at (120, 88)", "Strip the Stake e_01".
+  string title = 3;
+}
+
 // What the operator would file on a timeout, so a seat can see the cost of one
 // (spec section 14). Always qualifies.
 //
@@ -2603,6 +3229,148 @@ message GetSafePlanRequest {}
 
 message GetSafePlanResponse {
   string playbook_jsonc = 1;
+}
+
+message GetStewardDraftRequest {}
+
+// The round a seat's own Steward drafted for it (M4; s4-plan.md section 8.6).
+// What the editor opens on in a Lull; the player reads why, edits and seals.
+message GetStewardDraftResponse {
+  // The whole drafted playbook, JSONC. The gateway files a draft only when
+  // this text is a playbook it reads (within the playbook's size bound, with
+  // a canonical form), so the seat can verify and submit it as it stands.
+  string playbook_jsonc = 1;
+
+  // One entry per part the Steward wrote (a route step, a handler, a
+  // beacon's settings, a rote it installs), in the order the Steward gave
+  // them. The gateway files a draft only when it has at least one part, every
+  // part names its card and its reason, and every pointer names a part of
+  // `playbook_jsonc` as written (RFC 6901, read literally), no two parts the
+  // same.
+  repeated StewardDraftPart parts = 2;
+
+  // The id of the doctrine the Steward played (a library file's stem: the
+  // shipped library's, or the player's own, `save_doctrine`), as
+  // `DoctrineSummary.id` names it.
+  string doctrine_id = 3;
+}
+
+// One part of a Steward's draft, and the card that wrote it.
+message StewardDraftPart {
+  // The part's JSON Pointer in the draft's playbook.
+  string pointer = 1;
+
+  // The card that wrote it, named as `InstantiateTemplateResponse.why_card`
+  // names one: its place in the doctrine from 1, a pool's card as the pool's
+  // place and the card's own ("2.3"), then its label quoted when it has one
+  // (`4, "raid"`, `2.3, "cover seams"`).
+  string card = 2;
+
+  // Why, in one sentence of English, as the editor draws it beside the part.
+  //
+  // PLACEHOLDER: the wording — owner, S6, the operator's, from the one string
+  // table.
+  string line = 3;
+}
+
+// The calling seat's own Steward (M4's `stew0`). Takes nothing.
+message GetStewardRequest {}
+
+message GetStewardResponse {
+  StewardDoctrine steward = 1;
+}
+
+// One JSON Patch to the calling seat's own Steward's doctrine (M4's `stew0`).
+message PatchDoctrineRequest {
+  // A JSON Patch, as text, in `PatchPlanRequest.json_patch`'s dialect and
+  // bounds: a forward patch at `StewardDoctrine.doctrine_jsonc`'s pointers
+  // (a row's `member`, `off_chip` and `chips` name them), or the
+  // `inverse_json_patch` an earlier answer handed back, sent unchanged.
+  string json_patch = 1;
+
+  // The `StewardDoctrine.fingerprint` the patch was made against. Required.
+  // The gateway holds the doctrine, so a patch made against any other is
+  // refused `STALE_SNAPSHOT` and changes nothing: a patch sent twice is
+  // applied once, and an undo never lands on a doctrine it was not made for.
+  // The client's answer is to read the Steward again (`get_steward`).
+  string fingerprint = 2;
+}
+
+message PatchDoctrineResponse {
+  // The Steward as the patch left it.
+  StewardDoctrine steward = 1;
+
+  // The patch that undoes this one, as `PatchPlanResponse.inverse_json_patch`
+  // is: valid only against `steward.doctrine_jsonc`, and sent back as it was
+  // received, with `steward.fingerprint`.
+  string inverse_json_patch = 2;
+}
+
+// A seat's own Steward as the rule list draws it (M4's `stew0`): the doctrine
+// it advises by now, and each card as a row the player reorders, copies,
+// removes, switches off and on, and chooses for, one JSON Patch a click.
+message StewardDoctrine {
+  // The doctrine's text, JSONC, as the last patch left it (comments and
+  // formatting kept), or as the match recorded it: what a patch's pointers
+  // name.
+  string doctrine_jsonc = 1;
+
+  // Its id, the name the match recorded it under, which no patch changes.
+  string doctrine_id = 2;
+
+  // Its title.
+  string title = 3;
+
+  // Its cards in the player's words, one line a card in list order, a pool's
+  // cards after the pool's own line: `DoctrineSummary.cards`' sentences, a
+  // switched-off card's included.
+  repeated string prose = 4;
+
+  // One row a line of `prose`, in its order.
+  repeated StewardCardRow cards = 5;
+
+  // The doctrine's fingerprint, sixteen lower-case hex digits, as
+  // `match.json` and the save write it: what `PatchDoctrineRequest` names.
+  // Every patch that changes what the doctrine says changes it; comments and
+  // spacing, which no pointer names, do not enter it.
+  string fingerprint = 6;
+}
+
+// One card of a seat's own Steward, as the rule list draws it.
+message StewardCardRow {
+  // RFC 6901 JSON Pointer of the card in `StewardDoctrine.doctrine_jsonc`:
+  // "/cards/3", or a pool's card, "/cards/1/pool/cards/0".
+  string pointer = 1;
+
+  // Its place as the player reads it: "4", or a pool's card "2.1".
+  string place = 2;
+
+  // The zero-based line of `StewardDoctrine.prose` that is its sentence.
+  uint32 line = 3;
+
+  // The card as a member of its list, the doctrine's cards or its pool's,
+  // for a `move` from its `pointer` to its `before` or its `after`, a `copy`
+  // to `list` + "/-", or a `remove` at its `pointer`, composed from a click as
+  // a rote card's is (`RenderedRule.members`). Its `line` is this row's line
+  // of `StewardDoctrine.prose`, and its title names the card ("card 4 of your
+  // Steward"). The check after the patch says whether the doctrine may be
+  // left that way.
+  ListMember member = 4;
+
+  // Whether the card is switched off now.
+  bool off = 5;
+
+  // The switch: a choice chip at the card's `off` member, `false` and `true`
+  // ("plays", "switched off"), whose `pick_op` the client sends with the
+  // other value. Its span is the card's name at the start of its line, and
+  // its `line` this row's, as every chip's of the row is.
+  Chip off_chip = 6;
+
+  // The card's other closed choices, each a choice chip on its line at the
+  // span of the words it chooses: a lone card's chooser
+  // (`.../choose/kind`: nearest, richest, best worth for time). Empty for a
+  // card with none.
+  repeated Chip chips = 7;
 }
 
 // =============================================================================
@@ -2693,6 +3461,24 @@ message Event {
   // matter to a watcher; absent everywhere else, and on a line a resume
   // restored. `text` stays as it is.
   optional string caption = 16;
+
+  // When it was seen, on `at_ms`'s clock, on a line the seat was told later
+  // than it was seen (docs/design/sensing.md, section 7): `at_ms` is then the
+  // telling, and this is always before it. Negative for a look taken before
+  // this segment began, by a scout that was out across rounds or by a Stake
+  // that was cut off. On a line that stands for several looks, the first of
+  // them. `text` says it too, in whole seconds, where the two read apart there.
+  // Unset where the two are one time, and on a line restored from a save that
+  // did not keep it.
+  optional int32 seen_ms = 17;
+
+  // Where the Stake stands that a line told late was brought to
+  // (docs/design/sensing.md, section 7): the one a unit came home to, or the one
+  // the seat's commander stood by as it told the seat what that Stake's group
+  // knew. A place of the seat's own. Unset on a line told as it happened, on one
+  // a mended cable brought, which came to no one Stake, on one the Lull told, and
+  // on a line restored from a save that did not keep it.
+  gp.v1.Voxel told_at = 18;
 }
 
 // One 60-second digest of game time.
@@ -2755,6 +3541,8 @@ message GetViewRequest {
 // What an entity does carry, and to whom, is ViewEntity's: from S2 its hit
 // points and heading in live vision, and from S3 its name and look, and a
 // beacon's sphere and a structure going up on the viewer's own assets only.
+// What a seat remembers of what it does not see now is `remembered`'s, apart
+// from `entities`, so that no reader takes an old look for a live one.
 message GetViewResponse {
   // Game milliseconds since the start of the current segment — the same epoch
   // Event.at_ms has, so a recording can interleave view frames and feed events
@@ -2791,6 +3579,141 @@ message GetViewResponse {
 
   // False while more pages of this view are waiting.
   bool complete = 5;
+
+  // True where this match has the Push view's test switch
+  // (`set_unreported_view`) and this view is one it changes: only for the
+  // seat token the host minted for its own client, in a match whose host was
+  // started with it (M7's `sense2-push`; docs/design/sensing.md, section 7).
+  // A client draws the switch only while this says so. False to every other
+  // reader, whatever the match has.
+  bool unreported_view_available = 6;
+
+  // True while that switch is on, in every phase, so a client that connects
+  // again draws its banner right. It changes a Push's view and no other. Only
+  // ever true where `unreported_view_available` is.
+  bool unreported_view_on = 7;
+
+  // What the calling seat was told of other seats' units, Stakes and
+  // structures and does not see now, each once, where and when it was last
+  // seen (M7's `sense2-seen`; docs/design/sensing.md, section 7). In every
+  // phase. A contact `entities` lists is not here, so a client draws each once,
+  // and what only a unit out of touch saw is not here until its report is. The
+  // freshest first, then by owner and place, which says nothing the rows do
+  // not.
+  //
+  // After the entities, and paged with them: from the page the last entity is
+  // on to the page where `complete` is true, under the same byte cap, each row
+  // once, from the one list the listing took when its chunks ended. A client
+  // joins the rows of a listing's pages as it joins the entities.
+  //
+  // Empty for a spectator, for the lobby, and for a seat whose fog is lifted,
+  // to which `entities` shows everything there is.
+  repeated RememberedContact remembered = 8;
+
+  // Which of the map's cells the viewer has seen (M7's `sense2-ground`;
+  // docs/design/sensing.md, section 5). On every page where `complete` is true
+  // and on no other, the whole map each time, so a client takes the last one it
+  // was sent. Absent where the view shows nothing: for the lobby, and for a
+  // spectator with fog.
+  SeenCells seen_cells = 9;
+}
+
+// Which of the map's cells a viewer has seen.
+//
+// A cell is 16 columns square. A seat has seen one where it was told that a
+// sensor of its own saw the ground of its middle column, and it stays seen; one
+// its commander alone has in sight is seen while it is, as the ground there is
+// drawn. What a unit in the field or a Stake out of touch saw is not here until
+// it is reported. Every cell is seen to a spectator with no fog and to a seat
+// whose fog is lifted.
+message SeenCells {
+  // The cells in one row, along x: the map's width in columns over 16, rounded
+  // up.
+  uint32 width = 1;
+
+  // One byte a cell, 1 for seen and 0 for not, row by row from the lowest y,
+  // each row from the lowest x. Its length is `width` times the rows.
+  // A DECODER REFUSES any other length, and any other byte.
+  bytes cells = 2;
+}
+
+// Another seat's unit, Stake or structure as the calling seat last saw it
+// (`GetViewResponse.remembered`): what it is, whose, where, when, and how sure
+// the seat is of it. NOTHING OF HOW IT IS NOW, and nothing that says whether it
+// still stands: no hit points, heading, grade, reach or work, since none was
+// kept.
+message RememberedContact {
+  // This viewer's handle for it, the one ViewEntity.id gives the same thing
+  // while it is seen: `u_N`, `s_N`, and `e_NN` or `v_N` for a Stake.
+  string id = 1;
+
+  // UNIT, BEACON or STRUCTURE.
+  ViewEntity.Kind kind = 2;
+
+  // What kind of thing within its Kind, as ViewEntity.subtype spells it. Empty
+  // for a Stake, and for a unit whose kind neither the seat's look at it nor a
+  // mark of it holds.
+  string subtype = 3;
+
+  // The seat that owned it when it was seen: "seat.1".
+  string owner = 4;
+
+  // Where it stood when it was last seen. A mark is a report of a place as a
+  // look is: where `marked_by` names a Stake, this row is the fresher of the
+  // seat's own look and that mark, by when each was seen, and of two as fresh
+  // the trusted one, then the mark. So `at`, the two ages and `unconfirmed` are
+  // always one report's. While it is the mark's, this is where the machine that
+  // marked it last saw it, which is what a mortar fires on.
+  gp.v1.Voxel at = 5;
+
+  // Its name in the player's words, as ViewEntity.title: "Commander",
+  // "Mortar", "Beacon", and "Unit" where `subtype` is empty for one.
+  string title = 6;
+
+  // How a structure is drawn, as ViewEntity.look. Set on every structure, and
+  // on nothing else.
+  ViewEntity.Look look = 7;
+
+  // Game milliseconds since it was last seen there, on match game time across
+  // Pushes, so a Lull and a recap add nothing to it. Where the row is a mark's,
+  // the last beat it was marked on: a mark that followed its contact after that
+  // beat may be a little newer than this says, never older.
+  int32 seen_age_ms = 8;
+
+  // Game milliseconds since the seat was told the look `seen_age_ms` dates,
+  // always the smaller of the two. Unset while the two are the same, and where
+  // the row is a mark's.
+  optional int32 told_age_ms = 9;
+
+  // How old `seen_age_ms` is, as a client draws it: always set.
+  AgeStep age_step = 10;
+
+  // True while the report this row tells is not trusted: only a Stake below
+  // Vouched, or one in doubt, had the look, or every Stake `marked_by` names is
+  // in doubt where the row is the mark's (docs/design/sensing.md, section 3.3).
+  // As KnownGun.unconfirmed, it says nothing of an older report the seat
+  // trusts. So it is not ViewEntity.unconfirmed, which is of the marks alone.
+  bool unconfirmed = 11;
+
+  // The Stakes, by this viewer's names, whose machines hold a mark of it now,
+  // as ViewEntity.marked_by names them on one in sight; never one that is
+  // itself out of touch, whose marks are no news its seat has had. Empty on one
+  // no mark names.
+  repeated string marked_by = 12;
+
+  // How old a look is, in the steps a client draws age by. The gateway turns
+  // them, so no client compares times. Values are added at the end.
+  enum AgeStep {
+    AGE_STEP_UNSPECIFIED = 0;
+    // Seen now, or less than a minute ago.
+    FRESH = 1;
+    // A minute old or more.
+    A_MINUTE = 2;
+    // Three minutes old or more.
+    THREE_MINUTES = 3;
+    // Older than the step before it lasts.
+    OLDER = 4;
+  }
 }
 
 // One 32x32x32 chunk of terrain, as materials.
@@ -2853,7 +3776,7 @@ message GetViewResponse {
 //     33  bedrock
 //
 //    And a buried cable (S4's slice 3), by the seat that laid it. A seat is
-//    sent only its own: another seat's is drawn as the map made that voxel,
+//    sent only its own: another seat's is drawn as the ground it lies in,
 //    which the gateway's fog does wherever the seat looks:
 //
 //     34  cable, seat 0                     36  cable, seat 2
@@ -2864,6 +3787,13 @@ message GetViewResponse {
 //    which is what lets a material be added without breaking a client built
 //    against this list, and what leaves room for a future "not seen" value if
 //    the owner ever fogs generated terrain.
+//
+// 3. AS THE VIEWER KNOWS IT. A seat is sent a column it sees now as it stands,
+//    from its open face up, and any other as it was last told the column stood:
+//    its height, what its top is made of and, for a wall, what it stands on
+//    (M7's `sense2-ground`; docs/design/sensing.md, section 5). A column it was
+//    told nothing of is as the map made it. Its own walls and cables are drawn
+//    as they stand, wherever they are.
 message ViewChunk {
   // The chunk's lowest voxel on each axis. This is the chunk's key: a client
   // stores chunks by origin and replaces one when it is sent again.
@@ -2891,7 +3821,7 @@ message ViewChunk {
 // decisions-log item 144 (11) (the register's S2-11): in live vision, its
 // kind, position, heading and exact HP. This list is live vision only (an id
 // absent from it is gone or no longer visible), so a remembered asset is not
-// here: its age is BeaconSummary.sighting_age_ms. Power state, build progress
+// here: it is in GetViewResponse.remembered. Power state, build progress
 // and a sphere's radius are never shown for another seat's asset (the owner's
 // "Own seat only", decisions-log item 168 (11)); a spectator holding
 // `spectate.nofog` is shown them on every asset.
@@ -3065,25 +3995,30 @@ message ViewEntity {
   // its link down (decisions-log item 288).
   gp.v1.Voxel cut_at = 25;
 
-  // On a unit: the Stakes, by this viewer's names, whose machines hold a mark
-  // of it now (S4's slice 3; holdfast.md, section 4): a mark is a report the
-  // seat's network carries, which the client draws as a line from each Stake
-  // to the unit. Told only to the seat whose marks they are, and to a
-  // spectator with no fog. Empty on a unit nobody's marks name, and on
-  // everything else.
+  // On a unit, a structure or a beacon: the Stakes, by this viewer's names,
+  // whose machines hold a mark of it now (S4's slice 3; holdfast.md, section
+  // 4; the last two from M7's `sense2-seen`, as docs/design/sensing.md,
+  // section 4.1, lets one be marked): a mark is a report the seat's network
+  // carries, which the client draws as a line from each Stake to the contact.
+  // Told only to the seat whose marks they are, and to a spectator with no
+  // fog; and to a seat never of a Stake that is itself out of touch, in a Push
+  // or a Lull, since that is no news it has had, but in the test switch's view.
+  // Empty on one nobody's marks name, a ruin included, and on everything
+  // else. A marked contact out of sight is in GetViewResponse.remembered.
   repeated string marked_by = 26;
 
   // On an armed unit, structure or core this viewer is sent, in a Push: true
   // when its weapon fired since this viewer's last complete listing of
   // entities, at a tick when its sensors covered the gun's place as the tick
-  // settled (the test a world event's witnesses are stamped by), or to a
-  // viewer that owns the gun or whose fog is lifted when it is told, as a
-  // world line is read (decisions-log item 289, which replaced item 283's
-  // window). A spectator with no fog is told every shot; a spectator with fog
-  // and the admin, none. So a client hears each shot of a gun it saw fire,
-  // however it timed its listings. A viewer's first listing carries none. Several shots between two listings are one. Absent
-  // in every phase but a Push, on an asset with no weapon, and on everything
-  // else; the gateway never writes it false.
+  // settled (the test a world event's witnesses are stamped by) or when the gun
+  // was its own and in touch (M7's `sense2-push`), or to a viewer whose fog is
+  // lifted when it is told, as a world line is read (decisions-log item 289,
+  // which replaced item 283's window). A spectator with no fog is told every
+  // shot; a spectator with fog and the admin, none. So a client hears each shot
+  // of a gun it saw fire, however it timed its listings. A viewer's first
+  // listing carries none. Several shots between two listings are one. Absent in
+  // every phase but a Push, on an asset with no weapon, and on everything else;
+  // the gateway never writes it false.
   optional bool fired = 27;
 
   // A gun with no arc, its reach in whole voxels: its weapon's range from
@@ -3102,6 +4037,109 @@ message ViewEntity {
   // where it lands, so the gun's danger area is its reach widened by this.
   // Set exactly where `reach_voxels` is set on such a gun; unset elsewhere.
   optional uint32 blast_voxels = 29;
+
+  // On a beacon whose record holds an underwrite: it is a guarantor (M4,
+  // surety; holdfast.md, section 7), so every entered Stake of its seat
+  // inside its holding with no hand vouch of its own has Vouched in force.
+  // Told only to the beacon's own seat, and to a spectator with no fog, as
+  // `pressed` is: an enemy is told the grade in force and nothing else of a
+  // Stake's trust. Unset on everything else; the gateway never writes it
+  // false.
+  optional bool underwritten = 30;
+
+  // On a ward (M4, surety): the guarantors, by this viewer's names, whose
+  // holdings cover the beacon as the sim worked them out at the last tick's
+  // end, so a client draws the ward's badge and a line to each, which it
+  // never computes. The ward's `grade` is VOUCHED through them, and falls on
+  // the tick after the last of them is gone. Told only to the beacon's own
+  // seat, and to a spectator with no fog. Empty on a Stake vouched by hand,
+  // on one no guarantor covers, and on everything else.
+  repeated string guarantors = 31;
+
+  // On a Stake of the viewer's own seat that studies (M5's `study4`;
+  // `study.md` section 3.3): one that holds a bench, or at which a finished
+  // House of its seat's stands whose bench the next tick's study pass opens.
+  // Its study as the world stood at the last tick's end, the facts the
+  // House's panel draws, each witness on its own line, which a client never
+  // computes. Told only to the beacon's own seat, and to a spectator with no
+  // fog, as `underwritten` is. Unset on a Stake that studies nothing, and on
+  // everything else.
+  StakeStudy study = 32;
+
+  // On a Proving House: the line it studies. Told only to the House's own
+  // seat, and to a spectator with no fog, as a Stake's `study` is. Unset on
+  // everything else.
+  gp.v1.BuildTarget.Line line = 33;
+
+  // On a beacon: true while the Stake is in doubt (M6's `tamp4a`;
+  // `study.md`, section 3.4): something marked it, and its own commander has
+  // not scanned it since. Told only to the beacon's own seat, and to a
+  // spectator with no fog, as `BeaconSummary.in_doubt` is told to its own
+  // seat: an enemy is never told. Unset on everything else; the gateway never
+  // writes it false.
+  optional bool in_doubt = 34;
+
+  // On a gun, and on a core for its own gun: true while a commander's work
+  // has left it stripped (M6's `tamp4a`; `study.md`, section 3.5), so it runs
+  // its kind's basic rote and not the one its Stake installed, until its own
+  // commander installs a rote for its kind there or scans the Stake. Told
+  // only to its own seat, and to a spectator with no fog: the toucher learns
+  // of its own work from the feed and the recap. Unset on everything else;
+  // the gateway never writes it false.
+  optional bool stripped = 35;
+
+  // On an entity `marked_by` names a Stake for: true while every Stake it names
+  // is in doubt (M6's `tamp4a`; `study.md`, section 3.7), so the marked
+  // contact is unconfirmed and no card fires on the mark; a gun still fires on
+  // what its own sensor finds. Told where `marked_by` is told. Unset on
+  // everything else; the gateway never writes it false.
+  optional bool unconfirmed = 36;
+
+  // On a commander at work on another seat's gun or key-core (M6's `tamp4a`;
+  // `study.md`, section 3.5): where it stands to it, and how long is left.
+  // Told only to the commander's own seat, and to a spectator with no fog. A
+  // seat whose sensors see a hand at a Stake of its own not already in doubt
+  // is told by `marked_against` on its feed, with the place and whose
+  // commander it was, and never how much of the work is left. Unset on
+  // everything else.
+  HandWork hand_work = 37;
+
+  // True on a thing this view shows and the seat has not been told: only in a
+  // Push, only while the test switch `set_unreported_view` is on, and only in
+  // the view that switch changes (M7's `sense2-push`; docs/design/sensing.md,
+  // section 7). On a thing of the seat's own, it is out of touch and drawn as
+  // it stands; on any other, only a sensor out of touch sees it; on a cable,
+  // only such a sensor sees where it is cut; on a wall, one of its voxels.
+  // The gateway never writes it false.
+  optional bool unreported = 38;
+
+  // On a unit, a structure or a Stake of the viewer's own seat that is out of
+  // touch, while no sensor that tells the seat sees it: how long ago its last
+  // report was, in game milliseconds, always above 0 (M7's `sense2-push`;
+  // docs/design/sensing.md, section 7). Only outside a Lull, where a seat
+  // knows all its own. The entity stands where it was reported, as the kind of
+  // thing it is, and carries nothing of how it is now: `hp`, a unit's
+  // `heading`, a Stake's sphere, study and surety, `building`, `stripped`,
+  // `in_doubt` and `fired` are all unset; a Stake's `grade` is the one its
+  // pressed record holds, which only the seat's own commander writes, as is a
+  // Sentry's `heading`; and a structure's age is its Stake's, or the time since
+  // it was raised where that is less. One that has fallen where its seat
+  // cannot know is still listed so, and nothing here says that it fell. The
+  // seat's commander never carries it. Unset on everything else.
+  optional int32 last_report_age_ms = 39;
+
+  // How old `last_report_age_ms` is, as a client draws it: set exactly where
+  // that is (M7's `sense2-seen`).
+  RememberedContact.AgeStep age_step = 40;
+
+  // On a unit of the viewer's own seat, in a Lull, that is out and has not
+  // reported: how long ago it last stood at a Stake that speaks for its seat,
+  // in game milliseconds, always above 0 (M7's `sense2-seen`). These are the
+  // units `GetBriefingResponse.units_out` counts, timed as it times them. It is
+  // drawn as it stands, since in a Lull a seat knows its own; what it has seen
+  // is not known until it is back. Unset on a unit at such a Stake, on the
+  // seat's commander, in every other phase, and on everything else.
+  optional int32 out_ms = 41;
 
   // A grade of holdfast (holdfast.md, section 6). Values are added at the
   // end as the ladder is built: Commissioned with S4's slice 3.
@@ -3247,4 +4285,27 @@ message ReportHostClockResponse {
   // seat's plan, draft or notebook, so it does not breach "admin can never
   // read another seat's playbooks, drafts or knowledge".
   bool all_ready = 1;
+}
+
+// Turn the Push view's test switch on or off (M7's `sense2-push`;
+// docs/design/sensing.md, section 7).
+//
+// While it is on, the view a Push sends under the seat token the host minted
+// for its own client also carries what every sensor of that seat's sees as it
+// happens, each thing the seat was not told marked `ViewEntity.unreported`,
+// and draws the seat's own things as they stand. It changes no other answer to
+// anybody, nothing a machine knows, and nothing that is hashed or saved. Each
+// call is audited with what it set. It reads nothing of any seat.
+//
+// NOT_FOUND where the host was not started with the switch. It may be set in
+// any phase, and shows only in a Push.
+message SetUnreportedViewRequest {
+  // Whether it is to be on. INVALID_ARGUMENT when it is left out, so that a
+  // call that forgot it turns nothing off.
+  optional bool on = 1;
+}
+
+message SetUnreportedViewResponse {
+  // Whether it is on now.
+  bool on = 1;
 }

@@ -1,0 +1,34 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0721",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/set_mandate/attack/target/beacon/nearest",
+      "message": "no whole cable joins `b_02` to the Stakes that report to your seat, so its raid picks the nearest enemy beacon from what that Stake and any cabled to it have seen or been told, which may not be what your seat knows; the force waits until they know of one.",
+      "beginner": "A Stake with no cable home hears only what reaches it on foot. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names."
+    }
+  ],
+  "report_hash": "RitUMWevfwI=",
+  "rules_hash": "ew5zBKM5nac=",
+  "plan_fingerprint": "vLaNVv7/Bqk=",
+  "verifier_version": "0.1.0-s4.20",
+  "size_units": 2,
+  "size_budget": 128
+}
+

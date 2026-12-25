@@ -125,6 +125,9 @@ enum RoundsRefusal {
 ## The two launch options the host is found by, each `<prefix><value>` after `--`.
 const GAMECTL_ARG := "--gamectl="
 const ROOT_ARG := "--root="
+## The test-only launch option that starts the host with the gateway's test switch, spelt as the
+## host spells its own: for tests on this machine, off unless asked, and shown nowhere in the lobby.
+const UNREPORTED_VIEW_ARG := "--unreported-view"
 
 var bridge: Node = null
 
@@ -219,16 +222,22 @@ static func config_line(match_id: String, ladder: String, seats: int = MATCH_SEA
 	return line + "\n"
 
 
+## The doctrine the person's own Steward starts from (M4's `draft1`; S4's plan, section 8.6): the
+## library's `first.watch`, which drafts the person's round each Lull.
+const STEWARD := "first.watch"
+
+
 ## The config line's doctrine field for the opponent `id` at every built-in seat of a match of
-## `seats` (S4's `seat1b`): `<seat>:<id>` for each seat but the person's, joined by `,`; empty
-## for "" (Easy's own). A choice written as chosen; whether the host seats it is the host's.
-static func doctrines_field(id: String, seats: int = MATCH_SEATS) -> String:
-	if id == "":
-		return ""
+## `seats` (S4's `seat1b`), and the person's own Steward's, `steward`, at the person's seat (M4's
+## `draft1`): `<seat>:<id>` for each seat in seat order, joined by `,`; no pair for a built-in
+## seat when `id` is "" (Easy's own), none for the person's when `steward` is "", and empty when
+## neither is named. A choice written as chosen; whether the host seats it is the host's.
+static func doctrines_field(id: String, seats: int = MATCH_SEATS, steward: String = STEWARD) -> String:
 	var pairs := PackedStringArray()
 	for seat in seats:
-		if seat != HUMAN_SEAT:
-			pairs.append("%d:%s" % [seat, id])
+		var named := steward if seat == HUMAN_SEAT else id
+		if named != "":
+			pairs.append("%d:%s" % [seat, named])
 	return ",".join(pairs)
 
 
@@ -302,6 +311,14 @@ static func prefixed_arg(args: PackedStringArray, prefix: String) -> Dictionary:
 	return found
 
 
+## The host's arguments for the repository root `root`, on a launch whose user arguments are `args`.
+static func host_arguments(root: String, args: PackedStringArray) -> PackedStringArray:
+	var out := PackedStringArray(["host", "--root", root])
+	if UNREPORTED_VIEW_ARG in args:
+		out.append(UNREPORTED_VIEW_ARG)
+	return out
+
+
 ## The words for a launch that gives `--gamectl=` or `--root=` more than once, or "" when
 ## it gives each at most once. Like `rounds_refusal()`, about the command line's shape only.
 static func repeated_option() -> String:
@@ -370,7 +387,7 @@ func start(gamectl: String, root: String, config_line: String) -> bool:
 	if rounds != "":
 		failed.emit(rounds)
 		return false
-	var spawned: Dictionary = OS.execute_with_pipe(gamectl, PackedStringArray(["host", "--root", root]), false)
+	var spawned: Dictionary = OS.execute_with_pipe(gamectl, host_arguments(root, OS.get_cmdline_user_args()), false)
 	if spawned.is_empty():
 		failed.emit("could not start %s" % gamectl)
 		return false

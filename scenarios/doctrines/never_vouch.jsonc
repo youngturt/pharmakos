@@ -5,6 +5,8 @@
 // harness's arm that measures what a vouch by hand is worth (decisions-log items
 // 264 and 290 (1)). Its Sentry takes the kin-mark rote only at a core the match's
 // first-round setting vouched, and its network commissions only Stakes vouched so.
+// Its pledge holds only at a core the match's first-round setting vouched, as an
+// underwrite needs a hand vouch first.
 // A scenario's built-in seat plays it by this file's path; nothing ships it.
 {
   "schema_version": {"major": 1},
@@ -13,11 +15,11 @@
   "note": "The play harness arm with no vouch card.",
   "cards": [
     {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "send scouts", "when": {"always": {}}, "play": {"survey_post": {}}},
     {"label": "what is worth the time", "when": {"always": {}}, "pool": {
       "order": "BEST_WORTH_FOR_TIME",
       "cards": [
         {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
-        {"label": "look again", "when": {"always": {}}, "play": {"survey_post": {}}},
         {"label": "raid", "when": {"always": {}}, "play": {"raid": {"target": "FRESH_OR_LAST_SEEN"}}},
         {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
         {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},
@@ -32,6 +34,33 @@
         {"grade": "VOUCHED", "rote": "sentry.kin"}
       ]
     }}},
-    {"label": "the network", "when": {"always": {}}, "play": {"network": {}}}
+    {"label": "pledge the core", "when": {"always": {}}, "play": {"underwrite": {"site": {"kind": "CORE"}}}},
+    {"label": "the network", "when": {"always": {}}, "play": {"network": {}}},
+    {"label": "arm the guns", "when": {"always": {}}, "play": {"arm_guns": {
+      "site": {"kind": "CORE"},
+      "guns": [
+        {"machine": "core", "rotes": [
+          {"grade": "UNKEYED", "rote": "core.basic"},
+          {"grade": "VOUCHED", "rote": "core.stand_down"},
+          {"grade": "VOUCHED", "rote": "core.armed"}
+        ]},
+        {"machine": "autocannon", "rotes": [
+          {"grade": "UNKEYED", "rote": "autocannon.basic"},
+          {"grade": "VOUCHED", "rote": "autocannon.stand_down"},
+          {"grade": "VOUCHED", "rote": "autocannon.armed"}
+        ]},
+        {"machine": "mortar", "rotes": [
+          {"grade": "UNKEYED", "rote": "mortar.basic"},
+          {"grade": "VOUCHED", "rote": "mortar.stand_down"},
+          {"grade": "VOUCHED", "rote": "mortar.armed"}
+        ]}
+      ]
+    }}},
+    {"label": "prove after own fire", "when": {"own_fire": {"count": {"op": "GE", "value": 1}}}, "play": {"raise_house": {
+      "site": {"kind": "QUIETEST_VOUCHED"},
+      "line": "JUDGEMENT"
+    }}},
+    {"label": "countersign", "when": {"always": {}}, "play": {"scan": {"site": {"kind": "BENCHES"}}}},
+    {"label": "clear doubt", "when": {"stake_in_doubt": {}}, "play": {"scan": {"site": {"kind": "DOUBTED"}}}}
   ]
 }

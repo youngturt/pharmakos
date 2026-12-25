@@ -14,33 +14,40 @@
 //           which the two scouts scan, and scan again as each cell falls due;
 //   seat 1  seals nothing, so the gateway files the safe playbook for it.
 //
-// A scout scanning the corner comes within sight of seat 1's core
-// (`enemy_beacon_found`, tick 3986 in round 1) from outside its gun: a scout
-// sees 28 columns and the core's autocannon reaches 24 (rules revision 8).
-// From then on the seat holds that sighting, and in each Push a scout leaves
-// the scan for it: the first `sighting_refreshed` is tick 6131 in round 2,
-// and the events log carries every later one (nineteen in all: nine in
-// round 2, ten in round 3, the last on tick 24206), so the seat holds the
-// sighting inside the window at every Lull although each Push after the
-// first is longer than it.
+// A scout scanning the corner comes within sight of seat 1's core in round
+// 1, from outside its gun: a scout sees 28 columns and the core's
+// autocannon reaches 24 (rules revision 8), and since M7's `sense1a` only
+// along a line the ground leaves clear. Since M7's `sense1b` (decisions-log
+// item 357) news travels on foot: the seat is told what a scout saw only
+// when the scout comes home to a Stake cabled to the core, so seat 0's core
+// lays a cable to the post in round 1 (the playbook names the post, `b_01`,
+// before it stands, E0401, so it is sealed through the harness door), and
+// the scout, which saw the seat's first enemy Stake, walks home with it at
+// once. It is home in round 2, and
+// the find is told then (`enemy_beacon_found`, tick 7011). In each later
+// Push the scouts renew the core's sighting and come home before the Lull
+// to tell it: the first `sighting_refreshed` is tick 15351, in round 2, and
+// the events log carries every later one (three in all: two in round 2, one
+// in round 3, on tick 24946), so the seat holds the sighting inside
+// the window at the Lulls of rounds 2 and 3 although each of those Pushes is
+// longer than it. The walks home cost the scan its time: the area is no
+// longer reported surveyed. Before `sense1b` the find was told on sight,
+// in round 1, and twelve refreshes came, six a Push.
 //
 // A cell under the gun is no destination while the seat sees the gun
 // (S2's plan, decision 12), so a scout walking to one looks at it from the
 // edge of its sight, and the cell is marked looked at
 // (`survey::seen_under_a_gun`). The walk itself is the router's and prices
 // no threat for a scout, so a scout sent to a cell on the far side of a gun
-// walks through it. Pinned: six of seat 0's units are destroyed, each
-// credited to seat 1 on its tick (ticks 10489, 11032, 14334, 17635, 20933
-// and 24247), and the area is never reported surveyed in the match. Read, not
-// pinned: they are the Survey post's scouts (the log shows seat 0 field a
-// unit within a few ticks of each loss, as the post replaces a scout), shot
-// by seat 1's core, the one weapon seat 1 holds; a
-// replay of the same staging in the sim alone found each inside the gun's
-// range, walking to a cell on its far side or back from one. The beacon
-// fields each again (decisions-log item 173 (2), "Refresh wins, accept
-// losses"). Whether a scout should route round a gun its seat sees is a
-// question held for the owner (S3's `tune3`, Q1b); this file pins the rules
-// as they stand.
+// walks through it. Since M3 a core's gun starts stood down and fires on
+// nothing until a visit installs a rote at the core (decisions-log item 303),
+// and seat 1 installs none, so the gun is seen and never fires. Pinned: no
+// unit of seat 0's is destroyed (the area was reported surveyed once, in
+// round 2, until M7's `sense1b`, above). Before M3 the core's gun shot six of the Survey
+// post's scouts as they walked through its range, and the area was never
+// reported surveyed. Whether a scout should route round a gun its seat sees
+// is a question held for the owner (S3's `tune3`, Q1b); this file pins the
+// rules as they stand.
 //
 // Until S3's `tune3` the probe area reached north to row 240. At a sight of
 // 28 the two scouts scan that larger area west along its northern rows
@@ -61,7 +68,7 @@
 {
   "format": "pharmakos.scenario.v1",
   "name": "survey-keeps-a-core-fresh",
-  "summary": "Seat 0's Survey scouts find seat 1's core in round 1 and refresh its sighting in every later Push, though each Push is longer than the reach window, so seat 0 holds it fresh at every Lull.",
+  "summary": "Seat 0's Survey scouts find seat 1's core in round 1, tell it in round 2 and refresh its sighting in every later Push, though each Push is longer than the reach window, so seat 0 holds it fresh at the Lulls of rounds 2 and 3.",
 
   "map": {
     "seed": "0x00000000ca5caded",
@@ -87,10 +94,10 @@
       "note": "The Survey beacon is placed with its probe area." },
     { "assert": "event_fired", "event": "unit_fabricated", "seat": 0, "by_tick": 1200,
       "note": "The Survey beacon fields its scouts." },
-    { "assert": "event_fired", "event": "enemy_beacon_found", "seat": 0, "by_tick": 4000,
-      "note": "A scout scanning the corner sees seat 1's core, a beacon seat 0 had never seen." },
-    { "assert": "event_fired", "event": "sighting_refreshed", "seat": 0, "by_tick": 6200,
-      "note": "In round 2 a scout leaves the scan and renews the core's sighting; the later refreshes are the chain's." },
+    { "assert": "event_fired", "event": "enemy_beacon_found", "seat": 0, "by_tick": 7100,
+      "note": "A scout that saw seat 1's core in round 1 comes home with it in round 2, and seat 0 is told of a beacon it had never seen." },
+    { "assert": "event_fired", "event": "sighting_refreshed", "seat": 0, "by_tick": 15400,
+      "note": "In round 2 the scouts renew the core's sighting and come home with it before the Lull; the later refreshes are the chain's." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/survey-keeps-a-core-fresh/expected.hashes.txt",
       "note": "Byte-identical on Windows, Linux and macOS; pins the sighting table every tick, and so each refresh and each Lull's age. Re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }

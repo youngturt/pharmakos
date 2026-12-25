@@ -58,6 +58,8 @@
 //! setting the lobby typed.
 
 use pharmakos_proto::said;
+use pharmakos_sim::sight::Target;
+use pharmakos_sim::sight::rows::Height;
 use std::path::{Path, PathBuf};
 
 use pharmakos_proto::gp::v1::Voxel;
@@ -182,7 +184,11 @@ pub struct Settings {
 /// The match and the folder the templates are read from.
 #[derive(Debug)]
 pub struct Host {
-    runner: Runner,
+    /// Boxed, so that a `Host` is small to move: the world and the runner
+    /// are some 17 KiB, and a debug build gives every by-value move of them
+    /// through the opening path its own slot in the frame
+    /// (`pharmakos_plan_core::stack`).
+    runner: Box<Runner>,
     library: Option<PathBuf>,
     safe_playbook: String,
     /// The match's one search scratch for planning reads, made at the first
@@ -206,23 +212,30 @@ impl Host {
         Host::check_seats(config.seats)?;
         Host::check_settings(&config.match_settings)?;
         Host::check_rules(&config.rules)?;
+        Ok(Host {
+            runner: Host::runner_on(config)?,
+            library,
+            safe_playbook: safe_playbook()?,
+            planning_scratch: PlanningScratch::new(),
+        })
+    }
+
+    /// The world `config` describes, generated, and the runner over it, on
+    /// the heap: the only frame in this crate that holds the world by value
+    /// is this one,
+    /// which has returned before anything is called on the match.
+    fn runner_on(config: &WorldConfig) -> Result<Box<Runner>, Error> {
         let world = World::new(config).map_err(|error| {
             Error::internal(said!(
                 "this match's map could not be generated: {}",
                 crate::error::engine(&error)
             ))
         })?;
-        let runner = Runner::new(world).map_err(|error| {
+        Runner::new(world).map(Box::new).map_err(|error| {
             Error::internal(said!(
                 "this match could not be opened on its world: {}",
                 crate::error::engine(&error)
             ))
-        })?;
-        Ok(Host {
-            runner,
-            library,
-            safe_playbook: safe_playbook()?,
-            planning_scratch: PlanningScratch::new(),
         })
     }
 
@@ -393,26 +406,29 @@ impl Host {
         self.runner.world().rules()
     }
 
-    /// The travel estimator's adapter (item 100 (1)), over the hosted world's
-    /// own graph ([`RouteAdapter::over`]; `crate::routes`, "One graph"),
-    /// searching in the match's planning scratch.
-    #[must_use]
-    pub fn routes(&self) -> RouteAdapter<'_> {
-        RouteAdapter::over(self.runner.world(), &self.planning_scratch)
+    /// The travel estimator's adapter (item 100 (1)), over the graph `seat` is
+    /// answered from ([`RouteAdapter::over`]; `crate::routes`, "The asking
+    /// seat's graph"), searching in the match's planning scratch.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for a seat the match has not got.
+    pub fn routes(&self, seat: SeatId) -> Result<RouteAdapter<'_>, Error> {
+        RouteAdapter::over(self.runner.world(), seat, &self.planning_scratch)
     }
 
-    /// The match's planning scratch, lent for one search over the hosted
-    /// world's graph and made now if this is the first (`crate::routes`, "One
-    /// scratch"): what a ranking, a site or a preview searches in.
+    /// The match's planning scratch, lent for one search over the graph `seat`
+    /// is answered from and made now if this is the first (`crate::routes`,
+    /// "One scratch"): what a ranking, a site or a preview searches in.
     ///
     /// # Errors
     ///
     /// [`PlanningScratch::lend`]'s: the scratch already lent, a map that
-    /// sizes none, or a scratch that does not fit the hosted world's graph.
-    pub fn planning_scratch(&self) -> Result<std::cell::RefMut<'_, Scratch>, Error> {
-        let world = self.runner.world();
-        self.planning_scratch
-            .lend(world.surface(), world.clusters())
+    /// sizes none, or a scratch that does not fit the graph; and
+    /// [`crate::error::Code::Internal`] for a seat the match has not got.
+    pub fn planning_scratch(&self, seat: SeatId) -> Result<std::cell::RefMut<'_, Scratch>, Error> {
+        let graph = crate::routes::graph_told(self.runner.world(), seat)?;
+        self.planning_scratch.lend(&graph)
     }
 
     /// How many search scratches the match's planning reads have made: none
@@ -688,7 +704,8 @@ impl Host {
                 | LayoutRefused::SettingsTwice { .. }
                 | LayoutRefused::BadSetting { .. }
                 | LayoutRefused::Structure { .. }
-                | LayoutRefused::Rote { .. } => Error::invalid(said!(
+                | LayoutRefused::Rote { .. }
+                | LayoutRefused::Licence { .. } => Error::invalid(said!(
                     "this match would not take the layout: {}",
                     crate::error::engine(&refused)
                 )),
@@ -907,26 +924,36 @@ impl Host {
     }
 }
 
-/// The production [`Vision`]: a seat sees what its own sensors see, as the
-/// sim's one sensor interface draws the live view (S2's plan, E10;
-/// decisions-log item 138 (4) (c); the register's S1-34, the gateway's half).
+/// The production [`Vision`]: a seat sees what its sensors **tell it** as they
+/// see it (M7's `sense2-told`; `docs/design/sensing.md`, section 7;
+/// decisions-log items 337, 351, 359 (1) and 360 (4)).
+///
+/// **The told rule**, which is the sim's and is not restated here
+/// ([`pharmakos_sim::sight`], "The told rule"): a sensor counts where its
+/// looks go to the seat's own picture -- a Stake in the group that speaks for
+/// the seat, what is homed to one, a unit standing at one -- and so does the
+/// seat's own commander, wherever it stands. What a scout sees in the field,
+/// or a Stake no cable joins to that group, the seat is not shown until it is
+/// told: nothing the gateway draws, names, prices or puts in the feed may come
+/// from it before.
 ///
 /// **A call to the sim's own rule and no copy of it.** It holds the owned
 /// [`Sight`] the sim builds for exactly this ([`World::sight`]) -- a host asks
 /// "may this seat see that voxel" many times a call, from code that holds the
 /// surface mutably, so it cannot hold a borrow of the world -- and asks it
-/// through [`Sight::sees`]. Every source is there and nothing is restated
-/// here: each living beacon's sphere, dormant or not (a dormant beacon keeps
-/// its seal and its sphere, item 10), each living unit's own vision radius
-/// from its kind's rules row, the commander's included, and each finished
-/// structure's; a unit or a structure homed to a dormant beacon is powered
-/// down and sees nothing, while the commander keeps its own sight (the
-/// owner's ruling of 2026-10-19, decisions-log item 146). Vision is a radius
-/// with no line of sight (item 144 (4)); the line-of-sight model is the sim's
-/// seam, [`pharmakos_sim::sight::LineOfSight`], and a later model changes
-/// what this answers without a line changing here.
-/// `the_view_uses_the_sims_own_sensor_rule` holds the two together voxel by
-/// voxel.
+/// through [`Sight::told_sees`] and [`Sight::told_ground_shown_from`]. Every
+/// source is there and nothing is restated here: each living beacon's sphere,
+/// dormant or not (a dormant beacon keeps its seal and its sphere, item 10),
+/// each living unit's own vision radius from its kind's rules row, the
+/// commander's included, and each finished structure's; a unit or a structure
+/// homed to a dormant beacon is powered down and sees nothing, while the
+/// commander keeps its own sight (the owner's ruling of 2026-10-19,
+/// decisions-log item 146). A sensor sees
+/// what stands in its radius and in its line of sight over the ground (M7,
+/// decisions-log items 351 and 353), as the sim answers it: the snapshot
+/// carries the column tops it was built over.
+/// `the_view_uses_the_sims_own_sensor_rule` holds the two together, and
+/// `tests/told.rs` what a seat is told and is not.
 ///
 /// What a seat **remembers** -- the knowledge store's sightings, with their
 /// ages -- is not live vision and is not here: the beacon listing and the
@@ -955,7 +982,8 @@ impl LiveVision {
     }
 
     /// The sensors the snapshot holds, every seat's together, in the sim's
-    /// walk order.
+    /// walk order, whether they tell their seat what they see or not: for a
+    /// test that counts them. What a seat is shown is [`Vision`]'s to say.
     #[must_use]
     pub fn sensors(&self) -> &[Sensor] {
         self.sight.sensors()
@@ -970,9 +998,10 @@ impl LiveVision {
 }
 
 /// The world's own sensors as a [`Vision`], read where they stand and never
-/// copied: [`World::sensor_at`]'s walk, which allocates nothing. What the feed
-/// stamps a tick's world events with ([`crate::feed::Witnesses`]) on the tick
-/// path, where a [`LiveVision`] would build a sensor list every tick.
+/// copied: [`World::told_sensor_at`]'s walk, the told rule of [`LiveVision`],
+/// which allocates nothing. What the feed stamps a tick's world events with
+/// ([`crate::feed::Witnesses`]) on the tick path, where a [`LiveVision`] would
+/// build a sensor list every tick.
 #[derive(Clone, Copy, Debug)]
 pub struct WorldSight<'a> {
     world: &'a World,
@@ -987,35 +1016,55 @@ impl<'a> WorldSight<'a> {
 }
 
 impl Vision for WorldSight<'_> {
-    fn sees(&self, seat: SeatId, at: &Voxel) -> bool {
+    fn sees(&self, seat: SeatId, at: &Voxel, top: Height) -> bool {
         // A coordinate outside the fixed-point range is off every map, and is
-        // seen by nobody, as the sim's own `Sight::sees` answers it.
-        let (Ok(x), Ok(y), Ok(z)) = (
-            i16::try_from(at.x),
-            i16::try_from(at.y),
-            i16::try_from(at.z),
-        ) else {
-            return false;
-        };
-        let point = [
-            pharmakos_sim::math::fixed::Fx::from_voxels(x),
-            pharmakos_sim::math::fixed::Fx::from_voxels(y),
-            pharmakos_sim::math::fixed::Fx::from_voxels(z),
-        ];
-        let mut cursor = 0_usize;
-        while let Some((sensor, next)) = self.world.sensor_at(cursor) {
-            if sensor.seat == seat && sensor.sees(&pharmakos_sim::sight::RadiusOnly, point) {
-                return true;
-            }
-            cursor = next;
-        }
-        false
+        // seen by nobody, as the sim's own `Sight::sees_at` answers it.
+        pharmakos_sim::sight::point_of([at.x, at.y, at.z])
+            .is_some_and(|at| self.world.told_by(seat, Target { at, top }))
+    }
+
+    fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
+        self.world.told_ground_shown_from(seat, x, y)
+    }
+}
+
+/// Every sensor of a seat's own as a [`Vision`], **told or not**: its units in
+/// the field and its cut-off Stakes among them, read where they stand.
+///
+/// What the seat has not been told, so it answers one reader only: the Push
+/// view's test switch (M7's `sense2-push`; `crate::unreported`), which marks
+/// what it adds. Nothing else in this crate may ask it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EverySensor<'a> {
+    world: &'a World,
+}
+
+impl<'a> EverySensor<'a> {
+    /// `world`'s sensors as they stand.
+    pub(crate) const fn of(world: &'a World) -> EverySensor<'a> {
+        EverySensor { world }
+    }
+}
+
+impl Vision for EverySensor<'_> {
+    fn sees(&self, seat: SeatId, at: &Voxel, top: Height) -> bool {
+        pharmakos_sim::sight::point_of([at.x, at.y, at.z])
+            .is_some_and(|at| self.world.seen_by(seat, Target { at, top }))
+    }
+
+    fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
+        self.world.ground_shown_from(seat, x, y)
     }
 }
 
 impl Vision for LiveVision {
-    fn sees(&self, seat: SeatId, at: &Voxel) -> bool {
-        self.sight.sees(seat, [at.x, at.y, at.z])
+    fn sees(&self, seat: SeatId, at: &Voxel, top: Height) -> bool {
+        pharmakos_sim::sight::point_of([at.x, at.y, at.z])
+            .is_some_and(|at| self.sight.told_sees(seat, Target { at, top }))
+    }
+
+    fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
+        self.sight.told_ground_shown_from(seat, x, y)
     }
 }
 
@@ -1119,7 +1168,7 @@ mod tests {
         .expect("a match");
         assert_eq!(host.runner().phase(), MatchPhase::Lull);
         assert_eq!(host.runner().round(), 1);
-        assert!(host.routes().columns() > 0);
+        assert!(host.routes(SeatId::new(0)).expect("seat 0 plays").columns() > 0);
         assert_eq!(host.safe_playbook(), safe_playbook().expect("the fallback"));
         assert_eq!(host.library(), None);
     }

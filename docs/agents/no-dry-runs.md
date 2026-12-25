@@ -33,9 +33,12 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    withheld, both absent, in every other phase and for a caller that is no seat, with no walk priced (the owner's "Omit them in a
    Push", decisions-log item 170); `estimate_route` answers `PHASE_CLOSED` in every phase but a
    Lull, before it parses anything (the owner's "Refuse in a Push", decisions-log item 169), and in a
-   Lull prices each leg at the walk the router serves over the hosted world's own graph
-   (`RouteAdapter::over`: a borrowed `Surface` and `Clusters` and the match's lent planning
-   scratch, no `World`),
+   Lull prices each leg at the walk the router would serve over the asking seat's own graph, the one
+   of the ground that seat was told of, at the fog price over ground it never saw
+   (`RouteAdapter::over`: that seat's borrowed `Graph` and the match's lent planning scratch, no
+   `World`), which is the graph that seat's units walk by; every way, time and connection the
+   gateway answers comes from it, the world keeps no other (`tests/targeting.rs`'s
+   `no_planning_read_knows_a_wall_its_seat_never_saw` is the guard),
    `estimate_route`'s `covering` legs read through the same resolver, and the gateway's knowledge and
    view reads read the frozen snapshot or the live world through the fog filter, and none of them
    steps anything; `submit_plan`
@@ -53,7 +56,8 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    `crates/gateway/src/surface/control.rs`, which drive only the live match through `Surface`'s
    driving methods and may name none of `Runner`, `Host`, `World`, `host_mut`, `seal_plans`,
    `seal_playbook`, `snapshot` or `.clone()`; `crates/gateway/tests/confinement.rs` is the guard
-   (decisions-log item 107), and its
+   (decisions-log item 107; its `only_the_test_switch_reads_what_a_seat_was_not_told` holds the view
+   of a seat's untold sensors to its one caller, item 366), and its
    `a_handler_may_compile_a_playbook_and_may_never_seal_or_step_one` holds the compile to one call
    in the handler modules. The in-process seats are host-side the same way:
    `Surface::register_in_process` and `Surface::file_advice` are reached only from `serve.rs`,

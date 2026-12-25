@@ -36,6 +36,9 @@
 
 use pharmakos_proto::json::grammar::Said;
 
+use crate::arc::Gun;
+use crate::tampering::Priced;
+
 /// One row of the string table: a code and the two strings it shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Text {
@@ -441,8 +444,10 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "E0405",
-        message: "`{id}` is a beacon this seat does not own.",
-        beginner: "A commander interfaces with your own beacons.",
+        message: "`{id}` is a beacon this seat does not own, and the one row that works there \
+                  is `tamper`.",
+        beginner: "Your commander gives orders at your own beacons. At an enemy's it can only \
+                   tamper, in a step of its own.",
     },
     Text {
         code: "E0406",
@@ -519,10 +524,12 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "E0418",
-        message: "{what}; this Attack target must have been seen within the reach window, \
-                  {max} ms, when the playbook is sealed.",
-        beginner: "An Attack beacon attacks what the seat has seen recently. Look again with a \
-                   scout, or choose a target the seat has seen.",
+        message: "{what}; this Attack target must be one the seat has seen when the playbook \
+                  is sealed: an enemy beacon at any time, a commander within the reach window, \
+                  {max} ms.",
+        beginner: "An Attack beacon attacks what the seat has seen: a beacon it has ever seen, \
+                   or a commander seen recently. Look with a scout, or choose a target the seat \
+                   has seen.",
     },
     Text {
         code: "E0419",
@@ -644,9 +651,10 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "E0516",
-        message: "a rote names the machine `{id}`, which runs no rote; only `sentry` does.",
-        beginner: "A rote is written for one kind of machine. In this build the Sentry is the \
-                   only machine that runs one.",
+        message: "a rote names the machine `{id}`, which runs no rote; `sentry`, \
+                  `autocannon`, `mortar` and `core` do.",
+        beginner: "A rote is written for one kind of machine. In this build the guns run one: \
+                   the Sentry, the autocannon, the mortar and the core's gun.",
     },
     Text {
         code: "E0517",
@@ -692,6 +700,79 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    its arc; a gun with no arc sees all round it, so its cards read its reach.",
     },
     Text {
+        code: "E0523",
+        message: "`{id}` holds no hand vouch, and {why}, so an underwrite there fails; a Stake \
+                  pledges surety only once the commander has vouched for it by hand.",
+        beginner: "Your commander has to vouch for a Stake by hand before underwriting it, and \
+                   can vouch only for a Stake the Ledger has entered, at the end of a round. Add \
+                   the vouch before the underwrite, or underwrite it in a later round.",
+    },
+    Text {
+        code: "E0524",
+        message: "{why}.",
+        beginner: "A Proving House studies one line, judgement or kin, named by its target's `line` or set on site by a reline, which names the line it sets; no other building takes a line.",
+    },
+    Text {
+        code: "E0525",
+        message: "a card of a rote for `{id}` holds its shot to `{check}`, which its gun does \
+                  not fit: {why}.",
+        beginner: "Clear line keeps a gun that fires straight at its target from firing past a \
+                   friend; clear blast keeps a gun whose shell bursts from landing it on one. \
+                   Each gun takes the check that fits how it fires.",
+    },
+    Text {
+        code: "E0526",
+        message: "a card of a rote for `{id}` names {alg}, an alg your seat does not hold yet.",
+        beginner: "A card may use an alg only once the Ledger has granted it to your seat, for \
+                   proof a Proving House entered at a settlement. Save the rote for later, or \
+                   use the raw words: it seals once your seat holds the alg.",
+    },
+    Text {
+        code: "E0527",
+        message: "this sets the kin tag on, a part your seat does not hold yet.",
+        beginner: "A beacon can fit the kin tag to the units it makes only once the Ledger has \
+                   granted the tag to your seat, for proof a Proving House on the kin line \
+                   entered at a settlement. Leave it off until then.",
+    },
+    Text {
+        code: "E0528",
+        message: "a `tamper` row stands beside another row; it is alone in its step, because the \
+                  commander walks to that row's own target.",
+        beginner: "Tampering is a trip of its own: your commander walks up to one machine, or \
+                   one Stake's key-core, and works there. Give each its own step.",
+    },
+    Text {
+        code: "E0529",
+        message: "a `tamper` row works at an enemy's beacon, named by its `e_` handle, and {why}.",
+        beginner: "Your commander tampers with an enemy's machines, never your own. Pick a \
+                   beacon of an enemy's that your side has seen.",
+    },
+    Text {
+        code: "E0530",
+        message: "this `tamper` row strips the whole Stake, at its key-core, and names one \
+                  machine as well, which is never read.",
+        beginner: "Strip the whole Stake, or one machine of it. To strip one machine, pick \
+                   that act instead.",
+    },
+    Text {
+        code: "E0531",
+        message: "a card of a rote for `{id}` acts with `{act}` on `{reading}`; a machine marks \
+                  only what its own sensor finds, and fires at nothing that only Stakes in doubt \
+                  marked.",
+        beginner: "A machine marks only what it found for itself, so no card marks a contact \
+                   because another Stake did. A contact is unconfirmed while only Stakes in doubt \
+                   have marked it, and a card may only hold its fire on one. It counts again once \
+                   a Stake not in doubt marks it, or your commander scans the doubtful one.",
+    },
+    Text {
+        code: "E0532",
+        message: "a card of a rote for `{id}` acts with `{act}` on `structure_in_sight`; an enemy \
+                  structure in sight may only be marked.",
+        beginner: "No gun fires on an enemy building or Stake because it sees one. A machine may \
+                   mark it instead, and a mortar the mark reaches by cable shells the place it \
+                   names.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
@@ -717,19 +798,19 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "W0504",
         message: "this rote's cards from card {first} on that need `{id}` to be Vouched \
-                  ({count} in all) are skipped by the Sentries there until it is, and it may \
+                  ({count} in all) are skipped by {machines} there until it is, and it may \
                   not be when this row runs; they read on down the list.",
         beginner: "Cards that challenge work only at a Stake your commander has vouched for. \
                    Add a vouch to a visit before this one, or put a card that needs no vouch \
-                   where the Sentry reads it.",
+                   where the gun reads it.",
     },
     Text {
         code: "W0505",
         message: "this rote's cards from card {first} on that need `{id}` to be Commissioned \
-                  ({count} in all) are skipped by the Sentries there while it is not on the \
+                  ({count} in all) are skipped by {machines} there while it is not on the \
                   roll and joined by whole cable to another Stake on the roll, and it may not \
                   be when this row runs; they read on down the list.",
-        beginner: "Cards that mark, or fire on a mark, work only at a Stake on your roll that a \
+        beginner: "Cards that mark, or read a mark, work only at a Stake on your roll that a \
                    whole cable joins to another. Commission the Stake and cable it, or leave \
                    those cards to Stakes that are.",
     },
@@ -740,6 +821,72 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   fails.",
         beginner: "Put the vouch before the commission, in the same visit, so it is sure to \
                    come first.",
+    },
+    Text {
+        code: "W0507",
+        message: "`{id}` may hold no hand vouch when this row runs: the vouch this playbook \
+                  presses there may come after it or not at all, and an underwrite there then \
+                  fails.",
+        beginner: "Put the vouch before the underwrite, in the same visit, so it is sure to \
+                   come first.",
+    },
+    Text {
+        code: "W0508",
+        message: "`{id}` holds no hand vouch, so this rote's cards from card {first} on that \
+                  need it Vouched ({count} in all) rest on one guarantor, `{guarantor}`{spire}: \
+                  if {lost} falls, {machines} there skip them from the next tick and read on down \
+                  the list.",
+        beginner: "This Stake is Vouched only because one guarantor's surety covers it. Vouch \
+                   for it by hand, or underwrite a second Stake whose holding covers it, so one \
+                   loss does not drop its challenge cards.",
+    },
+    Text {
+        code: "W0509",
+        message: "`{id}` holds no hand vouch, so this rote's cards from card {first} on that \
+                  need it Vouched ({count} in all) rest on the underwrite this playbook presses \
+                  at `{guarantor}`: `{id}` is a ward only from the tick's end after that pledge, \
+                  and only while `{guarantor}` stands; until then, and if it falls, {machines} \
+                  there skip them and read on down the list.",
+        beginner: "Surety covers this Stake once its guarantor's underwrite has been pressed. \
+                   Vouch for it by hand if its cards must work from the start, whatever happens \
+                   to the guarantor.",
+    },
+    Text {
+        code: "W0510",
+        message: "this Build target raises a Proving House at `{id}`, which holds no hand vouch \
+                  and no surety, and no row of this playbook vouches for it or underwrites a \
+                  Stake whose surety would cover it: a Stake below Vouched is offline, so the \
+                  House's run waits there and it earns no proof until `{id}` is vouched by \
+                  hand or covered by surety.",
+        beginner: "A Proving House earns proof only at a Stake that is Vouched. Vouch for the \
+                   Stake by hand, or cover it by surety, so its House can study.",
+    },
+    Text {
+        code: "W0511",
+        message: "this Build target raises a Proving House at the Stake this step places, which \
+                  starts Unkeyed: a Stake below Vouched is offline, so the House earns no proof \
+                  until a visit vouches for the new Stake by hand, which holds only where the \
+                  Ledger has entered the Stake.",
+        beginner: "A new Stake starts Unkeyed, and a Proving House earns proof only at a Stake \
+                   that is Vouched. Plan a visit that vouches for it where the Ledger has \
+                   entered it.",
+    },
+    Text {
+        code: "W0512",
+        message: "`{id}` is in doubt, and no row of this playbook scans it: until a scan there \
+                  clears it, a Proving House there earns no proof{marks}. Once cleared, its run \
+                  starts again, and this Push's book there is not clean either way.",
+        beginner: "An enemy's hand was seen at this Stake, or its House found a machine running \
+                   something you never installed. Send your commander to scan it: the scan mends \
+                   what was stripped and clears the doubt.",
+    },
+    Text {
+        code: "W0513",
+        message: "every gun at `{id}` may hold its fire under the rote it is left with, and no \
+                  gun of yours that fires covers its key-core: an enemy commander could work \
+                  there unchallenged.",
+        beginner: "A commander who stands at a key-core long enough can strip every gun of the \
+                   Stake. Leave one gun that fires where it can reach the key-core.",
     },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Text {
@@ -843,48 +990,45 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "W0709",
-        message: "{what}, and the reach window is {max} ms; the Attack raids the enemy beacon \
-                  seen within it nearest its staging point when its force is ready to launch, \
-                  and the force waits until there is one.",
-        beginner: "This Attack beacon's raiders wait until your side has recently seen an enemy \
-                   beacon, then raid the nearest one. Scouts help them find one sooner.",
+        message: "{what}; the Attack raids the enemy beacon the seat knows of nearest its \
+                  staging point when its force is ready to launch, and the force waits until \
+                  there is one.",
+        beginner: "This Attack beacon's raiders wait until your side has seen an enemy beacon, \
+                   then raid the nearest one it knows of. Scouts help them find one sooner.",
     },
     Text {
         code: "W0710",
-        message: "{sentry}{until}, and {what} may stand in its arc; a Sentry fires on whatever \
-                  moves in the quarter in front of it, your own units included, unless its rote \
-                  spares them.",
-        beginner: "A Sentry running the basic rote fires on anything that moves in front of it, \
-                   your own drones included; a rote that challenges first, such as \
-                   `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and \
-                   your drones come and go there.",
+        message: "{gun}{until}, and {what} may stand in {area}; {kind} fires on whatever moves \
+                  {aims}, your own units included, unless its rote spares them.",
+        beginner: "A gun whose rote fires on what moves fires on your own drones too; a kin \
+                   rote challenges first and spares them. One of your \
+                   beacons may be where this gun fires, and your drones come and go there.",
     },
     Text {
         code: "W0711",
-        message: "{sentry}{until}, and {what} may cross its arc; your mining drones walk it, \
-                  and a Sentry fires on whatever moves in the quarter in front of it, unless its \
-                  rote spares your units.",
-        beginner: "A Sentry running the basic rote fires on anything that moves in front of it, \
-                   your own drones included; a rote that challenges first, such as \
-                   `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, \
-                   and that walk may pass in front of this Sentry.",
+        message: "{gun}{until}, and {what} may cross {area}; your mining drones walk it, and \
+                  {kind} fires on whatever moves {aims}, unless its rote spares your units.",
+        beginner: "A gun whose rote fires on what moves fires on your own drones too; a kin \
+                   rote challenges first and spares them. Your mining \
+                   drones walk between their beacon and the seam, and that walk may pass where \
+                   this gun fires.",
     },
     Text {
         code: "W0712",
-        message: "{sentry}{until}, and {what} may cross its arc; under these rules a Sentry \
-                  fires on its own seat's Keybearer, unless its rote spares it.",
-        beginner: "Under this match's rules a Sentry fires on its own Keybearer, unless its \
-                   rote spares it. Your Keybearer's walk may pass in front of this Sentry.",
+        message: "{gun}{until}, and {what} may cross {area}; under these rules {kind} fires on \
+                  its own seat's Keybearer, unless its rote spares it.",
+        beginner: "Under this match's rules a gun fires on its own Keybearer, unless its rote \
+                   spares it. Your Keybearer's walk may pass where this gun fires.",
     },
     Text {
         code: "W0713",
-        message: "{sentry}{until}, and {what} may lie in its arc; your build drones walk to it \
-                  and work there, and a Sentry fires on whatever moves in the quarter in front \
-                  of it, unless its rote spares your units.",
-        beginner: "A Sentry running the basic rote fires on anything that moves in front of it, \
-                   your own drones included; a rote that challenges first, such as \
-                   `sentry.kin`, spares them. Your build drones walk to each Build site and work there, \
-                   and one of them may be in front of this Sentry.",
+        message: "{gun}{until}, and {what} may lie in {area}; your build drones walk to it and \
+                  work there, and {kind} fires on whatever moves {aims}, unless its rote spares \
+                  your units.",
+        beginner: "A gun whose rote fires on what moves fires on your own drones too; a kin \
+                   rote challenges first and spares them. Your build \
+                   drones walk to each Build site and work there, and one of them may be where \
+                   this gun fires.",
     },
     Text {
         code: "W0714",
@@ -895,13 +1039,13 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "W0715",
-        message: "{sentry}{until}, and {what} may lie in its arc; your build drones lay a \
-                  cable along its run and mend it there, and a Sentry fires on whatever moves in \
-                  the quarter in front of it, unless its rote spares your units.",
-        beginner: "A Sentry running the basic rote fires on anything that moves in front of it, \
-                   your own drones included; a rote that challenges first, such as \
-                   `sentry.kin`, spares them. Your build drones walk the line between the two Stakes to \
-                   lay the cable, and part of it may be in front of this Sentry.",
+        message: "{gun}{until}, and {what} may lie in {area}; your build drones lay a cable \
+                  along its run and mend it there, and {kind} fires on whatever moves {aims}, \
+                  unless its rote spares your units.",
+        beginner: "A gun whose rote fires on what moves fires on your own drones too; a kin \
+                   rote challenges first and spares them. Your build \
+                   drones walk the line between the two Stakes to lay the cable, and part of it \
+                   may be where this gun fires.",
     },
     Text {
         code: "W0716",
@@ -924,6 +1068,52 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   footing no edit reaches, so the cable is never whole while it stands.",
         beginner: "Nothing can be dug or laid under a building. Run the cable between two Stakes \
                    whose straight line passes no building of yours.",
+    },
+    Text {
+        code: "W0719",
+        message: "this work keeps your commander standing for {time} where {guns} may fire on \
+                  the commander, and a hit breaks the work. Your side sees an enemy's gun and \
+                  never the rote it runs, so it may hold its fire; many rotes fire only on what \
+                  moves, so the walk in is a risk too.",
+        beginner: "Your commander stands still while it strips a machine or a Stake, and one hit \
+                   ends the work with nothing done. Pick a target no enemy gun reaches, or send a \
+                   force to take the gun down first.",
+    },
+    Text {
+        code: "W0720",
+        message: "{what}, older than the reach window, {max} ms; a beacon does not move, so the \
+                  raid still goes on an old look, and decides where it arrives whether its beacon \
+                  still stands.",
+        beginner: "Your side's look at the enemy beacon this raid goes to is old. The raid still \
+                   goes, but the beacon may have fallen or gained guns since; a scout's fresh \
+                   look tells you.",
+    },
+    Text {
+        code: "W0721",
+        message: "no whole cable joins {stake} to the Stakes that report to your seat, so its \
+                  raid picks {target} from what that Stake and any cabled to it have seen or \
+                  been told, which may not be what your seat knows; the force waits until they \
+                  {known}.",
+        beginner: "A Stake with no cable home hears only what reaches it on foot. Lay a cable to \
+                   a Stake that reports to your seat, or name the target yourself: an order \
+                   brings what it names.",
+    },
+    Text {
+        code: "W0722",
+        message: "{mortar} may fire on a marked place it does not see, and its reach and blast \
+                  take in {places}. Without kin on the network, a gun knows of no friend it does \
+                  not see but your commander, so its shells may land on your raid.",
+        beginner: "A mortar on marks shells where another machine saw an enemy, and your raiders \
+                   may be there. Keep the raid out of its reach, or give the mortar a rote that \
+                   fires on no marks, until you hold kin on the network.",
+    },
+    Text {
+        code: "W0723",
+        message: "{wall} stands at or above the eye of {gun}, and may hide what is behind it from \
+                  there{more}.",
+        beginner: "A gun looks from its own eye, and a wall as high as the eye hides what lies \
+                   behind it. Build the wall lower, or put the gun on higher ground or in front \
+                   of the wall.",
     },
     // --- I...: information ---------------------------------------------------
     Text {
@@ -972,6 +1162,21 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   one by one{budget}.{verdict}",
         beginner: "Not shown: {count} more `{code}`. {next}",
     },
+    Text {
+        code: "I0008",
+        message: "{gun} runs a rote that spares your units, but {what} may lie in {area}; its \
+                  shell bursts where it lands, so a shell aimed at a stranger beside your units \
+                  may hit them too.",
+        beginner: "A shell that bursts hurts everything near where it lands. This gun's rote \
+                   never aims at your own units, but a shell aimed at an enemy beside them can \
+                   still hit them.",
+    },
+    Text {
+        code: "I0009",
+        message: "stripping `{id}` is priced at {found} ms of work: {why}.",
+        beginner: "The more an enemy trusts its Stake, the longer it takes to strip. The grade \
+                   in force when the work starts sets the time.",
+    },
 ];
 
 // --- The words of `I0007`, by the left-out code's severity -------------------
@@ -1018,12 +1223,311 @@ pub const fn facing_word(quarter_turns: u8) -> &'static str {
     }
 }
 
-/// The arc warnings' Fix on a Sentry that stands: recycle it, in a visit to
-/// its beacon first in the route (decisions-log item 249).
-pub const FIX_RECYCLE_SENTRY: &str = "Recycle the Sentry: visit its beacon first and take it down";
+/// The arc warnings' Fix on a gun that stands: recycle it, in a visit to its
+/// beacon first in the route (decisions-log item 249). `None` for a core's
+/// gun, which is no structure to recycle.
+#[must_use]
+pub(crate) const fn fix_recycle(gun: Gun) -> Option<&'static str> {
+    match gun {
+        Gun::Sentry => Some("Recycle the Sentry: visit its beacon first and take it down"),
+        Gun::Autocannon => Some("Recycle the autocannon: visit its beacon first and take it down"),
+        Gun::Mortar => Some("Recycle the mortar: visit its beacon first and take it down"),
+        Gun::Core => None,
+    }
+}
 
-/// The label of the route step [`FIX_RECYCLE_SENTRY`] adds.
-pub const RECYCLE_SENTRY_LABEL: &str = "recycle the Sentry";
+/// The arc warnings' Fix on a stripped gun that stands, whose Stake's rote
+/// would spare the seat's own units were it mended (M6's `tamp2`).
+pub(crate) const FIX_SCAN_FIRST: &str =
+    "Scan its Stake first, which mends the gun: it then spares your own units";
+
+/// The label of the route step [`FIX_SCAN_FIRST`] adds.
+pub(crate) const SCAN_LABEL: &str = "scan the Stake";
+
+/// `W0512`'s Fix.
+pub(crate) const FIX_SCAN_HERE: &str = "Scan the Stake first, in this visit";
+
+/// `W0512`'s `{marks}` at a Stake Commissioned in force (decisions-log item
+/// 342).
+pub(crate) const DOUBT_MARKS: &str =
+    ", and a contact that only Stakes in doubt marked is unconfirmed, which no card fires at";
+
+/// `W0719`'s `{time}`: what the work keeps the commander for; about that where
+/// the grade it is priced by may change before it starts; or the most it may
+/// where its price is the longest of three.
+#[must_use]
+pub(crate) fn work_time(ms: i128, priced: Priced) -> Said {
+    match priced {
+        Priced::Machine => pharmakos_proto::said!("{} ms", ms),
+        Priced::Shown(_) => pharmakos_proto::said!("about {} ms", ms),
+        Priced::Unseen => pharmakos_proto::said!("up to {} ms", ms),
+    }
+}
+
+/// `W0719`'s `{guns}`: one enemy gun the seat has seen, and how many more may
+/// fire there.
+#[must_use]
+pub(crate) fn enemy_guns(gun: &crate::scope::KnownGun, more: usize) -> Said {
+    let first = enemy_gun(gun);
+    match more {
+        0 => first,
+        1 => pharmakos_proto::said!("{} and one more enemy gun", first),
+        more => pharmakos_proto::said!("{} and {} more enemy guns", first, more),
+    }
+}
+
+/// One enemy gun the seat has seen: what it is, where, and either the way it
+/// faces or how long ago it was seen.
+fn enemy_gun(gun: &crate::scope::KnownGun) -> Said {
+    let kind = Gun::of_machine(gun.machine);
+    let what = pharmakos_proto::said!(
+        "seat {}'s {} at ({}, {}, {})",
+        gun.owner.raw(),
+        match kind {
+            Some(Gun::Core) => "core gun",
+            Some(gun) => gun_noun(gun),
+            None => "gun",
+        },
+        gun.at.x,
+        gun.at.y,
+        gun.at.z
+    );
+    let sentry = kind == Some(Gun::Sentry);
+    match (gun.facing, gun.age_ms) {
+        (Some(facing), _) => {
+            pharmakos_proto::said!("{}, facing {},", what, facing_word(facing.raw()))
+        }
+        (None, age) if sentry => pharmakos_proto::said!(
+            "{}, last seen {} ms ago and facing a way your side does not know,",
+            what,
+            age
+        ),
+        (None, 0) => what,
+        (None, age) => pharmakos_proto::said!("{}, last seen {} ms ago,", what, age),
+    }
+}
+
+/// `I0009`'s `{why}`: the grade the seat's snapshot shows the Stake at now,
+/// or that it shows none, so the longest of the three is read. The note is a
+/// whole Stake's; one machine's strip has one time and no note.
+#[must_use]
+pub(crate) const fn strip_priced_by(priced: Priced) -> &'static str {
+    use pharmakos_sim::holdfast::Grade;
+    match priced {
+        Priced::Machine => "one machine's strip has one time",
+        Priced::Shown(Grade::Unkeyed) => {
+            "your snapshot shows it Unkeyed now, and the grade when the work starts sets the time"
+        }
+        Priced::Shown(Grade::Vouched) => {
+            "your snapshot shows it Vouched now, and the grade when the work starts sets the time"
+        }
+        Priced::Shown(Grade::Commissioned) => {
+            "your snapshot shows it Commissioned now, and the grade when the work starts sets the \
+             time"
+        }
+        Priced::Unseen => {
+            "your side does not see it now, so this is the longest of the three grades' times"
+        }
+    }
+}
+
+/// The label of the route step [`fix_recycle`] adds; `None` for a core's gun.
+#[must_use]
+pub(crate) const fn recycle_label(gun: Gun) -> Option<&'static str> {
+    match gun {
+        Gun::Sentry => Some("recycle the Sentry"),
+        Gun::Autocannon => Some("recycle the autocannon"),
+        Gun::Mortar => Some("recycle the mortar"),
+        Gun::Core => None,
+    }
+}
+
+/// The arc warnings' Fix on a gun a row writes, where no turn clears it:
+/// install its kin rote first in that visit, so it challenges first and
+/// spares the seat's own units. `None` for a core's gun, which no row
+/// raises.
+#[must_use]
+pub(crate) const fn fix_kin(gun: Gun) -> Option<&'static str> {
+    match gun {
+        Gun::Sentry => Some(
+            "Install `sentry.kin` first in this visit: the Sentry challenges first and spares your units",
+        ),
+        Gun::Autocannon => Some(
+            "Install `autocannon.kin` first in this visit: the autocannon challenges first and spares your units",
+        ),
+        Gun::Mortar => Some(
+            "Install `mortar.kin` first in this visit: the mortar challenges first and spares your units",
+        ),
+        Gun::Core => None,
+    }
+}
+
+/// The arc warnings' Fix in the warned row's own place: its rote becomes the
+/// gun's kin rote. `None` for the core's gun, whose rote no turn installs.
+#[must_use]
+pub(crate) const fn fix_kin_in_row(gun: Gun) -> Option<&'static str> {
+    match gun {
+        Gun::Sentry => Some(
+            "Install `sentry.kin` in this row in place of its rote: the Sentry challenges first and spares your units",
+        ),
+        Gun::Autocannon => Some(
+            "Install `autocannon.kin` in this row in place of its rote: the autocannon challenges first and spares your units",
+        ),
+        Gun::Mortar => Some(
+            "Install `mortar.kin` in this row in place of its rote: the mortar challenges first and spares your units",
+        ),
+        Gun::Core => None,
+    }
+}
+
+/// The label of a kin rote's first card, as `library/rotes/sentry.kin.jsonc`
+/// writes it: it fires on what moves and has not answered.
+pub const KIN_STRANGER_LABEL: &str = "a stranger moves";
+
+/// The label of a kin rote's second card: it holds fire on one of the seat's
+/// own units that has answered.
+pub const KIN_FRIEND_LABEL: &str = "a friend answers";
+
+/// The arc warnings' `area`: where the gun may fire.
+#[must_use]
+pub(crate) const fn gun_area(gun: Gun, bursts: bool) -> &'static str {
+    match (gun, bursts) {
+        (Gun::Sentry, _) => "its arc",
+        (Gun::Autocannon | Gun::Mortar | Gun::Core, false) => "its reach",
+        (Gun::Autocannon | Gun::Mortar | Gun::Core, true) => "its reach or its shell's blast",
+    }
+}
+
+/// The arc warnings' `kind`: the gun, as a kind.
+#[must_use]
+pub(crate) const fn gun_kind(gun: Gun) -> &'static str {
+    match gun {
+        Gun::Sentry => "a Sentry",
+        Gun::Autocannon => "an autocannon",
+        Gun::Mortar => "a mortar",
+        Gun::Core => "a core's gun",
+    }
+}
+
+/// The arc warnings' `aims`: what the gun reads for what moves.
+#[must_use]
+pub(crate) const fn gun_aims(gun: Gun) -> &'static str {
+    match gun {
+        Gun::Sentry => "in the quarter in front of it",
+        Gun::Autocannon | Gun::Mortar | Gun::Core => "within its reach",
+    }
+}
+
+/// `W0504`'s and `W0505`'s `machines`: the guns at a Stake that run a
+/// rote for one machine.
+#[must_use]
+pub(crate) const fn gun_crew(gun: Gun) -> &'static str {
+    match gun {
+        Gun::Sentry => "the Sentries",
+        Gun::Autocannon => "the autocannons",
+        Gun::Mortar => "the mortars",
+        Gun::Core => "the core's gun",
+    }
+}
+
+/// A gun's noun, after "the" or "your".
+const fn gun_noun(gun: Gun) -> &'static str {
+    match gun {
+        Gun::Sentry => "Sentry",
+        Gun::Autocannon => "autocannon",
+        Gun::Mortar => "mortar",
+        Gun::Core => "core's gun",
+    }
+}
+
+/// A gun that stands, as the sensing warnings name it: by its voxel, or by its
+/// column where its height is not known.
+#[must_use]
+pub(crate) fn gun_that_stands(
+    gun: Gun,
+    column: (i32, i32),
+    at: Option<pharmakos_proto::gp::v1::Voxel>,
+) -> Said {
+    match at {
+        Some(at) => {
+            pharmakos_proto::said!("your {} at ({}, {}, {})", gun_noun(gun), at.x, at.y, at.z)
+        }
+        None => pharmakos_proto::said!("your {} at ({}, {})", gun_noun(gun), column.0, column.1),
+    }
+}
+
+/// A gun a Build target raises, on a warning that sits on that target.
+#[must_use]
+pub(crate) fn gun_this_target_raises(gun: Gun) -> Said {
+    pharmakos_proto::said!("the {} this target raises", gun_noun(gun))
+}
+
+/// `W0723`'s `{gun}` for a gun another Build target of the playbook raises.
+#[must_use]
+pub(crate) fn gun_this_playbook_raises(gun: Gun, at: pharmakos_proto::gp::v1::Voxel) -> Said {
+    pharmakos_proto::said!(
+        "the {} this playbook raises at ({}, {}, {})",
+        gun_noun(gun),
+        at.x,
+        at.y,
+        at.z
+    )
+}
+
+/// `W0722`'s `{places}`: the first place one of the seat's raids goes to or
+/// gathers at, and how many more there are.
+#[must_use]
+pub(crate) fn raid_places(first: crate::sensing::RaidPlace, more: usize) -> Said {
+    use crate::sensing::RaidPlace;
+    let (what, at) = match first {
+        RaidPlace::Target(at) => ("a raid's target", at),
+        RaidPlace::Staging(at) => ("a raid's staging point", at),
+    };
+    let first = pharmakos_proto::said!("{} at ({}, {}, {})", what, at.x, at.y, at.z);
+    match more {
+        0 => first,
+        1 => pharmakos_proto::said!("{} and one more place your raids use", first),
+        more => pharmakos_proto::said!("{} and {} more places your raids use", first, more),
+    }
+}
+
+/// `W0723`'s `{wall}` for a wall the playbook writes, by its highest voxel.
+#[must_use]
+pub(crate) fn wall_this_target_builds(highest: i32) -> Said {
+    pharmakos_proto::said!("the wall this target builds, up to z {},", highest)
+}
+
+/// `W0723`'s `{wall}` for a wall the seat's Build orders already hold, by a
+/// corner of it at its highest voxel.
+#[must_use]
+pub(crate) fn wall_already_ordered(corner: pharmakos_proto::gp::v1::Voxel) -> Said {
+    pharmakos_proto::said!(
+        "your wall at ({}, {}), up to z {},",
+        corner.x,
+        corner.y,
+        corner.z
+    )
+}
+
+/// `W0723`'s `{more}` for a wall: how many more guns it may hide things from.
+#[must_use]
+pub(crate) fn more_guns(more: usize) -> Said {
+    match more {
+        0 => pharmakos_proto::said!(""),
+        1 => pharmakos_proto::said!("; it may from one more of your guns too"),
+        more => pharmakos_proto::said!("; it may from {} more of your guns too", more),
+    }
+}
+
+/// `W0723`'s `{more}` for a gun: how many more walls may hide things from it.
+#[must_use]
+pub(crate) fn more_walls(more: usize) -> Said {
+    match more {
+        0 => pharmakos_proto::said!(""),
+        1 => pharmakos_proto::said!("; one more of your walls may too"),
+        more => pharmakos_proto::said!("; {} more of your walls may too", more),
+    }
+}
 
 /// The arc warnings' Fix: turn the Sentry to the facing named.
 #[must_use]
@@ -1036,17 +1540,22 @@ pub const fn fix_face(quarter_turns: u8) -> &'static str {
     }
 }
 
-/// The arc warnings' `sentry`, for a Sentry a Build target raises: the row
-/// the warning sits on, and the way the Sentry will face.
+/// The arc warnings' `gun`, for a gun a Build target raises: the row the
+/// warning sits on, and for a Sentry the way it will face.
 #[must_use]
-pub fn arc_raised(facing: u8) -> Said {
-    pharmakos_proto::said!(
-        "the Sentry this target raises will face {}",
-        facing_word(facing)
-    )
+pub(crate) fn arc_raised(gun: Gun, facing: u8) -> Said {
+    match gun {
+        Gun::Sentry => pharmakos_proto::said!(
+            "the Sentry this target raises will face {}",
+            facing_word(facing)
+        ),
+        Gun::Autocannon | Gun::Mortar | Gun::Core => {
+            pharmakos_proto::said!("the {} this target raises", gun_noun(gun))
+        }
+    }
 }
 
-/// The arc warnings' `sentry`, for a Sentry that stands and that a Build
+/// The arc warnings' `gun`, for a Sentry that stands and that a Build
 /// settings row's target turns.
 #[must_use]
 pub fn arc_reset(facing: u8) -> Said {
@@ -1060,6 +1569,22 @@ pub fn arc_reset(facing: u8) -> Said {
 #[must_use]
 pub fn arc_no_until() -> Said {
     pharmakos_proto::said!("")
+}
+
+/// The arc warnings' `until` for a gun that is stripped (M6's `tamp2`): it
+/// runs its basic rote until it is mended, by the row of the route's step
+/// named, from 1, or by nothing this playbook does.
+#[must_use]
+pub fn arc_stripped(step: Option<usize>) -> Said {
+    match step {
+        Some(step) => pharmakos_proto::said!(
+            " (it was stripped, so it runs the basic rote until step {} mends it)",
+            step
+        ),
+        None => pharmakos_proto::said!(
+            " (it was stripped, so it runs the basic rote until a scan or a new install mends it)"
+        ),
+    }
 }
 
 /// The arc warnings' `until`: the Stake's Sentries run the rote they run
@@ -1089,7 +1614,7 @@ pub fn arc_until(id: &str, step: Option<usize>, basic: bool) -> Said {
     }
 }
 
-/// The arc warnings' `sentry`, for a Sentry an install row turns.
+/// The arc warnings' `gun`, for a Sentry an install row turns.
 #[must_use]
 pub fn arc_turned(facing: u8) -> Said {
     pharmakos_proto::said!(
@@ -1098,15 +1623,19 @@ pub fn arc_turned(facing: u8) -> Said {
     )
 }
 
-/// The arc warnings' `sentry`, for a Sentry that stands and that no row of
-/// the playbook touches: where it stands, by its voxel when the snapshot
-/// holds one and by its column otherwise, and the way it faces.
+/// The arc warnings' `gun`, for a gun that stands and that no row of the
+/// playbook touches: where it stands, by its voxel when the snapshot holds
+/// one and by its column otherwise, and for a Sentry the way it faces.
 #[must_use]
-pub fn arc_standing(
+pub(crate) fn arc_standing(
+    gun: Gun,
     column: (i32, i32),
     at: Option<pharmakos_proto::gp::v1::Voxel>,
     facing: u8,
 ) -> Said {
+    if gun != Gun::Sentry {
+        return gun_that_stands(gun, column, at);
+    }
     match at {
         Some(at) => pharmakos_proto::said!(
             "your Sentry at ({}, {}, {}), which an install row's turn at a visit to its beacon re-faces, faces {}",
@@ -1181,6 +1710,27 @@ pub fn arc_legs(step: usize, more: usize) -> Said {
         more => pharmakos_proto::said!(
             "your Keybearer's walk to step {}, and {} more legs of the route,",
             step,
+            more
+        ),
+    }
+}
+
+/// `I0008`'s `what` for the seat's own structures in a shell's reach and
+/// blast: the first, by its column, and how many more there are.
+#[must_use]
+pub fn arc_structures(first: (i32, i32), more: usize) -> Said {
+    let (x, y) = first;
+    match more {
+        0 => pharmakos_proto::said!("your structure at ({}, {})", x, y),
+        1 => pharmakos_proto::said!(
+            "your structure at ({}, {}) and one more of your structures",
+            x,
+            y
+        ),
+        more => pharmakos_proto::said!(
+            "your structure at ({}, {}) and {} more of your structures",
+            x,
+            y,
             more
         ),
     }
@@ -1319,6 +1869,60 @@ pub const FIX_DROP_WALL_BOX: &str = "Leave the box out";
 
 /// `E0522`'s fix: the same reading on the machine's own sensor.
 pub const FIX_READ_THE_TWIN: &str = "Read the same thing through this machine's sensor";
+
+/// `E0531`'s Fix for a card that fires at an unconfirmed contact (M6's
+/// `tamp1m`).
+pub const FIX_HOLD_FIRE_ON_IT: &str = "Hold fire on it instead";
+
+/// `E0531`'s Fix for a card that marks what the network marked.
+pub const FIX_MARK_WHAT_ITS_SENSOR_FINDS: &str =
+    "Mark a contact that did not answer this machine instead";
+
+/// `E0532`'s Fix (M7's `sense1b2-marks`).
+pub const FIX_MARK_THE_STRUCTURE: &str = "Mark it for the network instead";
+
+/// `E0525`'s fix: the check the card's gun fits.
+pub const FIX_THE_CHECK_ITS_GUN_FITS: &str = "Hold the shot to the check its gun fits";
+
+/// `E0527`'s Fix: leave the beacon's kin tag off (M5's `study1k`).
+pub const FIX_LEAVE_THE_KIN_TAG_OFF: &str = "Leave the kin tag off";
+
+/// `E0529`'s `why` at one of the seat's own beacons (M6's `tamp0`).
+pub const TAMPER_AT_YOUR_OWN: &str = "this one is the seat's own";
+
+/// `E0529`'s `why` at a selector, which ranks the seat's own beacons.
+pub const TAMPER_AT_A_SELECTOR: &str = "a description picks one of the seat's own";
+
+/// `E0530`'s Fix: leave the machine out, for the whole Stake.
+pub const FIX_DROP_THE_MACHINE: &str = "Strip the whole Stake";
+
+/// `E0525`'s and `E0526`'s Fix: leave the check out, for the raw shot.
+pub const FIX_DROP_THE_CHECK: &str = "Fire without a check";
+
+/// `E0526`'s Fix for target choice: leave the chooser out, for the nearest.
+pub const FIX_DROP_THE_CHOOSER: &str = "Take the nearest contact";
+
+/// `E0526`'s Fix for arming: the unanswered reading in the arming card's
+/// place.
+pub const FIX_THE_RAW_READING: &str = "Read an unanswered contact instead";
+
+/// `E0525`'s reason for a gun whose shell bursts.
+pub const CHECK_FITS_A_SHELL: &str = "its shell bursts, so its check is clear blast";
+
+/// `E0525`'s reason for a gun whose shot does not burst.
+pub const CHECK_FITS_A_SHOT: &str = "its shot does not burst, so its check is clear line";
+
+/// An alg's name, as `E0526` says it (M5, `study.md` section 3.1): the
+/// Ledger's grant, by the words the licence list and the feed use.
+#[must_use]
+pub const fn alg_name(alg: pharmakos_sim::rote::Alg) -> &'static str {
+    match alg {
+        pharmakos_sim::rote::Alg::Arming => "arming",
+        pharmakos_sim::rote::Alg::ClearLine => "clear line",
+        pharmakos_sim::rote::Alg::ClearBlast => "clear blast",
+        pharmakos_sim::rote::Alg::TargetChoice => "target choice",
+    }
+}
 /// E0601's Fix: accept the shortfall, so the beacons past the supply stay
 /// dormant.
 pub const FIX_ALLOW_DORMANT: &str = "Allow dormant beacons";
@@ -1408,26 +2012,65 @@ pub fn never_sighted(beacon_id: &str) -> Said {
     )
 }
 
-/// E0418's and W0708's `{what}` for a sighting older than the window.
-#[must_use]
-pub fn sighted_ago(what: impl Into<Said>, age_ms: u32) -> Said {
-    pharmakos_proto::said!("{} was last seen {} ms ago", what.into(), age_ms)
+/// The two ages of a look the seat holds (`docs/design/sensing.md`, section 7),
+/// in game milliseconds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Ages {
+    /// Since it was taken, which is the age every check compares.
+    pub seen_ms: u32,
+    /// Since the seat was told of it, where that is later than it was taken.
+    pub told_ms: Option<u32>,
 }
 
-/// E0418's `{what}` for a named beacon whose sighting is older than the
+/// E0418's, W0708's and W0720's `{what}` for a sighting older than the window:
+/// how long ago it was seen, and how long ago the seat was told where the two
+/// differ.
+#[must_use]
+pub fn sighted_ago(what: impl Into<Said>, ages: Ages) -> Said {
+    let seen = pharmakos_proto::said!("{} was last seen {} ms ago", what.into(), ages.seen_ms);
+    match ages.told_ms {
+        Some(told) => pharmakos_proto::said!("{} (your seat was told {} ms ago)", seen, told),
+        None => seen,
+    }
+}
+
+/// W0720's `{what}` for a named beacon whose sighting is older than the
 /// window: its id quoted.
 #[must_use]
-pub fn id_sighted_ago(id: &str, age_ms: u32) -> Said {
+pub fn id_sighted_ago(id: &str, ages: Ages) -> Said {
     sighted_ago(
         pharmakos_proto::said!("`{}`", pharmakos_proto::json::grammar::quoted(id)),
-        age_ms,
+        ages,
     )
 }
+
+/// W0721's `{stake}` for the Stake a `place_beacon` puts up.
+pub const THE_STAKE_PLACED: &str = "the Stake this step places";
+
+/// W0721's `{stake}` for a Stake a visit names: its handle, quoted.
+#[must_use]
+pub fn stake_named(id: &str) -> Said {
+    pharmakos_proto::said!("`{}`", pharmakos_proto::json::grammar::quoted(id))
+}
+
+/// W0721's `{target}` for the nearest known enemy beacon.
+pub const THE_NEAREST_ENEMY_BEACON: &str = "the nearest enemy beacon";
+
+/// W0721's `{target}` for an enemy commander with no seat named.
+pub const THE_NEAREST_ENEMY_COMMANDER: &str = "the nearest enemy commander";
+
+/// W0721's `{known}` for an enemy beacon: any look of one sends the raid,
+/// however old (decisions-log item 355 (1)).
+pub const KNOWS_A_BEACON: &str = "know of one";
+
+/// W0721's `{known}` for an enemy commander, which moves: a raid on one waits
+/// for a look inside the reach window (item 356 (2)).
+pub const KNOWS_A_COMMANDER_SEEN_RECENTLY: &str = "know of one seen recently";
 
 /// W0709's `{what}`: no enemy beacon has been sighted.
 pub const NO_BEACON_SIGHTED: &str = "the seat has no sighting of an enemy beacon";
 
-/// W0709's subject for the most recently seen enemy beacon, whose sighting is
+/// W0720's subject for the most recently seen enemy beacon, whose sighting is
 /// older than the window.
 #[must_use]
 pub fn freshest_enemy_beacon(id: &str) -> Said {
@@ -1486,6 +2129,27 @@ pub fn fill<V: AsRef<str>>(template: &str, args: &[(&str, V)]) -> String {
     out.push_str(rest);
     out
 }
+
+// --- The words of the holdfast codes' arguments ----------------------------
+
+/// `E0521`'s and `E0523`'s `why`, where the Ledger has entered the Stake
+/// and no row of the playbook vouches there.
+pub const NO_VOUCH_ROW: &str = "no row of this playbook vouches for it";
+
+/// `E0521`'s and `E0523`'s `why`, where the Ledger has not entered the
+/// Stake, so no vouch can hold there this round.
+pub const NO_VOUCH_CAN_HOLD: &str =
+    "no vouch can hold there this round, since the Ledger has not entered it";
+
+/// `W0508`'s `spire`, where the ward stands in its guarantor's holding only
+/// by the ground the guarantor's Resonance Spire grows (M4's `sur2`).
+pub const WARD_BY_SPIRE: &str = ", and on the Resonance Spire that grows its holding to reach it";
+
+/// `W0508`'s `lost` with no Spire named: the guarantor.
+pub const WARD_LOST_IT: &str = "it";
+
+/// `W0508`'s `lost` with its Spire named: the guarantor or the Spire.
+pub const WARD_LOST_EITHER: &str = "either";
 
 #[cfg(test)]
 mod tests {

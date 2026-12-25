@@ -33,8 +33,8 @@ use pharmakos_proto::json::{self, Json};
 use crate::editor::lax_document;
 use crate::enums;
 use crate::error::BridgeError;
-use crate::rule_list::{self, ChipEditor};
-use crate::view::split_footer;
+use crate::rule_list::{self, ChipEditor, Locked};
+use crate::view::{Danger, Grade, danger_of, split_footer};
 
 /// What a picker's parameter holds, by the shape the gateway sent: drawn beside its title,
 /// never edited on the picker's page (once a predicate is in the file its values are chips).
@@ -64,6 +64,9 @@ pub enum ParameterShape {
         /// Each value in the player's words, one per value: an answer whose titles do not
         /// pair with its values is refused ([`vocabulary_of`]).
         titles: Vec<String>,
+        /// Each value's lock as sent, one per value, `None` for an open one
+        /// ([`rule_list::choice_locks`]).
+        locked: Vec<Option<Locked>>,
     },
     /// A reference picked from the map or the playbook: the reference's kind, by name.
     Reference {
@@ -109,8 +112,8 @@ pub struct Entry {
     pub parameters: Vec<Parameter>,
     /// What a pick inserts, as JSON text; empty on a locked entry.
     pub skeleton_json: String,
-    /// Why this seat cannot use it, in the gateway's words; `None` when it can.
-    pub locked: Option<String>,
+    /// Why this seat cannot use it, and which lock holds it, as sent; `None` when it can.
+    pub locked: Option<Locked>,
     /// On a blueprint, how its Build target is anchored, as the gateway read it from the
     /// verifier's table (`VocabularyEntry.anchor_shape`).
     pub anchor_shape: AnchorShape,
@@ -119,6 +122,18 @@ pub struct Entry {
     /// A reach of zero, or a reach on an entry that is no blueprint, refuses the whole answer, as
     /// the view's arc does.
     pub arc_reach: Option<NonZeroU32>,
+    /// On a blueprint of a gun with no arc, its danger area, as sent
+    /// (`VocabularyEntry.reach_voxels` and `blast_voxels`; decisions-log items 299 and 307), so
+    /// the editor draws a planned gun's; `None` on every other entry. A reach of zero, a blast
+    /// with no reach, either beside an arc's reach, or either on an entry that is no blueprint,
+    /// refuses the whole answer, as the view's danger area does.
+    pub danger: Option<Danger>,
+    /// On a library rote, the grades of holdfast in force at which it spares the seat's own,
+    /// rising, as sent (`VocabularyEntry.spares`; decisions-log items 299 (12) and 305 (6)), read
+    /// through the schema's one reader (`pharmakos_proto::vocabulary::spares`): `Some` on every
+    /// rote, empty for one that spares them at no grade, and `None` on every other entry. A list
+    /// that reader refuses, or `spares` on an entry that is no rote's, refuses the whole answer.
+    pub spares: Option<Vec<Grade>>,
 }
 
 /// How a blueprint's Build target is anchored, as `get_vocabulary` names it (S3's `fixq`).
@@ -144,8 +159,8 @@ pub struct Family {
     pub id: String,
     /// Its name in the player's words.
     pub title: String,
-    /// Why the whole family cannot be used, in the gateway's words; `None` when it can.
-    pub locked: Option<String>,
+    /// Why the whole family cannot be used, and which lock holds it, as sent; `None` when it can.
+    pub locked: Option<Locked>,
     /// Its predicates, in the gateway's order.
     pub predicates: Vec<Entry>,
 }
@@ -181,22 +196,26 @@ pub struct Vocabulary {
 /// [`BridgeError::Schema`] when the answer is not a `GetVocabularyResponse`, and
 /// [`BridgeError::Rpc`] for a choice whose titles do not pair with its values one for one (S3's
 /// `fixq-c`, fix pass 1: a choice drawn with a title short would draw a value's JSON, or the
-/// wrong words beside a value): the picker's line says why.
+/// wrong words beside a value), for a lock out of its shape (a reason with no lock this build
+/// names, a lock with no reason, or a choice's lock on a value it does not list, twice or out
+/// of order; M5's `study4b`): the picker's line says why.
 pub fn vocabulary_of(result: &Json) -> Result<Vocabulary, BridgeError> {
     let (answer, _) = split_footer(result);
     let canonical = enums::canonical("gp.api.v1.GetVocabularyResponse", &answer);
     let response: GetVocabularyResponse = json::decode_json(&canonical)?;
     let entries = |list: Vec<VocabularyEntry>| -> Result<Vec<Entry>, BridgeError> {
         list.into_iter()
-            .map(|entry| entry_of(entry, Reach::Refused))
+            .map(|entry| entry_of(entry, Listed::Other))
             .collect()
     };
     let mut families = Vec::with_capacity(response.families.len());
     for family in response.families {
+        let locked = Locked::of_wire(family.locked, family.lock)
+            .map_err(|why| BridgeError::Rpc(format!("the family {:?} {why}", family.family)))?;
         families.push(Family {
             id: family.family,
             title: family.title,
-            locked: family.locked,
+            locked,
             predicates: entries(family.predicates)?,
         });
     }
@@ -206,11 +225,15 @@ pub fn vocabulary_of(result: &Json) -> Result<Vocabulary, BridgeError> {
         blueprints: response
             .blueprints
             .into_iter()
-            .map(|entry| entry_of(entry, Reach::Carried))
+            .map(|entry| entry_of(entry, Listed::Blueprint))
             .collect::<Result<_, _>>()?,
         queue_blueprints: entries(response.queue_blueprints)?,
         groups: entries(response.groups)?,
-        rotes: entries(response.rotes)?,
+        rotes: response
+            .rotes
+            .into_iter()
+            .map(|entry| entry_of(entry, Listed::Rote))
+            .collect::<Result<_, _>>()?,
         rotes_refused: crate::wizard::refused_of(&response.rotes_refused)?,
     })
 }
@@ -235,28 +258,57 @@ pub fn vocabulary_of_text(text: &str) -> Result<Vocabulary, BridgeError> {
     }
 }
 
-/// Whether an entry's list may carry an arc's reach: the blueprints alone (decisions-log item 256).
+/// Which list an entry came in, and so which of the fields only one list may carry it may:
+/// a reach, an arc's or a gun's, the blueprints alone (decisions-log items 256 and 307), and
+/// `spares` the library's rotes alone (decisions-log item 305 (6)).
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Reach {
-    Carried,
-    Refused,
+enum Listed {
+    Blueprint,
+    Rote,
+    Other,
 }
 
-fn entry_of(entry: VocabularyEntry, reach: Reach) -> Result<Entry, BridgeError> {
-    let arc_reach = match (entry.arc_reach_voxels, reach) {
+fn entry_of(entry: VocabularyEntry, listed: Listed) -> Result<Entry, BridgeError> {
+    let arc_reach = match (entry.arc_reach_voxels, listed) {
         (None, _) => None,
-        (Some(_), Reach::Refused) => {
+        (Some(_), Listed::Rote | Listed::Other) => {
             return Err(BridgeError::Rpc(format!(
                 "`{}` carries an arc's reach, which only a blueprint may",
                 entry.name
             )));
         }
-        (Some(voxels), Reach::Carried) => Some(NonZeroU32::new(voxels).ok_or_else(|| {
+        (Some(voxels), Listed::Blueprint) => Some(NonZeroU32::new(voxels).ok_or_else(|| {
             BridgeError::Rpc(format!(
                 "blueprint `{}` carries an arc's reach of zero",
                 entry.name
             ))
         })?),
+    };
+    let danger = danger_of(entry.reach_voxels, entry.blast_voxels)
+        .map_err(|why| BridgeError::Rpc(format!("`{}` {why}", entry.name)))?;
+    if danger.is_some() {
+        if listed != Listed::Blueprint {
+            return Err(BridgeError::Rpc(format!(
+                "`{}` carries a gun's reach, which only a blueprint may",
+                entry.name
+            )));
+        }
+        if arc_reach.is_some() {
+            return Err(BridgeError::Rpc(format!(
+                "blueprint `{}` carries an arc's reach and a gun's reach both",
+                entry.name
+            )));
+        }
+    }
+    let spares = match listed {
+        Listed::Rote => Some(spares_of(&entry)?),
+        Listed::Blueprint | Listed::Other if entry.spares.is_empty() => None,
+        Listed::Blueprint | Listed::Other => {
+            return Err(BridgeError::Rpc(format!(
+                "`{}` carries the grades a rote spares the seat's own at, which only a rote may",
+                entry.name
+            )));
+        }
     };
     let mut parameters = Vec::with_capacity(entry.parameters.len());
     for parameter in entry.parameters {
@@ -266,12 +318,14 @@ fn entry_of(entry: VocabularyEntry, reach: Reach) -> Result<Entry, BridgeError> 
             title: parameter.title,
         });
     }
+    let locked = Locked::of_wire(entry.locked, entry.lock)
+        .map_err(|why| BridgeError::Rpc(format!("the entry {:?} {why}", entry.name)))?;
     Ok(Entry {
         name: entry.name,
         title: entry.title,
         parameters,
         skeleton_json: entry.skeleton_json,
-        locked: entry.locked,
+        locked,
         anchor_shape: match WireAnchorShape::try_from(entry.anchor_shape) {
             Ok(WireAnchorShape::Point) => AnchorShape::Point,
             Ok(WireAnchorShape::Box) => AnchorShape::Box,
@@ -279,7 +333,47 @@ fn entry_of(entry: VocabularyEntry, reach: Reach) -> Result<Entry, BridgeError> 
             Ok(WireAnchorShape::Unspecified) | Err(_) => AnchorShape::Unnamed,
         },
         arc_reach,
+        danger,
+        spares,
     })
+}
+
+/// A rote's `spares`, through the schema's one reader (decisions-log item 299 (12)), each grade
+/// named as the view names a beacon's.
+///
+/// # Errors
+///
+/// [`BridgeError::Rpc`] for a list that reader refuses, saying which value and why.
+fn spares_of(entry: &VocabularyEntry) -> Result<Vec<Grade>, BridgeError> {
+    let refused = |why: String| {
+        BridgeError::Rpc(format!(
+            "rote `{}` says the grades it spares the seat's own at with {why}",
+            entry.name
+        ))
+    };
+    let grades = pharmakos_proto::vocabulary::spares(entry).map_err(|fault| {
+        refused(match fault {
+            pharmakos_proto::vocabulary::SparesFault::Unset(at) => {
+                format!("no grade at index {at}")
+            }
+            pharmakos_proto::vocabulary::SparesFault::Unknown(at) => {
+                format!("a grade this build has no name for at index {at}")
+            }
+            pharmakos_proto::vocabulary::SparesFault::Repeated(at) => {
+                format!("the grade at index {at} given twice")
+            }
+            pharmakos_proto::vocabulary::SparesFault::OutOfOrder(at) => {
+                format!("the grade at index {at} lower than the one before it")
+            }
+        })
+    })?;
+    grades
+        .into_iter()
+        .map(|grade| {
+            Grade::of_wire(i32::from(grade))
+                .ok_or_else(|| refused(String::from("a grade this build has no name for")))
+        })
+        .collect()
 }
 
 fn parameter_shape(
@@ -311,6 +405,11 @@ fn parameter_shape(
         Some(Shape::Choice(choice)) => ParameterShape::Choice {
             values: choice.values.clone(),
             titles: choice.titles.clone(),
+            locked: rule_list::choice_locks(
+                &format!("{entry}{pointer}"),
+                &choice.values,
+                &choice.locked,
+            )?,
         },
         Some(Shape::Reference(reference)) => match Kind::try_from(reference.kind) {
             Ok(Kind::Beacon) => ParameterShape::Reference { kind: "beacon" },
@@ -880,9 +979,14 @@ mod tests {
             title: String::from("install the rote"),
             parameters: Vec::new(),
             skeleton_json: skeleton.to_owned(),
-            locked: locked.map(str::to_owned),
+            locked: locked.map(|reason| Locked {
+                lock: crate::rule_list::Lock::NotHere,
+                reason: reason.to_owned(),
+            }),
             anchor_shape: AnchorShape::Unnamed,
             arc_reach: None,
+            danger: None,
+            spares: None,
         };
         let row = r#"{"install_rote":{"rote":{"id":"a","machine":"m","cards":[]}}}"#;
         assert_eq!(
@@ -948,7 +1052,14 @@ mod tests {
             .iter()
             .find(|entry| entry.name.is_empty())
             .expect("the locked rest of the clock");
-        assert_eq!(rest.locked.as_deref(), Some("from S6"));
+        assert_eq!(
+            rest.locked,
+            Some(Locked {
+                lock: crate::rule_list::Lock::Stage,
+                reason: "from S6".to_owned()
+            }),
+            "the lock and its reason, as sent"
+        );
         let elapsed = entry(&clock.predicates, "segment_elapsed");
         // A duration is a number shown in the gateway's seconds (S3's `fixq-c`, item 7).
         assert!(matches!(
@@ -957,7 +1068,7 @@ mod tests {
         ));
         let compared = parameter(elapsed, "/ms/op");
         assert!(
-            matches!(&compared.shape, ParameterShape::Choice { values, titles } if values.first().map(String::as_str) == Some("\"LT\"") && titles.first().map(String::as_str) == Some("below"))
+            matches!(&compared.shape, ParameterShape::Choice { values, titles, .. } if values.first().map(String::as_str) == Some("\"LT\"") && titles.first().map(String::as_str) == Some("below"))
         );
         // Each list as sent: the Queue's own, every kind but the Spire locked by its rule; the
         // wall the one blueprint a box anchors; the three groups.
@@ -1079,7 +1190,8 @@ mod tests {
             rebuild.editor,
             ChipEditor::Choice {
                 values: vec!["true".to_owned(), "false".to_owned()],
-                titles: vec!["yes".to_owned(), "no".to_owned()]
+                titles: vec!["yes".to_owned(), "no".to_owned()],
+                locked: vec![None, None],
             }
         );
         // A percentage setting carries its value in its display unit, as sent.
@@ -1178,6 +1290,60 @@ mod tests {
         }
     }
 
+    /// A gun's reach and blast are a blueprint's alone, and `spares` a rote's (decisions-log
+    /// items 299 (12), 305 (6) and 307): each is read as sent where it belongs, and a reach of
+    /// zero, a blast with no reach, a reach beside an arc, a reach on a rote, `spares` on a
+    /// blueprint and a `spares` list out of rising order, with a grade twice or the unset grade
+    /// each refuse the whole answer.
+    #[test]
+    fn a_guns_reach_is_a_blueprints_and_spares_a_rotes_each_read_as_sent() {
+        let read = |text: &str| json::read(text).expect("json");
+        let carried = vocabulary_of(&read(concat!(
+            r#"{"blueprints":[{"name":"mortar","title":"Mortar","skeleton_json":"{}","#,
+            r#""reach_voxels":40,"blast_voxels":3}],"#,
+            r#""rotes":[{"name":"mortar.kin","title":"Mortar, kin","skeleton_json":"{}","#,
+            r#""spares":["vouched","commissioned"]},"#,
+            r#"{"name":"mortar.basic","title":"Mortar, basic","skeleton_json":"{}"}]}"#
+        )))
+        .expect("a gun's reach and a rote's spares read");
+        let mortar = carried.blueprints.first().and_then(|entry| entry.danger);
+        assert_eq!(
+            mortar.map(|danger| (danger.reach.get(), danger.blast)),
+            Some((40, Some(3)))
+        );
+        let spares: Vec<Option<Vec<Grade>>> = carried
+            .rotes
+            .iter()
+            .map(|rote| rote.spares.clone())
+            .collect();
+        assert_eq!(
+            spares,
+            [
+                Some(vec![Grade::Vouched, Grade::Commissioned]),
+                Some(Vec::new())
+            ]
+        );
+        assert_eq!(
+            carried.blueprints.first().map(|entry| entry.spares.clone()),
+            Some(None)
+        );
+        for refused in [
+            r#"{"blueprints":[{"name":"mortar","title":"Mortar","skeleton_json":"{}","reach_voxels":0}]}"#,
+            r#"{"blueprints":[{"name":"mortar","title":"Mortar","skeleton_json":"{}","blast_voxels":3}]}"#,
+            r#"{"blueprints":[{"name":"sentry","title":"Sentry","skeleton_json":"{}","arc_reach_voxels":16,"reach_voxels":16}]}"#,
+            r#"{"rotes":[{"name":"mortar.kin","title":"Kin","skeleton_json":"{}","reach_voxels":40}]}"#,
+            r#"{"blueprints":[{"name":"mortar","title":"Mortar","skeleton_json":"{}","spares":["vouched"]}]}"#,
+            r#"{"rotes":[{"name":"a","title":"A","skeleton_json":"{}","spares":["commissioned","vouched"]}]}"#,
+            r#"{"rotes":[{"name":"a","title":"A","skeleton_json":"{}","spares":["vouched","vouched"]}]}"#,
+            r#"{"rotes":[{"name":"a","title":"A","skeleton_json":"{}","spares":["unspecified"]}]}"#,
+        ] {
+            assert!(
+                matches!(vocabulary_of(&read(refused)), Err(BridgeError::Rpc(_))),
+                "{refused}"
+            );
+        }
+    }
+
     /// The Remove list draws each target's line beside it, so lines that do not pair with the
     /// targets one for one are refused whole: a line beside the wrong target removes the wrong one.
     #[test]
@@ -1234,9 +1400,14 @@ mod tests {
             title: name.to_owned(),
             parameters: Vec::new(),
             skeleton_json: skeleton.to_owned(),
-            locked: locked.map(str::to_owned),
+            locked: locked.map(|reason| Locked {
+                lock: crate::rule_list::Lock::NotHere,
+                reason: reason.to_owned(),
+            }),
             anchor_shape: AnchorShape::Point,
             arc_reach: None,
+            danger: None,
+            spares: None,
         };
         assert_eq!(
             compact(&mandate_row(&entry("defend", "{}", None)).expect("a row")),

@@ -26,10 +26,15 @@
 
 mod support;
 
+use pharmakos_gateway::advice::{
+    Advice, Draft, DraftPart, MAX_DRAFT_CARD_CHARS, MAX_DRAFT_LINE_CHARS, MAX_DRAFT_PARTS,
+};
+use pharmakos_gateway::doctrine::SeatDoctrine;
 use pharmakos_gateway::error::Code;
 use pharmakos_gateway::fog::Blind;
 use pharmakos_gateway::frame::Opcode;
 use pharmakos_gateway::handshake::Policy;
+use pharmakos_gateway::host::safe_playbook;
 use pharmakos_gateway::limit::Limits;
 use pharmakos_gateway::rpc;
 use pharmakos_gateway::scopes::{Method, method_wire_name};
@@ -41,6 +46,11 @@ use pharmakos_proto::json::{self, Json};
 use pharmakos_proto::transport::{MAX_ANSWER_BYTES, MAX_ID_BYTES, MAX_MESSAGE_BYTES};
 use pharmakos_sim::tables::SeatId;
 use std::io::{self, Read, Write};
+use std::path::PathBuf;
+
+use pharmakos_proto::doctrine::{
+    MAX_LABEL_CHARS, MAX_NOTE_CHARS, MAX_STEWARD_CARDS, MAX_TITLE_CHARS,
+};
 
 use support::{admin_token, hosted, seat_token};
 
@@ -669,6 +679,154 @@ fn an_in_budget_playbook_at_the_inbound_cap_answers_whole() {
             bytes <= spare,
             "the worst in-budget render is {bytes} bytes, past three quarters of the cap ({spare})"
         );
+    }
+}
+
+/// The fullest Steward's file: a doctrine at every room the check gives, in
+/// four-byte characters: every card at its longest label and the longest
+/// reading (the treasury's), the one Sentry card and the one guns card a
+/// doctrine may hold, every gun, each machine with `MAX_GRADE_ROTES` rotes of
+/// the longest id, and the longest title and note.
+fn fullest_doctrine_text() -> String {
+    let wide = |chars: usize| "\u{1f702}".repeat(chars);
+    let label = wide(MAX_LABEL_CHARS);
+    let when = "\"when\": {\"treasury\": {\"dollars\": {\"op\": \"LT\", \"value\": -2147483648}}}";
+    // A machine's rotes at their widest: `MAX_GRADE_ROTES` rotes of the
+    // longest id, five at each grade, none twice.
+    let widest_rotes = || {
+        let mut listed = Vec::new();
+        for (grade, letters) in [
+            ("UNKEYED", "abcde"),
+            ("VOUCHED", "fghij"),
+            ("COMMISSIONED", "klmno"),
+        ] {
+            for letter in letters.chars() {
+                listed.push(format!(
+                    "{{\"grade\": \"{grade}\", \"rote\": \"{}\"}}",
+                    letter
+                        .to_string()
+                        .repeat(pharmakos_proto::library::MAX_ID_BYTES)
+                ));
+            }
+        }
+        assert_eq!(listed.len(), pharmakos_proto::doctrine::MAX_GRADE_ROTES);
+        listed.join(", ")
+    };
+    let rotes = widest_rotes();
+    // The one Sentry card and the one guns card a doctrine may hold, each at
+    // its widest: every gun, each with its rotes at their widest.
+    let sentry = format!(
+        "{{\"label\": \"{label}\", {when}, \"play\": {{\"raise_sentry\": {{\"site\": \
+         {{\"kind\": \"CORE\"}}, \"rotes\": [{rotes}]}}}}}}"
+    );
+    let guns = format!(
+        "{{\"label\": \"{label}\", {when}, \"play\": {{\"arm_guns\": {{\"site\": \
+         {{\"kind\": \"CORE\"}}, \"guns\": [{{\"machine\": \"autocannon\", \"rotes\": \
+         [{rotes}]}}, {{\"machine\": \"mortar\", \"rotes\": [{rotes}]}}, {{\"machine\": \
+         \"core\", \"rotes\": [{rotes}]}}]}}}}}}"
+    );
+    let card = format!(
+        "{{\"label\": \"{label}\", {when}, \"play\": {{\"cover_vent\": {{\"choose\": \
+         {{\"kind\": \"BEST_WORTH_FOR_TIME\"}}}}}}}}"
+    );
+    let mut cards = vec![sentry, guns];
+    cards.extend(vec![card; MAX_STEWARD_CARDS - 2]);
+    format!(
+        "{{\"schema_version\": {{\"major\": 1}}, \"id\": \"fullest\", \"title\": \"{}\", \
+         \"note\": \"{}\", \"cards\": [{}]}}\n",
+        wide(MAX_TITLE_CHARS),
+        wide(MAX_NOTE_CHARS),
+        cards.join(", ")
+    )
+}
+
+/// **The Steward's answers fit whole** (M4's `draft1`; carried from `draft0`
+/// and `stew0`): the fullest draft the gateway files and the fullest Steward
+/// it keeps are answered whole by `get_steward_draft` and `get_steward`, each
+/// within three quarters of the cap. The draft is an in-budget playbook at
+/// the inbound cap with [`MAX_DRAFT_PARTS`] parts, each card and reason at its
+/// room in four-byte characters, the widest a character the filing takes can
+/// send; the Steward is a doctrine at every room the check gives, in the
+/// same characters.
+#[test]
+fn the_fullest_stewards_draft_and_steward_answer_whole() {
+    let spare = MAX_ANSWER_BYTES
+        .saturating_mul(3)
+        .checked_div(4)
+        .expect("a cap");
+    let wide = |chars: usize| "\u{1f702}".repeat(chars);
+
+    // The fullest Steward, from a scratch library.
+    let library = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("outgoing-fullest-steward");
+    let _ = std::fs::remove_dir_all(&library);
+    std::fs::create_dir_all(library.join("doctrines")).expect("a scratch library");
+    let text = fullest_doctrine_text();
+    std::fs::write(library.join("doctrines").join("fullest.jsonc"), text).expect("written");
+    let doctrine = SeatDoctrine::from_library(&library, 0, "fullest").expect("the check takes it");
+
+    for label in ["x", r"\u0001", "\u{1F600}"] {
+        let mut surface = hosted(2, support::SEGMENT_MS, 3);
+        unlimited(&mut surface);
+        surface.seat_steward(doctrine.clone());
+        let playbook = match largest("submit_plan", |n| in_budget(label, n)).get("playbook_jsonc") {
+            Some(Json::String(text)) => text.clone(),
+            _ => panic!("a playbook"),
+        };
+        // A part at every route step, and one at each step's condition.
+        let steps = 128_usize;
+        let pointers = (0..steps)
+            .map(|index| format!("/declarative/route/{index}"))
+            .chain((0..steps).map(|index| format!("/declarative/route/{index}/skip_if")));
+        let parts: Vec<DraftPart> = pointers
+            .take(MAX_DRAFT_PARTS)
+            .map(|pointer| DraftPart {
+                pointer,
+                card: format!(
+                    "32.32, \"{}\"",
+                    wide(MAX_DRAFT_CARD_CHARS.checked_sub(9).expect("a place"))
+                ),
+                line: wide(MAX_DRAFT_LINE_CHARS),
+            })
+            .collect();
+        assert_eq!(parts.len(), MAX_DRAFT_PARTS);
+        surface
+            .file_advice(
+                SeatId::new(0),
+                Advice {
+                    safe_playbook_jsonc: safe_playbook().expect("the fallback"),
+                    suggestions: Vec::new(),
+                    start_here: None,
+                    drafting: pharmakos_gateway::advice::Drafting::Drafted(Draft {
+                        playbook_jsonc: playbook,
+                        parts,
+                        doctrine_id: String::from("fullest"),
+                    }),
+                },
+            )
+            .expect("filed");
+        let seat = seat_token(&mut surface, 0);
+        for method in ["get_steward_draft", "get_steward"] {
+            let answer = answer_text(
+                &mut surface,
+                &seat,
+                &request_text("1", method, &Json::Object(Vec::new())),
+            );
+            println!(
+                "the fullest, label {label:?}: {method} answers {} bytes",
+                answer.len()
+            );
+            let value = json::read(&answer).expect("JSON");
+            assert!(
+                value.get("result").is_some(),
+                "{method} answered: {}",
+                code_of(&answer)
+            );
+            assert!(
+                answer.len() <= spare,
+                "{method}: {} bytes, past {spare}",
+                answer.len()
+            );
+        }
     }
 }
 
@@ -1509,6 +1667,228 @@ fn a_paged_list_under_fog_shows_no_fogged_entity() {
         owners.len(),
         "every one of seat 0's walls, once"
     );
+}
+
+/// A FOGGED match in its first Push whose seat 0 remembers as much as a match's
+/// tables hold of seat 1's structures and units, and sees none of it: a Stake
+/// of its own that a cable joins to its core stood among them and told what it
+/// saw, and has fallen. Answers the surface and how many contacts are
+/// remembered.
+fn full_of_memories() -> (Surface, usize) {
+    use pharmakos_sim::math::quantity::Damage;
+    use pharmakos_sim::seams::MandateKind;
+    use pharmakos_sim::tables::{BeaconId, PRIORITY_NORMAL, StructureKind, UnitKind};
+    use pharmakos_sim::world::{DamageOrder, DamageTarget, World};
+    /// How far from its core the post stands, towards the map's middle: past what
+    /// the core sees.
+    const OUT: i32 = 44;
+    let core = |world: &World, seat: u8| {
+        let beacons = world.beacons();
+        let mut stakes = beacons.ids().iter().zip(beacons.seats());
+        let (id, _) = stakes.find(|(_, held)| **held == seat).expect("a core");
+        BeaconId::new(*id)
+    };
+    let mut post = None;
+    let mut surface = support::edited(60_000, |world| {
+        let (ours, theirs) = (core(world, 0), core(world, 1));
+        let row = world.beacons().row_of(ours).expect("it stands").index();
+        let at = world.beacons().positions().get(row).expect("its place");
+        let [x, y, _] = at.map(pharmakos_sim::math::fixed::Fx::floor_voxels);
+        let centre = [x, if y < 192 { y + OUT } else { y - OUT }];
+        let at = world.standing_point([centre[0], centre[1], 0]);
+        let stake = world
+            .place_beacon_directly(SeatId::new(0), at, MandateKind::Build, PRIORITY_NORMAL)
+            .expect("room for a Stake");
+        assert!(world.lay_cable_directly(SeatId::new(0), ours, stake));
+        let mut enc = pharmakos_sim::encoding::Enc::default();
+        for _ in 0..2 {
+            world.step(&mut enc).expect("a tick");
+        }
+        let mut places = (-16..=16_i32)
+            .step_by(2)
+            .flat_map(|dy| (-16..=16_i32).step_by(2).map(move |dx| [dx, dy]))
+            .filter(|[dx, dy]| dx.abs() > 2 || dy.abs() > 2)
+            .cycle();
+        let mut next = |world: &World| {
+            let [dx, dy] = places.next().expect("a cycle");
+            world.standing_point([centre[0] + dx, centre[1] + dy, 0])
+        };
+        // Until each table refuses.
+        for _ in 0..1_000 {
+            let at = next(world);
+            if world
+                .raise_structure(SeatId::new(1), theirs, StructureKind::Generator, at)
+                .is_none()
+            {
+                break;
+            }
+        }
+        for _ in 0..1_000 {
+            let at = next(world);
+            if world
+                .field_unit(SeatId::new(1), theirs, UnitKind::Scout, at)
+                .is_none()
+            {
+                break;
+            }
+        }
+        post = Some(stake);
+    });
+    let post = post.expect("the scene was made");
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    assert_eq!(support::step(&mut surface, 20), 20, "the post tells");
+    let host = surface.host_mut().expect("a hosted match");
+    host.file_damage(DamageOrder {
+        target: DamageTarget::Beacon(post),
+        amount: Damage::new(i64::from(i32::MAX)).expect("a positive amount"),
+        by: SeatId::NEUTRAL,
+        source: None,
+    })
+    .expect("the damage queue took the order");
+    assert_eq!(support::step(&mut surface, 2), 2, "the Push goes on");
+    unlimited(&mut surface);
+    let sightings = surface.host().expect("a match").world().sightings();
+    let held = (0..sightings.seats().len())
+        .filter(|row| sightings.seats().get(*row) == Some(&0))
+        .count();
+    (surface, held)
+}
+
+/// **What a seat remembers is paged with the entities** (M7's `sense2-seen`):
+/// with a memory as full as the tables make it, after an entity list past a
+/// page, every page is within the page's budget; each contact comes once, after
+/// the last entity, in one order, whatever moves between the pages; and a
+/// page's cut may fall anywhere in the list.
+#[test]
+fn a_full_memory_is_paged_after_the_entities_and_within_the_budget() {
+    use pharmakos_gateway::viewfeed::VIEW_PAGE_BYTES;
+    const ENVELOPE: usize = 2 * 1024;
+    let (mut surface, held) = full_of_memories();
+    assert!(held > 200, "a full memory, of {held}");
+    let seat = seat_token(&mut surface, 0);
+    let (_, core) = support::core_beacon(&surface, 0);
+    let mut sites = lone_sites(&surface, 6_000, 4, 380, core, 130);
+    let mut cut_in_the_memory = false;
+    let mut walls = 1_500;
+    while !cut_in_the_memory {
+        assert!(sites.len() >= walls, "no cut fell among the contacts");
+        let laid: Vec<[i32; 3]> = sites.drain(..walls).collect();
+        lay(
+            &mut surface,
+            &laid,
+            pharmakos_sim::voxels::Material::WALL_SEAT_0,
+        );
+        walls = 150;
+        for moving in [false, true] {
+            let mut listed: Vec<Json> = Vec::new();
+            let mut cursor = String::new();
+            let mut pages_with = 0;
+            loop {
+                let (page, bytes) = view_page(&mut surface, &seat, &cursor);
+                assert!(
+                    bytes <= VIEW_PAGE_BYTES.saturating_add(ENVELOPE),
+                    "{bytes} bytes"
+                );
+                if pages_with > 0 {
+                    assert!(entity_ids(&page).is_empty(), "the entities come first");
+                }
+                if page.get("remembered").is_some() {
+                    pages_with += 1;
+                    listed.extend(support::array_of(&page, "remembered"));
+                }
+                cursor = support::text_of(&page, "next_cursor");
+                if matches!(page.get("complete"), Some(Json::Bool(true))) {
+                    break;
+                }
+                if moving {
+                    assert_eq!(support::step(&mut surface, 1), 1, "the Push moved");
+                }
+            }
+            assert_eq!(listed.len(), held, "every contact the seat holds");
+            let mut ids: Vec<String> = listed
+                .iter()
+                .map(|contact| support::text_of(contact, "id"))
+                .collect();
+            ids.sort();
+            ids.dedup();
+            assert_eq!(ids.len(), held, "each once");
+            let ages: std::collections::BTreeSet<String> = listed
+                .iter()
+                .map(|contact| format!("{:?}", contact.get("seen_age_ms")))
+                .collect();
+            assert_eq!(ages.len(), 1, "all seen last on one tick, in one list");
+            cut_in_the_memory |= pages_with > 1;
+        }
+    }
+}
+
+/// **A map's worth of changed ground is paged within the cap** (M7's
+/// `sense2-ground`): with ground dug and walled in every chunk column of the
+/// map, a keyframe and the delta that carries it all are each within the page's
+/// budget, every changed chunk once, and the completing page, and no other,
+/// carries the map's seen cells.
+#[test]
+fn a_maps_worth_of_changed_chunks_and_the_seen_cells_fit_the_cap() {
+    use pharmakos_gateway::viewfeed::VIEW_PAGE_BYTES;
+    use pharmakos_sim::voxels::Material;
+    const ENVELOPE: usize = 2 * 1024;
+    let mut surface = support::hosted_casual(2, 60_000, 3);
+    let seat = seat_token(&mut surface, 0);
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    unlimited(&mut surface);
+    assert_eq!(support::step(&mut surface, 1), 1, "the Push goes on");
+    let (_, before) = support::view(&mut surface, &seat, "");
+    // Lone voxels of the ground, a wall and a pit by turns, in every column of
+    // chunks: many short runs, which is what makes a chunk long on the wire.
+    let (mut walls, mut pits) = (Vec::new(), Vec::new());
+    for y in (4..384).step_by(8) {
+        for x in (4..384).step_by(8) {
+            let of = if (x + y) % 16 == 0 {
+                &mut pits
+            } else {
+                &mut walls
+            };
+            of.push(ground(&surface, x, y).expect("ground"));
+        }
+    }
+    lay(&mut surface, &walls, Material::WALL_SEAT_1);
+    lay(&mut surface, &pits, Material::AIR);
+    let changed = surface.views().modified();
+    assert!(changed >= 12 * 12, "{changed} chunks changed");
+
+    for from in [String::new(), before] {
+        let delta = !from.is_empty();
+        let mut cursor = from;
+        let mut chunks: Vec<String> = Vec::new();
+        loop {
+            let (page, bytes) = view_page(&mut surface, &seat, &cursor);
+            assert!(
+                bytes <= VIEW_PAGE_BYTES.saturating_add(ENVELOPE) && bytes <= MAX_ANSWER_BYTES,
+                "{bytes} bytes"
+            );
+            let origins = support::array_of(&page, "chunks");
+            chunks.extend(
+                origins
+                    .iter()
+                    .map(|chunk| format!("{:?}", chunk.get("origin"))),
+            );
+            cursor = support::text_of(&page, "next_cursor");
+            let complete = matches!(page.get("complete"), Some(Json::Bool(true)));
+            let cells = page
+                .get("seen_cells")
+                .map(|seen| support::text_of(seen, "cells"))
+                .map(|cells| json::base64::decode(&cells).expect("bytes").len());
+            assert_eq!(cells, complete.then_some(24 * 24), "on the last page");
+            if complete {
+                break;
+            }
+        }
+        let listed = chunks.len();
+        chunks.sort();
+        chunks.dedup();
+        assert_eq!(chunks.len(), listed, "each once");
+        assert!(listed >= changed, "{listed} of {changed}, a delta: {delta}");
+    }
 }
 
 /// A built-in seat whose round is one call it is handed, and which keeps

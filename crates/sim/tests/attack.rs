@@ -28,11 +28,12 @@ use pharmakos_sim::events::{Event, EventKind};
 use pharmakos_sim::interpreter::{Action, Plan, Row};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::{Fx, Sq};
-use pharmakos_sim::math::quantity::Damage;
+use pharmakos_sim::math::quantity::{Damage, Money};
 use pharmakos_sim::pathing::route::{Surcharge, Zone, route, route_with};
 use pharmakos_sim::pathing::search::Scratch;
 use pharmakos_sim::runner::{MatchPhase, Runner, SealRefused};
 use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::sight::Target;
 use pharmakos_sim::snapshot::Snapshot;
 use pharmakos_sim::tables::{BeaconId, Common, PRIORITY_NORMAL, SeatId, UnitId, UnitKind};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
@@ -40,11 +41,17 @@ use pharmakos_sim::world::{DamageOrder, DamageTarget, Roe, World, WorldConfig};
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
 use std::path::PathBuf;
 
+/// What a walk of seat 0's is asked of.
+fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
+    world.ground(SeatId::new(0)).expect("seat 0 plays")
+}
+
 const SEED: u64 = 0x00F1_2E00_C0DE_0001;
 
 /// `MandateSettings.Roe`'s wire values.
 const RETURN_FIRE: u8 = 2;
 const FREE_FIRE: u8 = 3;
+const HOLD_FIRE: u8 = 1;
 
 fn rules() -> RulesTable {
     let path = default_rules_path().unwrap_or_else(|| PathBuf::from("rules/rules.v1.json"));
@@ -484,8 +491,10 @@ fn a_hunted_commander_is_retargeted_while_seen_and_lost_when_not() {
     assert!(launched, "a fresh sighting launches the hunt");
     let hunted = AssetId::of_unit(commander).unwrap().raw();
     assert_eq!(row(runner.world(), post).target, hunted);
-    // While a sensor sees it, the hunt follows it live.
-    let moved = ground(runner.world(), here, 14, 6);
+    // While the force sees it, the hunt follows it live (M7's `sense1a`: the
+    // force's own eyes, so it moves in the raider's own sight).
+    let by = unit_at(runner.world(), raider);
+    let moved = ground(runner.world(), by, 4, 3);
     assert!(runner.world_mut().place_unit_directly(commander, moved));
     play(&mut runner, 2, &mut log);
     assert!(
@@ -518,12 +527,84 @@ fn a_hunted_commander_is_retargeted_while_seen_and_lost_when_not() {
     let _ = unit_at(runner.world(), raider);
 }
 
+/// A hunt is given up by the force's own eyes (M7's `sense1a`; `sensing.md`,
+/// section 4): seat 0's scout, at a Stake cabled to the post, sees the hunted
+/// commander's place empty at once, but the raider is far off, and the hunt is lost only once the raider
+/// itself sees the place.
+#[test]
+fn a_hunt_is_lost_only_once_the_force_sees_the_place_empty() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        FREE_FIRE,
+        raid(Aim::Commander(Some(1)), 1),
+    );
+    let raider = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let commander = fixture.commander_of(seat(1)).expect("a commander");
+    let seen_at = ground(&fixture, here, 30, 0);
+    assert!(fixture.place_unit_directly(commander, seen_at));
+    let watch_at = ground(&fixture, here, 26, 4);
+    let watch = beacon(
+        &mut fixture,
+        seat(0),
+        watch_at,
+        MandateKind::Build,
+        HOLD_FIRE,
+    );
+    unit(&mut fixture, seat(0), watch, UnitKind::Scout, watch_at);
+    // One group, so the scout's eyes are the post's picture (`sense1b`).
+    assert!(fixture.lay_cable_directly(seat(0), post, watch), "a cable");
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    let launched = play_until(&mut runner, 100, &mut log, |world, _| {
+        world
+            .attack()
+            .row_of(post)
+            .is_some_and(|row| row.phase == Phase::Launched)
+    });
+    assert!(launched, "a fresh sighting launches the hunt");
+    let gone = ground(runner.world(), here, 30, 70);
+    assert!(runner.world_mut().place_unit_directly(commander, gone));
+    let place = Target::unit(runner.world().rules(), UnitKind::Commander, seen_at);
+    assert!(
+        runner.world().seen_by(seat(0), place),
+        "the scout sees the place"
+    );
+    play(&mut runner, 3, &mut log);
+    assert_eq!(
+        fired(&log, EventKind::AttackEnded),
+        0,
+        "the force has not seen it, so the hunt goes on"
+    );
+    let vision = runner
+        .world()
+        .rules()
+        .unit(UnitKind::Raider)
+        .vision_radius_voxels;
+    let ended = play_until(&mut runner, 2_000, &mut log, |_, log| {
+        fired(log, EventKind::AttackEnded) > 0
+    });
+    assert!(ended, "lost once the raider comes to look");
+    let end = log
+        .iter()
+        .find(|event| event.kind == EventKind::AttackEnded)
+        .unwrap();
+    assert_eq!(end.value, 1, "the commander is lost");
+    assert!(
+        within(unit_at(runner.world(), raider), seen_at, vision),
+        "where the raider itself sees the place"
+    );
+}
+
 #[test]
 fn avoid_known_threats_routes_around_range() {
     let world = world();
     let here = field(&world);
     let surface = world.surface();
-    let clusters = world.clusters();
+    let clusters = walk_ground(&world).graph.clusters;
     let node = |at: [Fx; 3]| {
         let [x, y] = column(at);
         surface.node_of(x, y).expect("a column")
@@ -574,8 +655,14 @@ fn avoid_known_threats_routes_around_range() {
 }
 
 /// An Attack beacon of seat 0 aimed at a voxel inside a ring of neutral wall,
-/// with `breach_allowed`, and one raider; the treasury holds a charge.
+/// with `breach_allowed`, and one raider; the treasury holds a charge, and the
+/// seat has been told of the ring.
 fn walled(height: i32) -> (Runner, BeaconId, UnitId, [Fx; 3]) {
+    walled_and(height, true)
+}
+
+/// [`walled`], seat 0 told of the walls or not.
+fn walled_and(height: i32, told: bool) -> (Runner, BeaconId, UnitId, [Fx; 3]) {
     let mut fixture = world();
     let here = field(&fixture);
     let inside = ground(&fixture, here, 24, 0);
@@ -597,6 +684,9 @@ fn walled(height: i32) -> (Runner, BeaconId, UnitId, [Fx; 3]) {
         .world_mut()
         .step(&mut Enc::default())
         .expect("the walls settle");
+    if told {
+        runner.world_mut().know_ground_directly(seat(0));
+    }
     assert_eq!(runner.begin_push(), Ok(true));
     (runner, post, raider, inside)
 }
@@ -759,32 +849,132 @@ fn only_a_breach_shells_an_enemy_wall() {
         "a wall is no target"
     );
 
-    // The same mortar, asked by a breach: it shells the wall.
-    let (mut runner, post, _, _) = walled(3);
+    // A mortar asked by a breach shells the wall: the Attack writ's order to
+    // the guns of its own beacon (decisions-log item 302 (3)). Both mortars
+    // below stand down, so the breach is all that can make either fire: a
+    // raw gun would fire on its own seat's walking raider.
+    let (mut runner, post, _, inside) = walled(3);
     let spot = ground(runner.world(), field(runner.world()), 10, -10);
-    let home = beacon(
+    let other = beacon(
         runner.world_mut(),
         seat(0),
         spot,
         MandateKind::Build,
         FREE_FIRE,
     );
-    let at = beacon_at(runner.world(), home);
+    let mortar_at = ground(runner.world(), field(runner.world()), 10, -14);
+    let mortar =
+        pharmakos_sim::rote::Machine::Structure(pharmakos_sim::tables::StructureKind::Mortar);
+    for home in [post, other] {
+        runner
+            .world_mut()
+            .install_rote(home, mortar, &pharmakos_sim::rote::REACH_STAND_DOWN)
+            .expect("the rote table has room");
+    }
+    // Another beacon's mortar first: the breach is not its order.
+    let other_mortar = runner
+        .world_mut()
+        .raise_structure(
+            seat(0),
+            other,
+            pharmakos_sim::tables::StructureKind::Mortar,
+            mortar_at,
+        )
+        .expect("a mortar");
+    let mut log = Vec::new();
+    let breaching = play_until(&mut runner, 400, &mut log, |world, _| {
+        world
+            .attack()
+            .row_of(post)
+            .and_then(|row| row.breach)
+            .is_some()
+    });
+    assert!(breaching, "the sealed way finds a breach");
+    play(&mut runner, 200, &mut log);
+    assert_eq!(
+        fired(&log, EventKind::ShellLanded),
+        0,
+        "a mortar homed to another beacon is not asked"
+    );
+    // The Attack beacon's own mortar, beside it.
+    let own_at = ground(runner.world(), field(runner.world()), 12, -14);
     runner
         .world_mut()
         .raise_structure(
             seat(0),
-            home,
+            post,
+            pharmakos_sim::tables::StructureKind::Mortar,
+            own_at,
+        )
+        .expect("a mortar");
+    let shelled = play_until(&mut runner, 1_500, &mut log, |world, _| {
+        !world.shells().is_empty()
+    });
+    assert!(shelled, "the breach asks its own beacon's mortar to shell");
+    let aim = runner.world().shells().aims()[0];
+    let wall = row(runner.world(), post)
+        .breach
+        .expect("the breach stands")
+        .wall;
+    assert_eq!(
+        [
+            aim[0].floor_voxels(),
+            aim[1].floor_voxels(),
+            aim[2].floor_voxels()
+        ],
+        wall,
+        "at the breach's wall"
+    );
+    let _ = (inside, other_mortar);
+}
+
+/// A gun whose shell has a blast and whose beacon holds a standing breach is
+/// working, whatever its rote holds (decisions-log item 302 (3) and (9)): it
+/// draws its kind's draw and not its idle row while the breach stands, so a
+/// rote that holds its fire changes nothing it draws.
+#[test]
+fn a_mortar_asked_by_a_breach_draws_as_a_working_gun() {
+    let (mut runner, post, _, _) = walled(3);
+    let machine =
+        pharmakos_sim::rote::Machine::Structure(pharmakos_sim::tables::StructureKind::Mortar);
+    runner
+        .world_mut()
+        .install_rote(post, machine, &pharmakos_sim::rote::REACH_STAND_DOWN)
+        .expect("the rote table has room");
+    let at = ground(runner.world(), field(runner.world()), 10, -14);
+    runner
+        .world_mut()
+        .raise_structure(
+            seat(0),
+            post,
             pharmakos_sim::tables::StructureKind::Mortar,
             at,
         )
         .expect("a mortar");
     let mut log = Vec::new();
-    let shelled = play_until(&mut runner, 1_500, &mut log, |_, log| {
-        fired(log, EventKind::ShellLanded) > 0
+    let breaching = play_until(&mut runner, 400, &mut log, |world, _| {
+        world
+            .attack()
+            .row_of(post)
+            .and_then(|row| row.breach)
+            .is_some()
     });
-    assert!(shelled, "the breach asks the mortar to shell its wall");
-    let _ = post;
+    assert!(breaching, "the sealed way finds a breach");
+    let draw = |world: &World| {
+        let row = world.seat_row(seat(0)).expect("seated");
+        world.seats().draws()[row].raw()
+    };
+    // Stood down, armed, stood down again, a tick each: the draw is the
+    // working gun's throughout.
+    play(&mut runner, 1, &mut log);
+    let stood_down = draw(runner.world());
+    runner
+        .world_mut()
+        .install_rote(post, machine, &pharmakos_sim::rote::REACH_BASIC)
+        .expect("the rote table has room");
+    play(&mut runner, 1, &mut log);
+    let armed = draw(runner.world());
+    assert_eq!(stood_down, armed, "the breach keeps it working");
 }
 
 #[test]
@@ -1012,7 +1202,7 @@ fn an_empty_attack_table_hashes_nothing() {
         .node_of(column(here)[0], column(here)[1])
         .unwrap();
     assert_eq!(
-        SealedWay::of(&world, node, node),
+        SealedWay::of(&world, seat(0), node, node),
         None,
         "a way to where it starts is open: no breach is asked of it"
     );
@@ -1296,15 +1486,29 @@ fn tied_pair(world: &World, centre: [Fx; 3], min: i32, max: i32, apart: i32) -> 
     panic!("no two ground points tie round the field on this seed");
 }
 
-/// Whether seat 0 holds a sighting of `beacon`.
-fn sighted_by_seat_0(world: &World, beacon: BeaconId) -> bool {
+/// Whether `post`'s picture holds a sighting of `beacon` (M7's `sense1b`:
+/// an Attack post plans from its group's picture).
+fn known_at(world: &World, post: BeaconId, beacon: BeaconId) -> bool {
     let raw = AssetId::of_beacon(beacon).unwrap().raw();
-    let table = world.sightings();
-    table
-        .seats()
-        .iter()
-        .zip(table.assets())
-        .any(|(by, of)| *by == seat(0).raw() && *of == raw)
+    world.picture_holds(post, raw).is_some()
+}
+
+/// `scout`, which has seen what it was sent to see, brings it to `post` (M7's
+/// `sense1b`: a unit away reports on coming to a Stake). Moved there
+/// directly, as a fixture: the walk is not what these tests are about.
+fn bring_news(runner: &mut Runner, scout: UnitId, post: BeaconId, log: &mut Vec<Event>) {
+    // A decision interval and more, so the scout has looked where it stands.
+    play(runner, 30, log);
+    let at = beacon_at(runner.world(), post);
+    assert!(
+        runner.world_mut().place_unit_directly(scout, at),
+        "at the post"
+    );
+}
+
+/// The tick `post`'s picture last saw asset `raw`, if it holds a look of it.
+fn seen_at(world: &World, post: BeaconId, raw: u32) -> Option<u32> {
+    world.picture_holds(post, raw).map(|(_, seen)| seen)
 }
 
 #[test]
@@ -1335,18 +1539,20 @@ fn a_tie_between_two_equally_near_known_beacons_goes_to_the_lowest_id() {
         "the two stand equally near the staging point"
     );
     let home = core(&fixture, seat(0));
-    unit(&mut fixture, seat(0), home, UnitKind::Scout, high_at);
+    let first = unit(&mut fixture, seat(0), home, UnitKind::Scout, high_at);
     let mut runner = pushing(fixture);
     let mut log = Vec::new();
-    // The higher id is seen first, so the sighting table holds it first and
+    // The higher id is seen first, so the post's picture holds it first and
     // an order-only choice would take it: only the id breaks the tie.
+    bring_news(&mut runner, first, post, &mut log);
     assert!(play_until(&mut runner, 100, &mut log, |world, _| {
-        sighted_by_seat_0(world, high)
+        known_at(world, post, high)
     }));
-    assert!(!sighted_by_seat_0(runner.world(), low), "not yet seen");
-    unit(runner.world_mut(), seat(0), home, UnitKind::Scout, low_at);
+    assert!(!known_at(runner.world(), post, low), "not yet seen");
+    let second = unit(runner.world_mut(), seat(0), home, UnitKind::Scout, low_at);
+    bring_news(&mut runner, second, post, &mut log);
     assert!(play_until(&mut runner, 100, &mut log, |world, _| {
-        sighted_by_seat_0(world, low)
+        known_at(world, post, low)
     }));
     runner.world_mut().set_common(
         post,
@@ -1370,8 +1576,12 @@ fn a_tie_between_two_equally_near_known_beacons_goes_to_the_lowest_id() {
     assert_eq!(fired(&log, EventKind::AttackLaunched), 1);
 }
 
+/// M7's `reach1` (decisions-log item 355 (1)): a Stake stands still, so the
+/// nearest known enemy beacon is chosen from a look of any age, and a raid
+/// goes on a look older than the reach window, deciding on arrival whether
+/// the beacon still stands (item 13). Before it, such a force was held.
 #[test]
-fn a_stale_sighting_of_an_enemy_beacon_holds_the_force() {
+fn a_stale_sighting_of_an_enemy_beacon_still_sends_the_force() {
     let mut fixture = world();
     let here = field(&fixture);
     // `RETURN_FIRE` gathers and never launches, so the force stands ready
@@ -1398,9 +1608,10 @@ fn a_stale_sighting_of_an_enemy_beacon_holds_the_force() {
     );
     let home = core(&fixture, seat(0));
     let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
-    let sighted = |world: &World| sighted_by_seat_0(world, enemy);
+    let sighted = |world: &World| known_at(world, post, enemy);
     let mut runner = pushing(fixture);
     let mut log = Vec::new();
+    bring_news(&mut runner, scout, post, &mut log);
     assert!(
         play_until(&mut runner, 100, &mut log, |world, _| sighted(world)),
         "the scout sights the enemy core"
@@ -1422,6 +1633,16 @@ fn a_stale_sighting_of_an_enemy_beacon_holds_the_force() {
         sighted(runner.world()),
         "the sighting is still held, only stale"
     );
+    let seen = seen_at(
+        runner.world(),
+        post,
+        AssetId::of_beacon(enemy).unwrap().raw(),
+    )
+    .expect("held");
+    assert!(
+        runner.world().tick().raw().saturating_sub(seen) > window,
+        "and older than the reach window: nothing renewed it"
+    );
     assert_eq!(row(runner.world(), post).phase, Phase::Gathering);
     assert_eq!(runner.phase(), MatchPhase::Push, "still in the Push");
     let held_before = runner.world().attack_counts().launch_without_known_beacon;
@@ -1436,14 +1657,15 @@ fn a_stale_sighting_of_an_enemy_beacon_holds_the_force() {
     let row = row(runner.world(), post);
     assert_eq!(
         row.phase,
-        Phase::Gathering,
-        "held, never sent to a stale sighting"
+        Phase::Launched,
+        "sent on the old look, to where the core was seen"
     );
-    assert_eq!(row.target, pharmakos_sim::attack::NO_TARGET);
-    assert_eq!(fired(&log, EventKind::AttackLaunched), 0);
-    assert!(
-        runner.world().attack_counts().launch_without_known_beacon > held_before,
-        "each held decision is counted"
+    assert_eq!(row.target, AssetId::of_beacon(enemy).unwrap().raw());
+    assert_eq!(fired(&log, EventKind::AttackLaunched), 1);
+    assert_eq!(
+        runner.world().attack_counts().launch_without_known_beacon,
+        held_before,
+        "nothing held once it was free to fire"
     );
 }
 
@@ -1523,10 +1745,7 @@ fn a_second_wave_launches_at_the_nearest_known_beacon_left() {
     let held_before = runner.world().attack_counts().launch_without_known_beacon;
     play(&mut runner, 600, &mut log);
     assert_eq!(runner.phase(), MatchPhase::Push, "still in the Push");
-    assert!(
-        sighted_by_seat_0(runner.world(), spare),
-        "the spare is known"
-    );
+    assert!(known_at(runner.world(), post, spare), "the spare is known");
     assert!(runner.world().beacons().row_of(spare).is_ok(), "and alive");
     assert_eq!(
         runner.world().attack_counts().launch_without_known_beacon,
@@ -1609,6 +1828,12 @@ fn ring(half: i32) -> Vec<(i32, i32)> {
     columns
 }
 
+/// Settle what was filed, and tell seat 0 of it.
+fn settle_in_the_know(world: &mut World) {
+    world.step(&mut Enc::default()).expect("the layout settles");
+    world.know_ground_directly(seat(0));
+}
+
 /// A world with seat 1's wall on `columns` round a point 24 columns east of
 /// the field, settled: the field, and that point.
 fn enclosed(columns: &[(i32, i32)], height: i32) -> (World, [Fx; 3], [Fx; 3]) {
@@ -1616,7 +1841,7 @@ fn enclosed(columns: &[(i32, i32)], height: i32) -> (World, [Fx; 3], [Fx; 3]) {
     let here = field(&fixture);
     let inside = ground(&fixture, here, 24, 0);
     wall_columns(&mut fixture, inside, columns, height, seat(1));
-    fixture.step(&mut Enc::default()).expect("the walls settle");
+    settle_in_the_know(&mut fixture);
     (fixture, here, inside)
 }
 
@@ -1634,7 +1859,10 @@ fn sealed_breach(
     };
     let (start, goal) = (node(from), node(to));
     assert!(
-        !world.clusters().connected(surface, start, goal),
+        !walk_ground(world)
+            .graph
+            .clusters
+            .connected(surface, start, goal),
         "the oracle calls the way sealed"
     );
     let mut scratch = BreachScratch::new(surface.node_count());
@@ -1642,7 +1870,7 @@ fn sealed_breach(
         world,
         &mut scratch,
         seat(0),
-        SealedWay::of(world, start, goal).expect("a sealed way"),
+        SealedWay::of(world, seat(0), start, goal).expect("a sealed way"),
     )
 }
 
@@ -1732,6 +1960,105 @@ fn the_breach_search_breaches_boxes_joined_corner_to_corner() {
     );
 }
 
+/// Ruled (`docs/design/sensing.md`, section 5): a raid that blows a wall out of
+/// touch walks the gap. Nobody told its seat of the ring; the raider meets it,
+/// finds its way sealed by what it learnt, cuts it, and walks through what its
+/// charge cut, and its seat has heard of neither.
+#[test]
+fn a_raid_that_blows_a_wall_out_of_touch_walks_the_gap() {
+    let (mut runner, post, raider, inside) = walled_and(3, false);
+    let mut log = Vec::new();
+    assert!(
+        play_until(&mut runner, 4_000, &mut log, |world, _| {
+            let row = world.attack().row_of(post);
+            row.is_some_and(|row| row.breach.is_some())
+        }),
+        "it finds its way sealed"
+    );
+    assert!(
+        runner.world().ways().counts().refused > 0,
+        "it met the wall"
+    );
+    assert!(
+        play_until(&mut runner, 4_000, &mut log, |world, _| {
+            within(unit_at(world, raider), inside, 2)
+        }),
+        "the raider walks the gap"
+    );
+    assert_eq!(fired(&log, EventKind::ChargeDetonated), 1);
+    let world = runner.world();
+    let ground = world.ground_of(seat(0)).expect("a seat");
+    let [x, y] = column(inside);
+    for (dx, dy) in ring(4) {
+        let column = ground.grid().column(x + dx, y + dy).expect("on the map");
+        let heard = ground.queued(column).or_else(|| ground.told(column));
+        assert_eq!(heard, None, "its seat has not heard of it");
+    }
+}
+
+/// A raid's breach stands while its force knows of the wall, and falls once one of
+/// the force sees the gap: a wall that comes down out of everybody's sight still
+/// stands to it. The seat cannot pay for a charge, so the breach is held as it
+/// was found.
+#[test]
+fn a_breach_stands_until_the_force_sees_its_wall_is_down() {
+    let (mut runner, post, raider, inside) = walled(3);
+    runner.world_mut().set_treasury(seat(0), Money::new(0));
+    let camp = unit_at(runner.world(), raider);
+    let mut log = Vec::new();
+    let mut held = |runner: &mut Runner, at: [Fx; 3], ticks: u32| {
+        for _ in 0..ticks {
+            assert!(runner.world_mut().place_unit_directly(raider, at));
+            play(runner, 1, &mut log);
+        }
+        row(runner.world(), post).breach.map(|breach| breach.wall)
+    };
+    let found = held(&mut runner, camp, 40).expect("a breach of the wall it knows");
+    // A screen goes up before the camp, and behind it the wall comes down.
+    let mut screen = Vec::new();
+    for dy in -8..=8 {
+        let [sx, sy, z] = ground(runner.world(), camp, 8, dy).map(Fx::floor_voxels);
+        screen.extend((z..z + 10).map(|z| ([sx, sy, z], Material::STONE)));
+    }
+    for (at, material) in screen {
+        let by = None;
+        let edit = VoxelEdit::Set { at, material, by };
+        runner.world_mut().request_voxel_edit(edit).expect("filed");
+    }
+    assert_eq!(held(&mut runner, camp, 12), Some(found));
+    let [x, y] = column(inside);
+    let [wx, wy, _] = found;
+    assert_eq!((wx - x).abs().max((wy - y).abs()), 4, "a wall of the ring");
+    for z in runner.world().standing_point([wx, wy, 0])[2].floor_voxels() - 3.. {
+        let world = runner.world_mut();
+        if world.voxels().get([wx, wy, z]).is_none_or(Material::is_air) {
+            break;
+        }
+        let edit = VoxelEdit::Set {
+            at: [wx, wy, z],
+            material: Material::AIR,
+            by: None,
+        };
+        world.request_voxel_edit(edit).expect("filed");
+    }
+    for _ in 0..60 {
+        assert_eq!(
+            held(&mut runner, camp, 1),
+            Some(found),
+            "it stands to the raid"
+        );
+    }
+    let wall = runner.world().voxels().get(found).expect("on the map");
+    assert!(wall.is_air(), "though it is down");
+    let before = ground(
+        runner.world(),
+        inside,
+        wx - x - 3 * (x - wx).signum(),
+        wy - y,
+    );
+    assert_ne!(held(&mut runner, before, 12), Some(found), "it saw the gap");
+}
+
 #[test]
 fn a_raid_breaches_a_diagonal_wall_and_gets_in() {
     raid_gets_through(&diamond(5), 3, None);
@@ -1765,7 +2092,10 @@ fn search_between(
     let start = surface.node_of(from[0], from[1]).expect("a column");
     let goal = surface.node_of(to[0], to[1]).expect("a column");
     assert!(
-        !world.clusters().connected(surface, start, goal),
+        !walk_ground(world)
+            .graph
+            .clusters
+            .connected(surface, start, goal),
         "the oracle calls the way sealed"
     );
     let mut scratch = BreachScratch::new(surface.node_count());
@@ -1773,7 +2103,7 @@ fn search_between(
         world,
         &mut scratch,
         seat(0),
-        SealedWay::of(world, start, goal).expect("a sealed way"),
+        SealedWay::of(world, seat(0), start, goal).expect("a sealed way"),
     )
 }
 
@@ -1902,7 +2232,7 @@ fn raid_from_the_perch(
 #[test]
 fn a_lead_on_a_staircase_wall_breaches_from_where_a_walker_reaches() {
     let (mut fixture, perch, inside) = perched(&[((-8, 0), 1), ((-7, 0), 2)]);
-    fixture.step(&mut Enc::default()).expect("the walls settle");
+    settle_in_the_know(&mut fixture);
     let breach = search_between(&fixture, perch, column(inside)).expect("a breach");
     assert_a_breach(&fixture, perch, &breach);
     assert!(
@@ -1932,7 +2262,7 @@ fn a_lead_on_a_staircase_wall_breaches_from_where_a_walker_reaches() {
 fn a_lead_on_a_pillar_it_cannot_step_off_has_no_breach() {
     for (offset, height) in [((-6, 0), 2), ((-6, 0), 3), ((-14, 0), 3)] {
         let (mut fixture, perch, inside) = perched(&[(offset, height)]);
-        fixture.step(&mut Enc::default()).expect("the walls settle");
+        settle_in_the_know(&mut fixture);
         assert_eq!(
             search_between(&fixture, perch, column(inside)).map(|breach| breach.wall),
             Err(pharmakos_sim::attack::BreachRefused::NoWay),
@@ -1978,7 +2308,7 @@ fn a_raid_from_a_pillar_it_cannot_step_off_ends_sealed() {
 #[test]
 fn a_lead_on_a_stub_beside_the_ring_plants_where_a_walker_stands() {
     let (mut fixture, perch, inside) = perched(&[((-5, 0), 1)]);
-    fixture.step(&mut Enc::default()).expect("the walls settle");
+    settle_in_the_know(&mut fixture);
     let breach = search_between(&fixture, perch, column(inside)).expect("a breach");
     assert_a_breach(&fixture, perch, &breach);
     assert!(
@@ -1998,7 +2328,7 @@ fn the_breach_is_the_first_wall_crossed() {
         let inside = ground(&fixture, here, 24, 0);
         wall_columns(&mut fixture, inside, &outer, 3, seat(1));
         wall_columns(&mut fixture, inside, &inner, 3, seat(1));
-        fixture.step(&mut Enc::default()).expect("the walls settle");
+        settle_in_the_know(&mut fixture);
         let breach = search_between(&fixture, column(here), column(inside)).expect("a breach");
         assert_a_breach(&fixture, column(here), &breach);
         assert!(
@@ -2386,6 +2716,7 @@ fn generated_layout(base: &World, rng: &mut LayoutRng, centre: [i32; 2]) -> Worl
         });
         world.step(&mut Enc::default()).expect("the crater settles");
     }
+    world.know_ground_directly(seat(0));
     world
 }
 
@@ -2596,7 +2927,10 @@ fn the_breach_search_holds_over_generated_walls() {
         }
         cases += 1;
         let walker = walker_reach(&world, start);
-        let sealed = !world.clusters().connected(surface, start, goal);
+        let sealed = !walk_ground(&world)
+            .graph
+            .clusters
+            .connected(surface, start, goal);
         assert_eq!(
             sealed,
             !walker[usize::try_from(goal).unwrap()],
@@ -2611,14 +2945,14 @@ fn the_breach_search_holds_over_generated_walls() {
             &world,
             &mut scratch,
             seat(0),
-            SealedWay::of(&world, start, goal).expect("a sealed way"),
+            SealedWay::of(&world, seat(0), start, goal).expect("a sealed way"),
         );
         let expanded = scratch.expansions();
         let again = breach_search(
             &world,
             &mut scratch,
             seat(0),
-            SealedWay::of(&world, start, goal).expect("a sealed way"),
+            SealedWay::of(&world, seat(0), start, goal).expect("a sealed way"),
         );
         assert_eq!(
             found, again,
@@ -2705,6 +3039,8 @@ fn a_breach_whose_plant_is_walled_off_is_planned_again() {
             }
         }
     }
+    play(&mut runner, 1, &mut log);
+    runner.world_mut().know_ground_directly(seat(0));
     play(&mut runner, 3, &mut log);
     let second = row(runner.world(), post)
         .breach
@@ -2785,6 +3121,7 @@ fn carrying(
         .world_mut()
         .step(&mut Enc::default())
         .expect("the walls settle");
+    runner.world_mut().know_ground_directly(seat(0));
     assert_eq!(runner.begin_push(), Ok(true));
     let mut log = Vec::new();
     assert!(
@@ -2902,6 +3239,8 @@ fn a_charge_carried_when_the_way_opens_is_announced_lost() {
             }
         }
     }
+    play(&mut runner, 1, &mut log);
+    runner.world_mut().know_ground_directly(seat(0));
     play(&mut runner, 3, &mut log);
     assert_eq!(charge_of(runner.world(), post), None, "the breach is gone");
     assert_eq!(
@@ -3047,7 +3386,7 @@ fn a_search_out_of_budget_is_exhausted_and_one_that_finishes_is_no_way() {
         MandateKind::Defend,
         FREE_FIRE,
     );
-    fixture.step(&mut Enc::default()).expect("the walls settle");
+    settle_in_the_know(&mut fixture);
     assert_eq!(
         search_between(&fixture, column(here), column(inside)).map(|breach| breach.wall),
         Err(pharmakos_sim::attack::BreachRefused::Exhausted),
@@ -3075,12 +3414,459 @@ fn a_search_out_of_budget_is_exhausted_and_one_that_finishes_is_no_way() {
             }
         }
     }
-    fixture
-        .step(&mut Enc::default())
-        .expect("the stone settles");
+    settle_in_the_know(&mut fixture);
     assert_eq!(
         search_between(&fixture, column(here), column(inside)).map(|breach| breach.wall),
         Err(pharmakos_sim::attack::BreachRefused::NoWay),
         "a pocket of stone, with no wall to cross"
+    );
+}
+
+/// M7's `reach1` (decisions-log item 356 (2a)), on `sense1b`'s pictures: a
+/// force that comes to its Stake and finds it gone strikes it off its own
+/// lists (item 351, question 6) and tells its group as it comes home, so a
+/// look of any age never sends a second wave back to a Stake the force has
+/// seen is gone. Without it, a remembered dead Stake that nothing of the
+/// seat's sees drew every wave back to it.
+#[test]
+fn a_force_that_finds_its_stake_gone_strikes_it_off() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        RETURN_FIRE,
+        AttackSettings {
+            waves: 2,
+            ..raid(Aim::NearestKnownBeacon, 1)
+        },
+    );
+    unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    // Seat 1's Stake out of the force's sight (raiders see 12 voxels) and
+    // past the post's reach (its sphere and picket ring, 30 voxels), seen by
+    // a scout of seat 0's beside it, which brings the news to the post.
+    let gone_at = ground(&fixture, here, 45, 0);
+    let gone = beacon(&mut fixture, seat(1), gone_at, MandateKind::Build, 0);
+    let home = core(&fixture, seat(0));
+    let scout_at = ground(&fixture, gone_at, -6, 0);
+    let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    bring_news(&mut runner, scout, post, &mut log);
+    assert!(
+        play_until(&mut runner, 100, &mut log, |world, _| known_at(
+            world, post, gone
+        )),
+        "the post knows the Stake"
+    );
+    // The scout falls, then the Stake, so nothing of seat 0's sees it fall.
+    hit(
+        runner.world_mut(),
+        DamageTarget::Unit(scout),
+        1_000_000,
+        seat(1),
+    );
+    play(&mut runner, 2, &mut log);
+    hit(
+        runner.world_mut(),
+        DamageTarget::Beacon(gone),
+        1_000_000,
+        seat(1),
+    );
+    play(&mut runner, 2, &mut log);
+    let raw = AssetId::of_beacon(gone).unwrap().raw();
+    assert!(
+        seen_at(runner.world(), post, raw).is_some(),
+        "the recipe: still remembered"
+    );
+    runner.world_mut().set_common(
+        post,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    let ended = play_until(&mut runner, 2_000, &mut log, |_, log| {
+        fired(log, EventKind::AttackEnded) >= 1
+    });
+    assert!(ended, "the force came to the place and found nothing");
+    let held_before = runner.world().attack_counts().launch_without_known_beacon;
+    play(&mut runner, 600, &mut log);
+    assert!(
+        seen_at(runner.world(), post, raw).is_none(),
+        "the force came home and told its group"
+    );
+    assert_eq!(
+        fired(&log, EventKind::AttackLaunched),
+        1,
+        "no second wave back to it"
+    );
+    assert!(
+        runner.world().attack_counts().launch_without_known_beacon > held_before,
+        "the second wave waits, counted, for a Stake the post knows of"
+    );
+}
+
+/// Only a member whose own eyes see the place strikes the Stake off (M7's
+/// `sense1b3`): one that hung back at its Stake, which writes to the group's
+/// picture, tells the group nothing of what the one ahead found.
+#[test]
+fn a_member_at_its_stake_strikes_nothing_it_does_not_see() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let gone_at = ground(&fixture, here, 45, 0);
+    let gone = beacon(&mut fixture, seat(1), gone_at, MandateKind::Build, 0);
+    // It launches nothing until the news is home.
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        RETURN_FIRE,
+        raid(Aim::Beacon(gone), 2),
+    );
+    let ahead = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let home = core(&fixture, seat(0));
+    let scout_at = ground(&fixture, gone_at, -6, 0);
+    let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    bring_news(&mut runner, scout, post, &mut log);
+    let knows = |world: &World, _: &[Event]| known_at(world, post, gone);
+    assert!(play_until(&mut runner, 100, &mut log, knows));
+    assert_eq!(fired(&log, EventKind::AttackLaunched), 0, "the recipe");
+    runner.world_mut().set_common(
+        post,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    let behind = unit(runner.world_mut(), seat(0), post, UnitKind::Raider, here);
+    assert!(
+        play_until(&mut runner, 100, &mut log, |_, log| {
+            fired(log, EventKind::AttackLaunched) > 0
+        }),
+        "the wave of two goes"
+    );
+    let near = ground(runner.world(), gone_at, -4, 0);
+    let stand = |runner: &mut Runner, ticks: u32, log: &mut Vec<Event>| {
+        for _ in 0..ticks {
+            for (member, at) in [(ahead, near), (behind, here)] {
+                assert!(runner.world_mut().place_unit_directly(member, at));
+            }
+            play(runner, 1, log);
+        }
+    };
+    // Longer than a decision interval, so the one ahead is away from home.
+    stand(&mut runner, 10, &mut log);
+    let fallen = DamageTarget::Beacon(gone);
+    hit(runner.world_mut(), fallen, 1_000_000, seat(1));
+    stand(&mut runner, 2, &mut log);
+    assert_eq!(
+        fired(&log, EventKind::AttackEnded),
+        1,
+        "the one ahead found the Stake gone"
+    );
+    assert!(
+        known_at(runner.world(), post, gone),
+        "and the group has not heard of it"
+    );
+}
+
+/// A force sent to its staging point, because its group holds no look of the
+/// Stake it is pinned to, has seen nothing of the Stake's place, and strikes
+/// nothing off (M7's `sense1b3`): a scout that saw the Stake before it fell
+/// still brings the group its look.
+#[test]
+fn a_force_sent_without_a_look_strikes_nothing() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let gone_at = ground(&fixture, here, 45, 0);
+    let gone = beacon(&mut fixture, seat(1), gone_at, MandateKind::Build, 0);
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        RETURN_FIRE,
+        raid(Aim::Beacon(gone), 1),
+    );
+    unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let home = core(&fixture, seat(0));
+    let scout_at = ground(&fixture, gone_at, -6, 0);
+    let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    play(&mut runner, 10, &mut log);
+    // Out of sight of the place before the Stake falls, and of the post.
+    let aside = ground(runner.world(), here, 0, 60);
+    let hold = |runner: &mut Runner, ticks: u32, log: &mut Vec<Event>| {
+        for _ in 0..ticks {
+            assert!(runner.world_mut().place_unit_directly(scout, aside));
+            play(runner, 1, log);
+        }
+    };
+    hold(&mut runner, 1, &mut log);
+    let fallen = DamageTarget::Beacon(gone);
+    hit(runner.world_mut(), fallen, 1_000_000, seat(1));
+    hold(&mut runner, 2, &mut log);
+    runner.world_mut().set_common(
+        post,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    hold(&mut runner, 10, &mut log);
+    assert_eq!(
+        fired(&log, EventKind::AttackEnded),
+        1,
+        "sent to the post itself, where the arrival decides it at once"
+    );
+    assert!(!known_at(runner.world(), post, gone), "the recipe");
+    assert!(runner.world_mut().place_unit_directly(scout, here));
+    play(&mut runner, 6, &mut log);
+    assert!(known_at(runner.world(), post, gone), "the scout's look");
+}
+
+/// A pinned raid's force that found its Stake gone sends no later wave
+/// back to it, though its group, which the force never reaches again from
+/// a staging point past the post's reach, still remembers the Stake: the
+/// next wave is sent from the staging point, where the arrival rule decides
+/// it at once (M7's `sense1b` review; until the fix every wave walked back to
+/// the place).
+#[test]
+fn a_pinned_raid_sends_no_wave_back_to_a_stake_its_force_found_gone() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    // Seat 1's Stake out of the force's sight and past the post's reach,
+    // seen by a scout of seat 0's beside it, which brings the news home.
+    let gone_at = ground(&fixture, here, 45, 0);
+    let gone = beacon(&mut fixture, seat(1), gone_at, MandateKind::Build, 0);
+    let staging = ground(&fixture, here, -40, 0);
+    let staging_voxel = [
+        i16::try_from(staging[0].floor_voxels()).unwrap(),
+        i16::try_from(staging[1].floor_voxels()).unwrap(),
+        i16::try_from(staging[2].floor_voxels()).unwrap(),
+    ];
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        RETURN_FIRE,
+        AttackSettings {
+            waves: 3,
+            staging: Some(staging_voxel),
+            ..raid(Aim::Beacon(gone), 2)
+        },
+    );
+    // A force of two launches; one raider waits at the staging point, and
+    // the second joins it once the Stake has fallen, so the first wave goes
+    // after the fall. At the staging point, so the test is not about the
+    // walk there.
+    unit(&mut fixture, seat(0), post, UnitKind::Raider, staging);
+    let home = core(&fixture, seat(0));
+    let scout_at = ground(&fixture, gone_at, -6, 0);
+    let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    bring_news(&mut runner, scout, post, &mut log);
+    assert!(
+        play_until(&mut runner, 100, &mut log, |world, _| known_at(
+            world, post, gone
+        )),
+        "the post knows the Stake"
+    );
+    hit(
+        runner.world_mut(),
+        DamageTarget::Unit(scout),
+        1_000_000,
+        seat(1),
+    );
+    play(&mut runner, 2, &mut log);
+    hit(
+        runner.world_mut(),
+        DamageTarget::Beacon(gone),
+        1_000_000,
+        seat(1),
+    );
+    play(&mut runner, 2, &mut log);
+    assert_eq!(
+        fired(&log, EventKind::AttackLaunched),
+        0,
+        "the recipe: no wave before the fall"
+    );
+    runner.world_mut().set_common(
+        post,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    unit(runner.world_mut(), seat(0), post, UnitKind::Raider, staging);
+    let ended = play_until(&mut runner, 3_000, &mut log, |_, log| {
+        fired(log, EventKind::AttackEnded) >= 1
+    });
+    assert!(
+        ended,
+        "the first wave came to the place and found nothing: {:?}",
+        log.iter()
+            .filter(|event| event.kind == EventKind::AttackLaunched)
+            .collect::<Vec<_>>()
+    );
+    play(&mut runner, 1_500, &mut log);
+    let raw = AssetId::of_beacon(gone).unwrap().raw();
+    assert!(
+        seen_at(runner.world(), post, raw).is_some(),
+        "the recipe: the group never heard"
+    );
+    let launches: Vec<&Event> = log
+        .iter()
+        .filter(|event| event.kind == EventKind::AttackLaunched)
+        .collect();
+    let first = launches.first().expect("a first wave").at;
+    assert!(
+        launches.len() >= 2,
+        "the recipe: a later wave launches: {launches:?}"
+    );
+    assert!(
+        launches.iter().skip(1).all(|later| later.at != first),
+        "no later wave is sent to the place the first found empty: {launches:?}"
+    );
+}
+
+/// M7's `reach1` on `sense1b`'s pictures: in the field, a force's retarget
+/// skips every Stake a member of the force has struck off, though its group,
+/// which it has not reached again, still remembers them. Two remembered
+/// Stakes, both fallen unseen: the force tries one, then the other, and ends.
+/// Without the skip it walked between the two places until the Push ended.
+#[test]
+fn a_retarget_never_goes_back_to_a_stake_the_force_found_gone() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        RETURN_FIRE,
+        AttackSettings {
+            retarget: pharmakos_sim::attack::Retarget::NearestKnown,
+            ..raid(Aim::NearestKnownBeacon, 1)
+        },
+    );
+    unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    // Two of seat 1's Stakes, 25 voxels apart, out of the force's sight from
+    // the post and past its reach (30 voxels), so a raider there strikes off
+    // its own list and not its group's; both seen by one scout between them.
+    let first_at = ground(&fixture, here, 45, 0);
+    let second_at = ground(&fixture, here, 45, 25);
+    let first = beacon(&mut fixture, seat(1), first_at, MandateKind::Build, 0);
+    let second = beacon(&mut fixture, seat(1), second_at, MandateKind::Build, 0);
+    assert!(Sq::between(first_at, here) < Sq::between(second_at, here));
+    let home = core(&fixture, seat(0));
+    let scout_at = ground(&fixture, here, 45, 12);
+    let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    bring_news(&mut runner, scout, post, &mut log);
+    assert!(
+        play_until(&mut runner, 100, &mut log, |world, _| known_at(
+            world, post, first
+        ) && known_at(
+            world, post, second
+        )),
+        "the post knows both"
+    );
+    hit(
+        runner.world_mut(),
+        DamageTarget::Unit(scout),
+        1_000_000,
+        seat(1),
+    );
+    play(&mut runner, 2, &mut log);
+    for fallen in [first, second] {
+        hit(
+            runner.world_mut(),
+            DamageTarget::Beacon(fallen),
+            1_000_000,
+            seat(1),
+        );
+    }
+    play(&mut runner, 2, &mut log);
+    runner.world_mut().set_common(
+        post,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    let ended = play_until(&mut runner, 4_000, &mut log, |_, log| {
+        fired(log, EventKind::AttackEnded) >= 1
+    });
+    assert!(ended, "both places seen empty, the attack ends");
+    assert_eq!(fired(&log, EventKind::AttackLaunched), 1);
+}
+
+/// M7's `reach1` keeps the window for a commander, which moves: a hunt with
+/// only a look older than reach memory is held, counted, and never sent.
+#[test]
+fn a_stale_look_of_a_commander_still_holds_the_hunt() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        RETURN_FIRE,
+        raid(Aim::Commander(None), 1),
+    );
+    unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    // Seat 1's commander beside a scout of seat 0's, out of the force's
+    // sight; the scout then falls, so nothing renews the look.
+    let commander = fixture.commander_of(seat(1)).expect("a commander");
+    let far = ground(&fixture, here, 30, 0);
+    assert!(fixture.place_unit_directly(commander, far));
+    let home = core(&fixture, seat(0));
+    let scout_at = ground(&fixture, far, -6, 0);
+    let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
+    let hunted = AssetId::of_unit(commander).unwrap().raw();
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    bring_news(&mut runner, scout, post, &mut log);
+    assert!(
+        play_until(&mut runner, 100, &mut log, |world, _| seen_at(
+            world, post, hunted
+        )
+        .is_some()),
+        "the post knows the commander"
+    );
+    hit(
+        runner.world_mut(),
+        DamageTarget::Unit(scout),
+        1_000_000,
+        seat(1),
+    );
+    let window = runner.world().rules().attack().reach_memory.to_ticks_ceil();
+    play(&mut runner, window + 40, &mut log);
+    let held_before = runner.world().attack_counts().launch_without_target;
+    runner.world_mut().set_common(
+        post,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    play(&mut runner, 100, &mut log);
+    let seen = seen_at(runner.world(), post, hunted)
+        .expect("the look is still held: the hunt waits on its age");
+    assert!(
+        runner.world().tick().raw().saturating_sub(seen) > window,
+        "and it is older than the reach window"
+    );
+    assert_eq!(row(runner.world(), post).phase, Phase::Gathering, "held");
+    assert_eq!(fired(&log, EventKind::AttackLaunched), 0);
+    assert!(
+        runner.world().attack_counts().launch_without_target > held_before,
+        "each held decision is counted"
     );
 }

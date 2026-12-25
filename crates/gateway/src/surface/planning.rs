@@ -257,6 +257,9 @@ impl Surface {
                 .collect::<Result<Vec<_>, Error>>()?,
             None => Vec::new(),
         };
+        // The seat's algs, for the alg lock on a library rote (M5's `study2`);
+        // none for a token with no seat.
+        let algs = pharmakos_sim::rote::Algs::of_licences(held.iter().copied());
         let words = pharmakos_plan_core::vocabulary::vocabulary(&held).map_err(|error| {
             Error::internal(said!(
                 "the vocabulary: {}",
@@ -267,46 +270,23 @@ impl Surface {
             .player_library_for(subject, host_minted)
             .map(std::path::Path::to_path_buf);
         let (rotes, rotes_refused) = self.library_rotes(player.as_deref())?;
-        let (doctrines, doctrines_refused) = self.library_doctrines()?;
-        let entries = |entries: &[pharmakos_plan_core::vocabulary::Entry]| {
-            Json::Array(entries.iter().map(vocabulary_entry).collect())
-        };
+        let (doctrines, doctrines_refused) = self.library_doctrines(player.as_deref())?;
+        let entries = vocabulary_entries;
         // A Sentry's reach on its blueprint entry, so the editor draws a
         // planned Sentry's arc (decisions-log item 256).
         let reach = crate::view::sentry_reach(self.host()?.rules())?;
+        let mut blueprints = Vec::with_capacity(words.blueprints.len());
+        for entry in &words.blueprints {
+            blueprints.push(blueprint_entry(entry, reach, self.host()?.rules())?);
+        }
         Ok(Json::Object(vec![
             (
                 String::from("families"),
-                Json::Array(
-                    words
-                        .families
-                        .iter()
-                        .map(|family| {
-                            let mut fields = vec![
-                                (String::from("family"), Json::String(family.id.to_owned())),
-                                (String::from("title"), Json::String(family.title.to_owned())),
-                                (String::from("predicates"), entries(&family.predicates)),
-                            ];
-                            if let Some(locked) = &family.locked {
-                                fields.push((String::from("locked"), Json::String(locked.clone())));
-                            }
-                            Json::Object(fields)
-                        })
-                        .collect(),
-                ),
+                Json::Array(words.families.iter().map(family_json).collect()),
             ),
             (String::from("mandates"), entries(&words.mandates)),
             (String::from("steps"), entries(&words.steps)),
-            (
-                String::from("blueprints"),
-                Json::Array(
-                    words
-                        .blueprints
-                        .iter()
-                        .map(|entry| blueprint_entry(entry, reach))
-                        .collect(),
-                ),
-            ),
+            (String::from("blueprints"), Json::Array(blueprints)),
             (
                 String::from("queue_blueprints"),
                 entries(&words.queue_blueprints),
@@ -317,21 +297,26 @@ impl Surface {
                 Json::Array(
                     rotes
                         .into_iter()
-                        .map(|rote| {
-                            Json::Object(vec![
-                                (String::from("name"), Json::String(rote.id)),
-                                (String::from("title"), Json::String(rote.title)),
-                                (String::from("parameters"), Json::Array(Vec::new())),
-                                (String::from("skeleton_json"), Json::String(rote.row_json)),
-                            ])
-                        })
+                        .map(|rote| rote_entry(rote, algs))
                         .collect(),
                 ),
             ),
             (String::from("rotes_refused"), Json::Array(rotes_refused)),
             (
                 String::from("doctrines"),
-                Json::Array(doctrines.iter().map(doctrine_summary).collect()),
+                Json::Array(
+                    doctrines
+                        .shipped
+                        .iter()
+                        .map(|read| doctrine_summary_json(read, false))
+                        .chain(
+                            doctrines
+                                .own
+                                .iter()
+                                .map(|read| doctrine_summary_json(read, true)),
+                        )
+                        .collect(),
+                ),
             ),
             (
                 String::from("doctrines_refused"),
@@ -340,12 +325,14 @@ impl Surface {
         ]))
     }
 
-    /// The shipped library's doctrines for `get_vocabulary` (S4's plan,
-    /// section 8.4), read and never stored, as the rotes are, each file the
-    /// read refused counted by its reason. A folder that cannot be read at
-    /// all is one unreadable file, said and counted, and the rest of the
-    /// vocabulary stands. Static, the same for every seat: a player's own
-    /// library holds no doctrine.
+    /// The library's doctrines for `get_vocabulary` (S4's plan, section 8.4),
+    /// read and never stored, as the rotes are, each file the read refused
+    /// counted by its reason: the shipped library's, the same for every seat,
+    /// and then, for the seat played at this machine (`player`), its own
+    /// (M4's `stew0`). A shipped folder that cannot be read at all is one
+    /// unreadable file, said and counted, and the rest of the vocabulary
+    /// stands; a player's folder that cannot be read is one too, and the
+    /// shipped doctrines stand.
     ///
     /// # Errors
     ///
@@ -353,29 +340,27 @@ impl Surface {
     /// past a `uint32`.
     fn library_doctrines(
         &mut self,
-    ) -> Result<(Vec<pharmakos_plan_core::library::DoctrineFile>, Vec<Json>), Error> {
+        player: Option<&std::path::Path>,
+    ) -> Result<(pharmakos_plan_core::library::DoctrinesIn, Vec<Json>), Error> {
         // No library is no doctrine, which is not a refusal; a folder that
         // cannot be read at all is one unreadable file, said and counted.
-        let (doctrines, refused) = match self
-            .host()?
-            .library()
-            .map(pharmakos_plan_core::library::doctrines)
-        {
-            None => (Vec::new(), Vec::new()),
-            Some(Ok(listed)) => listed,
-            Some(Err(_)) => (
-                Vec::new(),
-                vec![(
+        let shipped = self.host()?.library();
+        let mut listed = match pharmakos_plan_core::library::doctrines_in(shipped, player) {
+            Ok(listed) => listed,
+            Err(_) => pharmakos_plan_core::library::DoctrinesIn {
+                refused: vec![(
                     String::new(),
                     pharmakos_plan_core::library::Refusal::Unreadable,
                 )],
-            ),
+                ..pharmakos_plan_core::library::DoctrinesIn::default()
+            },
         };
+        let refused = std::mem::take(&mut listed.refused);
         for (_, reason) in &refused {
             self.audit.library_refused(*reason);
         }
         let refused = refused_counts(refused.iter().map(|(_, reason)| *reason))?;
-        Ok((doctrines, refused))
+        Ok((listed, refused))
     }
 
     /// The library's rotes for `get_vocabulary` (decisions-log item 255), read
@@ -1207,6 +1192,137 @@ impl Surface {
             facing,
         ))
     }
+
+    /// `compose_tamper`: the visit that strips an enemy's gun or its whole
+    /// Stake, from a click on its column (M6's `tamp4a`; `study.md`, section
+    /// 3.5). It answers from what the calling seat itself has seen
+    /// ([`Surface::known_guns`], [`Surface::known_stakes`]) and reads nothing
+    /// else of the enemy's, so a column where the seat has seen neither
+    /// answers the same whatever stands there.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::PhaseClosed`] outside a Lull, before anything is
+    /// parsed; [`crate::error::Code::InvalidArgument`] for an act it does not
+    /// know, or one machine asked for on a Stake's own column;
+    /// [`crate::error::Code::NotFound`] when the seat has seen no enemy gun or
+    /// Stake on the column, or no Stake of the gun's owner.
+    pub(super) fn compose_tamper(
+        &self,
+        subject: crate::token::Subject,
+        request: &Request,
+    ) -> Result<Json, Error> {
+        if !self.time.planning_open() {
+            return Err(Error::phase_closed(said!(
+                "`compose_tamper` reads the frozen planning world, which is open only in a Lull: \
+                 ask in a Lull"
+            )));
+        }
+        let seat = Surface::seat_of(subject, "an enemy's gun or Stake to strip")?;
+        let act = tamper_act_of(request)?;
+        let [x, y, _] = corner_of(request, "at")?;
+        let vision = crate::host::LiveVision::of(self.host()?.world());
+        let guns = self.known_guns(seat, &vision)?;
+        let stakes = self.known_stakes(seat, &vision)?;
+        let here = |at: pharmakos_proto::gp::v1::Voxel| at.x == x && at.y == y;
+        if let Some(stake) = stakes.iter().find(|stake| here(stake.at)) {
+            return match act {
+                TamperAct::Stake => Ok(strip_stake_json(&stake.handle)),
+                TamperAct::Machine => Err(Error::invalid(crate::strings::STAKE_IS_STRIPPED_WHOLE)),
+            };
+        }
+        let gun = guns
+            .iter()
+            .find(|gun| here(gun.at))
+            .ok_or_else(|| Error::not_found(crate::strings::NO_ENEMY_SEEN_HERE))?;
+        let stake = crate::surface::seen::nearest_stake(&stakes, gun)
+            .ok_or_else(|| Error::not_found(crate::strings::NO_STAKE_OF_THE_GUNS))?;
+        Ok(match act {
+            TamperAct::Stake => strip_stake_json(&stake.handle),
+            TamperAct::Machine => strip_gun_json(&stake.handle, gun),
+        })
+    }
+}
+
+/// `gp.v1.TamperRow.Act`'s full name, for its wire spellings.
+pub(crate) const TAMPER_ACT_ENUM: &str = "gp.v1.TamperRow.Act";
+
+/// What `compose_tamper` is asked to strip.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TamperAct {
+    Machine,
+    Stake,
+}
+
+/// The act a `compose_tamper` request names.
+///
+/// # Errors
+///
+/// [`crate::error::Code::InvalidArgument`] when it names none this build
+/// knows.
+fn tamper_act_of(request: &Request) -> Result<TamperAct, Error> {
+    use pharmakos_proto::gp::v1::tamper_row::Act;
+    let act = request
+        .string_param("act")?
+        .and_then(|text| pharmakos_proto::scope::from_wire_name(TAMPER_ACT_ENUM, text))
+        .and_then(|name| Act::from_str_name(&name));
+    match act {
+        Some(Act::StripMachine) => Ok(TamperAct::Machine),
+        Some(Act::StripStake) => Ok(TamperAct::Stake),
+        Some(Act::Unspecified) | None => Err(Error::invalid(crate::strings::TAMPER_ACT_UNKNOWN)),
+    }
+}
+
+/// The `ComposeTamperResponse` that strips the whole Stake `stake`.
+fn strip_stake_json(stake: &str) -> Json {
+    tamper_visit_json(
+        stake,
+        pharmakos_proto::gp::v1::tamper_row::Act::StripStake,
+        None,
+        crate::strings::strip_stake_title(stake),
+    )
+}
+
+/// The `ComposeTamperResponse` that strips `gun` on a visit to `stake`.
+fn strip_gun_json(stake: &str, gun: &pharmakos_verifier::KnownGun) -> Json {
+    tamper_visit_json(
+        stake,
+        pharmakos_proto::gp::v1::tamper_row::Act::StripMachine,
+        Some([gun.at.x, gun.at.y, gun.at.z]),
+        crate::strings::strip_gun_title(gun.machine, [gun.at.x, gun.at.y]),
+    )
+}
+
+/// A `ComposeTamperResponse`: the visit to `stake` with one `tamper` row, the
+/// machine's voxel written whole, zeros included.
+fn tamper_visit_json(
+    stake: &str,
+    act: pharmakos_proto::gp::v1::tamper_row::Act,
+    machine: Option<[i32; 3]>,
+    title: String,
+) -> Json {
+    let mut row = vec![(
+        String::from("act"),
+        Json::String(pharmakos_proto::scope::wire_name(
+            TAMPER_ACT_ENUM,
+            act.as_str_name(),
+        )),
+    )];
+    if let Some([x, y, z]) = machine {
+        row.push((
+            String::from("machine"),
+            Json::Object(vec![
+                (String::from("x"), Json::Number(x.to_string())),
+                (String::from("y"), Json::Number(y.to_string())),
+                (String::from("z"), Json::Number(z.to_string())),
+            ]),
+        ));
+    }
+    Json::Object(vec![
+        (String::from("beacon_id"), Json::String(stake.to_owned())),
+        (String::from("row"), Json::Object(row)),
+        (String::from("title"), Json::String(title)),
+    ])
 }
 
 /// The handle, `b_NN`, of the beacon the seat's live structure `found` is
@@ -1414,6 +1530,67 @@ impl Surface {
         )]))
     }
 
+    /// `get_steward_draft`: the round the calling seat's own Steward drafted
+    /// for it this Lull (M4, "your own Steward"; S4's plan section 8.6).
+    ///
+    /// **The seat's own**, as [`Surface::get_safe_plan`] is: what
+    /// [`Surface::file_advice`] kept for this seat this round, every part's
+    /// pointer checked against the draft when it was filed. Advice and never
+    /// an order: nothing here seals, and the seat seals what it submits.
+    /// Phase-gated like every `plan` method, by the scope the schema
+    /// annotates it with; an advisor's token never holds it
+    /// ([`crate::serve::ADVISOR_METHODS`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::seat_of`]; `NOT_FOUND` when the seat's Steward drafted
+    /// nothing this Lull, or the draft it gave was not filed.
+    pub(super) fn get_steward_draft(&self, subject: crate::token::Subject) -> Result<Json, Error> {
+        let seat = Surface::seat_of(subject, "a Steward's draft")?;
+        let draft = match self
+            .current_advice(seat)
+            .map(|advised| &advised.advice().drafting)
+        {
+            Some(crate::advice::Drafting::Drafted(draft)) => draft,
+            // The operator's sentence, escaped: its words, never a player's,
+            // checked one line within its room where it was filed, so it is
+            // told whole.
+            Some(crate::advice::Drafting::Undrafted(why)) => {
+                return Err(Error::not_found(said!(
+                    "this seat's Steward could not draft its round this Lull: {}",
+                    pharmakos_proto::json::grammar::escaped(why)
+                )));
+            }
+            Some(crate::advice::Drafting::Nothing) | None => {
+                return Err(Error::not_found(
+                    "this seat's Steward drafted nothing this Lull",
+                ));
+            }
+        };
+        let parts: Vec<Json> = draft
+            .parts
+            .iter()
+            .map(|part| {
+                Json::Object(vec![
+                    (String::from("pointer"), Json::String(part.pointer.clone())),
+                    (String::from("card"), Json::String(part.card.clone())),
+                    (String::from("line"), Json::String(part.line.clone())),
+                ])
+            })
+            .collect();
+        Ok(Json::Object(vec![
+            (
+                String::from("playbook_jsonc"),
+                Json::String(draft.playbook_jsonc.clone()),
+            ),
+            (String::from("parts"), Json::Array(parts)),
+            (
+                String::from("doctrine_id"),
+                Json::String(draft.doctrine_id.clone()),
+            ),
+        ]))
+    }
+
     /// `resolve_refs`: what each feature reference in a playbook reads now
     /// (`docs/design/targeting.md`, "Surfaces"; the register's S1-48 lists it
     /// beside `get_map_summary.features`).
@@ -1485,7 +1662,7 @@ impl Surface {
             seat,
             playbook,
             &plan,
-            &mut *host.planning_scratch()?,
+            &mut *host.planning_scratch(seat)?,
         )?;
         Ok(Json::Object(vec![(
             String::from("refs"),
@@ -1560,7 +1737,7 @@ impl Surface {
             seat,
             canonical.decoded().message(),
             sealed.plan(),
-            &mut *host.planning_scratch()?,
+            &mut *host.planning_scratch(seat)?,
         )?;
         let dollars = host
             .rules()
@@ -2071,7 +2248,7 @@ fn sized_wall(
     // sphere's radius, and a voxel more, cannot hold the wall, so the work
     // is bounded by the sphere and never by the box the client sent.
     let reach = world
-        .ground()
+        .land()
         .radius_of(Some(beacon))
         .floor_voxels()
         .checked_add(1)
@@ -2245,19 +2422,25 @@ fn corner_of(request: &Request, name: &str) -> Result<[i32; 3], Error> {
 ///
 /// Every travel written carries its `travel_text` beside it, plan-core's
 /// rendering of the figure as `estimate_route` renders a leg's (S3's `fixq`,
-/// item 12), so the chip does no time maths.
+/// item 12), so the chip does no time maths: "at most" where the walk crosses
+/// ground the seat has never seen.
 ///
 /// # Errors
 ///
 /// [`crate::error::Code::Internal`] for a travel the rendering refuses (one
 /// below zero), never drawn as a clamped figure.
 fn resolved_json(resolved: &crate::targeting::Resolved) -> Result<Json, Error> {
-    let text = |ms: pharmakos_sim::math::quantity::Ms| {
-        pharmakos_plan_core::travel::whole_seconds(ms).map_err(|error| {
+    let text = |ms: pharmakos_sim::math::quantity::Ms, at_most: bool| {
+        let time = pharmakos_plan_core::travel::whole_seconds(ms).map_err(|error| {
             Error::internal(said!(
                 "a reference's travel has no rendering: {}",
                 Said::engine_error(&error)
             ))
+        })?;
+        Ok::<String, Error>(if at_most {
+            format!("{} {time}", pharmakos_plan_core::strings::AT_MOST)
+        } else {
+            time
         })
     };
     let candidates: Vec<Json> = resolved
@@ -2275,7 +2458,7 @@ fn resolved_json(resolved: &crate::targeting::Resolved) -> Result<Json, Error> {
                 ),
                 (
                     String::from("travel_text"),
-                    Json::String(text(candidate.travel_ms)?),
+                    Json::String(text(candidate.travel_ms, candidate.at_most)?),
                 ),
             ]))
         })
@@ -2315,7 +2498,10 @@ fn resolved_json(resolved: &crate::targeting::Resolved) -> Result<Json, Error> {
         ),
     ]);
     if let Some(travel) = resolved.travel_ms {
-        entries.push((String::from("travel_text"), Json::String(text(travel)?)));
+        entries.push((
+            String::from("travel_text"),
+            Json::String(text(travel, resolved.at_most)?),
+        ));
     }
     Ok(Json::Object(entries))
 }
@@ -2358,12 +2544,17 @@ fn refused_counts(
     Ok(entries)
 }
 
-/// One `gp.api.v1.DoctrineSummary`: a shipped doctrine's id, title and note,
-/// and its cards in words, one sentence a card
-/// (`pharmakos_plan_core::doctrine::render_doctrine`).
-fn doctrine_summary(read: &pharmakos_plan_core::library::DoctrineFile) -> Json {
-    let summary = pharmakos_plan_core::doctrine::summary(&read.checked);
-    Json::Object(vec![
+/// One `gp.api.v1.DoctrineSummary`: a doctrine's id, title and note, its
+/// cards in words, one sentence a card
+/// (`pharmakos_plan_core::doctrine::render_doctrine`), and, for one of the
+/// player's own library (M4's `stew0`), `own`, written only when true, as
+/// proto3 leaves `false` out.
+pub(super) fn doctrine_summary_json(
+    read: &pharmakos_plan_core::library::DoctrineFile,
+    own: bool,
+) -> Json {
+    let summary = pharmakos_plan_core::doctrine::summary(&read.checked, own);
+    let mut fields = vec![
         (String::from("id"), Json::String(summary.id)),
         (String::from("title"), Json::String(summary.title)),
         (String::from("note"), Json::String(summary.note)),
@@ -2371,7 +2562,11 @@ fn doctrine_summary(read: &pharmakos_plan_core::library::DoctrineFile) -> Json {
             String::from("cards"),
             Json::Array(summary.cards.into_iter().map(Json::String).collect()),
         ),
-    ])
+    ];
+    if summary.own {
+        fields.push((String::from("own"), Json::Bool(true)));
+    }
+    Json::Object(fields)
 }
 
 /// One `gp.api.v1.VerifyReport` as JSON.
@@ -2523,26 +2718,119 @@ fn diagnostic_json(diagnostic: &pharmakos_proto::gp::api::v1::Diagnostic) -> Jso
     ])
 }
 
+/// Vocabulary entries as `gp.api.v1.VocabularyEntry` values.
+fn vocabulary_entries(entries: &[pharmakos_plan_core::vocabulary::Entry]) -> Json {
+    Json::Array(entries.iter().map(vocabulary_entry).collect())
+}
+
+/// A predicate family's `gp.api.v1.VocabularyFamily`, with its lock and the
+/// lock's kind where it has one (M5's `study2`).
+fn family_json(family: &pharmakos_plan_core::vocabulary::Family) -> Json {
+    let mut fields = vec![
+        (String::from("family"), Json::String(family.id.to_owned())),
+        (String::from("title"), Json::String(family.title.to_owned())),
+        (
+            String::from("predicates"),
+            vocabulary_entries(&family.predicates),
+        ),
+    ];
+    if let Some(locked) = &family.locked {
+        fields.extend(crate::view::lock_fields(locked));
+    }
+    Json::Object(fields)
+}
+
+/// A library rote's `gp.api.v1.VocabularyEntry`, with the grades it spares
+/// the seat's own at (`spares`; decisions-log item 299 (12)), rising, in the
+/// wire's spelling; and, for a seat holding the algs `held`, locked behind the
+/// first alg in the line's order that one of its cards names and the seat
+/// lacks, with no skeleton (M5's `study2`): the Ledger refuses the rote at the
+/// seal until the seat holds it (`E0526`).
+fn rote_entry(
+    rote: pharmakos_plan_core::library::LibraryRote,
+    held: pharmakos_sim::rote::Algs,
+) -> Json {
+    let locked = held
+        .first_missing(rote.algs)
+        .map(pharmakos_plan_core::shape::Locked::alg);
+    let skeleton = if locked.is_some() {
+        String::new()
+    } else {
+        rote.row_json
+    };
+    let mut fields = vec![
+        (String::from("name"), Json::String(rote.id)),
+        (String::from("title"), Json::String(rote.title)),
+        (String::from("parameters"), Json::Array(Vec::new())),
+        (String::from("skeleton_json"), Json::String(skeleton)),
+    ];
+    if let Some(locked) = &locked {
+        fields.extend(crate::view::lock_fields(locked));
+    }
+    fields.push((
+        String::from("spares"),
+        Json::Array(
+            rote.spares
+                .into_iter()
+                .map(|grade| {
+                    Json::String(pharmakos_proto::scope::wire_name(
+                        super::watch::GRADE_ENUM,
+                        super::watch::grade_proto_name(grade),
+                    ))
+                })
+                .collect(),
+        ),
+    ));
+    Json::Object(fields)
+}
+
 /// A blueprint's `gp.api.v1.VocabularyEntry`, with `arc_reach_voxels`
 /// (`reach`) on the blueprint of a structure that fires on an arc, by the
-/// sim's own reading of the blueprint id (decisions-log item 256).
-fn blueprint_entry(entry: &pharmakos_plan_core::vocabulary::Entry, reach: u32) -> Json {
-    let mut written = vocabulary_entry(entry);
-    if pharmakos_sim::tables::StructureKind::from_blueprint_id(entry.name)
-        == Some(pharmakos_sim::tables::StructureKind::Sentry)
-        && let Json::Object(fields) = &mut written
-    {
+/// sim's own reading of the blueprint id (decisions-log item 256), and
+/// `reach_voxels`, with `blast_voxels` where its shell bursts, on a gun with
+/// no arc (decisions-log item 299).
+///
+/// # Errors
+///
+/// As [`crate::view::gun_reach`].
+fn blueprint_entry(
+    entry: &pharmakos_plan_core::vocabulary::Entry,
+    reach: u32,
+    rules: &pharmakos_sim::rules::RulesTable,
+) -> Result<Json, Error> {
+    let mut fields = vocabulary_fields(entry);
+    let Some(kind) = pharmakos_sim::tables::StructureKind::from_blueprint_id(entry.name) else {
+        return Ok(Json::Object(fields));
+    };
+    if kind == pharmakos_sim::tables::StructureKind::Sentry {
         fields.push((
             String::from("arc_reach_voxels"),
             Json::Number(reach.to_string()),
         ));
     }
-    written
+    if let Some((reach, blast)) = crate::view::gun_reach(rules, kind)? {
+        fields.push((
+            String::from("reach_voxels"),
+            Json::Number(reach.to_string()),
+        ));
+        if let Some(blast) = blast {
+            fields.push((
+                String::from("blast_voxels"),
+                Json::Number(blast.to_string()),
+            ));
+        }
+    }
+    Ok(Json::Object(fields))
 }
 
 /// One `gp.api.v1.VocabularyEntry`: `locked` only when it is set, every other
 /// field always written.
 fn vocabulary_entry(entry: &pharmakos_plan_core::vocabulary::Entry) -> Json {
+    Json::Object(vocabulary_fields(entry))
+}
+
+/// [`vocabulary_entry`]'s fields, for a caller that adds its own.
+fn vocabulary_fields(entry: &pharmakos_plan_core::vocabulary::Entry) -> Vec<(String, Json)> {
     let mut fields = vec![
         (String::from("name"), Json::String(entry.name.to_owned())),
         (String::from("title"), Json::String(entry.title.to_owned())),
@@ -2576,8 +2864,10 @@ fn vocabulary_entry(entry: &pharmakos_plan_core::vocabulary::Entry) -> Json {
             Json::String(entry.skeleton_json.clone()),
         ),
     ];
+    // `locked` and the lock that holds it, written exactly together (M5's
+    // `study2`).
     if let Some(locked) = &entry.locked {
-        fields.push((String::from("locked"), Json::String(locked.clone())));
+        fields.extend(crate::view::lock_fields(locked));
     }
     // Only on a Build target's blueprint entry, lower case (decisions-log item
     // 80); proto3 leaves the unspecified zero out everywhere else.
@@ -2590,7 +2880,7 @@ fn vocabulary_entry(entry: &pharmakos_plan_core::vocabulary::Entry) -> Json {
             )),
         ));
     }
-    Json::Object(fields)
+    fields
 }
 
 /// One `gp.api.v1.RenderedRule`, every field written, the zeros included.
@@ -2602,48 +2892,7 @@ fn rendered_rule(rule: &pharmakos_plan_core::RenderedRule) -> Json {
         (String::from("line_count"), number(rule.line_count)),
         (
             String::from("chips"),
-            Json::Array(
-                rule.chips
-                    .iter()
-                    .map(|chip| {
-                        let mut fields = vec![
-                            (String::from("pointer"), Json::String(chip.pointer.clone())),
-                            (String::from("line"), number(chip.line)),
-                            (String::from("start"), number(chip.start)),
-                            (String::from("end"), number(chip.end)),
-                            (String::from("shape"), crate::view::value_shape(&chip.shape)),
-                            (
-                                String::from("value_json"),
-                                Json::String(chip.value_json.clone()),
-                            ),
-                            // S3's `fixq`: every field written, the empty text
-                            // of a choice or a reference and `false` included.
-                            (
-                                String::from("value_text"),
-                                Json::String(chip.value_text.clone()),
-                            ),
-                            (String::from("outside"), Json::Bool(chip.outside)),
-                            (
-                                String::from("pick_op"),
-                                Json::String(pharmakos_proto::scope::wire_name(
-                                    "gp.api.v1.ConditionSlot.PickOp",
-                                    chip.pick.proto_name(),
-                                )),
-                            ),
-                        ];
-                        // S3's `zerotitle`: written only where the value has
-                        // words of its own; proto3's empty string is the
-                        // absence.
-                        if let Some(title) = chip.value_title {
-                            fields.push((
-                                String::from("value_title"),
-                                Json::String(title.to_owned()),
-                            ));
-                        }
-                        Json::Object(fields)
-                    })
-                    .collect(),
-            ),
+            Json::Array(rule.chips.iter().map(chip_json).collect()),
         ),
         (
             String::from("slots"),
@@ -2674,6 +2923,43 @@ fn rendered_rule(rule: &pharmakos_plan_core::RenderedRule) -> Json {
             ),
         ),
     ])
+}
+
+/// One `gp.api.v1.Chip`: a rendered rule's, or a Steward's row's (M4's
+/// `stew0`).
+pub(super) fn chip_json(chip: &pharmakos_plan_core::render::Chip) -> Json {
+    let number = |value: u32| Json::Number(value.to_string());
+    let mut fields = vec![
+        (String::from("pointer"), Json::String(chip.pointer.clone())),
+        (String::from("line"), number(chip.line)),
+        (String::from("start"), number(chip.start)),
+        (String::from("end"), number(chip.end)),
+        (String::from("shape"), crate::view::value_shape(&chip.shape)),
+        (
+            String::from("value_json"),
+            Json::String(chip.value_json.clone()),
+        ),
+        // S3's `fixq`: every field written, the empty text of a choice or a
+        // reference and `false` included.
+        (
+            String::from("value_text"),
+            Json::String(chip.value_text.clone()),
+        ),
+        (String::from("outside"), Json::Bool(chip.outside)),
+        (
+            String::from("pick_op"),
+            Json::String(pharmakos_proto::scope::wire_name(
+                "gp.api.v1.ConditionSlot.PickOp",
+                chip.pick.proto_name(),
+            )),
+        ),
+    ];
+    // S3's `zerotitle`: written only where the value has words of its own;
+    // proto3's empty string is the absence.
+    if let Some(title) = chip.value_title {
+        fields.push((String::from("value_title"), Json::String(title.to_owned())));
+    }
+    Json::Object(fields)
 }
 
 /// One `gp.api.v1.ConditionSlot`, every field written, the empty predicate
@@ -2756,6 +3042,7 @@ mod tests {
             kind: None,
             feature_id: String::from("vent_120_88"),
             travel_ms: travel,
+            at_most: false,
             candidates,
             matched: 1,
             failure: None,
@@ -2801,6 +3088,7 @@ mod tests {
             vec![Candidate {
                 feature_id: String::from("vent_120_88"),
                 travel_ms: Ms::ZERO,
+                at_most: false,
             }],
         ))
         .expect("written");
@@ -2824,6 +3112,33 @@ mod tests {
                 .first()
                 .and_then(|candidate| candidate.get("travel_text")),
             Some(&Json::String(String::from("0 s")))
+        );
+    }
+
+    /// A walk over ground the seat has never seen is an upper bound, and each
+    /// figure of one says so in its own text.
+    #[test]
+    fn a_bound_is_told_as_one() {
+        let bound = |id: &str, at_most: bool| Candidate {
+            feature_id: String::from(id),
+            travel_ms: Ms::new(40_050),
+            at_most,
+        };
+        let mut read = named(
+            Some(Ms::new(40_050)),
+            vec![bound("vent_120_88", true), bound("vent_200_10", false)],
+        );
+        read.at_most = true;
+        let written = resolved_json(&read).expect("written");
+        let text = |of: &Json| of.get("travel_text").cloned();
+        let said = |words: &str| Some(Json::String(String::from(words)));
+        assert_eq!(text(&written), said("at most 41 s"));
+        let Some(Json::Array(candidates)) = written.get("candidates") else {
+            panic!("candidates: {written:?}");
+        };
+        assert_eq!(
+            candidates.iter().map(text).collect::<Vec<_>>(),
+            [said("at most 41 s"), said("41 s")]
         );
     }
 }

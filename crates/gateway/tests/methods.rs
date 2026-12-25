@@ -3650,10 +3650,13 @@ fn four_targets(
             snapshot.target_wall_top.push(top);
             snapshot.target_wall_done.push(0);
             snapshot.target_blocked.push(0);
+            snapshot.target_searched.push(0);
             // No cable: both ends are no beacon (snapshot version 21).
             let none = pharmakos_sim::tables::BeaconId::NONE.raw();
             snapshot.target_cable_near.push(none);
             snapshot.target_cable_far.push(none);
+            // No House's line (snapshot version 24).
+            snapshot.target_line.push(0);
         };
     let none = pharmakos_sim::targeting::NO_FEATURE;
     let no_wall = pharmakos_sim::tables::NO_WALL;
@@ -3863,14 +3866,62 @@ fn get_vocabulary_answers_its_golden() {
         let words = pharmakos_proto::json::read(&answer).expect("the answer reads");
         let rotes = array_of(&result(&words, "get_vocabulary"), "rotes");
         let names: Vec<String> = rotes.iter().map(|rote| text_of(rote, "name")).collect();
-        // The basic rote, S4's slice 2's kin-mark rote (decisions-log item
-        // 261) and slice 3's marking rote (item 267), in the library's order.
+        // Every machine's basic, kin-mark (decisions-log item 261), marking
+        // (item 267), stand-down (item 306) and armed (item 330) rotes, the
+        // core's raw rote (item 310) and the judgement line's three starters
+        // (item 330), in the library's order.
+        let shipped: Vec<String> = [
+            "autocannon.armed",
+            "autocannon.basic",
+            "autocannon.kin",
+            "autocannon.mark",
+            "autocannon.stand_down",
+            "core.armed",
+            "core.basic",
+            "core.kin",
+            "core.mark",
+            "core.raw",
+            "core.stand_down",
+            "mortar.armed",
+            "mortar.basic",
+            "mortar.clear",
+            "mortar.kin",
+            "mortar.mark",
+            "mortar.stand_down",
+            "sentry.armed",
+            "sentry.basic",
+            "sentry.choice",
+            "sentry.clear",
+            "sentry.kin",
+            "sentry.mark",
+            "sentry.stand_down",
+        ]
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect();
+        assert_eq!(names, shipped, "the library's twenty-four rotes");
+        // A rote that names an alg the seat does not hold is listed locked,
+        // with its reason and no row (M5's `study2`): at the opening, every
+        // armed rote and the judgement line's three starters.
+        let locked: Vec<String> = rotes
+            .iter()
+            .filter(|rote| rote.get("locked").is_some())
+            .map(|rote| text_of(rote, "name"))
+            .collect();
         assert_eq!(
-            names,
-            ["sentry.basic", "sentry.kin", "sentry.mark"],
-            "the library's three rotes"
+            locked,
+            [
+                "autocannon.armed",
+                "core.armed",
+                "mortar.armed",
+                "mortar.clear",
+                "sentry.armed",
+                "sentry.choice",
+                "sentry.clear",
+            ],
+            "the rotes that wait on an alg"
         );
-        for rote in &rotes {
+        for rote in rotes.iter().filter(|rote| rote.get("locked").is_none()) {
             let row = pharmakos_proto::json::read(&text_of(rote, "skeleton_json"))
                 .expect("the skeleton is JSON");
             assert!(

@@ -45,6 +45,10 @@ const TEXT := {
 	"lobby_ready_asking": "Asking the gateway whether you hold a seal this round...",
 	"lobby_ready_not_told": "Not told whether you hold a seal this round: the gateway refused to say ({detail}). Ready still ends your Lull.",
 	"lobby_continue": "Continue",
+	# The gateway's test switch (M7's sense4-own), and the banner while the view says it is on.
+	"lobby_test_view": "Test view",
+	"lobby_test_view_hint": "For testing: in a Push, also shows what your machines see before they have told you.",
+	"lobby_test_view_banner": "Test view: what your machines see, not yet told",
 	"lobby_director": "Director",
 	"lobby_volume": "Volume",
 	"lobby_mute": "Mute",
@@ -139,6 +143,42 @@ const TEXT := {
 	"draft_label": "Saved from the editor",
 	"draft_row": "{label} (round {round})",
 	"no_drafts": "No drafts yet.",
+	# Your own Steward's draft (M4's `draft2`): the card and the line are the gateway's, as sent.
+	"steward_heading": "Your Steward's draft",
+	"steward_unread": "Reading your Steward's draft...",
+	"steward_drafted": "Drafted by your Steward, playing {doctrine}. Each part says which card wrote it:",
+	"steward_switched_off": "Rounds open blank, as set in the lobby; Redraft opens this draft.",
+	"steward_part": "Card {card}: {line}",
+	"steward_undrafted": "The gateway says {detail}.",
+	"steward_refused": "The gateway refused your Steward's draft: {detail}",
+	"steward_unreadable": "Your Steward's draft could not be read: {detail}",
+	"steward_too_large": "Your Steward's draft was not asked: the call was too large to send ({detail} bytes).",
+	"steward_closed_on": "The connection closed on your Steward's draft (code {detail}).",
+	"steward_send_failed": "Your Steward's draft was not asked: the connection refused it (error {detail}).",
+	"steward_timed_out": "Your Steward's draft was not read: no answer came in time.",
+	"steward_not_drawn": "The panel could not draw your Steward's draft (the bridge sent `{detail}`).",
+	"own_steward_heading": "Your Steward",
+	"own_steward_unread": "Reading your Steward...",
+	"own_steward_none": "No Steward advises this seat by a doctrine of its own: {detail}",
+	"own_steward_read": "{title}, saved as {doctrine}. Its cards are tried in order; click a card's first word to switch it off or on, and a choice to change it. The next draft follows your changes.",
+	"own_steward_refused": "The gateway refused your Steward: {detail}",
+	"own_steward_unreadable": "Your Steward could not be read: {detail}",
+	"own_steward_too_large": "Your Steward was not asked: the call was too large to send ({detail} bytes).",
+	"own_steward_closed_on": "The connection closed on your Steward (code {detail}).",
+	"own_steward_send_failed": "Your Steward was not asked: the connection refused it (error {detail}).",
+	"own_steward_timed_out": "Your Steward was not read: no answer came in time.",
+	"own_steward_not_drawn": "The panel could not draw your Steward (the bridge sent `{detail}`).",
+	"doctrine_undo": "Undo Steward change",
+	"doctrine_save": "Save Steward",
+	"doctrine_save_hint": "Save your Steward to your library, under a name of your own.",
+	"doctrine_save_heading": "Save your Steward to your library as:",
+	"doctrine_save_name": "Name",
+	"doctrine_save_title": "Title, as the lobby will show it",
+	"doctrine_save_button": "Save",
+	"redraft": "Redraft",
+	"redraft_hint": "Open your Steward's draft for this round in place of the text on screen. Undo brings your text back.",
+	"last_round": "Last round's orders",
+	"last_round_hint": "Open the orders you sealed last round in place of the text on screen. Undo brings your text back.",
 	"file_filter": "*.jsonc ; Playbooks",
 
 	# --- The wizard, the rule list and the meter (T19, pull request 2) -------------
@@ -160,6 +200,7 @@ const TEXT := {
 	"library_refused_over_the_count": "Rote files not listed, past the most rotes the list holds: {count}.",
 	"library_refused_not_a_doctrine": "Doctrine files not listed, which are not doctrines this game reads: {count}.",
 	"library_refused_doctrine_named_otherwise": "Doctrine files not listed, each naming a doctrine other than its file's name: {count}.",
+	"library_refused_doctrine_id_taken": "Your saved doctrines not listed, each named as a doctrine the game ships: {count}.",
 	"entry_list_none": "Nothing to choose here.",
 	"library_refused_unread": "The list of library files the gateway refused could not be read, so it is not shown.",
 	"template_button": "{title}",
@@ -169,6 +210,8 @@ const TEXT := {
 	"wizard_mark": "suggested by the built-in operator",
 	"wizard_why": "Why: {why}",
 	"lobby_opponent": "Opponent",
+	"lobby_opens_on_draft": "Open each round on my Steward's draft",
+	"lobby_opens_on_draft_hint": "Off: each round opens blank, and your Steward's draft (Redraft) and last round's orders are each one click away.",
 	"lobby_opponent_easy": "Easy (built in)",
 	"lobby_opponent_open": "Open",
 	"lobby_opponent_no_words": "This opponent's cards were not listed.",
@@ -239,6 +282,9 @@ const TEXT := {
 	"status_rule_refused_no_such_card": "That card is not in the rule list any more.",
 	"status_rule_refused_at_the_end": "That card is already at that end of its rote.",
 	"status_rule_refused_not_a_rote": "That list of cards is not a rote's, so it was not saved to your library.",
+	"status_rule_refused_steward_reading": "Your Steward is being read; its cards can be changed once it is drawn again.",
+	"status_rule_refused_steward_unread": "Your Steward has not been read yet, so no card of it can be changed.",
+	"status_rule_refused_nothing_to_undo": "No change to your Steward is left to undo.",
 	"status_rule_refused_card_changed": "The rule list was redrawn since that card's controls were; press again on the card as it is now.",
 	"rule_slot": "Condition: {title}",
 	# Add and Remove a rule (S3's `fixq-c`, item 8): Add asks the gateway for an empty rule with a
@@ -251,6 +297,7 @@ const TEXT := {
 	"rule_card_remove": "Remove",
 	"rule_card_named": "{title}: {edit}",
 	"status_rule_adding": "Adding a rule...",
+	"status_visit_added": "Added to your route: {detail}.",
 	"status_rule_added": "Rule added: pick its condition.",
 	"status_rule_refused_unnamed": "The gateway's answer named nothing to write for that entry, so nothing was sent.",
 	"rule_chip_read_only_unreadable": "This value does not fit what the gateway says it holds, so it is shown as it came and not edited.",
@@ -294,9 +341,14 @@ const TEXT := {
 	"menu_list_clear": "{clear}",
 	"menu_queue": "Queue a structure",
 	"menu_install_rote": "Install a rote",
+	"rote_spares": "Spares your own units at: {grades}",
+	"rote_spares_every": "Spares your own units at every grade",
+	"rote_spares_none": "May fire on your own units at every grade",
 	"menu_vouch": "Vouch for this Stake by hand",
 	"menu_commission": "Put this Stake on the roll by hand",
 	"menu_strike": "Strike this Stake from the roll by hand",
+	"menu_underwrite": "Underwrite this Stake by hand",
+	"menu_scan": "Scan this Stake by hand",
 	# Under a locked entry in the entry list, the gateway's sentence as it came.
 	"menu_entry_locked": "Locked: {locked}",
 	"menu_detail_waiting": "Reading this beacon...",
@@ -373,6 +425,7 @@ const TEXT := {
 	"call_word_plan": "editor",
 	"call_word_meter": "meter",
 	"call_word_recap": "recap",
+	"call_word_test_view": "test switch",
 	# A connection closed on a call itself (close code 1009 and its kin): that call
 	# is not sent again, and the line says so.
 	"unchecked_closed_on": "Not checked: the connection closed on this check (code {detail}: too big for one side to read, or unreadable); it is not sent again until the text changes or the next phase.",
@@ -401,6 +454,8 @@ const TEXT := {
 	# is, and the digits it held.
 	"value_ring": "A beacon's sphere radius",
 	"value_arc": "A Sentry's arc reach",
+	"value_reach": "A gun's reach",
+	"value_blast": "A shell's blast",
 	"value_look": "A look's size",
 	"value_limit": "The gateway's message cap",
 	"value_unreadable": "{what} could not be read: the bridge sent {held}, past what this client's numbers hold.",
@@ -432,11 +487,25 @@ const TEXT := {
 	"status_draft_saved": "Draft saved.",
 	"status_saving_rote": "Saving the rote to your library as {detail}...",
 	"status_rote_saved": "Saved to your library as {detail}. Install a rote now lists it.",
+	"status_doctrine_patching": "Changing your Steward...",
+	"status_doctrine_patched": "Your Steward, {detail}, is changed. The next draft follows it.",
+	"status_doctrine_undoing": "Undoing your Steward's last change...",
+	"status_doctrine_undone": "Your Steward's last change is undone.",
+	"status_doctrine_moved": "Your Steward changed since that edit was made, so it was not applied; reading it again. The gateway says {detail}.",
+	"status_doctrine_maybe_patched_shut": "The link closed while changing your Steward, so the change may have been made; the next Lull shows what it holds.",
+	"status_doctrine_maybe_patched": "The link closed while changing your Steward, so the change may have been made; reading your Steward again.",
+	"status_saving_doctrine": "Saving your Steward to your library as {detail}...",
+	"status_doctrine_saved": "Saved your Steward to your library as {detail}.",
+	"status_doctrine_maybe_saved": "The link closed while saving your Steward as {detail}, so it may be saved; reading your library again.",
 	"rule_rote_save": "Save this rote to your library",
 	"rote_name_title": "Save the rote to your library as:",
 	"rote_name_save": "Save",
 	"status_carried": "Last round's orders are loaded again and checked against the new map ({detail}).",
-	"status_not_yours": "That beacon is not yours.",
+	"status_steward_opened": "Your Steward's draft is open, playing {detail}, and checked against the new map. Its lines are below.",
+	"status_steward_asking": "Reading your Steward's draft...",
+	"status_steward_undrafted": "The gateway says {detail}.",
+	"status_no_last_round": "No orders were carried into this round.",
+	"status_opened_blank": "The round opens blank, as set in the lobby.",
 	"status_saved_file": "Saved to {detail}.",
 	# A save that was not done, or was done with a note: {why} is one of the write_* rows below.
 	"status_save_not_done": "Not saved: {why}",
@@ -482,6 +551,8 @@ const TEXT := {
 	"status_lost_notes_read": "Read again from the gateway after a lost answer: the notebook below is what it keeps.",
 	"status_lost_drafts_read": "Read again from the gateway after a lost answer: the drafts listed are what it keeps.",
 	"status_lost_rotes_read": "Read again from the gateway after a lost answer: Install a rote lists the rotes your library holds.",
+	"status_lost_steward_read": "Read again from the gateway after a lost answer: your Steward is drawn as the gateway holds it.",
+	"status_lost_doctrines_read": "Read again from the gateway after a lost answer: if your Steward is not in your library under that name, save it again.",
 	"status_rote_maybe_saved": "The link closed while saving the rote as {detail}, so it may be saved; reading your library again.",
 	"status_lost_submit_read": "Read again from the gateway after a lost answer: the Ready line says whether this round's seal was taken.",
 	"status_anchoring": "Click the ground where the target goes; Escape stops.",
@@ -494,6 +565,7 @@ const TEXT := {
 	"status_target_composing": "Asking the gateway for the ground under that click...",
 	"status_recycle_composing": "Asking the gateway which beacon that structure answers to...",
 	"status_turn_composing": "Asking the gateway which beacon that Sentry answers to...",
+	"status_strip_composing": "Asking the gateway for the visit that strips it...",
 	"status_visit_changing": "Adding the visit...",
 	"status_rule_editing": "Editing...",
 	"status_wizard_used": "The template's playbook is in the editor. Undo takes it back.",
@@ -536,6 +608,8 @@ const TEXT := {
 	# "This round" is the gateway's own sentence, shown as it came under this heading; with
 	# no sentence the heading is hidden, never replaced by a claim of the client's own.
 	"this_round_heading": "This round",
+	# The gateway's sentence of the seat's units still out, shown as it came under this heading.
+	"units_out_heading": "Still out",
 	"chips_heading": "What the map reads now",
 	"chips_waiting": "Reading the map...",
 	"chips_none": "No step names a vent or a seam.",
@@ -579,11 +653,68 @@ const TEXT := {
 	"beacon_holdfast_pressed": "{said} (pressed {pressed})",
 	"beacon_holdfast_entered": "{said}; entered: may be vouched",
 	"beacon_holdfast_not_entered": "{said}; not yet entered",
+	"beacon_holdfast_guarantor": "{said}; a guarantor: its pledge holds the entered Stakes in its holding at Vouched",
+	"beacon_holdfast_ward": "{said}; a ward, vouched through {guarantors}",
+	# Tampering as the view sent it (M6's tamp4a; docs/design/terms.md for the words).
+	"beacon_in_doubt": "{said}; in doubt until your commander scans it",
+	"beacon_stripped": "{said}; its gun is stripped",
+	"structure_stripped": "{title} (stripped)",
+	# The seat's news of a thing as the view sent it (M7's sense4-own), each time as sent.
+	"report_unit": "last report {age} ago",
+	"report_stake": "{name}: no word for {age}",
+	"report_untold": "unreported",
+	"report_still_out": "not yet reported",
+	"report_step_unnamed": "The age step {step} has no drawing.",
+	"beacon_last_report": "{said}; no word for {age}",
+	"mark_doubt": "?",
+	"mark_stripped": "!",
+	"mark_unconfirmed": "unconfirmed",
+	# A contact the seat remembers and does not see (M7's sense4-seen), each time as sent.
+	"seen_push": "{name}, seen {seen} ago",
+	"seen_push_told": "{name}, seen {seen} ago, told {told} ago",
+	"seen_lull": "{name}, last seen {seen} ago",
+	"seen_lull_told": "{name}, last seen {seen} ago, told {told} ago",
+	"remembered_stake": "Stake {name}",
+	"remembered_stake_unnamed": "Stake",
+	"hand_work": "{title}: {left}",
 	"holdfast_grade_unkeyed": "Unkeyed",
 	"holdfast_grade_vouched": "Vouched",
 	"holdfast_grade_commissioned": "Commissioned",
 	"holdfast_unnamed": "The holdfast grade {grade} has no drawing.",
+	# A Stake's study as the view sent it (M5's study4), each witness on its own line.
+	"study_run": "Time online: {run}",
+	"study_no_run": "Time online: none yet",
+	"study_log_online": "The log: online, entering proof",
+	"study_log_offline": "The log: offline, entering nothing",
+	"study_network_witnessed": "The network: witnessed",
+	"study_network_unwitnessed": "The network: not witnessed",
+	"study_countersigned": "The countersign: given this Push",
+	"study_not_countersigned": "The countersign: not given this Push",
+	"study_book_not_yet": "The Ledger's book: no clean book due",
+	"study_book_due": "The Ledger's book: a clean book due at the settlement",
+	"study_book_marked": "The Ledger's book: a mark against it",
+	"study_push_only": "The countersign, the Ledger's book and the challenges are told in a Push.",
+	"study_challenges": "Challenges passed this Push: {count}",
+	"study_bench": "{line} bench: {kept} kept, {loose} loose",
+	"study_no_bench": "No bench here yet",
+	"study_line_judgement": "Judgement",
+	"study_line_kin": "Kin",
+	"study_unnamed": "The study word {word} has no words here.",
+	"structure_line": "{title}, {line} line",
+	"book_unnamed": "The Ledger's book {book} has no drawing.",
+	# Which lock holds a word or a value (M5's study2), beside the gateway's reason.
+	"lock_stage": "Lock: a later stage",
+	"lock_not_here": "Lock: not in this place",
+	"lock_licence": "Lock: a licence",
+	"lock_alg": "Lock: an alg",
+	"choice_locked": "{title} (locked)",
 	"structure_heading": "Your structure at ({x}, {y})",
+	"enemy_gun_heading": "An enemy gun at ({x}, {y})",
+	# An enemy gun, by the machine the briefing names.
+	"machine_sentry": "Sentry",
+	"machine_autocannon": "Autocannon",
+	"machine_mortar": "Mortar",
+	"machine_core": "Core gun",
 	"menu_visit": "Visit & change",
 	"menu_priority_low": "Set priority low",
 	"menu_priority_normal": "Set priority normal",
@@ -591,6 +722,9 @@ const TEXT := {
 	"menu_go": "Go here",
 	"menu_recycle": "Recycle",
 	"menu_recycle_structure": "Recycle this structure",
+	"menu_strip_machine": "Strip this gun by hand",
+	"menu_strip_its_stake": "Strip its whole Stake by hand",
+	"menu_strip_this_stake": "Strip this Stake by hand",
 	"menu_turn_north": "Turn it to face north",
 	"menu_turn_east": "Turn it to face east",
 	"menu_turn_south": "Turn it to face south",
@@ -662,6 +796,65 @@ static func write_words(answer: Dictionary) -> String:
 	if answer.has("stale"):
 		return text("write_stale", answer)
 	return ""
+
+
+## The words over a contact the seat remembers, `named`: how long ago it was `seen` and, where the
+## row holds both ages, how long ago the seat was `told`, each time as sent.
+static func seen_words(named: String, row: Dictionary, in_push: bool) -> String:
+	var key := "seen_push" if in_push else "seen_lull"
+	if row.has("told"):
+		key += "_told"
+	return text(key, {"name": named, "seen": row["seen"], "told": row.get("told", "")})
+
+
+## A locked word's or value's tooltip (M5's study4b): the gateway's reason, and on its own line
+## which lock holds it (`gp.api.v1.Lock`, as sent), so the kinds are told apart without reading
+## the sentence. The reason alone where no lock is named.
+static func locked_tooltip(reason: String, lock: String) -> String:
+	if lock == "":
+		return reason
+	return "%s\n%s" % [reason, text("lock_" + lock)]
+
+
+## A Stake's study as the panel draws it (M5's study4), one line a fact, each as the view sent
+## it: the run, the log, the network, and in a Push the countersign, the Ledger's book and the
+## challenges passed; then each bench's kept and loose proof. Nothing here is worked out: the
+## words are this table's for the names sent.
+static func study_lines(study: Dictionary) -> PackedStringArray:
+	var lines := PackedStringArray()
+	if study.has("run"):
+		lines.append(text("study_run", {"run": study["run"]}))
+	else:
+		lines.append(text("study_no_run"))
+	match String(study["standing"]):
+		"witnessed":
+			lines.append(text("study_log_online"))
+			lines.append(text("study_network_witnessed"))
+		"online":
+			lines.append(text("study_log_online"))
+			lines.append(text("study_network_unwitnessed"))
+		"offline":
+			lines.append(text("study_log_offline"))
+			lines.append(text("study_network_unwitnessed"))
+		var other:
+			lines.append(text("study_unnamed", {"word": other}))
+	# The bridge sends the countersign, the book and the challenges together or not at all, and
+	# every key read here: each is indexed, so a dictionary missing one is an error, never a
+	# default drawn as if sent.
+	if study.has("book"):
+		lines.append(text("study_countersigned" if study["countersigned"] == true else "study_not_countersigned"))
+		var book := "study_book_" + String(study["book"])
+		lines.append(text(book) if TEXT.has(book) else text("study_unnamed", {"word": study["book"]}))
+		lines.append(text("study_challenges", {"count": study["challenges_passed"]}))
+	else:
+		lines.append(text("study_push_only"))
+	var proof: Array = study["proof"]
+	if proof.is_empty():
+		lines.append(text("study_no_bench"))
+	for bench in proof:
+		var line := "study_line_" + String(bench["line"])
+		lines.append(text("study_bench", {"line": text(line) if TEXT.has(line) else String(bench["line"]), "kept": bench["kept"], "loose": bench["loose"]}))
+	return lines
 
 
 static func text(key: String, args: Dictionary = {}) -> String:

@@ -8,7 +8,7 @@
     },
     {
       "pointer": "/declarative/route/1/place_beacon/initial/mandate/attack/target",
-      "label": "What to raid: the nearest enemy beacon you know of, an enemy beacon by name, the enemy commander, or a voxel",
+      "label": "What to raid: the nearest enemy beacon the raid's own beacon knows of, an enemy beacon by name, the enemy commander, or a voxel",
       "value": "{\"beacon\":{\"nearest\":{\"filter\":{\"side\":\"ENEMY_KNOWN\"}}}}",
       "suggested": false
     },

@@ -524,8 +524,8 @@
     "family": "references and placement",
     "severity": "ERROR",
     "emitter": "semantics",
-    "message": "`{id}` is a beacon this seat does not own.",
-    "beginner": "A commander interfaces with your own beacons."
+    "message": "`{id}` is a beacon this seat does not own, and the one row that works there is `tamper`.",
+    "beginner": "Your commander gives orders at your own beacons. At an enemy's it can only tamper, in a step of its own."
   },
   {
     "code": "E0406",
@@ -628,8 +628,8 @@
     "family": "references and placement",
     "severity": "ERROR",
     "emitter": "semantics",
-    "message": "{what}; this Attack target must have been seen within the reach window, {max} ms, when the playbook is sealed.",
-    "beginner": "An Attack beacon attacks what the seat has seen recently. Look again with a scout, or choose a target the seat has seen."
+    "message": "{what}; this Attack target must be one the seat has seen when the playbook is sealed: an enemy beacon at any time, a commander within the reach window, {max} ms.",
+    "beginner": "An Attack beacon attacks what the seat has seen: a beacon it has ever seen, or a commander seen recently. Look with a scout, or choose a target the seat has seen."
   },
   {
     "code": "E0419",
@@ -788,8 +788,8 @@
     "family": "settings and recycle",
     "severity": "ERROR",
     "emitter": "structure",
-    "message": "a rote names the machine `{id}`, which runs no rote; only `sentry` does.",
-    "beginner": "A rote is written for one kind of machine. In this build the Sentry is the only machine that runs one."
+    "message": "a rote names the machine `{id}`, which runs no rote; `sentry`, `autocannon`, `mortar` and `core` do.",
+    "beginner": "A rote is written for one kind of machine. In this build the guns run one: the Sentry, the autocannon, the mortar and the core's gun."
   },
   {
     "code": "E0517",
@@ -840,6 +840,86 @@
     "beginner": "A Sentry's sensor sees only the quarter in front of it, so its cards read its arc; a gun with no arc sees all round it, so its cards read its reach."
   },
   {
+    "code": "E0523",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "semantics",
+    "message": "`{id}` holds no hand vouch, and {why}, so an underwrite there fails; a Stake pledges surety only once the commander has vouched for it by hand.",
+    "beginner": "Your commander has to vouch for a Stake by hand before underwriting it, and can vouch only for a Stake the Ledger has entered, at the end of a round. Add the vouch before the underwrite, or underwrite it in a later round."
+  },
+  {
+    "code": "E0524",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "{why}.",
+    "beginner": "A Proving House studies one line, judgement or kin, named by its target's `line` or set on site by a reline, which names the line it sets; no other building takes a line."
+  },
+  {
+    "code": "E0525",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "semantics",
+    "message": "a card of a rote for `{id}` holds its shot to `{check}`, which its gun does not fit: {why}.",
+    "beginner": "Clear line keeps a gun that fires straight at its target from firing past a friend; clear blast keeps a gun whose shell bursts from landing it on one. Each gun takes the check that fits how it fires."
+  },
+  {
+    "code": "E0526",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "semantics",
+    "message": "a card of a rote for `{id}` names {alg}, an alg your seat does not hold yet.",
+    "beginner": "A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg."
+  },
+  {
+    "code": "E0527",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "semantics",
+    "message": "this sets the kin tag on, a part your seat does not hold yet.",
+    "beginner": "A beacon can fit the kin tag to the units it makes only once the Ledger has granted the tag to your seat, for proof a Proving House on the kin line entered at a settlement. Leave it off until then."
+  },
+  {
+    "code": "E0528",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "a `tamper` row stands beside another row; it is alone in its step, because the commander walks to that row's own target.",
+    "beginner": "Tampering is a trip of its own: your commander walks up to one machine, or one Stake's key-core, and works there. Give each its own step."
+  },
+  {
+    "code": "E0529",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "semantics",
+    "message": "a `tamper` row works at an enemy's beacon, named by its `e_` handle, and {why}.",
+    "beginner": "Your commander tampers with an enemy's machines, never your own. Pick a beacon of an enemy's that your side has seen."
+  },
+  {
+    "code": "E0530",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "this `tamper` row strips the whole Stake, at its key-core, and names one machine as well, which is never read.",
+    "beginner": "Strip the whole Stake, or one machine of it. To strip one machine, pick that act instead."
+  },
+  {
+    "code": "E0531",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "a card of a rote for `{id}` acts with `{act}` on `{reading}`; a machine marks only what its own sensor finds, and fires at nothing that only Stakes in doubt marked.",
+    "beginner": "A machine marks only what it found for itself, so no card marks a contact because another Stake did. A contact is unconfirmed while only Stakes in doubt have marked it, and a card may only hold its fire on one. It counts again once a Stake not in doubt marks it, or your commander scans the doubtful one."
+  },
+  {
+    "code": "E0532",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "a card of a rote for `{id}` acts with `{act}` on `structure_in_sight`; an enemy structure in sight may only be marked.",
+    "beginner": "No gun fires on an enemy building or Stake because it sees one. A machine may mark it instead, and a mortar the mark reaches by cable shells the place it names."
+  },
+  {
     "code": "W0501",
     "family": "settings and recycle",
     "severity": "WARNING",
@@ -868,16 +948,16 @@
     "family": "settings and recycle",
     "severity": "WARNING",
     "emitter": "semantics",
-    "message": "this rote's cards from card {first} on that need `{id}` to be Vouched ({count} in all) are skipped by the Sentries there until it is, and it may not be when this row runs; they read on down the list.",
-    "beginner": "Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the Sentry reads it."
+    "message": "this rote's cards from card {first} on that need `{id}` to be Vouched ({count} in all) are skipped by {machines} there until it is, and it may not be when this row runs; they read on down the list.",
+    "beginner": "Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the gun reads it."
   },
   {
     "code": "W0505",
     "family": "settings and recycle",
     "severity": "WARNING",
     "emitter": "semantics",
-    "message": "this rote's cards from card {first} on that need `{id}` to be Commissioned ({count} in all) are skipped by the Sentries there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.",
-    "beginner": "Cards that mark, or fire on a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are."
+    "message": "this rote's cards from card {first} on that need `{id}` to be Commissioned ({count} in all) are skipped by {machines} there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.",
+    "beginner": "Cards that mark, or read a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are."
   },
   {
     "code": "W0506",
@@ -886,6 +966,62 @@
     "emitter": "semantics",
     "message": "`{id}` may hold no hand vouch when this row runs: the vouch this playbook presses there may come after it or not at all, and a commission there then fails.",
     "beginner": "Put the vouch before the commission, in the same visit, so it is sure to come first."
+  },
+  {
+    "code": "W0507",
+    "family": "settings and recycle",
+    "severity": "WARNING",
+    "emitter": "semantics",
+    "message": "`{id}` may hold no hand vouch when this row runs: the vouch this playbook presses there may come after it or not at all, and an underwrite there then fails.",
+    "beginner": "Put the vouch before the underwrite, in the same visit, so it is sure to come first."
+  },
+  {
+    "code": "W0508",
+    "family": "settings and recycle",
+    "severity": "WARNING",
+    "emitter": "semantics",
+    "message": "`{id}` holds no hand vouch, so this rote's cards from card {first} on that need it Vouched ({count} in all) rest on one guarantor, `{guarantor}`{spire}: if {lost} falls, {machines} there skip them from the next tick and read on down the list.",
+    "beginner": "This Stake is Vouched only because one guarantor's surety covers it. Vouch for it by hand, or underwrite a second Stake whose holding covers it, so one loss does not drop its challenge cards."
+  },
+  {
+    "code": "W0509",
+    "family": "settings and recycle",
+    "severity": "WARNING",
+    "emitter": "semantics",
+    "message": "`{id}` holds no hand vouch, so this rote's cards from card {first} on that need it Vouched ({count} in all) rest on the underwrite this playbook presses at `{guarantor}`: `{id}` is a ward only from the tick's end after that pledge, and only while `{guarantor}` stands; until then, and if it falls, {machines} there skip them and read on down the list.",
+    "beginner": "Surety covers this Stake once its guarantor's underwrite has been pressed. Vouch for it by hand if its cards must work from the start, whatever happens to the guarantor."
+  },
+  {
+    "code": "W0510",
+    "family": "settings and recycle",
+    "severity": "WARNING",
+    "emitter": "semantics",
+    "message": "this Build target raises a Proving House at `{id}`, which holds no hand vouch and no surety, and no row of this playbook vouches for it or underwrites a Stake whose surety would cover it: a Stake below Vouched is offline, so the House's run waits there and it earns no proof until `{id}` is vouched by hand or covered by surety.",
+    "beginner": "A Proving House earns proof only at a Stake that is Vouched. Vouch for the Stake by hand, or cover it by surety, so its House can study."
+  },
+  {
+    "code": "W0511",
+    "family": "settings and recycle",
+    "severity": "WARNING",
+    "emitter": "semantics",
+    "message": "this Build target raises a Proving House at the Stake this step places, which starts Unkeyed: a Stake below Vouched is offline, so the House earns no proof until a visit vouches for the new Stake by hand, which holds only where the Ledger has entered the Stake.",
+    "beginner": "A new Stake starts Unkeyed, and a Proving House earns proof only at a Stake that is Vouched. Plan a visit that vouches for it where the Ledger has entered it."
+  },
+  {
+    "code": "W0512",
+    "family": "settings and recycle",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "`{id}` is in doubt, and no row of this playbook scans it: until a scan there clears it, a Proving House there earns no proof{marks}. Once cleared, its run starts again, and this Push's book there is not clean either way.",
+    "beginner": "An enemy's hand was seen at this Stake, or its House found a machine running something you never installed. Send your commander to scan it: the scan mends what was stripped and clears the doubt."
+  },
+  {
+    "code": "W0513",
+    "family": "settings and recycle",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "every gun at `{id}` may hold its fire under the rote it is left with, and no gun of yours that fires covers its key-core: an enemy commander could work there unchallenged.",
+    "beginner": "A commander who stands at a key-core long enough can strip every gun of the Stake. Leave one gun that fires where it can reach the key-core."
   },
   {
     "code": "E0601",
@@ -1012,40 +1148,40 @@
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "semantics",
-    "message": "{what}, and the reach window is {max} ms; the Attack raids the enemy beacon seen within it nearest its staging point when its force is ready to launch, and the force waits until there is one.",
-    "beginner": "This Attack beacon's raiders wait until your side has recently seen an enemy beacon, then raid the nearest one. Scouts help them find one sooner."
+    "message": "{what}; the Attack raids the enemy beacon the seat knows of nearest its staging point when its force is ready to launch, and the force waits until there is one.",
+    "beginner": "This Attack beacon's raiders wait until your side has seen an enemy beacon, then raid the nearest one it knows of. Scouts help them find one sooner."
   },
   {
     "code": "W0710",
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "{sentry}{until}, and {what} may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included, unless its rote spares them.",
-    "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and your drones come and go there."
+    "message": "{gun}{until}, and {what} may stand in {area}; {kind} fires on whatever moves {aims}, your own units included, unless its rote spares them.",
+    "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there."
   },
   {
     "code": "W0711",
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "{sentry}{until}, and {what} may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
-    "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry."
+    "message": "{gun}{until}, and {what} may cross {area}; your mining drones walk it, and {kind} fires on whatever moves {aims}, unless its rote spares your units.",
+    "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your mining drones walk between their beacon and the seam, and that walk may pass where this gun fires."
   },
   {
     "code": "W0712",
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "{sentry}{until}, and {what} may cross its arc; under these rules a Sentry fires on its own seat's Keybearer, unless its rote spares it.",
-    "beginner": "Under this match's rules a Sentry fires on its own Keybearer, unless its rote spares it. Your Keybearer's walk may pass in front of this Sentry."
+    "message": "{gun}{until}, and {what} may cross {area}; under these rules {kind} fires on its own seat's Keybearer, unless its rote spares it.",
+    "beginner": "Under this match's rules a gun fires on its own Keybearer, unless its rote spares it. Your Keybearer's walk may pass where this gun fires."
   },
   {
     "code": "W0713",
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "{sentry}{until}, and {what} may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
-    "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry."
+    "message": "{gun}{until}, and {what} may lie in {area}; your build drones walk to it and work there, and {kind} fires on whatever moves {aims}, unless its rote spares your units.",
+    "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires."
   },
   {
     "code": "W0714",
@@ -1060,8 +1196,8 @@
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "{sentry}{until}, and {what} may lie in its arc; your build drones lay a cable along its run and mend it there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
-    "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be in front of this Sentry."
+    "message": "{gun}{until}, and {what} may lie in {area}; your build drones lay a cable along its run and mend it there, and {kind} fires on whatever moves {aims}, unless its rote spares your units.",
+    "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be where this gun fires."
   },
   {
     "code": "W0716",
@@ -1086,6 +1222,46 @@
     "emitter": "lint",
     "message": "the cable from `{from}` to `{to}` runs under {what} at column ({x}, {y}), whose footing no edit reaches, so the cable is never whole while it stands.",
     "beginner": "Nothing can be dug or laid under a building. Run the cable between two Stakes whose straight line passes no building of yours."
+  },
+  {
+    "code": "W0719",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "this work keeps your commander standing for {time} where {guns} may fire on the commander, and a hit breaks the work. Your side sees an enemy's gun and never the rote it runs, so it may hold its fire; many rotes fire only on what moves, so the walk in is a risk too.",
+    "beginner": "Your commander stands still while it strips a machine or a Stake, and one hit ends the work with nothing done. Pick a target no enemy gun reaches, or send a force to take the gun down first."
+  },
+  {
+    "code": "W0720",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "semantics",
+    "message": "{what}, older than the reach window, {max} ms; a beacon does not move, so the raid still goes on an old look, and decides where it arrives whether its beacon still stands.",
+    "beginner": "Your side's look at the enemy beacon this raid goes to is old. The raid still goes, but the beacon may have fallen or gained guns since; a scout's fresh look tells you."
+  },
+  {
+    "code": "W0721",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "semantics",
+    "message": "no whole cable joins {stake} to the Stakes that report to your seat, so its raid picks {target} from what that Stake and any cabled to it have seen or been told, which may not be what your seat knows; the force waits until they {known}.",
+    "beginner": "A Stake with no cable home hears only what reaches it on foot. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names."
+  },
+  {
+    "code": "W0722",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "{mortar} may fire on a marked place it does not see, and its reach and blast take in {places}. Without kin on the network, a gun knows of no friend it does not see but your commander, so its shells may land on your raid.",
+    "beginner": "A mortar on marks shells where another machine saw an enemy, and your raiders may be there. Keep the raid out of its reach, or give the mortar a rote that fires on no marks, until you hold kin on the network."
+  },
+  {
+    "code": "W0723",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "{wall} stands at or above the eye of {gun}, and may hide what is behind it from there{more}.",
+    "beginner": "A gun looks from its own eye, and a wall as high as the eye hides what lies behind it. Build the wall lower, or put the gun on higher ground or in front of the wall."
   },
   {
     "code": "I0001",
@@ -1142,6 +1318,22 @@
     "emitter": "the report builder",
     "message": "{count} more `{code}` not listed: a report lists at most {max} of one code one by one{budget}.{verdict}",
     "beginner": "Not shown: {count} more `{code}`. {next}"
+  },
+  {
+    "code": "I0008",
+    "family": "information",
+    "severity": "INFO",
+    "emitter": "lint",
+    "message": "{gun} runs a rote that spares your units, but {what} may lie in {area}; its shell bursts where it lands, so a shell aimed at a stranger beside your units may hit them too.",
+    "beginner": "A shell that bursts hurts everything near where it lands. This gun's rote never aims at your own units, but a shell aimed at an enemy beside them can still hit them."
+  },
+  {
+    "code": "I0009",
+    "family": "information",
+    "severity": "INFO",
+    "emitter": "lint",
+    "message": "stripping `{id}` is priced at {found} ms of work: {why}.",
+    "beginner": "The more an enemy trusts its Stake, the longer it takes to strip. The grade in force when the work starts sets the time."
   }
 ]
 

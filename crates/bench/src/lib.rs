@@ -24,6 +24,7 @@
 //! | [`g3`] | G3′-real: the tick at the gate's load, phase by phase, over an 8-minute segment, and the figures the power budget needs |
 //! | [`kinds`] | A decision tick's ns per counted unit, kind by kind, and whether the kinds agree |
 //! | [`hosted`] | A bench match, hosted as `gamectl scenario run` hosts one, the gate's layout placed in its lobby |
+//! | [`sensing`] | What M7's sensing will cost: lines of sight, reports by holder and patched walks, run by hand to size it |
 //! | [`heap`] | What a counting global allocator tells the G3′ segment |
 //! | [`provenance`] | The commit a certifying run was built from, and a cut run's call count |
 //! | [`stats`] | Nearest-rank percentiles, means, and how a duration is written |
@@ -79,6 +80,7 @@ pub mod kinds;
 pub mod p3;
 pub mod provenance;
 pub mod quick;
+pub mod sensing;
 pub mod shapes;
 pub mod stats;
 

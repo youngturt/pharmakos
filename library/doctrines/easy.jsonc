@@ -12,14 +12,36 @@
 // the Ledger like yours.
 //
 // Card 1 queues the Resonance Spire at the core once the licence is held.
-// Card 2 is the pool: a guard post beside the core, a Survey post when what
-// it knows of its enemy has gone stale, a raid on what it has seen, the
-// seams and vents it does not cover, the vents it can tap, and a stepping
-// stone toward what it cannot reach yet. Card 3 raises a Sentry beside the
-// core, facing away from where its own units walk, on the basic rote, and on
-// the kin-mark rote once the core is vouched. Card 4 vouches for the core by
-// hand once the Ledger has entered it. Card 5 puts the core and a Stake beside
-// it on the roll and joins them by buried cable.
+// Card 2 sends scouts out: a Survey post beside the core while it knows of no
+// enemy beacon seen lately and no Survey post of its own stands there. It is
+// funded before the pool, since a seat knows only what it has been told and
+// in the first rounds that may be nothing. A round raises one post beside the
+// core, so a round that sends scouts raises no guard post there and no raid.
+// Card 3 is the pool: a guard post beside the core, a raid on what it has
+// seen, the seams and vents it does not cover, the vents it can tap, and a
+// stepping stone toward what it cannot reach yet. Card 4 raises a Sentry
+// beside the core, facing away from where its own units walk, on the basic
+// rote, and on the kin-mark rote once the core is vouched. Card 5 vouches for
+// the core by hand once the Ledger has entered it. Card 6 underwrites the
+// core once its hand vouch holds and the pledge would cover an entered Stake
+// in its holding, so that Stake has Vouched in force while the core stands.
+// Card 7 puts the core and a Stake beside it on the roll and joins them by
+// buried cable. Card 8 arms the guns at the core: each kind on its basic rote
+// until the core is vouched (the core's gun's holds its fire), then stood
+// down, until the seat holds arming, when each takes its armed rote and
+// fires on a stranger inside the core's holding (M5's `study3`; a grade
+// listed twice takes the last rote the seat may install). Card 9 raises a
+// Proving House on the judgement line at its quietest vouched Stake once its
+// own fire has hit its own in the last Push. Card 10 scans every Stake where
+// a bench of its stands, to countersign the book there. Card 11 scans each
+// Stake of its own in doubt that its route passes, which clears the doubt;
+// it never walks out of its way for one, and never tampers. A card's place
+// orders only what the round funds: the guns', the network's, the pledge's
+// and the countersigns' steps always come last, in that order, the scans of
+// Stakes in doubt go in where the route passes them, and the House's comes
+// after them, at a second seal once they have sealed (a House at the core
+// at the route's start, behind the guns' step when that stands first); the
+// pledge is written only in a round after the vouch is on the core's record.
 //
 // How many places Easy weighs and how much of the segment its route fills are
 // the mind's, not the doctrine's: the same cards played by a harder mind look
@@ -31,14 +53,14 @@
   "schema_version": {"major": 1},
   "id": "easy",
   "title": "Easy",
-  "note": "Builds, guards and raids by what is worth the time; raises a Sentry and vouches for its core.",
+  "note": "Builds, guards and raids by what is worth the time; raises a Sentry, vouches for its core and pledges it for the Stakes around it; raises a Proving House once its own fire hits its own.",
   "cards": [
     {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "send scouts", "when": {"always": {}}, "play": {"survey_post": {}}},
     {"label": "what is worth the time", "when": {"always": {}}, "pool": {
       "order": "BEST_WORTH_FOR_TIME",
       "cards": [
         {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
-        {"label": "look again", "when": {"always": {}}, "play": {"survey_post": {}}},
         {"label": "raid", "when": {"always": {}}, "play": {"raid": {"target": "FRESH_OR_LAST_SEEN"}}},
         {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
         {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},
@@ -54,6 +76,33 @@
       ]
     }}},
     {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
-    {"label": "the network", "when": {"always": {}}, "play": {"network": {}}}
+    {"label": "pledge the core", "when": {"always": {}}, "play": {"underwrite": {"site": {"kind": "CORE"}}}},
+    {"label": "the network", "when": {"always": {}}, "play": {"network": {}}},
+    {"label": "arm the guns", "when": {"always": {}}, "play": {"arm_guns": {
+      "site": {"kind": "CORE"},
+      "guns": [
+        {"machine": "core", "rotes": [
+          {"grade": "UNKEYED", "rote": "core.basic"},
+          {"grade": "VOUCHED", "rote": "core.stand_down"},
+          {"grade": "VOUCHED", "rote": "core.armed"}
+        ]},
+        {"machine": "autocannon", "rotes": [
+          {"grade": "UNKEYED", "rote": "autocannon.basic"},
+          {"grade": "VOUCHED", "rote": "autocannon.stand_down"},
+          {"grade": "VOUCHED", "rote": "autocannon.armed"}
+        ]},
+        {"machine": "mortar", "rotes": [
+          {"grade": "UNKEYED", "rote": "mortar.basic"},
+          {"grade": "VOUCHED", "rote": "mortar.stand_down"},
+          {"grade": "VOUCHED", "rote": "mortar.armed"}
+        ]}
+      ]
+    }}},
+    {"label": "prove after own fire", "when": {"own_fire": {"count": {"op": "GE", "value": 1}}}, "play": {"raise_house": {
+      "site": {"kind": "QUIETEST_VOUCHED"},
+      "line": "JUDGEMENT"
+    }}},
+    {"label": "countersign", "when": {"always": {}}, "play": {"scan": {"site": {"kind": "BENCHES"}}}},
+    {"label": "clear doubt", "when": {"stake_in_doubt": {}}, "play": {"scan": {"site": {"kind": "DOUBTED"}}}}
   ]
 }

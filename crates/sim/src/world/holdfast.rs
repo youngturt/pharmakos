@@ -3,27 +3,39 @@
 
 //! The world's side of holdfast (S4's slice 2; [`crate::holdfast`];
 //! `docs/design/holdfast.md`): the press, the settlement's entry, the match
-//! setting's vouch on a founding Stake, and the challenge pass.
+//! setting's vouch on a founding Stake, the surety pass (M4) and the
+//! challenge pass.
 
 use super::World;
 use crate::events::{Emission, EventKind};
-use crate::holdfast::{Grade, Press, VouchedBy};
+use crate::holdfast::{Grade, HoldfastDrop, Press, VouchedBy, WardChange};
 use crate::ids::Row;
 use crate::interpreter::StepFailure;
 use crate::knowledge::{AssetId, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::tables::{BeaconId, QuarterTurns, SeatId, StructureId, StructureKind, UnitId};
 
-/// A Sentry that challenges on this beat: one standing, finished and of a
-/// seat, whose Stake is live and Vouched, and whose rote holds a card that
-/// reads a challenge.
+/// A gun that challenges on this beat (every gun from M3; decisions-log item
+/// 299): a structure gun standing, finished and of a seat, whose Stake is
+/// live, or a seat's core, whose gun runs off the bore; in either case Vouched
+/// in force at the beacon whose rote it runs, and that rote holding a card
+/// that reads a challenge.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Challenger {
-    pub(super) id: StructureId,
+    /// The gun: a structure's asset id, or the core's beacon's.
+    pub(super) id: AssetId,
+    /// Which machine it is.
+    pub(super) machine: crate::rote::Machine,
     pub(super) seat: u8,
     pub(super) at: [Fx; 3],
     pub(super) reach: Fx,
-    pub(super) facing: QuarterTurns,
+    /// The way a Sentry's arc faces; `None` for a gun that senses its whole
+    /// reach.
+    pub(super) facing: Option<QuarterTurns>,
+    /// Its own eyes ([`World::sensor_of`]; M7's `sense1a`): what it holds a
+    /// challenge through, never its seat's whole picture. `None` sees
+    /// nothing.
+    pub(super) eyes: Option<crate::sight::Sensor>,
 }
 
 impl World {
@@ -44,7 +56,202 @@ impl World {
         Some(crate::holdfast::grade_in_force(
             record,
             self.network.is_joined(row.index()),
+            self.wards.is_warded(row.index()),
         ))
+    }
+
+    /// Whether `beacon` was a ward at the last tick's end (M4, surety;
+    /// [`crate::holdfast::Wards`]): `false` for a beacon with no live row.
+    #[must_use]
+    pub fn is_warded(&self, beacon: BeaconId) -> bool {
+        self.beacons
+            .row_of(beacon)
+            .is_ok_and(|row| self.wards.is_warded(row.index()))
+    }
+
+    /// Whether `beacon` is a guarantor: it stands, of a seat, and its record
+    /// holds an underwrite on a hand vouch ([`crate::holdfast::is_guarantor`]).
+    #[must_use]
+    pub fn is_guarantor(&self, beacon: BeaconId) -> bool {
+        self.beacons
+            .row_of(beacon)
+            .is_ok_and(|row| self.guarantor_at(row.index()))
+    }
+
+    /// The guarantors whose holdings cover `beacon`, lowest id first (the
+    /// one `ward_covered` names first), when the beacon is a ward at the last
+    /// tick's end; empty
+    /// otherwise. The pass's own test ([`World::covers`]), read again from
+    /// the world as it stands, which is the world the last tick's end left
+    /// whenever a seat is told it.
+    #[must_use]
+    pub fn guarantors_of(&self, beacon: BeaconId) -> Vec<BeaconId> {
+        let Ok(row) = self.beacons.row_of(beacon) else {
+            return Vec::new();
+        };
+        let ward = row.index();
+        if !self.wards.is_warded(ward) {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        for guarantor in 0..self.beacons.ids().len() {
+            if self.covers(guarantor, ward)
+                && let Some(id) = self.beacons.ids().get(guarantor)
+            {
+                found.push(BeaconId::new(*id));
+            }
+        }
+        found.sort_unstable();
+        found
+    }
+
+    /// Whether the beacon at row `index` is a guarantor: it stands, of a
+    /// seat, and its record holds an underwrite on a hand vouch.
+    fn guarantor_at(&self, index: usize) -> bool {
+        self.beacons.stands(index)
+            && self
+                .beacons
+                .seats()
+                .get(index)
+                .is_some_and(|seat| SeatId::new(*seat).is_some())
+            && self
+                .beacons
+                .pressed()
+                .get(index)
+                .is_some_and(|record| crate::holdfast::is_guarantor(*record))
+    }
+
+    /// Whether the beacon at row `index` may be a ward of a guarantor of
+    /// `seat`: it stands, of that seat, the Ledger has entered it, and its
+    /// record holds no hand vouch (`holdfast.md`, section 7).
+    fn may_be_ward(&self, index: usize, seat: u8) -> bool {
+        if !self.beacons.stands(index) || self.beacons.seats().get(index) != Some(&seat) {
+            return false;
+        }
+        let unvouched = self
+            .beacons
+            .pressed()
+            .get(index)
+            .is_some_and(|record| *record & crate::holdfast::Pressed::VOUCHED == 0);
+        let entered = match (
+            self.beacons.ordinals().get(index),
+            self.seat_row(SeatId::new(seat)),
+        ) {
+            (Some(ordinal), Some(seat_index)) => {
+                self.holdfast.entered_of(seat_index).is_some_and(|entered| {
+                    crate::holdfast::may_vouch(self.match_state.first_round(), *ordinal, entered)
+                })
+            }
+            _ => false,
+        };
+        unvouched && entered
+    }
+
+    /// Whether the guarantor at row `guarantor` covers the beacon at row
+    /// `ward`: both of one seat, the first a guarantor, the second one that
+    /// may be a ward, and the second standing inside the first's holding (its
+    /// sphere, grown by a Resonance Spire as the ground it holds is).
+    fn covers(&self, guarantor: usize, ward: usize) -> bool {
+        if guarantor == ward || !self.guarantor_at(guarantor) {
+            return false;
+        }
+        let (Some(seat), Some(id), Some(at)) = (
+            self.beacons.seats().get(guarantor).copied(),
+            self.beacons.ids().get(guarantor).copied(),
+            self.beacons.positions().get(ward).copied(),
+        ) else {
+            return false;
+        };
+        self.may_be_ward(ward, seat)
+            && crate::mandate::Sphere::of(self, BeaconId::new(id))
+                .is_some_and(|sphere| sphere.holds_point(at))
+    }
+
+    /// The tick's surety pass, after the cable pass (M4; `holdfast.md`,
+    /// section 7): who is a ward is worked out again from the pressed
+    /// records, the Ledger's entry, the beacons' places and the guarantors'
+    /// holdings, and each change is told when `tell` ([`World::tell_wards`]).
+    /// It holds until the next tick's end, so a guarantor lost in one tick's
+    /// fighting drops its wards from the next.
+    pub(super) fn surety_pass(&mut self, tell: bool) {
+        let rows = self.beacons.ids().len();
+        let mut wards = core::mem::take(&mut self.wards);
+        wards.begin(rows);
+        for guarantor in 0..rows {
+            if !self.guarantor_at(guarantor) {
+                continue;
+            }
+            let (Some(seat), Some(id)) = (
+                self.beacons.seats().get(guarantor).copied(),
+                self.beacons.ids().get(guarantor).copied(),
+            ) else {
+                self.holdfast.count(HoldfastDrop::WardUnread);
+                continue;
+            };
+            let Some(sphere) = crate::mandate::Sphere::of(self, BeaconId::new(id)) else {
+                self.holdfast.count(HoldfastDrop::WardUnread);
+                continue;
+            };
+            for ward in 0..rows {
+                if ward != guarantor
+                    && self.may_be_ward(ward, seat)
+                    && self
+                        .beacons
+                        .positions()
+                        .get(ward)
+                        .is_some_and(|at| sphere.holds_point(*at))
+                {
+                    wards.cover_with(ward, BeaconId::new(id));
+                }
+            }
+        }
+        if tell {
+            self.tell_wards(&wards);
+        }
+        wards.forget_before();
+        self.wards = wards;
+    }
+
+    /// Tell each Stake whose ward-ness this pass changed: `ward_covered` for
+    /// one a guarantor now covers, and `ward_dropped` for one none covers now
+    /// while it stands with no hand vouch. A ward that fell is told by
+    /// `beacon_destroyed`, and one vouched by hand by `stake_vouched`.
+    fn tell_wards(&mut self, wards: &crate::holdfast::Wards) {
+        for change in wards.changes() {
+            let (row, kind, guarantor) = match change {
+                WardChange::Covered { row, by } => (row, EventKind::WardCovered, by),
+                WardChange::Dropped { row, was } => (row, EventKind::WardDropped, was),
+            };
+            let (Some(seat), Some(record), Some(beacon), Some(place)) = (
+                self.beacons
+                    .seats()
+                    .get(row)
+                    .map(|seat| SeatId::new(*seat))
+                    .filter(|seat| seat.is_some()),
+                self.beacons.pressed().get(row).copied(),
+                self.beacons.ids().get(row).copied(),
+                self.beacons.positions().get(row).copied(),
+            ) else {
+                self.holdfast.count(HoldfastDrop::WardUnread);
+                continue;
+            };
+            if !self.beacons.stands(row) || record & crate::holdfast::Pressed::VOUCHED != 0 {
+                continue;
+            }
+            let (Ok(guarantor), Ok(ward)) = (
+                AssetId::of_beacon(guarantor),
+                AssetId::of_beacon(BeaconId::new(beacon)),
+            ) else {
+                self.holdfast.count(HoldfastDrop::WardUnread);
+                continue;
+            };
+            let emission = Emission::of(kind)
+                .seat(seat)
+                .subject(ward)
+                .at(Position::from_array(place))
+                .value(i64::from(guarantor.raw()));
+            self.emit(self.tick, emission);
+        }
     }
 
     /// Whether the seat's network joins `beacon` to another Stake on the
@@ -136,8 +343,10 @@ impl World {
     ///
     /// [`StepFailure::NotEntered`] for a vouch at a beacon the Ledger has not
     /// entered ([`crate::holdfast::may_vouch`]),
-    /// [`StepFailure::NotVouchedByHand`] for a commission at a beacon whose
-    /// record holds no hand vouch ([`crate::holdfast::may_commission`]), and
+    /// [`StepFailure::NotVouchedByHand`] for a commission or an underwrite at
+    /// a beacon whose record holds no hand vouch
+    /// ([`crate::holdfast::may_commission`],
+    /// [`crate::holdfast::may_underwrite`]), a ward among them, and
     /// [`StepFailure::BeaconGone`] for a beacon with no live row; each
     /// presses nothing.
     pub(crate) fn commit_press(
@@ -159,6 +368,13 @@ impl World {
         // as far as this seat's orders go.
         if self.beacons.seats().get(index) != Some(&seat.raw()) {
             return Err(StepFailure::BeaconGone);
+        }
+        // A scan writes nothing to the record: it mends what it finds, ends a
+        // doubt, and where it finds nothing is the countersign (`study.md`
+        // section 3.8; [`World::scan`]).
+        if press == Press::Scan {
+            self.scan(beacon, meter);
+            return Ok(());
         }
         // A press the record already holds commits and changes nothing,
         // entered or not: a founding Stake the match setting vouched may be
@@ -182,7 +398,12 @@ impl World {
                     return Err(StepFailure::NotVouchedByHand);
                 }
             }
-            Press::Strike => {}
+            Press::Underwrite => {
+                if !crate::holdfast::may_underwrite(record) {
+                    return Err(StepFailure::NotVouchedByHand);
+                }
+            }
+            Press::Strike | Press::Scan => {}
         }
         let at = *self
             .beacons
@@ -199,6 +420,9 @@ impl World {
             Press::Vouch => (EventKind::StakeVouched, i64::from(VouchedBy::Press.id())),
             Press::Commission => (EventKind::StakeCommissioned, 0),
             Press::Strike => (EventKind::StakeStruck, 0),
+            Press::Underwrite => (EventKind::StakeUnderwritten, 0),
+            // Filed above and never written here.
+            Press::Scan => return Ok(()),
         };
         let mut emission = Emission::of(kind)
             .seat(seat)
@@ -271,44 +495,91 @@ impl World {
         }
     }
 
-    /// The Sentry at structure row `index`, when it challenges on this beat
-    /// ([`Challenger`]).
-    pub(super) fn challenger(&self, index: usize) -> Option<Challenger> {
-        let kind = StructureKind::from_id(*self.structures.kinds().get(index)?)?;
-        if !crate::rote::runs_a_rote(kind)
-            || *self.structures.building().get(index)?
-            || !self.structures.hit_points().get(index)?.is_alive()
-        {
-            return None;
-        }
-        let seat = *self.structures.seats().get(index)?;
-        if !SeatId::new(seat).is_some() {
-            return None;
-        }
-        let home = *self.structures.homes().get(index)?;
-        if !crate::power::beacon_is_live(self, home) || self.grade_in_force(home)? < Grade::Vouched
-        {
+    /// The gun `machine` names, when it challenges on this beat
+    /// ([`Challenger`]): a structure gun or a seat's core, by its asset id.
+    pub(super) fn challenger(&self, machine: AssetId) -> Option<Challenger> {
+        let row = machine.row().ok()?;
+        let index = row.index();
+        let (home, rote_machine, runs, seat, at, reach, facing) = match machine.tag() {
+            AssetId::TAG_STRUCTURE => {
+                if *self.structures.ids().get(index)? != machine.index() {
+                    return None;
+                }
+                let kind = StructureKind::from_id(*self.structures.kinds().get(index)?)?;
+                let rote_machine = crate::rote::Machine::of_kind(kind)?;
+                if *self.structures.building().get(index)?
+                    || !self.structures.hit_points().get(index)?.is_alive()
+                {
+                    return None;
+                }
+                let home = *self.structures.homes().get(index)?;
+                if !crate::power::beacon_is_live(self, home) {
+                    return None;
+                }
+                let facing = if rote_machine.has_arc() {
+                    Some(QuarterTurns::new(u32::from(
+                        *self.structures.rotations().get(index)?,
+                    ))?)
+                } else {
+                    None
+                };
+                (
+                    home,
+                    rote_machine,
+                    self.structure_runs(index),
+                    *self.structures.seats().get(index)?,
+                    *self.structures.positions().get(index)?,
+                    self.rules.structure(kind)?.weapon?.range(),
+                    facing,
+                )
+            }
+            AssetId::TAG_BEACON => {
+                let beacon = BeaconId::new(machine.index());
+                let seat = *self.beacons.seats().get(index)?;
+                // A core's gun runs off the bore: it is never shed, so it
+                // reads no live check (spec section 5).
+                if *self.beacons.ids().get(index)? != machine.index()
+                    || crate::power::core_of(self, SeatId::new(seat)) != Some(beacon)
+                    || !self.beacons.hit_points().get(index)?.is_alive()
+                {
+                    return None;
+                }
+                (
+                    beacon,
+                    crate::rote::Machine::Core,
+                    self.core_runs(index),
+                    seat,
+                    *self.beacons.positions().get(index)?,
+                    self.rules.core_weapon().range(),
+                    None,
+                )
+            }
+            _ => return None,
+        };
+        if !SeatId::new(seat).is_some() || self.grade_in_force(home)? < Grade::Vouched {
             return None;
         }
         let challenges = (0..crate::rote::MAX_ROTE_CARDS)
-            .map_while(|place| self.rotes.card(home, kind, place))
+            .map_while(|place| self.rotes.card(home, rote_machine, runs, place))
             .any(|card| card.when.challenges());
         if !challenges {
             return None;
         }
-        let weapon = self.rules.structure(kind)?.weapon?;
         Some(Challenger {
-            id: StructureId::new(*self.structures.ids().get(index)?),
+            id: machine,
+            machine: rote_machine,
             seat,
-            at: *self.structures.positions().get(index)?,
-            reach: weapon.range(),
-            facing: QuarterTurns::new(u32::from(*self.structures.rotations().get(index)?))?,
+            at,
+            reach,
+            facing,
+            eyes: self.sensor_of(machine),
         })
     }
 
     /// Whether the unit at `row` is a contact `challenger` may hold a
-    /// challenge on: alive and of a seat, inside its arc and reach, and seen
-    /// by its seat (the sight seam, radius-only).
+    /// challenge on: alive and of a seat, inside its sensor's cover and its
+    /// reach, and seen by its own eyes (radius and line of sight,
+    /// [`crate::sight`]; M7's `sense1a`).
     pub(super) fn holds_contact(&self, challenger: &Challenger, row: Row) -> bool {
         let index = row.index();
         let (Some(seat), Some(hp), Some(at)) = (
@@ -320,9 +591,15 @@ impl World {
         };
         hp.is_alive()
             && SeatId::new(*seat).is_some()
-            && crate::rote::in_quarter(challenger.facing, challenger.at, *at)
+            && challenger
+                .facing
+                .is_none_or(|facing| crate::rote::in_quarter(facing, challenger.at, *at))
             && Sq::between(challenger.at, *at) <= Sq::of_radius(challenger.reach)
-            && self.seen_by(challenger.seat, *at)
+            && self.unit_target(index).is_some_and(|target| {
+                challenger
+                    .eyes
+                    .is_some_and(|eyes| self.sensor_sees(&eyes, target))
+            })
     }
 
     /// Whether the unit at `row` is the challenger's own seat's Keybearer
@@ -334,25 +611,35 @@ impl World {
             && self.units.kinds().get(row.index()) == Some(&crate::tables::UnitKind::Commander.id())
     }
 
-    /// Whether a held challenge still stands on this beat: its Sentry still
-    /// challenges and its contact is still one it may hold.
+    /// Whether the unit at `row` is of the challenger's own seat and carries
+    /// the kin tag (M5's `study1k`): a friend the machine knows at once,
+    /// with no challenge wait (`study.md` section 3.1). A challenger runs
+    /// only where Vouched is in force ([`World::challenger`]), which is the
+    /// grade the tag asks for, so it is put no challenge, takes no slot, and
+    /// reads as answered ([`World::read_card`]'s `answered` arm).
+    fn is_known_kin(&self, challenger: &Challenger, row: Row) -> bool {
+        self.units.seats().get(row.index()) == Some(&challenger.seat)
+            && self.units.kin_tags().get(row.index()) == Some(&true)
+    }
+
+    /// Whether a held challenge still stands on this beat: its machine still
+    /// challenges and its contact is still one it may hold, and is not a
+    /// tagged unit of its seat, which it knows without one.
     fn challenge_stands(&self, row: &crate::holdfast::ChallengeRow) -> bool {
-        let Ok(sentry) = self.structures.row_of(StructureId::new(row.sentry)) else {
-            return false;
-        };
-        let Some(challenger) = self.challenger(sentry.index()) else {
+        let Some(challenger) = self.challenger(AssetId::new(row.machine)) else {
             return false;
         };
         let Ok(unit) = self.units.row_of(UnitId::new(row.unit)) else {
             return false;
         };
-        self.holds_contact(&challenger, unit)
+        self.holds_contact(&challenger, unit) && !self.is_known_kin(&challenger, unit)
     }
 
     /// The challenge pass, once a tick in a Push, before any gun fires
     /// (`holdfast.md`, section 4): drop every challenge that no longer stands,
-    /// then let each challenging Sentry, in the structure table's order,
-    /// challenge each contact its motion sensor reads on this beat. A
+    /// then let each challenging gun, the structure table's in its order and
+    /// then the cores in the beacon table's, challenge each contact its
+    /// motion sensor reads on this beat. A
     /// challenge put now is read no sooner than the rules table's
     /// `structures.sentry_challenge_ms` later, so it is read only from an
     /// earlier beat.
@@ -366,14 +653,23 @@ impl World {
         table.keep_challenges(|row| self.challenge_stands(row));
         let mut rows = core::mem::take(&mut self.fire_rows);
         let structures = crate::math::index::row(self.structures.len());
-        let mut index = 0_usize;
-        while index < structures {
-            if let Some(challenger) = self.challenger(index) {
+        let beacons = crate::math::index::row(self.beacons.len());
+        let structure_ids = (0..structures).filter_map(|index| {
+            let id = StructureId::new(*self.structures.ids().get(index)?);
+            AssetId::of_structure(id).ok()
+        });
+        let core_ids = (0..beacons).filter_map(|index| {
+            let id = BeaconId::new(*self.beacons.ids().get(index)?);
+            AssetId::of_beacon(id).ok()
+        });
+        for machine in structure_ids.chain(core_ids) {
+            if let Some(challenger) = self.challenger(machine) {
                 self.units_within(challenger.at, challenger.reach, &mut rows);
                 for row in &rows {
                     if self.holds_contact(&challenger, *row)
                         && self.moved_this_beat(*row)
                         && !self.is_spared_keybearer(&challenger, *row)
+                        && !self.is_known_kin(&challenger, *row)
                         && let Some(unit) = self.units.id_of(*row)
                         && let Some(at) = self.units.positions().get(row.index())
                     {
@@ -387,7 +683,6 @@ impl World {
                     }
                 }
             }
-            index = index.saturating_add(1);
         }
         rows.clear();
         self.fire_rows = rows;
@@ -406,54 +701,59 @@ impl World {
 
     /// Tell that the challenge `row` has run its time (`challenge_read`):
     /// whether its contact answered, which is whether the contact is of the
-    /// Sentry's own seat, as a card reads it. A row whose Sentry or contact
-    /// the tables no longer hold tells nothing, and nor does one whose
-    /// Sentry's id names no asset: [`World::challenge_stands`] kept it only
-    /// because both stand, so neither is reached, and a line is never told
-    /// without its Sentry.
+    /// machine's own seat, as a card reads it. A row whose machine no longer
+    /// challenges or whose contact the tables no longer hold tells nothing:
+    /// [`World::challenge_stands`] kept it only because both stand, so
+    /// neither is reached, and a line is never told without its machine.
     fn tell_read(&mut self, row: &crate::holdfast::ChallengeRow) {
-        let (Ok(sentry), Ok(unit)) = (
-            self.structures.row_of(StructureId::new(row.sentry)),
+        let (Some(challenger), Ok(unit)) = (
+            self.challenger(AssetId::new(row.machine)),
             self.units.row_of(UnitId::new(row.unit)),
         ) else {
             return;
         };
-        let (Some(seat), Some(at), Some(contact_seat), Some(contact_kind)) = (
-            self.structures.seats().get(sentry.index()).copied(),
-            self.structures.positions().get(sentry.index()).copied(),
+        let (Some(contact_seat), Some(kind)) = (
             self.units.seats().get(unit.index()).copied(),
-            self.units.kinds().get(unit.index()).copied(),
+            self.unit_kind_at(unit.index()),
         ) else {
             return;
         };
-        let Ok(asset) = AssetId::of_structure(StructureId::new(row.sentry)) else {
-            return;
-        };
         let value = crate::events::ChallengeRead {
-            answered: contact_seat == seat,
-            contact_kind,
+            answered: contact_seat == challenger.seat,
+            contact: crate::events::ContactKind::Unit(kind),
             contact_seat: SeatId::new(contact_seat),
+            machine: challenger.machine,
         }
         .value();
         let emission = Emission::of(EventKind::ChallengeRead)
-            .seat(SeatId::new(seat))
-            .subject(asset)
-            .at(Position::from_array(at))
+            .seat(SeatId::new(challenger.seat))
+            .subject(challenger.id)
+            .at(Position::from_array(challenger.at))
             .value(value);
         self.emit(self.tick, emission);
     }
 
-    /// Forget the challenges and told skips of every Sentry that no longer
-    /// stands, so the table holds rows only for live Sentries and a reused
-    /// row never inherits one.
-    pub(super) fn forget_fallen_sentries(&mut self) {
+    /// Forget the challenges and told skips of every machine that no longer
+    /// stands (a structure gun, or a core's beacon), so the table holds rows
+    /// only for live machines and a reused row never inherits one.
+    pub(super) fn forget_fallen_machines(&mut self) {
         let mut table = core::mem::take(&mut self.holdfast);
-        table.forget_sentries(|raw| {
-            self.structures
-                .row_of(StructureId::new(raw))
-                .ok()
-                .and_then(|row| self.structures.hit_points().get(row.index()))
-                .is_none_or(|hp| !hp.is_alive())
+        table.forget_machines(|raw| {
+            let machine = AssetId::new(raw);
+            let hp = match machine.tag() {
+                AssetId::TAG_STRUCTURE => self
+                    .structures
+                    .row_of(StructureId::new(machine.index()))
+                    .ok()
+                    .and_then(|row| self.structures.hit_points().get(row.index())),
+                AssetId::TAG_BEACON => self
+                    .beacons
+                    .row_of(BeaconId::new(machine.index()))
+                    .ok()
+                    .and_then(|row| self.beacons.hit_points().get(row.index())),
+                _ => None,
+            };
+            hp.is_none_or(|hp| !hp.is_alive())
         });
         self.holdfast = table;
     }

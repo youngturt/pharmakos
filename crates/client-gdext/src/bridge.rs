@@ -75,12 +75,13 @@ use crate::director::Director;
 use crate::editor::Action;
 use crate::editor::{CardEdit, RuleEditRefusal, RuleNamed};
 use crate::editor_view::{
-    instance_dictionary, meter_dictionary, name_into, recap_dictionary, rows_array,
+    instance_dictionary, look_age_into, meter_dictionary, name_into, recap_dictionary, rows_array,
     rows_of_report_text, rule_list_dictionary, state_dictionary, target_of, vocabulary_dictionary,
 };
-use crate::engine::ChunkRenderer;
+use crate::engine::{ChunkRenderer, GROUND_LAYER};
 use crate::error::BridgeError;
-use crate::pacer::WallClock;
+use crate::homecoming::Homecomings;
+use crate::pacer::{WallClock, clock_text};
 use crate::panics::PanicCounter;
 use crate::playtest::{self, Another, CameraMove, ExportFailure, Recorder, Understood};
 use crate::rig::{Answer, EventRow, LullLengths, MatchPreset, Phase, PresetCheck, Rig, Speaker};
@@ -89,7 +90,10 @@ use crate::sound::Ear;
 use crate::surface::{ColourQuantisation, Surface, SurfaceProbe};
 use crate::upload::{DEFAULT_UPLOAD_PATH, ResidentSurface, UploadCounters, UploadPath, Uploader};
 use crate::variant::{int_variant, json_to_variant, text_or_empty};
-use crate::view::{self, Applied, Entity, ViewModel};
+use crate::view::{
+    self, Applied, Entity, EntityKind, Look, News, Remembered, RememberedKind, Study, Tampering,
+    TestSwitch, ViewModel,
+};
 
 /// The bridge node. One per client; the scenes hold it and GDScript calls it.
 #[derive(GodotClass)]
@@ -132,6 +136,14 @@ pub struct PharmakosBridge {
     /// The match's sounds (`crate::sound`): the cues heard from the feed's rows and each
     /// complete view the bridge takes, waiting for `sound_cues`.
     ear: Ear,
+    /// The homecomings told in this Push (`crate::homecoming`): what the ear, the director and the
+    /// vista's ring are each handed once.
+    homecomings: Homecomings,
+    /// The veil over ground never seen (`crate::veil`).
+    veil: crate::veil::Veil,
+    /// The lobby's switch for how each round's Lull opens the editor (M4's `draft2`): kept
+    /// across matches and handed to each match's editor at `watch_begin`.
+    round_opens: crate::steward_draft::RoundOpens,
 }
 
 impl fmt::Debug for PharmakosBridge {
@@ -170,6 +182,9 @@ impl INode3D for PharmakosBridge {
             narrator: crate::narrator::Narrator::default(),
             watching: crate::narrator::Watching::default(),
             ear: Ear::default(),
+            homecomings: Homecomings::default(),
+            veil: crate::veil::Veil::default(),
+            round_opens: crate::steward_draft::RoundOpens::default(),
         }
     }
 
@@ -332,7 +347,7 @@ impl PharmakosBridge {
             let vertices = surface.vertex_count();
             let indices = surface.indices().len();
             if let Some(renderer) = renderer.as_mut() {
-                renderer.upload(index, [origin.x, origin.y, origin.z], &surface)?;
+                renderer.upload(index, [origin.x, origin.y, origin.z], &surface, false)?;
             }
             Ok::<(usize, usize), BridgeError>((vertices, indices))
         });
@@ -543,6 +558,7 @@ impl PharmakosBridge {
                         view::chunk_slot(chunk),
                         corner.map(|value| value as f32),
                         &surface,
+                        true,
                     )?;
                 }
                 uploaded = uploaded.checked_add(1).ok_or(BridgeError::CountOverflow {
@@ -564,6 +580,43 @@ impl PharmakosBridge {
             }
             Some(Err(error)) => godot_error!("[pharmakos] view_drain: {error}"),
             None => {}
+        }
+        report
+    }
+
+    /// Moves the changed chunks' cross-fades and the veil's on by `delta` seconds (`crate::fade`;
+    /// M7's `sense4-news` and `sense4-ground`), infinite ones to their end, and returns how many
+    /// chunks go on.
+    #[func]
+    fn view_fade(&mut self, delta: f32) -> Variant {
+        let _ = self.panics.guard("veil_fade", || self.veil.advance(delta));
+        let Some(mut renderer) = self.renderer.take() else {
+            return count_of(0);
+        };
+        let fading = self
+            .panics
+            .guard_or("view_fade", 0, || renderer.advance(delta));
+        self.renderer = Some(renderer);
+        count_of(fading)
+    }
+
+    /// The veil over ground never seen, where it changed since this was last asked, else empty
+    /// (M7's `sense4-ground`): `across` and `down`, its picture's size in pixels, a pixel a cell
+    /// with a border of one, 0 where there is none to draw; `pixels`, two bytes each, white and how
+    /// much is veiled; `first`, whether these are a match's first cells; `cell`, the columns of the
+    /// map a cell is wide; and `layer`, the render layer the ground is on.
+    #[func]
+    fn view_veil(&mut self) -> VarDictionary {
+        let mut report = VarDictionary::new();
+        let picture = self.panics.guard("view_veil", || self.veil.picture());
+        if let Some(Some(picture)) = picture {
+            report.set(&"across".to_variant(), &count_of(picture.across));
+            report.set(&"down".to_variant(), &count_of(picture.down));
+            let pixels = PackedByteArray::from(picture.pixels.as_slice());
+            report.set(&"pixels".to_variant(), &pixels.to_variant());
+            report.set(&"first".to_variant(), &picture.first.to_variant());
+            report.set(&"cell".to_variant(), &view::CELL_COLUMNS.to_variant());
+            report.set(&"layer".to_variant(), &GROUND_LAYER.to_variant());
         }
         report
     }
@@ -592,12 +645,20 @@ impl PharmakosBridge {
             .guard("watch_begin", || self.playtest.match_begun());
         let mut rig = Rig::new();
         rig.set_lull_length(self.lulls);
+        rig.editor_mut().set_round_opens(self.round_opens);
         self.rig = Some(rig);
         // A new match: the next complete view is what is there, not what happened.
         let _ = self.panics.guard("sound_forget", || self.ear.forget());
         // And nothing of the last match is on screen or waits to be.
         self.narrator = crate::narrator::Narrator::default();
         self.watching = crate::narrator::Watching::default();
+        self.homecomings = Homecomings::default();
+        // Its ground is drawn at once, not faded in from the last match's.
+        if let Some(mut renderer) = self.renderer.take() {
+            let _ = self.panics.guard("fade_forget", || renderer.match_begun());
+            self.renderer = Some(renderer);
+        }
+        let _ = self.panics.guard("veil_forget", || self.veil.match_begun());
     }
 
     /// Connection `link` (0 admin, 1 seat) is open.
@@ -757,7 +818,8 @@ impl PharmakosBridge {
     /// Reads one text frame from connection `link`.
     ///
     /// Returns `phase`, `phase_changed`, `events` (new event-list rows, each a dictionary
-    /// `{clock, kind, text, ledger, line}`: `event_row_dictionary`),
+    /// `{clock, kind, text, ledger, line}`: `event_row_dictionary`), `homecomings` (the voxel of
+    /// each Stake news was brought to in a watched Push, once each: `crate::homecoming`),
     /// `error` (the gateway's refusal, empty when there was none) and, for a `get_view`
     /// answer, `view`: what `view_apply` returns for the same result. An empty dictionary
     /// means the frame could not be read, and the reason is in the log. A `link` no connection
@@ -818,7 +880,10 @@ impl PharmakosBridge {
             let _ = self.panics.guard("sound_rebase", || self.ear.rebase());
         }
         if phase_changed && phase == Phase::Push.name() {
-            let _ = self.panics.guard("sound_push", || self.ear.push_began());
+            let _ = self.panics.guard("sound_push", || {
+                self.ear.push_began();
+                self.homecomings.push_began();
+            });
         }
         let now = self.wall.now_us();
         let _ = self
@@ -836,6 +901,7 @@ impl PharmakosBridge {
         let _ = self.panics.guard("narrator_rows", || {
             self.narrator.rows(now, &events, hearing);
         });
+        let stakes = self.news_came_home(now, &events, hearing);
         let mut report = VarDictionary::new();
         report.set(&"phase".to_variant(), &phase.to_variant());
         report.set(&"phase_changed".to_variant(), &phase_changed.to_variant());
@@ -844,6 +910,7 @@ impl PharmakosBridge {
             rows.push(&event_row_dictionary(row).to_variant());
         }
         report.set(&"events".to_variant(), &rows.to_variant());
+        report.set(&"homecomings".to_variant(), &stakes.to_variant());
         report.set(
             &"error".to_variant(),
             &text_or_empty(error.as_deref()).to_variant(),
@@ -988,7 +1055,9 @@ impl PharmakosBridge {
     }
 
     /// A human command to the rig: `speed` (with the speed as `value`), `skip`, `ready`,
-    /// `end_lull` or `end_recap`. Returns whether it was taken.
+    /// `end_lull`, `end_recap` or `test_view` (the test switch, on where `value` is 1 and off
+    /// where it is 0; taken only where the last view said there is one). Returns whether it was
+    /// taken.
     #[func]
     fn watch_command(&mut self, command: GString, value: i64) -> bool {
         let Some(rig) = self.rig.as_mut() else {
@@ -1027,6 +1096,11 @@ impl PharmakosBridge {
                     rig.end_recap();
                     true
                 }
+                "test_view" => match value {
+                    0 => rig.ask_test_view(false),
+                    1 => rig.ask_test_view(true),
+                    _ => false,
+                },
                 _ => false,
             })
     }
@@ -1946,8 +2020,9 @@ impl PharmakosBridge {
     /// click anchors the vocabulary's blueprint `which`), `remove_target` (the detail's target
     /// `which`), `queue` (queue the vocabulary's blueprint `which`), `clear_list` (empty the
     /// detail's list `which`, S3's `edlists`) or `install_rote` (install the vocabulary's rote
-    /// `which`, decisions-log item 255); and with no entry, `vouch`, `commission` and `strike`
-    /// (a press by hand, S4's slices 2 and 3).
+    /// `which`, decisions-log item 255); and with no entry, `vouch`, `commission`, `strike` and
+    /// `underwrite` (a press by hand, S4's slices 2 and 3 and M4's surety) and `scan` (a scan by
+    /// hand, M6's `tamp4b`).
     #[func]
     fn editor_visit_row(&mut self, beacon: GString, row: GString, which: i64) -> bool {
         let Some(rig) = self.rig.as_mut() else {
@@ -1971,6 +2046,12 @@ impl PharmakosBridge {
                     .is_ok(),
                 (Ok(_), "strike") => editor
                     .press(&beacon, crate::targeting::PressKind::Strike)
+                    .is_ok(),
+                (Ok(_), "underwrite") => editor
+                    .press(&beacon, crate::targeting::PressKind::Underwrite)
+                    .is_ok(),
+                (Ok(_), "scan") => editor
+                    .press(&beacon, crate::targeting::PressKind::Scan)
                     .is_ok(),
                 (Ok(_), _) => refused(editor, RuleEditRefusal::NotThisEditor),
             }
@@ -2053,6 +2134,184 @@ impl PharmakosBridge {
                 .panics
                 .guard("editor_save_notes", || rig.editor_mut().save_notes(&notes));
         }
+    }
+
+    /// The lobby's switch (M4's `draft2`): `true` opens each round's Lull on the seat's own
+    /// Steward's draft, `false` blank (decisions-log item 290 (3)'s "start blank"). From the
+    /// next round on; the text on screen stays. Kept across matches, each handed it at
+    /// `watch_begin`.
+    #[func]
+    fn editor_set_opens_on_draft(&mut self, on_draft: bool) {
+        self.round_opens = if on_draft {
+            crate::steward_draft::RoundOpens::StewardDraft
+        } else {
+            crate::steward_draft::RoundOpens::Blank
+        };
+        let opens = self.round_opens;
+        if let Some(rig) = self.rig.as_mut() {
+            let _ = self.panics.guard("editor_set_opens_on_draft", || {
+                rig.editor_mut().set_round_opens(opens);
+            });
+        }
+    }
+
+    /// The lobby's switch as the bridge holds it, to hand to the next match's editor:
+    /// `true` opens each round on the Steward's draft, `false` blank.
+    #[func]
+    fn editor_opens_on_draft(&self) -> bool {
+        self.round_opens == crate::steward_draft::RoundOpens::StewardDraft
+    }
+
+    /// Redraft: open the seat's own Steward's draft for this Lull in place of the text on
+    /// screen, which Undo gives back (M4's `draft2`). What came of it is on the status line.
+    #[func]
+    fn editor_redraft(&mut self) {
+        if let Some(rig) = self.rig.as_mut() {
+            let _ = self
+                .panics
+                .guard("editor_redraft", || rig.editor_mut().redraft());
+        }
+    }
+
+    /// Last round's orders: open the orders carried into this round in place of the text on
+    /// screen, which Undo gives back. `false` when nothing was asked: why is on the status
+    /// line.
+    #[func]
+    fn editor_open_last_round(&mut self) -> bool {
+        let Some(rig) = self.rig.as_mut() else {
+            return false;
+        };
+        self.panics.guard_or("editor_open_last_round", false, || {
+            rig.editor_mut().open_last_round()
+        })
+    }
+
+    /// A `get_steward_draft` answer's text read with no gateway behind it, as the editor reads
+    /// one, as the panel's `steward_draft` key draws it: what the client check draws from a
+    /// fixture. A refused or unreadable answer is `{state: failed, failed: unreadable,
+    /// detail}`.
+    #[func]
+    fn editor_steward_draft_of_response(&mut self, text: GString) -> VarDictionary {
+        let text = text.to_string();
+        let draft = match crate::steward_draft::drafted_of_text(&text) {
+            Ok(drafted) => crate::steward_draft::StewardDraft::Drafted(drafted),
+            Err(error) => crate::steward_draft::StewardDraft::Failed(
+                crate::editor::ReadFailed::Unreadable(error.to_string()),
+            ),
+        };
+        crate::editor_view::steward_draft_dictionary(
+            &draft,
+            crate::steward_draft::RoundOpens::StewardDraft,
+            false,
+        )
+    }
+
+    /// A `get_steward` answer's text read with no gateway behind it, as the panel's
+    /// `own_steward` key draws it (M4's `stew1`): what the client check draws from a fixture.
+    /// A refused or unreadable answer is `{state: failed, failed: unreadable, detail}`. No
+    /// door is open behind it, so its controls take no click.
+    #[func]
+    fn editor_own_steward_of_response(&mut self, text: GString) -> VarDictionary {
+        let mut editor = crate::editor::Editor::default();
+        match crate::steward::steward_list_of_text(&text.to_string()) {
+            Ok(list) => {
+                editor.show_steward(list);
+                crate::editor_view::own_steward_dictionary(&editor)
+            }
+            Err(error) => {
+                let mut out = crate::editor_view::own_steward_dictionary(&editor);
+                out.set(&"state".to_variant(), &"failed".to_variant());
+                out.set(&"failed".to_variant(), &"unreadable".to_variant());
+                out.set(&"detail".to_variant(), &error.to_string().to_variant());
+                out
+            }
+        }
+    }
+
+    /// Chip `chip` of the Steward's rendering `rendering` (drawn with `pointer`) took its
+    /// `which`th value as sent: one `patch_doctrine` (M4's `stew1`). `false` when nothing was
+    /// asked: the refusal is on the status line.
+    #[func]
+    fn editor_steward_choose(
+        &mut self,
+        chip: i64,
+        rendering: i64,
+        pointer: GString,
+        which: i64,
+    ) -> bool {
+        let Some(rig) = self.rig.as_mut() else {
+            return false;
+        };
+        let pointer = pointer.to_string();
+        self.panics.guard_or("editor_steward_choose", false, || {
+            let editor = rig.editor_mut();
+            match (
+                usize::try_from(chip),
+                u64::try_from(rendering),
+                usize::try_from(which),
+            ) {
+                (Ok(chip), Ok(rendering), Ok(which)) => editor
+                    .steward_choose(chip, rendering, &pointer, which)
+                    .is_ok(),
+                (Err(_), _, _) => refused(editor, RuleEditRefusal::NoSuchChip),
+                (_, Err(_), _) => refused(editor, RuleEditRefusal::RenderingOutOfRange),
+                (_, _, Err(_)) => refused(editor, RuleEditRefusal::NoSuchValue),
+            }
+        })
+    }
+
+    /// A control of card `card` of the Steward's rendering `rendering` (drawn with `pointer`):
+    /// `edit` (`earlier`, `later`, `copy` or `remove`), one `patch_doctrine`.
+    #[func]
+    fn editor_steward_card(
+        &mut self,
+        card: i64,
+        pointer: GString,
+        rendering: i64,
+        edit: GString,
+    ) -> bool {
+        let Some(rig) = self.rig.as_mut() else {
+            return false;
+        };
+        let (pointer, edit) = (pointer.to_string(), edit.to_string());
+        self.panics.guard_or("editor_steward_card", false, || {
+            let editor = rig.editor_mut();
+            match (
+                usize::try_from(card),
+                u64::try_from(rendering),
+                CardEdit::named(&edit),
+            ) {
+                (Ok(card), Ok(rendering), Some(edit)) => {
+                    editor.steward_card(card, rendering, &pointer, edit).is_ok()
+                }
+                (Err(_), _, _) => refused(editor, RuleEditRefusal::NoSuchCard),
+                (_, Err(_), _) => refused(editor, RuleEditRefusal::RenderingOutOfRange),
+                (_, _, None) => refused(editor, RuleEditRefusal::NotThisEditor),
+            }
+        })
+    }
+
+    /// Undo the latest edit of the Steward.
+    #[func]
+    fn editor_doctrine_undo(&mut self) -> bool {
+        let Some(rig) = self.rig.as_mut() else {
+            return false;
+        };
+        self.panics.guard_or("editor_doctrine_undo", false, || {
+            rig.editor_mut().doctrine_undo().is_ok()
+        })
+    }
+
+    /// Save the Steward to the player's own library as `id`, titled `title`, both as typed.
+    #[func]
+    fn editor_save_doctrine(&mut self, id: GString, title: GString) -> bool {
+        let Some(rig) = self.rig.as_mut() else {
+            return false;
+        };
+        let (id, title) = (id.to_string(), title.to_string());
+        self.panics.guard_or("editor_save_doctrine", false, || {
+            rig.editor_mut().save_doctrine(&id, &title).is_ok()
+        })
     }
 
     /// Keep the playbook on screen as this seat's editor draft.
@@ -2459,6 +2718,10 @@ impl PharmakosBridge {
                 .panics
                 .guard("sound_view", || self.ear.view(model.entities(), hearing));
         }
+        // The cells seen come on a completing page, and one without them leaves the veil as it is.
+        if let Some(cells) = &applied.seen_cells {
+            let _ = self.panics.guard("veil_view", || self.veil.take(cells));
+        }
         // A page that changed the grid built it (`ViewModel::apply`), so the grid is there.
         if applied.grid_changed
             && let Some(grid) = model.grid()
@@ -2479,12 +2742,29 @@ impl PharmakosBridge {
         report.set(&"queued".to_variant(), &count_of(applied.queued));
         report.set(&"pending".to_variant(), &count_of(model.pending()));
         report.set(&"held".to_variant(), &count_of(model.held()));
+        // The test switch as sent: no key where the match has none (M7's `sense4-own`).
+        match applied.test_switch {
+            TestSwitch::None => {}
+            TestSwitch::Off => report.set(&"test_view".to_variant(), &false.to_variant()),
+            TestSwitch::On => report.set(&"test_view".to_variant(), &true.to_variant()),
+        }
+        for (key, phase) in [("in_push", Phase::Push), ("in_lull", Phase::Lull)] {
+            report.set(&key.to_variant(), &(applied.phase == phase).to_variant());
+        }
+        if let Some(rig) = self.rig.as_mut() {
+            rig.view_told(applied.test_switch);
+        }
         if applied.complete {
             let mut entities = VarArray::new();
             for entity in model.entities() {
                 entities.push(&entity_dictionary(entity).to_variant());
             }
             report.set(&"entities".to_variant(), &entities.to_variant());
+            let mut remembered = VarArray::new();
+            for contact in model.remembered() {
+                remembered.push(&remembered_dictionary(contact).to_variant());
+            }
+            report.set(&"remembered".to_variant(), &remembered.to_variant());
             // Every route the editor draws starts where the seat's commander stands.
             if let Some(rig) = self.rig.as_mut() {
                 let seen = model.entities();
@@ -2681,12 +2961,31 @@ impl PharmakosBridge {
             .as_ref()
             .is_some_and(|rig| rig.phase() == Phase::Push && !rig.skipping())
     }
+
+    /// Hands the homecomings among `rows` to the director and the ear, and returns the voxel of
+    /// each one's Stake.
+    fn news_came_home(&mut self, now: u64, rows: &[EventRow], hearing: bool) -> VarArray {
+        let homecomings = self.panics.guard_or("homecoming_rows", Vec::new(), || {
+            let homecomings = self.homecomings.rows(rows, hearing);
+            self.director.homecomings(now, &homecomings);
+            self.ear.homecomings(&homecomings);
+            homecomings
+        });
+        let mut stakes = VarArray::new();
+        for home in homecomings {
+            let [x, y, z] = home.stake;
+            stakes.push(&Vector3i::new(x, y, z).to_variant());
+        }
+        stakes
+    }
 }
 
 /// One event-list row as a dictionary: `clock`, `kind`, `text` as the feed sent them,
 /// `ledger` (whether it is one of the Ledger's memos, which the lobby draws under the
 /// Ledger's speaker word), `line`, the row as an ordinary event's is drawn, and `at`, the
-/// voxel where it happened as the feed told it, present only where the feed told one.
+/// voxel where it happened as the feed told it, present only where the feed told one; and, on a
+/// row told later than it was seen, `late` and, where it was brought to one of the seat's Stakes,
+/// that Stake's voxel, `told_at`.
 fn event_row_dictionary(row: &EventRow) -> VarDictionary {
     let mut one = VarDictionary::new();
     one.set(&"clock".to_variant(), &row.clock.to_variant());
@@ -2705,7 +3004,106 @@ fn event_row_dictionary(row: &EventRow) -> VarDictionary {
     if let Some(caption) = &row.caption {
         one.set(&"caption".to_variant(), &caption.to_variant());
     }
+    if row.late {
+        one.set(&"late".to_variant(), &true.to_variant());
+    }
+    if let Some([x, y, z]) = row.told_at {
+        one.set(
+            &"told_at".to_variant(),
+            &Vector3i::new(x, y, z).to_variant(),
+        );
+    }
     one
+}
+
+/// A Stake's study as GDScript reads it (M5's `study4`), each fact as sent: `run`, the run as
+/// the pacer's `m:ss` (`clock_text`, a drawing of the milliseconds sent), only where the view
+/// sent one; `standing` by name; in a Push only, `countersigned`, `book` by name and
+/// `challenges_passed`; and `proof`, one `{line, kept, loose}` a bench in the order sent, the
+/// two figures as the decimal text of what was sent, so a figure past GDScript's integers is
+/// drawn whole rather than converted.
+fn study_dictionary(study: &Study) -> VarDictionary {
+    let mut drawn = VarDictionary::new();
+    if let Some(run_ms) = study.run_ms {
+        drawn.set(
+            &"run".to_variant(),
+            &clock_text(u64::from(run_ms)).to_variant(),
+        );
+    }
+    drawn.set(
+        &"standing".to_variant(),
+        &study.standing.name().to_variant(),
+    );
+    if let Some(push) = study.push {
+        drawn.set(
+            &"countersigned".to_variant(),
+            &push.countersigned.to_variant(),
+        );
+        drawn.set(&"book".to_variant(), &push.book.name().to_variant());
+        drawn.set(
+            &"challenges_passed".to_variant(),
+            &i64::from(push.challenges_passed).to_variant(),
+        );
+    }
+    let mut proof = VarArray::new();
+    for bench in &study.proof {
+        let mut one = VarDictionary::new();
+        one.set(&"line".to_variant(), &bench.line.name().to_variant());
+        one.set(&"kept".to_variant(), &bench.kept.to_string().to_variant());
+        one.set(&"loose".to_variant(), &bench.loose.to_string().to_variant());
+        proof.push(&one.to_variant());
+    }
+    drawn.set(&"proof".to_variant(), &proof.to_variant());
+    drawn
+}
+
+/// What the view said of tampering, as sent (M6's `tamp4a`): `in_doubt`, `stripped` and
+/// `unconfirmed` only where true, and a commander's `hand_work` (`stake`, `at`, `working`, the
+/// time `left` as the pacer's `clock_text` draws it, and `title`), so an absent key is "draw no
+/// such mark".
+fn tampering_into(dictionary: &mut VarDictionary, tampering: &Tampering) {
+    for (key, told) in [
+        ("in_doubt", tampering.in_doubt),
+        ("stripped", tampering.stripped),
+        ("unconfirmed", tampering.unconfirmed),
+    ] {
+        if told {
+            dictionary.set(&key.to_variant(), &true.to_variant());
+        }
+    }
+    if let Some(work) = &tampering.hand_work {
+        let mut drawn = VarDictionary::new();
+        drawn.set(&"stake".to_variant(), &work.stake.to_variant());
+        let [x, y, z] = work.at;
+        drawn.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+        drawn.set(&"working".to_variant(), &work.working.to_variant());
+        drawn.set(
+            &"left".to_variant(),
+            &clock_text(u64::from(work.left_ms)).to_variant(),
+        );
+        drawn.set(&"title".to_variant(), &work.title.to_variant());
+        dictionary.set(&"hand_work".to_variant(), &drawn.to_variant());
+    }
+}
+
+/// What the view said of the seat's news of a thing, as sent (M7's `sense4-own`), one key or
+/// none: `last_report` (its `step` by name, and its `age` as the pacer's `clock_text` draws it),
+/// `unreported`, or `still_out`. No key is "drawn as it stands".
+fn news_into(dictionary: &mut VarDictionary, news: News) {
+    match news {
+        News::Told => {}
+        News::LastReport(report) => {
+            let mut drawn = VarDictionary::new();
+            drawn.set(&"step".to_variant(), &report.step.name().to_variant());
+            drawn.set(
+                &"age".to_variant(),
+                &clock_text(u64::from(report.age_ms.get())).to_variant(),
+            );
+            dictionary.set(&"last_report".to_variant(), &drawn.to_variant());
+        }
+        News::Unreported => dictionary.set(&"unreported".to_variant(), &true.to_variant()),
+        News::StillOut(_) => dictionary.set(&"still_out".to_variant(), &true.to_variant()),
+    }
 }
 
 /// One entity as a dictionary GDScript can read.
@@ -2739,17 +3137,23 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
     if let Some(reach) = entity.arc {
         dictionary.set(&"arc".to_variant(), &i64::from(reach.get()).to_variant());
     }
+    // A gun with no arc's reach and blast, whole voxels, only where the view carried them
+    // (decisions-log item 307): an absent key is "draw no danger area", never one of a guessed
+    // size.
+    if let Some(danger) = entity.danger {
+        dictionary.set(
+            &"reach".to_variant(),
+            &i64::from(danger.reach.get()).to_variant(),
+        );
+        if let Some(blast) = danger.blast {
+            dictionary.set(&"blast".to_variant(), &i64::from(blast).to_variant());
+        }
+    }
     // The look only where the view carried one (a structure, a wall, a ruin): `shape` by name
     // and its size in the SIM's axes as sent; a shape this build cannot name refused the page
     // (`view.rs`). The title and the going-up flag as sent (S3's `fixq-c`).
     if let Some(look) = entity.look {
-        let mut drawn = VarDictionary::new();
-        drawn.set(&"shape".to_variant(), &look.shape.name().to_variant());
-        let [x, y, z] = look.size.map(|edge| i64::from(edge.get()));
-        for (key, edge) in [("x", x), ("y", y), ("z", z)] {
-            drawn.set(&key.to_variant(), &edge.to_variant());
-        }
-        dictionary.set(&"look".to_variant(), &drawn.to_variant());
+        dictionary.set(&"look".to_variant(), &look_dictionary(look).to_variant());
     }
     dictionary.set(&"title".to_variant(), &entity.title.to_variant());
     if entity.building {
@@ -2766,6 +3170,26 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
         if let Some(entered) = holdfast.entered {
             dictionary.set(&"entered".to_variant(), &entered.to_variant());
         }
+        // A guarantor and a ward as sent (M4's surety): `underwritten` only on a guarantor,
+        // `guarantors` only on a ward, so an absent key is "draw no badge and no line".
+        if holdfast.underwritten {
+            dictionary.set(&"underwritten".to_variant(), &true.to_variant());
+        }
+    }
+    if !entity.guarantors.is_empty() {
+        let mut guarantors = VarArray::new();
+        for guarantor in &entity.guarantors {
+            guarantors.push(&guarantor.to_variant());
+        }
+        dictionary.set(&"guarantors".to_variant(), &guarantors.to_variant());
+    }
+    // A Stake's study as sent (M5's `study4`): `study` only where the view carried one, and a
+    // Proving House's `line`, so an absent key is "draw no panel lines, no book and no line".
+    if let Some(study) = &entity.study {
+        dictionary.set(&"study".to_variant(), &study_dictionary(study).to_variant());
+    }
+    if let Some(line) = entity.line {
+        dictionary.set(&"line".to_variant(), &line.name().to_variant());
     }
     // A cable's line as sent (S4's slice 3): its two Stakes' ids, whether it is whole, and its
     // first gap where it is not, so `vista.gd` draws a line between two beacons it lists.
@@ -2780,15 +3204,62 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
             dictionary.set(&"cut_at".to_variant(), &Vector3i::new(x, y, z).to_variant());
         }
     }
-    // The Stakes whose marks name a unit, as sent: an absent key is "draw no mark line".
-    if !entity.marked_by.is_empty() {
-        let mut marked_by = VarArray::new();
-        for stake in &entity.marked_by {
-            marked_by.push(&stake.to_variant());
-        }
-        dictionary.set(&"marked_by".to_variant(), &marked_by.to_variant());
-    }
+    // The Stakes whose marks name a thing, as sent: an absent key is "draw no mark line".
+    marks_into(&mut dictionary, &entity.marked_by);
+    tampering_into(&mut dictionary, &entity.tampering);
+    news_into(&mut dictionary, entity.news);
     dictionary
+}
+
+/// A look by name and size, in the sim's axes as sent.
+fn look_dictionary(look: Look) -> VarDictionary {
+    let mut drawn = VarDictionary::new();
+    drawn.set(&"shape".to_variant(), &look.shape.name().to_variant());
+    let [x, y, z] = look.size.map(|edge| i64::from(edge.get()));
+    for (key, edge) in [("x", x), ("y", y), ("z", z)] {
+        drawn.set(&key.to_variant(), &edge.to_variant());
+    }
+    drawn
+}
+
+/// The Stakes whose marks name a thing, as sent: no key where none does.
+fn marks_into(dictionary: &mut VarDictionary, stakes: &[String]) {
+    if stakes.is_empty() {
+        return;
+    }
+    let mut marked_by = VarArray::new();
+    for stake in stakes {
+        marked_by.push(&stake.to_variant());
+    }
+    dictionary.set(&"marked_by".to_variant(), &marked_by.to_variant());
+}
+
+/// One contact the seat remembers as a dictionary GDScript can read (M7's `sense4-seen`), its
+/// first keys an entity's, so the vista draws both by one reading: `id`, `kind`, `subtype`,
+/// `owner`, `at`, `title`, a structure's `look` and `marked_by`; and how old the look is
+/// ([`look_age_into`]).
+fn remembered_dictionary(contact: &Remembered) -> VarDictionary {
+    let (kind, subtype, look) = match &contact.kind {
+        RememberedKind::Unit(subtype) => (EntityKind::Unit, subtype.as_str(), None),
+        RememberedKind::Stake => (EntityKind::Beacon, "", None),
+        RememberedKind::Structure(subtype, look) => {
+            (EntityKind::Structure, subtype.as_str(), Some(*look))
+        }
+    };
+    let mut row = VarDictionary::new();
+    row.set(&"id".to_variant(), &contact.id.to_variant());
+    row.set(&"kind".to_variant(), &kind.name().to_variant());
+    row.set(&"subtype".to_variant(), &subtype.to_variant());
+    row.set(&"owner".to_variant(), &contact.owner.to_variant());
+    let [x, y, z] = contact.at;
+    row.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+    row.set(&"title".to_variant(), &contact.title.to_variant());
+    if let Some(look) = look {
+        row.set(&"look".to_variant(), &look_dictionary(look).to_variant());
+    }
+    marks_into(&mut row, &contact.marked_by);
+    look_age_into(&mut row, contact.look);
+    row
 }
 
 /// A sim heading as the yaw a marker turns to, in radians about the world's up axis.

@@ -181,6 +181,8 @@ pub(crate) struct KinNotes<'round> {
     pub(crate) unread: &'round mut Option<Refused>,
     /// The rote not listed ([`crate::easy::Played::rote_missing`]).
     pub(crate) missing: &'round mut Option<String>,
+    /// The round's shared reads: the library's rotes and the core's list.
+    pub(crate) reads: &'round mut crate::reads::Reads,
 }
 
 /// What a Sentry step writes at the core for the kin-mark rote.
@@ -190,6 +192,11 @@ pub(crate) enum Kin {
     Install,
     /// A vouch by hand, then the install.
     VouchAndInstall,
+    /// A vouch by hand alone: the rote the list holds at the vouched grade
+    /// names an alg the seat does not hold yet (M5's `study3`), so the
+    /// Sentry keeps the rote it runs, and the vouch is made all the same,
+    /// since the alg is earned at a vouched Stake.
+    Vouch,
 }
 
 /// The kin-mark rows, first in the Sentry's step, which they are and the
@@ -398,7 +405,7 @@ pub(crate) fn sentry(
         let kin = kin_rows(wire, situation, vouches, rotes, notes);
         return match turned(&core.id, standing, clear, order, tuning, kin.as_ref())? {
             Some(turn) => Ok(turn),
-            None => recycled(wire, &core.id, standing, clear, tuning),
+            None => recycled(wire, notes.reads, &core.id, standing, clear, tuning),
         };
     }
     if situation.economy.treasury < tuning.sentry_cost_dollars
@@ -425,7 +432,7 @@ pub(crate) fn sentry(
     }
     let (facing, column, clear) = chosen.ok_or(SentryRound::NoClearFacing)?;
     let kin = kin_rows(wire, situation, vouches, rotes, notes);
-    let stale = sentry_targets(wire, &core.id).map_err(SentryRound::Refused)?;
+    let stale = sentry_targets(wire, notes.reads, &core.id).map_err(SentryRound::Refused)?;
     let answer = wire
         .call(
             "compose_build_target",
@@ -486,15 +493,46 @@ fn kin_rows(
     notes: &mut KinNotes<'_>,
 ) -> Option<KinRows> {
     let (kin, grade) = match situation.core_hold()? {
-        Hold::Vouched => (Kin::Install, Grade::Vouched),
+        // A ward's Vouched rests on its guarantors, and the network and the
+        // pledge need a hand's: a doctrine that vouches does so at a ward too.
+        Hold::Entered | Hold::Ward if vouches => (Kin::VouchAndInstall, Grade::Vouched),
+        Hold::Vouched | Hold::Ward => (Kin::Install, Grade::Vouched),
         Hold::Commissioned => (Kin::Install, Grade::Commissioned),
-        Hold::Entered if vouches => (Kin::VouchAndInstall, Grade::Vouched),
         Hold::Entered | Hold::NotEntered => (Kin::Install, Grade::Unkeyed),
     };
-    let rote = pharmakos_proto::doctrine::rote_at(rotes, grade)
-        .filter(|rote| *rote != BASIC_ROTE)?
-        .to_owned();
-    let install = match rote_row(wire, &rote) {
+    // A rote that names an alg the seat does not hold yet is passed over
+    // (M5's `study3`): the library's locks are read only when a rote other
+    // than the basic one could be installed at all.
+    let locked = if pharmakos_proto::doctrine::rote_at(rotes, grade, |_| true)
+        .is_some_and(|rote| rote != BASIC_ROTE)
+    {
+        match notes.reads.locked(wire) {
+            Ok(locked) => locked,
+            Err(refused) => {
+                *notes.unread = Some(refused);
+                return None;
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    let may = pharmakos_proto::doctrine::rote_at(rotes, grade, |rote| {
+        !locked.iter().any(|held| held == rote)
+    })
+    .filter(|rote| *rote != BASIC_ROTE);
+    let Some(rote) = may.map(str::to_owned) else {
+        // The vouched grade's rote waits on an alg: a doctrine that vouches
+        // still vouches, by hand alone, rather than never (the alg is earned
+        // only at a vouched Stake). The rote named is the one that waits.
+        let waiting = pharmakos_proto::doctrine::rote_at(rotes, grade, |_| true)
+            .filter(|rote| *rote != BASIC_ROTE)?;
+        return (kin == Kin::VouchAndInstall).then(|| KinRows {
+            rows: vec![vouch_row()],
+            kin: Kin::Vouch,
+            rote: waiting.to_owned(),
+        });
+    };
+    let install = match notes.reads.rote_row(wire, &rote, SENTRY_BLUEPRINT) {
         Ok(Some(row)) => row,
         Ok(None) => {
             *notes.missing = Some(rote);
@@ -507,36 +545,15 @@ fn kin_rows(
     };
     let mut rows = Vec::new();
     if kin == Kin::VouchAndInstall {
-        rows.push(object(vec![(
-            "press",
-            object(vec![("kind", string("VOUCH"))]),
-        )]));
+        rows.push(vouch_row());
     }
     rows.push(install);
     Some(KinRows { rows, kin, rote })
 }
 
-/// The install row of the library's rote `id`, as `get_vocabulary`'s rotes
-/// send it: `None` when the library holds no such rote.
-///
-/// # Errors
-///
-/// The gateway's refusal of `get_vocabulary`, or `MALFORMED` for an answer
-/// whose rotes, or whose rote's row, do not read.
-fn rote_row(wire: &mut Wire<'_, '_>, id: &str) -> Result<Option<Json>, Refused> {
-    let answer = wire.call("get_vocabulary", object(Vec::new()))?;
-    let rotes = array_of(&answer, "rotes").map_err(|misread| misread.refused("get_vocabulary"))?;
-    let Some(entry) = rotes
-        .iter()
-        .find(|entry| text_of(entry, "name").is_ok_and(|name| name == id))
-    else {
-        return Ok(None);
-    };
-    let row_text =
-        text_of(entry, "skeleton_json").map_err(|misread| misread.refused("get_vocabulary"))?;
-    let row = pharmakos_proto::json::read(row_text)
-        .map_err(|_| malformed("get_vocabulary", "the rote's row is not JSON"))?;
-    Ok(Some(row))
+/// A vouch by hand, as an interface row.
+fn vouch_row() -> Json {
+    object(vec![("press", object(vec![("kind", string("VOUCH"))]))])
 }
 
 /// The turn of the Sentry that stands, by Easy's rule from where it stands
@@ -618,12 +635,13 @@ fn turned(
 /// none is anchored there.
 fn recycled(
     wire: &mut Wire<'_, '_>,
+    reads: &mut crate::reads::Reads,
     core: &str,
     standing: crate::situation::StandingSentry,
     clear: [bool; 4],
     tuning: &Tuning,
 ) -> Result<Sentry, SentryRound> {
-    let targets = sentry_targets(wire, core).map_err(SentryRound::Refused)?;
+    let targets = sentry_targets(wire, reads, core).map_err(SentryRound::Refused)?;
     let [x, y, _] = standing.at;
     let mut anchored = false;
     for anchor in &targets {
@@ -658,7 +676,7 @@ fn recycled(
 /// # Errors
 ///
 /// [`Misread`] for a voxel anchor whose `x` or `y` is not a coordinate.
-fn anchor_column(anchor: &Json) -> Result<Option<[i32; 2]>, Misread> {
+pub(crate) fn anchor_column(anchor: &Json) -> Result<Option<[i32; 2]>, Misread> {
     let Some(voxel) = anchor.get("voxel") else {
         return Ok(None);
     };
@@ -674,16 +692,20 @@ fn anchor_column(anchor: &Json) -> Result<Option<[i32; 2]>, Misread> {
 }
 
 /// The anchors of the Sentry targets on the core's Build list
-/// (`GetBeaconResponse.build_targets`): what a destroyed Sentry leaves, which
-/// the raise takes out before it adds its own.
+/// (`GetBeaconResponse.build_targets`, the round's one read of it): what a
+/// destroyed Sentry leaves, which the raise takes out before it adds its own.
 ///
 /// # Errors
 ///
 /// The refusal of `get_beacon`, and `MALFORMED` for a target that does not
 /// read.
-fn sentry_targets(wire: &mut Wire<'_, '_>, core: &str) -> Result<Vec<Json>, Refused> {
+fn sentry_targets(
+    wire: &mut Wire<'_, '_>,
+    reads: &mut crate::reads::Reads,
+    core: &str,
+) -> Result<Vec<Json>, Refused> {
     let misread = |misread: Misread| misread.refused("get_beacon");
-    let answer = wire.call("get_beacon", object(vec![("beacon_id", string(core))]))?;
+    let answer = reads.beacon(wire, core)?;
     let mut stale = Vec::new();
     for target in array_of(&answer, "build_targets").map_err(misread)? {
         if text_of(target, "blueprint_id").map_err(misread)? != SENTRY_BLUEPRINT {
@@ -729,7 +751,7 @@ fn removals(anchors: &[Json]) -> Vec<Json> {
 
 /// A step labelled `label` that visits the core and writes `rows`, skipped
 /// rather than retried if it fails.
-fn at_core(label: &str, core: &str, rows: Vec<Json>) -> Json {
+pub(crate) fn at_core(label: &str, core: &str, rows: Vec<Json>) -> Json {
     object(vec![
         ("label", string(label)),
         (
@@ -744,7 +766,7 @@ fn at_core(label: &str, core: &str, rows: Vec<Json>) -> Json {
 }
 
 /// Whether a column lies on the map, `0 <= x < size` on both axes.
-const fn on_the_map([x, y]: [i32; 2], [sx, sy, _]: [i32; 3]) -> bool {
+pub(crate) const fn on_the_map([x, y]: [i32; 2], [sx, sy, _]: [i32; 3]) -> bool {
     x >= 0 && y >= 0 && x < sx && y < sy
 }
 
@@ -758,7 +780,7 @@ type Way = ([i32; 2], [i32; 2]);
 /// and the core toward the middle of the map, each read column by column.
 /// `None` when the middle of the map or a way's span does not fit, which no
 /// map holds.
-fn ways(situation: &Situation, sites: &[[i32; 2]]) -> Option<Vec<Walked>> {
+pub(crate) fn ways(situation: &Situation, sites: &[[i32; 2]]) -> Option<Vec<Walked>> {
     let core = situation.core()?;
     let [cx, cy, _] = core.at;
     let mut ways = vec![([cx, cy], middle(situation)?)];
@@ -800,7 +822,7 @@ fn ways(situation: &Situation, sites: &[[i32; 2]]) -> Option<Vec<Walked>> {
 }
 
 /// The middle of the map, as whole columns.
-fn middle(situation: &Situation) -> Option<[i32; 2]> {
+pub(crate) fn middle(situation: &Situation) -> Option<[i32; 2]> {
     let [sx, sy, _] = situation.map_size;
     let half = |size: i32| size.checked_sub(1)?.checked_div(2);
     Some([half(sx)?, half(sy)?])
@@ -838,6 +860,19 @@ fn column_of([cx, cy]: [i32; 2], facing: u32) -> Option<[i32; 2]> {
 /// by column, or a seam's disc.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Walked(Vec<[i32; 2]>);
+
+impl Walked {
+    /// The columns, in the order they were read.
+    pub(crate) fn columns(&self) -> &[[i32; 2]] {
+        &self.0
+    }
+
+    /// A way of these columns, for the tests of the rules that read ways.
+    #[cfg(test)]
+    pub(crate) const fn of(columns: Vec<[i32; 2]>) -> Walked {
+        Walked(columns)
+    }
+}
 
 /// Every column of the square [`SEAM_DISC_COLUMNS`] around a seam's anchor
 /// (the disc and its corners, the cautious reading); `None` for an anchor
@@ -967,19 +1002,27 @@ pub(crate) fn sentry_why(sentry: &Sentry) -> String {
 /// The rows' sentence: the kin-mark rote's own (decisions-log item 261), or
 /// another rote's install.
 fn kin_why(core: &str, kin: Kin, rote: &str) -> String {
+    if kin == Kin::Vouch {
+        return format!(
+            "Vouch for the core {core} by hand; its Sentry keeps the rote it runs until the \
+             seat holds the alg {rote} names."
+        );
+    }
     if rote != KIN_ROTE {
         return match kin {
             Kin::VouchAndInstall => {
                 format!("Vouch for the core {core} by hand and install {rote} there.")
             }
-            Kin::Install => format!("Install {rote} at the core {core}."),
+            Kin::Install | Kin::Vouch => format!("Install {rote} at the core {core}."),
         };
     }
     let first = match kin {
         Kin::VouchAndInstall => {
             format!("Vouch for the core {core} by hand and install {KIN_ROTE} there")
         }
-        Kin::Install => format!("Install {KIN_ROTE} at the core {core}, which is vouched"),
+        Kin::Install | Kin::Vouch => {
+            format!("Install {KIN_ROTE} at the core {core}, which is vouched")
+        }
     };
     format!(
         "{first}, so the Sentry fires on what moves in its arc and has not answered its \
@@ -1017,6 +1060,31 @@ fn sentry_action_why(sentry: &Sentry) -> String {
             facing_word(sentry.facing),
             sentry.core
         ),
+    }
+}
+
+/// The Sentry's step's sentence as the round left it (M4's `draft1`): the
+/// facing the arc check settled on, a Fix's turn included, and, for a step
+/// the Ledger warned on whose removal was refused, that the warning stands.
+/// None when no step of it is left in the plan.
+pub(crate) fn settled_why(sentry: &Sentry, round: &crate::SentryRound) -> Option<String> {
+    let faced = |facing: u32| {
+        let mut settled = sentry.clone();
+        settled.facing = facing;
+        sentry_why(&settled)
+    };
+    match round {
+        crate::SentryRound::Raised { facing }
+        | crate::SentryRound::Turned { facing }
+        | crate::SentryRound::Faced { facing, .. }
+        | crate::SentryRound::Kinned { facing }
+        | crate::SentryRound::Recycled { facing } => Some(faced(*facing)),
+        crate::SentryRound::Kept { .. } => Some(format!(
+            "{} The Ledger warns that its arc may cover your own units, and the step could not \
+             be taken out.",
+            sentry_why(sentry)
+        )),
+        _ => None,
     }
 }
 

@@ -191,8 +191,8 @@ fn skipping_to_segment_end_yields_the_same_terminal_hash_as_playing_it_out() {
 fn every_control_handler_needs_the_admin_scope_in_the_schema() {
     assert_eq!(
         ADMIN_METHODS.len(),
-        4,
-        "end_lull, advance_push, end_recap, report_host_clock"
+        5,
+        "end_lull, advance_push, end_recap, report_host_clock, set_unreported_view"
     );
     for method in ADMIN_METHODS {
         assert_eq!(
@@ -225,6 +225,7 @@ fn only_an_admin_token_can_end_a_lull_advance_a_push_or_end_a_recap() {
             ("advance_push", r#"{"ms":50}"#),
             ("end_recap", "{}"),
             ("report_host_clock", r#"{"elapsed_ms":50,"remaining_ms":0}"#),
+            ("set_unreported_view", r#"{"on":true}"#),
         ] {
             let response = call(&mut surface, token, method, params);
             assert_eq!(
@@ -685,7 +686,12 @@ fn all_ready_reaches_the_admin_and_nothing_else_about_a_seat_does() {
     assert_eq!(answer.get("all_ready"), Some(&Json::Bool(true)));
 
     // And `admin` still reads nothing of either seat's own state.
-    for method in ["list_drafts", "get_briefing", "get_safe_plan"] {
+    for method in [
+        "list_drafts",
+        "get_briefing",
+        "get_safe_plan",
+        "get_steward_draft",
+    ] {
         let response = call(&mut surface, &admin, method, "{}");
         assert_ne!(
             code(&response),

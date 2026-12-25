@@ -50,6 +50,9 @@ use support::{FIRST_LULL_MS, LULL_MS, MATCH, array_of, call_in_lull, result, tex
 /// A Push of 200 ticks.
 const SEGMENT_MS: i32 = 10_000;
 
+/// A tick, in game milliseconds.
+const TICK_MS: i32 = 50;
+
 /// Three rounds: three Lulls, and a Push between each pair.
 const ROUNDS: u32 = 3;
 
@@ -356,6 +359,73 @@ fn a_read_outside_a_lull_makes_no_scratch() {
         let _ = support::call(&mut surface, &token, method, params);
         assert_eq!(made(&surface), 0, "{what} in a Push made a scratch");
         assert_eq!(work(&surface), None, "{what} in a Push searched");
+    }
+}
+
+/// Decided: a leg over ground the seat never saw is a bound and says so: the
+/// fog price is in its time, `fogged` is on the leg, and its text says "at
+/// most". A leg over ground the seat has seen is the walk's own time. After a
+/// Push a seat has seen the ground round its core and not the ground sixty
+/// columns off.
+#[test]
+fn a_leg_over_ground_never_seen_is_an_upper_bound() {
+    use pharmakos_sim::pathing::Speed;
+    let mut surface = support::hosted(2, SEGMENT_MS, ROUNDS);
+    play_to_the_next_lull(&mut surface, 1);
+    let [x, y, z] = support::commander_voxel(&surface, 0);
+    let inward = |by: i32| if x > 192 { x - by } else { x + by };
+    let token = support::seat_token(&mut surface, 0);
+    let mut left = LULL_MS;
+    for (to, unseen) in [(inward(4), false), (inward(60), true)] {
+        let answer = result(
+            &call_in_lull(
+                &mut surface,
+                &token,
+                &mut left,
+                "estimate_route",
+                &format!(
+                    r#"{{"waypoints":[{{"voxel":{{"x":{x},"y":{y},"z":{z}}}}},{{"voxel":{{"x":{to},"y":{y},"z":{z}}}}}]}}"#
+                ),
+            ),
+            "estimate_route",
+        );
+        let legs = array_of(&answer, "legs");
+        let [leg] = legs.as_slice() else {
+            panic!("one leg, and this is {legs:?}");
+        };
+        assert_eq!(leg.get("fogged"), Some(&Json::Bool(unseen)), "to {to}");
+        assert_eq!(
+            text_of(leg, "travel_text").contains("at most"),
+            unseen,
+            "to {to}"
+        );
+        let Some(Json::Number(told)) = leg.get("ms") else {
+            panic!("a leg has a time: {leg:?}");
+        };
+        let told: i32 = told.parse().expect("a whole number");
+        // The same way with no fog price.
+        let world = surface.host().expect("hosted").world();
+        let walk = world.graph(SeatId::new(0)).expect("seat 0 plays");
+        let node = |x: i32| walk.surface.node_of(x, y).expect("on the map");
+        let clear = pharmakos_sim::pathing::estimate(
+            walk.surface,
+            walk.clusters,
+            &mut world.new_scratch().expect("a scratch"),
+            node(x),
+            node(to),
+            pharmakos_sim::pathing::Fog::Clear,
+            Speed::commander_of(world),
+        )
+        .expect("the commander's speed")
+        .expect("a way");
+        let clear = clear.ticks * TICK_MS;
+        if unseen {
+            // At most the fog price, each figure rounded up to a tick.
+            assert!(clear < told, "{told} ms for a walk of {clear}");
+            assert!(told * 2 <= clear * 3 + 2 * TICK_MS, "{told} for {clear}");
+        } else {
+            assert_eq!(told, clear, "over ground it has seen");
+        }
     }
 }
 

@@ -144,6 +144,17 @@ fn start(config: &Config, operators: Box<dyn Operators>) -> Running {
 /// [`start`], under a data root the caller keeps between hosts -- which is
 /// what a resume needs -- and with a whole config line.
 fn start_in(root: &Path, line: &ConfigLine, operators: Box<dyn Operators>) -> Running {
+    start_as(root, line, operators, false)
+}
+
+/// [`start_in`], with the Push view's test switch in the match when
+/// `unreported_view` is set, as `gamectl host --unreported-view` starts one.
+fn start_as(
+    root: &Path,
+    line: &ConfigLine,
+    operators: Box<dyn Operators>,
+    unreported_view: bool,
+) -> Running {
     let (sender, messages) = channel::<Vec<u8>>();
     sender
         .send(line.render().into_bytes())
@@ -163,7 +174,12 @@ fn start_in(root: &Path, line: &ConfigLine, operators: Box<dyn Operators>) -> Ru
             held: Vec::new(),
             at: 0,
         };
-        if let Err(error) = serve::run_in(setup, &data, pipe, sink) {
+        let ran = if unreported_view {
+            serve::run_in_with_unreported_view(setup, &data, pipe, sink)
+        } else {
+            serve::run_in(setup, &data, pipe, sink)
+        };
+        if let Err(error) = ran {
             // The parent is blocked on the announce line, so a host that
             // refused to start has to say why here or the failure reads as a
             // timeout.
@@ -605,6 +621,7 @@ impl Advisor for Advising {
             safe_playbook_jsonc: pharmakos_gateway::host::safe_playbook().expect("the fallback"),
             suggestions: Vec::new(),
             start_here: None,
+            drafting: pharmakos_gateway::advice::Drafting::Nothing,
         }
     }
 }
@@ -1601,6 +1618,87 @@ fn the_replay_files_reproduce_the_matchs_chain() {
     }
 }
 
+/// M7's `sense2-push`: what a match leaves on disk is the same, byte for byte,
+/// whether its host was started with the Push view's test switch and the switch
+/// was on all through, or was never offered it: the save, `match.json`, the
+/// sealed playbooks and the hash chains. Only the audit log says it was
+/// flipped, and it carries no token. A host that was not started with the
+/// switch refuses the call.
+#[test]
+fn the_test_switch_changes_nothing_the_host_writes() {
+    let play = |switched: bool| -> (PathBuf, String) {
+        let root = data_root(if switched {
+            "sense2-switch-on"
+        } else {
+            "sense2-switch-off"
+        });
+        let line = new_line(config("m-sense2-switch", Some(0)));
+        let mut running = start_as(&root, &line, Box::new(NoOperators), switched);
+        let seat_token = running.announce.seat_token.clone().expect("a human seat");
+        let mut lobby = Client::open(running.announce.port, &running.announce.admin_token);
+        let mut seat = Client::open(running.announce.port, &seat_token);
+        let flipped = lobby.call("set_unreported_view", r#"{"on":true}"#);
+        if switched {
+            let _ = result(&flipped, "set_unreported_view");
+        } else {
+            assert_eq!(support::code(&flipped), "NOT_FOUND");
+        }
+        let _ = result(&lobby.call("end_lull", "{}"), "end_lull");
+        let _ = result(&lobby.call("advance_push", r#"{"ms":200}"#), "advance_push");
+        let page = result(&seat.call("get_view", "{}"), "get_view");
+        for key in ["unreported_view_available", "unreported_view_on"] {
+            assert_eq!(
+                page.get(key),
+                switched.then_some(&Json::Bool(true)),
+                "{key} in a match that was{} offered it",
+                if switched { "" } else { " not" }
+            );
+        }
+        skip_to_recap(&mut lobby);
+        let _ = result(&seat.call("get_view", "{}"), "get_view");
+        let _ = result(&lobby.call("end_recap", "{}"), "end_recap");
+        let _ = result(&lobby.call("get_status", "{}"), "get_status");
+        running.quit();
+        let folder = running.folder();
+        let log = std::fs::read_to_string(folder.join("audit.log")).expect("an audit log");
+        assert_eq!(log.contains("turn unreported view on"), switched, "{log}");
+        for token in [&seat_token, &running.announce.admin_token] {
+            assert!(!log.contains(token.as_str()), "a token in the audit log");
+        }
+        (root, log)
+    };
+    let (on, _) = play(true);
+    let (off, _) = play(false);
+    let written = |root: &Path| -> Vec<(PathBuf, Vec<u8>)> {
+        let mut files: Vec<(PathBuf, Vec<u8>)> = walk(root)
+            .into_iter()
+            .filter(|path| path.file_name().is_some_and(|name| name != "audit.log"))
+            .map(|path| {
+                let bytes = std::fs::read(&path).expect("a file the host wrote");
+                let name = path.strip_prefix(root).expect("under its root").to_owned();
+                (name, bytes)
+            })
+            .collect();
+        files.sort();
+        files
+    };
+    let (on, off) = (written(&on), written(&off));
+    let names = |files: &[(PathBuf, Vec<u8>)]| -> Vec<PathBuf> {
+        files.iter().map(|(name, _)| name.clone()).collect()
+    };
+    assert_eq!(names(&on), names(&off));
+    for part in ["save.json", "match.json", "1.jsonc", "1.hashes.txt"] {
+        assert!(
+            names(&on).iter().any(|name| name.ends_with(part)),
+            "{part} was written: {:?}",
+            names(&on)
+        );
+    }
+    for ((name, on), (_, off)) in on.iter().zip(&off) {
+        assert!(on == off, "{} moved with the switch", name.display());
+    }
+}
+
 /// S3's `gwu`, fix pass 2: a Probation match quit in its opening Lull and
 /// resumed through the host loop's own resume (`serve::run_in` with a resume
 /// line) says the Lull is untimed by rule on the resumed host's very first
@@ -1754,6 +1852,7 @@ impl Advisor for Guiding {
                 template_id: String::from("hold_and_build"),
                 why: String::from("Start with hold_and_build: it is the advisor's pick."),
             }),
+            drafting: pharmakos_gateway::advice::Drafting::Nothing,
         }
     }
 }
@@ -2888,7 +2987,14 @@ fn a_refused_resume_writes_nothing() {
     };
     let ended = good.replacen("\"boundary\": \"lull\"", "\"boundary\": \"ended\"", 1);
     assert_ne!(ended, good, "the boundary is spelt as the test expects");
-    let future = good.replacen("\"format_version\": 9", "\"format_version\": 99", 1);
+    let future = good.replacen(
+        &format!(
+            "\"format_version\": {}",
+            pharmakos_gateway::save::SAVE_FORMAT_VERSION
+        ),
+        "\"format_version\": 99",
+        1,
+    );
     assert_ne!(future, good, "the version is spelt as the test expects");
     let hash = good
         .lines()

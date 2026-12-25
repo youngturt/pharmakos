@@ -79,7 +79,7 @@
     = false, replace
   6:229-233 "wall"
     /declarative/route/2/interface/rows/2/add_build_target/target/blueprint_id
-    choice "generator" (Generator) | "autocannon" (Autocannon) | "mortar" (Mortar) | "wall" (Wall) | "sentry" (Sentry) | "cable" (Cable)
+    choice "generator" (Generator) | "autocannon" (Autocannon) | "mortar" (Mortar) | "wall" (Wall) | "sentry" (Sentry) | "cable" (Cable) | "proving_house" (Proving House)
     = "wall", replace
   6:237-253 "voxel 90, 12, 11"
     /declarative/route/2/interface/rows/2/add_build_target/target/anchor

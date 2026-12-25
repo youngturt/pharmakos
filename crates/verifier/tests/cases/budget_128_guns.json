@@ -1,0 +1,2068 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "the many-guns size-budget fixture",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "s1",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 62,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 0
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 64,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 1
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 66,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 2
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 68,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 3
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 70,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 4
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 72,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 5
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 74,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 6
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 76,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 7
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 78,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 8
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 80,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 9
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 82,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 10
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 84,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 11
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 86,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 12
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 88,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 13
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 90,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 14
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 92,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 15
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 94,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 16
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 96,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 17
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 98,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 18
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 60,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 19
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 62,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 20
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 64,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 21
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 66,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 22
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 68,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 23
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 70,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 24
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 72,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 25
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 74,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 26
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 76,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 27
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 78,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 28
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 80,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 29
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 82,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 30
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 84,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 31
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 86,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 32
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 88,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 33
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 90,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 34
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 92,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 35
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 94,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 36
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 96,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 37
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 98,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 38
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 100,
+                      "y": 3,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 39
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 60,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 40
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 62,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 41
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 64,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 42
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 66,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 43
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 68,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 44
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 70,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 45
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 72,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 46
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 74,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 47
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 76,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 48
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 78,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 49
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 80,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 50
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 82,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 51
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 84,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 52
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 86,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 53
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 88,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 54
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 90,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 55
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 92,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 56
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 94,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 57
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 96,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 58
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 98,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 59
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 100,
+                      "y": 5,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 60
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 60,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 61
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 62,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 62
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 64,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 63
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 66,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 64
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 68,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 65
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 70,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 66
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 72,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 67
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 74,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 68
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 76,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 69
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 78,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 70
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 80,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 71
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 82,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 72
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 84,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 73
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 86,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 74
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 88,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 75
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 90,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 76
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 92,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 77
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 94,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 78
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 96,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 79
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 98,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 80
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 100,
+                      "y": 7,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 81
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 60,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 82
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 62,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 83
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 64,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 84
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 66,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 85
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 68,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 86
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 70,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 87
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 72,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 88
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 74,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 89
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 76,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 90
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 78,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 91
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 80,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 92
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 82,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 93
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 84,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 94
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 86,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 95
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 88,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 96
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 90,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 97
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 92,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 98
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 94,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 99
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 96,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 100
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 98,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 101
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 100,
+                      "y": 9,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 102
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 58,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 103
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 60,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 104
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 62,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 105
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 64,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 106
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 66,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 107
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 68,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 108
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 70,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 109
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 72,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 110
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 74,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 111
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 76,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 112
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 78,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 113
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 80,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 114
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 82,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 115
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 84,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 116
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 86,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 117
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 88,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 118
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 90,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 119
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 92,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 120
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 94,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 121
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 96,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 122
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 98,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 123
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 100,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 124
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 102,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 125
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 60,
+                      "y": 13,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0,
+                  "order": 126
+                }
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "options": {
+      "allow_dormant_beacons": true
+    }
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

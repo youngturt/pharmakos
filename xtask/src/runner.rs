@@ -347,18 +347,9 @@ pub(crate) fn read_records(folder: &Path) -> Result<Vec<String>, String> {
 mod tests {
     use super::*;
 
-    /// A folder of its own under the test's temporary directory.
-    fn scratch(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir()
-            .join("xtask-runner-tests")
-            .join(format!("{}-{name}", std::process::id()));
-        match fs::remove_dir_all(&folder) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => panic!("clearing {}: {error}", folder.display()),
-        }
-        fs::create_dir_all(&folder).expect("the scratch folder is created");
-        folder
+    /// A folder of its own, this run's (`crate::scratch`).
+    fn scratch(name: &str) -> crate::scratch::Scratch {
+        crate::scratch::Scratch::new("runner", name)
     }
 
     /// Without its folder the runner records nothing and runs nothing.
@@ -375,7 +366,7 @@ mod tests {
         ));
         let folder = scratch("empty");
         assert!(matches!(
-            prepare(&[], Some(folder.clone().into_os_string()), None),
+            prepare(&[], Some(folder.as_os_str().to_os_string()), None),
             Err(RunnerError::NoExecutable)
         ));
         assert_eq!(read_records(&folder), Ok(Vec::new()));
@@ -398,7 +389,7 @@ mod tests {
             OsString::from("a b"),
         ];
         let (command, executable) =
-            prepare(&args, Some(folder.clone().into_os_string()), None).expect("it prepares");
+            prepare(&args, Some(folder.as_os_str().to_os_string()), None).expect("it prepares");
         let absolute = std::path::absolute("target/debug/deps/x-1").expect("absolute");
         assert_eq!(Path::new(&executable), absolute);
         assert_eq!(command.get_program(), absolute.as_os_str());
@@ -428,7 +419,7 @@ mod tests {
         let args = [OsString::from("tmp/rustdoctest/rust_out")];
         let (command, executable) = prepare(
             &args,
-            Some(folder.clone().into_os_string()),
+            Some(folder.as_os_str().to_os_string()),
             Some(OsString::from("1")),
         )
         .expect("it prepares");
@@ -441,7 +432,7 @@ mod tests {
         assert!(matches!(
             prepare(
                 &args,
-                Some(folder.clone().into_os_string()),
+                Some(folder.as_os_str().to_os_string()),
                 Some(OsString::from("yes"))
             ),
             Err(RunnerError::BadDoctestRun { .. })

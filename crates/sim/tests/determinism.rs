@@ -577,18 +577,22 @@ fn the_sighting_order_is_total() {
     );
 }
 
+/// A save of the version before is refused as one of the version after is: no
+/// older layout is read.
 #[test]
 fn a_snapshot_from_another_version_refuses_to_load() {
     let world = world_with(rules());
-    let mut snapshot = Snapshot::capture(&world).expect("a world between ticks");
-    snapshot.version = SNAPSHOT_VERSION + 1;
-    let bytes = snapshot.to_bytes().expect("encoding a snapshot");
-    match Snapshot::from_bytes(&bytes) {
-        Err(SnapshotError::Version { found, expected }) => {
-            assert_eq!(found, SNAPSHOT_VERSION + 1);
-            assert_eq!(expected, SNAPSHOT_VERSION);
+    for version in [SNAPSHOT_VERSION - 1, SNAPSHOT_VERSION + 1] {
+        let mut snapshot = Snapshot::capture(&world).expect("a world between ticks");
+        snapshot.version = version;
+        let bytes = snapshot.to_bytes().expect("encoding a snapshot");
+        match Snapshot::from_bytes(&bytes) {
+            Err(SnapshotError::Version { found, expected }) => {
+                assert_eq!(found, version);
+                assert_eq!(expected, SNAPSHOT_VERSION);
+            }
+            other => panic!("a snapshot from version {version} loaded: {other:?}"),
         }
-        other => panic!("a snapshot from another version loaded: {other:?}"),
     }
 }
 
@@ -890,9 +894,20 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // and the note. This file's chain moved with the slice, for the slice's
     // own reasons: the match's first-round setting is hashed, and every
     // settlement enters its seats' Stakes.
+    // It moved from a606cec758681481 with revision 14 (M3's `gun1`;
+    // decisions-log item 302): `structures.mortar.idle_draw_kw` and
+    // `structures.sentry.idle_draw_kw`, a stood-down gun's draw, 1 kW each,
+    // and the note. The chains that moved with `gun1` moved for the lane's
+    // own reasons (every gun on cards, the core's gun stood down at a
+    // match's start, decisions-log item 303), which its pull request lists.
+    // It moved from 7418825d75841a16 with revision 16 (M5's `study0`;
+    // decisions-log item 324): `structures.proving_house`, the `study`
+    // and `scan` blocks, and the note. A chain moves for it only where a
+    // seat raises a House or scans, which this file's golden match does
+    // not.
     assert_eq!(
         hex(rules().rules_hash()),
-        "a606cec758681481",
+        "7b0e7304a3399da7",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }
@@ -1643,7 +1658,7 @@ fn the_wire_ids_of_the_new_enums_are_dense_and_unique() {
         assert_eq!(UnitKind::from_id(kind.id()), Some(kind));
     }
     let structures: Vec<u8> = StructureKind::ALL.iter().map(|k| k.id()).collect();
-    assert_eq!(structures, (1..=8).collect::<Vec<u8>>());
+    assert_eq!(structures, (1..=9).collect::<Vec<u8>>());
     for kind in StructureKind::ALL {
         assert_eq!(StructureKind::from_id(kind.id()), Some(kind));
     }

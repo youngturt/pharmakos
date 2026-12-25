@@ -373,6 +373,14 @@ pub struct InterfaceTimes {
     press_vouch: i32,
     press_commission: i32,
     press_strike: i32,
+    press_underwrite: i32,
+    /// The kin-tag setting's row, `interface_times.set_kin_tag_ms` (M5).
+    set_kin_tag: i32,
+    /// A scan's base time, `scan.base_ms` (M5): what a scan that finds
+    /// nothing takes, and all a scan takes until tampering gives it depth.
+    press_scan: i32,
+    /// What tampering takes, `tamper.*` (M6's `tamp0`).
+    tamper: crate::tamper::TamperRows,
 }
 
 impl InterfaceTimes {
@@ -438,7 +446,20 @@ impl InterfaceTimes {
                 times.press_commission_ms,
             )?,
             press_strike: rate("interface_times.press_strike_ms", times.press_strike_ms)?,
+            press_underwrite: rate(
+                "interface_times.press_underwrite_ms",
+                times.press_underwrite_ms,
+            )?,
+            set_kin_tag: rate("interface_times.set_kin_tag_ms", times.set_kin_tag_ms)?,
+            press_scan: rate("scan.base_ms", rules.study().scan_ms())?,
+            tamper: *rules.tamper(),
         })
+    }
+
+    /// What tampering takes (`tamper.*`; M6's `tamp0`).
+    #[must_use]
+    pub const fn tamper(&self) -> &crate::tamper::TamperRows {
+        &self.tamper
     }
 
     /// The visit handshake, paid once per visit to a beacon that is already
@@ -616,6 +637,14 @@ pub enum Row {
         /// `gp.v1.InterfaceRow.QuartermasterPriority`'s wire value.
         priority: u8,
     },
+    /// Set the beacon's kin tag on or off -- `interface_times.set_kin_tag_ms`
+    /// (M5's `study1k`; `gp.v1.KinTagRow`). Setting it on needs the seat to
+    /// hold the kin tag when the row commits
+    /// ([`crate::world::World::set_beacon_kin_tag`]).
+    KinTag {
+        /// On: the units the beacon makes from now on carry the tag.
+        on: bool,
+    },
     /// Recycle the beacon — `interface_times.recycle_ms`.
     ///
     /// `economy.recycle_refund_percent` of its remaining value is refunded when
@@ -649,13 +678,13 @@ pub enum Row {
         /// The structure the row queues.
         kind: crate::tables::StructureKind,
     },
-    /// Install a rote at the beacon for a kind of machine, turn one of its
-    /// standing Sentries, or both -- `interface_times.install_rote_ms`, one
-    /// rate for the row (S4's slice 1; `gp.v1.InstallRoteRow`). It commits
-    /// whole or not at all ([`crate::world::World::commit_install`]).
+    /// Install a rote at the beacon for a machine, turn one of its standing
+    /// Sentries, or both -- `interface_times.install_rote_ms`, one rate for
+    /// the row (S4's slice 1; `gp.v1.InstallRoteRow`). It commits whole or
+    /// not at all ([`crate::world::World::commit_install`]).
     InstallRote {
-        /// The kind of machine the rote is for, and the kind `turn` turns.
-        kind: crate::tables::StructureKind,
+        /// The machine the rote is for: the Sentry on a row that only turns.
+        machine: crate::rote::Machine,
         /// The rote's cards, in the order they are read: empty on a row that
         /// only turns.
         cards: Vec<crate::rote::Card>,
@@ -663,6 +692,9 @@ pub enum Row {
         /// 247), and the way it is to face: `None` on a row that only
         /// installs.
         turn: Option<([i16; 3], QuarterTurns)>,
+        /// The Proving House to reline, by a voxel of its column, and the
+        /// line it is to study (M5): `None` on a row that does not reline.
+        reline: Option<([i16; 3], crate::study::Line)>,
     },
     /// Press the commander's key to the beacon's key-core -- the press's own
     /// time, `interface_times.press_vouch_ms` for a vouch (S4's slice 2;
@@ -708,6 +740,7 @@ impl Row {
                 times.mandate_ms(edit).ok_or(PlanError::RowTooLong)?
             }
             Row::Priority { .. } => i64::from(times.set_priority),
+            Row::KinTag { .. } => i64::from(times.set_kin_tag),
             Row::Recycle => i64::from(times.recycle),
             Row::AddTarget { .. } | Row::RemoveTarget { .. } => i64::from(times.build_target),
             Row::QueueStructure { .. } => i64::from(times.queue_structure),
@@ -717,6 +750,8 @@ impl Row {
                 crate::holdfast::Press::Vouch => i64::from(times.press_vouch),
                 crate::holdfast::Press::Commission => i64::from(times.press_commission),
                 crate::holdfast::Press::Strike => i64::from(times.press_strike),
+                crate::holdfast::Press::Underwrite => i64::from(times.press_underwrite),
+                crate::holdfast::Press::Scan => i64::from(times.press_scan),
             },
             Row::Settings {
                 fields, targets, ..
@@ -740,6 +775,7 @@ impl Row {
             } => *fields > 0 || !targets.is_empty(),
             Row::Mandate { .. }
             | Row::Priority { .. }
+            | Row::KinTag { .. }
             | Row::Recycle
             | Row::AddTarget { .. }
             | Row::RemoveTarget { .. }
@@ -764,6 +800,7 @@ impl Row {
                 settings.as_ref().map_or(0, |edit| edit.binding_slots())
             }
             Row::Priority { .. }
+            | Row::KinTag { .. }
             | Row::Recycle
             | Row::RemoveTarget { .. }
             | Row::QueueStructure { .. }
@@ -803,6 +840,17 @@ pub enum Action {
         /// What each row of `rows` takes to commit, in game milliseconds,
         /// priced at the seal ([`Row::duration_ms`]); one per row.
         durations: Vec<i32>,
+    },
+    /// Work by hand at another seat's machine or key-core (M6's `tamp0`;
+    /// [`crate::tamper`]): an `interface` step whose one row is a `tamper`
+    /// row, at an enemy beacon. Its own action rather than a visit, because
+    /// it walks to the act's target and not to the beacon's interface point,
+    /// and nothing of it commits before its work is done.
+    Tamper {
+        /// The enemy Stake the target belongs to.
+        stake: crate::tamper::Target,
+        /// What is done there.
+        act: crate::tamper::Act,
     },
     /// Place a beacon: `interface_times.place_beacon_deploy_ms` of deploy, then
     /// the initial settings at interface rates.
@@ -1035,9 +1083,9 @@ impl Plan {
         &self.handlers
     }
 
-    /// **Pin every Attack target named by an enemy beacon's `e_NN` handle**
-    /// to the beacon `resolve` says the handle names now (S2's `atk`;
-    /// decisions-log item 13: "the target is pinned at the seal and launch
+    /// **Pin every Attack target and every Stake to tamper with that is named
+    /// by an enemy beacon's `e_NN` handle** to the beacon `resolve` says the
+    /// handle names now (S2's `atk`; M6's `tamp0`; decisions-log item 13: "the target is pinned at the seal and launch
     /// never re-tests it"). The handles are the gateway's, minted per viewer
     /// where a Lull opens (decisions-log item 148 (3) (a)), so the host that
     /// seals the plan resolves them for the sealing seat, against the names
@@ -1054,6 +1102,10 @@ impl Plan {
         for step in steps {
             let rows = match &mut step.action {
                 Action::Interface { rows, .. } | Action::PlaceBeacon { rows, .. } => rows,
+                Action::Tamper { stake, .. } => {
+                    stake.pinned = resolve(stake.handle);
+                    continue;
+                }
                 Action::Move { .. }
                 | Action::WaitUntil(_)
                 | Action::Hold { .. }
@@ -1081,10 +1133,9 @@ impl Plan {
         }
     }
 
-    /// Every seat an Attack target's `enemy_commander.seat` names, in plan
-    /// order: what the seal checks against the sealing seat and the match's
-    /// seats ([`crate::runner::SealRefused::CommanderSeat`]).
-    pub fn commander_seats(&self) -> impl Iterator<Item = u8> + '_ {
+    /// Every target an Attack settings row names, in plan order, the
+    /// handlers' after the route's.
+    pub fn attack_targets(&self) -> impl Iterator<Item = crate::attack::TargetSpec> + '_ {
         self.route
             .iter()
             .chain(self.handlers.iter().flat_map(|rule| rule.body.iter()))
@@ -1092,7 +1143,8 @@ impl Plan {
                 Action::Interface { rows, .. } | Action::PlaceBeacon { rows, .. } => {
                     rows.as_slice()
                 }
-                Action::Move { .. }
+                Action::Tamper { .. }
+                | Action::Move { .. }
                 | Action::WaitUntil(_)
                 | Action::Hold { .. }
                 | Action::Broadcast => &[],
@@ -1108,13 +1160,20 @@ impl Plan {
                 match settings {
                     Row::Settings {
                         attack: Some(edit), ..
-                    } => match edit.target {
-                        Some(crate::attack::TargetSpec::Commander(Some(seat))) => Some(seat),
-                        _ => None,
-                    },
+                    } => edit.target,
                     _ => None,
                 }
             })
+    }
+
+    /// Every seat an Attack target's `enemy_commander.seat` names, in plan
+    /// order: what the seal checks against the sealing seat and the match's
+    /// seats ([`crate::runner::SealRefused::CommanderSeat`]).
+    pub fn commander_seats(&self) -> impl Iterator<Item = u8> + '_ {
+        self.attack_targets().filter_map(|target| match target {
+            crate::attack::TargetSpec::Commander(seat) => seat,
+            _ => None,
+        })
     }
 
     /// The guaranteed tail.
@@ -1189,6 +1248,7 @@ impl Plan {
             handlers: &declarative.handlers,
             extent: rules.map_size_voxels(),
             times,
+            rules,
         };
 
         let mut route: Vec<PlanStep> = Vec::with_capacity(declarative.route.len());
@@ -1214,7 +1274,8 @@ impl Plan {
                 Action::Interface { rows, .. } | Action::PlaceBeacon { rows, .. } => {
                     binding_slots(rows)
                 }
-                Action::Move { .. }
+                Action::Tamper { .. }
+                | Action::Move { .. }
                 | Action::WaitUntil(_)
                 | Action::Hold { .. }
                 | Action::Broadcast => 0,
@@ -1269,6 +1330,9 @@ struct Names<'a> {
     extent: [i32; 3],
     /// The rate card every row is priced at.
     times: InterfaceTimes,
+    /// The rules table, for what a machine's gun is (whether its shell
+    /// bursts, which a shot's check must fit; M5).
+    rules: &'a RulesTable,
 }
 
 impl Names<'_> {
@@ -1433,6 +1497,11 @@ fn compile_action(step: &gp::v1::Step, names: &Names<'_>) -> Result<Action, Plan
         }
         gp::v1::step::Kind::Interface(interface) => {
             let beacon = compile_beacon_ref(interface.beacon.as_ref(), names)?;
+            if let [only] = interface.rows.as_slice()
+                && let Some(gp::v1::interface_row::Row::Tamper(tamper)) = only.row.as_ref()
+            {
+                return compile_tamper(beacon, tamper, names);
+            }
             let mut rows: Vec<Row> = Vec::with_capacity(interface.rows.len());
             for row in &interface.rows {
                 rows.push(compile_row(row, names, false)?);
@@ -1470,6 +1539,12 @@ fn compile_action(step: &gp::v1::Step, names: &Names<'_>) -> Result<Action, Plan
                     let priority = compile_priority(initial.priority)?;
                     rows.push(Row::Priority { priority });
                 }
+                // Unset leaves the new beacon's tag off, as a beacon starts,
+                // and files no row (M5's `study1k`).
+                if initial.kin_tag != 0 {
+                    let on = compile_kin_tag("place_beacon.initial.kin_tag", initial.kin_tag)?;
+                    rows.push(Row::KinTag { on });
+                }
             }
             // A tag list past `u32` prices a deploy past any signed duration.
             let tags = u32::try_from(place.tags.len()).map_err(|_| PlanError::RowTooLong)?;
@@ -1501,6 +1576,52 @@ fn compile_action(step: &gp::v1::Step, names: &Names<'_>) -> Result<Action, Plan
     }
 }
 
+/// A step whose one row is a `tamper` row, at `beacon` (M6's `tamp0`;
+/// `gp.v1.TamperRow`): the act and its target.
+///
+/// Refused, each with its own error: a beacon that is not an enemy's `e_NN`;
+/// an act unset or unknown; a machine to strip that is not named, or is named
+/// off the map; and a machine named beside `STRIP_STAKE`, which would not be
+/// read.
+fn compile_tamper(
+    beacon: BeaconSpec,
+    tamper: &gp::v1::TamperRow,
+    names: &Names<'_>,
+) -> Result<Action, PlanError> {
+    let BeaconSpec::Foreign(handle) = beacon else {
+        return Err(PlanError::TamperNotEnemy);
+    };
+    let act =
+        gp::v1::tamper_row::Act::try_from(tamper.act).map_err(|_| PlanError::UnknownEnum {
+            field: "tamper.act",
+            value: tamper.act,
+        })?;
+    let act = match (act, tamper.machine.as_ref()) {
+        (gp::v1::tamper_row::Act::Unspecified, _) => {
+            return Err(PlanError::UnsetEnum("tamper.act"));
+        }
+        (gp::v1::tamper_row::Act::StripMachine, Some(machine)) => {
+            crate::tamper::Act::StripMachine {
+                at: names.voxel(machine)?,
+            }
+        }
+        (gp::v1::tamper_row::Act::StripMachine, None) => {
+            return Err(PlanError::MissingBlock("tamper.machine"));
+        }
+        (gp::v1::tamper_row::Act::StripStake, None) => crate::tamper::Act::StripStake,
+        (gp::v1::tamper_row::Act::StripStake, Some(_)) => {
+            return Err(PlanError::TamperMachineUnread);
+        }
+    };
+    Ok(Action::Tamper {
+        stake: crate::tamper::Target {
+            handle,
+            pinned: None,
+        },
+        act,
+    })
+}
+
 fn compile_row(
     row: &gp::v1::InterfaceRow,
     names: &Names<'_>,
@@ -1520,6 +1641,9 @@ fn compile_row(
         }
         gp::v1::interface_row::Row::SetPriority(priority) => Ok(Row::Priority {
             priority: compile_priority(*priority)?,
+        }),
+        gp::v1::interface_row::Row::SetKinTag(kin_tag) => Ok(Row::KinTag {
+            on: compile_kin_tag("set_kin_tag.tagging", kin_tag.tagging)?,
         }),
         gp::v1::interface_row::Row::Recycle(_) => Ok(Row::Recycle),
         gp::v1::interface_row::Row::AddBuildTarget(add) => {
@@ -1542,11 +1666,15 @@ fn compile_row(
             Ok(Row::QueueStructure { kind })
         }
         gp::v1::interface_row::Row::InstallRote(install) => compile_install(install, names),
+        // Alone in its step it is a step of its own ([`compile_action`]).
+        gp::v1::interface_row::Row::Tamper(_) => Err(PlanError::TamperNotAlone),
         gp::v1::interface_row::Row::Press(press) => {
             let press = match gp::v1::press_row::Kind::try_from(press.kind) {
                 Ok(gp::v1::press_row::Kind::Vouch) => crate::holdfast::Press::Vouch,
                 Ok(gp::v1::press_row::Kind::Commission) => crate::holdfast::Press::Commission,
                 Ok(gp::v1::press_row::Kind::Strike) => crate::holdfast::Press::Strike,
+                Ok(gp::v1::press_row::Kind::Underwrite) => crate::holdfast::Press::Underwrite,
+                Ok(gp::v1::press_row::Kind::Scan) => crate::holdfast::Press::Scan,
                 Ok(gp::v1::press_row::Kind::Unspecified) | Err(_) => {
                     return Err(PlanError::UnsetEnum("press.kind"));
                 }
@@ -1566,6 +1694,68 @@ fn compile_row(
     }
 }
 
+/// One card of a rote for `machine`, which the playbook spells `spelt`, held
+/// to what [`compile_install`] refuses of a card.
+fn compile_card(
+    card: &gp::v1::Card,
+    machine: crate::rote::Machine,
+    spelt: &str,
+    names: &Names<'_>,
+) -> Result<crate::rote::Card, PlanError> {
+    // The machine's sensor first, so a card written for the other
+    // sensor is said to be that, whatever else it lacks.
+    if let Some(reading) = card.when.as_ref().and_then(|when| when.reading)
+        && let Some(unread) = crate::rote::off_the_sensor(machine, reading)
+    {
+        return Err(PlanError::OffTheSensor {
+            machine: spelt.to_owned(),
+            reading: unread.reading,
+        });
+    }
+    let card = crate::rote::card_of(card).map_err(|fault| match fault {
+        crate::rote::CardFault::WhenMissing => PlanError::MissingBlock("card.when"),
+        crate::rote::CardFault::ReadingUnset => PlanError::UnsetEnum("card.when"),
+        crate::rote::CardFault::ActMissing => PlanError::MissingBlock("card.act"),
+        crate::rote::CardFault::ActionUnset => PlanError::UnsetEnum("card.act"),
+        crate::rote::CardFault::CheckUnknown(value) => PlanError::UnknownEnum {
+            field: "fire.check",
+            value,
+        },
+        crate::rote::CardFault::ChooserUnknown(value) => PlanError::UnknownEnum {
+            field: "fire.choose",
+            value,
+        },
+    })?;
+    // A shot's check must fit the gun: clear line on one whose shot
+    // does not burst, clear blast on one whose shell does (M5).
+    if let crate::rote::Act::Fire(shot) = card.act
+        && !shot.check.fits(machine.bursts(names.rules))
+        && let Some(check) = shot.check.wire_name()
+    {
+        return Err(PlanError::CheckOffTheGun {
+            machine: spelt.to_owned(),
+            check,
+        });
+    }
+    // A machine marks only what its own sensor finds, and an
+    // unconfirmed contact informs and never commands (M6).
+    if card.misuses_a_mark() {
+        return Err(PlanError::MisusesAMark {
+            machine: spelt.to_owned(),
+            act: card.act.wire_name(),
+            reading: card.when.wire_name(),
+        });
+    }
+    // An enemy structure in sight may only be marked (M7).
+    if card.acts_on_a_structure() {
+        return Err(PlanError::ActsOnAStructure {
+            machine: spelt.to_owned(),
+            act: card.act.wire_name(),
+        });
+    }
+    Ok(card)
+}
+
 /// An `install_rote` row (S4's slice 1; `gp.v1.InstallRoteRow`): the rote to
 /// store at the visited beacon, the Sentry to turn, or both.
 ///
@@ -1573,18 +1763,19 @@ fn compile_row(
 /// kind of machine that runs none; a rote of no card or of more than
 /// [`crate::rote::MAX_ROTE_CARDS`]; a card without its reading or its
 /// action; a card whose reading its machine's sensor does not read (a
-/// reading of the reach on a machine with an arc; decisions-log item 299);
-/// a turn without its tower, with a tower off the map or with a rotation
+/// reading of the reach on a machine with an arc; decisions-log item 299); a
+/// card that marks what the network marked, or fires at an unconfirmed
+/// contact (item 342); a card that does anything but mark an enemy structure
+/// in sight (M7); a turn without its tower, with a tower off the map or with a rotation
 /// past three quarter turns.
 fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Result<Row, PlanError> {
-    if install.rote.is_none() && install.turn.is_none() {
+    if install.rote.is_none() && install.turn.is_none() && install.reline.is_none() {
         return Err(PlanError::MissingBlock("install_rote.rote"));
     }
-    let mut kind = crate::tables::StructureKind::Sentry;
+    let mut machine = crate::rote::Machine::Structure(crate::tables::StructureKind::Sentry);
     let mut cards = Vec::new();
     if let Some(rote) = install.rote.as_ref() {
-        kind = crate::tables::StructureKind::from_blueprint_id(&rote.machine)
-            .filter(|kind| crate::rote::runs_a_rote(*kind))
+        machine = crate::rote::Machine::from_wire(&rote.machine)
             .ok_or_else(|| PlanError::RoteMachine(rote.machine.clone()))?;
         if rote.cards.is_empty() {
             return Err(PlanError::MissingBlock("rote.cards"));
@@ -1597,29 +1788,7 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
         }
         cards.reserve_exact(rote.cards.len());
         for card in &rote.cards {
-            // The machine's sensor first, so a card written for the other
-            // sensor is said to be that, whatever else it lacks.
-            if let Some(reading) = card.when.as_ref().and_then(|when| when.reading)
-                && let Some(unread) = crate::rote::off_the_sensor(kind, reading)
-            {
-                return Err(PlanError::OffTheSensor {
-                    machine: rote.machine.clone(),
-                    reading: unread.reading,
-                });
-            }
-            let card = crate::rote::card_of(card).map_err(|fault| match fault {
-                crate::rote::CardFault::NoWhen => PlanError::MissingBlock("card.when"),
-                crate::rote::CardFault::NoReading => PlanError::UnsetEnum("card.when"),
-                crate::rote::CardFault::NoAct => PlanError::MissingBlock("card.act"),
-                crate::rote::CardFault::NoAction => PlanError::UnsetEnum("card.act"),
-                // Read by no machine that runs a rote, so by none of this
-                // one's sensor either.
-                crate::rote::CardFault::ReadByNone(reading) => PlanError::OffTheSensor {
-                    machine: rote.machine.clone(),
-                    reading,
-                },
-            })?;
-            cards.push(card);
+            cards.push(compile_card(card, machine, &rote.machine, names)?);
         }
     }
     let turn = match install.turn.as_ref() {
@@ -1637,7 +1806,30 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
         }
         None => None,
     };
-    Ok(Row::InstallRote { kind, cards, turn })
+    let reline = match install.reline.as_ref() {
+        Some(reline) => {
+            let house = reline
+                .house
+                .as_ref()
+                .ok_or(PlanError::MissingBlock("reline.house"))?;
+            if gp::v1::build_target::Line::try_from(reline.line).is_err() {
+                return Err(PlanError::UnknownEnum {
+                    field: "reline.line",
+                    value: reline.line,
+                });
+            }
+            let line = crate::study::Line::of_wire(reline.line)
+                .ok_or(PlanError::HouseLine("a reline names the line it sets"))?;
+            Some((names.voxel(house)?, line))
+        }
+        None => None,
+    };
+    Ok(Row::InstallRote {
+        machine,
+        cards,
+        turn,
+        reline,
+    })
 }
 
 /// The settings a `set_mandate` row writes after its switch, compiled as the
@@ -1690,6 +1882,20 @@ fn compile_switch_settings(
     }
     let row = compile_settings_row(settings, names, covering, Carrier::Fresh)?;
     Ok(row.writes().then(|| Box::new(row)))
+}
+
+/// A kin-tag setting's wire value (`gp.v1.KinTagRow.Tagging`): on or off,
+/// and an unset or unknown value refused under `field`.
+fn compile_kin_tag(field: &'static str, tagging: i32) -> Result<bool, PlanError> {
+    match gp::v1::kin_tag_row::Tagging::try_from(tagging) {
+        Ok(gp::v1::kin_tag_row::Tagging::On) => Ok(true),
+        Ok(gp::v1::kin_tag_row::Tagging::Off) => Ok(false),
+        Ok(gp::v1::kin_tag_row::Tagging::Unspecified) => Err(PlanError::UnsetEnum(field)),
+        Err(_) => Err(PlanError::UnknownEnum {
+            field,
+            value: tagging,
+        }),
+    }
 }
 
 /// A Quartermaster priority's wire value, refused when it is one this build
@@ -2220,6 +2426,21 @@ fn compile_build_target(
             blueprint: target.blueprint_id.clone(),
         });
     }
+    // A line's number this build does not name is refused as every unknown
+    // enum is (the verifier's E0018), before what the line is asked.
+    if gp::v1::build_target::Line::try_from(target.line).is_err() {
+        return Err(PlanError::UnknownEnum {
+            field: "line",
+            value: target.line,
+        });
+    }
+    // A line is a Proving House target's alone (M5), refused elsewhere as a
+    // far end off a cable is (the verifier's E0524).
+    if target.line != 0 && target.blueprint_id != "proving_house" {
+        return Err(PlanError::HouseLine(
+            "only a `proving_house` target names a `line`",
+        ));
+    }
     if target.blueprint_id == "cable" {
         return compile_cable_target(target);
     }
@@ -2231,9 +2452,20 @@ fn compile_build_target(
         // S4's slice 1: the tower that runs a rote. Its rotation is the way
         // it faces (`BuildTarget.rotation_quarter_turns`).
         "sentry" => crate::tables::StructureKind::Sentry,
+        // M5: the House that studies a line (`BuildTarget.line`).
+        "proving_house" => crate::tables::StructureKind::ProvingHouse,
         _ => {
             return Err(REFUSE_BUILD_BLUEPRINT.error());
         }
+    };
+    let line = if blueprint == crate::tables::StructureKind::ProvingHouse {
+        Some(
+            crate::study::Line::of_wire(target.line).ok_or(PlanError::HouseLine(
+                "a `proving_house` target names its `line`",
+            ))?,
+        )
+    } else {
+        None
     };
     let rotation =
         QuarterTurns::new(target.rotation_quarter_turns).ok_or(PlanError::RotationOutOfRange {
@@ -2251,6 +2483,7 @@ fn compile_build_target(
         build: BuildOrder {
             order: target.order,
             rotation,
+            line,
         },
         wall,
     })
@@ -2284,6 +2517,7 @@ fn compile_cable_target(target: &gp::v1::BuildTarget) -> Result<Target, PlanErro
         build: BuildOrder {
             order: target.order,
             rotation: QuarterTurns::NONE,
+            line: None,
         },
         wall: None,
     })
@@ -2730,6 +2964,7 @@ pub fn beacon_spec_of(
         handlers: &[],
         extent: rules.map_size_voxels(),
         times: InterfaceTimes::from_rules(rules)?,
+        rules,
     };
     compile_beacon_ref(Some(reference), &names)
 }
@@ -3250,6 +3485,17 @@ pub enum PlanError {
     /// seat's own beacons. The verifier refuses it as E0414 or E0415 at the
     /// seal.
     AttackTargetNotEnemy,
+    /// A `tamper` row beside another row: the commander walks to that row's
+    /// own target, so it is alone in its step (M6's `tamp0`). The verifier
+    /// refuses it as E0528 at the seal.
+    TamperNotAlone,
+    /// A `tamper` row at a beacon that is not an enemy's `e_NN` handle (M6's
+    /// `tamp0`). The verifier refuses it as E0529 at the seal.
+    TamperNotEnemy,
+    /// A `tamper` row that strips the whole Stake and names one machine as
+    /// well, which would not be read (M6's `tamp0`). The verifier refuses it
+    /// as E0530 at the seal.
+    TamperMachineUnread,
     /// An Attack target's `enemy_commander.seat` past any seat a match can
     /// hold, a byte (S2's `atk`; the owner's answer of 2026-10-26), which the
     /// verifier refuses as E0419 at the seal.
@@ -3316,6 +3562,11 @@ pub enum PlanError {
     /// different Stakes of the seat's own named by `b_NN`, or a turned cable
     /// (S4's slice 3; the verifier's E0519). Says which.
     CableEnds(&'static str),
+    /// A Build target's `line` or an install row's `reline` that breaks
+    /// M5's rule: a `line` on a target that is not a `proving_house`, a
+    /// `proving_house` target with no line, or a reline that names none
+    /// (the verifier's E0524). Says which.
+    HouseLine(&'static str),
     /// An area whose `min` exceeds its `max` in x or y: a box that holds no
     /// column (the verifier's E0406 at plan time).
     AreaInsideOut,
@@ -3397,8 +3648,8 @@ pub enum PlanError {
         /// [`MAX_ROUTE_STEPS`].
         limit: usize,
     },
-    /// A rote names a kind of machine that runs no rote (S4's slice 1): only
-    /// the Sentry does, until every gun moves onto cards.
+    /// A rote names a machine that runs no rote: the Sentry, the autocannon,
+    /// the mortar and the core's gun run one (S4's slice 1; M3's `gun1`).
     RoteMachine(String),
     /// A card of a rote reads what its machine's sensor does not read
     /// ([`crate::rote::off_the_sensor`]; decisions-log item 299).
@@ -3407,6 +3658,33 @@ pub enum PlanError {
         machine: String,
         /// The reading, as the playbook's JSON names it.
         reading: &'static str,
+    },
+    /// A fire card's check does not fit its machine's gun: clear line on a
+    /// gun whose shell bursts, or clear blast on one whose shot does not (M5;
+    /// [`crate::rote::Check::fits`]).
+    CheckOffTheGun {
+        /// The rote's machine, as the playbook spells it.
+        machine: String,
+        /// The check, as the playbook's JSON names it.
+        check: &'static str,
+    },
+    /// A card of a rote marks what the network marked, or fires at an
+    /// unconfirmed contact (M6; [`crate::rote::Card::misuses_a_mark`]).
+    MisusesAMark {
+        /// The rote's machine, as the playbook spells it.
+        machine: String,
+        /// The act, as the playbook's JSON names it.
+        act: &'static str,
+        /// The reading, as the playbook's JSON names it.
+        reading: &'static str,
+    },
+    /// A card of a rote does anything but mark an enemy structure in its
+    /// machine's sight (M7; [`crate::rote::Card::acts_on_a_structure`]).
+    ActsOnAStructure {
+        /// The rote's machine, as the playbook spells it.
+        machine: String,
+        /// The act, as the playbook's JSON names it.
+        act: &'static str,
     },
     /// A rote holds more cards than a rote may ([`crate::rote::MAX_ROTE_CARDS`]).
     TooManyCards {
@@ -3637,6 +3915,20 @@ impl core::fmt::Display for PlanError {
                 "an Attack target names no enemy beacon: it is an enemy beacon's `e_NN`, a voxel, \
                  the enemy commander or the nearest known enemy beacon"
             ),
+            PlanError::TamperNotAlone => write!(
+                f,
+                "a `tamper` row stands beside another row; it is alone in its step, because the \
+                 commander walks to that row's own target"
+            ),
+            PlanError::TamperNotEnemy => write!(
+                f,
+                "a `tamper` row is at a beacon that is not an enemy beacon's `e_NN`"
+            ),
+            PlanError::TamperMachineUnread => write!(
+                f,
+                "a `tamper` row strips the whole Stake and names one machine, which would not be \
+                 read"
+            ),
             PlanError::CommanderSeatOutOfRange { found } => write!(
                 f,
                 "an `enemy_commander.seat` of {found} is past any seat a match holds"
@@ -3704,7 +3996,9 @@ impl core::fmt::Display for PlanError {
                 f,
                 "`{id}` is not a feature name of the `vent_<x>_<y>` or `seam_<x>_<y>` form"
             ),
-            PlanError::CableEnds(why) | PlanError::MisplacedTarget(why) => write!(f, "{why}"),
+            PlanError::CableEnds(why)
+            | PlanError::MisplacedTarget(why)
+            | PlanError::HouseLine(why) => write!(f, "{why}"),
             PlanError::UnknownBeacon(id) => {
                 write!(
                     f,
@@ -3730,12 +4024,33 @@ impl core::fmt::Display for PlanError {
             }
             PlanError::RoteMachine(machine) => write!(
                 f,
-                "a rote names the machine `{machine}`, which runs no rote; only `sentry` does"
+                "a rote names the machine `{machine}`, which runs no rote; `sentry`, `autocannon`, `mortar` and `core` do"
             ),
             PlanError::OffTheSensor { machine, reading } => write!(
                 f,
                 "a card of a rote for `{machine}` reads `{reading}`, which its sensor does not \
                  read: a Sentry reads its arc, and a gun with no arc its whole reach"
+            ),
+            PlanError::CheckOffTheGun { machine, check } => write!(
+                f,
+                "a card of a rote for `{machine}` holds its shot to `{check}`, which its gun \
+                 does not fit: clear line is for a gun whose shot does not burst, clear blast \
+                 for one whose shell does"
+            ),
+            PlanError::MisusesAMark {
+                machine,
+                act,
+                reading,
+            } => write!(
+                f,
+                "a card of a rote for `{machine}` acts with `{act}` on `{reading}`: a machine \
+                 marks only what its own sensor finds, and fires at nothing that only Stakes in \
+                 doubt marked"
+            ),
+            PlanError::ActsOnAStructure { machine, act } => write!(
+                f,
+                "a card of a rote for `{machine}` acts with `{act}` on `structure_in_sight`: an \
+                 enemy structure in sight may only be marked"
             ),
             PlanError::TooManyCards { found, limit } => {
                 write!(f, "a rote holds {found} cards; the ceiling is {limit}")

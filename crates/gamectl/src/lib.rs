@@ -130,7 +130,7 @@ fn dispatch(invocation: &cli::Invocation) -> Result<String, Failure> {
         // owns the process's standard input until it closes, so it is the one
         // command whose output is not a string returned here: it returns at
         // once, and nothing is appended to what it wrote, not even a newline.
-        Command::Host => return host::run(root),
+        Command::Host { unreported_view } => return host::run(root, *unreported_view),
         // `match serve` owns standard input and output the same way: one
         // answer a line, written as each call is answered.
         Command::Match {

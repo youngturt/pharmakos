@@ -16,16 +16,20 @@ use pharmakos_proto::gp::api::v1::VerifyReport;
 use pharmakos_proto::json;
 
 use crate::editor::{
-    Check, Editor, FieldAsk, ReadFailed, Route, Row, RuleEditRefusal, Selector, SizeMeter, Target,
-    Unchecked, rows_of,
+    Check, Editor, FieldAsk, OwnSteward, ReadFailed, Route, Row, RuleEditRefusal, Selector,
+    SizeMeter, Target, Unchecked, UndoForgot, rows_of,
 };
 use crate::error::BridgeError;
+use crate::pacer::clock_text;
 use crate::rig::{Meter, Recap};
-use crate::rule_list::{ChipEditor, NameKind, RuleChip, RuleList};
+use crate::rule_list::{ChipEditor, Locked, NameKind, RuleChip, RuleList};
+use crate::steward::StewardList;
+use crate::steward_draft::{RoundOpens, StewardDraft};
 use crate::targeting::{
     AttackAim, AttackMark, BuildAnchor, BuildMark, Chip, ChipFeature, FeatureKind, FeatureName,
 };
 use crate::variant::{int_variant, text_or_empty};
+use crate::view::LookAge;
 use crate::vocabulary::{AnchorShape, BeaconDetail, Entry, ParameterShape, Setting, Vocabulary};
 use crate::wizard::{Instance, Wizard};
 
@@ -136,6 +140,8 @@ pub(crate) fn state_dictionary(editor: &Editor) -> VarDictionary {
     put("has_text", editor.has_text().to_variant());
     put("revision", counter(editor.revision()));
     put("undo_depth", count(editor.undo_depth()));
+    let forgotten = counter(editor.undo_forgotten(UndoForgot::Room));
+    put("undo_forgotten_room", forgotten);
     put("busy", editor.busy().to_variant());
     put("settled", editor.settled().to_variant());
     put("pending", editor.has_pending_jobs().to_variant());
@@ -161,16 +167,17 @@ pub(crate) fn state_dictionary(editor: &Editor) -> VarDictionary {
         "notes_saved",
         editor.notes_saved().map_or(-1, i64::from).to_variant(),
     );
-    let mut drafts = VarArray::new();
-    for draft in editor.drafts() {
-        let mut one = VarDictionary::new();
-        one.set(&"id".to_variant(), &draft.id.to_variant());
-        one.set(&"label".to_variant(), &draft.label.to_variant());
-        one.set(&"round".to_variant(), &i64::from(draft.round).to_variant());
-        drafts.push(&one.to_variant());
-    }
-    put("drafts", drafts.to_variant());
+    put("drafts", drafts_array(editor).to_variant());
     put("drafts_known", editor.drafts_known().to_variant());
+    put(
+        "steward_draft",
+        steward_draft_dictionary(
+            editor.steward_draft(),
+            editor.round_opens(),
+            editor.last_round_listed(),
+        )
+        .to_variant(),
+    );
 
     let submitted = editor.submitted();
     put("submitted", submitted.is_some().to_variant());
@@ -209,6 +216,7 @@ pub(crate) fn state_dictionary(editor: &Editor) -> VarDictionary {
         "this_round",
         text_or_empty(editor.this_round()).to_variant(),
     );
+    put("units_out", text_or_empty(editor.units_out()).to_variant());
     put("size", size_dictionary(editor.size_meter()).to_variant());
     put("door", editor.door().name().to_variant());
     // Why each check will not come, by its line: `{"rows": {"key", "detail"}, ...}`, the
@@ -281,16 +289,64 @@ fn put_marks(state: &mut VarDictionary, editor: &Editor) {
         vouches.push(&beacon.to_variant());
     }
     state.set(&"planned_vouches".to_variant(), &vouches.to_variant());
-    // The beacons the text puts on the roll, and strikes from it, by hand (S4's slice 3).
+    // The beacons the text puts on the roll, strikes from it, and underwrites, by hand (S4's
+    // slice 3; M4's surety).
     for (key, beacons) in [
         ("planned_commissions", editor.planned_commissions()),
         ("planned_strikes", editor.planned_strikes()),
+        ("planned_underwrites", editor.planned_underwrites()),
+        ("planned_scans", editor.planned_scans()),
     ] {
         let mut list = VarArray::new();
         for beacon in beacons {
             list.push(&beacon.to_variant());
         }
         state.set(&key.to_variant(), &list.to_variant());
+    }
+    // The enemy guns the seat remembers and does not see now (M6's `tamp4b`), each as told.
+    let mut guns = VarArray::new();
+    for gun in editor.remembered_guns() {
+        let mut one = VarDictionary::new();
+        one.set(&"owner".to_variant(), &gun.owner.to_variant());
+        one.set(&"machine".to_variant(), &gun.machine.to_variant());
+        let [x, y, z] = gun.at;
+        one.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+        look_age_into(&mut one, gun.look);
+        guns.push(&one.to_variant());
+    }
+    state.set(&"remembered_guns".to_variant(), &guns.to_variant());
+    // The enemy Stakes but the cores the seat remembers and does not see now (`known2`), each as
+    // told.
+    let mut stakes = VarArray::new();
+    for stake in editor.remembered_stakes() {
+        let mut one = VarDictionary::new();
+        one.set(&"owner".to_variant(), &stake.owner.to_variant());
+        one.set(&"name".to_variant(), &stake.name.to_variant());
+        let [x, y, z] = stake.at;
+        one.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+        look_age_into(&mut one, stake.look);
+        stakes.push(&one.to_variant());
+    }
+    state.set(&"remembered_stakes".to_variant(), &stakes.to_variant());
+}
+
+/// How old a look the seat holds is, into the row it is of, as sent (M7's `sense4-seen`): `seen`,
+/// and `told` where the gateway told both, as the pacer's `clock_text` draws them; `step` by
+/// name; and `unconfirmed` only where true.
+pub(crate) fn look_age_into(row: &mut VarDictionary, look: LookAge) {
+    row.set(
+        &"seen".to_variant(),
+        &clock_text(u64::from(look.seen_ms)).to_variant(),
+    );
+    if let Some(told) = look.told_ms {
+        row.set(
+            &"told".to_variant(),
+            &clock_text(u64::from(told)).to_variant(),
+        );
+    }
+    row.set(&"step".to_variant(), &look.step.name().to_variant());
+    if look.unconfirmed {
+        row.set(&"unconfirmed".to_variant(), &true.to_variant());
     }
 }
 
@@ -325,6 +381,7 @@ fn put_rule_list(state: &mut VarDictionary, editor: &Editor) {
         rule_list_dictionary(editor.rule_list()).to_variant(),
     );
     put("rules_editable", editor.rules_editable().to_variant());
+    put("own_steward", own_steward_dictionary(editor).to_variant());
     // Why the list takes no edit, by its reason's name ("" when it takes one), and the
     // rendering an editor opened now names back (-1 before one).
     // The rendering id is converted as a typed refusal, never saturated: an id GDScript's
@@ -523,7 +580,8 @@ fn bounds_into(
 /// and `value_title`, what the field is typed in, pre-fills with and says beside it, and
 /// `zero_title`, what a 0 does there, all as sent),
 /// `text` (with `value_text`, what the field pre-fills with; a card's label, decisions-log item
-/// 255), `choice` (with `values`, the JSON texts, and `titles`, their words, as sent), `pick` (with
+/// 255), `choice` (with `values`, the JSON texts, and `titles`, their words, as sent, and
+/// `locked` and `locks`, each value's lock reason and kind, `""` for open), `pick` (with
 /// `kind` and `arms`), `name` (with `kind`) or `read_only` (with `why`).
 fn editor_into(out: &mut VarDictionary, editor: &ChipEditor) {
     let named = match editor {
@@ -556,9 +614,14 @@ fn editor_into(out: &mut VarDictionary, editor: &ChipEditor) {
             out.set(&"value_text".to_variant(), &value_text.to_variant());
             "text"
         }
-        ChipEditor::Choice { values, titles } => {
+        ChipEditor::Choice {
+            values,
+            titles,
+            locked,
+        } => {
             out.set(&"values".to_variant(), &packed(values).to_variant());
             out.set(&"titles".to_variant(), &packed(titles).to_variant());
+            choice_locks_into(out, locked);
             "choice"
         }
         ChipEditor::Pick { kind, arms } => {
@@ -611,10 +674,7 @@ pub(crate) fn vocabulary_dictionary(
             let mut one = VarDictionary::new();
             one.set(&"family".to_variant(), &family.id.to_variant());
             one.set(&"title".to_variant(), &family.title.to_variant());
-            one.set(
-                &"locked".to_variant(),
-                &text_or_empty(family.locked.as_deref()).to_variant(),
-            );
+            locked_into(&mut one, family.locked.as_ref());
             let mut predicates = VarArray::new();
             for entry in &family.predicates {
                 predicates.push(&entry_dictionary(entry).to_variant());
@@ -716,6 +776,166 @@ pub(crate) fn library_refused_array(refused: &[crate::wizard::RefusedRow]) -> Va
     out
 }
 
+/// The seat's drafts as `list_drafts` summarised them, each `{id, label, round}`.
+fn drafts_array(editor: &Editor) -> VarArray {
+    let mut drafts = VarArray::new();
+    for draft in editor.drafts() {
+        let mut one = VarDictionary::new();
+        one.set(&"id".to_variant(), &draft.id.to_variant());
+        one.set(&"label".to_variant(), &draft.label.to_variant());
+        one.set(&"round".to_variant(), &i64::from(draft.round).to_variant());
+        drafts.push(&one.to_variant());
+    }
+    drafts
+}
+
+/// The seat's own Steward's draft this Lull (M4's `draft2`): `state` (`unread`, `drafted`,
+/// `undrafted` or `failed`); for a draft, `doctrine_id` and `parts`, each `{pointer, card,
+/// line}` as sent; for none, `said`, the gateway's sentence; for a read that did not come,
+/// `failed` and `detail` as every read's; `opens`, the lobby's switch (`steward_draft` or
+/// `blank`); and `last_round_listed`, whether orders were carried into this round.
+pub(crate) fn steward_draft_dictionary(
+    draft: &StewardDraft,
+    opens: RoundOpens,
+    last_round_listed: bool,
+) -> VarDictionary {
+    let mut out = VarDictionary::new();
+    out.set(&"state".to_variant(), &draft.name().to_variant());
+    let opens = match opens {
+        RoundOpens::StewardDraft => "steward_draft",
+        RoundOpens::Blank => "blank",
+    };
+    out.set(&"opens".to_variant(), &opens.to_variant());
+    out.set(
+        &"last_round_listed".to_variant(),
+        &last_round_listed.to_variant(),
+    );
+    let mut parts = VarArray::new();
+    let (mut doctrine, mut said) = ("", "");
+    match draft {
+        StewardDraft::Drafted(drafted) => {
+            doctrine = &drafted.doctrine_id;
+            for part in &drafted.parts {
+                let mut one = VarDictionary::new();
+                one.set(&"pointer".to_variant(), &part.pointer.to_variant());
+                one.set(&"card".to_variant(), &part.card.to_variant());
+                one.set(&"line".to_variant(), &part.line.to_variant());
+                parts.push(&one.to_variant());
+            }
+        }
+        StewardDraft::Undrafted(words) => said = words,
+        StewardDraft::Unread | StewardDraft::Failed(_) => {}
+    }
+    out.set(&"doctrine_id".to_variant(), &doctrine.to_variant());
+    out.set(&"parts".to_variant(), &parts.to_variant());
+    out.set(&"said".to_variant(), &said.to_variant());
+    let failed = match draft {
+        StewardDraft::Failed(failed) => Some(failed),
+        _ => None,
+    };
+    failed_into(&mut out, failed);
+    out
+}
+
+/// The seat's own Steward as the rule list draws it (M4's `stew1`): `state` (`unread`, `none`
+/// with the gateway's words under `said`, `read` or `failed`, with `failed` and `detail` as [`failed_into`] writes them), `rendering` (the id
+/// a control names back), `editable` and `blocked` (the refusal's name, `""` when it takes an
+/// edit), `undoable`, `refusal` (`{key, detail}`, empty when none), and for a Steward read
+/// `doctrine_id`, `title`, `lines` (each `{segments}`, its runs `{text, chip}`), `chips`
+/// ([`rule_chip_dictionary`]) and `cards`, each `{pointer, place, line, off, off_chip, chips,
+/// title, has_before, has_after}`, every one as sent.
+pub(crate) fn own_steward_dictionary(editor: &Editor) -> VarDictionary {
+    let mut out = VarDictionary::new();
+    let (state, failed) = match editor.own_steward() {
+        OwnSteward::Unread => ("unread", None),
+        OwnSteward::None(said) => {
+            out.set(&"said".to_variant(), &said.to_variant());
+            ("none", None)
+        }
+        OwnSteward::Read(_) => ("read", None),
+        OwnSteward::Failed(failed) => ("failed", Some(failed)),
+    };
+    out.set(&"state".to_variant(), &state.to_variant());
+    failed_into(&mut out, failed);
+    // As the rule list's: an id GDScript's `int` cannot hold blocks the Steward, a typed
+    // refusal, never saturated, so no control names it back.
+    let (rendering, blocked) = match i64::try_from(editor.steward_rendering()) {
+        Ok(rendering) => (rendering, editor.steward_blocked()),
+        Err(_) => (-1, Some(RuleEditRefusal::RenderingOutOfRange)),
+    };
+    out.set(&"rendering".to_variant(), &rendering.to_variant());
+    out.set(&"editable".to_variant(), &blocked.is_none().to_variant());
+    // `""` is the bridge's word for "takes an edit", as `rules_blocked`'s is.
+    let blocked = match blocked {
+        Some(refusal) => refusal.name(),
+        None => "",
+    };
+    out.set(&"blocked".to_variant(), &blocked.to_variant());
+    out.set(
+        &"undoable".to_variant(),
+        &editor.doctrine_undoable().to_variant(),
+    );
+    let mut refusal = VarDictionary::new();
+    if let Some((key, detail)) = editor.doctrine_refusal() {
+        refusal.set(&"key".to_variant(), &key.to_variant());
+        refusal.set(&"detail".to_variant(), &detail.to_variant());
+    }
+    out.set(&"refusal".to_variant(), &refusal.to_variant());
+    if let OwnSteward::Read(list) = editor.own_steward() {
+        steward_list_into(&mut out, list);
+    }
+    out
+}
+
+fn steward_list_into(out: &mut VarDictionary, list: &StewardList) {
+    out.set(&"doctrine_id".to_variant(), &list.doctrine_id.to_variant());
+    out.set(&"title".to_variant(), &list.title.to_variant());
+    let mut lines = VarArray::new();
+    for segments in &list.segments {
+        let mut runs = VarArray::new();
+        for segment in segments {
+            let mut run = VarDictionary::new();
+            run.set(&"text".to_variant(), &segment.text.to_variant());
+            run.set(&"chip".to_variant(), &index_or_none(segment.chip));
+            runs.push(&run.to_variant());
+        }
+        let mut line = VarDictionary::new();
+        line.set(&"segments".to_variant(), &runs.to_variant());
+        lines.push(&line.to_variant());
+    }
+    out.set(&"lines".to_variant(), &lines.to_variant());
+    let mut chips = VarArray::new();
+    for chip in &list.chips {
+        chips.push(&rule_chip_dictionary(chip).to_variant());
+    }
+    out.set(&"chips".to_variant(), &chips.to_variant());
+    let mut cards = VarArray::new();
+    for card in &list.cards {
+        let mut one = VarDictionary::new();
+        one.set(&"pointer".to_variant(), &card.pointer.to_variant());
+        one.set(&"place".to_variant(), &card.place.to_variant());
+        one.set(&"line".to_variant(), &int_variant(card.line));
+        one.set(&"off".to_variant(), &card.off.to_variant());
+        one.set(&"off_chip".to_variant(), &int_variant(card.off_chip));
+        let mut own = VarArray::new();
+        for chip in &card.chips {
+            own.push(&int_variant(*chip));
+        }
+        one.set(&"chips".to_variant(), &own.to_variant());
+        one.set(&"title".to_variant(), &card.member.title.to_variant());
+        one.set(
+            &"has_before".to_variant(),
+            &(!card.member.before.is_empty()).to_variant(),
+        );
+        one.set(
+            &"has_after".to_variant(),
+            &(!card.member.after.is_empty()).to_variant(),
+        );
+        cards.push(&one.to_variant());
+    }
+    out.set(&"cards".to_variant(), &cards.to_variant());
+}
+
 /// Why a read did not come, under `failed` (`refused` or `unreadable`, `""` when it came or is
 /// on its way) and `detail` (the gateway's words or the decode's reason).
 fn failed_into(out: &mut VarDictionary, failed: Option<&ReadFailed>) {
@@ -727,18 +947,48 @@ fn failed_into(out: &mut VarDictionary, failed: Option<&ReadFailed>) {
     out.set(&"detail".to_variant(), &detail.to_variant());
 }
 
-/// One vocabulary entry: `name`, `title`, `locked` and `anchor_shape` (`point`, `box` or `""`)
-/// as sent, and `parameters`, each `{pointer, title, shape}` with `shape` `number` (with
-/// `has_min`/`min`/`min_text`, `has_max`/`max`/`max_text`, `unit` and `display_unit`), `choice` (with `values` and
-/// `titles`), `reference` (with `kind`) or `unknown`.
+/// An entry's or a family's lock as GDScript reads it, as sent: `locked`, its reason, and `lock`,
+/// the lock's name (M5's `study2`), each `""` for an open one.
+fn locked_into(out: &mut VarDictionary, locked: Option<&Locked>) {
+    let (reason, lock) = locked_words(locked);
+    out.set(&"locked".to_variant(), &reason.to_variant());
+    out.set(&"lock".to_variant(), &lock.to_variant());
+}
+
+/// A lock's reason and its lock's name as GDScript reads them, as sent; an open entry or value,
+/// which the gateway sends no lock for, is `""` for both, the editor's spelling of "open".
+fn locked_words(locked: Option<&Locked>) -> (&str, &'static str) {
+    match locked {
+        Some(held) => (held.reason.as_str(), held.lock.name()),
+        None => ("", ""),
+    }
+}
+
+/// A choice's locks as GDScript reads them, one per value in `values`' order, as sent:
+/// `locked`, each value's reason, and `locks`, each value's lock by name, `""` for an open
+/// value, so a menu greys a locked value with its reason (M5's `study2`).
+fn choice_locks_into(out: &mut VarDictionary, locked: &[Option<Locked>]) {
+    let (reasons, locks): (Vec<String>, Vec<String>) = locked
+        .iter()
+        .map(|one| {
+            let (reason, lock) = locked_words(one.as_ref());
+            (reason.to_owned(), lock.to_owned())
+        })
+        .unzip();
+    out.set(&"locked".to_variant(), &packed(&reasons).to_variant());
+    out.set(&"locks".to_variant(), &packed(&locks).to_variant());
+}
+
+/// One vocabulary entry: `name`, `title`, `locked`, `lock` (its kind, `""` for open) and
+/// `anchor_shape` (`point`, `box` or `""`) as sent, and `parameters`, each `{pointer, title,
+/// shape}` with `shape` `number` (with `has_min`/`min`/`min_text`, `has_max`/`max`/`max_text`,
+/// `unit` and `display_unit`), `choice` (with `values`, `titles`, `locked` and `locks`),
+/// `reference` (with `kind`) or `unknown`.
 fn entry_dictionary(entry: &Entry) -> VarDictionary {
     let mut one = VarDictionary::new();
     one.set(&"name".to_variant(), &entry.name.to_variant());
     one.set(&"title".to_variant(), &entry.title.to_variant());
-    one.set(
-        &"locked".to_variant(),
-        &text_or_empty(entry.locked.as_deref()).to_variant(),
-    );
+    locked_into(&mut one, entry.locked.as_ref());
     let anchor = match entry.anchor_shape {
         AnchorShape::Point => "point",
         AnchorShape::Box => "box",
@@ -753,6 +1003,26 @@ fn entry_dictionary(entry: &Entry) -> VarDictionary {
             &"arc_reach".to_variant(),
             &i64::from(reach.get()).to_variant(),
         );
+    }
+    // A gun's reach and blast, as sent, only where the gateway sent them (decisions-log item
+    // 307): an absent key is "draws no danger area".
+    if let Some(danger) = entry.danger {
+        one.set(
+            &"reach".to_variant(),
+            &i64::from(danger.reach.get()).to_variant(),
+        );
+        if let Some(blast) = danger.blast {
+            one.set(&"blast".to_variant(), &i64::from(blast).to_variant());
+        }
+    }
+    // A rote's grades at which it spares the seat's own, by the view's names for them, only on a
+    // rote: an empty list is "spares them at no grade", and an absent key "no rote".
+    if let Some(spares) = &entry.spares {
+        let mut grades = VarArray::new();
+        for grade in spares {
+            grades.push(&grade.name().to_variant());
+        }
+        one.set(&"spares".to_variant(), &grades.to_variant());
     }
     let mut parameters = VarArray::new();
     for parameter in &entry.parameters {
@@ -779,9 +1049,14 @@ fn entry_dictionary(entry: &Entry) -> VarDictionary {
                 drawn.set(&"unit".to_variant(), &unit.to_variant());
                 drawn.set(&"display_unit".to_variant(), &display_unit.to_variant());
             }
-            ParameterShape::Choice { values, titles } => {
+            ParameterShape::Choice {
+                values,
+                titles,
+                locked,
+            } => {
                 drawn.set(&"values".to_variant(), &packed(values).to_variant());
                 drawn.set(&"titles".to_variant(), &packed(titles).to_variant());
+                choice_locks_into(&mut drawn, locked);
             }
             ParameterShape::Reference { kind } => {
                 drawn.set(&"kind".to_variant(), &kind.to_variant());

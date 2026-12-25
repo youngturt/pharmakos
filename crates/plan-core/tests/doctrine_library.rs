@@ -70,9 +70,9 @@ fn every_committed_doctrine_reads_and_is_checked() {
         }
     }
     assert_eq!(
-        read, 7,
-        "the library's easy, first.watch, bastion, raider and network, and the arms never_vouch \
-         and never_commission"
+        read, 12,
+        "the library's easy, first.watch, bastion, raider, network and sapper, and the arms \
+         never_vouch, never_commission, never_prove, prove_early, prove_clear and prove_choice"
     );
     let by_id = doctrine(&root().join("library"), "easy").expect("Easy by its id");
     assert_eq!(by_id.checked.title(), "Easy");
@@ -166,23 +166,49 @@ fn every_way_a_file_fails_is_its_own_refusal() {
 /// widest in its plain UTF-8 spelling, with 8 KiB to spare for its
 /// comments: as many cards as the bound counts, a pool's own card among
 /// them, each at its longest label of four-byte characters and its longest
-/// reading (the treasury's), the one Sentry card a doctrine may hold with a
-/// rote of the longest id at each of its three grades, and the longest title
-/// and note likewise. Every shape the bound allows is written: lone cards,
-/// pools of one card, and one pool of the rest.
+/// reading (the treasury's), the one Sentry card and the one guns card a
+/// doctrine may hold, each machine with `MAX_GRADE_ROTES` rotes of the
+/// longest id, and the longest title and note likewise. Every shape the bound
+/// allows is written: lone cards, pools of one card, and one pool of the
+/// rest.
 #[test]
 fn the_file_cap_holds_the_largest_doctrine_the_check_takes() {
     let wide = |chars: usize| "\u{1f702}".repeat(chars);
     let label = wide(MAX_LABEL_CHARS);
     let when = "\"when\": {\"treasury\": {\"dollars\": {\"op\": \"LT\", \"value\": -2147483648}}}";
-    let rote = |letter: &str| letter.repeat(pharmakos_proto::library::MAX_ID_BYTES);
+    // A machine's rotes at their widest: `MAX_GRADE_ROTES` rotes of the
+    // longest id, five at each grade, none twice.
+    let widest_rotes = || {
+        let mut listed = Vec::new();
+        for (grade, letters) in [
+            ("UNKEYED", "abcde"),
+            ("VOUCHED", "fghij"),
+            ("COMMISSIONED", "klmno"),
+        ] {
+            for letter in letters.chars() {
+                listed.push(format!(
+                    "{{\"grade\": \"{grade}\", \"rote\": \"{}\"}}",
+                    letter
+                        .to_string()
+                        .repeat(pharmakos_proto::library::MAX_ID_BYTES)
+                ));
+            }
+        }
+        assert_eq!(listed.len(), pharmakos_proto::doctrine::MAX_GRADE_ROTES);
+        listed.join(", ")
+    };
+    let rotes = widest_rotes();
+    // The one Sentry card and the one guns card a doctrine may hold, each at
+    // its widest: every gun, each with its rotes at their widest.
     let sentry = format!(
-        "{{\"label\": \"{label}\", {when}, \"play\": {{\"raise_sentry\": {{\"site\": {{\"kind\": \
-         \"CORE\"}}, \"rotes\": [{{\"grade\": \"UNKEYED\", \"rote\": \"{}\"}}, {{\"grade\": \
-         \"VOUCHED\", \"rote\": \"{}\"}}, {{\"grade\": \"COMMISSIONED\", \"rote\": \"{}\"}}]}}}}}}",
-        rote("a"),
-        rote("b"),
-        rote("c")
+        "{{\"label\": \"{label}\", {when}, \"play\": {{\"raise_sentry\": {{\"site\": \
+         {{\"kind\": \"CORE\"}}, \"rotes\": [{rotes}]}}}}}}"
+    );
+    let guns = format!(
+        "{{\"label\": \"{label}\", {when}, \"play\": {{\"arm_guns\": {{\"site\": \
+         {{\"kind\": \"CORE\"}}, \"guns\": [{{\"machine\": \"autocannon\", \"rotes\": \
+         [{rotes}]}}, {{\"machine\": \"mortar\", \"rotes\": [{rotes}]}}, {{\"machine\": \
+         \"core\", \"rotes\": [{rotes}]}}]}}}}}}"
     );
     let lone = format!(
         "{{\"label\": \"{label}\", {when}, \"play\": {{\"stepping_stone\": {{\"choose\": \
@@ -197,8 +223,8 @@ fn the_file_cap_holds_the_largest_doctrine_the_check_takes() {
             vec![member.clone(); members].join(", ")
         )
     };
-    let with_sentry = |rest: Vec<String>| {
-        let mut cards = vec![sentry.clone()];
+    let with_engine = |rest: Vec<String>| {
+        let mut cards = vec![sentry.clone(), guns.clone()];
         cards.extend(rest);
         cards
     };
@@ -206,14 +232,10 @@ fn the_file_cap_holds_the_largest_doctrine_the_check_takes() {
     let shapes = [
         (
             "lone cards",
-            with_sentry(vec![lone.clone(); MAX_STEWARD_CARDS - 1]),
+            with_engine(vec![lone.clone(); MAX_STEWARD_CARDS - 2]),
         ),
-        ("pools of one", {
-            let mut cards = with_sentry(vec![lone]);
-            cards.extend(vec![pool(1); half - 1]);
-            cards
-        }),
-        ("one pool", with_sentry(vec![pool(MAX_STEWARD_CARDS - 2)])),
+        ("pools of one", with_engine(vec![pool(1); half - 1])),
+        ("one pool", with_engine(vec![pool(MAX_STEWARD_CARDS - 3)])),
     ];
     for (shape, cards) in shapes {
         let listed = cards.len();
@@ -228,6 +250,7 @@ fn the_file_cap_holds_the_largest_doctrine_the_check_takes() {
             .unwrap_or_else(|refused| panic!("{shape}: the widest doctrine is taken: {refused:?}"))
             .checked;
         assert_eq!(checked.cards().len(), listed, "{shape}");
+        println!("{shape}: the widest doctrine is {} bytes", text.len());
         assert!(
             text.len() + 8 * 1024 <= MAX_DOCTRINE_FILE_BYTES,
             "{shape}: {} bytes leave 8 KiB of the cap for comments",

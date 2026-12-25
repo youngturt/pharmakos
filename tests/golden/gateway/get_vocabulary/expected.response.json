@@ -53,7 +53,8 @@
             "title": "The rest of the clock",
             "parameters": [],
             "skeleton_json": "",
-            "locked": "from S6"
+            "locked": "from S6",
+            "lock": "stage"
           }
         ]
       },
@@ -130,7 +131,8 @@
             "title": "Commander's position",
             "parameters": [],
             "skeleton_json": "",
-            "locked": "from S6"
+            "locked": "from S6",
+            "lock": "stage"
           }
         ]
       },
@@ -427,14 +429,16 @@
                       "\"autocannon\"",
                       "\"mortar\"",
                       "\"resonance_spire\"",
-                      "\"sentry\""
+                      "\"sentry\"",
+                      "\"proving_house\""
                     ],
                     "titles": [
                       "Generator",
                       "Autocannon",
                       "Mortar",
                       "Resonance Spire",
-                      "Sentry"
+                      "Sentry",
+                      "Proving House"
                     ]
                   }
                 }
@@ -447,7 +451,8 @@
             "title": "A beacon's reports since",
             "parameters": [],
             "skeleton_json": "",
-            "locked": "from S6"
+            "locked": "from S6",
+            "lock": "stage"
           }
         ]
       },
@@ -455,7 +460,8 @@
         "family": "aggregates",
         "title": "Aggregates",
         "predicates": [],
-        "locked": "from S6"
+        "locked": "from S6",
+        "lock": "stage"
       },
       {
         "family": "enemy_knowledge",
@@ -659,14 +665,16 @@
                       "\"autocannon\"",
                       "\"mortar\"",
                       "\"resonance_spire\"",
-                      "\"sentry\""
+                      "\"sentry\"",
+                      "\"proving_house\""
                     ],
                     "titles": [
                       "Generator",
                       "Autocannon",
                       "Mortar",
                       "Resonance Spire",
-                      "Sentry"
+                      "Sentry",
+                      "Proving House"
                     ]
                   }
                 }
@@ -679,7 +687,8 @@
             "title": "The rest of enemy knowledge",
             "parameters": [],
             "skeleton_json": "",
-            "locked": "from S6"
+            "locked": "from S6",
+            "lock": "stage"
           }
         ]
       },
@@ -856,7 +865,8 @@
             "title": "Income forecast",
             "parameters": [],
             "skeleton_json": "",
-            "locked": "from S6"
+            "locked": "from S6",
+            "lock": "stage"
           }
         ]
       },
@@ -864,13 +874,15 @@
         "family": "capability",
         "title": "Capability licence and structure state",
         "predicates": [],
-        "locked": "from S4"
+        "locked": "from S4",
+        "lock": "stage"
       },
       {
         "family": "mast_coverage",
         "title": "Mast coverage",
         "predicates": [],
-        "locked": "from S4"
+        "locked": "from S4",
+        "lock": "stage"
       },
       {
         "family": "playbook_state",
@@ -915,7 +927,8 @@
             "title": "Posture",
             "parameters": [],
             "skeleton_json": "",
-            "locked": "from S6"
+            "locked": "from S6",
+            "lock": "stage"
           }
         ]
       }
@@ -1368,7 +1381,8 @@
         "title": "Broadcast",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "from S4"
+        "locked": "from S4",
+        "lock": "stage"
       }
     ],
     "blueprints": [
@@ -1384,14 +1398,17 @@
         "title": "Autocannon",
         "parameters": [],
         "skeleton_json": "\"autocannon\"",
-        "anchor_shape": "point"
+        "anchor_shape": "point",
+        "reach_voxels": 20
       },
       {
         "name": "mortar",
         "title": "Mortar",
         "parameters": [],
         "skeleton_json": "\"mortar\"",
-        "anchor_shape": "point"
+        "anchor_shape": "point",
+        "reach_voxels": 40,
+        "blast_voxels": 3
       },
       {
         "name": "survey_post",
@@ -1399,6 +1416,7 @@
         "parameters": [],
         "skeleton_json": "",
         "locked": "This building cannot be made by a Build beacon in this build.",
+        "lock": "not_here",
         "anchor_shape": "point"
       },
       {
@@ -1407,6 +1425,7 @@
         "parameters": [],
         "skeleton_json": "",
         "locked": "This building cannot be made by a Build beacon in this build.",
+        "lock": "not_here",
         "anchor_shape": "point"
       },
       {
@@ -1430,6 +1449,13 @@
         "parameters": [],
         "skeleton_json": "\"cable\"",
         "anchor_shape": "stakes"
+      },
+      {
+        "name": "proving_house",
+        "title": "Proving House",
+        "parameters": [],
+        "skeleton_json": "\"proving_house\"",
+        "anchor_shape": "point"
       }
     ],
     "queue_blueprints": [
@@ -1438,56 +1464,72 @@
         "title": "Generator",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "autocannon",
         "title": "Autocannon",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "mortar",
         "title": "Mortar",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "survey_post",
         "title": "Survey post",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "resonance_spire",
         "title": "Resonance Spire",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "needs the Resonance Spire licence, which the Ledger awards at a settlement where your Generators run on two vents"
+        "locked": "needs the Resonance Spire licence, which the Ledger awards at a settlement where your Generators run on two vents",
+        "lock": "licence"
       },
       {
         "name": "wall",
         "title": "Wall",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "sentry",
         "title": "Sentry",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "cable",
         "title": "Cable",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
+      },
+      {
+        "name": "proving_house",
+        "title": "Proving House",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       }
     ],
     "groups": [
@@ -1512,22 +1554,266 @@
     ],
     "rotes": [
       {
-        "name": "sentry.basic",
-        "title": "install the rote sentry.basic for the machine sentry: card 1, anything that moves: when something moves in its arc, fire",
+        "name": "autocannon.armed",
+        "title": "install the rote autocannon.armed for the machine autocannon: card 1, a stranger in the holding: when a contact that has not answered its challenge stands in its Stake's holding, fire with no check at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
         "parameters": [],
-        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.basic\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_arc\":{}},\"act\":{\"fire\":{}}}]}}}"
+        "skeleton_json": "",
+        "locked": "needs the alg Arming, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "autocannon.basic",
+        "title": "install the rote autocannon.basic for the machine autocannon: card 1, anything that moves: when something moves within its reach, fire with no check at the nearest",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"autocannon.basic\",\"machine\":\"autocannon\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"fire\":{}}}]}}}",
+        "spares": []
+      },
+      {
+        "name": "autocannon.kin",
+        "title": "install the rote autocannon.kin for the machine autocannon: card 1, a stranger moves: when something moves within its reach that has not answered its challenge, fire with no check at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"autocannon.kin\",\"machine\":\"autocannon\",\"cards\":[{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "autocannon.mark",
+        "title": "install the rote autocannon.mark for the machine autocannon: card 1, mark a stranger: when something moves within its reach that has not answered its challenge, mark it for the network; card 2, a stranger moves: when something moves within its reach that has not answered its challenge, fire with no check at the nearest; card 3, a marked stranger: when a contact a Stake not in doubt marked is within its reach and its own sight, or was marked within a mortar's reach, in any direction, fire with no check at the nearest; card 4, a friend answers: when a contact it challenged has answered, hold fire (at a Commissioned Stake: cards 1, 2, 3 and 4; at a Vouched Stake: cards 2 and 4; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"autocannon.mark\",\"machine\":\"autocannon\",\"cards\":[{\"label\":\"mark a stranger\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"mark\":{}}},{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a marked stranger\",\"when\":{\"marked_in_range\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "autocannon.stand_down",
+        "title": "install the rote autocannon.stand_down for the machine autocannon: card 1, hold: when something moves within its reach, hold fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"autocannon.stand_down\",\"machine\":\"autocannon\",\"cards\":[{\"label\":\"hold\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "core.armed",
+        "title": "install the rote core.armed for the machine core: card 1, a stranger in the holding: when a contact that has not answered its challenge stands in its Stake's holding, fire with no check at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Arming, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "core.basic",
+        "title": "install the rote core.basic for the machine core: card 1, hold: when something moves within its reach, hold fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"core.basic\",\"machine\":\"core\",\"cards\":[{\"label\":\"hold\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "core.kin",
+        "title": "install the rote core.kin for the machine core: card 1, a stranger moves: when something moves within its reach that has not answered its challenge, fire with no check at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"core.kin\",\"machine\":\"core\",\"cards\":[{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "core.mark",
+        "title": "install the rote core.mark for the machine core: card 1, mark a stranger: when something moves within its reach that has not answered its challenge, mark it for the network; card 2, a stranger moves: when something moves within its reach that has not answered its challenge, fire with no check at the nearest; card 3, a marked stranger: when a contact a Stake not in doubt marked is within its reach and its own sight, or was marked within a mortar's reach, in any direction, fire with no check at the nearest; card 4, a friend answers: when a contact it challenged has answered, hold fire (at a Commissioned Stake: cards 1, 2, 3 and 4; at a Vouched Stake: cards 2 and 4; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"core.mark\",\"machine\":\"core\",\"cards\":[{\"label\":\"mark a stranger\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"mark\":{}}},{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a marked stranger\",\"when\":{\"marked_in_range\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "core.raw",
+        "title": "install the rote core.raw for the machine core: card 1, anything that moves: when something moves within its reach, fire with no check at the nearest",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"core.raw\",\"machine\":\"core\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"fire\":{}}}]}}}",
+        "spares": []
+      },
+      {
+        "name": "core.stand_down",
+        "title": "install the rote core.stand_down for the machine core: card 1, hold: when something moves within its reach, hold fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"core.stand_down\",\"machine\":\"core\",\"cards\":[{\"label\":\"hold\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "mortar.armed",
+        "title": "install the rote mortar.armed for the machine mortar: card 1, a stranger in the holding: when a contact that has not answered its challenge stands in its Stake's holding, fire with no check at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Arming, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "mortar.basic",
+        "title": "install the rote mortar.basic for the machine mortar: card 1, anything that moves: when something moves within its reach, fire with no check at the nearest",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"mortar.basic\",\"machine\":\"mortar\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"fire\":{}}}]}}}",
+        "spares": []
+      },
+      {
+        "name": "mortar.clear",
+        "title": "install the rote mortar.clear for the machine mortar: card 1, a stranger with a clear blast: when something moves within its reach that has not answered its challenge, fire only with a clear blast at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Clear blast, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "mortar.kin",
+        "title": "install the rote mortar.kin for the machine mortar: card 1, a stranger moves: when something moves within its reach that has not answered its challenge, fire with no check at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"mortar.kin\",\"machine\":\"mortar\",\"cards\":[{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "mortar.mark",
+        "title": "install the rote mortar.mark for the machine mortar: card 1, mark a stranger: when something moves within its reach that has not answered its challenge, mark it for the network; card 2, a stranger moves: when something moves within its reach that has not answered its challenge, fire with no check at the nearest; card 3, a marked stranger: when a contact a Stake not in doubt marked is within its reach and its own sight, or was marked within a mortar's reach, in any direction, fire with no check at the nearest; card 4, a friend answers: when a contact it challenged has answered, hold fire (at a Commissioned Stake: cards 1, 2, 3 and 4; at a Vouched Stake: cards 2 and 4; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"mortar.mark\",\"machine\":\"mortar\",\"cards\":[{\"label\":\"mark a stranger\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"mark\":{}}},{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a marked stranger\",\"when\":{\"marked_in_range\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "mortar.stand_down",
+        "title": "install the rote mortar.stand_down for the machine mortar: card 1, hold: when something moves within its reach, hold fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"mortar.stand_down\",\"machine\":\"mortar\",\"cards\":[{\"label\":\"hold\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "sentry.armed",
+        "title": "install the rote sentry.armed for the machine sentry: card 1, a stranger in the holding: when a contact that has not answered its challenge stands in its Stake's holding, fire with no check at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Arming, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "sentry.basic",
+        "title": "install the rote sentry.basic for the machine sentry: card 1, anything that moves: when something moves in its arc, fire with no check at the nearest",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.basic\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_arc\":{}},\"act\":{\"fire\":{}}}]}}}",
+        "spares": []
+      },
+      {
+        "name": "sentry.choice",
+        "title": "install the rote sentry.choice for the machine sentry: card 1, the stranger furthest from my own: when something moves in its arc that has not answered its challenge, fire with no check at the one furthest from its own; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Target choice, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "sentry.clear",
+        "title": "install the rote sentry.clear for the machine sentry: card 1, a stranger on a clear line: when something moves in its arc that has not answered its challenge, fire only with a clear line at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Clear line, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
       },
       {
         "name": "sentry.kin",
-        "title": "install the rote sentry.kin for the machine sentry: card 1, a stranger moves: when something moves in its arc that has not answered its challenge, fire; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "title": "install the rote sentry.kin for the machine sentry: card 1, a stranger moves: when something moves in its arc that has not answered its challenge, fire with no check at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
         "parameters": [],
-        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.kin\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}"
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.kin\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
       },
       {
         "name": "sentry.mark",
-        "title": "install the rote sentry.mark for the machine sentry: card 1, mark a stranger: when something moves in its arc that has not answered its challenge, mark it for the network; card 2, a stranger moves: when something moves in its arc that has not answered its challenge, fire; card 3, a marked stranger: when a contact the network marked is within its reach, in any direction, fire; card 4, a friend answers: when a contact it challenged has answered, hold fire (at a Commissioned Stake: cards 1, 2, 3 and 4; at a Vouched Stake: cards 2 and 4; at an Unkeyed Stake: no card, so it holds its fire)",
+        "title": "install the rote sentry.mark for the machine sentry: card 1, mark a stranger: when something moves in its arc that has not answered its challenge, mark it for the network; card 2, a stranger moves: when something moves in its arc that has not answered its challenge, fire with no check at the nearest; card 3, a marked stranger: when a contact a Stake not in doubt marked is within its reach and its own sight, or was marked within a mortar's reach, in any direction, fire with no check at the nearest; card 4, a friend answers: when a contact it challenged has answered, hold fire (at a Commissioned Stake: cards 1, 2, 3 and 4; at a Vouched Stake: cards 2 and 4; at an Unkeyed Stake: no card, so it holds its fire)",
         "parameters": [],
-        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.mark\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"mark a stranger\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"mark\":{}}},{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a marked stranger\",\"when\":{\"marked_in_range\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}"
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.mark\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"mark a stranger\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"mark\":{}}},{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a marked stranger\",\"when\":{\"marked_in_range\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "sentry.stand_down",
+        "title": "install the rote sentry.stand_down for the machine sentry: card 1, hold: when something moves in its arc, hold fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.stand_down\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"hold\",\"when\":{\"motion_in_arc\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
       }
     ],
     "rotes_refused": [],
@@ -1535,71 +1821,85 @@
       {
         "id": "bastion",
         "title": "Bastion",
-        "note": "Raises its Sentry first, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: its Sentry never takes the kin-mark rote, so it fires on anything that moves in its arc, its own units included, wherever its facing does not keep them out.",
+        "note": "Raises its Sentry first, vouches for its core and proves the kin line there, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: it vouches for its core alone, so its outposts stay raw: Unkeyed, proving nothing, their machines firing on whatever moves.",
         "cards": [
-          "1, \"the Sentry first\": raise a Sentry at the core, running sentry.basic from the start.",
-          "2, \"guard the core\": place a Defend post beside the core, the one worth most for its time.",
-          "3, \"the Spire\": queue the Resonance Spire at the core.",
-          "4, \"build with the rest\": fund the cards below together, the one worth most for its time first.",
-          "4.1, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
-          "4.2, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
-          "4.3, \"tap vents\": tap a vent a beacon of yours covers.",
-          "4.4, \"step out\": place a stepping stone toward ground further out."
+          "1, \"the Sentry first\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
+          "2, \"trust the core\": vouch for the core by hand, at the visits that install rotes there.",
+          "3, \"prove kin at home\": raise a Proving House on the kin line at the core.",
+          "4, \"guard the core\": place a Defend post beside the core, the one worth most for its time.",
+          "5, \"the Spire\": queue the Resonance Spire at the core.",
+          "6, \"send scouts\": place a Survey post beside the core, the one worth most for its time.",
+          "7, \"build with the rest\": fund the cards below together, the one worth most for its time first.",
+          "7.1, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+          "7.2, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+          "7.3, \"tap vents\": tap a vent a beacon of yours covers.",
+          "7.4, \"step out\": place a stepping stone toward ground further out."
         ]
       },
       {
         "id": "easy",
         "title": "Easy",
-        "note": "Builds, guards and raids by what is worth the time; raises a Sentry and vouches for its core.",
+        "note": "Builds, guards and raids by what is worth the time; raises a Sentry, vouches for its core and pledges it for the Stakes around it; raises a Proving House once its own fire hits its own.",
         "cards": [
           "1, \"the Spire\": queue the Resonance Spire at the core.",
-          "2, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
-          "2.1, \"guard the core\": place a Defend post beside the core.",
-          "2.2, \"look again\": place a Survey post beside the core.",
-          "2.3, \"raid\": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see.",
-          "2.4, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
-          "2.5, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
-          "2.6, \"tap vents\": tap a vent a beacon of yours covers.",
-          "2.7, \"step out\": place a stepping stone toward ground further out.",
-          "3, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
-          "4, \"trust the core\": vouch for the core by hand, at the Sentry's visit.",
-          "5, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable."
+          "2, \"send scouts\": place a Survey post beside the core, the one worth most for its time.",
+          "3, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
+          "3.1, \"guard the core\": place a Defend post beside the core.",
+          "3.2, \"raid\": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see.",
+          "3.3, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+          "3.4, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+          "3.5, \"tap vents\": tap a vent a beacon of yours covers.",
+          "3.6, \"step out\": place a stepping stone toward ground further out.",
+          "4, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
+          "5, \"trust the core\": vouch for the core by hand, at the visits that install rotes there.",
+          "6, \"pledge the core\": underwrite the core once your hand has vouched it, so the entered Stakes in its holding are vouched with no walk.",
+          "7, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
+          "8, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.stand_down once vouched, then core.armed in its place once you hold the alg it names; its autocannons, running autocannon.basic from the start, then autocannon.stand_down once vouched, then autocannon.armed in its place once you hold the alg it names; its mortars, running mortar.basic from the start, then mortar.stand_down once vouched, then mortar.armed in its place once you hold the alg it names. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.",
+          "9, \"prove after own fire\": raise a Proving House on the judgement line at your quietest vouched Stake, the one enemies you see threaten least, while the times your own fire hit your own last Push are at least 1.",
+          "10, \"countersign\": scan every Stake of yours where a bench stands: the commander's countersign.",
+          "11, \"clear doubt\": scan each Stake of yours in doubt that the route passes, which clears it, while a Stake of yours is in doubt."
         ]
       },
       {
         "id": "first.watch",
         "title": "First Watch",
-        "note": "Builds, guards its core and vouches for it, and raids nobody. Weakness: an opponent that builds faster is never set back.",
+        "note": "Builds, guards its core, vouches for it and pledges it for the Stakes around it, and raids nobody. Weakness: an opponent that builds faster is never set back.",
         "cards": [
           "1, \"the Spire\": queue the Resonance Spire at the core.",
-          "2, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
-          "2.1, \"guard the core\": place a Defend post beside the core.",
-          "2.2, \"look again\": place a Survey post beside the core.",
-          "2.3, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
-          "2.4, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
-          "2.5, \"tap vents\": tap a vent a beacon of yours covers.",
-          "2.6, \"step out\": place a stepping stone toward ground further out.",
-          "3, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
-          "4, \"trust the core\": vouch for the core by hand, at the Sentry's visit."
+          "2, \"send scouts\": place a Survey post beside the core, the one worth most for its time.",
+          "3, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
+          "3.1, \"guard the core\": place a Defend post beside the core.",
+          "3.2, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+          "3.3, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+          "3.4, \"tap vents\": tap a vent a beacon of yours covers.",
+          "3.5, \"step out\": place a stepping stone toward ground further out.",
+          "4, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
+          "5, \"trust the core\": vouch for the core by hand, at the visits that install rotes there.",
+          "6, \"pledge the core\": underwrite the core once your hand has vouched it, so the entered Stakes in its holding are vouched with no walk.",
+          "7, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them."
         ]
       },
       {
         "id": "network",
         "title": "Network",
-        "note": "Vouches for its core and puts it on the roll beside the nearest Stake, joined by buried cable; its Sentry runs the marking rote once on the roll. Weakness: its marks reach only other Sentries on its network, and it raises one, so they reach nobody; and a cut sets its Stake apart.",
+        "note": "Vouches for its core, pledges it for the Stakes around it, and puts it on the roll beside the nearest Stake, joined by buried cable; its Sentry runs the marking rote once on the roll. Weakness: its marks reach only other Sentries on its network, and it raises one, so they reach nobody; and a cut sets its Stake apart.",
         "cards": [
           "1, \"a marking Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched, then sentry.mark once commissioned.",
-          "2, \"trust the core\": vouch for the core by hand, at the Sentry's visit.",
-          "3, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
-          "4, \"the Spire\": queue the Resonance Spire at the core.",
-          "5, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
-          "5.1, \"guard the core\": place a Defend post beside the core.",
-          "5.2, \"look again\": place a Survey post beside the core.",
-          "5.3, \"raid\": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see.",
-          "5.4, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
-          "5.5, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
-          "5.6, \"tap vents\": tap a vent a beacon of yours covers.",
-          "5.7, \"step out\": place a stepping stone toward ground further out."
+          "2, \"trust the core\": vouch for the core by hand, at the visits that install rotes there.",
+          "3, \"pledge the core\": underwrite the core once your hand has vouched it, so the entered Stakes in its holding are vouched with no walk.",
+          "4, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
+          "5, \"the Spire\": queue the Resonance Spire at the core.",
+          "6, \"send scouts\": place a Survey post beside the core, the one worth most for its time.",
+          "7, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
+          "7.1, \"guard the core\": place a Defend post beside the core.",
+          "7.2, \"raid\": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see.",
+          "7.3, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+          "7.4, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+          "7.5, \"tap vents\": tap a vent a beacon of yours covers.",
+          "7.6, \"step out\": place a stepping stone toward ground further out.",
+          "8, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.",
+          "9, \"prove at home\": raise a Proving House on the judgement line at the core.",
+          "10, \"countersign\": scan every Stake of yours where a bench stands: the commander's countersign."
         ]
       },
       {
@@ -1608,13 +1908,28 @@
         "note": "Weighs a raid before it builds, and funds one when a raid is worth its time; builds with what is left. Weakness: it guards nothing, so its own core stands open to a counter-raid.",
         "cards": [
           "1, \"raid first\": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see, the one worth most for its time.",
-          "2, \"find them and build\": fund the cards below together, the one worth most for its time first.",
-          "2.1, \"look again\": place a Survey post beside the core.",
-          "2.2, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
-          "2.3, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
-          "2.4, \"tap vents\": tap a vent a beacon of yours covers.",
-          "2.5, \"step out\": place a stepping stone toward ground further out.",
-          "3, \"the Spire\": queue the Resonance Spire at the core."
+          "2, \"send scouts\": place a Survey post beside the core, the one worth most for its time.",
+          "3, \"build with the rest\": fund the cards below together, the one worth most for its time first.",
+          "3.1, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+          "3.2, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+          "3.3, \"tap vents\": tap a vent a beacon of yours covers.",
+          "3.4, \"step out\": place a stepping stone toward ground further out.",
+          "4, \"the Spire\": queue the Resonance Spire at the core."
+        ]
+      },
+      {
+        "id": "sapper",
+        "title": "Sapper",
+        "note": "Builds and scouts for four rounds, then sends its commander to strip an enemy Sentry it has seen, once a match at most. Weakness: it guards nothing, so while its commander is away its own home is unwatched.",
+        "cards": [
+          "1, \"send scouts\": place a Survey post beside the core, the one worth most for its time.",
+          "2, \"build with the rest\": fund the cards below together, the one worth most for its time first.",
+          "2.1, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+          "2.2, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+          "2.3, \"tap vents\": tap a vent a beacon of yours covers.",
+          "2.4, \"step out\": place a stepping stone toward ground further out.",
+          "3, \"strip a Sentry\": strip an enemy Sentry you have seen, an outpost's before a core's: it runs its basic rote until its own commander mends it, while the round is exactly 5.",
+          "4, \"the Spire\": queue the Resonance Spire at the core."
         ]
       }
     ],

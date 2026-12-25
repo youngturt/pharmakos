@@ -43,7 +43,22 @@
 
 mod cable;
 mod combat;
+mod force;
+mod ground;
 mod holdfast;
+mod news;
+mod picture;
+mod reports;
+mod study;
+mod tamper;
+mod ways;
+
+/// An install row's turn: a voxel of the Sentry's column and its facing.
+pub(crate) type Turn = ([Fx; 3], QuarterTurns);
+use force::ForceGround;
+pub(crate) use ground::{ground_rooms_of, made_columns};
+/// An install row's reline: a voxel of the House's column and its line (M5).
+pub(crate) type Reline = ([Fx; 3], crate::study::Line);
 pub mod site;
 // The support rule (S2's plan, `fall`): a child of this module so its `impl
 // World` block reaches the edit and damage queues, kept in its own file.
@@ -66,10 +81,11 @@ use crate::mapgen::{self, MapError};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Damage, Hp, Money, Ms, Tick};
 use crate::pathing::clusters::Clusters;
-use crate::pathing::repair::{RepairReport, Repairer, repair_served};
+use crate::pathing::graph::{Graph, Graphs, SeatGraph};
 use crate::pathing::router::{Router, ServeReport, WalkState};
 use crate::pathing::search::Scratch;
 use crate::pathing::surface::{StepCosts, Surface};
+use crate::pathing::ways::Ways;
 use crate::reserved::Reserved;
 use crate::rules::RulesTable;
 use crate::runner::{MatchEndReason, MatchPhase, MatchSettings, MatchState};
@@ -80,7 +96,7 @@ use crate::tables::{
     StructureId, StructureKind, StructureTable, TargetKind, TargetTable, TargetsFull, UnitId,
     UnitKind, UnitTable, WreckTable,
 };
-use crate::targeting::{Ground, NO_FEATURE};
+use crate::targeting::{Ground, Land, NO_FEATURE};
 use crate::voxels::{Material, VoxelEdit, VoxelStore};
 
 /// The twelve named phases of a tick, in the order they run.
@@ -110,8 +126,8 @@ pub enum Phase {
     /// settled.
     Pathing,
     /// Apply this tick's voxel edits, refresh the chunks they touched (T5), and
-    /// settle the pathing graph: repair the clusters they marked and re-arm the
-    /// units the repair freed (lane `settle`).
+    /// settle the pathing graphs: mend each seat's in the clusters its turns
+    /// took (lane `settle`; M7's `sense1c-graph`).
     Voxels,
     /// Settle the match: local elimination, seat elimination and defeat, the
     /// one-tick match-end rule and the segment's end (T10).
@@ -147,6 +163,15 @@ const PRESSED_HASH_TAG: u8 = 12;
 /// The Build targets' cable-ends block's tag in the state hash, after the
 /// cable table's 14 ([`crate::cable::CableTable::HASH_TAG`]; S4's slice 3).
 const TARGET_CABLE_HASH_TAG: u8 = 15;
+
+/// The tag of the block of how far each crew has looked along a cut cable, after
+/// the Stakes' last scans' 37 ([`BeaconTable::SCANNED_HASH_TAG`]; M7's
+/// `sense1b3`).
+const TARGET_SEARCH_HASH_TAG: u8 = 38;
+
+/// The kin-tag block's tag in the state hash, after the study table's 17
+/// ([`crate::study::StudyTable::HASH_TAG`]; M5's `study1k`).
+const KIN_HASH_TAG: u8 = 18;
 
 /// The tick, in order. Determinism code: see the module docs.
 pub const PHASE_ORDER: [Phase; 12] = [
@@ -189,6 +214,14 @@ const HARNESS_WORK_BUDGET: u32 = 1_000_000;
 /// so it lives beside [`UNIT_TABLE_ROOM`] with the rest of the fielding limits
 /// and not in the rules table.
 const BEACON_TABLE_ROOM: u32 = 40;
+
+/// How many guns a world of `seats` seats can stand at once: a gun on every
+/// row of the structure table and every seat's core (M3: every gun runs a
+/// rote and challenges; decisions-log item 299). The holdfast table's room
+/// for machines.
+pub(crate) fn machine_room_of(seats: usize) -> usize {
+    crate::math::index::row(STRUCTURE_TABLE_ROOM).saturating_add(seats)
+}
 
 /// PLACEHOLDER: the world total of units a match may fabricate on top of the starting force, shared equally per seat — owner, at S3's demo (item 152 (1) 2), kept by `tune3` with no balance re-run under item 213's answer 22, at G3'-real's certified 300 / 40 / 120 (g3r #147; ruling 7 of S1's stage demo, decisions-log item 139 (1), kept the total and the per-seat split for S1; register S1-37).
 ///
@@ -414,6 +447,33 @@ pub(crate) const fn seat_beacon_limit_of(seats: u32) -> u32 {
     room_per_seat(BEACON_TABLE_ROOM, seats).saturating_add(1)
 }
 
+/// The rooms of the news tables in a match of `seats` seats (M7's `sense1b3`;
+/// [`crate::news`]): `sensing.news_room` rows a unit and a group, and as many
+/// for each Stake a seat may hold in the block of what the seat was told.
+pub(crate) fn news_rooms_of(
+    rules: &RulesTable,
+    seats: u32,
+    beacons: u32,
+    units: u32,
+) -> crate::news::NewsRooms {
+    let carried = rules.sensing().news_room.get();
+    crate::news::NewsRooms {
+        seats,
+        beacons,
+        units,
+        carried,
+        told: carried.saturating_mul(seat_beacon_limit_of(seats)),
+        cables: seats.saturating_mul(seat_cable_room_of(seats)),
+        fallen: units.saturating_add(beacons).saturating_add(STRUCTURE_ROWS),
+    }
+}
+
+/// How a map of `rules` numbers its columns, clusters and cells for the seats'
+/// grounds: the clusters are the pathing graph's. `None` for a map with none.
+pub(crate) fn ground_grid_of(rules: &RulesTable) -> Option<crate::ground::Grid> {
+    crate::ground::Grid::new(rules.map_size_voxels(), rules.hpa_cluster_voxels())
+}
+
 /// How many cables one seat may name in all in a match of `seats` seats (S4's
 /// slice 3): [`seat_beacon_limit_of`] times
 /// [`crate::cable::CABLES_PER_BEACON`], so one seat's cables never fill
@@ -576,6 +636,23 @@ pub struct World {
     /// sighting closest to leaving the reach window and that decides where a
     /// scout walks.
     sightings: SightingTable,
+    /// What each seat's machines know away from its core: the groups' and
+    /// units' pictures (M7's `sense1b`; [`crate::picture`]). Hashed.
+    pictures: crate::picture::Pictures,
+    /// Each seat's ground, what waits to be told of it, and what the units and
+    /// the cut-off groups learnt of theirs (M7's `sense1c-ground`;
+    /// [`crate::ground`]). Hashed, but for the map as it was generated and the
+    /// two sets of differing columns, which a restore works out again.
+    grounds: crate::ground::GroundTables,
+    /// Each unit's ways ([`crate::pathing::ways`]).
+    ways: Ways,
+    /// When each of a seat's units left, and its last report (M7's `sense1b2`;
+    /// [`crate::reports`]). Hashed.
+    last_reports: crate::reports::LastReports,
+    /// The last reports of the Stakes that fell out of touch since the Push
+    /// opened (M7's `sense1b2-marks`; [`crate::reports::FallenStakes`]).
+    /// Hashed.
+    fallen_stakes: crate::reports::FallenStakes,
     /// Per-seat kill-credit counters, at most three per asset (item 17).
     /// Hashed **from the day it exists**, even though nothing fills it until
     /// combat lands at S2: a field that affects behaviour and is not hashed is
@@ -655,19 +732,17 @@ pub struct World {
     /// it keeps the tick's counter out.
     decision_work: Vec<Result<u64, crate::seams::NoFigure>>,
     broadphase: Csr,
-    /// The HPA\* surface graph. Derived from the chunk store and the cost rows,
-    /// rebuilt on a restore rather than carried in a snapshot.
+    /// The columns' tops as they stand, which every step is held to. Derived
+    /// from the chunk store and the cost rows, rebuilt on a restore rather than
+    /// carried in a snapshot.
     surface: Surface,
-    /// The HPA\* decomposition. Derived, as above.
-    clusters: Clusters,
+    /// The graph of each seat's own ground, by seat
+    /// ([`crate::pathing::graph`]), and one where there is no seat
+    /// ([`graphs_for`]). Derived from `grounds`, as above.
+    seat_graphs: Vec<SeatGraph>,
     /// The search's buffers, reused across every query of every tick.
     scratch: Scratch,
-    /// The repair's working sets, and the dirty-cluster list the voxel phase
-    /// fills.
-    repairer: Repairer,
     work: WorkCounter,
-    /// What the last tick's repair did. Diagnostic; never hashed.
-    repair_report: RepairReport,
     /// What the last tick's serving did. Diagnostic; never hashed.
     serve_report: ServeReport,
     /// This tick's voxel edits, drained by [`Phase::Voxels`].
@@ -686,6 +761,15 @@ pub struct World {
     /// The memories each seat forgot for room, and the sightings refused
     /// ([`SightingDrops`]). Diagnostic; never hashed.
     sighting_drops: SightingDrops,
+    /// How many lost units' last reports were refused for room
+    /// ([`World::last_reports_refused`]). Diagnostic; never hashed.
+    last_reports_refused: u64,
+    /// How many pieces of news made way for want of room
+    /// ([`World::news_dropped`]). Diagnostic; never hashed.
+    news_dropped: u64,
+    /// How many fallen Stakes' last reports were refused for room
+    /// ([`World::fallen_stakes_refused`]). Diagnostic; never hashed.
+    fallen_stakes_refused: u64,
     /// What S2's `site` dropped, by reason ([`crate::site::SiteDrops`]).
     /// Diagnostic; never hashed.
     site_drops: crate::site::SiteDrops,
@@ -732,10 +816,20 @@ pub struct World {
     /// from the voxels, the cables and the pressed records, so never hashed
     /// or saved; a restore works it out again.
     network: crate::cable::Network,
+    /// Who is a ward, as the last tick's end worked it out (M4, surety;
+    /// [`crate::holdfast::Wards`]). Derived from the pressed records, the
+    /// Ledger's entry, the beacons' places and the guarantors' holdings, so
+    /// never hashed or saved; a restore works it out again.
+    wards: crate::holdfast::Wards,
     /// Every mark a seat's machines have posted ([`crate::marks::MarkTable`];
     /// S4's slice 3). Hashed state, as a block after the targets' cable
     /// ends, and carried by the snapshot.
     marks: crate::marks::MarkTable,
+    /// Research's state: the Houses' lines, the Stakes' runs, the benches,
+    /// the seats' lines and the challenges credited this Push
+    /// ([`crate::study::StudyTable`]; M5). Hashed state, as a block after the
+    /// marks, and carried by the snapshot.
+    study: crate::study::StudyTable,
     /// Where each unit row stood when this tick opened, with the unit's id:
     /// what a motion sensor compares a unit's place with
     /// ([`World::moved_this_beat`]). Filled by the Broadphase phase from the
@@ -759,9 +853,18 @@ pub struct World {
     /// Scratch for the breach search (S2's `atk`), reserved for the whole
     /// graph so a search allocates nothing.
     breach_scratch: crate::attack::BreachScratch,
-    /// Scratch for the charges that fire on one tick, sized to the beacon
-    /// ceiling (a charge per breach).
-    charge_scratch: Reserved<crate::attack::Charge>,
+    /// The charges whose cut the open tick filed, sized to the beacon ceiling
+    /// (a charge per breach): written in the Programs phase, emptied in the
+    /// Voxels phase once the cuts are made and learnt
+    /// ([`World::learn_the_cuts`]).
+    fired_charges: Reserved<crate::attack::Charge>,
+    /// Each drone whose edit the open tick filed, by its row, and the column it
+    /// worked, sized to the unit ceiling (a drone files one a tick). Written and
+    /// emptied as `fired_charges` is ([`World::learn_the_works`]).
+    worked: Reserved<(u32, [i32; 2])>,
+    /// Scratch for what a raid's force has learnt of the ground, laid while the
+    /// raid asks its way and empty between.
+    force_ground: ForceGround,
     /// Scratch for a protect list resolved at a commit (lane `simroom`): the
     /// beacons it names, distinct and the seat's own, so at most
     /// [`seat_beacon_limit_of`] the seat count, its room. Lent out only by
@@ -784,6 +887,9 @@ pub struct World {
     fire_rows: Reserved<Row>,
     /// Scratch for a splash's unit query, sized to the unit ceiling.
     splash_rows: Reserved<Row>,
+    /// Scratch for the seat's own units a shot's judgement reads (M5's algs;
+    /// [`World::run_rote`]), sized to the unit ceiling.
+    own_rows: Reserved<Row>,
     /// Scratch for the damage queue's sorted index, sized to the queue.
     damage_index: Reserved<u32>,
     /// Scratch for one target's dealers, one bucket a seat and nobody's.
@@ -1024,7 +1130,7 @@ impl SightingDrops {
     fn count(&mut self, seat: SeatId, outcome: crate::tables::Sighted) {
         use crate::tables::Sighted;
         match outcome {
-            Sighted::Again | Sighted::New => {}
+            Sighted::Again | Sighted::New | Sighted::Older => {}
             Sighted::NewOverStalest => {
                 match self.forgotten.get_mut(usize::from(seat.raw())) {
                     Some(count) => *count = count.saturating_add(1),
@@ -1250,12 +1356,6 @@ pub enum TickError {
     /// phase not marked run, so the world refuses every later step until it
     /// is replaced (a restore from the last save).
     Collapse(support::CollapseError),
-    /// The Voxels phase could not mark the clusters a settled chunk dirtied
-    /// ([`MarkError`]): a fault no legal world reaches (S3's `pred`, the E22
-    /// carry; it used to skip the chunk in silence). **Fatal**, as
-    /// [`TickError::Collapse`] is: a cluster left unmarked would keep a stale
-    /// graph that a replay would not, so the world refuses every later step.
-    Marking(MarkError),
     /// A tick closed with a cluster of the pathing graph waiting for its
     /// repair, so the segment's frozen snapshot cannot be taken (lane
     /// `settle`): the Voxels phase settles the graph before it returns, so no
@@ -1270,48 +1370,6 @@ impl From<crate::snapshot::Unclosed> for TickError {
         match unclosed {
             crate::snapshot::Unclosed::MidTick => TickError::MidTick,
             crate::snapshot::Unclosed::Unsettled => TickError::Unsettled,
-        }
-    }
-}
-
-/// Why the Voxels phase could not mark a settled chunk's clusters for repair
-/// (S3's `pred`, the E22 carry). Every arm is unreachable on a map the
-/// decomposition was built for; each was a silent skip before.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum MarkError {
-    /// The settled chunk has no origin in the voxel store.
-    NoOrigin {
-        /// The chunk.
-        chunk: u32,
-    },
-    /// The decomposition's cluster edge is not positive.
-    NoClusterEdge {
-        /// The edge, in voxels.
-        size: i32,
-    },
-    /// The chunk's footprint reaches past `i32`.
-    PastTheCoordinates {
-        /// The chunk.
-        chunk: u32,
-    },
-    /// A cluster index past the repairer's `u16` tag.
-    PastTheTag {
-        /// The cluster.
-        cluster: usize,
-    },
-}
-
-impl core::fmt::Display for MarkError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            MarkError::NoOrigin { chunk } => write!(f, "settled chunk {chunk} has no origin"),
-            MarkError::NoClusterEdge { size } => write!(f, "a cluster edge of {size} voxels"),
-            MarkError::PastTheCoordinates { chunk } => {
-                write!(f, "chunk {chunk}'s footprint is past i32")
-            }
-            MarkError::PastTheTag { cluster } => {
-                write!(f, "cluster {cluster} is past a repair tag's u16")
-            }
         }
     }
 }
@@ -1334,12 +1392,6 @@ impl core::fmt::Display for TickError {
                 "the open tick cannot end before its {next:?} phase has run"
             ),
             TickError::Collapse(error) => write!(f, "the voxel phase's collapse failed: {error}"),
-            TickError::Marking(error) => {
-                write!(
-                    f,
-                    "the voxel phase could not mark a chunk's clusters: {error}"
-                )
-            }
             TickError::Unsettled => write!(
                 f,
                 "a tick closed with a cluster of the pathing graph waiting for its repair"
@@ -1438,6 +1490,11 @@ pub(crate) struct RestoredTables {
     pub(crate) wrecks: WreckTable,
     pub(crate) targets: TargetTable,
     pub(crate) sightings: SightingTable,
+    pub(crate) pictures: crate::picture::Pictures,
+    pub(crate) grounds: crate::ground::GroundTables,
+    pub(crate) ways: Ways,
+    pub(crate) last_reports: crate::reports::LastReports,
+    pub(crate) fallen_stakes: crate::reports::FallenStakes,
     pub(crate) credit: CreditTable,
     pub(crate) shells: ShellTable,
     pub(crate) defend: crate::tables::DefendTable,
@@ -1448,6 +1505,7 @@ pub(crate) struct RestoredTables {
     pub(crate) holdfast: crate::holdfast::HoldfastTable,
     pub(crate) cables: Vec<crate::cable::Cable>,
     pub(crate) marks: Vec<crate::marks::MarkRow>,
+    pub(crate) study: crate::study::StudyParts,
     pub(crate) voxels: VoxelStore,
     pub(crate) chunks: ChunkDigests,
     /// The map's feature table, regenerated with the pristine map rather than
@@ -1658,6 +1716,8 @@ impl World {
             QueueRooms::capacity(rooms.edits, "voxel edit")?,
         )?;
 
+        let grid = ground_grid_of(&config.rules).ok_or(MapError::Unsized { queue: "ground" })?;
+        let made = ground::made_columns(grid, &voxels, &generated.surface, &features);
         let explored_room = explored_room_of(&config.rules, config.seats)?;
         let protect_room =
             protect_room_of(config.seats).ok_or(MapError::Unsized { queue: "protect" })?;
@@ -1675,6 +1735,19 @@ impl World {
                 config.seats,
                 sighting_room_of(unit_ceiling, beacon_limit),
             ),
+            pictures: crate::picture::Pictures::new(
+                sighting_room_of(unit_ceiling, beacon_limit),
+                config.rules.sensing().unit_room.get(),
+                news_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
+            ),
+            grounds: crate::ground::GroundTables::new(
+                grid,
+                made,
+                ground_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
+            ),
+            ways: Ways::new(clusters.border_count(), unit_ceiling, config.seats),
+            last_reports: last_reports_of(config.seats, unit_ceiling),
+            fallen_stakes: fallen_stakes_of(config.seats),
             credit: CreditTable::with_capacity(
                 unit_ceiling
                     .saturating_add(beacon_limit)
@@ -1702,18 +1775,21 @@ impl World {
                 crate::math::index::row(config.seats)
             ],
             broadphase,
-            repairer: Repairer::new(clusters.cluster_count()),
+            // Each seat's ground is the generated map's until it is told
+            // another, so its graph begins as that map's.
+            seat_graphs: vec![SeatGraph::new(surface.clone(), clusters); graphs_for(config.seats)],
             surface,
-            clusters,
             scratch,
             work: WorkCounter::with_budget(HARNESS_WORK_BUDGET),
-            repair_report: RepairReport::default(),
             serve_report: ServeReport::default(),
             edits: Reserved::with_capacity(QueueRooms::capacity(rooms.edits, "voxel edit")?),
             applied: Reserved::with_capacity(QueueRooms::capacity(rooms.edits, "voxel edit")?),
             rooms,
             damage_drops: DamageDrops::default(),
             sighting_drops: SightingDrops::for_seats(config.seats),
+            last_reports_refused: 0,
+            news_dropped: 0,
+            fallen_stakes_refused: 0,
             site_drops: crate::site::SiteDrops::default(),
             footing_refusals: crate::footing::FootingRefusals::default(),
             bore: generated.bore,
@@ -1725,18 +1801,26 @@ impl World {
             rotes: crate::rote::RoteTable::with_room(crate::math::index::row(beacon_limit)),
             holdfast: crate::holdfast::HoldfastTable::with_room(
                 crate::math::index::row(config.seats),
-                crate::math::index::row(STRUCTURE_TABLE_ROOM),
+                machine_room_of(crate::math::index::row(config.seats)),
             ),
             cables: crate::cable::CableTable::with_capacity(cable_room_of(config.seats)),
             network: crate::cable::Network::default(),
+            wards: crate::holdfast::Wards::default(),
             marks: crate::marks::MarkTable::with_room(config.seats),
+            study: crate::study::StudyTable::default(),
             stood_at: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
             fire_order: Reserved::with_capacity(armed_rows),
             attackers: Reserved::with_capacity(armed_rows),
             threat_scratch: Reserved::with_capacity(armed_rows),
             stone_scratch: Reserved::with_capacity(crate::math::index::row(breach_nodes)),
             breach_scratch: crate::attack::BreachScratch::new(breach_nodes),
-            charge_scratch: Reserved::with_capacity(crate::math::index::row(beacon_limit)),
+            fired_charges: Reserved::with_capacity(crate::math::index::row(beacon_limit)),
+            worked: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
+            force_ground: ForceGround::new(
+                (unit_ceiling, config.rules.sensing().unit_ground_room.get()),
+                (beacon_limit, config.rules.sensing().group_ground_room.get()),
+                grid.columns(),
+            ),
             protect_scratch: Reserved::with_capacity(crate::math::index::row(
                 seat_beacon_limit_of(config.seats),
             )),
@@ -1746,6 +1830,7 @@ impl World {
             zone_base: armed_rows.saturating_mul(seat_rows.max(1)),
             fire_rows: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
             splash_rows: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
+            own_rows: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
             damage_index: Reserved::with_capacity(damage_capacity),
             dealers: Reserved::with_capacity(seat_rows.saturating_add(1)),
             dealt_split: Reserved::with_capacity(seat_rows.saturating_add(1)),
@@ -1789,6 +1874,10 @@ impl World {
         // before the first tick (`holdfast.md`, section 10).
         world.vouch_founding_stakes();
         world.reserve_table_rooms();
+        // M7's `sense1b`: the groups as the founding Stakes stand, so the
+        // core speaks for its seat from the first Lull.
+        world.regroup();
+        world.open_the_masks();
         Ok(world)
     }
 
@@ -1889,7 +1978,8 @@ impl World {
         &self.explored
     }
 
-    /// The explored table, to write: S2's `surv` marks cells through it.
+    /// The explored table, to write directly. A run writes it as a seat is told
+    /// ([`World::mark_explored`]).
     pub(crate) const fn explored_mut(&mut self) -> &mut crate::tables::ExploredTable {
         &mut self.explored
     }
@@ -1919,6 +2009,29 @@ impl World {
         round: u32,
     ) -> bool {
         self.licences.award(seat, licence, round)
+    }
+
+    /// Set `beacon`'s kin-tag setting directly, as a committed `set_kin_tag`
+    /// row of `seat`'s would (M5's `study1k`).
+    ///
+    /// Fixture API, like [`World::award_licence_directly`]: a visit sets it,
+    /// and nothing outside a test or a scenario fixture may call this.
+    ///
+    /// # Errors
+    ///
+    /// The row's own refusals ([`World::set_beacon_kin_tag`]), and
+    /// [`StepFailure::BeaconGone`] for a beacon the table does not hold.
+    pub fn set_kin_tag_directly(
+        &mut self,
+        seat: SeatId,
+        beacon: BeaconId,
+        on: bool,
+    ) -> Result<(), StepFailure> {
+        let row = self
+            .beacons
+            .row_of(beacon)
+            .map_err(|_| StepFailure::BeaconGone)?;
+        self.set_beacon_kin_tag(seat, row.index(), on)
     }
 
     /// Every Attack beacon's settings and force, the avoid areas and the
@@ -2003,6 +2116,24 @@ impl World {
             .reserve_rows(self.beacon_limit.saturating_mul(TARGETS_PER_BEACON));
         let sighting_rows = self.seats.len().saturating_mul(self.sightings.per_seat());
         self.sightings.reserve_rows(sighting_rows);
+        self.pictures.reserve(
+            self.sightings.per_seat(),
+            self.rules.sensing().unit_room.get(),
+            news_rooms_of(
+                &self.rules,
+                self.seats.len(),
+                self.beacon_limit,
+                self.unit_limit,
+            ),
+        );
+        self.grounds.reserve(ground_rooms_of(
+            &self.rules,
+            self.seats.len(),
+            self.beacon_limit,
+            self.unit_limit,
+        ));
+        self.last_reports.reserve_rows();
+        self.fallen_stakes.reserve_rows();
         self.credit.reserve_rows(
             self.unit_limit
                 .saturating_add(self.beacon_limit)
@@ -2027,8 +2158,22 @@ impl World {
         let cables = cable_room_of(self.seats.len());
         self.cables.reserve_rows(cables);
         self.network.reserve(self.beacon_limit, cables);
+        self.wards.reserve(self.beacon_limit);
         self.marks.reserve_for(self.seats.len());
+        self.study.reserve(self.study_rooms());
         self.reserve_route_zones();
+    }
+
+    /// The study table's rooms, as the world states them
+    /// ([`crate::study::rooms_of`]).
+    fn study_rooms(&self) -> crate::study::StudyRooms {
+        crate::study::rooms_of(
+            self.unit_limit,
+            self.beacon_limit,
+            self.seats.len(),
+            STRUCTURE_ROWS,
+            self.shells.room(),
+        )
     }
 
     /// Reserve the route zones for every avoid area and every threat zone,
@@ -2077,15 +2222,20 @@ impl World {
         resolved.map(|escort| ResolvedProtect { escort })
     }
 
-    /// The fired-charge scratch, empty between uses.
-    pub(crate) fn take_charge_scratch(&mut self) -> Vec<crate::attack::Charge> {
-        core::mem::take(&mut self.charge_scratch).into_inner()
+    /// The room for the charges that fire on the open tick, empty until they
+    /// do.
+    pub(crate) fn take_fired_charges(&mut self) -> Vec<crate::attack::Charge> {
+        core::mem::take(&mut self.fired_charges).into_inner()
     }
 
-    /// Give the fired-charge scratch back, cleared.
-    pub(crate) fn put_charge_scratch(&mut self, mut scratch: Vec<crate::attack::Charge>) {
-        scratch.clear();
-        self.charge_scratch = scratch.into();
+    /// Give it back, holding the charges whose cut was filed.
+    pub(crate) fn put_fired_charges(&mut self, fired: Vec<crate::attack::Charge>) {
+        self.fired_charges = fired.into();
+    }
+
+    /// The drone in unit row `unit` filed an edit of the column at `at`.
+    pub(crate) fn has_worked(&mut self, unit: u32, at: [i32; 2]) {
+        self.worked.push((unit, at));
     }
 
     /// The core's bore ([`crate::bore`]; S2's plan, E31). Derived, never
@@ -2139,14 +2289,13 @@ impl World {
         &self.features
     }
 
-    /// Everything the resolver reads, borrowed read-only
-    /// ([`crate::targeting::Ground`]). A caller outside the tick -- a gateway
-    /// preview -- brings its own [`Scratch`] for the estimator.
+    /// The world as it stands, borrowed read-only, with no graph in it
+    /// ([`crate::targeting::Land`]): what a caller with no seat reads, and one
+    /// that asks nothing of a way.
     #[must_use]
-    pub fn ground(&self) -> Ground<'_> {
-        Ground {
-            surface: &self.surface,
-            clusters: &self.clusters,
+    pub fn land(&self) -> Land<'_> {
+        Land {
+            heights: &self.surface,
             voxels: &self.voxels,
             features: &self.features,
             beacons: &self.beacons,
@@ -2155,16 +2304,44 @@ impl World {
             rules: &self.rules,
             spiral: &self.spiral,
             // The view a reader outside a decision borrows charges nothing; a
-            // reader that counts lends its own meter (`Ground { work, .. }`).
+            // reader that counts lends its own meter (`Ground::with_meter`).
             work: &(),
         }
+    }
+
+    /// Everything the resolver reads, borrowed read-only
+    /// ([`crate::targeting::Ground`]), its ways asked of the graph `seat` is
+    /// answered from ([`World::graph`]). A caller outside the tick
+    /// -- a gateway preview -- brings its own [`Scratch`] for the estimator.
+    /// `None` for a seat the match has not got.
+    #[must_use]
+    pub fn ground(&self, seat: SeatId) -> Option<Ground<'_>> {
+        Some(Ground {
+            land: self.land(),
+            graph: self.graph(seat)?,
+        })
+    }
+
+    /// The graph `seat` is answered from, and its units walk by: its own
+    /// ([`crate::pathing::graph`]). `None` for a seat the match has not got.
+    #[must_use]
+    pub fn graph(&self, seat: SeatId) -> Option<Graph<'_>> {
+        Graphs {
+            seats: &self.seat_graphs,
+            grounds: &self.grounds,
+            rules: &self.rules,
+        }
+        .of(seat)
     }
 
     /// The resolver's view and the world's own search scratch, borrowed
     /// together, counting nothing ([`World::ground_and_scratch_metered`] with
     /// `()`).
-    pub(crate) fn ground_and_scratch(&mut self) -> (Ground<'_>, &mut Scratch) {
-        self.ground_and_scratch_metered(&())
+    pub(crate) fn ground_and_scratch(
+        &mut self,
+        seat: SeatId,
+    ) -> Option<(Ground<'_>, &mut Scratch)> {
+        self.ground_and_scratch_metered(seat, &())
     }
 
     /// The resolver's view, its work reported to `meter`, and the world's own
@@ -2172,23 +2349,27 @@ impl World {
     /// its seat's tally (dunit part 2).
     pub(crate) fn ground_and_scratch_metered<'a>(
         &'a mut self,
+        seat: SeatId,
         meter: &'a dyn crate::seams::Meter,
-    ) -> (Ground<'a>, &'a mut Scratch) {
-        (
-            Ground {
-                surface: &self.surface,
-                clusters: &self.clusters,
-                voxels: &self.voxels,
-                features: &self.features,
-                beacons: &self.beacons,
-                structures: &self.structures,
-                targets: &self.targets,
-                rules: &self.rules,
-                spiral: &self.spiral,
-                work: meter,
-            },
-            &mut self.scratch,
-        )
+    ) -> Option<(Ground<'a>, &'a mut Scratch)> {
+        let graph = Graphs {
+            seats: &self.seat_graphs,
+            grounds: &self.grounds,
+            rules: &self.rules,
+        }
+        .of(seat)?;
+        let land = Land {
+            heights: &self.surface,
+            voxels: &self.voxels,
+            features: &self.features,
+            beacons: &self.beacons,
+            structures: &self.structures,
+            targets: &self.targets,
+            rules: &self.rules,
+            spiral: &self.spiral,
+            work: meter,
+        };
+        Some((Ground { land, graph }, &mut self.scratch))
     }
 
     /// Whether the feature at `index` is still there
@@ -2226,16 +2407,16 @@ impl World {
         &self.broadphase
     }
 
-    /// The pathing graph's surface. Derived from the chunk store.
+    /// Each column's top as it stands. Derived from the chunk store.
     #[must_use]
     pub const fn surface(&self) -> &Surface {
         &self.surface
     }
 
-    /// The HPA\* decomposition. Derived from the surface.
+    /// The HPA\* decomposition `seat` is answered from: [`World::graph`]'s.
     #[must_use]
-    pub const fn clusters(&self) -> &Clusters {
-        &self.clusters
+    pub fn clusters(&self, seat: SeatId) -> Option<&Clusters> {
+        self.graph(seat).map(|graph| graph.clusters)
     }
 
     /// The router: routes, walk states and the repath queue.
@@ -2260,36 +2441,31 @@ impl World {
         &mut self.scratch
     }
 
-    /// Whether the world's search scratch serves its graph
-    /// ([`Scratch::serves`]): true of the scratch the world made, and of any
-    /// a caller put in its place that is as large. What the tick and a
-    /// restore, which search in it unchecked, hold it to first.
-    pub(crate) fn scratch_serves(&self) -> bool {
-        self.scratch.serves(&self.surface, &self.clusters)
-    }
-
-    /// What the last tick's graph repair did, in its Voxels phase.
+    /// A search scratch of a caller's own, for this match's map: one serves every
+    /// seat's graph, which are of one shape. `None` when the map cannot be
+    /// decomposed, which the world that holds it was.
     #[must_use]
-    pub const fn repair_report(&self) -> RepairReport {
-        self.repair_report
+    pub fn new_scratch(&self) -> Option<Scratch> {
+        Scratch::for_map(&self.surface, self.rules.hpa_cluster_voxels())
     }
 
-    /// Whether no cluster is waiting for a repair: the graph agrees with the
-    /// surface. True at every tick boundary (lane `settle`: the graph is
-    /// settled in the phase that edits the terrain), which is what a snapshot
-    /// relies on to carry no pending set.
+    /// Whether the world's search scratch serves its graphs
+    /// ([`Scratch::serves`]), all of one shape: true of the scratch the world
+    /// made, and of any a caller put in its place that is as large. What the
+    /// tick and a restore, which search in it unchecked, hold it to first.
+    pub(crate) fn scratch_serves(&self) -> bool {
+        self.seat_graphs
+            .first()
+            .is_some_and(|graph| graph.is_served_by(&self.scratch))
+    }
+
+    /// Whether no cluster is waiting for a repair in any seat's graph: each
+    /// agrees with its seat's ground. True at every tick boundary (lane `settle`:
+    /// a graph is mended in the phase its seat's turn is taken in), which is what
+    /// a snapshot relies on to carry no pending set.
     #[must_use]
     pub(crate) fn graph_settled(&self) -> bool {
-        !self.repairer.is_dirty()
-    }
-
-    /// How many times the graph was repaired in the tick that last ran: one,
-    /// in its Voxels phase ([`World::settle_graph`]), and never a second
-    /// place (lane `settle`).
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) const fn graph_repairs_this_tick(&self) -> crate::pathing::repair::Repairs {
-        self.repairer.calls()
+        self.seat_graphs.iter().all(SeatGraph::is_settled)
     }
 
     /// What the last tick's repath serving did.
@@ -2377,6 +2553,7 @@ impl World {
         }
         self.router.clear(unit);
         self.router.request(unit);
+        self.begin_a_way(unit);
     }
 
     /// Deploy a beacon for `seat` at `at`, carrying `mandate`.
@@ -2453,6 +2630,7 @@ impl World {
                     ordinal,
                     // A placed beacon carries no weapon; only a core fires.
                     ready_at: 0,
+                    placed_at: self.tick.raw(),
                 },
                 meter,
             )
@@ -2566,6 +2744,55 @@ impl World {
         }
     }
 
+    /// Write a beacon's kin-tag setting: the committed `set_kin_tag` row
+    /// (M5's `study1k`). Setting it on needs `seat` to hold the kin tag
+    /// (`Licence.KIN_TAG`), which the Ledger checks at the seal; a seat's
+    /// algs are never taken back while it plays, so a sealed row finds it
+    /// held, and a row that does not is refused here rather than written.
+    /// Setting it off needs nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`StepFailure::NotLicensed`] for a row that sets it on where the seat
+    /// does not hold the kin tag, and [`StepFailure::BeaconGone`] for a row
+    /// the table no longer holds.
+    pub(crate) fn set_beacon_kin_tag(
+        &mut self,
+        seat: SeatId,
+        row: usize,
+        on: bool,
+    ) -> Result<(), StepFailure> {
+        if on
+            && !self
+                .licences
+                .holds(seat, pharmakos_proto::gp::v1::Licence::KinTag)
+        {
+            return Err(StepFailure::NotLicensed);
+        }
+        let slot = self
+            .beacons
+            .kin_tags_mut()
+            .get_mut(row)
+            .ok_or(StepFailure::BeaconGone)?;
+        *slot = on;
+        Ok(())
+    }
+
+    /// Whether a unit `beacon` makes now carries the kin tag: its setting is
+    /// on and its seat holds the kin tag (M5's `study1k`). The second half is
+    /// what the setting's own row already checked; it is read again here so
+    /// that a seat that no longer holds the part (an eliminated seat's algs
+    /// are void) is never charged for one.
+    pub(crate) fn makes_tagged(&self, seat: SeatId, beacon: BeaconId) -> bool {
+        let Ok(row) = self.beacons.row_of(beacon) else {
+            return false;
+        };
+        self.beacons.kin_tags().get(row.index()).copied() == Some(true)
+            && self
+                .licences
+                .holds(seat, pharmakos_proto::gp::v1::Licence::KinTag)
+    }
+
     /// Write what a committed settings row says about a Defend beacon's
     /// settings (S2's `dfnd`): each field the row names, and nothing it is
     /// silent about; `protect`, when the row names a protect list, is the
@@ -2611,6 +2838,11 @@ impl World {
     /// gathering: the target is changed on site, and the force regroups for
     /// it. A beacon on another writ has no Attack row, and the edit writes
     /// nothing there.
+    ///
+    /// **An order brings what it names** (M7's `sense1b2`;
+    /// `docs/design/sensing.md`, section 3.2): where the target is a beacon's
+    /// handle or a named seat's commander, what the seat's commander knows of
+    /// it is told to the Stake's group.
     ///
     /// What it reads is reported to `meter`, one unit a row
     /// ([`crate::seams::Meter`]; dunit part 2): a decision passes its seat's
@@ -2661,6 +2893,38 @@ impl World {
             self.attack.set_avoid_metered(beacon, list, meter);
             self.reserve_route_zones();
         }
+        if let Some(aim) = aim {
+            self.bring_the_target(beacon, aim, meter);
+        }
+    }
+
+    /// The commander, setting `aim` at `beacon`, tells the Stake's group what
+    /// it knows of the contact the order names ([`World::set_attack_settings`]):
+    /// its place, the tick it was seen and its word, told now. Nothing for an
+    /// order that names no contact (a voxel, the nearest known, any
+    /// commander), or one the commander holds no look of. One unit to `meter`
+    /// for the look read.
+    fn bring_the_target(
+        &mut self,
+        beacon: BeaconId,
+        aim: crate::attack::Aim,
+        meter: &dyn crate::seams::Meter,
+    ) {
+        let (Some(asset), Some(group), Some(seat)) = (
+            picture::contact_named(aim, &self.commanders),
+            self.picture_of_beacon(beacon),
+            self.beacons
+                .row_of(beacon)
+                .ok()
+                .and_then(|row| self.beacons.seats().get(row.index()).copied()),
+        ) else {
+            return;
+        };
+        crate::seams::Meter::rows(meter, 1);
+        let carried = self.look_in(self.commander_picture(SeatId::new(seat)), asset);
+        if let Some(look) = carried {
+            self.tell(group, look.told_at(self.tick.raw()));
+        }
     }
 
     /// Write a Survey mandate's scout count. A committed settings row.
@@ -2680,6 +2944,13 @@ impl World {
     #[must_use]
     pub const fn sightings(&self) -> &SightingTable {
         &self.sightings
+    }
+
+    /// What each seat's machines know away from its core: the groups' and
+    /// units' pictures (M7's `sense1b`; [`crate::picture`]).
+    #[must_use]
+    pub const fn pictures(&self) -> &crate::picture::Pictures {
+        &self.pictures
     }
 
     /// The per-seat kill-credit counters.
@@ -3030,11 +3301,12 @@ impl World {
         self.sightings.places().get(row).copied()
     }
 
-    /// Record a sighting. Crate-internal: [`crate::survey`] is the only caller,
-    /// so nothing outside can put a memory in a seat's head.
+    /// Tell `seat`'s picture of one look taken on `tick`: the tests' way to
+    /// put a memory in a seat's head ([`World::tell`] is the tick's).
+    #[cfg(test)]
     #[allow(
         clippy::too_many_arguments,
-        reason = "one argument per column of the sighting being written, as `SightingTable::see`"
+        reason = "one argument per column of the look being written"
     )]
     pub(crate) fn see(
         &mut self,
@@ -3046,10 +3318,17 @@ impl World {
         at: [Fx; 3],
         tick: u32,
     ) {
-        let outcome = self
-            .sightings
-            .see(seat, asset.raw(), owner, kind, blueprint, at, tick);
-        self.sighting_drops.count(seat, outcome);
+        let look = crate::picture::Look {
+            asset: asset.raw(),
+            owner: owner.raw(),
+            kind,
+            blueprint,
+            at,
+            seen: tick,
+            told: tick,
+            word: crate::picture::Word::Confirmed,
+        };
+        self.tell(crate::picture::Holder::Seat(seat), look);
     }
 
     /// How many memories `seat` has forgotten for room since the world was
@@ -3068,13 +3347,6 @@ impl World {
     #[must_use]
     pub const fn sightings_refused(&self) -> u64 {
         self.sighting_drops.refused()
-    }
-
-    /// Forget sighting row `slot`. Crate-internal: [`crate::survey`]'s
-    /// re-check is the only caller (S2's `surv`). The sighting table is hashed
-    /// and snapshotted whole, so a forget is hashed state like a sighting.
-    pub(crate) fn forget_sighting(&mut self, slot: usize) {
-        self.sightings.forget(slot);
     }
 
     /// Send a unit somewhere. The programs' one way to move anything.
@@ -3177,17 +3449,25 @@ impl World {
         count_seat(self.structures.seats(), seat)
     }
 
-    /// Produce one unit at `beacon`, homed to it.
+    /// Produce one unit at `beacon`, homed to it, carrying the kin tag when
+    /// `tagged` (M5's `study1k`: the purchase that paid for it says so,
+    /// [`crate::economy::Purchase::Unit`]).
     ///
     /// `None` when the seat has used its share of [`UNIT_TABLE_ROOM`], which
     /// the Quartermaster reports by charging nothing rather than growing a
-    /// column inside a tick.
+    /// column inside a tick; and `None` for a commander asked for with the
+    /// tag, which no beacon makes (a commander is never bought, and a
+    /// restore refuses a tagged one: [`crate::snapshot::SnapshotError`]).
     pub(crate) fn fabricate(
         &mut self,
         seat: SeatId,
         beacon: BeaconId,
         kind: UnitKind,
+        tagged: bool,
     ) -> Option<UnitId> {
+        if tagged && kind == UnitKind::Commander {
+            return None;
+        }
         let row = self.beacons.row_of(beacon).ok()?;
         let at = self.beacons.positions().get(row.index()).copied()?;
         if self.units_held_by(seat) >= self.unit_room_of(seat) {
@@ -3197,7 +3477,17 @@ impl World {
         let ready_at = self.armed_ready_at(self.rules.unit(kind).weapon);
         let placed = self
             .units
-            .place(self.unit_limit, seat, kind, at, at, hp, beacon, ready_at)
+            .place(
+                self.unit_limit,
+                seat,
+                kind,
+                at,
+                at,
+                hp,
+                beacon,
+                ready_at,
+                tagged,
+            )
             .ok()?;
         let id = placed.id;
         let unit = id.row().ok()?;
@@ -3211,13 +3501,14 @@ impl World {
         self.router.request(unit.raw());
         self.placed_since_broadphase.push(unit);
         let tick = self.tick;
+        let value = crate::events::Fabricated { kind, tagged }.encode();
         self.emit(
             tick,
             Emission::of(EventKind::UnitFabricated)
                 .seat(seat)
                 .subject_of(AssetId::of_unit(id))
                 .at(Position::from_array(at))
-                .value(i64::from(kind.id())),
+                .value(value),
         );
         Some(id)
     }
@@ -3310,7 +3601,7 @@ impl World {
         // wins and the other's target waits. The Build mandate skips such a
         // target rather than asking for it, and reports the wait
         // ([`crate::mandate::blocked_by`]); this is the backstop.
-        if self.ground().building_on(x, y) {
+        if self.land().building_on(x, y) {
             return false;
         }
         // A `set` already filed on the column this tick (a dig credited, a
@@ -3341,6 +3632,18 @@ impl World {
         let id = placed.id;
         if let Some(slot) = self.targets.built_mut().get_mut(row) {
             *slot = id;
+        }
+        // A Proving House studies its target's line from the tick it is
+        // bought (M5); the target table holds a line on every House row.
+        if kind == StructureKind::ProvingHouse
+            && let Some(line) = self
+                .targets
+                .lines()
+                .get(row)
+                .copied()
+                .and_then(crate::study::Line::from_id)
+        {
+            self.study.set_house(id.raw(), line);
         }
         let tick = self.tick;
         self.emit(
@@ -3398,7 +3701,8 @@ impl World {
             | StructureKind::SurveyPost
             | StructureKind::Wall
             | StructureKind::Sentry
-            | StructureKind::Cable => return Err(StepFailure::NotLicensed),
+            | StructureKind::Cable
+            | StructureKind::ProvingHouse => return Err(StepFailure::NotLicensed),
         };
         if !self.licences.holds(seat, licence) {
             return Err(StepFailure::NotLicensed);
@@ -3492,7 +3796,7 @@ impl World {
         meter: &dyn crate::seams::Meter,
     ) -> Option<[Fx; 3]> {
         let [bx, by] = crate::targeting::column_of(centre);
-        let ground = self.ground();
+        let land = self.land();
         // One unit a spiral column, and the rows each test on it reads, to
         // the meter the caller passed (dunit part 2).
         for &[dx, dy] in &self.spiral {
@@ -3503,19 +3807,19 @@ impl World {
             let (Some(x), Some(y)) = (bx.checked_add(dx), by.checked_add(dy)) else {
                 continue;
             };
-            let Some(node) = ground.surface.node_of(x, y) else {
+            let Some(node) = land.heights.node_of(x, y) else {
                 continue;
             };
-            if !ground.surface.walkable(node)
-                || ground.features.at_column_metered(x, y, meter).is_some()
-                || crate::targeting::metered::building_on(&ground, [x, y], meter)
-                || crate::targeting::metered::own_target_on(&ground, (seat, None), [x, y], meter)
+            if !land.heights.walkable(node)
+                || land.features.at_column_metered(x, y, meter).is_some()
+                || crate::targeting::metered::building_on(&land, [x, y], meter)
+                || crate::targeting::metered::own_target_on(&land, (seat, None), [x, y], meter)
                 || self.set_queued_on_metered([x, y], meter)
                 || self.wall_box_holds(seat, x, y, meter)
             {
                 continue;
             }
-            if let Some(point) = ground.standing(x, y)
+            if let Some(point) = land.standing(x, y)
                 && !crate::mandate::protected_metered(self, beacon, point, meter)
             {
                 return Some(point);
@@ -3653,16 +3957,19 @@ impl World {
     }
 
     /// Whether a lobby layout was placed: a beacon or a unit past what the
-    /// generator placed, or a structure or an installed rote, of which the
-    /// generator places none. Nothing but [`crate::layout::place`] adds any
-    /// of them at round 1 tick 0 (S2's plan, E30; S4's plan, step 2), so a
-    /// layout of machines alone, homed to the cores, is read as laid out too.
+    /// generator placed, or a structure, an installed rote or a licence, of
+    /// which the generator places none. Nothing but [`crate::layout::place`]
+    /// adds any of them at round 1 tick 0 (S2's plan, E30; S4's plan, step 2;
+    /// decisions-log item 334), so a layout of machines alone, homed to the
+    /// cores, or of licences alone, is read as laid out too, and a lobby
+    /// world holds no licence.
     #[must_use]
     pub fn is_laid_out(&self) -> bool {
         self.units.len() > self.unit_start
             || self.beacons.len() > self.beacon_start
             || !self.structures.is_empty()
             || !self.rotes.is_empty()
+            || !self.licences.is_empty()
     }
 
     /// Put a **finished** structure in the world directly, at full hit points.
@@ -3717,7 +4024,33 @@ impl World {
         kind: UnitKind,
         at: [Fx; 3],
     ) -> Option<UnitId> {
-        let id = self.fabricate(seat, home, kind)?;
+        self.field(seat, home, (kind, false), at)
+    }
+
+    /// [`World::field_unit`] for a unit that carries its seat's kin tag, as
+    /// one made at a beacon whose kin-tag setting is on (M5's `study1k`).
+    ///
+    /// Fixture API; see the block comment above.
+    pub fn field_kin_unit(
+        &mut self,
+        seat: SeatId,
+        home: BeaconId,
+        kind: UnitKind,
+        at: [Fx; 3],
+    ) -> Option<UnitId> {
+        self.field(seat, home, (kind, true), at)
+    }
+
+    /// The fixtures' one body: fabricate, tagged or not, then stand the unit
+    /// at `at`.
+    fn field(
+        &mut self,
+        seat: SeatId,
+        home: BeaconId,
+        (kind, tagged): (UnitKind, bool),
+        at: [Fx; 3],
+    ) -> Option<UnitId> {
+        let id = self.fabricate(seat, home, kind, tagged)?;
         let row = self.units.row_of(id).ok()?;
         if let Some(slot) = self.units.positions_mut().get_mut(row.index()) {
             *slot = at;
@@ -3869,6 +4202,36 @@ impl World {
         }
         self.router.clear(row.raw());
         true
+    }
+
+    /// Write a living unit's hit points directly, as a repair drone's work
+    /// raises them: at least one and at most its kind's whole.
+    ///
+    /// Fixture API; see the block comment above. `false`, and nothing written,
+    /// for a unit the table does not hold or a figure outside that range.
+    pub fn set_unit_hp_directly(&mut self, unit: UnitId, hp: Hp) -> bool {
+        let Ok(row) = self.units.row_of(unit) else {
+            return false;
+        };
+        let Some(kind) = self
+            .units
+            .kinds()
+            .get(row.index())
+            .copied()
+            .and_then(UnitKind::from_id)
+        else {
+            return false;
+        };
+        if !hp.is_alive() || hp > self.unit_max_hp(kind) {
+            return false;
+        }
+        match self.units.hit_points_mut().get_mut(row.index()) {
+            Some(slot) => {
+                *slot = hp;
+                true
+            }
+            None => false,
+        }
     }
 
     /// Mark a cell explored for a seat directly, on the world's current tick
@@ -4051,6 +4414,30 @@ impl World {
         at: [Fx; 3],
     ) -> Result<(), TargetsFull> {
         let row = self.targets.add(beacon, blueprint, at)?;
+        let _ = self.adopt_paused(beacon, (row, at), blueprint);
+        Ok(())
+    }
+
+    /// Add one Proving House Build target studying `line` to a beacon, at
+    /// the fixed voxel `at`, as a committed `add_build_target` row naming the
+    /// line writes it (M5's `study3`).
+    ///
+    /// Fixture API; see the block comment above.
+    ///
+    /// # Errors
+    ///
+    /// [`TargetsFull`] when the table has no room.
+    pub fn add_house_target_directly(
+        &mut self,
+        beacon: BeaconId,
+        at: [Fx; 3],
+        line: crate::study::Line,
+    ) -> Result<(), TargetsFull> {
+        let blueprint = crate::tables::StructureKind::ProvingHouse.id();
+        let row = self.targets.add(beacon, blueprint, at)?;
+        if let Some(slot) = self.targets.lines_mut().get_mut(row) {
+            *slot = line.id();
+        }
         let _ = self.adopt_paused(beacon, (row, at), blueprint);
         Ok(())
     }
@@ -4351,8 +4738,7 @@ impl World {
                     .and_then(|at| self.beacons.seats().get(at).copied())
                     .map(SeatId::new);
                 if let (Some(centre), Some(seat)) = (centre, seat) {
-                    let found = {
-                        let (ground, scratch) = self.ground_and_scratch();
+                    let found = self.ground_and_scratch(seat).and_then(|(ground, scratch)| {
                         crate::targeting::on_vent_in(
                             &ground,
                             scratch,
@@ -4365,10 +4751,10 @@ impl World {
                             },
                         )
                         .ok()
-                    };
+                    });
                     if let Some(site) = found {
                         let [x, y] = site.column;
-                        let at = self.ground().standing(x, y);
+                        let at = self.land().standing(x, y);
                         if let (Some(at), Some(slot)) =
                             (at, self.targets.anchors_mut().get_mut(row))
                         {
@@ -4514,6 +4900,7 @@ impl World {
             if built.is_some() {
                 self.set_built_at(row, built);
                 self.face_as_its_target(seat, row, built);
+                self.line_as_its_target(row, built);
             } else if entry.wall.is_none()
                 && let Some(adopted) =
                     self.adopt_paused_metered(beacon, (row, anchor), entry.blueprint, meter)
@@ -4526,6 +4913,7 @@ impl World {
                 for old in self.carry.iter_mut().filter(|old| old.built == adopted) {
                     old.kept = true;
                 }
+                self.line_as_its_target(row, adopted);
             }
         }
         // S2-10 (decision 26): an entry the new list dropped recycles what
@@ -4671,7 +5059,7 @@ impl World {
 
     /// The seat that owns `beacon`, or [`SeatId::NEUTRAL`] for a row the table
     /// does not hold.
-    fn seat_of_beacon(&self, beacon: BeaconId) -> SeatId {
+    pub(crate) fn seat_of_beacon(&self, beacon: BeaconId) -> SeatId {
         self.beacons
             .row_of(beacon)
             .ok()
@@ -4972,9 +5360,14 @@ impl World {
         if let Some(slot) = self.beacons.hit_points_mut().get_mut(row) {
             *slot = Hp::ZERO;
         }
+        let tick = self.tick;
+        // Its seat's own hand took it down, so its seat knows: it reports as it
+        // goes, and leaves no last report behind (`World::keep_reports`).
+        if let Some(slot) = self.beacons.reported_at_mut().get_mut(row) {
+            *slot = tick.raw();
+        }
         self.credit_treasury(seat, refund);
         let at = self.beacons.positions().get(row).copied();
-        let tick = self.tick;
         let mut emission = Emission::of(EventKind::BeaconRecycled)
             .seat(seat)
             .subject_of(AssetId::of_beacon(beacon))
@@ -5413,6 +5806,14 @@ impl World {
         // S4's slice 3: marks are the Push's own too, as the challenges
         // they come from are.
         self.marks.clear();
+        // M7's `sense1b3`: the Lull told each seat all it lost, so nothing is
+        // left to bring of it.
+        self.pictures
+            .news
+            .forget(|news| news.kind == crate::news::NewsKind::Lost);
+        // M7's `sense1b2`: the Lull told each seat all its own, so every last
+        // report is as of now.
+        self.open_reports(tick.raw());
     }
 
     /// Close the recap at `tick`. `false` when that ended the match.
@@ -5480,15 +5881,20 @@ impl World {
             return Err(TickError::MidTick);
         }
         // The tick's own searches run unchecked in this scratch
-        // (`repair_served`, `Router::serve_in`, the resolvers): held to the
-        // graph here, once a tick, a handful of length compares.
+        // (`SeatGraph::mend`, `Router::serve_in`, the resolvers): held to the
+        // graphs here, once a tick, a handful of length compares.
         if !self.scratch_serves() {
             return Err(TickError::MisfitScratch);
         }
+        let first = self.tick == Tick::ZERO;
         self.tick = self.tick.next().ok_or(TickError::PastTheLast)?;
+        if first {
+            // The seats look for themselves from here on.
+            self.grounds.cover_the_unseen();
+        }
         self.shots.clear();
         self.work.reset();
-        self.repairer.start_tick();
+        self.ways.begin_tick();
         self.open_phase = Some(0);
         Ok(())
     }
@@ -5633,10 +6039,25 @@ impl World {
     pub fn install_rote(
         &mut self,
         beacon: BeaconId,
-        kind: StructureKind,
+        machine: crate::rote::Machine,
         cards: &[crate::rote::Card],
     ) -> Result<(), crate::rote::RoteRefusal> {
-        self.rotes.install(beacon, kind, cards)
+        let unfit = cards.iter().any(|card| match card.act {
+            crate::rote::Act::Fire(shot) => !shot.fits(machine, &self.rules),
+            crate::rote::Act::HoldFire | crate::rote::Act::Mark => false,
+        });
+        if unfit {
+            return Err(crate::rote::RoteRefusal::CheckOffTheGun);
+        }
+        if cards.iter().any(|card| card.misuses_a_mark()) {
+            return Err(crate::rote::RoteRefusal::MisusesAMark);
+        }
+        if cards.iter().any(|card| card.acts_on_a_structure()) {
+            return Err(crate::rote::RoteRefusal::ActsOnAStructure);
+        }
+        self.rotes.install(beacon, machine, cards)?;
+        self.mend(beacon, machine, &());
+        Ok(())
     }
 
     /// Turn a standing structure directly: `false` when `id` names none.
@@ -5696,7 +6117,7 @@ impl World {
 
     /// Commit an `install_rote` row at `beacon` (S4's slice 1;
     /// `gp.v1.InstallRoteRow`): store `cards` as the beacon's rote for
-    /// `kind`, replacing the one before, and turn the Sentry `turn` names to
+    /// `machine`, replacing the one before, and turn the Sentry `turn` names to
     /// its facing, rewriting the rotation of the Build target that raised it,
     /// while one holds it, so a Sentry rebuilt after it falls faces the same
     /// way. Either part may
@@ -5709,34 +6130,47 @@ impl World {
     /// # Errors
     ///
     /// [`StepFailure::NoSuchMachine`] when `turn` names a column where no
-    /// machine of `kind` of this beacon's stands, and
+    /// Sentry of this beacon's stands, and
     /// [`StepFailure::RoteUnwritten`] when the rote table refuses the rote;
     /// both write nothing.
     pub(crate) fn commit_install(
         &mut self,
         seat: SeatId,
         beacon: BeaconId,
-        kind: StructureKind,
-        cards: &[crate::rote::Card],
-        turn: Option<([Fx; 3], QuarterTurns)>,
+        (machine, cards): (crate::rote::Machine, &[crate::rote::Card]),
+        (turn, reline): (Option<Turn>, Option<Reline>),
         meter: &dyn crate::seams::Meter,
     ) -> Result<(), StepFailure> {
         let turned = match turn {
             Some((at, facing)) => Some((
-                self.machine_at(seat, beacon, kind, at, meter)
+                self.machine_at(seat, beacon, StructureKind::Sentry, at, meter)
                     .ok_or(StepFailure::NoSuchMachine)?,
                 facing,
+            )),
+            None => None,
+        };
+        // A reline names a House of the beacon's as a turn names a Sentry,
+        // and the row commits whole or not at all: found before anything is
+        // written (M5).
+        let relined = match reline {
+            Some((at, line)) => Some((
+                self.machine_at(seat, beacon, StructureKind::ProvingHouse, at, meter)
+                    .ok_or(StepFailure::NoSuchMachine)?,
+                line,
             )),
             None => None,
         };
         // The cards counted from 1, so the last one's number is how many.
         if let Some((count, _)) = (1_i64..).zip(cards).last() {
             self.rotes
-                .install(beacon, kind, cards)
+                .install(beacon, machine, cards)
                 .map_err(|_| StepFailure::RoteUnwritten)?;
+            // The commander's own hand puts the rote in, so a gun of its
+            // kind that was stripped here runs it again (M6's `tamp0`).
+            self.mend(beacon, machine, meter);
             let mut emission = Emission::of(EventKind::RoteInstalled)
                 .seat(seat)
-                .value(count | (i64::from(kind.id()) << 8));
+                .value(count | (i64::from(machine.id()) << 8));
             if let Ok(asset) = AssetId::of_beacon(beacon) {
                 emission = emission.subject(asset);
             }
@@ -5745,7 +6179,55 @@ impl World {
         if let Some(((target, structure), facing)) = turned {
             self.turn_machine(seat, target, structure, facing);
         }
+        if let Some(((target, structure), line)) = relined {
+            self.reline_house(target, structure, line);
+        }
         Ok(())
+    }
+
+    /// Set the House in the structure row `structure` to study `line`, and
+    /// the Build target in row `target` that raised it, while one holds it,
+    /// so the House and the order that raises it again never disagree (M5).
+    /// The House's bench on its old line goes at the next study pass if no
+    /// other finished House on that line stands at its Stake.
+    fn reline_house(&mut self, target: Option<usize>, structure: usize, line: crate::study::Line) {
+        if let Some(slot) = target.and_then(|target| self.targets.lines_mut().get_mut(target)) {
+            *slot = line.id();
+        }
+        if let Some(id) = self.structures.ids().get(structure).copied() {
+            self.study.set_house(id, line);
+        }
+    }
+
+    /// After a settings edit kept `built` standing for the Build target just
+    /// written in `row`: when that structure is a Proving House and the new
+    /// list names another line than it studies, it is set to it, as a
+    /// Sentry is turned to its target's facing (M5).
+    fn line_as_its_target(&mut self, target: usize, built: StructureId) {
+        let Some(structure) = self
+            .structures
+            .row_of(built)
+            .ok()
+            .map(crate::ids::Row::index)
+        else {
+            return;
+        };
+        if self.structures.kinds().get(structure).copied() != Some(StructureKind::ProvingHouse.id())
+        {
+            return;
+        }
+        let Some(wanted) = self
+            .targets
+            .lines()
+            .get(target)
+            .copied()
+            .and_then(crate::study::Line::from_id)
+        else {
+            return;
+        };
+        if self.study.house_line(built.raw()) != Some(wanted) {
+            self.reline_house(Some(target), structure, wanted);
+        }
     }
 
     /// Turn the machine in the structure row `structure` to `facing`, and
@@ -5843,7 +6325,8 @@ impl World {
     /// `ceil(cost * 20 / cost_per_second)` — the tick the estimator promised.
     /// No float, no division that rounds a speed down, and no wandering: a unit
     /// walks the route [`Phase::Pathing`] gave it, one legal step at a time,
-    /// and asks for another the moment a step stops being legal.
+    /// and asks for another the moment a step stops being legal, once it has
+    /// learnt what refused it ([`World::learn_from_refusals`]).
     ///
     /// What is *not* here is where a unit decides to go: the playbook, the
     /// mandates and the programs say that. A unit that has arrived stands
@@ -5861,6 +6344,7 @@ impl World {
         } = self.units.movement_columns();
         self.router
             .advance(&self.surface, kinds, hit_points, positions, headings);
+        self.learn_from_refusals();
     }
 
     /// Fire and damage (S2's plan, E2).
@@ -6177,7 +6661,9 @@ impl World {
     /// one (item 23).
     fn commit_purchase(&mut self, request: &SpendRequest) -> bool {
         match request.buys {
-            Purchase::Unit(kind) => self.fabricate(request.seat, request.beacon, kind).is_some(),
+            Purchase::Unit { kind, tagged } => self
+                .fabricate(request.seat, request.beacon, kind, tagged)
+                .is_some(),
             Purchase::Structure(target) => self.queue_target(request.seat, request.beacon, target),
             Purchase::RepairWork => self.pay_site_fund(request.beacon, true, request.cost),
             Purchase::BuildWork => self.pay_site_fund(request.beacon, false, request.cost),
@@ -6185,12 +6671,13 @@ impl World {
         }
     }
 
-    /// Refund every deploy still running as the segment closes (spec
+    /// Refund every deploy still running, and break every work at another
+    /// seat's machine still going (M6's `tamp0`), as the segment closes (spec
     /// section 5: an aborted deploy refunds in full; section 10: the playbook
-    /// stops at segment end). See [`crate::interpreter::exec::abandon_deploys`].
-    fn abandon_deploys(&mut self) {
+    /// stops at segment end). See [`crate::interpreter::exec::abandon_steps`].
+    fn abandon_steps(&mut self) {
         let mut interpreter = core::mem::take(&mut self.interpreter);
-        crate::interpreter::exec::abandon_deploys(self, &mut interpreter);
+        crate::interpreter::exec::abandon_steps(self, &mut interpreter);
         self.interpreter = interpreter;
     }
 
@@ -6271,6 +6758,29 @@ impl World {
             .is_multiple_of(self.decision_ticks())
     }
 
+    /// Whether `seat`'s sensors look at the ground on this tick: once a decision
+    /// interval, each seat on a tick of its own, spread over the ticks that
+    /// follow the decision, so that no tick carries every seat's looks and the
+    /// ticks that decide, already the dearest, carry none
+    /// (`docs/design/sensing.md`, section 2). The ticks are dealt to the seats
+    /// the match began with, and shared once there are more seats than ticks.
+    pub(crate) fn looks_at_the_ground_now(&self, seat: SeatId) -> bool {
+        if self.match_state.phase() != MatchPhase::Push {
+            return false;
+        }
+        let elapsed = self.tick.since(self.match_state.segment_started());
+        let Some(played) = elapsed.checked_sub(1) else {
+            return false;
+        };
+        let interval = self.decision_ticks();
+        let after = interval.saturating_sub(1);
+        let turn = u32::from(seat.raw())
+            .saturating_mul(after)
+            .checked_div(self.seats.len());
+        let turn = turn.map(|turn| turn.saturating_add(after.min(1)));
+        played.checked_rem(interval) == turn
+    }
+
     /// `match.decision_tick_ms` in whole ticks, at least one.
     ///
     /// The one place a decision cadence becomes a tick count. A table that sets
@@ -6284,74 +6794,42 @@ impl World {
 
     /// Serve the repath cap round-robin by `(seat, beacon, unit)`.
     ///
-    /// A route is never planned over terrain that has moved: the graph the
-    /// search reads was settled, columns and clusters both, in the Voxels
-    /// phase of the tick that moved it ([`World::settle_graph`]; lane
-    /// `settle`), so the repair item 60 orders before any repath has always
-    /// run by the time this phase does, and nothing is left for it here.
-    /// Every step of a route is still validated against the live columns as
-    /// it is walked.
+    /// A route is planned over its seat's ground as its graph has it, columns
+    /// and clusters both, which each turn mends in the Voxels phase it is taken
+    /// in ([`World::take_ground_turns`]; lane `settle`): nothing is left for it
+    /// here. Every step of a route is validated against the live columns as it
+    /// is walked.
+    ///
+    /// The units that look for a way on do it here, before the serving: one shut
+    /// in that may ask again asks ([`World::wake_the_shut_in`]), and those whose
+    /// turn it is look round ([`World::take_looks`]). One that finds nothing
+    /// asks on the same tick. What the serving finds no route for is settled
+    /// after it ([`World::settle_the_sealed`]).
     fn phase_pathing(&mut self) {
+        self.wake_the_shut_in();
         self.gather_route_zones();
-        let zones = &self.route_zones;
-        let spans = &self.route_spans;
+        self.take_looks();
+        let zones = (self.route_zones.as_slice(), self.route_spans.as_slice());
+        let ways = &self.ways;
         let multiplier = self.rules.attack().step_multiplier;
+        let graphs = Graphs {
+            seats: &self.seat_graphs,
+            grounds: &self.grounds,
+            rules: &self.rules,
+        };
+        let seats = self.units.seats();
         self.serve_report = self.router.serve_in(
-            &self.surface,
-            &self.clusters,
+            |unit| graphs.of(seat_at(seats, unit)?),
             &mut self.scratch,
             (self.units.positions(), self.units.destinations()),
             self.rules.repath_cap_per_tick(),
-            |unit| {
-                let (start, end) = spans
-                    .get(crate::math::index::row(unit))
-                    .copied()
-                    // E7: rule: a unit with no span pays no surcharge
-                    .unwrap_or((0, 0));
-                let zones = zones
-                    .get(crate::math::index::row(start)..crate::math::index::row(end))
-                    // E7: cannot miss: every span was cut from this list this tick
-                    .unwrap_or(&[]);
-                crate::pathing::route::Surcharge::new(zones, multiplier)
-            },
+            |unit| (surcharge_in(zones, multiplier, unit), ways.closed(unit)),
         );
+        self.settle_the_sealed();
     }
 
-    /// Repair the clusters this tick's edits marked and re-arm the units the
-    /// repair may have freed: the end of the Voxels phase, the phase that
-    /// edits the terrain (lane `settle`).
-    ///
-    /// Item 60's order, repair then the oracle asked again about every sealed
-    /// unit, unchanged; what moved is the tick it happens on. It used to run
-    /// in the next tick's Pathing phase, so the Programs, Quartermaster and
-    /// Decision phases in between, a recap, a whole Lull and the gateway's
-    /// reads of the hosted world saw a fresh surface against a stale graph;
-    /// and a world saved in that window restored with its graph rebuilt
-    /// fresh and nothing marked, so it repaired and re-armed nothing where the
-    /// live world did, and the two played different chains. Settled here, the
-    /// graph agrees with the surface at every tick boundary
-    /// ([`World::graph_settled`]), which is what lets a snapshot carry no
-    /// pending set. The repair is the same work it was, one phase earlier.
-    fn settle_graph(&mut self) {
-        let report = repair_served(
-            &self.surface,
-            &mut self.clusters,
-            &mut self.scratch,
-            &mut self.repairer,
-        );
-        if report.dirty > 0 {
-            self.router.rearm_sealed(
-                &self.surface,
-                &self.clusters,
-                self.repairer.repaired(),
-                self.units.positions(),
-                self.units.destinations(),
-            );
-        }
-        self.repair_report = report;
-    }
-
-    /// The route surcharges of every unit waiting for a route (S2's `atk`;
+    /// The route surcharges of every unit waiting for a route, or for its turn
+    /// to look for a way round (S2's `atk`;
     /// register S2-03): every Attack beacon's avoid areas, in the table's
     /// order, then, for each commander walking an `AVOID_KNOWN_THREATS` step,
     /// its seat's known threats' reaches (decision 12); and each waiting
@@ -6387,7 +6865,8 @@ impl World {
         if !self.interpreter.avoids_threats(usize::from(seat)) {
             return;
         }
-        crate::defend::for_each_known_threat(self, SeatId::new(seat), |known| {
+        let eyes = self.commander_picture(SeatId::new(seat));
+        crate::defend::for_each_known_threat(self, eyes, |known| {
             let [x, y, _] = known.at;
             zones.push(crate::pathing::route::Zone::Disc {
                 centre: [x, y, Fx::from_raw(0)],
@@ -6399,7 +6878,10 @@ impl World {
     /// One unit's span of the route zones, appending its seat's threats for
     /// a commander that avoids them.
     fn route_span_of(&self, unit: u32, zones: &mut Vec<crate::pathing::route::Zone>) -> (u32, u32) {
-        if self.router.state(unit) != WalkState::Waiting {
+        if !matches!(
+            self.router.state(unit),
+            WalkState::Waiting | WalkState::Looking
+        ) {
             return (0, 0);
         }
         let index = crate::math::index::row(unit);
@@ -6482,33 +6964,20 @@ impl World {
             return Err(TickError::Collapse(error));
         }
         self.voxels.settle(&mut self.chunks);
-        // The pathing graph is settled in the phase that changed the bytes
-        // (lane `settle`): the columns are refreshed and the clusters the edit
-        // dirtied are marked here, then repaired, and the walkers they sealed
-        // in re-armed, below, before the phase ends. So no later phase, no
-        // next tick, no recap, no Lull and no restore reads a cluster graph
-        // that disagrees with the surface, and no mark is pending at a tick
-        // boundary (`World::graph_settled`).
-        let mut at = 0;
-        while at < self.voxels.settled().len() {
-            let Some(chunk) = self.voxels.settled().get(at).copied() else {
-                break;
-            };
-            at = at.saturating_add(1);
-            self.surface.refresh_chunk(&self.voxels, chunk);
-            if let Err(error) =
-                mark_chunk_clusters(&self.voxels, &self.clusters, &mut self.repairer, chunk)
-            {
-                // Fatal, as a collapse is: the tick stops here.
-                touched.clear();
-                self.touched = touched;
-                self.edits = edits;
-                self.edits.clear();
-                self.applied.clear();
-                return Err(TickError::Marking(error));
-            }
+        // The columns' tops are read again in the phase that changed the bytes
+        // (lane `settle`), so every step after it is held to the ground as it
+        // stands.
+        for chunk in self.voxels.settled() {
+            self.surface.refresh_chunk(&self.voxels, *chunk);
         }
-        self.settle_graph();
+        // What the seats know of the ground is held against it, and the tick's
+        // turns are taken, each seat's graph mended with its own (M7's
+        // `sense1c-ground`): no mark is pending at a tick boundary
+        // (`World::graph_settled`).
+        self.compare_settled_ground();
+        self.learn_the_cuts();
+        self.learn_the_works();
+        self.take_ground_turns();
         touched.clear();
         self.touched = touched;
         self.edits = edits;
@@ -6607,6 +7076,8 @@ impl World {
     ///    somewhere, and this is the phase that owns the event bus. It runs
     ///    outside the Push gate because it is true of a world stepped by hand
     ///    as well.
+    ///    After it, and before any step below moves a holder, each own
+    ///    thing's last report is kept ([`World::keep_reports`]).
     /// 2. **A Keybearer's death** (the defeat rule, decisions-log items 229,
     ///    point 68, and 235): the step it was on fails, and every Stake of
     ///    its seat goes dark. First, because the two steps below are what
@@ -6618,26 +7089,49 @@ impl World {
     ///    A seat whose Keybearer died this tick has no beacon left by now,
     ///    so this is the one rule that defeats a seat. Nobody comes back.
     /// 5. **The one-tick match-end rule** (item 16), evaluated every tick.
-    /// 6. **The segment's end**, last, because a segment that ends must first
-    ///    let this tick's deaths settle.
+    /// 6. **The segment's end**, after them, because a segment that ends must
+    ///    first let this tick's deaths settle.
+    /// 7. **The settled rows are freed**, once nothing above reads them.
+    /// 8. **The cable pass**, over the rows that are left: the joins, the
+    ///    groups and their pictures hold until the next tick's end.
+    /// 9. **The commanders tell their seats**, on a tick that closed the
+    ///    segment, after the pass has rebuilt the seats' pictures.
     ///
-    /// Outside a Push, only step 1 runs: `World::step` is the tick and runs
+    /// Outside a Push, only steps 1 and 8 run: `World::step` is the tick and runs
     /// whatever phase it is in, and a world nobody opened a Push on is not
     /// playing a segment (see [`crate::runner`]).
     fn phase_match(&mut self) {
         self.report_sealed_units();
+        let mut closed = false;
         if self.match_state.phase() == MatchPhase::Push {
+            // M7's `sense1b2`: what was in touch this tick, before the deaths
+            // below move anything's holder.
+            self.keep_reports();
             self.settle_keybearer_deaths();
             self.settle_beacon_deaths();
             self.settle_eliminations();
+            // M5: the study pass, once the tick's deaths have settled and
+            // before the segment may close (`study.md` section 3.9).
+            self.study_pass();
             if !self.check_match_end() {
-                self.close_segment_if_over();
+                closed = self.close_segment_if_over();
             }
             self.free_settled_rows();
         }
         // Last, after the rows the tick freed are gone, in every phase a tick
         // runs: the joins hold until the next tick's end.
         self.cable_pass();
+        if closed {
+            // In a Lull a seat knows what its commander has seen (M7's
+            // `sense1b`; ruled, question 3, item 351). After the pass above,
+            // since where the core fell this tick its regroup rebuilds the
+            // seat's picture from the Stakes that speak for it now, and
+            // would empty what had been told before it.
+            self.commanders_tell_their_seats();
+        }
+        // The tick's last write to a seat's ground is made: its clusters'
+        // digests are taken again, as a chunk's are, before the hash.
+        self.grounds.settle();
     }
 
     /// Free every row whose asset is dead and whose death has settled (S2's
@@ -6674,7 +7168,9 @@ impl World {
                     if self.units.release(row) {
                         self.refs.retired();
                     }
+                    self.forget_unit_row(row.index());
                     self.router.reset(row.raw());
+                    self.ways.reset(row.raw());
                 }
             }
             if let Some(id) = self.beacons.id_of(row) {
@@ -6750,15 +7246,9 @@ impl World {
 
     /// Item 60's report half: one `unit_sealed_in` per unit this tick parked.
     fn report_sealed_units(&mut self) {
-        if self.router.sealed_this_tick().is_empty() {
-            return;
-        }
         let tick = self.tick;
         let mut at: usize = 0;
-        while at < self.router.sealed_this_tick().len() {
-            let Some(unit) = self.router.sealed_this_tick().get(at).copied() else {
-                break;
-            };
+        while let Some(unit) = self.ways.shut_now().get(at).copied() {
             at = at.saturating_add(1);
             let index = crate::math::index::row(unit);
             let (Some(seat), Some(id)) = (
@@ -6811,6 +7301,19 @@ impl World {
                 ) else {
                     break;
                 };
+                // Its group knows it fell, and hands the word to those that
+                // stand at it. One in touch reported on this tick, and so did
+                // one its seat's own hand took down ([`World::keep_reports`]).
+                if let Some(at) = self.beacons.positions().get(index).copied() {
+                    let known = self.beacons.reported_at().get(index) == Some(&tick.raw());
+                    let lost = AssetId::of_beacon(BeaconId::new(id));
+                    let holder = self.holder_of_beacon_row(index);
+                    self.note_fallen(SeatId::new(seat), lost, 0, at, (holder, known));
+                }
+                // Every unit at the Stake stands in the field from here,
+                // with what its group knew: at the edge, while the group's
+                // picture is whole, and before the row can be freed.
+                self.stake_fell(index);
                 // X-08's "beacons lost", counted at the edge: the row will be
                 // freed once the death settles, so the count cannot be read
                 // off the table afterwards (S2's plan, E1).
@@ -6873,6 +7376,7 @@ impl World {
         self.attack.close(beacon);
         // A rote is installed at a Stake and goes with it.
         self.rotes.forget(beacon);
+        self.forget_tampering(row);
     }
 
     /// Re-home every living unit of `seat` bound to `gone` on to the nearest
@@ -6981,6 +7485,10 @@ impl World {
                 }
                 if let Some(slot) = self.structures.ruined_at_mut().get_mut(index) {
                     *slot = tick.raw();
+                }
+                // A ruin runs no rote, so it holds no strip (M6's `tamp0`).
+                if let Some(slot) = self.structures.stripped_mut().get_mut(index) {
+                    *slot = false;
                 }
                 let mut emission = Emission::of(EventKind::StructureRuined)
                     .subject_of(AssetId::of_structure(StructureId::new(id)));
@@ -7121,7 +7629,13 @@ impl World {
                 if let Some(slot) = self.seats.match_columns().eliminated_at.get_mut(index) {
                     *slot = tick.raw();
                 }
+                // What its commander had under way ends here: the seat decides
+                // nothing again (M6's `tamp0`).
+                let mut interpreter = core::mem::take(&mut self.interpreter);
+                crate::interpreter::exec::abandon_step(self, &mut interpreter, index);
+                self.interpreter = interpreter;
                 self.disband_units(SeatId::new(raw));
+                self.forget_reports(SeatId::new(raw));
                 self.ruin_structures(None, Some(SeatId::new(raw)));
                 // Item 17: an eliminated seat's accrued kill credit is
                 // **dropped, not redistributed**. The remaining damagers keep
@@ -7135,6 +7649,8 @@ impl World {
                 // Spec section 8: "An eliminated seat's licences are voided", on
                 // the tick it is eliminated (S3's plan, E2).
                 self.void_licences(SeatId::new(raw));
+                // And its research with them (M5).
+                self.void_study(SeatId::new(raw));
             }
             index = index.saturating_add(1);
         }
@@ -7240,7 +7756,7 @@ impl World {
         if remaining >= 2 {
             return false;
         }
-        self.abandon_deploys();
+        self.abandon_steps();
         let tick = self.tick;
         let ran = tick.since(self.match_state.segment_started());
         self.emit(
@@ -7277,14 +7793,14 @@ impl World {
         true
     }
 
-    /// Close the segment once it has run its length.
-    fn close_segment_if_over(&mut self) {
+    /// Close the segment once it has run its length; whether it closed.
+    fn close_segment_if_over(&mut self) -> bool {
         let ticks = self.match_state.segment_ticks();
         let ran = self.tick.since(self.match_state.segment_started());
         if ran < ticks {
-            return;
+            return false;
         }
-        self.abandon_deploys();
+        self.abandon_steps();
         let tick = self.tick;
         self.emit(
             tick,
@@ -7297,6 +7813,11 @@ impl World {
             Emission::of(EventKind::RecapOpened).value(i64::from(round)),
         );
         self.settle_ledger();
+        // M5: research's settlement, after the income and before the
+        // licence check (`study.md` section 3.3), so a step the entered
+        // proof meets is granted in this tick's hash and in the snapshot the
+        // next Lull plans against.
+        self.settle_study();
         // The Ledger's licence check, after the income and in seat order
         // (S3's plan, E2), so an award is in this tick's hash and in the
         // frozen snapshot the next Lull plans against, as the income is.
@@ -7324,6 +7845,7 @@ impl World {
             }
             self.emit(tick, emission);
         }
+        true
     }
 
     /// The Ledger settles (item 19; spec section 7, "Settlement").
@@ -7739,6 +8261,134 @@ impl World {
         self.cables.encode(enc);
         self.encode_target_cables(enc);
         self.marks.encode(enc);
+        self.encode_study(enc);
+        // M5's `study1k`: the beacons whose kin-tag setting is on and the
+        // tagged units, writing nothing while neither holds one (item 136's
+        // block rule).
+        self.encode_kin(enc);
+        // M6's `tamp0`: the stripped guns, writing nothing while none is
+        // (item 136's block rule).
+        self.encode_stripped(enc);
+        // M6's `tamp1`: the Stakes in doubt, writing nothing while none is
+        // (item 136's block rule).
+        self.encode_doubt(enc);
+        // M7's `sense1b`: the groups' and units' pictures and the seats'
+        // struck-off contacts, each writing nothing while it holds nothing
+        // (item 136's block rule).
+        self.pictures.encode(enc);
+        // M7's `sense1b2`: the unconfirmed looks of the seats' pictures, the
+        // groups' and the units', the units' last reports and the Stakes', and
+        // the strikes that answer one kind of look otherwise than the other,
+        // each writing nothing while it holds nothing (item 136's block rule).
+        self.encode_sighting_words(enc);
+        self.pictures.encode_words(enc);
+        self.last_reports.encode(enc);
+        // M7's `sense1b2-marks`: the last reports of the Stakes that fell out
+        // of touch, by the same rule.
+        self.fallen_stakes.encode(enc);
+        self.encode_stake_reports(enc);
+        self.pictures.encode_strikes(enc);
+        // M7's `sense1b3`: the news the groups, the units and the seats hold,
+        // the Stakes' last scans and how far each crew has looked along a cut
+        // cable, each writing nothing while it holds nothing (item 136's block
+        // rule).
+        self.pictures.news.encode(enc);
+        self.encode_last_scans(enc);
+        self.encode_searches(enc);
+        // M7's `sense1c-ground`: each seat's ground by cluster, its queue, the
+        // cells it has seen, and what the units and the groups learnt, each
+        // writing nothing while it holds nothing (item 136's block rule).
+        self.grounds.encode(enc);
+        // M7's `sense1c-walk`: the borders each unit takes for closed, the units
+        // shut in, those with news and each seat's place in the looks round,
+        // each writing nothing while it holds nothing (item 136's block rule).
+        self.ways.encode(enc);
+    }
+
+    /// The Stakes' last-scan block (M7's `sense1b3`): nothing while no Stake
+    /// was ever scanned, and otherwise its tag and each beacon row's tick. The
+    /// table's own count fixes its length.
+    fn encode_last_scans(&self, enc: &mut Enc) {
+        if self.beacons.scanned_at().iter().all(|tick| *tick == 0) {
+            return;
+        }
+        enc.u8(BeaconTable::SCANNED_HASH_TAG);
+        for tick in self.beacons.scanned_at() {
+            enc.u32(*tick);
+        }
+    }
+
+    /// How far each crew has looked along a cut cable (M7's `sense1b3`):
+    /// nothing while no crew looks, and otherwise its tag, how many targets'
+    /// have, and each such row with its columns.
+    fn encode_searches(&self, enc: &mut Enc) {
+        let looked = || {
+            (0_u32..)
+                .zip(self.targets.searched())
+                .filter(|(_, columns)| **columns != 0)
+        };
+        let count = looked().count();
+        if count == 0 {
+            return;
+        }
+        enc.u8(TARGET_SEARCH_HASH_TAG);
+        enc.len(table_len(count));
+        for (row, columns) in looked() {
+            enc.u32(row);
+            enc.u32(u32::from(*columns));
+        }
+    }
+
+    /// The seats' unconfirmed looks (M7's `sense1b2`;
+    /// [`crate::picture::encode_words`]), in `(seat, asset)` order.
+    fn encode_sighting_words(&self, enc: &mut Enc) {
+        let rows = self
+            .sightings
+            .seats()
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, seat)| Some((u32::from(*seat), self.sightings.look(slot)?)));
+        crate::picture::encode_words(enc, SightingTable::WORD_HASH_TAG, rows);
+    }
+
+    /// The Stakes' last-report block (M7's `sense1b2`): nothing while every
+    /// row holds zero, as before the first Push, and otherwise its tag and each
+    /// beacon row's tick. The table's own count fixes its length.
+    fn encode_stake_reports(&self, enc: &mut Enc) {
+        if self.beacons.reported_at().iter().all(|tick| *tick == 0) {
+            return;
+        }
+        enc.u8(BeaconTable::REPORTED_HASH_TAG);
+        for tick in self.beacons.reported_at() {
+            enc.u32(*tick);
+        }
+    }
+
+    /// The kin-tag block (M5's `study1k`): **nothing while no beacon's
+    /// setting is on and no unit is tagged**, so a match that never sets one
+    /// keeps its chain; otherwise its tag, then how many beacon rows have the
+    /// setting on and each such row, then how many unit rows carry the tag and
+    /// each such row, in the tables' order. The tables' own counts above fix
+    /// what a row index means.
+    fn encode_kin(&self, enc: &mut Enc) {
+        let beacons = self.beacons.kin_tags().iter().filter(|on| **on).count();
+        let units = self.units.kin_tags().iter().filter(|on| **on).count();
+        if beacons == 0 && units == 0 {
+            return;
+        }
+        enc.u8(KIN_HASH_TAG);
+        enc.len(table_len(beacons));
+        for (row, on) in (0_u32..).zip(self.beacons.kin_tags()) {
+            if *on {
+                enc.u32(row);
+            }
+        }
+        enc.len(table_len(units));
+        for (row, on) in (0_u32..).zip(self.units.kin_tags()) {
+            if *on {
+                enc.u32(row);
+            }
+        }
     }
 
     /// Each cable target's ends (S4's slice 3;
@@ -7809,13 +8459,13 @@ impl World {
         }
         enc.len(table_len(self.holdfast.challenges().len()));
         for row in self.holdfast.challenges() {
-            enc.u32(row.sentry);
+            enc.u32(row.machine);
             enc.u32(row.unit);
             enc.u32(row.since);
         }
         enc.len(table_len(self.holdfast.skips().len()));
         for row in self.holdfast.skips() {
-            enc.u32(row.sentry);
+            enc.u32(row.machine);
             enc.u8(row.place);
         }
     }
@@ -8123,14 +8773,16 @@ impl World {
             .zip(self.sightings.owners())
             .zip(self.sightings.kinds())
             .zip(self.sightings.places())
-            .zip(self.sightings.seen_at());
-        for (((((seat, asset), owner), kind), place), seen) in rows {
+            .zip(self.sightings.seen_at())
+            .zip(self.sightings.told());
+        for ((((((seat, asset), owner), kind), place), seen), told) in rows {
             enc.u8(*seat);
             enc.u32(*asset);
             enc.u8(*owner);
             enc.u8(*kind);
             encode_point(enc, place);
             enc.u32(*seen);
+            enc.u32(*told);
         }
     }
 
@@ -8340,6 +8992,18 @@ impl World {
         ) else {
             return false;
         };
+        // The study table is checked into a table of its own rooms before
+        // anything is written, for the same reason (M5).
+        let mut study = crate::study::StudyTable::with_room(crate::study::rooms_of(
+            self.unit_limit,
+            beacon_limit_of(restored.seats.len()),
+            restored.seats.len(),
+            STRUCTURE_ROWS,
+            self.shells.room(),
+        ));
+        if study.restore(&restored.study).is_err() {
+            return false;
+        }
         // The router is restored before anything is written, for the same
         // reason the grid is built first: a file whose route columns disagree
         // must leave the world exactly as it was.
@@ -8398,6 +9062,14 @@ impl World {
         self.wrecks = restored.wrecks;
         self.targets = restored.targets;
         self.sightings = restored.sightings;
+        self.pictures = restored.pictures;
+        self.grounds = restored.grounds;
+        self.ways = restored.ways;
+        self.last_reports = restored.last_reports;
+        self.last_reports_refused = 0;
+        self.news_dropped = 0;
+        self.fallen_stakes = restored.fallen_stakes;
+        self.fallen_stakes_refused = 0;
         // A count a seat of the restored match, none yet: as the decision
         // figures above, sized from the seats the file seats, so a seat the
         // restored table holds rows for has a count to file a forgotten
@@ -8424,6 +9096,7 @@ impl World {
         self.holdfast = restored.holdfast;
         self.cables.restore(&restored.cables);
         self.marks.restore(&restored.marks);
+        self.study = study;
         // Every table's room, from the one statement of it
         // ([`World::reserve_table_rooms`]): a table assigned from the file
         // above holds its rows and no room for more.
@@ -8434,15 +9107,16 @@ impl World {
         self.chunks = restored.chunks;
         self.features = restored.features;
         self.broadphase = broadphase;
-        // The pathing graph is derived, so it is rebuilt from the restored
-        // store rather than carried in the file — and `tests/pathing.rs`'s
+        // The seats' graphs are derived, so each is rebuilt from the restored
+        // ground rather than carried in the file — and `tests/pathing.rs`'s
         // `a_restored_world_rebuilds_the_graph_it_was_saved_with` is what makes
         // "derived" a checked claim rather than a convenient one.
         self.surface.refresh_all(&self.voxels);
-        self.clusters
-            .rebuild_all_served(&self.surface, &mut self.scratch);
-        self.repairer = Repairer::new(self.clusters.cluster_count());
-        self.repair_report = RepairReport::default();
+        // Where each seat's ground differs is worked out again the same way
+        // (M7's `sense1c-ground`).
+        self.compare_all_ground();
+        self.rebuild_seat_graphs();
+        self.open_the_masks();
         self.serve_report = ServeReport::default();
         // A restore lands between ticks: no tick is open, and the queues are
         // empty and sized for the restored world (E5, E30).
@@ -8464,6 +9138,7 @@ impl World {
         self.deaths = Reserved::with_capacity(armed_rows);
         self.fire_rows = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
         self.splash_rows = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
+        self.own_rows = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
         self.dealers = Reserved::with_capacity(seat_rows.saturating_add(1));
         self.dealt_split = Reserved::with_capacity(seat_rows.saturating_add(1));
         self.topped = Reserved::with_capacity(seat_rows.saturating_add(1));
@@ -8712,6 +9387,20 @@ fn fill_unit_table(
     Ok(units)
 }
 
+/// The last-report table a match of `seats` seats and `unit_limit` unit rows
+/// keeps ([`crate::reports::LastReports`]): a row for every unit, and for each
+/// seat as many lost ones as its share of [`UNIT_TABLE_ROOM`].
+pub(crate) fn last_reports_of(seats: u32, unit_limit: u32) -> crate::reports::LastReports {
+    crate::reports::LastReports::with_room(seats, unit_limit, room_per_seat(UNIT_TABLE_ROOM, seats))
+}
+
+/// The table of fallen Stakes' last reports a match of `seats` seats keeps
+/// ([`crate::reports::FallenStakes`]): for each seat its share of
+/// [`BEACON_TABLE_ROOM`].
+pub(crate) fn fallen_stakes_of(seats: u32) -> crate::reports::FallenStakes {
+    crate::reports::FallenStakes::with_room(seats, room_per_seat(BEACON_TABLE_ROOM, seats))
+}
+
 /// The core beacon of `seat` in a freshly generated map: its lowest-id row.
 ///
 /// The same rule [`crate::power::core_of`] uses on a live world, applied to the
@@ -8727,49 +9416,37 @@ fn core_of_generated(generated: &crate::mapgen::GeneratedMap, seat: SeatId) -> B
     best.map_or(BeaconId::NONE, BeaconId::new)
 }
 
-/// Mark every cluster a settled chunk's footprint overlaps.
-///
-/// At the decided cluster edge of 32 a chunk footprint *is* a cluster (item 58),
-/// and this loop is one iteration. It is written as a loop anyway because the
-/// cluster edge is a rules-table row and the cluster-size sweep in
-/// `tests/pathing.rs` runs the decomposition at 16 and 64, where a chunk covers
-/// four clusters or a quarter of one. A cluster coordinate outside the
-/// decomposition's grid is no cluster, and marks nothing.
-///
-/// # Errors
-///
-/// [`MarkError`] for a chunk with no origin, a cluster edge that is not
-/// positive, a footprint past `i32`, or a cluster past a `u16` repair tag:
-/// none reachable, and each a silent skip until S3's `pred` (the E22 carry).
-fn mark_chunk_clusters(
-    voxels: &VoxelStore,
-    clusters: &Clusters,
-    repairer: &mut Repairer,
-    chunk: u32,
-) -> Result<(), MarkError> {
-    let origin = voxels
-        .chunk_origin(chunk)
-        .ok_or(MarkError::NoOrigin { chunk })?;
-    let size = clusters.size();
-    if size <= 0 {
-        return Err(MarkError::NoClusterEdge { size });
-    }
-    let [x0, y0, _] = origin;
-    let last = |from: i32| {
-        from.checked_add(crate::voxels::CHUNK_EDGE_I32.saturating_sub(1))
-            .map(|end| end.div_euclid(size))
-            .ok_or(MarkError::PastTheCoordinates { chunk })
-    };
-    let (y1, x1) = (last(y0)?, last(x0)?);
-    for cy in y0.div_euclid(size)..=y1 {
-        for cx in x0.div_euclid(size)..=x1 {
-            if let Some(cluster) = clusters.cluster_index(cx, cy) {
-                let tag = u16::try_from(cluster).map_err(|_| MarkError::PastTheTag { cluster })?;
-                repairer.mark(tag);
-            }
-        }
-    }
-    Ok(())
+/// What `unit` pays for a route: `zones` are every waiting unit's, and each
+/// unit's span of them ([`World::gather_route_zones`]).
+fn surcharge_in<'a>(
+    (zones, spans): (&'a [crate::pathing::route::Zone], &[(u32, u32)]),
+    multiplier: i32,
+    unit: u32,
+) -> crate::pathing::route::Surcharge<'a> {
+    let (start, end) = spans
+        .get(crate::math::index::row(unit))
+        .copied()
+        // E7: rule: a unit with no span pays no surcharge
+        .unwrap_or((0, 0));
+    let zones = zones
+        .get(crate::math::index::row(start)..crate::math::index::row(end))
+        // E7: cannot miss: every span was cut from this list this tick
+        .unwrap_or(&[]);
+    crate::pathing::route::Surcharge::new(zones, multiplier)
+}
+
+/// The seat of the unit in row `unit`, off its table's seat column.
+fn seat_at(seats: &[u8], unit: u32) -> Option<SeatId> {
+    seats
+        .get(crate::math::index::row(unit))
+        .copied()
+        .map(SeatId::new)
+}
+
+/// How many graphs a world of `seats` seats holds: one a seat, and one where
+/// there is none, so there is always one to build another from.
+pub(crate) fn graphs_for(seats: u32) -> usize {
+    crate::math::index::row(seats.max(1))
 }
 
 /// One row's combat memory, in its declared order: the ready tick, the
@@ -9175,31 +9852,11 @@ mod tests {
         );
     }
 
-    /// S3's `pred`, the E22 carry: a chunk the store does not hold is a typed
-    /// error, where the marking used to skip it in silence; a chunk it holds
-    /// marks its clusters.
-    #[test]
-    fn marking_a_chunk_the_store_does_not_hold_is_a_typed_error() {
-        let mut world = world();
-        let past = world.voxels.chunk_count();
-        assert_eq!(
-            super::mark_chunk_clusters(&world.voxels, &world.clusters, &mut world.repairer, past),
-            Err(super::MarkError::NoOrigin { chunk: past })
-        );
-        assert_eq!(
-            super::mark_chunk_clusters(&world.voxels, &world.clusters, &mut world.repairer, 0),
-            Ok(())
-        );
-    }
-
-    /// Lane `settle`'s invariant: no cluster is waiting for a repair at any
-    /// tick boundary, the graph was repaired exactly once in the tick (in its
-    /// Voxels phase, and nowhere else), and every twentieth tick the graph is
-    /// the one a fresh build over the surface makes, field for field. On the
+    /// Lane `settle`'s invariant: no cluster of a seat's graph is waiting for a
+    /// repair at any tick boundary, and every twentieth tick each seat's graph is
+    /// the one a fresh build over its ground makes, field for field. On the
     /// determinism harness's Push with a crater filed every fifth tick on a
-    /// column that walks the map. Before the lane the marks an editing tick
-    /// left were repaired in the next tick's Pathing phase, so the boundary
-    /// after every editing tick had some pending.
+    /// column that walks the map, and seat 0 told of it.
     #[test]
     fn no_mark_is_pending_at_a_tick_boundary() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -9237,6 +9894,7 @@ mod tests {
                     });
                     assert!(filed.is_ok(), "the edit queue has room");
                 }
+                world.tell_ground_directly(SeatId::new(0));
             }
             let stepped = runner.step().unwrap_or_else(|error| panic!("{error:?}"));
             assert!(stepped.is_some(), "the Push outlasts the run");
@@ -9249,31 +9907,39 @@ mod tests {
                 world.graph_settled(),
                 "a cluster is waiting for a repair after tick {tick}"
             );
-            assert_eq!(
-                world.graph_repairs_this_tick(),
-                crate::pathing::repair::Repairs::Once,
-                "tick {tick} repaired the graph in more places than its Voxels phase"
-            );
             if tick % 20 == 0 {
-                let mut scratch =
-                    crate::pathing::Scratch::for_map(&world.surface, world.clusters.size())
-                        .unwrap_or_else(|| panic!("a scratch for the map"));
-                let fresh = crate::pathing::Clusters::new(
-                    &world.surface,
-                    world.clusters.shape(),
-                    &mut scratch,
-                )
-                .unwrap_or_else(|| panic!("a graph for the map"));
-                assert!(
-                    world.clusters == fresh,
-                    "after tick {tick} the graph is not the one a fresh build over the terrain makes"
-                );
+                let mut scratch = world
+                    .new_scratch()
+                    .unwrap_or_else(|| panic!("a scratch for the map"));
+                for seat in (0..world.seats.len()).filter_map(|raw| u8::try_from(raw).ok()) {
+                    let graph = world
+                        .graph(SeatId::new(seat))
+                        .unwrap_or_else(|| panic!("seat {seat}'s graph"));
+                    let fresh = crate::pathing::Clusters::new(
+                        graph.surface,
+                        graph.clusters.shape(),
+                        &mut scratch,
+                    )
+                    .unwrap_or_else(|| panic!("a graph for the map"));
+                    assert!(
+                        *graph.clusters == fresh,
+                        "after tick {tick} seat {seat}'s graph is not the one a fresh build over its ground makes"
+                    );
+                }
             }
         }
         assert!(
             edited >= 100,
             "the run edited the terrain on {edited} ticks"
         );
+    }
+
+    /// Mark a cluster of seat 0's graph, and leave it unmended.
+    fn unsettle(world: &mut World) {
+        let [first, ..] = world.seat_graphs.as_mut_slice() else {
+            panic!("a graph");
+        };
+        first.lay_and_mark(0, i16::MAX);
     }
 
     /// The snapshot's door (lane `settle`): a capture refuses a world whose
@@ -9320,15 +9986,7 @@ mod tests {
 
         // A cluster marked and not repaired: no tick of a match leaves one.
         let mut unsettled = world.clone();
-        assert_eq!(
-            super::mark_chunk_clusters(
-                &unsettled.voxels,
-                &unsettled.clusters,
-                &mut unsettled.repairer,
-                0
-            ),
-            Ok(())
-        );
+        unsettle(&mut unsettled);
         assert!(!unsettled.graph_settled());
         assert_eq!(
             Snapshot::capture(&unsettled).map(|_| ()),
@@ -9352,18 +10010,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("a world between ticks: {error}"));
         let mut runner = Runner::new(world())
             .unwrap_or_else(|error| panic!("a world from `World::new`: {error}"));
-        {
-            let unsettled = runner.world_mut();
-            assert_eq!(
-                super::mark_chunk_clusters(
-                    &unsettled.voxels,
-                    &unsettled.clusters,
-                    &mut unsettled.repairer,
-                    0
-                ),
-                Ok(())
-            );
-        }
+        unsettle(runner.world_mut());
         let layout = Layout {
             beacons: vec![LayoutBeacon {
                 seat: SeatId::new(0),
@@ -9788,12 +10435,16 @@ mod ids_tests {
         let started = world.units_held_by(SEAT);
         let room = world.unit_room_of(SEAT);
         let mut made: Vec<UnitId> = Vec::new();
-        while let Some(id) = world.fabricate(SEAT, home, UnitKind::Scout) {
+        while let Some(id) = world.fabricate(SEAT, home, UnitKind::Scout, false) {
             made.push(id);
         }
         assert_eq!(world.units_held_by(SEAT), room, "the share is full");
         assert_eq!(u32::try_from(made.len()).must("a value"), room - started);
-        assert!(world.fabricate(SEAT, home, UnitKind::Scout).is_none());
+        assert!(
+            world
+                .fabricate(SEAT, home, UnitKind::Scout, false)
+                .is_none()
+        );
 
         // Attrition: every fabricated unit dies, and its death settles.
         for id in &made {
@@ -9807,7 +10458,7 @@ mod ids_tests {
             .iter()
             .map(|_| {
                 world
-                    .fabricate(SEAT, home, UnitKind::Scout)
+                    .fabricate(SEAT, home, UnitKind::Scout, false)
                     .must("a seat that lost its units can field again")
             })
             .collect();
@@ -9823,7 +10474,9 @@ mod ids_tests {
         let mut world = world();
         let home = core(&world, SEAT);
         let other = SeatId::new(1);
-        let old = world.fabricate(SEAT, home, UnitKind::Scout).must("room");
+        let old = world
+            .fabricate(SEAT, home, UnitKind::Scout, false)
+            .must("room");
         let old_asset = AssetId::of_unit(old).must("a value");
         let place = world.units.positions()[old.row().must("a value").index()];
         world.see(
@@ -9839,7 +10492,7 @@ mod ids_tests {
         world.free_settled_rows();
         world.clear_events();
         let new = world
-            .fabricate(SEAT, home, UnitKind::Scout)
+            .fabricate(SEAT, home, UnitKind::Scout, false)
             .must("room again");
         let new_asset = AssetId::of_unit(new).must("a value");
         assert_eq!(old.row(), new.row(), "the same row");
@@ -9895,7 +10548,7 @@ mod ids_tests {
         let mut world = world();
         let home = core(&world, SEAT);
         let old = world
-            .fabricate(SEAT, home, UnitKind::MiningDrone)
+            .fabricate(SEAT, home, UnitKind::MiningDrone, false)
             .must("room");
         let row = old.row().must("a value");
         let index = row.index();
@@ -9919,7 +10572,7 @@ mod ids_tests {
 
         let second = extra_beacon(&mut world, SEAT, 6);
         let new = world
-            .fabricate(SEAT, second, UnitKind::Scout)
+            .fabricate(SEAT, second, UnitKind::Scout, false)
             .must("room again");
         assert_eq!(new.row(), Ok(row));
         assert!(!world.units.frees()[index]);
@@ -10473,8 +11126,12 @@ mod ids_tests {
             centre[1].floor_voxels(),
             centre[2].floor_voxels(),
         ];
-        assert_eq!(sight.sees(SEAT, voxel), spheres.contains(SEAT, voxel));
-        assert!(sight.sees(SEAT, voxel));
+        let place = crate::sight::rows::Height::PLACE;
+        assert_eq!(
+            sight.sees_at(SEAT, voxel, place),
+            spheres.contains(SEAT, voxel)
+        );
+        assert!(sight.sees_at(SEAT, voxel, place));
     }
 
     /// S2's plan, E1, the fix pass: a restore refuses every row this sim does
@@ -10495,7 +11152,7 @@ mod ids_tests {
             .must("room");
         world.ruin_structures(Some(outpost), None);
         let drone = world
-            .fabricate(SEAT, core(&world, SEAT), UnitKind::Scout)
+            .fabricate(SEAT, core(&world, SEAT), UnitKind::Scout, false)
             .must("room");
         kill_unit(&mut world, drone);
         world.free_settled_rows();
@@ -10601,7 +11258,9 @@ mod ids_tests {
         use crate::ids::IdDrop;
         let mut world = world();
         let home = core(&world, SEAT);
-        let drone = world.fabricate(SEAT, home, UnitKind::Scout).must("room");
+        let drone = world
+            .fabricate(SEAT, home, UnitKind::Scout, false)
+            .must("room");
         let row = drone.row().must("a row");
         // Take the row to its last generation through a restore, as a long
         // match would.
@@ -10615,7 +11274,9 @@ mod ids_tests {
         world.free_settled_rows();
         assert!(world.units.frees()[row.index()]);
         assert_eq!(world.stale_refs().dropped(IdDrop::Retired), 1);
-        let next = world.fabricate(SEAT, home, UnitKind::Scout).must("room");
+        let next = world
+            .fabricate(SEAT, home, UnitKind::Scout, false)
+            .must("room");
         assert_ne!(next.row(), Ok(row), "a retired row is never reused");
         assert_eq!(
             next.generation(),
@@ -10721,7 +11382,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "a606cec758681481",
+            "7b0e7304a3399da7",
             "the committed table's rules hash is the one every golden names"
         );
     }
@@ -10872,10 +11533,12 @@ mod decision_visits {
                 .is_ok()
         );
         // A planning read: a `covering` resolve over the world's own view.
-        let ground = world.ground();
-        let mut scratch =
-            crate::pathing::search::Scratch::for_map(world.surface(), world.clusters().size())
-                .unwrap_or_else(|| panic!("a scratch for the map"));
+        let ground = world
+            .ground(SeatId::new(0))
+            .unwrap_or_else(|| panic!("a seat of the match"));
+        let mut scratch = world
+            .new_scratch()
+            .unwrap_or_else(|| panic!("a scratch for the map"));
         let read = crate::targeting::cover_counted(
             &ground,
             &mut scratch,
@@ -10925,12 +11588,12 @@ mod decision_visits {
             let _ = runner.step().unwrap_or_else(|error| panic!("{error:?}"));
             if read {
                 let world = runner.world();
-                let ground = world.ground();
-                let mut scratch = crate::pathing::search::Scratch::for_map(
-                    world.surface(),
-                    world.clusters().size(),
-                )
-                .unwrap_or_else(|| panic!("a scratch for the map"));
+                let ground = world
+                    .ground(SeatId::new(0))
+                    .unwrap_or_else(|| panic!("a seat of the match"));
+                let mut scratch = world
+                    .new_scratch()
+                    .unwrap_or_else(|| panic!("a scratch for the map"));
                 for seat in [SeatId::new(0), SeatId::new(1)] {
                     let read = crate::targeting::cover_counted(
                         &ground,
@@ -11515,7 +12178,7 @@ mod decision_visits {
     /// The first spiral columns round the core that every other test passes:
     /// where a wall box and a protected area go, so both tests read rows.
     fn free_columns(world: &World, seat: SeatId, centre: [Fx; 3], count: usize) -> Vec<[i32; 2]> {
-        let ground = world.ground();
+        let land = world.land();
         let [bx, by] = crate::targeting::column_of(centre);
         let mut free = Vec::new();
         for &[dx, dy] in &world.spiral {
@@ -11523,14 +12186,14 @@ mod decision_visits {
                 continue;
             }
             let (x, y) = (bx + dx, by + dy);
-            let Some(node) = ground.surface.node_of(x, y) else {
+            let Some(node) = land.heights.node_of(x, y) else {
                 continue;
             };
-            if ground.surface.walkable(node)
-                && ground.features.at_column(x, y).is_none()
-                && !ground.structure_on(x, y)
-                && !ground.stacks_on_own(seat, x, y)
-                && !ground.own_target_on(seat, None, x, y)
+            if land.heights.walkable(node)
+                && land.features.at_column(x, y).is_none()
+                && !land.structure_on(x, y)
+                && !land.stacks_on_own(seat, x, y)
+                && !land.own_target_on(seat, None, x, y)
                 && !world.set_queued_on(x, y)
             {
                 free.push([x, y]);
@@ -11555,7 +12218,7 @@ mod decision_visits {
         let mut walled = false;
         let mut sheltered = false;
         {
-            let ground = world.ground();
+            let land = world.land();
             let [bx, by] = crate::targeting::column_of(centre);
             let probe = UnitTally::new();
             for &[dx, dy] in &world.spiral {
@@ -11564,16 +12227,16 @@ mod decision_visits {
                     continue;
                 }
                 let (x, y) = (bx + dx, by + dy);
-                let Some(node) = ground.surface.node_of(x, y) else {
+                let Some(node) = land.heights.node_of(x, y) else {
                     continue;
                 };
                 probe.reset();
-                let mut blocked = !ground.surface.walkable(node)
-                    || ground.features.at_column_metered(x, y, &probe).is_some()
-                    || crate::targeting::metered::structure_on(&ground, [x, y], &probe)
-                    || crate::targeting::metered::stacks_on_own(&ground, seat, [x, y], &probe)
+                let mut blocked = !land.heights.walkable(node)
+                    || land.features.at_column_metered(x, y, &probe).is_some()
+                    || crate::targeting::metered::structure_on(&land, [x, y], &probe)
+                    || crate::targeting::metered::stacks_on_own(&land, seat, [x, y], &probe)
                     || crate::targeting::metered::own_target_on(
-                        &ground,
+                        &land,
                         (seat, None),
                         [x, y],
                         &probe,
@@ -11589,7 +12252,7 @@ mod decision_visits {
                 if blocked {
                     continue;
                 }
-                if ground.standing(x, y).is_some() {
+                if land.standing(x, y).is_some() {
                     let (inside, rows) = protected_rows(world, core, [x, y]);
                     search += rows;
                     sheltered |= inside;

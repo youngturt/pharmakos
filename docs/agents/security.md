@@ -15,12 +15,17 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
   or loads code, in any of them, and none may be added. The template/sample library is a local
   folder the gateway *reads* to list and instantiate; nothing in it executes. The one folder the
   gateway writes a player's text into outside the match cache is the player's own library, beside
-  that cache (`<data root>/library/rotes/`), through `save_rote` and `cache.rs`'s
-  `write_new_rote` alone: a new file under a checked name, never over one, kept only by the
+  that cache (`<data root>/library/rotes/` and `<data root>/library/doctrines/`), through
+  `save_rote` and `cache.rs`'s `write_new_rote`, and `save_doctrine` and `write_new_doctrine`,
+  alone (decisions-log item 313): a new file under a checked name, never over one, kept only by the
   lobby's host and read and written only for the seat played at this machine through its own
   client's token, so the gateway lets no program outside, and no advisor, leave text there or
-  read it. The folder is an ordinary user folder: a rote read from it is data, checked by the
-  Ledger where a playbook installs it, as any rote is (decisions-log item 263).
+  read it; the host also reads a doctrine from it when the config line names one for that
+  seat's own Steward, and never for a built-in seat. The folder is an ordinary user folder: a rote
+  read from it is data, checked by the Ledger where a playbook installs it, as any rote is
+  (decisions-log item 263), and a doctrine read from it is data, checked by the doctrine's one
+  check (`pharmakos_proto::doctrine::check`) before the Steward advises by it, as any doctrine
+  is.
 - **A player's text is quoted wherever a person is shown it.** Where a person is shown a sentence
   built by `proto`, `plan-core`, the verifier or the gateway, a player's text in it is quoted:
   `Quoted` is the text escaped and capped, and `Said` is built from a `&'static str`, a number, a

@@ -84,6 +84,11 @@ use pharmakos_sim::targeting::{
 use pharmakos_sim::{MatchSettings, RulesTable, World, WorldConfig, default_rules_path, mapgen};
 use std::path::PathBuf;
 
+/// What a walk of seat 0's is asked of.
+fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
+    world.ground(SeatId::new(0)).expect("seat 0 plays")
+}
+
 /// The seed the preset plays: `sim3a`'s search's finding when it was run
 /// (decisions-log items 154 (1) and 156 (1); "The seed"). The lobby's line
 /// spells it `0x0000000000000014`, as `host_link.gd`
@@ -258,7 +263,13 @@ fn world_of(seed: u64, rules: &RulesTable) -> World {
 /// The cost and ticks of the walk the router serves a commander between two
 /// nodes: one leg of clause 4's walk.
 fn walk(ground: &Ground<'_>, scratch: &mut Scratch, from: Node, to: Node) -> Option<(i64, i32)> {
-    let walk = walk_cost(ground.surface, ground.clusters, scratch, (from, to)).ok()?;
+    let walk = walk_cost(
+        ground.graph.surface,
+        ground.graph.clusters,
+        scratch,
+        (from, to),
+    )
+    .ok()?;
     let ticks = pharmakos_sim::pathing::estimate::walk_ticks(walk, Speed::commander(ground.rules))
         .expect("a leg's walk converts")?;
     Some((walk.cost, ticks))
@@ -277,11 +288,11 @@ fn probe(seed: u64, rules: &RulesTable) -> Result<Chain, Miss> {
     let row = world.units().row_of(commander).expect("a live commander");
     let start = world.units().positions()[row.index()];
     let mut scratch = {
-        let ground = world.ground();
-        Scratch::for_map(ground.surface, ground.rules.hpa_cluster_voxels())
+        let ground = walk_ground(&world);
+        Scratch::for_map(ground.heights, ground.rules.hpa_cluster_voxels())
             .expect("the map takes a search")
     };
-    if covering_site(&world.ground(), seat, start, feature).is_some() {
+    if covering_site(&walk_ground(&world), seat, start, feature).is_some() {
         return Err(Miss::Given);
     }
     let mut stones: Vec<StoneCandidate> = Vec::new();
@@ -289,7 +300,7 @@ fn probe(seed: u64, rules: &RulesTable) -> Result<Chain, Miss> {
     let mut walk_ticks = 0_i32;
     let mut at = start;
     for placement in 1..=MOST_PLACEMENTS {
-        let ground = world.ground();
+        let ground = walk_ground(&world);
         let covers = covering_site(&ground, seat, at, feature);
         let site = match covers {
             Some(site) => site,
@@ -306,11 +317,11 @@ fn probe(seed: u64, rules: &RulesTable) -> Result<Chain, Miss> {
         };
         let [ax, ay] = column_of(at);
         let from = ground
-            .surface
+            .heights
             .node_of(ax, ay)
             .expect("the commander's column");
         let to = ground
-            .surface
+            .heights
             .node_of(site[0], site[1])
             .expect("a site's column");
         let (_, ticks) = walk(&ground, &mut scratch, from, to).ok_or(Miss::NoStone)?;
@@ -381,8 +392,8 @@ fn a_build_target_can_name_the_vent_from_the_third_placement() {
         .index_of(FeatureKind::Vent, PINNED_VENT)
         .expect("the pinned vent");
     let mut scratch = {
-        let ground = world.ground();
-        Scratch::for_map(ground.surface, ground.rules.hpa_cluster_voxels())
+        let ground = walk_ground(&world);
+        Scratch::for_map(ground.heights, ground.rules.hpa_cluster_voxels())
             .expect("the map takes a search")
     };
     let spec = FeatureSpec::Name {
@@ -390,8 +401,16 @@ fn a_build_target_can_name_the_vent_from_the_third_placement() {
         anchor: PINNED_VENT,
     };
     for (placement, [x, y]) in PINNED_SITES.into_iter().enumerate() {
-        let point = world.ground().standing(x, y).expect("a pinned site stands");
-        let found = on_vent_counted(&world.ground(), &mut scratch, seat, point, None, None, spec);
+        let point = world.land().standing(x, y).expect("a pinned site stands");
+        let found = on_vent_counted(
+            &walk_ground(&world),
+            &mut scratch,
+            seat,
+            point,
+            None,
+            None,
+            spec,
+        );
         if placement + 1 == PINNED_SITES.len() {
             let site = found.expect("the third placement names the vent");
             assert_eq!(site.feature, feature);
@@ -407,7 +426,7 @@ fn a_build_target_can_name_the_vent_from_the_third_placement() {
             .expect("room for a stone");
     }
     assert!(
-        world.ground().is_live(feature),
+        world.land().is_live(feature),
         "the vent is there to build on"
     );
 }
@@ -427,8 +446,8 @@ fn a_toward_says_why_it_found_no_site() {
     let commander = world.commander_of(seat).expect("a commander");
     let row = world.units().row_of(commander).expect("a live commander");
     let start = world.units().positions()[row.index()];
-    let ground = world.ground();
-    let mut scratch = Scratch::for_map(ground.surface, ground.rules.hpa_cluster_voxels())
+    let ground = walk_ground(&world);
+    let mut scratch = Scratch::for_map(ground.heights, ground.rules.hpa_cluster_voxels())
         .expect("the map takes a search");
     let mut stones: Vec<StoneCandidate> = Vec::new();
     let named = |anchor: [i32; 2]| FeatureSpec::Name {
@@ -498,11 +517,8 @@ fn toward_costs() {
         let row = world.units().row_of(commander).expect("a live commander");
         let start = world.units().positions()[row.index()];
         let tally = UnitTally::new();
-        let ground = Ground {
-            work: &tally,
-            ..world.ground()
-        };
-        let mut scratch = Scratch::for_map(ground.surface, ground.rules.hpa_cluster_voxels())
+        let ground = walk_ground(world).with_meter(&tally);
+        let mut scratch = Scratch::for_map(ground.heights, ground.rules.hpa_cluster_voxels())
             .expect("the map takes a search");
         let mut stones: Vec<StoneCandidate> = Vec::new();
         let spec = FeatureSpec::Name {
@@ -566,7 +582,7 @@ fn toward_costs() {
         *grown.beacons().ids().get(core_row).expect("the core's id"),
     );
     let beside = grown
-        .ground()
+        .land()
         .standing(cx + 3, cy)
         .expect("a column beside the core");
     grown

@@ -1,0 +1,27 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "prose": "Round 1 ran 1200 ticks. The match continues. The Ledger settled and credited you $ 110, your Basic Minimum Income at band 2 (+10 %). The award fund pays out from S4, when there are awards to split it by. This match so far you destroyed no enemy assets and lost no assets. Reported at 16 s, seen at 14 s: an enemy beacon at (358, 84, 34).",
+    "settlement": {
+      "bmi_dollars": 110,
+      "band_rank": 2,
+      "band_percent": 10,
+      "award_dollars": 0
+    },
+    "tally": {
+      "kills": 0,
+      "shared_kills": 0,
+      "losses": 0,
+      "value_destroyed_dollars": 0
+    },
+    "round": 1,
+    "_status": {
+      "phase": "recap",
+      "phase_remaining_ms": 0,
+      "segment_length_ms": 60000,
+      "round": 1,
+      "untimed": true
+    }
+  }
+}

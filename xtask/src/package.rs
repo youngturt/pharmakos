@@ -63,8 +63,8 @@ use crate::{
     CLIENT_PACKAGE, CLIENT_STAGE_DIR, Ctx, ENTRY_SYMBOL, GDEXTENSION_FILE, GODOT_PROJECT_DIR,
     ProcessCargo, SCENARIO_BIN, child_command, colour, contains_bytes, describe_exit, find_bytes,
     first_difference, godot_program, import_project, metadata, print_diagnostic,
-    refuse_codegen_variables, render_command, resolved, run, scenario, sim_graph, tool_available,
-    walk, zip,
+    refuse_codegen_variables, render_command, resolved, run, scenario, script_errors, sim_graph,
+    tool_available, walk, zip,
 };
 
 /// The version string every zip carries: the one source (decisions-log item 142).
@@ -570,7 +570,7 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|error| format!("reading {}: {error}", path.display()))
 }
 
-fn read_text(path: &Path) -> Result<String, String> {
+pub(crate) fn read_text(path: &Path) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&read(path)?).replace("\r\n", "\n"))
 }
 
@@ -1018,10 +1018,7 @@ fn judge_smoke(status: ExitStatus, log: &str) -> Result<String, String> {
     for line in log.lines() {
         println!("      | {line}");
     }
-    let errors: Vec<&str> = log
-        .lines()
-        .filter(|line| line.starts_with("SCRIPT ERROR"))
-        .collect();
+    let errors = script_errors(log);
     let ok = log
         .lines()
         .filter(|line| line.starts_with(SMOKE_OK))
@@ -1939,11 +1936,7 @@ mod tests {
     /// say which (decisions-log item 242).
     #[test]
     fn the_library_is_copied_with_its_folders() {
-        let base = env::temp_dir().join(format!(
-            "pharmakos-xtask-package-library-{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&base);
+        let base = crate::scratch::Scratch::new("package", "library");
         let from = base.join("library");
         let to = base.join("copied");
         let write = |relative: &str| {
@@ -1987,13 +1980,11 @@ mod tests {
         fs::remove_file(from.join("LICENSE")).expect("temp");
         let refused = copy_library(&from, &base.join("no-licence")).expect_err("no LICENSE");
         assert!(refused.contains("holds no LICENSE"), "{refused}");
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn nothing_outside_the_package_folder_is_ever_emptied() {
-        let base = env::temp_dir().join(format!("pharmakos-xtask-package-{}", std::process::id()));
-        fs::create_dir_all(&base).expect("temp");
+        let base = crate::scratch::Scratch::new("package", "reset");
         // Inside: emptied and recreated.
         let inside = base.join("stage");
         fs::create_dir_all(inside.join("old")).expect("temp");
@@ -2001,7 +1992,7 @@ mod tests {
         assert!(inside.is_dir() && !inside.join("old").exists());
         // The base itself, its parent, a sibling and a `..` escape: refused.
         for outside in [
-            base.clone(),
+            base.to_path_buf(),
             base.parent().expect("a parent").to_path_buf(),
             base.with_file_name("elsewhere"),
             base.join("stage").join("..").join(".."),
@@ -2009,7 +2000,6 @@ mod tests {
             let refused = reset_dir(&base, &outside).expect_err("refused");
             assert!(refused.contains("refusing to empty"), "{refused}");
         }
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

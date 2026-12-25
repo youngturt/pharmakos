@@ -446,7 +446,7 @@ fn the_sphere_returns_to_its_base_on_the_tick_the_spire_is_destroyed() {
         runner.world().spheres().contains(SEAT, voxel),
         "the grown sphere sees it"
     );
-    assert!(runner.world().ground().inside_own_sphere(SEAT, between));
+    assert!(runner.world().land().inside_own_sphere(SEAT, between));
 
     let structures = runner.world().structures();
     let row = (0..structures.ids().len())
@@ -470,7 +470,7 @@ fn the_sphere_returns_to_its_base_on_the_tick_the_spire_is_destroyed() {
         "the dome collapses that tick"
     );
     assert!(!world.spheres().contains(SEAT, voxel));
-    assert!(!world.ground().inside_own_sphere(SEAT, between));
+    assert!(!world.land().inside_own_sphere(SEAT, between));
     assert!(!world.spire_on(core));
 }
 
@@ -538,6 +538,9 @@ const GROWN_NEEDLES: &[&str] = &[
 
 /// The readers decision 6 says grow with a Spire, `crate:file::function`.
 const GROWS: &[&str] = &[
+    // M5's arming alg (`study.md` section 3.1): a stranger is read inside
+    // its Stake's holding, the sphere the Stake holds, grown by a Spire.
+    "sim:world/combat.rs::holding_of",
     // The mandates' areas: Attack's weak point in the target's sphere.
     "sim:attack.rs::weak_point",
     // Item 258: a killing shot's victim was attacking the firer's seat when
@@ -546,6 +549,10 @@ const GROWS: &[&str] = &[
     "sim:world/combat.rs::on_ground_of",
     // Defend's engagement radius, picket ring and the threat it guards against.
     "sim:defend.rs::post_of",
+    // M7's `sense1b` (`sensing.md`, section 3.2): a unit inside a Stake's
+    // sphere or its pickets' ring stands at that Stake, and so reports to its
+    // group, as far as the Defend pickets stand.
+    "sim:world/picture.rs::reach_of",
     "sim:mandate.rs::request",
     "sim:programs.rs::flees",
     "sim:interpreter/cond.rs::live_row_threat",
@@ -567,6 +574,11 @@ const GROWS: &[&str] = &[
     "sim:mandate.rs::stands_inside_sphere",
     "sim:world.rs::queue_target",
     "sim:world/site.rs::check_wall",
+    // M4, surety (`holdfast.md`, section 7): a guarantor's holding is its
+    // sphere grown by a Spire, as the ground it holds is, so a ward outside
+    // it falls when the Spire is lost.
+    "sim:world/holdfast.rs::covers",
+    "sim:world/holdfast.rs::surety_pass",
     "gateway:surface/planning.rs::sized_wall",
     // The gateway's composition of a Build target on one column, judged by
     // the mandate's own test (decisions-log item 243).
@@ -576,6 +588,8 @@ const GROWS: &[&str] = &[
     // S4's slice 3: a cable is laid only inside the laying beacon's holding,
     // which grows with a Spire as a wall's box does.
     "sim:world/site.rs::cable_voxel",
+    // M7's `sense1b3`: a crew looks for a cut where it may lay it again.
+    "sim:world/site.rs::cable_search",
     "sim:world/site.rs::in_cable_play",
     "sim:world/site.rs::cable_blocked",
     "sim:world/site.rs::cable_gap",
@@ -586,7 +600,7 @@ const GROWS: &[&str] = &[
     "sim:world/site.rs::ruin_in_sphere",
     "sim:world/site.rs::repair_work",
     "sim:world/site.rs::salvage_work",
-    "sim:world/combat.rs::wall_owner",
+    "sim:world/combat.rs::wall_is_held",
     "sim:world.rs::wreck_in_sphere",
     // Mine's area.
     "sim:mining.rs::remaining_yield",
@@ -620,6 +634,8 @@ const GROWS: &[&str] = &[
     // `BeaconSummary.sphere_radius_voxels`, the ring the client draws (E3).
     "gateway:surface/knowledge.rs::beacon_summary",
     "gateway:surface/watch.rs::visible_beacons",
+    // A Stake's sphere as its seat was last told of it, in a Push.
+    "gateway:own.rs::note_stakes",
 ];
 
 /// The readers decision 6 says keep the base row, by name.
@@ -655,7 +671,7 @@ const KEEPS_THE_BASE: &[&str] = &[
     "sim:targeting.rs::cover_in",
     // A wall's owner: a beacon a Spire ever grew keeps the grown radius for
     // its walls, decision 6's "works stand", and every other the one function.
-    "sim:world/combat.rs::wall_owner",
+    "sim:world/combat.rs::wall_is_held",
     // The gateway's previews of a `covering` site, and the verifier scope's
     // licence half, which reads the base to set only a grown radius.
     "gateway:surface/knowledge.rs::covering_site",

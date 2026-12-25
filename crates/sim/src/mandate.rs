@@ -226,12 +226,13 @@ impl Mandate for Defend {
         let seat = seat_of(world, beacon)?;
         let row = world.beacons().row_of(beacon).ok()?;
         let centre = world.beacons().positions().get(row.index()).copied()?;
-        // Guards on work in hand (decision 13): the armed threats the seat
+        // Guards on work in hand (decision 13): the armed threats its group
         // sees inside the sphere, against the raiders the beacon has, in the
         // band spec section 7's ladder puts first ("defend under attack"),
         // so it is asked for before the repair band below it.
+        let eyes = world.picture_of_beacon(beacon)?;
         let threats =
-            crate::defend::threats_in_sphere(world, seat, centre, world.sphere_radius_of(beacon));
+            crate::defend::threats_in_sphere(world, eyes, centre, world.sphere_radius_of(beacon));
         let guards = drones_homed(world, beacon, UnitKind::Raider);
         if backlogged(world, threats, guards) {
             return Some(unit_request(
@@ -306,6 +307,11 @@ fn structure_price(world: &World, kind: StructureKind) -> (Money, Kw) {
 
 /// A fabrication request for one unit kind, in the urgency band it is filed
 /// under.
+///
+/// A beacon whose kin-tag setting is on, of a seat that holds the kin tag,
+/// asks for the part with the unit, at `units.kin_tag_cost_dollars` on top
+/// of the unit's own price (M5's `study1k`): the row's `tagged_cost`, which
+/// the rules table sums once at load and refuses there on overflow.
 fn unit_request(
     world: &World,
     seat: SeatId,
@@ -313,13 +319,15 @@ fn unit_request(
     kind: UnitKind,
     urgency: Urgency,
 ) -> SpendRequest {
+    let tagged = world.makes_tagged(seat, beacon);
+    let row = world.rules().unit(kind);
     SpendRequest {
         seat,
         beacon,
         urgency,
-        cost: world.unit_cost(kind),
+        cost: if tagged { row.tagged_cost } else { row.cost },
         draw: Kw::new(crate::power::PowerRules::of(world.rules()).per_unit),
-        buys: Purchase::Unit(kind),
+        buys: Purchase::Unit { kind, tagged },
     }
 }
 
@@ -476,11 +484,15 @@ pub enum TargetBlocked {
     Walled,
     /// The column holds no ground a structure can stand on.
     NoGround,
+    /// A cable the target lays was whole and is cut, and nothing has told the
+    /// Stake where (M7's `sense1b3`; `sensing.md`, section 6). It names no
+    /// column: the crew walks the run and looks.
+    CutUnseen,
 }
 
 impl TargetBlocked {
     /// Every reason, in ascending [`TargetBlocked::id`] order.
-    pub const ALL: [TargetBlocked; 9] = [
+    pub const ALL: [TargetBlocked; 10] = [
         TargetBlocked::OwnBuildingOnColumn,
         TargetBlocked::OtherBuildingOnColumn,
         TargetBlocked::OutsideSphere,
@@ -490,6 +502,7 @@ impl TargetBlocked {
         TargetBlocked::ColumnClaimed,
         TargetBlocked::Walled,
         TargetBlocked::NoGround,
+        TargetBlocked::CutUnseen,
     ];
 
     /// The reason's id, from 1: what an event's value and the target
@@ -506,6 +519,7 @@ impl TargetBlocked {
             TargetBlocked::ColumnClaimed => 7,
             TargetBlocked::Walled => 8,
             TargetBlocked::NoGround => 9,
+            TargetBlocked::CutUnseen => 10,
         }
     }
 
@@ -523,6 +537,7 @@ impl TargetBlocked {
             7 => Some(TargetBlocked::ColumnClaimed),
             8 => Some(TargetBlocked::Walled),
             9 => Some(TargetBlocked::NoGround),
+            10 => Some(TargetBlocked::CutUnseen),
             _ => None,
         }
     }
@@ -548,6 +563,7 @@ impl TargetBlocked {
             TargetBlocked::ColumnClaimed => "column_claimed",
             TargetBlocked::Walled => "walled",
             TargetBlocked::NoGround => "no_ground",
+            TargetBlocked::CutUnseen => "cut_unseen",
         }
     }
 }
@@ -630,7 +646,7 @@ pub(crate) fn blocked_by(
     if crate::site::own_building_on(world, seat, x, y) {
         return Ok(Some(TargetBlocked::OwnBuildingOnColumn));
     }
-    if world.ground().building_on(x, y) {
+    if world.land().building_on(x, y) {
         return Ok(Some(TargetBlocked::OtherBuildingOnColumn));
     }
     match crate::site::stand_voxel(world, x, y) {

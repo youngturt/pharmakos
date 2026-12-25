@@ -144,6 +144,7 @@ pub struct UnitTable {
     busy_until: Reserved<u32>,
     arms: Reserved<Arms>,
     retreat: Reserved<BeaconId>,
+    kin_tag: Reserved<bool>,
     free: Reserved<bool>,
 }
 
@@ -338,6 +339,7 @@ impl UnitTable {
             busy_until: Reserved::with_capacity(n),
             arms: Reserved::with_capacity(n),
             retreat: Reserved::with_capacity(n),
+            kin_tag: Reserved::with_capacity(n),
             free: Reserved::with_capacity(n),
         }
     }
@@ -364,6 +366,7 @@ impl UnitTable {
         self.busy_until.reserve(n);
         self.arms.reserve(n);
         self.retreat.reserve(n);
+        self.kin_tag.reserve(n);
         self.free.reserve(n);
     }
 
@@ -396,7 +399,9 @@ impl UnitTable {
     /// `home` is the beacon whose fabricator produced it — the one whose
     /// mandate it follows, even outside the sphere, and the one whose dormancy
     /// powers it down (spec section 5). [`BeaconId::NONE`] is harness
-    /// scaffolding only: see [`UnitTable::homes`].
+    /// scaffolding only: see [`UnitTable::homes`]. `tagged` is whether it
+    /// carries the kin tag ([`UnitTable::kin_tags`]), written with the rest of
+    /// the row, so a unit is tagged as it is made or never.
     #[allow(
         clippy::too_many_arguments,
         reason = "one argument per column of the SoA table, named at every call site; a struct here would be `UnitColumns` with a length of one, which is the shape `restore` already has for the bulk case"
@@ -415,6 +420,7 @@ impl UnitTable {
         hp: Hp,
         home: BeaconId,
         ready_at: u32,
+        tagged: bool,
     ) -> Result<Placed<UnitId>, TableFull> {
         let at = self.vacancy(room)?;
         let id = UnitId::of(at.row, at.generation);
@@ -431,6 +437,7 @@ impl UnitTable {
         put(&mut self.busy_until, row, NO_WORK);
         put(&mut self.arms, row, Arms::ready_at(ready_at));
         put(&mut self.retreat, row, BeaconId::NONE);
+        put(&mut self.kin_tag, row, tagged);
         put(&mut self.free, row, false);
         if !at.reused {
             // An appended row is the table's last, at most `Row::MAX`, so the
@@ -458,8 +465,19 @@ impl UnitTable {
         hp: Hp,
         home: BeaconId,
     ) -> Result<UnitId, TableFull> {
-        self.place(crate::ids::ROOM_LIMIT, seat, kind, pos, dest, hp, home, 0)
-            .map(|placed| placed.id)
+        // A unit made at generation is never tagged: no beacon has a setting yet.
+        self.place(
+            crate::ids::ROOM_LIMIT,
+            seat,
+            kind,
+            pos,
+            dest,
+            hp,
+            home,
+            0,
+            false,
+        )
+        .map(|placed| placed.id)
     }
 
     /// Free `row`: its unit has died and its death has settled. The row
@@ -493,6 +511,9 @@ impl UnitTable {
         }
         if let Some(slot) = self.retreat.get_mut(index) {
             *slot = BeaconId::NONE;
+        }
+        if let Some(slot) = self.kin_tag.get_mut(index) {
+            *slot = false;
         }
         if let (Some(here), Some(slot)) = (self.pos.get(index).copied(), self.dest.get_mut(index)) {
             *slot = here;
@@ -724,6 +745,16 @@ impl UnitTable {
         &mut self.retreat
     }
 
+    /// The kin-tag column (M5's `study1k`): whether each unit carries its
+    /// seat's kin mark outward, fitted at the press as it was made at a
+    /// beacon whose kin-tag setting was on ([`BeaconTable::kin_tags`]). A
+    /// row starts untagged, and a freed row is cleared, so a reused row
+    /// never inherits a tag.
+    #[must_use]
+    pub fn kin_tags(&self) -> &[bool] {
+        &self.kin_tag
+    }
+
     /// Replace the whole table from the columns of a restored snapshot.
     ///
     /// Returns `false` and changes nothing when the columns disagree in
@@ -742,6 +773,7 @@ impl UnitTable {
             || columns.busy_until.len() != n
             || columns.arms.len() != n
             || columns.retreat.len() != n
+            || columns.kin_tag.len() != n
             || columns.free.len() != n
             || !ids_name_their_rows(&columns.id)
         {
@@ -763,6 +795,7 @@ impl UnitTable {
         self.busy_until = columns.busy_until.into();
         self.arms = columns.arms.into();
         self.retreat = columns.retreat.into();
+        self.kin_tag = columns.kin_tag.into();
         self.free = columns.free.into();
         true
     }
@@ -799,6 +832,8 @@ pub struct UnitColumns {
     pub arms: Vec<Arms>,
     /// The beacon each unit is retreating to, or [`BeaconId::NONE`].
     pub retreat: Vec<BeaconId>,
+    /// Whether each unit carries its seat's kin tag (M5).
+    pub kin_tag: Vec<bool>,
     /// Whether each row is free (S2's plan, E1).
     pub free: Vec<bool>,
 }
@@ -1355,6 +1390,9 @@ pub struct BuildOrder {
     pub order: u32,
     /// `BuildTarget.rotation_quarter_turns`.
     pub rotation: QuarterTurns,
+    /// `BuildTarget.line` (M5): the line a Proving House raised for the
+    /// target studies; `None` on every other blueprint.
+    pub line: Option<crate::study::Line>,
 }
 
 impl BuildOrder {
@@ -1363,6 +1401,7 @@ impl BuildOrder {
     pub const NONE: BuildOrder = BuildOrder {
         order: 0,
         rotation: QuarterTurns::NONE,
+        line: None,
     };
 }
 
@@ -1493,10 +1532,14 @@ pub struct TargetTable {
     desc: Reserved<u8>,
     order: Reserved<u32>,
     rotation: Reserved<u8>,
+    line: Reserved<u8>,
     wall_top: Reserved<i16>,
     wall_done: Reserved<bool>,
     blocked: Reserved<u8>,
     cable: Reserved<[BeaconId; 2]>,
+    /// How far along each cable target's run its crew has looked for a cut
+    /// (M7's `sense1b3`; [`TargetTable::searched`]).
+    searched: Reserved<u16>,
     capacity: u32,
 }
 
@@ -1517,10 +1560,12 @@ impl TargetTable {
         self.desc.reserve_total(n);
         self.order.reserve_total(n);
         self.rotation.reserve_total(n);
+        self.line.reserve_total(n);
         self.wall_top.reserve_total(n);
         self.wall_done.reserve_total(n);
         self.blocked.reserve_total(n);
         self.cable.reserve_total(n);
+        self.searched.reserve_total(n);
     }
 
     /// How many rows the table holds, as a column index: the length of its
@@ -1547,10 +1592,12 @@ impl TargetTable {
             desc: Reserved::with_capacity(n),
             order: Reserved::with_capacity(n),
             rotation: Reserved::with_capacity(n),
+            line: Reserved::with_capacity(n),
             wall_top: Reserved::with_capacity(n),
             wall_done: Reserved::with_capacity(n),
             blocked: Reserved::with_capacity(n),
             cable: Reserved::with_capacity(n),
+            searched: Reserved::with_capacity(n),
             capacity,
         }
     }
@@ -1678,6 +1725,20 @@ impl TargetTable {
         &self.rotation
     }
 
+    /// Each Proving House target's line ([`crate::study::Line::id`]), zero on
+    /// every other row (M5).
+    #[must_use]
+    pub fn lines(&self) -> &[u8] {
+        &self.line
+    }
+
+    /// The line column, to write into: an install row that relines a House
+    /// rewrites its Build target's line, so a rebuilt House studies the
+    /// line it was last set to.
+    pub fn lines_mut(&mut self) -> &mut [u8] {
+        &mut self.line
+    }
+
     /// The rotation column, to write into: an install row that turns a
     /// Sentry rewrites its Build target's rotation, so a rebuilt Sentry keeps
     /// its last facing (S4's slice 1).
@@ -1748,6 +1809,23 @@ impl TargetTable {
     #[must_use]
     pub fn cable_ends(&self) -> &[[BeaconId; 2]] {
         &self.cable
+    }
+
+    /// How many columns of each cable target's run, from its own Stake's end,
+    /// its crew has walked and looked at for a cut nobody has told its Stake of
+    /// (M7's `sense1b3`; `sensing.md`, section 6): zero while the cable is
+    /// whole or its cut is known, and on every row that is no cable. Hashed, as
+    /// a block that writes nothing while every row is zero.
+    #[must_use]
+    pub fn searched(&self) -> &[u16] {
+        &self.searched
+    }
+
+    /// Set how far row `slot`'s crew has looked.
+    pub(crate) fn set_searched(&mut self, slot: usize, columns: u16) {
+        if let Some(held) = self.searched.get_mut(slot) {
+            *held = columns;
+        }
     }
 
     /// Write row `slot` as a cable between `ends`. The row was added by
@@ -1912,10 +1990,13 @@ impl TargetTable {
         self.desc.insert(slot, bound.1);
         self.order.insert(slot, build.order);
         self.rotation.insert(slot, build.rotation.raw());
+        self.line
+            .insert(slot, build.line.map_or(0, crate::study::Line::id));
         self.wall_top.insert(slot, NO_WALL);
         self.wall_done.insert(slot, false);
         self.blocked.insert(slot, 0);
         self.cable.insert(slot, NO_CABLE);
+        self.searched.insert(slot, 0);
         self.count = self.count.saturating_add(1);
         Ok(slot)
     }
@@ -1935,10 +2016,12 @@ impl TargetTable {
         self.desc.remove(slot);
         self.order.remove(slot);
         self.rotation.remove(slot);
+        self.line.remove(slot);
         self.wall_top.remove(slot);
         self.wall_done.remove(slot);
         self.blocked.remove(slot);
         self.cable.remove(slot);
+        self.searched.remove(slot);
         self.count = self.count.saturating_sub(1);
     }
 
@@ -1975,23 +2058,7 @@ impl TargetTable {
     /// build defines, for the reason the match phase's byte must.
     pub fn restore(&mut self, capacity: u32, columns: TargetColumns) -> bool {
         let n = columns.beacon.len();
-        if columns.kind.len() != n
-            || columns.blueprint.len() != n
-            || columns.at.len() != n
-            || columns.area.len() != n
-            || columns.built.len() != n
-            || columns.feature.len() != n
-            || columns.desc.len() != n
-            || columns.order.len() != n
-            || columns.rotation.len() != n
-            || columns.wall_top.len() != n
-            || columns.wall_done.len() != n
-            || columns.blocked.len() != n
-            || columns.cable.len() != n
-        {
-            return false;
-        }
-        if !cables_agree(&columns) {
+        if !columns.all_of_length(n) || !cables_agree(&columns) {
             return false;
         }
         if !columns
@@ -2006,6 +2073,9 @@ impl TargetTable {
             .iter()
             .all(|id| TargetKind::from_id(*id).is_some())
         {
+            return false;
+        }
+        if !lines_agree(&columns) {
             return false;
         }
         if !columns
@@ -2076,25 +2146,73 @@ impl TargetTable {
         self.desc = columns.desc.into();
         self.order = columns.order.into();
         self.rotation = columns.rotation.into();
+        self.line = columns.line.into();
         self.wall_top = columns.wall_top.into();
         self.wall_done = columns.wall_done.into();
         self.cable = columns.cable.into();
+        self.searched = columns.searched.into();
         self.blocked = columns.blocked.into();
         true
     }
 }
 
+/// Whether a line stands on every Proving House's Build row and on no other
+/// row (M5): a file pairing them otherwise describes no table this sim
+/// builds.
+fn lines_agree(columns: &TargetColumns) -> bool {
+    columns
+        .line
+        .iter()
+        .zip(columns.kind.iter().zip(&columns.blueprint))
+        .all(|(line, (kind, blueprint))| {
+            let house =
+                *kind == TargetKind::Build.id() && *blueprint == StructureKind::ProvingHouse.id();
+            if house {
+                crate::study::Line::from_id(*line).is_some()
+            } else {
+                *line == 0
+            }
+        })
+}
+
+impl TargetColumns {
+    /// Whether every column holds `n` rows.
+    fn all_of_length(&self, n: usize) -> bool {
+        [
+            self.kind.len(),
+            self.blueprint.len(),
+            self.at.len(),
+            self.area.len(),
+            self.built.len(),
+            self.feature.len(),
+            self.desc.len(),
+            self.order.len(),
+            self.rotation.len(),
+            self.line.len(),
+            self.wall_top.len(),
+            self.wall_done.len(),
+            self.blocked.len(),
+            self.cable.len(),
+            self.searched.len(),
+        ]
+        .iter()
+        .all(|len| *len == n)
+    }
+}
+
 /// Whether a restored target table's cable ends stand on a cable's Build
 /// row and on no other, two different beacons each, with no structure built
-/// for it (S4's slice 3): a file pairing them otherwise describes no table
-/// this sim builds.
+/// for it (S4's slice 3), and only a cable's crew has looked along a run (M7's
+/// `sense1b3`): a file pairing them otherwise describes no table this sim
+/// builds.
 fn cables_agree(columns: &TargetColumns) -> bool {
     columns
         .kind
         .iter()
         .zip(&columns.blueprint)
         .zip(columns.cable.iter().zip(&columns.built))
-        .all(|((kind, blueprint), (ends, built))| {
+        .zip(&columns.searched)
+        .all(|(((kind, blueprint), (ends, built)), searched)| {
             let cable = *kind == TargetKind::Build.id() && *blueprint == StructureKind::Cable.id();
             if cable {
                 ends[0] != BeaconId::NONE
@@ -2102,7 +2220,7 @@ fn cables_agree(columns: &TargetColumns) -> bool {
                     && ends[0] != ends[1]
                     && !built.is_some()
             } else {
-                *ends == NO_CABLE
+                *ends == NO_CABLE && *searched == 0
             }
         })
 }
@@ -2131,6 +2249,9 @@ pub struct TargetColumns {
     pub order: Vec<u32>,
     /// Each Build target's rotation, 0 to 3.
     pub rotation: Vec<u8>,
+    /// Each Proving House target's line ([`crate::study::Line::id`]), or
+    /// zero on every other row (M5).
+    pub line: Vec<u8>,
     /// Each wall target's top, or [`NO_WALL`].
     pub wall_top: Vec<i16>,
     /// Whether each wall target's box has been filled whole once.
@@ -2139,13 +2260,22 @@ pub struct TargetColumns {
     pub blocked: Vec<u8>,
     /// Each cable target's two ends as written, or [`NO_CABLE`].
     pub cable: Vec<[BeaconId; 2]>,
+    /// How far along each cable target's run its crew has looked
+    /// ([`TargetTable::searched`]).
+    pub searched: Vec<u16>,
 }
 
 /// What [`SightingTable::see`] did with one sighting.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sighted {
-    /// The seat already remembered the asset: that memory was replaced.
+    /// The seat already remembered the asset, and its row changed: that
+    /// memory was replaced by the fresher look, or a fresher trusted look was
+    /// kept beside a newer unconfirmed one ([`crate::picture::Look::merged`]).
     Again,
+    /// The seat holds a look at least as fresh, and as trusted, and kept it
+    /// (M7's `sense1b`: a report that arrives late never replaces a newer
+    /// look).
+    Older,
     /// A new memory, in room the seat had.
     New,
     /// A new memory, after the seat forgot its own stalest for room.
@@ -2196,19 +2326,26 @@ pub struct SightingTable {
     asset: Reserved<u32>,
     owner: Reserved<u8>,
     kind: Reserved<u8>,
-    /// The blueprint a structure was seen as, or [`NO_BLUEPRINT`] (S3's
-    /// `pred`).
+    /// What a structure or a unit was seen as, or [`NO_BLUEPRINT`]
+    /// ([`SightingTable::blueprints`]).
     blueprint: Reserved<u8>,
     at: Reserved<[Fx; 3]>,
     seen_at: Reserved<u32>,
+    /// The tick the seat was told each look (M7's `sense1b`;
+    /// `docs/design/sensing.md`, section 7): the tick it was seen, for a look
+    /// a sensor of the group that speaks for the seat took itself.
+    told: Reserved<u32>,
+    /// Whether each look is confirmed, and the last trusted look kept beside
+    /// one that is not (M7's `sense1b2`; `sensing.md`, section 3.3).
+    word: Reserved<crate::picture::Word>,
     capacity: u32,
     per_seat: u32,
     /// How many seats the table holds rows for: seat ids below this.
     seats: u32,
 }
 
-/// What a sighting of anything but a structure carries in its blueprint
-/// column: no [`StructureKind::id`] is zero.
+/// What a sighting of anything but a structure or a unit carries in its
+/// blueprint column: no [`StructureKind::id`] and no [`UnitKind::id`] is zero.
 pub const NO_BLUEPRINT: u8 = 0;
 
 impl SightingTable {
@@ -2225,7 +2362,13 @@ impl SightingTable {
         self.blueprint.reserve_total(n);
         self.at.reserve_total(n);
         self.seen_at.reserve_total(n);
+        self.told.reserve_total(n);
+        self.word.reserve_total(n);
     }
+
+    /// The unconfirmed looks' tag in the state hash, after the pictures'
+    /// blocks' 24 (M7's `sense1b2`).
+    pub const WORD_HASH_TAG: u8 = 25;
 
     /// The blueprint block's tag in the state hash, after the explore-tick
     /// block's 8 (S3's `pred`).
@@ -2252,6 +2395,8 @@ impl SightingTable {
             blueprint: Reserved::with_capacity(n),
             at: Reserved::with_capacity(n),
             seen_at: Reserved::with_capacity(n),
+            told: Reserved::with_capacity(n),
+            word: Reserved::with_capacity(n),
             capacity,
             per_seat,
             seats,
@@ -2330,8 +2475,10 @@ impl SightingTable {
         &self.kind
     }
 
-    /// The blueprint column: the [`StructureKind::id`] a structure was seen
-    /// as, [`NO_BLUEPRINT`] for any other sighting (S3's `pred`). A seat that
+    /// The blueprint column: the [`StructureKind::id`] a structure was seen as
+    /// (S3's `pred`), the [`UnitKind::id`] a unit was (M7's `sense1b3`), and
+    /// [`NO_BLUEPRINT`] for any other sighting, a commander's among them, whose
+    /// [`crate::knowledge::AssetKind`] already says what it is. A seat that
     /// saw a structure knows what it was, so `enemy_structure_near` reads it
     /// here rather than in the structure table, which would tell it whether the
     /// structure still stands.
@@ -2350,6 +2497,83 @@ impl SightingTable {
     #[must_use]
     pub fn seen_at(&self) -> &[u32] {
         &self.seen_at
+    }
+
+    /// The tick the seat was told each sighting (M7's `sense1b`).
+    #[must_use]
+    pub fn told(&self) -> &[u32] {
+        &self.told
+    }
+
+    /// Each sighting's word: whether it is confirmed, and the last trusted
+    /// look kept beside one that is not (M7's `sense1b2`).
+    #[must_use]
+    pub fn words(&self) -> &[crate::picture::Word] {
+        &self.word
+    }
+
+    /// Whether each sighting is unconfirmed, a row at a time (M7's
+    /// `sense1b2`): a look only a Stake below Vouched, or one in doubt, had.
+    #[must_use]
+    pub fn unconfirmed(&self) -> impl ExactSizeIterator<Item = bool> + '_ {
+        self.word
+            .iter()
+            .map(|word| matches!(word, crate::picture::Word::Unconfirmed { .. }))
+    }
+
+    /// The last trusted look of row `slot`'s contact: the look itself when it
+    /// is confirmed, what is kept beside it when it is not, and `None` for an
+    /// unconfirmed look with none and for a row the table does not hold.
+    #[must_use]
+    pub fn trusted(&self, slot: usize) -> Option<crate::picture::Glimpse> {
+        self.look(slot)?.trusted()
+    }
+
+    /// Row `slot` as a look; `None` for a row the table does not hold.
+    #[must_use]
+    pub fn look(&self, slot: usize) -> Option<crate::picture::Look> {
+        Some(crate::picture::Look {
+            asset: *self.asset.get(slot)?,
+            owner: *self.owner.get(slot)?,
+            kind: *self.kind.get(slot)?,
+            blueprint: *self.blueprint.get(slot)?,
+            at: *self.at.get(slot)?,
+            seen: *self.seen_at.get(slot)?,
+            told: *self.told.get(slot)?,
+            word: *self.word.get(slot)?,
+        })
+    }
+
+    /// Write `look` over row `slot`, which holds a look of the same contact:
+    /// every column but the key, which the table is sorted by.
+    pub(crate) fn set_look(&mut self, slot: usize, look: crate::picture::Look) {
+        if let Some(who) = self.owner.get_mut(slot) {
+            *who = look.owner;
+        }
+        if let Some(what) = self.kind.get_mut(slot) {
+            *what = look.kind;
+        }
+        if let Some(what) = self.blueprint.get_mut(slot) {
+            *what = look.blueprint;
+        }
+        if let Some(place) = self.at.get_mut(slot) {
+            *place = look.at;
+        }
+        if let Some(when) = self.seen_at.get_mut(slot) {
+            *when = look.seen;
+        }
+        if let Some(when) = self.told.get_mut(slot) {
+            *when = look.told;
+        }
+        if let Some(word) = self.word.get_mut(slot) {
+            *word = look.word;
+        }
+    }
+
+    /// The row holding `seat`'s look at `asset`, if it holds one.
+    #[must_use]
+    pub fn slot_of(&self, seat: SeatId, asset: u32) -> Option<usize> {
+        self.seek(seat.raw(), asset).ok()
     }
 
     /// Where `(seat, asset)` sits, or where it would be inserted. The list is
@@ -2377,10 +2601,14 @@ impl SightingTable {
         Err(lo)
     }
 
-    /// Record that `seat` saw `asset` at `at` on `tick`.
+    /// Record that `seat` was told `look`.
     ///
     /// A second sighting of the same asset **replaces** the memory of it rather
-    /// than joining it, which is what keeps the `(seat, asset)` key unique. A
+    /// than joining it, which is what keeps the `(seat, asset)` key unique,
+    /// when it is the fresher look, by the tick it was seen; one no fresher is
+    /// not kept ([`Sighted::Older`]; M7's `sense1b`). An unconfirmed look
+    /// keeps the last trusted one beside it in the same row
+    /// ([`crate::picture::Look::merged`]; M7's `sense1b2`). A
     /// seat that is holding its [`SightingTable::per_seat`] allowance forgets
     /// its **own** stalest sighting first, ties to the lowest asset id — the
     /// same order the Survey mandate refreshes in, so what falls out is what
@@ -2392,40 +2620,21 @@ impl SightingTable {
     /// unseen. A sighting for a seat the table holds no rows for
     /// ([`SightingTable::seat_count`]) is refused before anything is forgotten:
     /// the table's room is the seats' allowances and nobody else's.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "one argument per column of the row being written, as the SoA `push`es above"
-    )]
-    pub fn see(
-        &mut self,
-        seat: SeatId,
-        asset: u32,
-        owner: SeatId,
-        kind: u8,
-        blueprint: u8,
-        at: [Fx; 3],
-        tick: u32,
-    ) -> Sighted {
+    pub fn see(&mut self, seat: SeatId, look: crate::picture::Look) -> Sighted {
         if u32::from(seat.raw()) >= self.seats {
             return Sighted::Refused;
         }
-        match self.seek(seat.raw(), asset) {
+        match self.seek(seat.raw(), look.asset) {
             Ok(slot) => {
-                if let Some(place) = self.at.get_mut(slot) {
-                    *place = at;
+                let Some(held) = self.look(slot) else {
+                    return Sighted::Refused;
+                };
+                // The fresher look wins; of two of one tick, the sooner told.
+                let merged = held.merged(look);
+                if merged == held {
+                    return Sighted::Older;
                 }
-                if let Some(when) = self.seen_at.get_mut(slot) {
-                    *when = tick;
-                }
-                if let Some(who) = self.owner.get_mut(slot) {
-                    *who = owner.raw();
-                }
-                if let Some(what) = self.kind.get_mut(slot) {
-                    *what = kind;
-                }
-                if let Some(what) = self.blueprint.get_mut(slot) {
-                    *what = blueprint;
-                }
+                self.set_look(slot, merged);
                 Sighted::Again
             }
             Err(found) => {
@@ -2451,12 +2660,14 @@ impl SightingTable {
                     (found, Sighted::New)
                 };
                 self.seat.insert(slot, seat.raw());
-                self.asset.insert(slot, asset);
-                self.owner.insert(slot, owner.raw());
-                self.kind.insert(slot, kind);
-                self.blueprint.insert(slot, blueprint);
-                self.at.insert(slot, at);
-                self.seen_at.insert(slot, tick);
+                self.asset.insert(slot, look.asset);
+                self.owner.insert(slot, look.owner);
+                self.kind.insert(slot, look.kind);
+                self.blueprint.insert(slot, look.blueprint);
+                self.at.insert(slot, look.at);
+                self.seen_at.insert(slot, look.seen);
+                self.told.insert(slot, look.told);
+                self.word.insert(slot, look.word);
                 self.count = self.count.saturating_add(1);
                 outcome
             }
@@ -2495,6 +2706,8 @@ impl SightingTable {
         self.blueprint.remove(slot);
         self.at.remove(slot);
         self.seen_at.remove(slot);
+        self.told.remove(slot);
+        self.word.remove(slot);
         self.count = self.count.saturating_sub(1);
     }
 
@@ -2516,6 +2729,8 @@ impl SightingTable {
             || columns.blueprint.len() != n
             || columns.at.len() != n
             || columns.seen_at.len() != n
+            || columns.told.len() != n
+            || columns.word.len() != n
         {
             return Err(SightingsRefused::Ragged);
         }
@@ -2566,6 +2781,8 @@ impl SightingTable {
         self.blueprint = columns.blueprint.into();
         self.at = columns.at.into();
         self.seen_at = columns.seen_at.into();
+        self.told = columns.told.into();
+        self.word = columns.word.into();
         Ok(())
     }
 }
@@ -2582,12 +2799,17 @@ pub struct SightingColumns {
     pub owner: Vec<u8>,
     /// [`crate::knowledge::AssetKind::id`] per row.
     pub kind: Vec<u8>,
-    /// The blueprint each structure was seen as, or [`NO_BLUEPRINT`].
+    /// What each structure or unit was seen as, or [`NO_BLUEPRINT`].
     pub blueprint: Vec<u8>,
     /// Where it was when it was seen.
     pub at: Vec<[Fx; 3]>,
     /// The tick it was seen at.
     pub seen_at: Vec<u32>,
+    /// The tick the seat was told it (M7's `sense1b`).
+    pub told: Vec<u32>,
+    /// Whether it is confirmed, and the last trusted look kept beside one that
+    /// is not (M7's `sense1b2`).
+    pub word: Vec<crate::picture::Word>,
 }
 
 /// The Quartermaster priority a beacon carries when nobody has set one:
@@ -3203,11 +3425,15 @@ pub enum StructureKind {
     /// its voxels are [`crate::voxels::Material::cable`], and the run is
     /// [`crate::cable::CableTable`]'s.
     Cable,
+    /// A Proving House (M5; docs/design/study.md, section 3.2): a bench and
+    /// recorders that study one line at its Stake ([`crate::study`]).
+    /// Unarmed, and ordinary: no licence raises it.
+    ProvingHouse,
 }
 
 impl StructureKind {
     /// Every kind, in ascending id order.
-    pub const ALL: [StructureKind; 8] = [
+    pub const ALL: [StructureKind; 9] = [
         StructureKind::Generator,
         StructureKind::Autocannon,
         StructureKind::Mortar,
@@ -3216,6 +3442,7 @@ impl StructureKind {
         StructureKind::Wall,
         StructureKind::Sentry,
         StructureKind::Cable,
+        StructureKind::ProvingHouse,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -3230,6 +3457,7 @@ impl StructureKind {
             StructureKind::Wall => 6,
             StructureKind::Sentry => 7,
             StructureKind::Cable => 8,
+            StructureKind::ProvingHouse => 9,
         }
     }
 
@@ -3260,6 +3488,7 @@ impl StructureKind {
             6 => Some(StructureKind::Wall),
             7 => Some(StructureKind::Sentry),
             8 => Some(StructureKind::Cable),
+            9 => Some(StructureKind::ProvingHouse),
             _ => None,
         }
     }
@@ -3278,12 +3507,14 @@ impl StructureKind {
             StructureKind::Wall => "wall",
             StructureKind::Sentry => "sentry",
             StructureKind::Cable => "cable",
+            StructureKind::ProvingHouse => "proving_house",
         }
     }
 
     /// Whether a structure row of this kind can stand in this build, so a
     /// predicate asking about one can ever be true (S3's `pred`, fix pass 1):
-    /// a Generator, the base kit and the Sentry, which Build targets raise,
+    /// a Generator, the base kit, the Sentry and the Proving House, which
+    /// Build targets raise,
     /// and the Resonance Spire, which a queue raises. A wall and a cable are
     /// voxels and never a structure row, and nothing in this build raises a Survey post, so a
     /// predicate naming either is refused rather than false for ever. The
@@ -3296,7 +3527,8 @@ impl StructureKind {
             | StructureKind::Autocannon
             | StructureKind::Mortar
             | StructureKind::ResonanceSpire
-            | StructureKind::Sentry => true,
+            | StructureKind::Sentry
+            | StructureKind::ProvingHouse => true,
             StructureKind::SurveyPost | StructureKind::Wall | StructureKind::Cable => false,
         }
     }
@@ -3506,6 +3738,12 @@ pub struct BeaconColumns {
     pub dormant: Vec<bool>,
     /// The Quartermaster priority knob.
     pub priority: Vec<u8>,
+    /// The kin-tag setting ([`BeaconTable::kin_tags`]; M5).
+    pub kin_tag: Vec<bool>,
+    /// Whether the core's own gun is stripped ([`BeaconTable::stripped`]; M6).
+    pub stripped: Vec<bool>,
+    /// Whether the Stake is in doubt ([`BeaconTable::in_doubt`]; M6).
+    pub in_doubt: Vec<bool>,
     /// The Survey mandate's scout count.
     pub scouts: Vec<u8>,
     /// Each beacon's per-seat ordinal ([`BeaconTable::ordinals`]).
@@ -3533,6 +3771,12 @@ pub struct BeaconColumns {
     pub grown: Vec<bool>,
     /// Each beacon's pressed record ([`BeaconTable::pressed`]; S4's slice 2).
     pub pressed: Vec<u8>,
+    /// Each Stake's last report ([`BeaconTable::reported_at`]; M7's
+    /// `sense1b2`).
+    pub reported_at: Vec<u32>,
+    /// The tick of each Stake's last scan ([`BeaconTable::scanned_at`]; M7's
+    /// `sense1b3`).
+    pub scanned_at: Vec<u32>,
 }
 
 /// Every column of a restored [`StructureTable`]. Same reasoning as
@@ -3561,6 +3805,8 @@ pub struct StructureColumns {
     pub arms: Vec<Arms>,
     /// Whether each row is free (S2's plan, E1).
     pub free: Vec<bool>,
+    /// Whether each gun is stripped ([`StructureTable::stripped`]; M6).
+    pub stripped: Vec<bool>,
 }
 
 /// Beacons, structure-of-arrays.
@@ -3582,6 +3828,9 @@ pub struct BeaconTable {
     hp: Reserved<Hp>,
     dormant: Reserved<bool>,
     priority: Reserved<u8>,
+    kin_tag: Reserved<bool>,
+    stripped: Reserved<bool>,
+    in_doubt: Reserved<bool>,
     scouts: Reserved<u8>,
     ordinal: Reserved<u32>,
     dig_depth: Reserved<u32>,
@@ -3595,9 +3844,22 @@ pub struct BeaconTable {
     free: Reserved<bool>,
     grown: Reserved<bool>,
     pressed: Reserved<u8>,
+    /// The last tick each Stake reported to its seat (M7's `sense1b2`;
+    /// [`BeaconTable::reported_at`]).
+    reported_at: Reserved<u32>,
+    /// The tick of each Stake's last scan, or zero (M7's `sense1b3`;
+    /// [`BeaconTable::scanned_at`]).
+    scanned_at: Reserved<u32>,
 }
 
 impl BeaconTable {
+    /// The last-report column's tag in the state hash, after the unconfirmed
+    /// looks' 25 to 27 and the units' last reports' 28 (M7's `sense1b2`).
+    pub const REPORTED_HASH_TAG: u8 = 29;
+    /// The last-scan column's tag, after the news' 34 to 36 (M7's `sense1b3`;
+    /// [`crate::news::NewsBlocks::SEAT_HASH_TAG`]).
+    pub const SCANNED_HASH_TAG: u8 = 37;
+
     /// Whether row `row` holds a beacon that stands: the row held and its hit
     /// points above nothing. A beacon that has fallen keeps its row while
     /// kill credit is owed on it, and a seat's founding Stake keeps its row
@@ -3623,6 +3885,9 @@ impl BeaconTable {
             hp: Reserved::with_capacity(n),
             dormant: Reserved::with_capacity(n),
             priority: Reserved::with_capacity(n),
+            kin_tag: Reserved::with_capacity(n),
+            stripped: Reserved::with_capacity(n),
+            in_doubt: Reserved::with_capacity(n),
             scouts: Reserved::with_capacity(n),
             ordinal: Reserved::with_capacity(n),
             dig_depth: Reserved::with_capacity(n),
@@ -3636,6 +3901,8 @@ impl BeaconTable {
             free: Reserved::with_capacity(n),
             grown: Reserved::with_capacity(n),
             pressed: Reserved::with_capacity(n),
+            reported_at: Reserved::with_capacity(n),
+            scanned_at: Reserved::with_capacity(n),
         }
     }
 
@@ -3670,6 +3937,7 @@ impl BeaconTable {
                 dormant,
                 ordinal,
                 ready_at: 0,
+                placed_at: 0,
             },
         )
         .map(|placed| placed.id)
@@ -3744,6 +4012,9 @@ impl BeaconTable {
         put(&mut self.hp, row, start.hp);
         put(&mut self.dormant, row, start.dormant);
         put(&mut self.priority, row, PRIORITY_NORMAL);
+        put(&mut self.kin_tag, row, false);
+        put(&mut self.stripped, row, false);
+        put(&mut self.in_doubt, row, false);
         put(&mut self.scouts, row, 0);
         put(&mut self.ordinal, row, start.ordinal);
         put(&mut self.dig_depth, row, mine.dig_max_depth);
@@ -3757,6 +4028,8 @@ impl BeaconTable {
         put(&mut self.free, row, false);
         put(&mut self.grown, row, false);
         put(&mut self.pressed, row, 0);
+        put(&mut self.reported_at, row, start.placed_at);
+        put(&mut self.scanned_at, row, 0);
         if !at.reused {
             // An appended row is the table's last, at most `Row::MAX`.
             self.count = row.raw().saturating_add(1);
@@ -3794,6 +4067,15 @@ impl BeaconTable {
         if let Some(slot) = self.priority.get_mut(index) {
             *slot = PRIORITY_NORMAL;
         }
+        if let Some(slot) = self.kin_tag.get_mut(index) {
+            *slot = false;
+        }
+        if let Some(slot) = self.stripped.get_mut(index) {
+            *slot = false;
+        }
+        if let Some(slot) = self.in_doubt.get_mut(index) {
+            *slot = false;
+        }
         if let Some(slot) = self.scouts.get_mut(index) {
             *slot = 0;
         }
@@ -3817,6 +4099,12 @@ impl BeaconTable {
             *slot = false;
         }
         if let Some(slot) = self.pressed.get_mut(index) {
+            *slot = 0;
+        }
+        if let Some(slot) = self.reported_at.get_mut(index) {
+            *slot = 0;
+        }
+        if let Some(slot) = self.scanned_at.get_mut(index) {
             *slot = 0;
         }
         self.id
@@ -3921,6 +4209,9 @@ impl BeaconTable {
         self.hp.reserve(n);
         self.dormant.reserve(n);
         self.priority.reserve(n);
+        self.kin_tag.reserve(n);
+        self.stripped.reserve(n);
+        self.in_doubt.reserve(n);
         self.scouts.reserve(n);
         self.ordinal.reserve(n);
         self.dig_depth.reserve(n);
@@ -3932,6 +4223,8 @@ impl BeaconTable {
         self.common.reserve(n);
         self.grown.reserve(n);
         self.pressed.reserve(n);
+        self.reported_at.reserve(n);
+        self.scanned_at.reserve(n);
         self.site.reserve(n);
         self.free.reserve(n);
     }
@@ -4026,6 +4319,59 @@ impl BeaconTable {
     #[must_use]
     pub fn priorities(&self) -> &[u8] {
         &self.priority
+    }
+
+    /// The stripped column (M6's `tamp0`; [`crate::tamper`]): whether a
+    /// core's own gun ignores the rote its Stake installed and runs the
+    /// core's basic one. Only a core has a gun of its own, so only a core's
+    /// row is ever set; a beacon starts unstripped, and a freed row is
+    /// cleared.
+    #[must_use]
+    pub fn stripped(&self) -> &[bool] {
+        &self.stripped
+    }
+
+    /// Mutable stripped column: a commander's strip and the mend an install
+    /// makes (`crates/sim/src/world/tamper.rs`).
+    pub(crate) fn stripped_mut(&mut self) -> &mut [bool] {
+        &mut self.stripped
+    }
+
+    /// The doubt column (M6's `tamp1`; `study.md`, section 3.4): whether a
+    /// mark was made against the Stake and no scan of its own seat's has
+    /// cleared it since. A beacon starts out of doubt, and a freed row is
+    /// cleared, so a reused row never inherits one.
+    #[must_use]
+    pub fn in_doubt(&self) -> &[bool] {
+        &self.in_doubt
+    }
+
+    /// Whether the Stake `beacon` stands and is in doubt.
+    #[must_use]
+    pub fn is_in_doubt(&self, beacon: BeaconId) -> bool {
+        self.row_of(beacon)
+            .is_ok_and(|row| self.in_doubt.get(row.index()) == Some(&true))
+    }
+
+    /// Mutable doubt column: a mark and the scan that answers it
+    /// (`crates/sim/src/world/tamper.rs`).
+    pub(crate) fn in_doubt_mut(&mut self) -> &mut [bool] {
+        &mut self.in_doubt
+    }
+
+    /// The kin-tag setting column (M5's `study1k`; `gp.v1.KinTagRow`): on, the
+    /// units the beacon makes carry the seat's kin mark and pay for the part.
+    /// Like the priority it belongs to the beacon, so a mandate switch keeps
+    /// it; a beacon starts with it off, and a freed row is cleared.
+    #[must_use]
+    pub fn kin_tags(&self) -> &[bool] {
+        &self.kin_tag
+    }
+
+    /// Mutable kin-tag column: the committed `set_kin_tag` row's write
+    /// ([`crate::world::World::set_beacon_kin_tag`]).
+    pub fn kin_tags_mut(&mut self) -> &mut [bool] {
+        &mut self.kin_tag
     }
 
     /// The priority column, to write into. The interpreter's committed
@@ -4207,6 +4553,36 @@ impl BeaconTable {
         &mut self.pressed
     }
 
+    /// Each Stake's last report to its seat (M7's `sense1b2`;
+    /// `docs/design/sensing.md`, section 7): the last tick its group spoke for
+    /// the seat, the first tick of this Push if that is later, or the tick it
+    /// was raised for one raised in this Push that never joined. A Stake whose
+    /// group speaks for the seat now is in touch and reports as it stands. A
+    /// freed row is cleared.
+    #[must_use]
+    pub fn reported_at(&self) -> &[u32] {
+        &self.reported_at
+    }
+
+    /// The last-report column, to write into: the pass at a tick's end and
+    /// the Push's opening (`crates/sim/src/world/reports.rs`).
+    pub(crate) fn reported_at_mut(&mut self) -> &mut [u32] {
+        &mut self.reported_at
+    }
+
+    /// The tick of each Stake's last scan by its own commander, or zero for one
+    /// never scanned (M7's `sense1b3`): news of a hand seen before it makes no
+    /// mark against the Stake. A Stake that falls and a freed row are cleared.
+    #[must_use]
+    pub fn scanned_at(&self) -> &[u32] {
+        &self.scanned_at
+    }
+
+    /// The last-scan column, to write into (`crates/sim/src/world/tamper.rs`).
+    pub(crate) fn scanned_at_mut(&mut self) -> &mut [u32] {
+        &mut self.scanned_at
+    }
+
     /// The Common settings column, to write into: a committed settings row
     /// and a mandate switch.
     pub fn commons_mut(&mut self) -> &mut [Common] {
@@ -4236,6 +4612,9 @@ impl BeaconTable {
             || columns.hp.len() != n
             || columns.dormant.len() != n
             || columns.priority.len() != n
+            || columns.kin_tag.len() != n
+            || columns.stripped.len() != n
+            || columns.in_doubt.len() != n
             || columns.scouts.len() != n
             || columns.ordinal.len() != n
             || columns.dig_depth.len() != n
@@ -4247,6 +4626,8 @@ impl BeaconTable {
             || columns.common.len() != n
             || columns.grown.len() != n
             || columns.pressed.len() != n
+            || columns.reported_at.len() != n
+            || columns.scanned_at.len() != n
             || columns.site.len() != n
             || columns.free.len() != n
             || !ids_name_their_rows(&columns.id)
@@ -4301,6 +4682,9 @@ impl BeaconTable {
         self.hp = columns.hp.into();
         self.dormant = columns.dormant.into();
         self.priority = columns.priority.into();
+        self.kin_tag = columns.kin_tag.into();
+        self.stripped = columns.stripped.into();
+        self.in_doubt = columns.in_doubt.into();
         self.scouts = columns.scouts.into();
         self.ordinal = columns.ordinal.into();
         self.dig_depth = columns.dig_depth.into();
@@ -4314,6 +4698,8 @@ impl BeaconTable {
         self.free = columns.free.into();
         self.grown = columns.grown.into();
         self.pressed = columns.pressed.into();
+        self.reported_at = columns.reported_at.into();
+        self.scanned_at = columns.scanned_at.into();
         true
     }
 }
@@ -4331,6 +4717,9 @@ pub struct BeaconStart {
     /// The first tick its weapon may fire on ([`Arms::ready_at`]): only a
     /// core is armed, and the generator places a core ready at tick zero.
     pub ready_at: u32,
+    /// The tick it is placed on, its first report to its seat
+    /// ([`BeaconTable::reported_at`]).
+    pub placed_at: u32,
 }
 
 /// What a seat's `b_NN` names ([`BeaconTable::ordinal`]).
@@ -4365,6 +4754,7 @@ pub struct StructureTable {
     ruined_at: Reserved<u32>,
     arms: Reserved<Arms>,
     free: Reserved<bool>,
+    stripped: Reserved<bool>,
 }
 
 /// "This structure is not a ruin" — the value [`StructureTable::ruined_at`]
@@ -4390,6 +4780,7 @@ impl StructureTable {
             ruined_at: Reserved::with_capacity(n),
             arms: Reserved::with_capacity(n),
             free: Reserved::with_capacity(n),
+            stripped: Reserved::with_capacity(n),
         }
     }
 
@@ -4408,6 +4799,7 @@ impl StructureTable {
         self.ruined_at.reserve(n);
         self.arms.reserve(n);
         self.free.reserve(n);
+        self.stripped.reserve(n);
     }
 
     /// Where the next structure goes ([`vacancy_in`]), within `room` rows.
@@ -4506,6 +4898,7 @@ impl StructureTable {
         put(&mut self.ruined_at, row, NOT_RUINED);
         put(&mut self.arms, row, Arms::ready_at(ready_at));
         put(&mut self.free, row, false);
+        put(&mut self.stripped, row, false);
         if !at.reused {
             // An appended row is the table's last, at most `Row::MAX`.
             self.count = row.raw().saturating_add(1);
@@ -4539,6 +4932,9 @@ impl StructureTable {
         }
         if let Some(slot) = self.ruined_at.get_mut(index) {
             *slot = NOT_RUINED;
+        }
+        if let Some(slot) = self.stripped.get_mut(index) {
+            *slot = false;
         }
         if let Some(slot) = self.arms.get_mut(index) {
             *slot = Arms::NONE;
@@ -4709,6 +5105,21 @@ impl StructureTable {
         &mut self.arms
     }
 
+    /// The stripped column (M6's `tamp0`; [`crate::tamper`]): whether each
+    /// gun ignores the rote its Stake installed and runs its kind's basic
+    /// one. A row starts unstripped, and a freed row is cleared, so a reused
+    /// row never inherits a strip.
+    #[must_use]
+    pub fn stripped(&self) -> &[bool] {
+        &self.stripped
+    }
+
+    /// Mutable stripped column: a commander's strip and the mend an install
+    /// makes (`crates/sim/src/world/tamper.rs`).
+    pub(crate) fn stripped_mut(&mut self) -> &mut [bool] {
+        &mut self.stripped
+    }
+
     /// Replace the whole table from a restored snapshot. Same contract as
     /// [`UnitTable::restore`].
     pub fn restore(&mut self, columns: StructureColumns) -> bool {
@@ -4723,6 +5134,7 @@ impl StructureTable {
             || columns.ruined_at.len() != n
             || columns.arms.len() != n
             || columns.free.len() != n
+            || columns.stripped.len() != n
             || !ids_name_their_rows(&columns.id)
         {
             return false;
@@ -4749,6 +5161,7 @@ impl StructureTable {
         self.ruined_at = columns.ruined_at.into();
         self.arms = columns.arms.into();
         self.free = columns.free.into();
+        self.stripped = columns.stripped.into();
         true
     }
 }
@@ -5169,6 +5582,19 @@ impl ShellTable {
         &self.fired_at
     }
 
+    /// The landing tick of the shell `firer` fired on `fired_at`, or `None`
+    /// when the table holds none: a gun fires once a tick at most, so the
+    /// pair names one shell, wherever the table filed it.
+    #[must_use]
+    pub fn landing_of(&self, firer: u32, fired_at: u32) -> Option<u32> {
+        self.firer
+            .iter()
+            .zip(self.fired_at.iter())
+            .zip(self.lands_at.iter())
+            .find(|((who, when), _)| **who == firer && **when == fired_at)
+            .map(|(_, lands)| *lands)
+    }
+
     /// Where the shell in `row` is at `tick`: the straight-line point between
     /// its launch point and its aim point, in proportion to the ticks flown,
     /// its launch point before it is fired and its aim point from the tick it
@@ -5275,7 +5701,9 @@ pub enum Pursue {
     Never,
     /// A guard follows a threat as far as the sphere edge.
     SphereEdge,
-    /// A guard follows a threat while its seat sees it.
+    /// A guard follows a threat while the guards keep sight of it: inside
+    /// the sphere by the Stake's own picture, past it by what one of its
+    /// guards or pickets sees (M7's `sense1a`).
     WhileInReach,
 }
 
@@ -5650,6 +6078,14 @@ impl ExploredTable {
                 true
             }
         }
+    }
+
+    /// `seat` is told that `cell` was explored on `tick` (M7's
+    /// `sense1c-ground`): `true` when it had never explored it. A cell explored
+    /// later than that keeps its tick.
+    pub fn tell(&mut self, seat: SeatId, cell: u32, tick: u32) -> bool {
+        let later = self.explored_on(seat, cell).is_some_and(|at| at >= tick);
+        !later && self.mark(seat, cell, tick)
     }
 
     /// Replace the table from a restored snapshot. `false`, changing nothing,

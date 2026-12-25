@@ -59,12 +59,18 @@
 //! section 6: "Freshness is a qualification test at plan time only; the
 //! target is pinned at the seal", and spec section 10 takes an Attack
 //! target's freshness from the seat's one reach window,
-//! `verifier.reach_memory_ms`. So an Attack target named by id, or one seat's
-//! commander, must rest on a sighting inside that window (`E0418`); the enemy
+//! `verifier.reach_memory_ms`. So one seat's commander as an Attack target
+//! must rest on a sighting inside that window (`E0418`); an Attack target
+//! named by id must rest on a sighting, warned past the window (`W0720`; M7's
+//! `reach1`, decisions-log item 355 (1): a Stake stands still); the enemy
 //! commander with no seat named, which the sim chooses at launch, is only
-//! warned of without one (`W0708`), as is the nearest known enemy beacon
-//! (`W0709`). An enemy beacon's handle anywhere but an Attack target is
-//! `E0421` (S3's `vfy6`, which retired `W0703`, the warning such a handle
+//! warned of without one (`W0708`), and the nearest known enemy beacon
+//! without one (`W0709`) or with only looks past the window (`W0720`); at a
+//! Stake that does not report to the seat, whose raid the sim chooses from
+//! other looks than these, `W0721` stands in for those two and beside `W0708`
+//! (M7's `sense2a`). An
+//! enemy beacon's handle anywhere but an Attack target is `E0421` (S3's
+//! `vfy6`, which retired `W0703`, the warning such a handle
 //! resting on an old sighting had).
 //! The verifier **reads ages and nothing else**: it never ranks the
 //! sightings, never guesses where an asset went, and never models what an
@@ -75,6 +81,29 @@
 //! no sightings is legal and is what every gateway builds until then: an
 //! Attack target then rests on nothing, and is refused as having no sighting,
 //! which is the truth about that view.
+//!
+//! From M7's `sense2a` a look has a second age beside its own: how long ago
+//! the seat was **told** of it, where that is later than it was taken
+//! ([`Scope::set_told_age`]; `docs/design/sensing.md`, section 7). It is a
+//! setter of its own, so [`Sighting`]'s fields and every literal stay as they
+//! were. Every check compares the look's own age; the told one is only said.
+//!
+//! # Names of Stakes that are gone (M7's `sense2a`)
+//!
+//! A `b_NN` the seat placed stays a name it may write after its Stake is gone,
+//! so the view lists it among the seat's own beacons, at a standing Stake's
+//! place. [`Scope::set_gone`] marks it, for the one check that must tell it
+//! from a Stake that stands: which Stake speaks for the seat (`W0721`). In a
+//! Lull, when a playbook is judged, a seat knows all its own (decisions-log
+//! item 351 (4)), so the mark tells it nothing new.
+//!
+//! # The height a feature stands at (M7's `sense2b`)
+//!
+//! A vent or a seam is named by its column, and a gun raised `on` one stands
+//! on that column's ground. [`Scope::set_feature_height`] says how high the
+//! seat believes that is, which may not be how the world has it: ground dug or
+//! raised where the seat saw nothing is no fact of its view. A setter of its
+//! own, so [`KnownFeature`]'s fields and every literal stay as they were.
 //!
 //! # Licences, grown spheres and standing Spires (S3's `vfy5`)
 //!
@@ -126,8 +155,10 @@ use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
 use pharmakos_proto::gp::v1::by_richness::Richness;
 use pharmakos_sim::encoding::Enc;
+use pharmakos_sim::holdfast::Grade;
 use pharmakos_sim::knowledge::SeatEconomy;
-use pharmakos_sim::tables::SeatId;
+use pharmakos_sim::rote::Machine;
+use pharmakos_sim::tables::{QuarterTurns, SeatId, StructureKind};
 
 use crate::hash::{HashError, length};
 
@@ -153,7 +184,8 @@ pub enum Ownership {
     /// placement sphere.
     Own = 1,
     /// An enemy beacon the seat has seen. Seen is not readable: the seat may
-    /// name it in a filter, and may not walk up and change it.
+    /// name it in a filter, and may change nothing there but by a `tamper`
+    /// row (M6).
     EnemyKnown = 2,
 }
 
@@ -263,6 +295,14 @@ impl Sighted {
             Sighted::Commander(_) => 2,
         }
     }
+
+    /// What it is, for [`ScopeError`]'s words.
+    fn said(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Sighted::Beacon(id) => write!(formatter, "beacon `{id}`"),
+            Sighted::Commander(seat) => write!(formatter, "seat {}'s commander", seat.raw()),
+        }
+    }
 }
 
 /// One thing the seat has seen of another seat, and how long ago.
@@ -280,6 +320,26 @@ pub struct Sighting {
     pub age_ms: u32,
 }
 
+/// An enemy gun the seat has seen (M6's `tamp2`; `docs/design/study.md`,
+/// section 4): what stood there, and where, from the seat's own live vision
+/// or its own memory. It never says what rote the gun runs, which is its own
+/// seat's sealed secret (AGENTS.md section 7).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct KnownGun {
+    /// The seat that owned it when it was seen.
+    pub owner: SeatId,
+    /// What it is: one of the machines a rote may name, each a gun.
+    pub machine: Machine,
+    /// Where it stands, or stood when it was last seen.
+    pub at: Voxel,
+    /// The way a Sentry in live vision faces. `None` for a Sentry remembered,
+    /// whose facing no seat's memory holds, and for a gun with no arc.
+    pub facing: Option<QuarterTurns>,
+    /// Game milliseconds since the seat last saw it; 0 while it is in live
+    /// vision now.
+    pub age_ms: u32,
+}
+
 /// Why a fact could not join a [`Scope`] (S3's `vfy5`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ScopeError {
@@ -292,6 +352,16 @@ pub enum ScopeError {
     /// The view holds this beacon as another seat's: its sphere and its
     /// structures are no part of this seat's view.
     NotOwnBeacon(String),
+    /// The view holds this beacon as the seat's own, and the fact is one the
+    /// view holds only of an enemy's (M6's `tamp2`): an own Stake's grade is
+    /// its [`StakeHoldfast`]'s.
+    NotEnemyBeacon(String),
+    /// A gun of the seat's own given as one of an enemy's it has seen (M6's
+    /// `tamp2`).
+    OwnGun,
+    /// A facing on a gun with no arc, or on one that is only remembered: the
+    /// one faces no way and the other is not known (M6's `tamp2`).
+    FacingUnknown,
     /// A sphere radius past the sim's `i16` load bound, which no rules table
     /// the sim loads can grow a sphere to.
     RadiusPastBound {
@@ -300,8 +370,34 @@ pub enum ScopeError {
         /// The radius, in voxels.
         radius: u32,
     },
+    /// The view holds no feature with this id: a feature's height is set after
+    /// the feature it is about (M7's `sense2b`).
+    UnknownFeature(String),
+    /// The view holds no sighting of this: a told age is set after the look it
+    /// is about (M7's `sense2a`).
+    NotSighted(Sighted),
+    /// A look the seat was told of before it was taken, which nothing can be
+    /// (M7's `sense2a`; `docs/design/sensing.md`, section 7): the age it was
+    /// told at runs from no sooner than the age it was seen at.
+    ToldBeforeSeen {
+        /// What was seen.
+        what: Sighted,
+        /// How long ago it was seen, in game milliseconds.
+        seen_age_ms: u32,
+        /// How long ago the seat was said to have been told, in game
+        /// milliseconds.
+        told_age_ms: u32,
+    },
     /// A cable whose two ends are one Stake, which the sim never names.
     CableToItself(String),
+    /// A Stake named as its own guarantor, which the sim never names: a
+    /// guarantor covers the Stakes in its holding other than itself (M4's
+    /// `sur2`; `holdfast.md`, section 7).
+    GuarantorOfItself(String),
+    /// A Stake whose facts say it is a ward with no guarantor named for it,
+    /// or one with guarantors whose facts say it is no ward: the sim works
+    /// both out from one pass, so they never disagree.
+    WardDisagrees(String),
     /// A sphere radius at or below the rules table's base radius: only a
     /// Spire grows a sphere, and the base is said by setting nothing.
     RadiusNotGrown {
@@ -333,19 +429,63 @@ impl core::fmt::Display for ScopeError {
                 formatter,
                 "the view holds no beacon `{id}`, so it can carry no fact about one"
             ),
+            ScopeError::UnknownFeature(id) => write!(
+                formatter,
+                "the view holds no feature `{id}`, so it can carry no height for one"
+            ),
             ScopeError::NotOwnBeacon(id) => write!(
                 formatter,
                 "`{id}` is another seat's beacon in this view, and the view carries its sphere \
                  and its structures for the seat's own beacons only"
+            ),
+            ScopeError::NotEnemyBeacon(id) => write!(
+                formatter,
+                "`{id}` is the seat's own beacon in this view, and this fact is one the view \
+                 holds of an enemy's only"
+            ),
+            ScopeError::OwnGun => write!(
+                formatter,
+                "a gun of the seat's own given as an enemy's it has seen"
+            ),
+            ScopeError::FacingUnknown => write!(
+                formatter,
+                "a facing on a gun that has none, or that is only remembered"
             ),
             ScopeError::RadiusPastBound { beacon, radius } => write!(
                 formatter,
                 "`{beacon}`'s sphere radius of {radius} voxels is past the {} the sim loads",
                 i16::MAX
             ),
+            ScopeError::NotSighted(what) => {
+                write!(formatter, "the view holds no sighting of ")?;
+                what.said(formatter)?;
+                write!(formatter, ", so it can carry no time it was told of one")
+            }
+            ScopeError::ToldBeforeSeen {
+                what,
+                seen_age_ms,
+                told_age_ms,
+            } => {
+                write!(formatter, "the look at ")?;
+                what.said(formatter)?;
+                write!(
+                    formatter,
+                    " was taken {seen_age_ms} ms ago and told {told_age_ms} ms ago, before it \
+                     was taken"
+                )
+            }
             ScopeError::CableToItself(id) => write!(
                 formatter,
                 "a cable from `{id}` to itself, which the sim never names"
+            ),
+            ScopeError::GuarantorOfItself(id) => write!(
+                formatter,
+                "`{id}` named as its own guarantor, which the sim never names"
+            ),
+            ScopeError::WardDisagrees(id) => write!(
+                formatter,
+                "`{id}`'s facts and its guarantors disagree on whether it is a ward, which the \
+                 sim works out once for both"
             ),
             ScopeError::RadiusNotGrown {
                 beacon,
@@ -377,6 +517,23 @@ pub struct StakeHoldfast {
     pub entered: bool,
     /// Where it stands on the seat's roll (S4's slice 3).
     pub roll: Roll,
+    /// A guarantor's holding covered it at the frozen tick, so it is a ward
+    /// with Vouched in force though no hand has vouched it (M4, surety;
+    /// `holdfast.md`, section 7; [`pharmakos_sim::holdfast::Wards`]).
+    pub warded: bool,
+    /// Whether it is in doubt at the frozen tick (M6).
+    pub doubt: Doubt,
+}
+
+/// Whether one of the seat's own Stakes is in doubt at the frozen tick (M6;
+/// `docs/design/study.md`, section 3.4).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Doubt {
+    /// Nothing marked it, or a scan has cleared it since.
+    #[default]
+    Clear,
+    /// Something marked it, and no scan has cleared it since.
+    InDoubt,
 }
 
 /// Where one of the seat's own Stakes stands on its roll at the frozen tick
@@ -398,7 +555,7 @@ impl StakeHoldfast {
     /// ([`pharmakos_sim::holdfast::grade_in_force`]).
     #[must_use]
     pub const fn grade(self) -> pharmakos_sim::holdfast::Grade {
-        pharmakos_sim::holdfast::grade_in_force(self.record(), self.joined())
+        pharmakos_sim::holdfast::grade_in_force(self.record(), self.joined(), self.warded)
     }
 
     /// Whether the network joined it to another Stake on the roll.
@@ -431,14 +588,33 @@ pub struct Scope {
     economy: SeatEconomy,
     beacons: Vec<KnownBeacon>,
     features: Vec<KnownFeature>,
+    /// The height the seat believes each feature stands at, in ascending
+    /// `feature_id` order (M7's `sense2b`; [`Scope::set_feature_height`]).
+    feature_heights: Vec<(String, i32)>,
     commander: Option<Voxel>,
     sightings: Vec<Sighting>,
+    /// How long ago the seat was told each look it was told of later than the
+    /// look was taken, in ascending [`Sighted`] order (M7's `sense2a`;
+    /// [`Scope::set_told_age`]).
+    told_ages: Vec<(Sighted, u32)>,
+    /// The seat's own names whose Stakes are gone, ascending (M7's `sense2a`;
+    /// [`Scope::set_gone`]).
+    gone: Vec<String>,
     licences: Vec<Licence>,
     sphere_radii: Vec<(String, NonZeroU32)>,
     spires: Vec<String>,
     holdfast: Vec<(String, StakeHoldfast)>,
     enters_at_once: bool,
     cables: Vec<KnownCable>,
+    /// Each ward's guarantors at the frozen tick, by the ward's id, each list
+    /// ascending (M4's `sur2`; [`Scope::set_guarantors`]).
+    guarantors: Vec<(String, Vec<String>)>,
+    /// The enemy guns the seat has seen, one a column, in ascending column
+    /// order (M6's `tamp2`; [`Scope::push_known_gun`]).
+    known_guns: Vec<KnownGun>,
+    /// The grade in force at each enemy Stake in the seat's live vision, in
+    /// ascending id order (M6's `tamp2`; [`Scope::set_enemy_grade`]).
+    enemy_grades: Vec<(String, Grade)>,
 }
 
 /// One of the seat's own cables as the frozen world names it (S4's slice 3):
@@ -475,15 +651,137 @@ impl Scope {
             economy,
             beacons: Vec::new(),
             features: Vec::new(),
+            feature_heights: Vec::new(),
             commander: None,
             sightings: Vec::new(),
+            told_ages: Vec::new(),
+            gone: Vec::new(),
             licences: Vec::new(),
             sphere_radii: Vec::new(),
             spires: Vec::new(),
             holdfast: Vec::new(),
             enters_at_once: false,
             cables: Vec::new(),
+            guarantors: Vec::new(),
+            known_guns: Vec::new(),
+            enemy_grades: Vec::new(),
         }
+    }
+
+    /// Add an enemy gun the seat has seen (M6's `tamp2`), keeping the list in
+    /// ascending column order.
+    ///
+    /// A column holds one structure, so the list holds one gun a column. Of
+    /// two the freshest is kept, since the seat's knowledge is its latest
+    /// look; of two as fresh, the lower machine id, then owner, height and
+    /// facing, so the list never depends on the order the gateway added them
+    /// in.
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeError::OwnGun`] for one of the seat's own, and
+    /// [`ScopeError::FacingUnknown`] for a facing on anything but a Sentry in
+    /// live vision.
+    pub fn push_known_gun(&mut self, gun: KnownGun) -> Result<(), ScopeError> {
+        if gun.owner == self.seat {
+            return Err(ScopeError::OwnGun);
+        }
+        let faces = gun.machine == Machine::Structure(StructureKind::Sentry) && gun.age_ms == 0;
+        if gun.facing.is_some() && !faces {
+            return Err(ScopeError::FacingUnknown);
+        }
+        let column = |known: &KnownGun| (known.at.x, known.at.y);
+        match self
+            .known_guns
+            .binary_search_by(|held| column(held).cmp(&column(&gun)))
+        {
+            Ok(index) => {
+                let key = |known: &KnownGun| {
+                    (
+                        known.age_ms,
+                        known.machine.id(),
+                        known.owner,
+                        known.at.z,
+                        known.facing,
+                    )
+                };
+                if let Some(slot) = self.known_guns.get_mut(index)
+                    && key(&gun) < key(slot)
+                {
+                    *slot = gun;
+                }
+            }
+            Err(index) => self.known_guns.insert(index, gun),
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::push_known_gun`].
+    pub fn with_known_gun(mut self, gun: KnownGun) -> Result<Scope, ScopeError> {
+        self.push_known_gun(gun)?;
+        Ok(self)
+    }
+
+    /// The enemy guns the seat has seen, in ascending column order.
+    #[must_use]
+    pub fn known_guns(&self) -> &[KnownGun] {
+        &self.known_guns
+    }
+
+    /// Record the grade in force at an enemy Stake in the seat's live vision,
+    /// which every viewer that sees it is told (M6's `tamp2`). A second call
+    /// for one Stake replaces the first.
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeError::UnknownBeacon`] for a beacon the view does not hold, and
+    /// [`ScopeError::NotEnemyBeacon`] for one of the seat's own.
+    pub fn set_enemy_grade(&mut self, beacon_id: &str, grade: Grade) -> Result<(), ScopeError> {
+        let known = self
+            .beacon(beacon_id)
+            .ok_or_else(|| ScopeError::UnknownBeacon(beacon_id.to_owned()))?;
+        if known.side == Ownership::Own {
+            return Err(ScopeError::NotEnemyBeacon(beacon_id.to_owned()));
+        }
+        match self
+            .enemy_grades
+            .binary_search_by(|(held, _)| held.as_str().cmp(beacon_id))
+        {
+            Ok(index) => {
+                if let Some((_, slot)) = self.enemy_grades.get_mut(index) {
+                    *slot = grade;
+                }
+            }
+            Err(index) => self
+                .enemy_grades
+                .insert(index, (beacon_id.to_owned(), grade)),
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_enemy_grade`].
+    pub fn with_enemy_grade(mut self, beacon_id: &str, grade: Grade) -> Result<Scope, ScopeError> {
+        self.set_enemy_grade(beacon_id, grade)?;
+        Ok(self)
+    }
+
+    /// The grade in force at the enemy Stake `beacon_id`, when it is in the
+    /// seat's live vision; `None` for one only remembered, whose grade may
+    /// have changed since, and for any other.
+    #[must_use]
+    pub fn enemy_grade(&self, beacon_id: &str) -> Option<Grade> {
+        self.enemy_grades
+            .iter()
+            .find(|(held, _)| held == beacon_id)
+            .map(|(_, grade)| *grade)
     }
 
     /// Add a beacon, keeping the list in ascending `beacon_id` order.
@@ -575,6 +873,59 @@ impl Scope {
         self
     }
 
+    /// Say the height the seat believes a feature stands at (M7's `sense2b`;
+    /// `docs/design/sensing.md`, section 5): the voxel a machine raised `on` it
+    /// would stand in, one above the ground, as a named anchor's `z` is. It is
+    /// what the seat was told of the column, never how the world has it now, so
+    /// a playbook is judged by what its author could know. A feature nothing is
+    /// said of has no height, and no check guesses one.
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeError::UnknownFeature`] for a feature the view does not hold.
+    pub fn set_feature_height(&mut self, feature_id: &str, z: i32) -> Result<(), ScopeError> {
+        if self.feature(feature_id).is_none() {
+            return Err(ScopeError::UnknownFeature(feature_id.to_owned()));
+        }
+        // item 62: the key is the feature id, unique in the list.
+        match self
+            .feature_heights
+            .binary_search_by(|(held, _)| held.as_str().cmp(feature_id))
+        {
+            Ok(index) => {
+                if let Some((_, slot)) = self.feature_heights.get_mut(index) {
+                    *slot = z;
+                }
+            }
+            Err(index) => self
+                .feature_heights
+                .insert(index, (feature_id.to_owned(), z)),
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_feature_height`].
+    pub fn with_feature_height(mut self, feature_id: &str, z: i32) -> Result<Scope, ScopeError> {
+        self.set_feature_height(feature_id, z)?;
+        Ok(self)
+    }
+
+    /// The height the seat believes a feature stands at, where the view says
+    /// one ([`Scope::set_feature_height`]).
+    #[must_use]
+    pub fn feature_height(&self, feature_id: &str) -> Option<i32> {
+        // item 62: the key is the feature id, unique in the list.
+        self.feature_heights
+            .binary_search_by(|(held, _)| held.as_str().cmp(feature_id))
+            .ok()
+            .and_then(|index| self.feature_heights.get(index))
+            .map(|(_, z)| *z)
+    }
+
     /// Every feature the seat knows, in ascending `feature_id` order.
     #[must_use]
     pub fn features(&self) -> &[KnownFeature] {
@@ -617,6 +968,8 @@ impl Scope {
     /// smaller age, and on a tie the one already held): the seat's knowledge is
     /// its latest look, and keeping the freshest is the only rule under which
     /// the encoding does not depend on the order the gateway added them in.
+    /// The age a look was told at ([`Scope::set_told_age`]) is that look's, so
+    /// it goes with it when a fresher one takes its place.
     pub fn push_sighting(&mut self, sighting: Sighting) {
         match self
             .sightings
@@ -626,11 +979,90 @@ impl Scope {
                 if let Some(slot) = self.sightings.get_mut(index)
                     && sighting.age_ms < slot.age_ms
                 {
+                    if let Ok(told) = self
+                        .told_ages
+                        .binary_search_by(|(of, _)| of.cmp(&sighting.what))
+                    {
+                        self.told_ages.remove(told);
+                    }
                     *slot = sighting;
                 }
             }
             Err(index) => self.sightings.insert(index, sighting),
         }
+    }
+
+    /// Say how long ago the seat was told of the look the view holds of
+    /// `what`, in game milliseconds (M7's `sense2a`; `docs/design/sensing.md`,
+    /// section 7): what a scout saw is told when it comes home, and what a
+    /// group of Stakes cut off from the seat saw, when a cable joins it. A
+    /// look nothing is said of was told as it was taken, and setting the two
+    /// ages equal says just that, so one view has one encoding.
+    ///
+    /// The age every check compares is the look's own, from when it was taken;
+    /// this one is only said beside it.
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeError::NotSighted`] for a thing the view holds no sighting of,
+    /// and [`ScopeError::ToldBeforeSeen`] for a telling older than the look.
+    pub fn set_told_age(&mut self, what: &Sighted, told_age_ms: u32) -> Result<(), ScopeError> {
+        let seen_age_ms = self
+            .sighting(what)
+            .ok_or_else(|| ScopeError::NotSighted(what.clone()))?
+            .age_ms;
+        if told_age_ms > seen_age_ms {
+            return Err(ScopeError::ToldBeforeSeen {
+                what: what.clone(),
+                seen_age_ms,
+                told_age_ms,
+            });
+        }
+        let at = self.told_ages.binary_search_by(|(of, _)| of.cmp(what));
+        match (at, told_age_ms == seen_age_ms) {
+            (Ok(index), true) => {
+                self.told_ages.remove(index);
+            }
+            (Ok(index), false) => {
+                if let Some((_, slot)) = self.told_ages.get_mut(index) {
+                    *slot = told_age_ms;
+                }
+            }
+            (Err(_), true) => {}
+            (Err(index), false) => self.told_ages.insert(index, (what.clone(), told_age_ms)),
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_told_age`].
+    pub fn with_told_age(mut self, what: &Sighted, told_age_ms: u32) -> Result<Scope, ScopeError> {
+        self.set_told_age(what, told_age_ms)?;
+        Ok(self)
+    }
+
+    /// How long ago the seat was told of the look `sighting`, in game
+    /// milliseconds, where that is later than it was taken: `None` for one it
+    /// was told of as it was taken.
+    #[must_use]
+    pub fn told_age_ms(&self, sighting: &Sighting) -> Option<u32> {
+        self.told_ages
+            .binary_search_by(|(of, _)| of.cmp(&sighting.what))
+            .ok()
+            .and_then(|index| self.told_ages.get(index))
+            .map(|(_, told)| *told)
+    }
+
+    /// The sighting the view holds of `what`.
+    #[must_use]
+    pub fn sighting(&self, what: &Sighted) -> Option<&Sighting> {
+        self.sightings
+            .binary_search_by(|held| held.what.cmp(what))
+            .ok()
+            .and_then(|index| self.sightings.get(index))
     }
 
     /// The same, as a builder.
@@ -901,6 +1333,45 @@ impl Scope {
         self.enters_at_once
     }
 
+    /// Mark one of the seat's own names as a Stake that is gone (M7's
+    /// `sense2a`; the module doc): it stands nowhere, speaks for nobody and
+    /// joins nothing. Marking one twice changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_sphere_radius`].
+    pub fn set_gone(&mut self, beacon_id: &str) -> Result<(), ScopeError> {
+        self.own(beacon_id)?;
+        // item 62: the key is the beacon id, unique in the list.
+        if let Err(index) = self
+            .gone
+            .binary_search_by(|held| held.as_str().cmp(beacon_id))
+        {
+            self.gone.insert(index, beacon_id.to_owned());
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_gone`].
+    pub fn with_gone(mut self, beacon_id: &str) -> Result<Scope, ScopeError> {
+        self.set_gone(beacon_id)?;
+        Ok(self)
+    }
+
+    /// Whether the view says this name is one of the seat's own whose Stake is
+    /// gone.
+    #[must_use]
+    pub fn gone(&self, beacon_id: &str) -> bool {
+        // item 62: the key is the beacon id, unique in the list.
+        self.gone
+            .binary_search_by(|held| held.as_str().cmp(beacon_id))
+            .is_ok()
+    }
+
     /// Record one of the seat's own cables (S4's slice 3), kept in ascending
     /// order of its two ends; a cable already held between the same two
     /// Stakes is replaced.
@@ -963,6 +1434,83 @@ impl Scope {
         self.cables.iter().find(|known| known.joins(one, other))
     }
 
+    /// Record the guarantors whose holdings cover `ward` at the frozen tick
+    /// (M4's `sur2`; `holdfast.md`, section 7): the sim's own list
+    /// (`World::guarantors_of`), so the Ledger names a ward's guarantor
+    /// without reading the ground. Kept ascending with no repeat; an empty
+    /// list removes the ward's entry, as a Stake with no guarantor is said
+    /// by setting nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeError::UnknownBeacon`] or [`ScopeError::NotOwnBeacon`] for a
+    /// ward or a guarantor that is not one of the seat's own beacons in the
+    /// view, and [`ScopeError::GuarantorOfItself`] for a ward named among its
+    /// own guarantors.
+    pub fn set_guarantors(
+        &mut self,
+        ward: &str,
+        mut guarantors: Vec<String>,
+    ) -> Result<(), ScopeError> {
+        self.own(ward)?;
+        for guarantor in &guarantors {
+            if guarantor == ward {
+                return Err(ScopeError::GuarantorOfItself(ward.to_owned()));
+            }
+            self.own(guarantor)?;
+        }
+        guarantors.sort_unstable();
+        guarantors.dedup();
+        // item 62: the key is the ward's id, unique in the list.
+        let at = self
+            .guarantors
+            .binary_search_by(|(held, _)| held.as_str().cmp(ward));
+        match (at, guarantors.is_empty()) {
+            (Ok(index), true) => {
+                self.guarantors.remove(index);
+            }
+            (Ok(index), false) => {
+                if let Some((_, slot)) = self.guarantors.get_mut(index) {
+                    *slot = guarantors;
+                }
+            }
+            (Err(_), true) => {}
+            (Err(index), false) => self.guarantors.insert(index, (ward.to_owned(), guarantors)),
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_guarantors`].
+    pub fn with_guarantors(
+        mut self,
+        ward: &str,
+        guarantors: Vec<String>,
+    ) -> Result<Scope, ScopeError> {
+        self.set_guarantors(ward, guarantors)?;
+        Ok(self)
+    }
+
+    /// The guarantors whose holdings cover `ward` at the frozen tick,
+    /// ascending: empty for a Stake that is no ward.
+    #[must_use]
+    pub fn guarantors_of(&self, ward: &str) -> &[String] {
+        // A Stake that is no ward has no entry ([`Scope::set_guarantors`]),
+        // so the empty list is exact, as for [`Scope::holdfast`].
+        let found = self
+            .guarantors
+            .binary_search_by(|(held, _)| held.as_str().cmp(ward))
+            .ok()
+            .and_then(|index| self.guarantors.get(index));
+        match found {
+            Some((_, list)) => list,
+            None => &[],
+        }
+    }
+
     /// Whether the view's per-beacon facts still hold against the rules
     /// table's base radius: every radius is above `base_radius_voxels`, and
     /// every radius and Spire is about a beacon the view still holds as the
@@ -973,7 +1521,8 @@ impl Scope {
     ///
     /// The first fact that does not hold, in the encoding's order:
     /// [`ScopeError::UnknownBeacon`], [`ScopeError::NotOwnBeacon`] or
-    /// [`ScopeError::RadiusNotGrown`]. A cable whose two ends are one Stake
+    /// [`ScopeError::RadiusNotGrown`], or [`ScopeError::WardDisagrees`] for
+    /// a ward and its guarantors that disagree. A cable whose two ends are one Stake
     /// ([`ScopeError::CableToItself`]) is refused by [`Scope::set_cable`],
     /// the only way one enters.
     pub fn check(&self, base_radius_voxels: i32) -> Result<(), ScopeError> {
@@ -993,11 +1542,28 @@ impl Scope {
         for (beacon_id, _) in &self.holdfast {
             self.own(beacon_id)?;
         }
+        for beacon_id in &self.gone {
+            self.own(beacon_id)?;
+        }
         for cable in &self.cables {
             self.own(&cable.from)?;
             self.own(&cable.to)?;
             for stake in &cable.laid_by {
                 self.own(stake)?;
+            }
+        }
+        for (ward, guarantors) in &self.guarantors {
+            self.own(ward)?;
+            for guarantor in guarantors {
+                self.own(guarantor)?;
+            }
+            if !self.holdfast(ward).warded {
+                return Err(ScopeError::WardDisagrees(ward.clone()));
+            }
+        }
+        for (beacon_id, facts) in &self.holdfast {
+            if facts.warded && self.guarantors_of(beacon_id).is_empty() {
+                return Err(ScopeError::WardDisagrees(beacon_id.clone()));
             }
         }
         Ok(())
@@ -1033,9 +1599,13 @@ impl Scope {
     /// length-prefixed. The features and the commander widened this
     /// encoding in S1, the sightings in S2 (task `vfy2`), and the licences,
     /// radii and Spires in S3 (task `vfy5`), the holdfast in S4's slice 2,
-    /// and the roll and the cables in its slice 3, and `REPORT_HASH_DOMAIN`
-    /// moved each time, so every `report_hash` moved once each time, the
-    /// view's content otherwise unchanged.
+    /// and the roll and the cables in its slice 3, a Stake's ward in M4's
+    /// `sur0`, a Stake's doubt, the enemy guns seen and the enemy grades
+    /// in live vision in M6's `tamp2`, the ages looks were told at and the
+    /// names of Stakes that are gone in M7's `sense2a`, and the features'
+    /// heights in M7's `sense2b`, and `REPORT_HASH_DOMAIN` moved each time,
+    /// so every `report_hash` moved once each time, the view's content
+    /// otherwise unchanged.
     ///
     /// # Errors
     ///
@@ -1088,11 +1658,7 @@ impl Scope {
         }
         enc.len(length("the view's sighting list", self.sightings.len())?);
         for sighting in &self.sightings {
-            enc.u8(sighting.what.tag());
-            match &sighting.what {
-                Sighted::Beacon(beacon_id) => encode_str(enc, "a sighted beacon's id", beacon_id)?,
-                Sighted::Commander(seat) => enc.u8(seat.raw()),
-            }
+            encode_sighted(enc, &sighting.what)?;
             enc.i32(sighting.at.x);
             enc.i32(sighting.at.y);
             enc.i32(sighting.at.z);
@@ -1111,6 +1677,13 @@ impl Scope {
         for beacon_id in &self.spires {
             encode_str(enc, "a Spire's beacon id", beacon_id)?;
         }
+        self.encode_holdfast(enc)
+    }
+
+    /// The holdfast part of [`Scope::encode`] (S4's slices 2 and 3, M4's
+    /// `sur0` and `sur2`): each own Stake's facts, whether the match enters
+    /// a Stake at once, the seat's own cables and each ward's guarantors.
+    fn encode_holdfast(&self, enc: &mut Enc) -> Result<(), HashError> {
         // S4's slice 2: each own Stake's holdfast, and whether the match
         // enters a Stake at once.
         enc.len(length("the view's holdfast", self.holdfast.len())?);
@@ -1124,6 +1697,10 @@ impl Scope {
                 Roll::SetApart => 1,
                 Roll::Joined => 2,
             });
+            // M4's `sur0`: whether a guarantor's holding covers it.
+            enc.bool(facts.warded);
+            // M6's `tamp2`: whether it is in doubt.
+            enc.bool(facts.doubt == Doubt::InDoubt);
         }
         enc.bool(self.enters_at_once);
         // S4's slice 3: the seat's own cables, each its two ends in the
@@ -1139,8 +1716,76 @@ impl Scope {
                 encode_str(enc, "a cable's laying Stake", stake)?;
             }
         }
+        // M4's `sur2`: each ward's guarantors, which the Ledger names.
+        enc.len(length("the view's wards", self.guarantors.len())?);
+        for (ward, guarantors) in &self.guarantors {
+            encode_str(enc, "a ward's id", ward)?;
+            enc.len(length("a ward's guarantors", guarantors.len())?);
+            for guarantor in guarantors {
+                encode_str(enc, "a ward's guarantor", guarantor)?;
+            }
+        }
+        self.encode_enemy(enc)
+    }
+
+    /// The enemy part of [`Scope::encode`] (M6's `tamp2`): the guns the seat
+    /// has seen and the grades in its live vision. A facing is a presence
+    /// byte, then its quarter turns.
+    fn encode_enemy(&self, enc: &mut Enc) -> Result<(), HashError> {
+        enc.len(length("the view's enemy guns", self.known_guns.len())?);
+        for gun in &self.known_guns {
+            enc.u8(gun.owner.raw());
+            enc.u8(gun.machine.id());
+            enc.i32(gun.at.x);
+            enc.i32(gun.at.y);
+            enc.i32(gun.at.z);
+            match gun.facing {
+                None => enc.bool(false),
+                Some(facing) => {
+                    enc.bool(true);
+                    enc.u8(facing.raw());
+                }
+            }
+            enc.u32(gun.age_ms);
+        }
+        enc.len(length("the view's enemy grades", self.enemy_grades.len())?);
+        for (beacon_id, grade) in &self.enemy_grades {
+            encode_str(enc, "an enemy Stake's id", beacon_id)?;
+            enc.u8(grade.id());
+        }
+        // The looks told of later than they were taken (M7's `sense2a`).
+        enc.len(length("the view's told ages", self.told_ages.len())?);
+        for (what, told_age_ms) in &self.told_ages {
+            encode_sighted(enc, what)?;
+            enc.u32(*told_age_ms);
+        }
+        // The seat's own names whose Stakes are gone (M7's `sense2a`).
+        enc.len(length("the view's gone Stakes", self.gone.len())?);
+        for beacon_id in &self.gone {
+            encode_str(enc, "a gone Stake's id", beacon_id)?;
+        }
+        // The heights the seat believes its features stand at (M7's
+        // `sense2b`).
+        enc.len(length(
+            "the view's feature heights",
+            self.feature_heights.len(),
+        )?);
+        for (feature_id, z) in &self.feature_heights {
+            encode_str(enc, "a feature's id", feature_id)?;
+            enc.i32(*z);
+        }
         Ok(())
     }
+}
+
+/// What was sighted: its tag, then its key.
+fn encode_sighted(enc: &mut Enc, what: &Sighted) -> Result<(), HashError> {
+    enc.u8(what.tag());
+    match what {
+        Sighted::Beacon(beacon_id) => encode_str(enc, "a sighted beacon's id", beacon_id)?,
+        Sighted::Commander(seat) => enc.u8(seat.raw()),
+    }
+    Ok(())
 }
 
 /// Two handles in ascending order, by reference.
@@ -1210,6 +1855,50 @@ mod tests {
             .with_beacon(beacon("b_02"))
             .with_beacon(beacon("b_01"));
         assert_eq!(digest(&one), digest(&other));
+    }
+
+    /// A feature's height is of a feature the view holds, is hashed, and is
+    /// kept once, whatever order the heights are said in (M7's `sense2b`).
+    #[test]
+    fn a_features_height_is_of_a_feature_the_view_holds_and_is_hashed() {
+        let feature = |id: &str| KnownFeature {
+            feature_id: id.to_owned(),
+            kind: FeatureKind::Vent,
+            grade: Richness::Rich,
+            x: 1,
+            y: 2,
+            live: true,
+            covered_by: None,
+        };
+        let bare = Scope::new(SeatId::new(0), SeatEconomy::default())
+            .with_feature(feature("vent_1_2"))
+            .with_feature(feature("vent_3_4"));
+        assert_eq!(bare.feature_height("vent_1_2"), None);
+        let unknown = ScopeError::UnknownFeature("vent_5_6".to_owned());
+        assert!(unknown.to_string().contains("`vent_5_6`"));
+        assert_eq!(
+            bare.clone().with_feature_height("vent_5_6", 40),
+            Err(unknown)
+        );
+        let said = |heights: &[(&str, i32)]| {
+            let mut scope = bare.clone();
+            for (id, z) in heights {
+                scope.set_feature_height(id, *z).expect("a known feature");
+            }
+            scope
+        };
+        let one = said(&[("vent_1_2", 40), ("vent_3_4", 41)]);
+        assert_eq!(one, said(&[("vent_3_4", 41), ("vent_1_2", 40)]));
+        assert_eq!(
+            one,
+            said(&[("vent_1_2", 7), ("vent_3_4", 41), ("vent_1_2", 40)])
+        );
+        assert_eq!(one.feature_height("vent_1_2"), Some(40));
+        assert_ne!(digest(&one), digest(&bare));
+        assert_ne!(
+            digest(&one),
+            digest(&said(&[("vent_1_2", 41), ("vent_3_4", 40)]))
+        );
     }
 
     #[test]

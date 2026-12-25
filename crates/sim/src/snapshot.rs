@@ -286,7 +286,705 @@ use serde::{Deserialize, Serialize};
 /// every mark a seat holds (`mark_seat`, `mark_unit`, `mark_poster`,
 /// `mark_posted`, `mark_seen`), after `cable_bits`. A version-21 file is
 /// refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 22;
+///
+/// **Version 23 is every gun on cards** (M3's sim lane; decisions-log items
+/// 299 and 302). Every gun challenges, so a challenge and a told skip name
+/// their machine by its asset id, a structure's or a core's beacon's
+/// (`challenge_machine` and `skip_machine`, which replace `challenge_sentry`
+/// and `skip_sentry`, each a raw structure id); and a rote's machine
+/// (`rote_kind`) may be the core's gun, 0. A version-22 file is refused
+/// rather than read, by the same rule.
+///
+/// **Version 24 is research** (M5's `study0`; decisions-log item 324). It
+/// adds each Build target's line (`target_line`) and the study table: the
+/// Houses' lines (`study_house`), the Stakes' runs (`study_stake`), the
+/// benches (`study_bench`), the seats' lines (`study_line`) and the
+/// challenges credited this Push (`study_credit`) and the shells fired on a
+/// challenge, in flight (`study_pending`), after `mark_seen`. A
+/// version-23 file is refused rather than read, by the same rule.
+///
+/// **Version 25 is the kin tag** (M5's `study1k`). It adds each beacon's
+/// kin-tag setting (`beacon_kin_tag`) and each unit's tag (`unit_kin_tag`),
+/// one flag a row, after `study_pending`. A version-24 file is refused
+/// rather than read, by the same rule.
+///
+/// **Version 26 is the strip** (M6's `tamp0`). It adds whether each
+/// structure's gun is stripped (`structure_stripped`) and whether each core's
+/// own gun is (`beacon_stripped`), one flag a row, after `unit_kin_tag`, and
+/// two stages a step in progress may be in, the handshake and the work of a
+/// tampering step ([`crate::interpreter::VisitState`] 5 and 6). A version-25
+/// file is refused rather than read, by the same rule.
+///
+/// **Version 27 is doubt** (M6's `tamp1`). It adds whether each Stake is in
+/// doubt (`beacon_in_doubt`), one flag a row, after `beacon_stripped`. A
+/// version-26 file is refused rather than read, by the same rule.
+///
+/// **Version 28 is the pictures** (M7's `sense1b`; `docs/design/sensing.md`,
+/// section 3; decisions-log item 357). It adds the tick each seat was told
+/// each sighting (`sighting_told`), and what a seat's machines know away
+/// from its core (`pictures`): each beacon row's group and each unit row's
+/// Stake as the last tick left them, the groups' pictures, the units' lists
+/// and the contacts each seat's picture has struck off ([`PicturesFile`]). A
+/// version-27 file is refused rather than read, by the same rule.
+///
+/// **Version 29 is the report's word and the last reports** (M7's `sense1b2`;
+/// `docs/design/sensing.md`, sections 3.3 and 7). It adds which looks are
+/// unconfirmed and the trusted look kept beside each
+/// (`sighting_unconfirmed`, and [`BlocksFile::unconfirmed`] for the groups'
+/// and the units'), which kind of look each strike answers and up to when
+/// ([`BlocksFile::struck_kinds`]), each Stake's last report (`beacon_reported_at`), and when
+/// each unit left with its last report (`last_reports`). A version-28 file is
+/// refused rather than read, by the same rule.
+///
+/// **Version 30 is marks as places** (M7's `sense1b2-marks`;
+/// `docs/design/sensing.md`, sections 4.1 and 7). A mark names its contact by
+/// asset id with its seat and kind, the machine that marked it last and the
+/// place it was last seen at (`mark_contact`, which replaces `mark_unit`,
+/// `mark_contact_seat`, `mark_contact_kind`, `mark_marker` and `mark_at`). It
+/// adds the last report of each Stake that fell out of touch
+/// (`fallen_stakes`). A version-29 file is refused rather than read, by the
+/// same rule.
+///
+/// **Version 31 is carried news** (M7's `sense1b3`; `docs/design/sensing.md`,
+/// sections 6 and 7). It adds what each group and each unit knows beside its
+/// looks and what each seat was told of it ([`PicturesFile::news_groups`],
+/// `news_units` and `news_seats`), the tick of each Stake's last scan
+/// (`beacon_scanned_at`), and how far each crew has looked along a cut cable
+/// (`target_searched`). A look now names its unit's kind where it named a
+/// structure's (`sighting_blueprint`, [`BlocksFile::blueprint`]). A version-30
+/// file is refused rather than read, by the same rule.
+///
+/// **Version 32 is the ground** (M7's `sense1c-ground`;
+/// `docs/design/sensing.md`, section 5). It adds what each seat was told of the
+/// ground where that differs from the generated map, what of it still waits and
+/// in what order, the cells each seat has seen, and what each unit and each
+/// group cut off from its core learnt and explored ([`GroundFile`]). A
+/// version-31 file is refused rather than read, by the same rule.
+///
+/// **Version 33 is the units' ways** (M7's `sense1c-walk`;
+/// `docs/design/sensing.md`, section 5). It adds the borders each unit takes for
+/// closed, the units shut in and since when, those that have learnt something
+/// since they last asked for a way, and each seat's place in the looks round
+/// ([`WaysFile`]); and a unit may wait for its look round
+/// ([`crate::pathing::router::WalkState::Looking`]). A version-32 file is
+/// refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 33;
+
+/// One column of the ground as the snapshot carries it: its number, the tick it
+/// was seen on, its top, its footing, its top's material and whether a vent or
+/// a seam lies open there ([`crate::ground::Learnt`]).
+pub type GroundRow = (u32, u32, i16, i16, u8, bool);
+
+/// `row` as the snapshot carries it.
+fn ground_row(row: &crate::ground::Learnt) -> GroundRow {
+    let what = row.what;
+    let (top, footing) = (what.top, what.footing);
+    (row.column, row.seen, top, footing, what.material, what.open)
+}
+
+/// [`ground_row`]'s inverse.
+fn learnt_row(row: &GroundRow) -> crate::ground::Learnt {
+    let (column, seen, top, footing, material, open) = *row;
+    crate::ground::Learnt {
+        column,
+        seen,
+        what: crate::ground::Column {
+            top,
+            footing,
+            material,
+            open,
+        },
+    }
+}
+
+/// What the units, or the groups, learnt of the ground, as the snapshot carries
+/// it ([`crate::ground::BlockParts`]).
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct GroundBlocksFile {
+    /// Each block's key, or [`crate::picture::NO_KEY`].
+    pub key: Vec<u32>,
+    /// How many columns each block holds.
+    pub len: Vec<u32>,
+    /// Every column, block by block.
+    pub rows: Vec<GroundRow>,
+    /// Each cell seen, `(block, cell)`.
+    pub seen: Vec<(u32, u32)>,
+    /// Each cell explored and the tick, `(block, cell, tick)`.
+    pub explored: Vec<(u32, u32, u32)>,
+}
+
+impl GroundBlocksFile {
+    fn of(parts: crate::ground::BlockParts) -> GroundBlocksFile {
+        GroundBlocksFile {
+            key: parts.key,
+            len: parts.len,
+            rows: parts.rows.iter().map(ground_row).collect(),
+            seen: parts.seen,
+            explored: parts.explored,
+        }
+    }
+
+    /// The parts, refused where a block is kept for anyone but who holds its
+    /// row: `ids` are the units' or the Stakes'.
+    fn parts(
+        &self,
+        ids: &[u32],
+        what: &'static str,
+    ) -> Result<crate::ground::BlockParts, SnapshotError> {
+        let kept = |(b, key): (usize, &u32)| {
+            *key == crate::picture::NO_KEY || ids.get(b).is_some_and(|id| id == key)
+        };
+        if !self.key.iter().enumerate().all(kept) {
+            return Err(SnapshotError::OutOfRange(what));
+        }
+        Ok(crate::ground::BlockParts {
+            key: self.key.clone(),
+            len: self.len.clone(),
+            rows: self.rows.iter().map(learnt_row).collect(),
+            seen: self.seen.clone(),
+            explored: self.explored.clone(),
+        })
+    }
+}
+
+/// The map a restore rebuilds ([`Snapshot::restore_into`]).
+struct RestoredStore {
+    voxels: VoxelStore,
+    chunks: ChunkDigests,
+    features: crate::features::FeatureTable,
+    bore: crate::bore::Bore,
+    generated: crate::terrain::GeneratedSurface,
+    /// The columns as they were generated.
+    made: crate::ground::Made,
+}
+
+/// [`crate::ground::GroundTables`] as the snapshot carries it
+/// ([`crate::ground::GroundParts`]).
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct GroundFile {
+    /// What each seat was told, its turn having come: `(seat, column)`.
+    pub told: Vec<(u8, GroundRow)>,
+    /// What each seat was told that still waits.
+    pub queued: Vec<(u8, GroundRow)>,
+    /// Each seat's waiting clusters, `(seat, cluster)`, the oldest first.
+    pub order: Vec<(u8, u32)>,
+    /// The cells each seat has seen, `(seat, cell)`.
+    pub seen: Vec<(u8, u32)>,
+    /// What each unit learnt.
+    pub units: GroundBlocksFile,
+    /// What each group cut off from its core learnt.
+    pub groups: GroundBlocksFile,
+}
+
+impl GroundFile {
+    /// `tables` as the snapshot carries them.
+    fn of(tables: &crate::ground::GroundTables) -> GroundFile {
+        let parts = tables.parts();
+        let rows = |rows: &[(u8, crate::ground::Learnt)]| {
+            rows.iter()
+                .map(|(seat, row)| (*seat, ground_row(row)))
+                .collect()
+        };
+        GroundFile {
+            told: rows(&parts.told),
+            queued: rows(&parts.queued),
+            order: parts.order,
+            seen: parts.seen,
+            units: GroundBlocksFile::of(parts.units),
+            groups: GroundBlocksFile::of(parts.groups),
+        }
+    }
+}
+
+/// [`crate::pathing::ways::Ways`] as the snapshot carries it
+/// ([`crate::pathing::ways::WaysParts`]).
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct WaysFile {
+    /// Each border a unit takes for closed, `(unit row, border)`, ascending.
+    pub closed: Vec<(u32, u32)>,
+    /// Each unit shut in and the tick it came to be, ascending.
+    pub shut: Vec<(u32, u32)>,
+    /// Each unit that has learnt something since it last asked, ascending.
+    pub news: Vec<u32>,
+    /// For each seat, the unit row its next look round is looked for from.
+    pub next: Vec<u32>,
+}
+
+impl WaysFile {
+    /// `ways` as the snapshot carries them.
+    fn of(ways: &crate::pathing::ways::Ways) -> WaysFile {
+        let parts = ways.parts();
+        WaysFile {
+            closed: parts.closed,
+            shut: parts.shut,
+            news: parts.news,
+            next: parts.next,
+        }
+    }
+}
+
+/// One piece of news as the snapshot carries it: its
+/// [`crate::news::NewsKind::id`], its subject, its actor, its detail, its place
+/// (three raw Q16.16 coordinates) and the tick it was seen on.
+pub type NewsRow = (u8, u32, u8, u32, [i32; 3], u32);
+
+/// One unconfirmed look as the snapshot carries it: its row; whether a trusted
+/// look is kept beside it, a byte; and that look's place (three raw Q16.16
+/// coordinates), the tick it was seen and the tick its holder was told it, all
+/// zero where none is kept.
+pub type UnconfirmedRow = (u32, u8, [i32; 3], u32, u32);
+
+/// [`BlocksFile::struck_kinds`]' bit for a strike of the trusted looks.
+const STRUCK_TRUSTED: u8 = 1;
+/// [`BlocksFile::struck_kinds`]' bit for a strike of the unconfirmed looks.
+const STRUCK_DOUBTFUL: u8 = 2;
+
+/// One unit's last report as the snapshot carries it: the unit, its seat, its
+/// kind, the tick it left, the tick it last reported, where it stood then
+/// (three raw Q16.16 coordinates), and whether it is lost, a byte
+/// ([`crate::reports::LastReport`]).
+pub type LastReportRow = (u32, u8, u8, u32, u32, [i32; 3], u8);
+
+/// The last report of a Stake that fell out of touch as the snapshot carries
+/// it: the Stake, its seat, the tick it last reported, and where it stood
+/// (three raw Q16.16 coordinates; [`crate::reports::FallenStake`]).
+pub type FallenStakeRow = (u32, u8, u32, [i32; 3]);
+
+/// Whether the table whose rows last held `ids` has given `id`: its row holds
+/// that generation or a later one.
+fn given(ids: &[u32], id: u32) -> bool {
+    let Ok((row, generation)) = crate::ids::unpack(id) else {
+        return false;
+    };
+    let latest = ids.get(row.index()).map(|held| crate::ids::unpack(*held));
+    matches!(latest, Some(Ok((_, latest))) if latest >= generation)
+}
+
+/// Whether the mark `row` is one a run could have written, against the tables
+/// it names things of.
+///
+/// * Its contact is a unit, a structure or a Stake of another seat than its
+///   own, and its id is one its table has given. One that still stands is of
+///   the kind and seat the mark says; a structure left a ruin is nobody's, and
+///   of its kind still.
+/// * Its poster is a Stake its table has given an id, and it was marked by a
+///   machine of that Stake's: a gun structure, or the Stake itself, which is a
+///   core's gun. A gun that has fallen since leaves its mark, which lapses; one
+///   the table still holds runs a rote, is homed to the poster, and is the
+///   mark's seat's or a ruin.
+fn mark_agrees(
+    row: &crate::marks::MarkRow,
+    beacons: &crate::tables::BeaconTable,
+    units: &UnitTable,
+    structures: &crate::tables::StructureTable,
+) -> bool {
+    use crate::knowledge::AssetId;
+    use crate::tables::{StructureId, UnitId};
+    let contact = AssetId::new(row.contact);
+    let marker = AssetId::new(row.marker);
+    // The seat and kind the tables hold for `asset`, or `None` for one that
+    // has gone from them.
+    let held = |asset: AssetId| match asset.tag() {
+        AssetId::TAG_UNIT => {
+            let at = units.row_of(UnitId::new(asset.index())).ok()?.index();
+            Some((*units.seats().get(at)?, *units.kinds().get(at)?))
+        }
+        AssetId::TAG_STRUCTURE => {
+            let id = StructureId::new(asset.index());
+            let at = structures.row_of(id).ok()?.index();
+            Some((*structures.seats().get(at)?, *structures.kinds().get(at)?))
+        }
+        AssetId::TAG_BEACON => {
+            let at = beacons.row_of(BeaconId::new(asset.index())).ok()?.index();
+            Some((
+                *beacons.seats().get(at)?,
+                crate::events::ContactKind::Stake.id(),
+            ))
+        }
+        _ => None,
+    };
+    let asset_given = |asset: AssetId| {
+        let ids = match asset.tag() {
+            AssetId::TAG_UNIT => units.ids(),
+            AssetId::TAG_STRUCTURE => structures.ids(),
+            AssetId::TAG_BEACON => beacons.ids(),
+            _ => return false,
+        };
+        given(ids, asset.index())
+    };
+    // A structure's Stake, which a ruin keeps, and whether it runs a rote.
+    let mans_poster = |asset: AssetId| {
+        let id = StructureId::new(asset.index());
+        // One gone from the table is checked by its id alone.
+        let Ok(at) = structures.row_of(id) else {
+            return true;
+        };
+        structures.homes().get(at.index()) == Some(&row.poster)
+            && structures
+                .kinds()
+                .get(at.index())
+                .and_then(|kind| crate::tables::StructureKind::from_id(*kind))
+                .is_some_and(|kind| crate::rote::Machine::of_kind(kind).is_some())
+    };
+    let is_ruin = |asset: AssetId, seat: u8| {
+        asset.tag() == AssetId::TAG_STRUCTURE && !SeatId::new(seat).is_some()
+    };
+    let contact_agrees = asset_given(contact)
+        && row.contact_seat != row.seat
+        && held(contact).is_none_or(|(seat, kind)| {
+            kind == row.kind.id() && (seat == row.contact_seat || is_ruin(contact, seat))
+        });
+    let marker_agrees = match marker.tag() {
+        AssetId::TAG_BEACON => marker.index() == row.poster.raw(),
+        AssetId::TAG_STRUCTURE => {
+            asset_given(marker)
+                && mans_poster(marker)
+                && held(marker).is_none_or(|(seat, _)| seat == row.seat || is_ruin(marker, seat))
+        }
+        _ => false,
+    };
+    contact_agrees && marker_agrees && given(beacons.ids(), row.poster.raw())
+}
+
+/// `words`' unconfirmed rows, ascending.
+fn unconfirmed_of<'a>(
+    words: impl Iterator<Item = &'a crate::picture::Word>,
+) -> Vec<UnconfirmedRow> {
+    (0_u32..)
+        .zip(words)
+        .filter_map(|(row, word)| match word {
+            crate::picture::Word::Confirmed => None,
+            crate::picture::Word::Unconfirmed { trusted: None } => Some((row, 0, [0; 3], 0, 0)),
+            crate::picture::Word::Unconfirmed {
+                trusted: Some(sure),
+            } => Some((row, 1, sure.at.map(Fx::raw), sure.seen, sure.told)),
+        })
+        .collect()
+}
+
+/// The word of each look, one for each of `seen`, the ticks they were seen on.
+///
+/// # Errors
+///
+/// [`SnapshotError::Ragged`] for rows not strictly ascending or past the looks,
+/// or a byte that is no flag, and [`SnapshotError::OutOfRange`] for a trusted
+/// look no older than the unconfirmed one it is kept beside, told before it was
+/// seen, or told on a tick past `tick`, and for a row that keeps none and is
+/// not zero.
+fn words_of(
+    rows: &[UnconfirmedRow],
+    seen: &[u32],
+    tick: u32,
+    what: &'static str,
+) -> Result<Vec<crate::picture::Word>, SnapshotError> {
+    let mut words = vec![crate::picture::Word::Confirmed; seen.len()];
+    let mut last: Option<u32> = None;
+    for (row, kept, at, seen_at, told) in rows {
+        if last.is_some_and(|last| last >= *row) {
+            return Err(SnapshotError::Ragged(what));
+        }
+        last = Some(*row);
+        let index = usize::try_from(*row).map_err(|_| SnapshotError::Ragged(what))?;
+        let (Some(word), Some(newer)) = (words.get_mut(index), seen.get(index)) else {
+            return Err(SnapshotError::Ragged(what));
+        };
+        let trusted = match kept {
+            0 if (*at, *seen_at, *told) == ([0; 3], 0, 0) => None,
+            1 if seen_at < newer && told >= seen_at && *told <= tick => {
+                Some(crate::picture::Glimpse {
+                    at: at.map(Fx::from_raw),
+                    seen: *seen_at,
+                    told: *told,
+                })
+            }
+            0 | 1 => return Err(SnapshotError::OutOfRange(what)),
+            _ => return Err(SnapshotError::Ragged(what)),
+        };
+        *word = crate::picture::Word::Unconfirmed { trusted };
+    }
+    Ok(words)
+}
+
+/// One kind of [`crate::picture::Blocks`] as the snapshot carries it: each
+/// block's key and its counts, then every look and every struck row, block by
+/// block, column by column.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct BlocksFile {
+    /// Each block's key.
+    pub key: Vec<u32>,
+    /// How many looks each block holds.
+    pub looks: Vec<u32>,
+    /// How many struck rows each block holds.
+    pub struck: Vec<u32>,
+    /// Each look's asset.
+    pub asset: Vec<u32>,
+    /// Each look's owner.
+    pub owner: Vec<u8>,
+    /// Each look's kind.
+    pub kind: Vec<u8>,
+    /// Each look's blueprint.
+    pub blueprint: Vec<u8>,
+    /// Three raw Q16.16 coordinates a look.
+    pub at: Vec<i32>,
+    /// The tick each look was seen.
+    pub seen: Vec<u32>,
+    /// The tick its holder was told each look.
+    pub told: Vec<u32>,
+    /// Each struck row's asset.
+    pub struck_asset: Vec<u32>,
+    /// The tick each struck row answers its contact's trusted looks up to;
+    /// zero where it answers none.
+    pub struck_tick: Vec<u32>,
+    /// The tick each struck row answers its contact's unconfirmed looks up to;
+    /// zero where it answers none (M7's `sense1b2`).
+    pub struck_doubtful: Vec<u32>,
+    /// Which kinds of look each struck row answers: bit 0 the trusted ones,
+    /// bit 1 the unconfirmed (M7's `sense1b2`; [`crate::picture::Strike`]).
+    pub struck_kinds: Vec<u8>,
+    /// Each unconfirmed look, by its place among the looks above, ascending
+    /// (M7's `sense1b2`).
+    pub unconfirmed: Vec<UnconfirmedRow>,
+}
+
+impl BlocksFile {
+    /// `blocks` as the snapshot carries them.
+    fn of(blocks: &crate::picture::Blocks) -> BlocksFile {
+        let columns = blocks.columns();
+        let mut file = BlocksFile {
+            key: columns.key,
+            looks: columns.looks,
+            struck: columns.struck,
+            unconfirmed: unconfirmed_of(columns.look_rows.iter().map(|look| &look.word)),
+            ..BlocksFile::default()
+        };
+        for look in &columns.look_rows {
+            file.asset.push(look.asset);
+            file.owner.push(look.owner);
+            file.kind.push(look.kind);
+            file.blueprint.push(look.blueprint);
+            file.at.extend(look.at.iter().map(|axis| axis.raw()));
+            file.seen.push(look.seen);
+            file.told.push(look.told);
+        }
+        for row in &columns.struck_rows {
+            file.struck_asset.push(row.asset);
+            let (trusted, doubtful) = (row.strike.trusted(), row.strike.doubtful());
+            // E7: rule: the tick of a kind the row does not answer is written as zero, and its bit says so
+            file.struck_tick.push(trusted.unwrap_or(0));
+            // E7: rule: as the line above
+            file.struck_doubtful.push(doubtful.unwrap_or(0));
+            let bit = |answers: Option<u32>, bit: u8| if answers.is_some() { bit } else { 0 };
+            file.struck_kinds
+                .push(bit(trusted, STRUCK_TRUSTED) | bit(doubtful, STRUCK_DOUBTFUL));
+        }
+        file
+    }
+
+    /// The blocks' columns, checked for their lengths and for ticks not yet
+    /// played: a look is seen and told no later than `tick`, and told no
+    /// sooner than seen, and a contact is struck off no later than `tick`, by a
+    /// strike that answers something; and for the words of the unconfirmed
+    /// looks ([`words_of`]).
+    fn columns(
+        &self,
+        tick: u32,
+        what: &'static str,
+    ) -> Result<crate::picture::BlockColumns, SnapshotError> {
+        let n = self.asset.len();
+        if self.owner.len() != n
+            || self.kind.len() != n
+            || self.blueprint.len() != n
+            || self.seen.len() != n
+            || self.told.len() != n
+            || self.at.len() != n.saturating_mul(3)
+            || self.struck_asset.len() != self.struck_tick.len()
+            || self.struck_asset.len() != self.struck_doubtful.len()
+            || self.struck_asset.len() != self.struck_kinds.len()
+        {
+            return Err(SnapshotError::Ragged(what));
+        }
+        let at = points_from_axes(&self.at).ok_or(SnapshotError::Ragged(what))?;
+        let words = words_of(&self.unconfirmed, &self.seen, tick, what)?;
+        let mut look_rows = Vec::with_capacity(n);
+        for (index, (place, word)) in at.into_iter().zip(words).enumerate() {
+            let (Some(asset), Some(owner), Some(kind), Some(blueprint), Some(seen), Some(told)) = (
+                self.asset.get(index),
+                self.owner.get(index),
+                self.kind.get(index),
+                self.blueprint.get(index),
+                self.seen.get(index),
+                self.told.get(index),
+            ) else {
+                return Err(SnapshotError::Ragged(what));
+            };
+            if *seen > tick || *told > tick || *told < *seen || !names_its_kind(*blueprint, *kind) {
+                return Err(SnapshotError::OutOfRange(what));
+            }
+            look_rows.push(crate::picture::Look {
+                asset: *asset,
+                owner: *owner,
+                kind: *kind,
+                blueprint: *blueprint,
+                at: place,
+                seen: *seen,
+                told: *told,
+                word,
+            });
+        }
+        let mut struck_rows = Vec::with_capacity(self.struck_asset.len());
+        let answers = self.struck_tick.iter().zip(&self.struck_doubtful);
+        for ((asset, kinds), (trusted, doubtful)) in self
+            .struck_asset
+            .iter()
+            .zip(&self.struck_kinds)
+            .zip(answers)
+        {
+            // The tick of a kind the row answers, and zero of one it does not.
+            let answered = |bit: u8, at: u32| match (kinds & bit != 0, at) {
+                (true, at) if at <= tick => Ok(Some(at)),
+                (false, 0) => Ok(None),
+                _ => Err(SnapshotError::OutOfRange(what)),
+            };
+            let strike = crate::picture::Strike::of(
+                answered(STRUCK_TRUSTED, *trusted)?,
+                answered(STRUCK_DOUBTFUL, *doubtful)?,
+            )
+            .filter(|_| *kinds <= STRUCK_TRUSTED | STRUCK_DOUBTFUL)
+            .ok_or(SnapshotError::OutOfRange(what))?;
+            struck_rows.push(crate::picture::Struck {
+                asset: *asset,
+                strike,
+            });
+        }
+        Ok(crate::picture::BlockColumns {
+            key: self.key.clone(),
+            looks: self.looks.clone(),
+            struck: self.struck.clone(),
+            look_rows,
+            struck_rows,
+        })
+    }
+}
+
+/// The news blocks of one kind of holder as the snapshot carries them
+/// ([`crate::news::NewsBlocks`]).
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct NewsFile {
+    /// Each block's key, or [`crate::picture::NO_KEY`].
+    pub key: Vec<u32>,
+    /// How many rows each block holds.
+    pub len: Vec<u32>,
+    /// Every row, block by block.
+    pub rows: Vec<NewsRow>,
+}
+
+impl NewsFile {
+    /// `blocks` as the snapshot carries them.
+    fn of(blocks: &crate::news::NewsBlocks) -> NewsFile {
+        let columns = blocks.columns();
+        let row = |news: &crate::news::News| {
+            let at = news.at.map(Fx::raw);
+            let (kind, seen) = (news.kind.id(), news.seen);
+            (kind, news.subject, news.actor, news.detail, at, seen)
+        };
+        NewsFile {
+            key: columns.key,
+            len: columns.len,
+            rows: columns.rows.iter().map(row).collect(),
+        }
+    }
+
+    /// The blocks' columns, refused where a row is one no run writes: a kind
+    /// this build does not define, a tick not yet played, a hand of no seat of
+    /// the match's `seats`, of the Stake's own seat (`owner_of` a Stake, by its
+    /// raw id), at anything but a Stake, or marked in a block that is no group's,
+    /// a cut whose ends are not Stakes, or an actor named by news that has none.
+    fn columns(
+        &self,
+        (tick, seats): (u32, u32),
+        owner_of: impl Fn(u32) -> Option<u8>,
+        what: &'static str,
+    ) -> Result<crate::news::NewsColumns, SnapshotError> {
+        use crate::knowledge::AssetId;
+        use crate::news::{HAND_MARKED, NO_ACTOR, News, NewsKind};
+        // Only a group's own Stake is marked against (`HAND_MARKED`).
+        let flags = if what == "news_groups" {
+            HAND_MARKED
+        } else {
+            0
+        };
+        let stake = |asset: u32| AssetId::new(asset).tag() == AssetId::TAG_BEACON;
+        let mut rows = Vec::with_capacity(self.rows.len());
+        for (kind, subject, actor, detail, at, seen) in &self.rows {
+            let kind = NewsKind::from_id(*kind).ok_or(SnapshotError::OutOfRange(what))?;
+            let written = match kind {
+                NewsKind::HandSeen => {
+                    stake(*subject)
+                        && u32::from(*actor) < seats
+                        && owner_of(AssetId::new(*subject).index()) != Some(*actor)
+                        && u8::try_from(*detail & !flags).is_ok_and(|id| {
+                            id == 0 || crate::tables::StructureKind::from_id(id).is_some()
+                        })
+                }
+                NewsKind::CableCut => *actor == NO_ACTOR && stake(*subject) && stake(*detail),
+                NewsKind::Lost => *actor == NO_ACTOR && u8::try_from(*detail).is_ok(),
+            };
+            if !written || *seen > tick {
+                return Err(SnapshotError::OutOfRange(what));
+            }
+            rows.push(News {
+                kind,
+                subject: *subject,
+                actor: *actor,
+                detail: *detail,
+                at: at.map(Fx::from_raw),
+                seen: *seen,
+            });
+        }
+        Ok(crate::news::NewsColumns {
+            key: self.key.clone(),
+            len: self.len.clone(),
+            rows,
+        })
+    }
+}
+
+/// Whether `blueprint` is what a look of a thing of kind `kind`
+/// ([`crate::knowledge::AssetKind::id`]) names: a structure's its row's kind, a
+/// unit's its own (M7's `sense1b3`), and any other nothing.
+fn names_its_kind(blueprint: u8, kind: u8) -> bool {
+    use crate::knowledge::AssetKind;
+    use crate::tables::StructureKind;
+    match AssetKind::from_id(kind) {
+        Some(AssetKind::Structure) => {
+            StructureKind::from_id(blueprint).is_some_and(|kind| kind != StructureKind::Wall)
+        }
+        Some(AssetKind::Unit) => crate::tables::UnitKind::from_id(blueprint)
+            .is_some_and(|kind| kind != crate::tables::UnitKind::Commander),
+        _ => blueprint == crate::tables::NO_BLUEPRINT,
+    }
+}
+
+/// [`crate::picture::Pictures`] as the snapshot carries it.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct PicturesFile {
+    /// Each beacon row's holder as the last tick's end left it.
+    pub group_of: Vec<u32>,
+    /// Each unit row's Stake as the last tick left it.
+    pub at_stake: Vec<u32>,
+    /// The groups' pictures.
+    pub groups: BlocksFile,
+    /// The units' lists.
+    pub units: BlocksFile,
+    /// The contacts each seat's picture struck off.
+    pub seat_struck: BlocksFile,
+    /// The groups' news (M7's `sense1b3`).
+    pub news_groups: NewsFile,
+    /// The units' news (M7's `sense1b3`).
+    pub news_units: NewsFile,
+    /// What each seat was told of it (M7's `sense1b3`).
+    pub news_seats: NewsFile,
+}
 
 /// A flat, fixed-width projection of the world.
 ///
@@ -731,16 +1429,16 @@ pub struct Snapshot {
     /// Each seat's entered mark, in seat order
     /// ([`crate::holdfast::HoldfastTable::entered`]).
     pub holdfast_entered: Vec<u32>,
-    /// Each challenge's Sentry, by raw structure id, ascending by Sentry then
+    /// Each challenge's machine, by raw asset id, ascending by machine then
     /// contact ([`crate::holdfast::HoldfastTable::challenges`]).
-    pub challenge_sentry: Vec<u32>,
+    pub challenge_machine: Vec<u32>,
     /// Each challenge's contact, by raw unit id.
     pub challenge_unit: Vec<u32>,
     /// The tick each challenge was put.
     pub challenge_since: Vec<u32>,
-    /// Each told skip's Sentry, by raw structure id, ascending
+    /// Each told skip's machine, by raw asset id, ascending
     /// ([`crate::holdfast::HoldfastTable::skips`]).
-    pub skip_sentry: Vec<u32>,
+    pub skip_machine: Vec<u32>,
     /// Each told skip's card place, from 1.
     pub skip_place: Vec<u8>,
     /// S4's slice 3 (version 21): each Build target's near cable end, by raw
@@ -761,14 +1459,81 @@ pub struct Snapshot {
     /// S4's slice 3, Mark (version 22): each mark's seat, in the table's
     /// order ([`crate::marks::MarkTable`]).
     pub mark_seat: Vec<u8>,
-    /// Each mark's contact, by raw unit id.
-    pub mark_unit: Vec<u32>,
+    /// Each mark's contact, by raw asset id: a unit, a structure or a Stake
+    /// (version 30; a raw unit id before it, which is the same number).
+    pub mark_contact: Vec<u32>,
+    /// The seat of each mark's contact (version 30).
+    pub mark_contact_seat: Vec<u8>,
+    /// What each mark's contact is, its kind's id in its own table
+    /// ([`crate::events::ContactKind::id`]; version 30).
+    pub mark_contact_kind: Vec<u8>,
     /// Each mark's posting Stake, by raw beacon id.
     pub mark_poster: Vec<u32>,
+    /// The machine that marked each last, by raw asset id (version 30).
+    pub mark_marker: Vec<u32>,
+    /// Each mark's place, three raw Q16.16 coordinates (version 30).
+    pub mark_at: Vec<[i32; 3]>,
     /// The beat each mark was first posted on.
     pub mark_posted: Vec<u32>,
     /// The beat each mark was last marked on.
     pub mark_seen: Vec<u32>,
+    /// M5, research (version 24): each Build target's line
+    /// ([`crate::study::Line::id`]), zero on every row but a Proving
+    /// House's, in the target table's order.
+    pub target_line: Vec<u8>,
+    /// Each Proving House's structure id, ascending, and its line
+    /// ([`crate::study::StudyTable::houses`]).
+    pub study_house: Vec<(u32, u8)>,
+    /// Each Stake's run: seat, beacon id, ticks online and flags, ascending
+    /// by seat then beacon.
+    pub study_stake: Vec<(u8, u32, u64, u8)>,
+    /// Each bench: seat, beacon id, line, kept and loose, ascending.
+    pub study_bench: Vec<(u8, u32, u8, u64, u64)>,
+    /// Each seat's line: seat, line, step, banked and entered, ascending.
+    pub study_line: Vec<(u8, u8, u8, u64, u64)>,
+    /// Each challenge credited this Push: machine and stranger asset ids,
+    /// ascending.
+    pub study_credit: Vec<(u32, u32)>,
+    /// Each shell fired on a challenge, in flight: landing tick, firer, fire
+    /// tick, stranger and the machine's Stake, ascending.
+    pub study_pending: Vec<(u32, u32, u32, u32, u32)>,
+    /// Each beacon's kin-tag setting, one flag a row (M5's `study1k`).
+    pub beacon_kin_tag: Vec<u8>,
+    /// Whether each unit carries its seat's kin tag, one flag a row.
+    pub unit_kin_tag: Vec<u8>,
+    /// Whether each structure's gun is stripped, one flag a row (M6's
+    /// `tamp0`).
+    pub structure_stripped: Vec<u8>,
+    /// Whether each core's own gun is stripped, one flag a beacon row.
+    pub beacon_stripped: Vec<u8>,
+    /// Whether each Stake is in doubt, one flag a beacon row (M6's `tamp1`).
+    pub beacon_in_doubt: Vec<u8>,
+    /// The tick each seat was told each sighting (M7's `sense1b`).
+    pub sighting_told: Vec<u32>,
+    /// What each seat's machines know away from its core (M7's `sense1b`).
+    pub pictures: PicturesFile,
+    /// What each seat knows of the ground, and what its machines learnt of it
+    /// (M7's `sense1c-ground`).
+    pub ground: GroundFile,
+    /// The units' ways (M7's `sense1c-walk`).
+    pub ways: WaysFile,
+    /// Each unconfirmed sighting, by its row, ascending (M7's `sense1b2`).
+    pub sighting_unconfirmed: Vec<UnconfirmedRow>,
+    /// Each Stake's last report to its seat, one tick a beacon row (M7's
+    /// `sense1b2`).
+    pub beacon_reported_at: Vec<u32>,
+    /// When each unit left and its last report, ascending by unit (M7's
+    /// `sense1b2`).
+    pub last_reports: Vec<LastReportRow>,
+    /// The last report of each Stake that fell out of touch since the Push
+    /// opened, ascending by Stake (M7's `sense1b2-marks`).
+    pub fallen_stakes: Vec<FallenStakeRow>,
+    /// The tick of each Stake's last scan, one a beacon row, 0 for never (M7's
+    /// `sense1b3`).
+    pub beacon_scanned_at: Vec<u32>,
+    /// How far the crew of each cable Build target has looked along its run for
+    /// a cut, one a target row (M7's `sense1b3`).
+    pub target_searched: Vec<u16>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -973,10 +1738,10 @@ impl Default for Snapshot {
             beacon_pressed: Vec::new(),
             match_first_round: crate::holdfast::FirstRound::ColdStart.id(),
             holdfast_entered: Vec::new(),
-            challenge_sentry: Vec::new(),
+            challenge_machine: Vec::new(),
             challenge_unit: Vec::new(),
             challenge_since: Vec::new(),
-            skip_sentry: Vec::new(),
+            skip_machine: Vec::new(),
             skip_place: Vec::new(),
             target_cable_near: Vec::new(),
             target_cable_far: Vec::new(),
@@ -985,10 +1750,36 @@ impl Default for Snapshot {
             cable_far: Vec::new(),
             cable_bits: Vec::new(),
             mark_seat: Vec::new(),
-            mark_unit: Vec::new(),
+            mark_contact: Vec::new(),
+            mark_contact_seat: Vec::new(),
+            mark_contact_kind: Vec::new(),
             mark_poster: Vec::new(),
+            mark_marker: Vec::new(),
+            mark_at: Vec::new(),
             mark_posted: Vec::new(),
             mark_seen: Vec::new(),
+            target_line: Vec::new(),
+            study_house: Vec::new(),
+            study_stake: Vec::new(),
+            study_bench: Vec::new(),
+            study_line: Vec::new(),
+            study_credit: Vec::new(),
+            study_pending: Vec::new(),
+            beacon_kin_tag: Vec::new(),
+            unit_kin_tag: Vec::new(),
+            structure_stripped: Vec::new(),
+            beacon_stripped: Vec::new(),
+            beacon_in_doubt: Vec::new(),
+            sighting_told: Vec::new(),
+            pictures: PicturesFile::default(),
+            ground: GroundFile::default(),
+            ways: WaysFile::default(),
+            sighting_unconfirmed: Vec::new(),
+            beacon_reported_at: Vec::new(),
+            last_reports: Vec::new(),
+            fallen_stakes: Vec::new(),
+            beacon_scanned_at: Vec::new(),
+            target_searched: Vec::new(),
         }
     }
 }
@@ -1034,6 +1825,8 @@ impl<'w> ClosedForLayout<'w> {
             settings,
             machines,
         )?;
+        // The layout's sensors look as the match opens too.
+        world.open_the_masks();
         Ok(Closed(world))
     }
 }
@@ -1250,9 +2043,35 @@ pub enum SnapshotError {
         /// The most one seat remembers in this world.
         room: u32,
     },
+    /// A seat holds the last reports of more lost units than its room of them
+    /// ([`crate::reports::LastReports`]; M7's `sense1b2`): no run keeps so
+    /// many, since the world refuses the one past it.
+    OverReportRoom {
+        /// The seat: one of the match's.
+        seat: u8,
+        /// How many lost units' last reports the snapshot gives it.
+        rows: u32,
+        /// The most a seat keeps.
+        room: u32,
+    },
+    /// A seat holds the last reports of more fallen Stakes than its room of
+    /// them ([`crate::reports::FallenStakes`]; M7's `sense1b2-marks`): no run
+    /// keeps so many, since the world refuses the one past it.
+    OverFallenRoom {
+        /// The seat: one of the match's.
+        seat: u8,
+        /// How many fallen Stakes' last reports the snapshot gives it.
+        rows: u32,
+        /// The most a seat keeps.
+        room: u32,
+    },
 }
 
 impl core::fmt::Display for SnapshotError {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one arm per refusal, each its own sentence: split, the sentences would be spread over functions that each own a few of them"
+    )]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             SnapshotError::Version { found, expected } => write!(
@@ -1351,6 +2170,16 @@ impl core::fmt::Display for SnapshotError {
                 "the snapshot gives seat {seat} {rows} sightings, past its room: a seat of this \
                  world remembers at most {room}"
             ),
+            SnapshotError::OverReportRoom { seat, rows, room } => write!(
+                f,
+                "the snapshot gives seat {seat} the last reports of {rows} lost units, past its \
+                 room: a seat of a match of its seat count keeps at most {room}"
+            ),
+            SnapshotError::OverFallenRoom { seat, rows, room } => write!(
+                f,
+                "the snapshot holds the last reports of {rows} of seat {seat}'s fallen Stakes, \
+                 and a seat of a match of its seat count keeps at most {room}"
+            ),
         }
     }
 }
@@ -1375,8 +2204,8 @@ impl Snapshot {
     /// # Errors
     ///
     /// [`SnapshotError::MidTick`] while a tick is open between two of its
-    /// phases, which is also the state a fatal step (a `TickError::Collapse`
-    /// or `TickError::Marking`) leaves a world in: a capture then would be of
+    /// phases, which is also the state a fatal step (a `TickError::Collapse`)
+    /// leaves a world in: a capture then would be of
     /// half a tick. [`SnapshotError::Unsettled`] when a cluster is waiting for
     /// its repair: the restore would rebuild a graph the live world does not
     /// hold, and the two would play different chains.
@@ -1436,6 +2265,7 @@ impl Snapshot {
         let structures = world.structures();
         let wrecks = world.wrecks();
         let targets = world.targets();
+        let marks = world.marks().rows();
         let sightings = world.sightings();
         let credit = world.credit();
         let voxels = world.voxels();
@@ -1718,11 +2548,11 @@ impl Snapshot {
                 .map(|row| row.card.act.id())
                 .collect(),
             holdfast_entered: world.holdfast().entered().to_vec(),
-            challenge_sentry: world
+            challenge_machine: world
                 .holdfast()
                 .challenges()
                 .iter()
-                .map(|row| row.sentry)
+                .map(|row| row.machine)
                 .collect(),
             challenge_unit: world
                 .holdfast()
@@ -1736,11 +2566,11 @@ impl Snapshot {
                 .iter()
                 .map(|row| row.since)
                 .collect(),
-            skip_sentry: world
+            skip_machine: world
                 .holdfast()
                 .skips()
                 .iter()
-                .map(|row| row.sentry)
+                .map(|row| row.machine)
                 .collect(),
             skip_place: world
                 .holdfast()
@@ -1769,16 +2599,106 @@ impl Snapshot {
                 .iter()
                 .map(|c| u8::from(c.reported_whole) | (u8::from(c.ever_whole) << 1))
                 .collect(),
-            mark_seat: world.marks().rows().iter().map(|m| m.seat).collect(),
-            mark_unit: world.marks().rows().iter().map(|m| m.unit).collect(),
-            mark_poster: world
-                .marks()
+            mark_seat: marks.iter().map(|m| m.seat).collect(),
+            mark_contact: marks.iter().map(|m| m.contact).collect(),
+            mark_contact_seat: marks.iter().map(|m| m.contact_seat).collect(),
+            mark_contact_kind: marks.iter().map(|m| m.kind.id()).collect(),
+            mark_poster: marks.iter().map(|m| m.poster.raw()).collect(),
+            mark_marker: marks.iter().map(|m| m.marker).collect(),
+            mark_at: marks.iter().map(|m| m.at.map(Fx::raw)).collect(),
+            mark_posted: marks.iter().map(|m| m.posted).collect(),
+            mark_seen: marks.iter().map(|m| m.seen).collect(),
+            target_line: targets.lines().to_vec(),
+            study_house: world
+                .study()
+                .houses()
+                .iter()
+                .map(|row| (row.structure, row.line))
+                .collect(),
+            study_stake: world
+                .study()
+                .stakes()
+                .iter()
+                .map(|row| (row.seat, row.beacon, row.run, row.flags))
+                .collect(),
+            study_bench: world
+                .study()
+                .benches()
+                .iter()
+                .map(|row| (row.seat, row.beacon, row.line, row.kept, row.loose))
+                .collect(),
+            study_line: world
+                .study()
+                .lines()
+                .iter()
+                .map(|row| (row.seat, row.line, row.step, row.banked, row.entered))
+                .collect(),
+            study_credit: world
+                .study()
+                .credits()
+                .iter()
+                .map(|row| (row.machine, row.stranger))
+                .collect(),
+            study_pending: world
+                .study()
+                .pending()
+                .iter()
+                .map(|row| {
+                    (
+                        row.lands_at,
+                        row.firer,
+                        row.fired_at,
+                        row.stranger,
+                        row.beacon,
+                    )
+                })
+                .collect(),
+            beacon_kin_tag: beacons.kin_tags().iter().map(|f| u8::from(*f)).collect(),
+            unit_kin_tag: units.kin_tags().iter().map(|f| u8::from(*f)).collect(),
+            structure_stripped: structures.stripped().iter().map(|f| u8::from(*f)).collect(),
+            beacon_stripped: beacons.stripped().iter().map(|f| u8::from(*f)).collect(),
+            beacon_in_doubt: beacons.in_doubt().iter().map(|f| u8::from(*f)).collect(),
+            sighting_told: sightings.told().to_vec(),
+            pictures: PicturesFile {
+                group_of: crate::picture::Pictures::held_part(world.pictures().group_of_column())
+                    .to_vec(),
+                at_stake: crate::picture::Pictures::held_part(world.pictures().at_stake_column())
+                    .to_vec(),
+                groups: BlocksFile::of(world.pictures().groups()),
+                units: BlocksFile::of(world.pictures().units()),
+                seat_struck: BlocksFile::of(world.pictures().seat_struck()),
+                news_groups: NewsFile::of(world.pictures().news().groups()),
+                news_units: NewsFile::of(world.pictures().news().units()),
+                news_seats: NewsFile::of(world.pictures().news().seats()),
+            },
+            ground: GroundFile::of(world.grounds()),
+            ways: WaysFile::of(world.ways()),
+            beacon_scanned_at: beacons.scanned_at().to_vec(),
+            target_searched: targets.searched().to_vec(),
+            sighting_unconfirmed: unconfirmed_of(sightings.words().iter()),
+            beacon_reported_at: beacons.reported_at().to_vec(),
+            last_reports: world
+                .last_reports()
                 .rows()
                 .iter()
-                .map(|m| m.poster.raw())
+                .map(|row| {
+                    (
+                        row.unit,
+                        row.seat,
+                        row.kind,
+                        row.left,
+                        row.reported,
+                        row.at.map(Fx::raw),
+                        u8::from(row.lost),
+                    )
+                })
                 .collect(),
-            mark_posted: world.marks().rows().iter().map(|m| m.posted).collect(),
-            mark_seen: world.marks().rows().iter().map(|m| m.seen).collect(),
+            fallen_stakes: world
+                .fallen_stakes()
+                .rows()
+                .iter()
+                .map(|row| (row.beacon, row.seat, row.reported, row.at.map(Fx::raw)))
+                .collect(),
         }
     }
 
@@ -1918,6 +2838,9 @@ impl Snapshot {
 
         let match_state = self.restore_match()?;
         self.check_codes()?;
+        self.check_kin_tags()?;
+        self.check_stripped()?;
+        self.check_doubt()?;
         self.check_rows()?;
 
         // E7: rule: a capacity only; the unit table's restore checks the columns it is handed
@@ -1952,6 +2875,7 @@ impl Snapshot {
                 .copied()
                 .map(BeaconId::new)
                 .collect(),
+            kin_tag: flags(&self.unit_kin_tag, "unit_kin_tag")?,
             free: flags(&self.unit_free, "unit_free")?,
         }) {
             return Err(SnapshotError::Ragged("unit"));
@@ -1980,6 +2904,9 @@ impl Snapshot {
             hp: self.beacon_hp.iter().copied().map(Hp::new).collect(),
             dormant: flags(&self.beacon_dormant, "beacon_dormant")?,
             priority: self.beacon_priority.clone(),
+            kin_tag: flags(&self.beacon_kin_tag, "beacon_kin_tag")?,
+            stripped: flags(&self.beacon_stripped, "beacon_stripped")?,
+            in_doubt: flags(&self.beacon_in_doubt, "beacon_in_doubt")?,
             scouts: self.beacon_scouts.clone(),
             ordinal: self.beacon_ordinal.clone(),
             dig_depth: self.beacon_dig_depth.clone(),
@@ -2000,8 +2927,21 @@ impl Snapshot {
             free: flags(&self.beacon_free, "beacon_free")?,
             grown: flags(&self.beacon_grown, "beacon_grown")?,
             pressed: self.pressed_records()?,
+            reported_at: self.beacon_reported_at.clone(),
+            scanned_at: self.beacon_scanned_at.clone(),
         }) {
             return Err(SnapshotError::Ragged("beacon"));
+        }
+        // A Stake is scanned (M7's `sense1b3`) and reports (`sense1b2`) on a tick
+        // already played, and a free row holds no Stake to have done either.
+        for (what, ticks) in [
+            ("beacon_scanned_at", &self.beacon_scanned_at),
+            ("beacon_reported_at", &self.beacon_reported_at),
+        ] {
+            let mut rows = ticks.iter().zip(&self.beacon_free);
+            if rows.any(|(at, free)| *at > self.tick || (*at != 0 && *free != 0)) {
+                return Err(SnapshotError::OutOfRange(what));
+            }
         }
         // And each of the match's seats keeps to its share of the rows (lane
         // `simroom`), counted by the function play's deploy counts with
@@ -2069,6 +3009,7 @@ impl Snapshot {
                 "structure_ready_at",
             )?,
             free: flags(&self.structure_free, "structure_free")?,
+            stripped: flags(&self.structure_stripped, "structure_stripped")?,
         }) {
             return Err(SnapshotError::Ragged("structure"));
         }
@@ -2093,7 +3034,7 @@ impl Snapshot {
         self.check_charges(world.rules(), beacon_limit)?;
         let attack = self.restore_attack(&beacons)?;
         let licences = self.restore_licences(&seats)?;
-        let rotes = self.restore_rotes(&beacons, beacon_limit)?;
+        let rotes = self.restore_rotes(&beacons, beacon_limit, world.rules())?;
         let holdfast = self.restore_holdfast(crate::math::index::row(seat_count))?;
 
         let targets = self.restore_targets(world)?;
@@ -2101,10 +3042,17 @@ impl Snapshot {
         let sightings = self.restore_sightings(world, seat_count)?;
         let credit = self.restore_credit(world)?;
 
-        let (voxels, chunks, features, bore, generated) = self.restore_store(world, seat_count)?;
+        let RestoredStore {
+            voxels,
+            chunks,
+            features,
+            bore,
+            generated,
+            made,
+        } = self.restore_store(world, seat_count)?;
         let cables = self.restore_cables(&beacons, seat_count, &voxels)?;
         Self::check_cable_targets(&beacons, &targets, &cables)?;
-        let marks = self.restore_marks(&beacons, seat_count)?;
+        let marks = self.restore_marks(&beacons, &units, &structures, seat_count)?;
         // A held seam names a seam of the regenerated map, or none: an index
         // past the table, or one naming a vent, describes no beacon this sim
         // builds.
@@ -2126,6 +3074,12 @@ impl Snapshot {
                 limit: world.unit_limit(),
             });
         }
+        let pictures = self.restore_pictures(world, seat_count, &sightings)?;
+        let grounds = self.restore_grounds(world, seat_count, made)?;
+        let ways = self.restore_ways(world, seat_count, &units)?;
+        let last_reports = self.restore_last_reports(world, seat_count, &units)?;
+        let fallen_stakes = self.restore_fallen_stakes(seat_count, &beacons)?;
+        let study = self.restore_study(seat_count, &beacons, &licences)?;
         let router = self.restore_router()?;
         let plan = self.restore_plan();
         if !plan.is_consistent(self.seat_id.len()) {
@@ -2141,6 +3095,11 @@ impl Snapshot {
             wrecks,
             targets,
             sightings,
+            pictures,
+            grounds,
+            ways,
+            last_reports,
+            fallen_stakes,
             credit,
             shells,
             defend,
@@ -2151,6 +3110,7 @@ impl Snapshot {
             holdfast,
             cables,
             marks,
+            study,
             voxels,
             chunks,
             features,
@@ -2253,9 +3213,11 @@ impl Snapshot {
                 desc: self.target_desc.clone(),
                 order: self.target_order.clone(),
                 rotation: rotations(&self.target_rotation, "target_rotation")?,
+                line: self.target_line.clone(),
                 wall_top: self.target_wall_top.clone(),
                 wall_done: flags(&self.target_wall_done, "target_wall_done")?,
                 blocked: self.target_blocked.clone(),
+                searched: self.target_searched.clone(),
                 cable: if self.target_cable_near.len() == self.target_cable_far.len() {
                     self.target_cable_near
                         .iter()
@@ -2295,6 +3257,17 @@ impl Snapshot {
         if self.sighting_seen_at.iter().any(|seen| *seen > self.tick) {
             return Err(SnapshotError::OutOfRange("sighting_seen_at"));
         }
+        if self.sighting_told.len() != self.sighting_seen_at.len() {
+            return Err(SnapshotError::Ragged("sighting_told"));
+        }
+        if self
+            .sighting_told
+            .iter()
+            .zip(&self.sighting_seen_at)
+            .any(|(told, seen)| *told > self.tick || *told < *seen)
+        {
+            return Err(SnapshotError::OutOfRange("sighting_told"));
+        }
         let mut sightings = SightingTable::with_room(seat_count, world.sightings().per_seat());
         sightings
             .restore(SightingColumns {
@@ -2306,6 +3279,13 @@ impl Snapshot {
                 at: points_from_axes(&self.sighting_at)
                     .ok_or(SnapshotError::Ragged("sighting_at"))?,
                 seen_at: self.sighting_seen_at.clone(),
+                told: self.sighting_told.clone(),
+                word: words_of(
+                    &self.sighting_unconfirmed,
+                    &self.sighting_seen_at,
+                    self.tick,
+                    "sighting_unconfirmed",
+                )?,
             })
             .map_err(|refused| match refused {
                 crate::tables::SightingsRefused::Ragged => SnapshotError::Ragged("sighting"),
@@ -2317,6 +3297,419 @@ impl Snapshot {
                 }
             })?;
         Ok(sightings)
+    }
+
+    /// The pictures' two holder columns hold what a run writes: every named
+    /// row is one the save has, of the seat that names it, and a unit's Stake
+    /// stands. A group's rows are not asked to stand: the next tick's
+    /// regroup writes that column whole.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`].
+    fn check_holders(&self) -> Result<(), SnapshotError> {
+        use crate::picture::{HOLDER_SEAT, NO_HOLDER};
+        let file = &self.pictures;
+        // A group's naming row holds the group itself; a unit stands at one of
+        // the save's beacon rows, which speaks for a group, for the seat, or,
+        // placed since the last pass, for itself alone.
+        let names_itself = |name: u32| {
+            usize::try_from(name)
+                .ok()
+                .and_then(|row| file.group_of.get(row))
+                == Some(&name)
+        };
+        if file
+            .group_of
+            .iter()
+            .any(|holder| *holder != NO_HOLDER && *holder != HOLDER_SEAT && !names_itself(*holder))
+        {
+            return Err(SnapshotError::OutOfRange("picture_group_of"));
+        }
+        if file.at_stake.iter().any(|stake| {
+            *stake != NO_HOLDER
+                && usize::try_from(*stake)
+                    .ok()
+                    .is_none_or(|row| row >= self.beacon_id.len())
+        }) {
+            return Err(SnapshotError::OutOfRange("picture_at_stake"));
+        }
+        // A group is of one seat, and a unit stands only at a standing Stake
+        // of its own (one that falls clears its units as it does): no run
+        // writes a holder that mixes seats, or a unit at a fallen Stake.
+        let beacon_seat = |row: usize| self.beacon_seat.get(row).copied();
+        let mixed_group = file.group_of.iter().enumerate().any(|(row, holder)| {
+            *holder != NO_HOLDER
+                && *holder != HOLDER_SEAT
+                && usize::try_from(*holder)
+                    .ok()
+                    .is_none_or(|name| beacon_seat(name) != beacon_seat(row))
+        });
+        if mixed_group {
+            return Err(SnapshotError::OutOfRange("picture_group_of"));
+        }
+        let mixed_stake = file.at_stake.iter().enumerate().any(|(row, stake)| {
+            *stake != NO_HOLDER
+                && usize::try_from(*stake).ok().is_none_or(|at| {
+                    beacon_seat(at) != self.unit_seat.get(row).copied()
+                        || self.beacon_hp.get(at).is_none_or(|hp| *hp <= 0)
+                })
+        });
+        if mixed_stake {
+            return Err(SnapshotError::OutOfRange("picture_at_stake"));
+        }
+        Ok(())
+    }
+
+    /// What each seat's machines know away from its core (M7's `sense1b`),
+    /// sized as the world's own rule sizes it and refused where a column is
+    /// not the length the world gives it, a holder names no row it could, or
+    /// a look or a strike is of a tick not yet played.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`] and [`SnapshotError::OutOfRange`].
+    fn restore_pictures(
+        &self,
+        world: &World,
+        seat_count: u32,
+        sightings: &SightingTable,
+    ) -> Result<crate::picture::Pictures, SnapshotError> {
+        use crate::picture::NO_HOLDER;
+        let mut pictures = crate::picture::Pictures::new(
+            sightings.per_seat(),
+            world.rules().sensing().unit_room.get(),
+            crate::world::news_rooms_of(
+                world.rules(),
+                seat_count,
+                world.beacon_limit(),
+                world.unit_limit(),
+            ),
+        );
+        let file = &self.pictures;
+        // A save carries each column up to its last held row
+        // ([`crate::picture::Pictures::held_part`]), never past the table it
+        // describes.
+        if file.group_of.len() > self.beacon_id.len()
+            || file.group_of.len() > pictures.group_of_column().len()
+        {
+            return Err(SnapshotError::Ragged("picture_group_of"));
+        }
+        if file.at_stake.len() > self.unit_id.len()
+            || file.at_stake.len() > pictures.at_stake_column().len()
+        {
+            return Err(SnapshotError::Ragged("picture_at_stake"));
+        }
+        self.check_holders()?;
+        pictures.restore_holders(&file.group_of, &file.at_stake);
+        let refused = |what: &'static str| {
+            move |refused: crate::picture::BlocksRefused| match refused {
+                crate::picture::BlocksRefused::Ragged
+                | crate::picture::BlocksRefused::TooMany { .. } => SnapshotError::Ragged(what),
+                crate::picture::BlocksRefused::OverRoom { .. } => SnapshotError::OutOfRange(what),
+            }
+        };
+        let groups = file.groups.columns(self.tick, "picture_groups")?;
+        let units = file.units.columns(self.tick, "picture_units")?;
+        let seat_struck = file.seat_struck.columns(self.tick, "picture_seat_struck")?;
+        pictures
+            .restore_blocks(&groups, &units, &seat_struck)
+            .map_err(|(what, why)| refused(what)(why))?;
+        let owner_of = |stake: u32| {
+            let row = self.beacon_id.iter().position(|id| *id == stake)?;
+            self.beacon_seat.get(row).copied()
+        };
+        let bounds = (self.tick, seat_count);
+        let groups = file.news_groups.columns(bounds, owner_of, "news_groups")?;
+        let units = file.news_units.columns(bounds, owner_of, "news_units")?;
+        let seats = file.news_seats.columns(bounds, owner_of, "news_seats")?;
+        // A seat's block is its own, by its id.
+        let own = |(at, (key, len)): (usize, (&u32, &u32))| {
+            *len == 0 || crate::math::index::row(*key) == at
+        };
+        if !seats.key.iter().zip(&seats.len).enumerate().all(own) {
+            return Err(SnapshotError::OutOfRange("news_seats"));
+        }
+        pictures
+            .news
+            .restore(&groups, &units, &seats)
+            .map_err(|(what, why)| refused(what)(why))?;
+        // A group keeps at most `sensing.group_room_per_stake` looks for each
+        // Stake in it, up to the seat's whole room (section 3.3).
+        let per_stake = world.rules().sensing().group_room_per_stake.get();
+        let whole = sightings.per_seat();
+        for block in 0..pictures.groups().blocks() {
+            let held = pictures.groups().looks(block).len();
+            if held == 0 {
+                continue;
+            }
+            let named =
+                u32::try_from(block).map_err(|_| SnapshotError::OutOfRange("picture_groups"))?;
+            let members = file
+                .group_of
+                .iter()
+                .enumerate()
+                .filter(|(row, holder)| {
+                    **holder == named || (*row == block && **holder == NO_HOLDER)
+                })
+                .count()
+                .max(1);
+            let members =
+                u32::try_from(members).map_err(|_| SnapshotError::OutOfRange("picture_groups"))?;
+            let cap = per_stake.saturating_mul(members).min(whole);
+            if held > crate::math::index::row(cap) {
+                return Err(SnapshotError::OutOfRange("picture_groups"));
+            }
+        }
+        Ok(pictures)
+    }
+
+    /// What each seat knows of the ground and what its machines learnt of it
+    /// (M7's `sense1c-ground`), on a map generated as `made`, sized as the
+    /// world's own rule sizes it.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`] and [`SnapshotError::OutOfRange`], as
+    /// [`crate::ground::GroundRefused`] says.
+    fn restore_grounds(
+        &self,
+        world: &World,
+        seat_count: u32,
+        made: crate::ground::Made,
+    ) -> Result<crate::ground::GroundTables, SnapshotError> {
+        use crate::ground::{GroundParts, GroundRefused, GroundTables, Limits};
+        let grid = crate::world::ground_grid_of(world.rules())
+            .ok_or(SnapshotError::OutOfRange("ground"))?;
+        let rooms = crate::world::ground_rooms_of(
+            world.rules(),
+            seat_count,
+            world.beacon_limit(),
+            world.unit_limit(),
+        );
+        let file = &self.ground;
+        let rows = |rows: &[(u8, GroundRow)]| {
+            rows.iter()
+                .map(|(seat, row)| (*seat, learnt_row(row)))
+                .collect()
+        };
+        let parts = GroundParts {
+            told: rows(&file.told),
+            queued: rows(&file.queued),
+            order: file.order.clone(),
+            seen: file.seen.clone(),
+            units: file.units.parts(&self.unit_id, "ground_units")?,
+            groups: file.groups.parts(&self.beacon_id, "ground_groups")?,
+        };
+        let [_, _, height] = world.rules().map_size_voxels();
+        let limits = Limits {
+            tick: self.tick,
+            height,
+            seats: seat_count,
+        };
+        let mut grounds = GroundTables::new(grid, made, rooms);
+        grounds
+            .restore(&parts, &limits)
+            .map_err(|refused| match refused {
+                GroundRefused::Ragged(what) => SnapshotError::Ragged(what),
+                GroundRefused::OutOfRange(what) | GroundRefused::OverRoom(what) => {
+                    SnapshotError::OutOfRange(what)
+                }
+            })?;
+        Ok(grounds)
+    }
+
+    /// The units' ways (M7's `sense1c-walk`), refused where no run writes them
+    /// ([`crate::pathing::ways::Ways::restore`]), for a row no unit holds, and
+    /// for a unit that is shut in with no word of since when.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`].
+    fn restore_ways(
+        &self,
+        world: &World,
+        seat_count: u32,
+        units: &UnitTable,
+    ) -> Result<crate::pathing::ways::Ways, SnapshotError> {
+        use crate::pathing::router::WalkState;
+        let file = &self.ways;
+        let parts = crate::pathing::ways::WaysParts {
+            closed: file.closed.clone(),
+            shut: file.shut.clone(),
+            news: file.news.clone(),
+            next: file.next.clone(),
+        };
+        let held =
+            |unit: u32| crate::ids::Row::new(unit).is_some_and(|row| units.id_of(row).is_some());
+        let named = file.closed.iter().chain(&file.shut).map(|(unit, _)| *unit);
+        let mut ways =
+            crate::pathing::ways::Ways::new(world.ways().borders(), world.unit_limit(), seat_count);
+        let restored = named.chain(file.news.iter().copied()).all(held)
+            && ways.restore(&parts, units.len(), self.tick)
+            && (0_u32..)
+                .zip(&self.unit_walk_state)
+                .filter(|(_, state)| **state == WalkState::Sealed.id())
+                .all(|(unit, _)| ways.shut_since(unit).is_some());
+        restored
+            .then_some(ways)
+            .ok_or(SnapshotError::OutOfRange("unit_ways"))
+    }
+
+    /// When each unit left and its last report (M7's `sense1b2`), refused
+    /// where no run could have written it: rows not ascending by unit or past
+    /// their room, a unit id the unit table never gave, a seat the match has not
+    /// got, a kind that is no unit's or a commander's, a byte that is no flag,
+    /// a tick not yet played or a last report before the unit left, a row that
+    /// does not agree with the unit table, which holds every unit not lost,
+    /// living, of the row's seat and kind, and no lost one living, and, in a
+    /// Push whose first tick is played, a living unit other than a commander
+    /// with no row. Outside a Push a unit may have none: one a host fielded
+    /// since the last is given its row as the next opens.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`], [`SnapshotError::OutOfRange`] and
+    /// [`SnapshotError::OverReportRoom`].
+    fn restore_last_reports(
+        &self,
+        world: &World,
+        seat_count: u32,
+        units: &UnitTable,
+    ) -> Result<crate::reports::LastReports, SnapshotError> {
+        const WHAT: &str = "last_reports";
+        let mut rows = Vec::with_capacity(self.last_reports.len());
+        for (unit, seat, kind, left, reported, at, lost) in &self.last_reports {
+            let lost = match lost {
+                0 => false,
+                1 => true,
+                _ => return Err(SnapshotError::Ragged(WHAT)),
+            };
+            let fielded = crate::tables::UnitKind::from_id(*kind)
+                .is_some_and(|kind| kind != crate::tables::UnitKind::Commander);
+            let living = units
+                .row_of(crate::tables::UnitId::new(*unit))
+                .ok()
+                .filter(|row| {
+                    units
+                        .hit_points()
+                        .get(row.index())
+                        .is_some_and(|hp| hp.is_alive())
+                });
+            let agrees = match living {
+                Some(row) => {
+                    !lost
+                        && units.seats().get(row.index()) == Some(seat)
+                        && units.kinds().get(row.index()) == Some(kind)
+                }
+                None => lost && given(units.ids(), *unit),
+            };
+            if !fielded || !agrees || left > reported || *reported > self.tick {
+                return Err(SnapshotError::OutOfRange(WHAT));
+            }
+            rows.push(crate::reports::LastReport {
+                unit: *unit,
+                seat: *seat,
+                kind: *kind,
+                left: *left,
+                reported: *reported,
+                at: at.map(Fx::from_raw),
+                lost,
+            });
+        }
+        // The pass that ends each tick of a Push gives every living unit its
+        // row, so a save that lacks one was not written by a run.
+        let kept =
+            self.match_phase == MatchPhase::Push.id() && self.tick > self.match_segment_started;
+        let missing = |index: usize, id: &u32| {
+            let living = units
+                .hit_points()
+                .get(index)
+                .is_some_and(|hp| hp.is_alive());
+            let seated = units
+                .seats()
+                .get(index)
+                .is_some_and(|seat| SeatId::new(*seat).is_some());
+            let commander =
+                units.kinds().get(index) == Some(&crate::tables::UnitKind::Commander.id());
+            living && seated && !commander && !rows.iter().any(|row| row.unit == *id)
+        };
+        if kept
+            && units
+                .ids()
+                .iter()
+                .enumerate()
+                .any(|(index, id)| missing(index, id))
+        {
+            return Err(SnapshotError::OutOfRange(WHAT));
+        }
+        let mut table = crate::world::last_reports_of(seat_count, world.unit_limit());
+        table.restore(rows).map_err(|refused| {
+            use crate::reports::LastReportsRefused;
+            match refused {
+                // Every living row names a unit of the unit table, once, so
+                // the rows of living units are within its ceiling.
+                LastReportsRefused::Ragged | LastReportsRefused::OverRoom { .. } => {
+                    SnapshotError::Ragged(WHAT)
+                }
+                LastReportsRefused::Unseated { .. } => SnapshotError::OutOfRange(WHAT),
+                LastReportsRefused::OverLostRoom { seat, rows, room } => {
+                    SnapshotError::OverReportRoom { seat, rows, room }
+                }
+            }
+        })?;
+        Ok(table)
+    }
+
+    /// The last report of each Stake that fell out of touch (M7's
+    /// `sense1b2-marks`), refused where no run could have written it: rows not
+    /// ascending by Stake or past their seat's room, a Stake id the beacon
+    /// table never gave, one that stands, one still in the table under another
+    /// seat, a seat the match has not got, or a last report not before the tick
+    /// the save was made on, since the Stake fell on a later tick than it.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`], [`SnapshotError::OutOfRange`] and
+    /// [`SnapshotError::OverFallenRoom`].
+    fn restore_fallen_stakes(
+        &self,
+        seat_count: u32,
+        beacons: &BeaconTable,
+    ) -> Result<crate::reports::FallenStakes, SnapshotError> {
+        const WHAT: &str = "fallen_stakes";
+        let mut rows = Vec::with_capacity(self.fallen_stakes.len());
+        for (beacon, seat, reported, at) in &self.fallen_stakes {
+            let fell = match beacons.row_of(crate::tables::BeaconId::new(*beacon)) {
+                // Its row is freed once its fall has settled, and until then
+                // it is its seat's.
+                Ok(row) => {
+                    !beacons.stands(row.index()) && beacons.seats().get(row.index()) == Some(seat)
+                }
+                Err(_) => given(beacons.ids(), *beacon),
+            };
+            if !fell || *reported >= self.tick {
+                return Err(SnapshotError::OutOfRange(WHAT));
+            }
+            rows.push(crate::reports::FallenStake {
+                beacon: *beacon,
+                seat: *seat,
+                reported: *reported,
+                at: at.map(Fx::from_raw),
+            });
+        }
+        let mut table = crate::world::fallen_stakes_of(seat_count);
+        table.restore(rows).map_err(|refused| {
+            use crate::reports::FallenStakesRefused;
+            match refused {
+                FallenStakesRefused::Ragged => SnapshotError::Ragged(WHAT),
+                FallenStakesRefused::Unseated { .. } => SnapshotError::OutOfRange(WHAT),
+                FallenStakesRefused::OverRoom { seat, rows, room } => {
+                    SnapshotError::OverFallenRoom { seat, rows, room }
+                }
+            }
+        })?;
+        Ok(table)
     }
 
     /// The per-seat kill-credit counters, unpacked from their fixed stride.
@@ -2362,6 +3755,114 @@ impl Snapshot {
             return Err(SnapshotError::Ragged("credit"));
         }
         Ok(credit)
+    }
+
+    /// A kin tag stands only where a run could have put one (M5's
+    /// `study1k`): on a live row, since freeing a row clears its tag, and,
+    /// for a unit, on a kind a fabricator makes, never on a commander. The
+    /// lengths are the tables' own check, and each byte `0` or `1` is
+    /// `flags`'.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`], naming the column.
+    fn check_kin_tags(&self) -> Result<(), SnapshotError> {
+        let commander = crate::tables::UnitKind::Commander.id();
+        let units = self
+            .unit_kin_tag
+            .iter()
+            .zip(self.unit_free.iter().zip(&self.unit_kind))
+            .all(|(tag, (free, kind))| *tag == 0 || (*free == 0 && *kind != commander));
+        if !units {
+            return Err(SnapshotError::OutOfRange("unit_kin_tag"));
+        }
+        let beacons = self
+            .beacon_kin_tag
+            .iter()
+            .zip(&self.beacon_free)
+            .all(|(tag, free)| *tag == 0 || *free == 0);
+        if !beacons {
+            return Err(SnapshotError::OutOfRange("beacon_kin_tag"));
+        }
+        Ok(())
+    }
+
+    /// A strip stands only where a run could have put one (M6's `tamp0`): on
+    /// a live structure row holding a finished gun that runs a rote, and, of
+    /// the beacons, on a seat's core alone, whose gun is its own. The lengths
+    /// are the tables' own check, and each byte `0` or `1` is `flags`'.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`], naming the column.
+    fn check_stripped(&self) -> Result<(), SnapshotError> {
+        let guns = self
+            .structure_stripped
+            .iter()
+            .zip(self.structure_free.iter().zip(&self.structure_building))
+            .zip(self.structure_kind.iter().zip(&self.structure_seat))
+            .all(|((stripped, (free, building)), (kind, seat))| {
+                *stripped == 0
+                    || (*free == 0
+                        && SeatId::new(*seat).is_some()
+                        && *building == 0
+                        && crate::tables::StructureKind::from_id(*kind)
+                            .and_then(crate::rote::Machine::of_kind)
+                            .is_some())
+            });
+        if !guns {
+            return Err(SnapshotError::OutOfRange("structure_stripped"));
+        }
+        // A seat's core is its lowest beacon id (`crate::power::core_of`).
+        let is_core = |seat: u8, id: u32| {
+            self.beacon_seat
+                .iter()
+                .zip(&self.beacon_id)
+                .all(|(other, other_id)| *other != seat || *other_id >= id)
+        };
+        let cores = self
+            .beacon_stripped
+            .iter()
+            .zip(&self.beacon_free)
+            .zip(self.beacon_seat.iter().zip(&self.beacon_id))
+            .all(|((stripped, free), (seat, id))| {
+                *stripped == 0 || (*free == 0 && is_core(*seat, *id))
+            });
+        if !cores {
+            return Err(SnapshotError::OutOfRange("beacon_stripped"));
+        }
+        Ok(())
+    }
+
+    /// Doubt stands only where the sim can have put it (M6's `tamp1`): on a
+    /// Stake that stands, since a fall takes its doubt with it, and no bench of a Stake in doubt holds loose proof,
+    /// since the mark voids it and a Stake in doubt is offline, which gathers
+    /// none. The lengths are the table's own check, and each byte `0` or `1`
+    /// is `flags`'.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`], naming the column.
+    fn check_doubt(&self) -> Result<(), SnapshotError> {
+        let possible = self
+            .beacon_in_doubt
+            .iter()
+            .zip(self.beacon_free.iter().zip(&self.beacon_hp))
+            .zip(&self.beacon_id)
+            .all(|((in_doubt, (free, hp)), id)| {
+                *in_doubt == 0
+                    || (*free == 0
+                        && *hp > 0
+                        && self
+                            .study_bench
+                            .iter()
+                            .all(|(_, beacon, _, _, loose)| beacon != id || *loose == 0))
+            });
+        if possible {
+            Ok(())
+        } else {
+            Err(SnapshotError::OutOfRange("beacon_in_doubt"))
+        }
     }
 
     /// Every byte-coded column names a value this build defines (S2's #116
@@ -2428,18 +3929,14 @@ impl Snapshot {
             ),
             (
                 // S3's `pred`: a structure's sighting names the kind of row it
-                // saw, and no other sighting names one.
+                // saw, and a unit's its own kind (M7's `sense1b3`).
                 "sighting_blueprint",
                 self.sighting_blueprint.len() == self.sighting_kind.len()
-                    && self.sighting_blueprint.iter().zip(&self.sighting_kind).all(
-                        |(blueprint, kind)| {
-                            if *kind == crate::knowledge::AssetKind::Structure.id() {
-                                row_kind(blueprint)
-                            } else {
-                                *blueprint == crate::tables::NO_BLUEPRINT
-                            }
-                        },
-                    ),
+                    && self
+                        .sighting_blueprint
+                        .iter()
+                        .zip(&self.sighting_kind)
+                        .all(|(blueprint, kind)| names_its_kind(*blueprint, *kind)),
             ),
         ];
         // A seat byte names a seat the file carries; a sighting's owner and a
@@ -2764,7 +4261,8 @@ impl Snapshot {
     /// chunks an edit changed, then the digest column checked against both.
     /// The map's **feature table** comes back with the pristine layer: it is a
     /// pure function of the same three inputs and is regenerated, never
-    /// carried (`crate::features`).
+    /// carried (`crate::features`); and so do the columns the seats' grounds
+    /// start as (`crate::ground`), read before any edit is laid over them.
     ///
     /// Separate from [`Snapshot::restore_into`] because it is the half of a
     /// restore that is about the *map* rather than about the tables, and
@@ -2774,16 +4272,7 @@ impl Snapshot {
         &self,
         world: &World,
         seat_count: u32,
-    ) -> Result<
-        (
-            VoxelStore,
-            ChunkDigests,
-            crate::features::FeatureTable,
-            crate::bore::Bore,
-            crate::terrain::GeneratedSurface,
-        ),
-        SnapshotError,
-    > {
+    ) -> Result<RestoredStore, SnapshotError> {
         if self.modified_chunk.len().saturating_mul(CHUNK_VOXELS) != self.modified_chunk_bytes.len()
         {
             return Err(SnapshotError::Ragged("modified_chunk"));
@@ -2794,6 +4283,9 @@ impl Snapshot {
         let bore = generated.bore;
         let surface = generated.surface;
         let mut voxels = generated.voxels;
+        let grid = crate::world::ground_grid_of(world.rules())
+            .ok_or(SnapshotError::OutOfRange("ground"))?;
+        let made = crate::world::made_columns(grid, &voxels, &surface, &features);
         for (slot, chunk) in self.modified_chunk.iter().enumerate() {
             let from = slot.saturating_mul(CHUNK_VOXELS);
             let to = from.saturating_add(CHUNK_VOXELS);
@@ -2825,7 +4317,14 @@ impl Snapshot {
             }
             chunk = chunk.saturating_add(1);
         }
-        Ok((voxels, chunks, features, bore, surface))
+        Ok(RestoredStore {
+            voxels,
+            chunks,
+            features,
+            bore,
+            generated: surface,
+            made,
+        })
     }
 
     /// Each beacon's Build settings and paid work (S2's `site`), the five
@@ -3122,8 +4621,9 @@ impl Snapshot {
 
     /// The rote table (S4's slice 1, version 18), checked before anything is
     /// written: the columns are one length, every row's beacon has a live
-    /// row, every reading and action is one this build defines, and the rows
-    /// are the ones a writer makes ([`crate::rote::RoteTable::restore`]).
+    /// row, every reading and action is one this build defines, every shot's
+    /// check fits its machine's gun, and the rows are the ones a writer makes
+    /// ([`crate::rote::RoteTable::restore`]).
     ///
     /// # Errors
     ///
@@ -3132,6 +4632,7 @@ impl Snapshot {
         &self,
         beacons: &BeaconTable,
         beacon_limit: u32,
+        rules: &crate::rules::RulesTable,
     ) -> Result<crate::rote::RoteTable, SnapshotError> {
         let n = self.rote_beacon.len();
         if self.rote_kind.len() != n || self.rote_reading.len() != n || self.rote_act.len() != n {
@@ -3161,10 +4662,26 @@ impl Snapshot {
                 .ok_or(SnapshotError::OutOfRange("rote_reading"))?;
             let act =
                 crate::rote::Act::from_id(*act).ok_or(SnapshotError::OutOfRange("rote_act"))?;
+            // M5: a shot held to a check its gun does not fit, which no
+            // install stores (`E0525`).
+            if let crate::rote::Act::Fire(shot) = act {
+                let fits = crate::rote::Machine::from_id(*kind)
+                    .is_some_and(|machine| shot.fits(machine, rules));
+                if !fits {
+                    return Err(SnapshotError::OutOfRange("rote_act"));
+                }
+            }
+            let card = crate::rote::Card { when, act };
+            // M6: a card that marks what the network marked, or fires at an
+            // unconfirmed contact, which no install stores (`E0531`); M7: nor
+            // one that does more than mark a structure in sight (`E0532`).
+            if card.misuses_a_mark() || card.acts_on_a_structure() {
+                return Err(SnapshotError::OutOfRange("rote_act"));
+            }
             rows.push(crate::rote::RoteRow {
                 beacon,
                 kind: *kind,
-                card: crate::rote::Card { when, act },
+                card,
             });
         }
         let mut table = crate::rote::RoteTable::with_room(crate::math::index::row(beacon_limit));
@@ -3283,6 +4800,197 @@ impl Snapshot {
         Ok(rows)
     }
 
+    /// The study table's rows (M5), each seat of the match's.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`] for what no run writes: a Stake, bench
+    /// or line of a seat past the match's (`study`); a Stake or bench at a
+    /// live beacon of another seat (`study_beacon`); a run longer than the
+    /// file's ticks (`study_run`); a line whose steps are not exactly the
+    /// licences its seat holds of it, in order (`study_step`); or a shell in
+    /// flight fired after the file's tick or landed before it
+    /// (`study_pending`). The table's own checks (order, lines, flags, steps,
+    /// a finished line's proof and rooms) run where the world restores it.
+    fn restore_study(
+        &self,
+        seat_count: u32,
+        beacons: &crate::tables::BeaconTable,
+        licences: &crate::licence::LicenceTable,
+    ) -> Result<crate::study::StudyParts, SnapshotError> {
+        self.check_study(seat_count, beacons, licences)?;
+        Ok(crate::study::StudyParts {
+            houses: self
+                .study_house
+                .iter()
+                .map(|(structure, line)| crate::study::HouseRow {
+                    structure: *structure,
+                    line: *line,
+                })
+                .collect(),
+            stakes: self
+                .study_stake
+                .iter()
+                .map(|(seat, beacon, run, flags)| crate::study::StakeRow {
+                    seat: *seat,
+                    beacon: *beacon,
+                    run: *run,
+                    flags: *flags,
+                })
+                .collect(),
+            benches: self
+                .study_bench
+                .iter()
+                .map(|(seat, beacon, line, kept, loose)| crate::study::BenchRow {
+                    seat: *seat,
+                    beacon: *beacon,
+                    line: *line,
+                    kept: *kept,
+                    loose: *loose,
+                })
+                .collect(),
+            lines: self
+                .study_line
+                .iter()
+                .map(
+                    |(seat, line, step, banked, entered)| crate::study::LineRow {
+                        seat: *seat,
+                        line: *line,
+                        step: *step,
+                        banked: *banked,
+                        entered: *entered,
+                    },
+                )
+                .collect(),
+            credits: self
+                .study_credit
+                .iter()
+                .map(|(machine, stranger)| crate::study::CreditRow {
+                    machine: *machine,
+                    stranger: *stranger,
+                })
+                .collect(),
+            pending: self
+                .study_pending
+                .iter()
+                .map(
+                    |(lands_at, firer, fired_at, stranger, beacon)| crate::study::PendingRow {
+                        lands_at: *lands_at,
+                        firer: *firer,
+                        fired_at: *fired_at,
+                        stranger: *stranger,
+                        beacon: *beacon,
+                    },
+                )
+                .collect(),
+        })
+    }
+
+    /// The study rows' agreement with the rest of the file
+    /// ([`Snapshot::restore_study`]'s errors).
+    fn check_study(
+        &self,
+        seat_count: u32,
+        beacons: &crate::tables::BeaconTable,
+        licences: &crate::licence::LicenceTable,
+    ) -> Result<(), SnapshotError> {
+        let seat_ok = |seat: u8| u32::from(seat) < seat_count;
+        if !self.study_stake.iter().all(|row| seat_ok(row.0))
+            || !self.study_bench.iter().all(|row| seat_ok(row.0))
+            || !self.study_line.iter().all(|row| seat_ok(row.0))
+        {
+            return Err(SnapshotError::OutOfRange("study"));
+        }
+        // A Stake keeps no run, and a bench no proof, for a beacon of another
+        // seat: a live beacon never changes seat. A beacon gone since the
+        // tick's pass is forgotten by the next one.
+        let of_its_seat = |seat: u8, beacon: u32| {
+            beacons
+                .row_of(crate::tables::BeaconId::new(beacon))
+                .ok()
+                .and_then(|row| beacons.seats().get(row.index()).copied())
+                .is_none_or(|owner| owner == seat)
+        };
+        if !self.study_stake.iter().all(|row| of_its_seat(row.0, row.1))
+            || !self.study_bench.iter().all(|row| of_its_seat(row.0, row.1))
+        {
+            return Err(SnapshotError::OutOfRange("study_beacon"));
+        }
+        if self
+            .study_stake
+            .iter()
+            .any(|row| row.2 > u64::from(self.tick))
+        {
+            return Err(SnapshotError::OutOfRange("study_run"));
+        }
+        // A finished line has entered everything it will: the Ledger zeroes
+        // its proof as it grants the last step, so a finished line holding
+        // proof is no row a run writes.
+        let finished_holds_proof = self.study_line.iter().any(|row| {
+            crate::study::Line::from_id(row.1)
+                .is_some_and(|line| usize::from(row.2) >= line.steps().len())
+                && (row.3 != 0 || row.4 != 0)
+        });
+        if finished_holds_proof {
+            return Err(SnapshotError::OutOfRange("study_line"));
+        }
+        // A shell fired on a challenge is one the shell table holds in
+        // flight: its gun, fire tick and landing tick name one row, and the
+        // Stake credited is its seat's own. Nothing else files one.
+        let in_flight = |row: &(u32, u32, u32, u32, u32)| {
+            let (lands_at, firer, fired_at, _, beacon) = *row;
+            lands_at >= self.tick
+                && fired_at <= self.tick
+                && fired_at <= lands_at
+                && self
+                    .shell_firer
+                    .iter()
+                    .zip(self.shell_fired_at.iter())
+                    .zip(self.shell_lands_at.iter())
+                    .zip(self.shell_seat.iter())
+                    .any(|(((who, when), lands), seat)| {
+                        *who == firer
+                            && *when == fired_at
+                            && *lands == lands_at
+                            && of_its_seat(*seat, beacon)
+                    })
+        };
+        if !self.study_pending.iter().all(in_flight) {
+            return Err(SnapshotError::OutOfRange("study_pending"));
+        }
+        // A line's step is how many of its licences the Ledger granted, in
+        // order, and the Ledger grants them nowhere else: so each seat holds
+        // exactly the line's first `step` licences, and no later one.
+        let mut seat: u8 = 0;
+        while u32::from(seat) < seat_count {
+            for line in crate::study::Line::ALL {
+                // A seat with no row for the line has granted none of it.
+                let step = match self
+                    .study_line
+                    .iter()
+                    .find(|row| row.0 == seat && row.1 == line.id())
+                {
+                    Some(row) => usize::from(row.2),
+                    None => 0,
+                };
+                let agrees = line.steps().iter().enumerate().all(|(index, licence)| {
+                    licences
+                        .held_by(crate::tables::SeatId::new(seat))
+                        .any(|held| held == *licence)
+                        == (index < step)
+                });
+                if !agrees {
+                    return Err(SnapshotError::OutOfRange("study_step"));
+                }
+            }
+            let Some(next) = seat.checked_add(1) else {
+                break;
+            };
+            seat = next;
+        }
+        Ok(())
+    }
+
     /// Every mark (S4's slice 3, Mark).
     ///
     /// # Errors
@@ -3291,57 +4999,84 @@ impl Snapshot {
     /// [`SnapshotError::OutOfRange`] for what no run writes: a seat past the
     /// match's, a poster that is a live beacon of another seat, a mark last
     /// seen before it was posted or after the file's tick, one Stake marking
-    /// one contact twice, or a seat over its room.
+    /// one contact twice, a seat over its room, a contact or a marking machine
+    /// the tables gainsay (`mark_agrees`).
     fn restore_marks(
         &self,
         beacons: &crate::tables::BeaconTable,
+        units: &UnitTable,
+        structures: &crate::tables::StructureTable,
         seat_count: u32,
     ) -> Result<Vec<crate::marks::MarkRow>, SnapshotError> {
+        const WHAT: &str = "mark";
         let n = self.mark_seat.len();
-        if self.mark_unit.len() != n
-            || self.mark_poster.len() != n
-            || self.mark_posted.len() != n
-            || self.mark_seen.len() != n
-        {
-            return Err(SnapshotError::Ragged("mark"));
+        let lengths = [
+            self.mark_contact.len(),
+            self.mark_contact_seat.len(),
+            self.mark_contact_kind.len(),
+            self.mark_poster.len(),
+            self.mark_marker.len(),
+            self.mark_at.len(),
+            self.mark_posted.len(),
+            self.mark_seen.len(),
+        ];
+        if lengths.iter().any(|length| *length != n) {
+            return Err(SnapshotError::Ragged(WHAT));
         }
         let mut rows: Vec<crate::marks::MarkRow> = Vec::with_capacity(n);
-        for ((((seat, unit), poster), posted), seen) in self
+        let columns = self
             .mark_seat
             .iter()
-            .zip(&self.mark_unit)
+            .zip(&self.mark_contact)
+            .zip(&self.mark_contact_seat)
+            .zip(&self.mark_contact_kind)
             .zip(&self.mark_poster)
+            .zip(&self.mark_marker)
+            .zip(&self.mark_at)
             .zip(&self.mark_posted)
-            .zip(&self.mark_seen)
+            .zip(&self.mark_seen);
+        for ((((((((seat, contact), contact_seat), kind), poster), marker), at), posted), seen) in
+            columns
         {
-            let poster = BeaconId::new(*poster);
+            let kind = crate::events::ContactKind::of_tag(
+                crate::knowledge::AssetId::new(*contact).tag(),
+                *kind,
+            )
+            .ok_or(SnapshotError::OutOfRange(WHAT))?;
+            let row = crate::marks::MarkRow {
+                seat: *seat,
+                contact: *contact,
+                contact_seat: *contact_seat,
+                kind,
+                poster: BeaconId::new(*poster),
+                marker: *marker,
+                at: at.map(Fx::from_raw),
+                posted: *posted,
+                seen: *seen,
+            };
             // A Stake freed after the mark pass of the file's tick leaves a
             // mark the next pass drops: a poster with no live row is a mark a
             // run writes, and one that names another seat's Stake is not.
             let of_seat = beacons
-                .row_of(poster)
-                .map_or(true, |row| beacons.seats().get(row.index()) == Some(seat));
+                .row_of(row.poster)
+                .map_or(true, |at| beacons.seats().get(at.index()) == Some(seat));
             let held = rows.iter().filter(|row| row.seat == *seat).count();
             if u32::from(*seat) >= seat_count
+                || u32::from(*contact_seat) >= seat_count
                 || !of_seat
                 || seen < posted
                 || *seen > self.tick
-                || rows
-                    .iter()
-                    .any(|row| row.seat == *seat && row.unit == *unit && row.poster == poster)
+                || rows.iter().any(|held| {
+                    (held.seat, held.contact, held.poster) == (*seat, *contact, row.poster)
+                })
                 || u32::try_from(held)
                     .ok()
                     .is_none_or(|held| held >= crate::marks::MARKS_PER_SEAT)
+                || !mark_agrees(&row, beacons, units, structures)
             {
-                return Err(SnapshotError::OutOfRange("mark"));
+                return Err(SnapshotError::OutOfRange(WHAT));
             }
-            rows.push(crate::marks::MarkRow {
-                seat: *seat,
-                unit: *unit,
-                poster,
-                posted: *posted,
-                seen: *seen,
-            });
+            rows.push(row);
         }
         Ok(rows)
     }
@@ -3380,34 +5115,76 @@ impl Snapshot {
         Ok(())
     }
 
+    /// Whether the raw asset id `machine` names a machine that runs a rote in
+    /// this file ([`crate::rote::Machine`]): a structure row in use whose kind
+    /// is a gun, or a beacon that is its seat's core, the seat's lowest
+    /// beacon id ([`crate::power::core_of`]).
+    fn names_a_machine(&self, machine: u32) -> bool {
+        let asset = crate::knowledge::AssetId::new(machine);
+        let index = asset.index();
+        match asset.tag() {
+            crate::knowledge::AssetId::TAG_STRUCTURE => self
+                .structure_id
+                .iter()
+                .zip(&self.structure_kind)
+                .zip(&self.structure_free)
+                .any(|((id, kind), free)| {
+                    *id == index
+                        && *free == 0
+                        && crate::tables::StructureKind::from_id(*kind)
+                            .and_then(crate::rote::Machine::of_kind)
+                            .is_some()
+                }),
+            crate::knowledge::AssetId::TAG_BEACON => {
+                let Some(seat) = self
+                    .beacon_id
+                    .iter()
+                    .zip(&self.beacon_seat)
+                    .find(|(id, _)| **id == index)
+                    .map(|(_, seat)| *seat)
+                else {
+                    return false;
+                };
+                self.beacon_id
+                    .iter()
+                    .zip(&self.beacon_seat)
+                    .filter(|(_, owner)| **owner == seat)
+                    .map(|(id, _)| *id)
+                    .min()
+                    == Some(index)
+            }
+            _ => false,
+        }
+    }
+
     fn restore_holdfast(
         &self,
         seat_count: usize,
     ) -> Result<crate::holdfast::HoldfastTable, SnapshotError> {
-        let n = self.challenge_sentry.len();
+        let n = self.challenge_machine.len();
         if self.challenge_unit.len() != n
             || self.challenge_since.len() != n
-            || self.skip_place.len() != self.skip_sentry.len()
+            || self.skip_place.len() != self.skip_machine.len()
         {
             return Err(SnapshotError::Ragged("holdfast"));
         }
         let challenges: Vec<crate::holdfast::ChallengeRow> = self
-            .challenge_sentry
+            .challenge_machine
             .iter()
             .zip(&self.challenge_unit)
             .zip(&self.challenge_since)
-            .map(|((sentry, unit), since)| crate::holdfast::ChallengeRow {
-                sentry: *sentry,
+            .map(|((machine, unit), since)| crate::holdfast::ChallengeRow {
+                machine: *machine,
                 unit: *unit,
                 since: *since,
             })
             .collect();
         let skips: Vec<crate::holdfast::SkipRow> = self
-            .skip_sentry
+            .skip_machine
             .iter()
             .zip(&self.skip_place)
-            .map(|(sentry, place)| crate::holdfast::SkipRow {
-                sentry: *sentry,
+            .map(|(machine, place)| crate::holdfast::SkipRow {
+                machine: *machine,
                 place: *place,
             })
             .collect();
@@ -3426,9 +5203,22 @@ impl Snapshot {
         if challenges.iter().any(|row| row.since > self.tick) {
             return Err(SnapshotError::OutOfRange("challenge_since"));
         }
+        // Only a machine that runs a rote challenges or is told a skip: a
+        // standing structure row of the file whose kind is a gun, or a
+        // seat's core (its lowest beacon id). A row naming anything else is
+        // no row a run writes.
+        if !challenges
+            .iter()
+            .all(|row| self.names_a_machine(row.machine))
+        {
+            return Err(SnapshotError::OutOfRange("challenge_machine"));
+        }
+        if !skips.iter().all(|row| self.names_a_machine(row.machine)) {
+            return Err(SnapshotError::OutOfRange("skip_machine"));
+        }
         let mut table = crate::holdfast::HoldfastTable::with_room(
             seat_count,
-            crate::math::index::row(crate::world::STRUCTURE_TABLE_ROOM),
+            crate::world::machine_room_of(seat_count),
         );
         table
             .restore(&self.holdfast_entered, &challenges, &skips)

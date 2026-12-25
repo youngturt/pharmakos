@@ -28,7 +28,10 @@ use pharmakos_sim::runner::MatchSettings;
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
 use pharmakos_sim::tables::{BeaconId, SeatId, StructureKind};
 use pharmakos_sim::world::{World, WorldConfig};
-use pharmakos_verifier::{FeatureKind, Input, KnownBeacon, KnownFeature, Ownership, Scope, verify};
+use pharmakos_verifier::{
+    Doubt, FeatureKind, Input, KnownBeacon, KnownFeature, Ownership, Roll, Scope, StakeHoldfast,
+    verify,
+};
 use std::path::PathBuf;
 
 fn rules() -> RulesTable {
@@ -298,10 +301,10 @@ fn a_haul_across_the_arc_is_warned_and_a_seam_nobody_mines_is_not() {
 /// the Sentry's row, naming the site.
 #[test]
 fn a_build_site_in_the_arc_is_warned() {
-    // An autocannon north of the Sentry; the core, which holds both, is west.
+    // A generator north of the Sentry; the core, which holds both, is west.
     let text = playbook(&visit(&format!(
         "{},{}",
-        target("autocannon", 84, 15, 0),
+        target("generator", 84, 15, 0),
         target("sentry", 86, 7, 0)
     )));
     let found = warned(&text);
@@ -323,6 +326,267 @@ fn a_build_site_in_the_arc_is_warned() {
         arc.fix.as_ref().map(|(title, _)| title.as_str()),
         Some("Turn the Sentry to face east")
     );
+}
+
+/// The kin rote of `machine` as the Fix writes it.
+fn kin_rote(machine: &str) -> String {
+    let stranger = if machine == "sentry" {
+        "unanswered_in_arc"
+    } else {
+        "unanswered_in_reach"
+    };
+    format!(
+        r#"{{"id":"{machine}.kin","machine":"{machine}","cards":[{{"label":"a stranger moves","when":{{"{stranger}":{{}}}},"act":{{"fire":{{}}}}}},{{"label":"a friend answers","when":{{"answered":{{}}}},"act":{{"hold_fire":{{}}}}}}]}}"#
+    )
+}
+
+/// The kin rote of `machine` as an install row: the Fix's own row.
+fn kin_row(machine: &str) -> String {
+    format!(r#"{{"install_rote":{{"rote":{}}}}}"#, kin_rote(machine))
+}
+
+/// Every gun's kin rote in the library is the rote the Ledger's Fix writes
+/// for that gun (decisions-log items 305 (4) and 306 (2)), card for card:
+/// the Fix writes the rote into its row, so a player who takes the Fix and
+/// one who installs the library's rote install the same cards.
+#[test]
+fn every_library_kin_rote_is_the_rote_the_fix_writes() {
+    use pharmakos_proto::gp::v1::Rote;
+    let library = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../library/rotes");
+    for machine in ["sentry", "autocannon", "mortar", "core"] {
+        let name = format!("{machine}.kin.jsonc");
+        let text = std::fs::read_to_string(library.join(&name)).expect("the library's rote");
+        let json = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let shipped: Rote = pharmakos_proto::json::decode(&json).expect("a rote");
+        let fixed: Rote = pharmakos_proto::json::decode(&kin_rote(machine)).expect("a rote");
+        assert_eq!(shipped, fixed, "{name}");
+    }
+}
+
+/// A world with no gun beside seat 0's core, the scope that names the core
+/// `b_01`, and the core's voxel.
+fn a_core_alone() -> (Vec<u8>, Scope, Voxel) {
+    let (snapshot, core, _, _) = a_world_with(None, false);
+    let scope = bare().with_beacon(own(
+        "b_01",
+        MandateKind::Build,
+        (core.x, core.y, core.z),
+        true,
+    ));
+    (snapshot, scope, core)
+}
+
+/// Every diagnostic of `codes` in a report, as [`Arc`]s.
+fn of_codes(report: &VerifyReport, codes: &[&str]) -> Vec<Arc> {
+    report
+        .diagnostics
+        .iter()
+        .filter(|found| codes.contains(&found.code.as_str()))
+        .map(|found| Arc {
+            code: found.code.clone(),
+            path: found.path.clone(),
+            message: found.message.clone(),
+            fix: found
+                .suggestions
+                .first()
+                .map(|fix| (fix.title.clone(), fix.json_patch.clone())),
+        })
+        .collect()
+}
+
+/// An autocannon fires every way round, so the core six columns from it is
+/// in its reach: `W0710` on the target, and the Fix installs the kin rote
+/// first in the visit. With that row the autocannon spares the seat's own,
+/// and nothing is warned.
+#[test]
+fn a_raised_autocannon_is_warned_on_its_reach_and_offered_its_kin_rote() {
+    let (snapshot, scope, core) = a_core_alone();
+    let rules = rules();
+    let gun = target("autocannon", core.x.saturating_add(6), core.y, 0);
+    let report = check(&playbook(&visit(&gun)), &scope, &snapshot, &rules);
+    let found = arcs(&report);
+    let arc = only(&found);
+    assert_eq!(arc.code, "W0710");
+    assert_eq!(
+        arc.path,
+        "/declarative/route/0/interface/rows/0/add_build_target/target"
+    );
+    assert!(
+        arc.message.starts_with(
+            "the autocannon this target raises, and your beacon b_01 may stand in its reach; \
+             an autocannon fires on whatever moves within its reach, your own units included,"
+        ),
+        "{}",
+        arc.message
+    );
+    assert_eq!(
+        arc.fix.clone(),
+        Some((
+            "Install `autocannon.kin` first in this visit: the autocannon challenges first and \
+             spares your units"
+                .to_owned(),
+            format!(
+                r#"[{{"op":"add","path":"/declarative/route/0/interface/rows/0","value":{}}}]"#,
+                kin_row("autocannon")
+            )
+        ))
+    );
+
+    let spared = check(
+        &playbook(&visit(&format!("{},{gun}", kin_row("autocannon")))),
+        &scope,
+        &snapshot,
+        &rules,
+    );
+    let left = of_codes(
+        &spared,
+        &["W0710", "W0711", "W0712", "W0713", "W0715", "I0008"],
+    );
+    assert!(left.is_empty(), "{:?}", said(&left));
+}
+
+/// The seat's core `b_01` entered by the Ledger, so a vouch row there is
+/// one the holdfast pass takes.
+fn entered(scope: Scope) -> Scope {
+    scope
+        .with_holdfast(
+            "b_01",
+            StakeHoldfast {
+                vouched: false,
+                entered: true,
+                roll: Roll::Off,
+                warded: false,
+                doubt: Doubt::Clear,
+            },
+        )
+        .expect("the core is in the scope")
+}
+
+/// The vouch press, as a row.
+const VOUCH: &str = r#"{"press":{"kind":"VOUCH"}}"#;
+
+/// A mortar's shell bursts: unspared it is warned on its reach and its
+/// shell's blast. Spared by its kin rote, whose firing card waits for a
+/// vouch, it holds its fire at an unkeyed Stake and nothing is said; once a
+/// vouch row lets that card fire it is noted (`I0008`), a step lower, since a
+/// shell aimed at a stranger may still burst over the seat's own.
+#[test]
+fn a_mortar_that_spares_its_own_is_noted_for_its_blast() {
+    let (snapshot, scope, core) = a_core_alone();
+    let scope = entered(scope);
+    let rules = rules();
+    let gun = target("mortar", core.x.saturating_add(6), core.y, 0);
+    let raw = check(&playbook(&visit(&gun)), &scope, &snapshot, &rules);
+    let found = arcs(&raw);
+    let arc = only(&found);
+    assert!(
+        arc.message.starts_with(
+            "the mortar this target raises, and your beacon b_01 may stand in its reach or its \
+             shell's blast; a mortar fires on whatever moves within its reach,"
+        ),
+        "{}",
+        arc.message
+    );
+    assert!(of_codes(&raw, &["I0008"]).is_empty());
+
+    let unkeyed = check(
+        &playbook(&visit(&format!("{},{gun}", kin_row("mortar")))),
+        &scope,
+        &snapshot,
+        &rules,
+    );
+    let quiet = of_codes(
+        &unkeyed,
+        &["W0710", "W0711", "W0712", "W0713", "W0715", "I0008"],
+    );
+    assert!(quiet.is_empty(), "{:?}", said(&quiet));
+
+    let spared = check(
+        &playbook(&visit(&format!("{VOUCH},{},{gun}", kin_row("mortar")))),
+        &scope,
+        &snapshot,
+        &rules,
+    );
+    assert!(arcs(&spared).is_empty(), "{:?}", said(&arcs(&spared)));
+    let notes = of_codes(&spared, &["I0008"]);
+    let note = only(&notes);
+    assert_eq!(
+        note.path,
+        "/declarative/route/0/interface/rows/2/add_build_target/target"
+    );
+    assert!(
+        note.message.starts_with(
+            "the mortar this target raises runs a rote that spares your units, but your beacon \
+             b_01 may lie in its reach or its shell's blast;"
+        ),
+        "{}",
+        note.message
+    );
+    assert_eq!(note.fix, None);
+}
+
+/// An autocannon that stands is read from the snapshot as a Sentry is: at the
+/// root, on its reach, with the Fix that recycles it.
+#[test]
+fn a_standing_autocannon_is_read_and_offered_its_recycle() {
+    let (snapshot, core, _, gun) = a_world_with(Some(StructureKind::Autocannon), false);
+    let scope = bare().with_beacon(own(
+        "b_01",
+        MandateKind::Build,
+        (core.x, core.y, core.z),
+        true,
+    ));
+    let idle = playbook(r#"{"label":"wait","hold":{"ms":1000}}"#);
+    let found = arcs(&check(&idle, &scope, &snapshot, &rules()));
+    let arc = only(&found);
+    assert_eq!((arc.code.as_str(), arc.path.as_str()), ("W0710", ""));
+    assert!(
+        arc.message.starts_with(&format!(
+            "your autocannon at ({}, {}, {}), and your beacon b_01 may stand in its reach;",
+            gun.x, gun.y, gun.z
+        )),
+        "{}",
+        arc.message
+    );
+    assert_eq!(
+        arc.fix.as_ref().map(|(title, _)| title.as_str()),
+        Some("Recycle the autocannon: visit its beacon first and take it down")
+    );
+}
+
+/// The core's gun stands down until a row installs a rote that fires there
+/// (decisions-log item 303): then its own beacon is in its reach, warned at
+/// the root with no Fix, since a core is no structure to recycle.
+#[test]
+fn a_cores_gun_is_warned_only_once_a_row_installs_a_rote_that_fires() {
+    let (snapshot, scope, _) = a_core_alone();
+    let rules = rules();
+    let idle = playbook(r#"{"label":"wait","hold":{"ms":1000}}"#);
+    let quiet = arcs(&check(&idle, &scope, &snapshot, &rules));
+    assert!(quiet.is_empty(), "{:?}", said(&quiet));
+
+    let fire = r#"{"install_rote":{"rote":{"id":"core.fire","machine":"core","cards":[{"label":"anything moves","when":{"motion_in_reach":{}},"act":{"fire":{}}}]}}}"#;
+    let found = arcs(&check(&playbook(&visit(fire)), &scope, &snapshot, &rules));
+    let arc = only(&found);
+    assert_eq!((arc.code.as_str(), arc.path.as_str()), ("W0710", ""));
+    assert!(
+        arc.message.starts_with("your core's gun at ("),
+        "{}",
+        arc.message
+    );
+    assert!(
+        arc.message.contains(
+            "and your beacon b_01 may stand in its reach; a core's gun fires on whatever moves \
+             within its reach,"
+        ),
+        "{}",
+        arc.message
+    );
+    assert_eq!(arc.fix, None);
 }
 
 /// Where every other facing holds something the warning carries no Fix.
@@ -552,6 +816,13 @@ fn a_world_with_a_standing_sentry() -> (Vec<u8>, Voxel, Voxel) {
 /// homed to the core: the snapshot, the core, the second beacon and the
 /// Sentry.
 fn a_world_with_a_second_beacon(second: bool) -> (Vec<u8>, Voxel, Voxel, Voxel) {
+    a_world_with(Some(StructureKind::Sentry), second)
+}
+
+/// [`a_world_with_a_second_beacon`] with a gun of `gun`'s kind, or none,
+/// eight columns south of the core: the snapshot, the core, the second
+/// beacon and the gun's voxel (where it stands, or would).
+fn a_world_with(gun: Option<StructureKind>, second: bool) -> (Vec<u8>, Voxel, Voxel, Voxel) {
     let config = WorldConfig {
         match_seed: 0x00F1_2E00_C0DE_0001,
         seats: 2,
@@ -575,9 +846,11 @@ fn a_world_with_a_second_beacon(second: bool) -> (Vec<u8>, Voxel, Voxel, Voxel) 
         .expect("its place")
         .map(Fx::floor_voxels);
     let stand = world.standing_point([x, y.saturating_sub(8), 0]);
-    world
-        .raise_structure(SeatId::new(0), core, StructureKind::Sentry, stand)
-        .expect("room for a Sentry");
+    if let Some(gun) = gun {
+        world
+            .raise_structure(SeatId::new(0), core, gun, stand)
+            .expect("room for the gun");
+    }
     let place = world.standing_point([x.saturating_add(20), y, 0]);
     if second {
         world
@@ -1068,4 +1341,615 @@ fn a_recycle_reads_the_snapshots_structures() {
     assert!(!standing.iter().any(|code| code == "W0503"), "{standing:?}");
     let empty = codes(sentry.x.saturating_add(3), sentry.y.saturating_add(3));
     assert!(empty.iter().any(|code| code == "W0503"), "{empty:?}");
+}
+
+/// A shot that takes a marked contact first needs Commissioned (M5): at a
+/// Stake this playbook only vouches the card never acts, so the mortar spares
+/// the seat's own; a commission row there wakes it, and the arc is warned.
+#[test]
+fn a_commission_row_wakes_a_marked_first_shot_and_is_warned() {
+    let (snapshot, scope, core) = a_core_alone();
+    let scope = entered(scope);
+    let rules = rules();
+    let rote = r#"{"install_rote":{"rote":{"id":"mortar.marked","machine":"mortar","cards":[{"label":"marked first","when":{"motion_in_reach":{}},"act":{"fire":{"choose":"MARKED_FIRST"}}}]}}}"#;
+    let gun = target("mortar", core.x.saturating_add(6), core.y, 0);
+    let vouched = check(
+        &playbook(&visit(&format!("{VOUCH},{rote},{gun}"))),
+        &scope,
+        &snapshot,
+        &rules,
+    );
+    assert!(arcs(&vouched).is_empty(), "{:?}", said(&arcs(&vouched)));
+    let commissioned = check(
+        &playbook(&visit(&format!(
+            r#"{VOUCH},{{"press":{{"kind":"COMMISSION"}}}},{rote},{gun}"#
+        ))),
+        &scope,
+        &snapshot,
+        &rules,
+    );
+    assert!(
+        !arcs(&commissioned).is_empty(),
+        "{:?}",
+        commissioned
+            .diagnostics
+            .iter()
+            .map(|d| (d.code.clone(), d.path.clone()))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// A mortar whose rote holds no card that fires stands down: it spares the
+/// seat's own and fires at nothing, so its shell bursts over nobody and no
+/// note is said, vouched or not.
+#[test]
+fn a_mortar_that_stands_down_is_not_noted() {
+    let (snapshot, scope, core) = a_core_alone();
+    let scope = entered(scope);
+    let quiet = r#"{"install_rote":{"rote":{"id":"mortar.quiet","machine":"mortar","cards":[{"label":"hold","when":{"answered":{}},"act":{"hold_fire":{}}}]}}}"#;
+    let gun = target("mortar", core.x.saturating_add(6), core.y, 0);
+    let report = check(
+        &playbook(&visit(&format!("{VOUCH},{quiet},{gun}"))),
+        &scope,
+        &snapshot,
+        &rules(),
+    );
+    let said_here = of_codes(
+        &report,
+        &["W0710", "W0711", "W0712", "W0713", "W0715", "I0008"],
+    );
+    assert!(said_here.is_empty(), "{:?}", said(&said_here));
+}
+
+/// The basic Sentry rote, which fires on whatever moves in its arc.
+const SENTRY_BASIC: &str = r#"{"id":"sentry.basic","machine":"sentry","cards":[{"label":"anything that moves","when":{"motion_in_arc":{}},"act":{"fire":{}}}]}"#;
+
+/// A turn whose own row installs the rote that fires on the seat's own
+/// units, with every facing holding a beacon of the seat's so that no turn
+/// clears it: a kin row added first in the visit would be followed by that
+/// rote, which changes nothing, so the Fix puts the kin rote in that row's
+/// place.
+#[test]
+fn a_turn_whose_own_row_installs_a_rote_that_fires_on_its_own_is_offered_the_kin_rote_in_place() {
+    let (snapshot, scope, sentry) = two_beacons();
+    // The core stands north of the Sentry; three more beacons ring it.
+    let ring = |id: &str, dx: i32, dy: i32| {
+        own(
+            id,
+            MandateKind::Build,
+            (
+                sentry.x.saturating_add(dx),
+                sentry.y.saturating_add(dy),
+                sentry.z,
+            ),
+            false,
+        )
+    };
+    let scope = scope
+        .with_beacon(ring("b_03", 10, 0))
+        .with_beacon(ring("b_04", -10, 0))
+        .with_beacon(ring("b_05", 0, -10));
+    let rules = rules();
+    let row = |turns: u32| {
+        format!(
+            r#"{{"install_rote":{{"rote":{SENTRY_BASIC},"turn":{{"tower":{{"x":{},"y":{},"z":{}}},"rotation_quarter_turns":{turns}}}}}}}"#,
+            sentry.x, sentry.y, sentry.z
+        )
+    };
+    let turned = "/declarative/route/0/interface/rows/0/install_rote/turn/rotation_quarter_turns";
+    let warned: Vec<Arc> = (0..4)
+        .flat_map(|turns| {
+            arcs(&check(
+                &playbook(&visit_at(r#"{"beacon_id":"b_01"}"#, &row(turns))),
+                &scope,
+                &snapshot,
+                &rules,
+            ))
+        })
+        .filter(|arc| arc.path == turned)
+        .collect();
+    let arc = warned.first().expect("some facing of the turn is warned");
+    let (title, patch) = arc.fix.clone().expect("the in-place Fix");
+    assert_eq!(
+        title,
+        "Install `sentry.kin` in this row in place of its rote: the Sentry challenges first and \
+         spares your units"
+    );
+    assert!(
+        patch.starts_with(
+            r#"[{"op":"add","path":"/declarative/route/0/interface/rows/0/install_rote/rote","value":{"id":"sentry.kin","#
+        ),
+        "{patch}"
+    );
+}
+
+/// A gun raised at a visit the file leaves to the Push (a selector) has a
+/// home the Push binds: the kin rote's Fix would land at a Stake the Ledger
+/// cannot name, so the warning carries none.
+#[test]
+fn a_gun_raised_at_a_chosen_beacon_is_warned_with_no_kin_fix() {
+    let (snapshot, scope, core) = a_core_alone();
+    let gun = target("autocannon", core.x.saturating_add(6), core.y, 0);
+    let found = arcs(&check(
+        &playbook(&visit_at(r#"{"safest":{}}"#, &gun)),
+        &scope,
+        &snapshot,
+        &rules(),
+    ));
+    for arc in &found {
+        assert_eq!(arc.fix, None, "{:?}", said(&found));
+    }
+}
+
+/// A recycle row on the core's own column takes nothing down: the core is
+/// no structure. An armed core's gun stays warned beside it.
+#[test]
+fn a_recycle_on_the_cores_column_leaves_an_armed_core_warned() {
+    let (snapshot, scope, core) = a_core_alone();
+    let fire = r#"{"install_rote":{"rote":{"id":"core.fire","machine":"core","cards":[{"label":"anything moves","when":{"motion_in_reach":{}},"act":{"fire":{}}}]}}}"#;
+    let recycle = format!(
+        r#"{{"recycle_structure":{{"structure":{{"x":{},"y":{},"z":{}}}}}}}"#,
+        core.x, core.y, core.z
+    );
+    let found = arcs(&check(
+        &playbook(&visit(&format!("{fire},{recycle}"))),
+        &scope,
+        &snapshot,
+        &rules(),
+    ));
+    let arc = only(&found);
+    assert_eq!((arc.code.as_str(), arc.path.as_str()), ("W0710", ""));
+    assert!(
+        arc.message.starts_with("your core's gun at ("),
+        "{}",
+        arc.message
+    );
+}
+
+// ---------------------------------------------------------------------------
+// One list of guns: a gun raised in place of a recycled one
+// ---------------------------------------------------------------------------
+
+/// The five codes this pass raises on a gun.
+const ARC_CODES: [&str; 5] = ["W0710", "W0711", "W0712", "W0713", "W0715"];
+
+/// [`scope`]'s two beacons as a frozen snapshot, `b_01` its row 1 and `b_02`
+/// its row 2, with one gun of `kind` standing at the column `at`, facing
+/// north, homed to the beacon `home`.
+fn standing_at(kind: StructureKind, at: (i16, i16), home: u32) -> Vec<u8> {
+    let raw = |voxels: i16| Fx::from_voxels(voxels).raw();
+    let place = |x: i16, y: i16, z: i16| [raw(x), raw(y), raw(z)];
+    Snapshot {
+        version: SNAPSHOT_VERSION,
+        match_seed: 0x0102_0304_0506_0708,
+        tick: 3_600,
+        beacon_id: vec![1, 2],
+        beacon_seat: vec![0, 0],
+        beacon_hp: vec![100, 100],
+        beacon_free: vec![0, 0],
+        beacon_ordinal: vec![0, 1],
+        beacon_pressed: vec![0, 0],
+        beacon_pos: [place(80, 11, 55), place(100, 20, 58)].concat(),
+        structure_kind: vec![kind.id()],
+        structure_seat: vec![0],
+        structure_free: vec![0],
+        structure_hp: vec![100],
+        structure_home: vec![home],
+        structure_rotation: vec![0],
+        structure_ruined_at: vec![pharmakos_sim::tables::NOT_RUINED],
+        structure_pos: place(at.0, at.1, 55).to_vec(),
+        structure_stripped: vec![0],
+        ..Snapshot::default()
+    }
+    .to_bytes()
+    .expect("the snapshot encodes")
+}
+
+/// A row that recycles the structure on the column `(x, y)`.
+fn recycle(x: i32, y: i32) -> String {
+    format!(r#"{{"recycle_structure":{{"structure":{{"x":{x},"y":{y},"z":55}}}}}}"#)
+}
+
+/// A Sentry raised in place of a gun the route recycles is read as any raised
+/// gun is, for each warning this pass raises: in the recycle's own visit or a
+/// later one, on the facing its own target writes. A target written before
+/// the recycle waits on a claimed column and goes with the old gun, and the
+/// recycle alone leaves nothing to warn of.
+#[test]
+fn a_gun_raised_in_place_of_a_recycled_one_is_read_by_every_arc_warning() {
+    let cable = r#"{"add_build_target":{"target":{"blueprint_id":"cable","anchor":{"beacon_anchor":{"beacon_id":"b_01"}},"cable_to":{"beacon_id":"b_02"}}}}"#;
+    let to_the_mine = walk_to("b_02");
+    let generator = target("generator", 84, 15, 0);
+    let (shipped, fires) = (rules(), rules_that_fire_on_the_keybearer());
+    // The code; the Sentry's column, the facing that is warned on and one that
+    // is not; and what else the file writes: a row, a step and the rules.
+    for (code, (x, y), turns, clear, row, step, rules) in [
+        ("W0710", (88_i16, 11_i16), 3, 0, None, None, &shipped),
+        ("W0711", (98, 24), 1, 3, None, None, &shipped),
+        ("W0712", (92, 22), 2, 0, None, Some(&to_the_mine), &fires),
+        (
+            "W0713",
+            (86, 7),
+            0,
+            1,
+            Some(generator.as_str()),
+            None,
+            &shipped,
+        ),
+        ("W0715", (92, 22), 2, 0, Some(cable), None, &shipped),
+    ] {
+        let stood = standing_at(StructureKind::Autocannon, (x, y), 1);
+        let (x, y) = (i32::from(x), i32::from(y));
+        let gone = recycle(x, y);
+        let raised = |turns: u32| target("sentry", x, y, turns);
+        let found = |visits: &[Vec<&str>]| {
+            let mut steps: Vec<String> = visits
+                .iter()
+                .enumerate()
+                .map(|(index, rows)| visit_as(&format!("visit_{index}"), &rows.join(",")))
+                .collect();
+            steps.extend(step.cloned());
+            let report = check(&playbook(&steps.join(",")), &scope(), &stood, rules);
+            of_codes(&report, &ARC_CODES)
+        };
+        let new = raised(turns);
+        let rows = |rows: &[&'static str]| rows.to_vec();
+        let mut one: Vec<&str> = rows(&[]);
+        one.extend(row);
+        one.extend([gone.as_str(), new.as_str()]);
+        let at = one.len() - 1;
+        let in_one = found(&[one]);
+        let arc = only(&in_one);
+        assert_eq!(arc.code, code);
+        assert_eq!(
+            arc.path,
+            format!(
+                "/declarative/route/0/interface/rows/{at}/add_build_target/target/rotation_quarter_turns"
+            ),
+            "{code}"
+        );
+        assert!(
+            arc.message.starts_with("the Sentry this target raises"),
+            "{code}: {}",
+            arc.message
+        );
+
+        let mut first: Vec<&str> = row.into_iter().collect();
+        first.push(gone.as_str());
+        let later = found(&[first.clone(), vec![new.as_str()]]);
+        assert_eq!(only(&later).code, code, "in a later visit");
+
+        let turned_clear = raised(clear);
+        let mut clear_of_it = first.clone();
+        clear_of_it.push(turned_clear.as_str());
+        let alone = found(&[first.clone()]);
+        assert!(alone.is_empty(), "{code}, gone: {:?}", said(&alone));
+        let faces_away = found(&[clear_of_it]);
+        assert!(
+            !faces_away.iter().any(|arc| arc.code == code),
+            "{code}, facing away: {:?}",
+            said(&faces_away)
+        );
+        let mut before: Vec<&str> = row.into_iter().collect();
+        before.extend([new.as_str(), gone.as_str()]);
+        let before = found(&[before]);
+        assert!(before.is_empty(), "{code}, before: {:?}", said(&before));
+    }
+}
+
+/// A turn before the recycle turns the old Sentry, which goes: neither it nor
+/// a Sentry a rule's response may raise there later is read on that facing.
+#[test]
+fn a_turn_of_a_recycled_sentry_is_not_read() {
+    let stood = standing_at(StructureKind::Sentry, (88, 11), 1);
+    let steps = format!(
+        "{},{}",
+        visit_as("turn", &turn(88, 11, 3)),
+        visit_as("take_down", &recycle(88, 11))
+    );
+    let found = |text: &str| of_codes(&check(text, &scope(), &stood, &rules()), &ARC_CODES);
+    let turned = found(&playbook(&visit_as("turn", &turn(88, 11, 3))));
+    assert_eq!(only(&turned).code, "W0710", "the core, west of it");
+    let gone = found(&playbook(&steps));
+    assert!(gone.is_empty(), "{:?}", said(&gone));
+
+    let ruled = |turns: u32| {
+        let response = visit_as("raise", &target("sentry", 88, 11, turns));
+        let rule = format!(
+            r#""declarative":{{"handlers":[{{"id":"again","when":{{"cmdr_hp_pct":{{"cmp":"LE","pct":40}}}},"body":[{response}],"resume":"CONTINUE","cooldown_ms":30000,"max_fires":1}}],"#
+        );
+        found(&playbook(&steps).replacen(r#""declarative":{"#, &rule, 1))
+    };
+    let north = ruled(0);
+    assert!(north.is_empty(), "{:?}", said(&north));
+    assert!(
+        only(&ruled(3)).path.starts_with("/declarative/handlers/0/"),
+        "the new Sentry's own facing is read"
+    );
+}
+
+/// A Stake the route recycles takes its guns and its Build list with it, and
+/// frees their columns: a gun it raised or had is not warned on, and one
+/// another Stake raises there after it is.
+#[test]
+fn a_recycled_stakes_guns_go_with_it() {
+    let stood = standing_at(StructureKind::Autocannon, (88, 11), 2);
+    let found = |steps: &[String]| {
+        let report = check(&playbook(&steps.join(",")), &scope(), &stood, &rules());
+        of_codes(&report, &["W0710"])
+    };
+    let at_mine = |rows: &str| visit_at(r#"{"beacon_id":"b_02"}"#, rows);
+    let wait = String::from(r#"{"label":"wait","hold":{"ms":1000}}"#);
+    assert_eq!(only(&found(&[wait])).path, "", "the standing autocannon");
+    let gone = at_mine(r#"{"recycle":{}}"#);
+    let after = found(std::slice::from_ref(&gone));
+    assert!(after.is_empty(), "{:?}", said(&after));
+    let listed = at_mine(&format!(
+        r#"{},{{"recycle":{{}}}}"#,
+        target("autocannon", 104, 18, 0)
+    ));
+    let listed = found(&[listed]);
+    assert!(listed.is_empty(), "{:?}", said(&listed));
+    let again = found(&[gone, visit_as("raise", &target("sentry", 88, 11, 3))]);
+    assert_eq!(
+        only(&again).path,
+        "/declarative/route/1/interface/rows/0/add_build_target/target/rotation_quarter_turns"
+    );
+}
+
+/// The JSON Pointer of the facing the `row`th row of the route's step `step`
+/// writes in an added target.
+fn added(step: usize, row: usize) -> String {
+    format!(
+        "/declarative/route/{step}/interface/rows/{row}/add_build_target/target/rotation_quarter_turns"
+    )
+}
+
+/// The path of each `W0710` of a file the Ledger would seal.
+fn beacons_in_reach(steps: &[String], scope: &Scope, snapshot: &[u8]) -> Vec<String> {
+    let report = check(&playbook(&steps.join(",")), scope, snapshot, &rules());
+    assert!(report.qualifies, "{:?}", report.diagnostics);
+    of_codes(&report, &["W0710"])
+        .into_iter()
+        .map(|arc| arc.path)
+        .collect()
+}
+
+/// A Stake placed on the column of one the route has recycled is a new one:
+/// its own Build list is read, and by no rote the old Stake's rows installed.
+#[test]
+fn a_stake_placed_on_a_recycled_stakes_column_is_a_new_one() {
+    let gone = visit_at(r#"{"beacon_id":"b_02"}"#, r#"{"recycle":{}}"#);
+    let place = |x: i32, turns: u32| {
+        format!(
+            r#"{{"label":"place","place_beacon":{{"at":{{"voxel":{{"x":{x},"y":20,"z":58}}}},"initial":{{"mandate":{{"build":{{"targets":[{{"blueprint_id":"sentry","anchor":{{"voxel":{{"x":94,"y":14,"z":55}}}},"rotation_quarter_turns":{turns}}}]}}}}}}}}}}"#
+        )
+    };
+    let stood = standing_at(StructureKind::Autocannon, (120, 40), 1);
+    for x in [100, 101] {
+        let found = beacons_in_reach(&[gone.clone(), place(x, 3)], &scope(), &stood);
+        assert_eq!(
+            found,
+            [
+                "/declarative/route/1/place_beacon/initial/mandate/build/targets/0/rotation_quarter_turns"
+            ],
+            "placed at x {x}"
+        );
+    }
+}
+
+/// A row that takes down a gun the file raised leaves neither its warning nor
+/// its claim on the column: on a column a gun stood on or an empty one, the
+/// gun raised last is the one read. In the visit that raises it nothing
+/// stands to recycle, so the gun is left.
+#[test]
+fn a_raised_gun_the_route_recycles_is_not_read() {
+    let gone = recycle(88, 11);
+    let west = target("sentry", 88, 11, 3);
+    let north = target("sentry", 88, 11, 0);
+    for (stood, first) in [
+        (
+            standing_at(StructureKind::Autocannon, (88, 11), 1),
+            format!("{gone},"),
+        ),
+        (empty_snapshot(), String::new()),
+    ] {
+        let last = usize::from(!first.is_empty());
+        let found = |first_turn: &str, second: &str| {
+            let steps = [
+                visit_as("raise", &format!("{first}{first_turn}")),
+                visit_as("again", second),
+            ];
+            beacons_in_reach(&steps, &scope(), &stood)
+        };
+        assert_eq!(found(&west, &turn(200, 60, 0)), [added(0, last)]);
+        assert!(found(&west, &gone).is_empty());
+        assert_eq!(found(&north, &format!("{gone},{west}")), [added(1, 1)]);
+        assert!(found(&west, &format!("{gone},{north}")).is_empty());
+
+        let at_once = [visit_as("raise", &format!("{first}{west},{gone}"))];
+        assert_eq!(
+            beacons_in_reach(&at_once, &scope(), &stood),
+            [added(0, last)]
+        );
+    }
+}
+
+/// [`standing_at`], its gun standing for a Build target of its Stake's.
+fn linked(kind: StructureKind, at: (i16, i16), home: u32) -> Vec<u8> {
+    let mut snapshot =
+        Snapshot::from_bytes(&standing_at(kind, at, home)).expect("the snapshot decodes");
+    snapshot.structure_id = vec![7];
+    snapshot.target_beacon = vec![home];
+    snapshot.target_kind = vec![pharmakos_sim::tables::TargetKind::Build.id()];
+    snapshot.target_built = vec![7];
+    snapshot.target_feature = vec![pharmakos_sim::targeting::NO_FEATURE];
+    snapshot.to_bytes().expect("the snapshot encodes")
+}
+
+/// A `set_mandate` or `set_mandate_settings` row whose Build list is
+/// `targets`, each a blueprint, its anchor and its facing.
+fn build_list(row: &str, targets: &[(&str, &str, u32)]) -> String {
+    let targets: Vec<String> = targets
+        .iter()
+        .map(|(blueprint, anchor, turns)| {
+            format!(
+                r#"{{"blueprint_id":"{blueprint}","anchor":{anchor},"rotation_quarter_turns":{turns}}}"#
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"{row}":{{"build":{{"targets":[{}]}}}}}}"#,
+        targets.join(",")
+    )
+}
+
+const ON_IT: &str = r#"{"voxel":{"x":88,"y":11,"z":55}}"#;
+const ELSEWHERE: &str = r#"{"voxel":{"x":84,"y":15,"z":55}}"#;
+
+/// The sim recycles what a dropped Build target stands for, so a settings row
+/// whose list drops a gun's target, or writes another kind on its column, and
+/// a `remove_build_target` row each take the gun down: the old gun is not
+/// warned on, and the one raised in its place is.
+#[test]
+fn a_gun_whose_target_the_route_drops_is_recycled() {
+    let stood = linked(StructureKind::Mortar, (88, 11), 1);
+    let edit = |targets: &[(&str, &str, u32)]| build_list("set_mandate_settings", targets);
+    let remove = format!(r#"{{"remove_build_target":{{"anchor":{ON_IT}}}}}"#);
+    let found = |rows: &str| beacons_in_reach(&[visit(rows)], &scope(), &stood);
+    let listed = |index: usize| {
+        format!(
+            "/declarative/route/0/interface/rows/0/set_mandate_settings/build/targets/{index}/rotation_quarter_turns"
+        )
+    };
+
+    let generator = ("generator", ELSEWHERE, 0);
+    assert!(found(&edit(&[generator])).is_empty(), "dropped");
+    assert_eq!(
+        found(&edit(&[generator, ("sentry", ON_IT, 3)])),
+        [listed(1)],
+        "another kind on its column"
+    );
+    assert!(found(&edit(&[("sentry", ON_IT, 0)])).is_empty());
+    assert!(found(&remove).is_empty(), "removed");
+    assert_eq!(
+        found(&format!("{remove},{}", target("sentry", 88, 11, 3))),
+        [added(0, 1)]
+    );
+    // A gun the file raises goes the same way, in its own visit too.
+    let raised = target("sentry", 90, 11, 3);
+    let removed = r#"{"remove_build_target":{"anchor":{"voxel":{"x":90,"y":11,"z":55}}}}"#;
+    assert!(found(&format!("{remove},{raised},{removed}")).is_empty());
+    assert!(found(&format!("{raised},{}", edit(&[generator]))).is_empty());
+}
+
+/// Where the sim is not sure to recycle the gun, it is warned on as it stands:
+/// its target is written again, or may be by a target the Push places; the row
+/// is at another Stake, or its list at one the file does not name; the gun
+/// stands for no target, as after a change of mandate; the removal names a
+/// feature its target is not bound to; or the row is in a rule's response.
+#[test]
+fn a_gun_whose_target_may_stay_is_still_warned() {
+    let stood = linked(StructureKind::Mortar, (88, 11), 1);
+    let edit = |targets: &[(&str, &str, u32)]| build_list("set_mandate_settings", targets);
+    let generator = ("generator", ELSEWHERE, 0);
+    let dropped = edit(&[generator]);
+    let core = r#"{"beacon_id":"b_01"}"#;
+    let scope = scope().with_feature(KnownFeature {
+        feature_id: "vent_88_11".to_owned(),
+        kind: FeatureKind::Vent,
+        grade: Richness::Standard,
+        x: 88,
+        y: 11,
+        live: true,
+        covered_by: None,
+    });
+    let on_the_vent = r#"{"remove_build_target":{"anchor":{"on":{"feature_id":"vent_88_11"}}}}"#;
+    for (why, beacon, rows) in [
+        ("kept", core, edit(&[generator, ("mortar", ON_IT, 0)])),
+        (
+            "a target the Push places",
+            core,
+            edit(&[
+                generator,
+                ("mortar", r#"{"on":{"vent":{"rank":"NEAREST"}}}"#, 0),
+            ]),
+        ),
+        ("another Stake", r#"{"beacon_id":"b_02"}"#, dropped.clone()),
+        (
+            "a Stake the Push picks",
+            r#"{"safest":{}}"#,
+            dropped.clone(),
+        ),
+        (
+            "a change of mandate",
+            core,
+            build_list("set_mandate", &[generator]),
+        ),
+        (
+            "an edit after it",
+            core,
+            format!("{},{dropped}", build_list("set_mandate", &[generator])),
+        ),
+        ("bound to no feature", core, on_the_vent.to_owned()),
+    ] {
+        let found = beacons_in_reach(&[visit_at(beacon, &rows)], &scope, &stood);
+        assert_eq!(found, [""], "{why}");
+    }
+    let mut bound = Snapshot::from_bytes(&stood).expect("the snapshot decodes");
+    bound.target_feature = vec![0];
+    let bound = bound.to_bytes().expect("the snapshot encodes");
+    assert!(beacons_in_reach(&[visit(on_the_vent)], &scope, &bound).is_empty());
+
+    let unlinked = standing_at(StructureKind::Mortar, (88, 11), 1);
+    let found = beacons_in_reach(&[visit(&dropped)], &scope, &unlinked);
+    assert_eq!(found, [""], "it stands for no target");
+
+    let rule = format!(
+        r#""declarative":{{"handlers":[{{"id":"again","when":{{"cmdr_hp_pct":{{"cmp":"LE","pct":40}}}},"body":[{}],"resume":"CONTINUE","cooldown_ms":30000,"max_fires":1}}],"#,
+        visit(&dropped)
+    );
+    let text = playbook(&walk_to("b_01")).replacen(r#""declarative":{"#, &rule, 1);
+    let ruled = of_codes(&check(&text, &scope, &stood, &rules()), &["W0710"]);
+    assert_eq!(only(&ruled).path, "", "a rule may not fire");
+}
+
+/// A warning on a gun raised `on` a feature shows its place on the map, at the
+/// height the seat believes the feature stands at, where one is known.
+#[test]
+fn a_gun_raised_on_a_feature_is_shown_at_its_believed_height() {
+    let vent = scope().with_feature(KnownFeature {
+        feature_id: "vent_88_11".to_owned(),
+        kind: FeatureKind::Vent,
+        grade: Richness::Standard,
+        x: 88,
+        y: 11,
+        live: true,
+        covered_by: None,
+    });
+    let raised = playbook(&visit(
+        r#"{"add_build_target":{"target":{"blueprint_id":"sentry","anchor":{"on":{"feature_id":"vent_88_11"}},"rotation_quarter_turns":3}}}"#,
+    ));
+    let shown = |scope: &Scope| {
+        let report = check(&raised, scope, &empty_snapshot(), &rules());
+        let mut found = report
+            .diagnostics
+            .into_iter()
+            .filter(|found| found.code == "W0710");
+        let warning = found.next().expect("the core is in its arc");
+        assert!(found.next().is_none());
+        warning.map_refs
+    };
+    assert!(shown(&vent).is_empty(), "no height is known");
+    let at = vent
+        .with_feature_height("vent_88_11", 47)
+        .expect("the vent is in the view");
+    assert_eq!(
+        shown(&at),
+        [Voxel {
+            x: 88,
+            y: 11,
+            z: 47
+        }]
+    );
 }

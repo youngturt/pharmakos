@@ -25,16 +25,16 @@
 //! It runs with the decode stage, before any stage reads an enum.
 
 use pharmakos_proto::gp::v1::{
-    BeaconFilter, Condition, FeatureRef, Freshness, IntCompare, InterfaceStep, Location,
-    MandateSettings, Playbook, Step, attack_settings, beacon_filter, beacon_units_by_role,
-    build_settings, cmdr_hp_pct, condition, defend_settings, feature_ref, freshness, handler,
-    int_compare, interface_row, location, mandate_settings, meta, mine_settings, move_step,
-    on_fail, playbook, step,
+    BeaconFilter, BuildTarget, Condition, FeatureRef, Freshness, IntCompare, InterfaceStep,
+    Location, MandateSettings, Playbook, Step, attack_settings, beacon_filter,
+    beacon_units_by_role, build_settings, build_target, cmdr_hp_pct, condition, defend_settings,
+    feature_ref, freshness, handler, int_compare, interface_row, location, mandate_settings, meta,
+    mine_settings, move_step, on_fail, playbook, step,
 };
 
 use crate::pointer;
 use crate::report::{Builder, Diag};
-use crate::walk::{self, Carrier, List, Slot, Visit};
+use crate::walk::{self, Carrier, Holder, List, Slot, Visit};
 
 /// Run the check.
 pub(crate) fn run(document: &Playbook, out: &mut Builder) {
@@ -129,6 +129,12 @@ impl Visit for Enums<'_> {
                         "priority",
                         initial.priority,
                     );
+                    self.raw::<pharmakos_proto::gp::v1::kin_tag_row::Tagging>(
+                        at,
+                        &["place_beacon", "initial", "kin_tag"],
+                        "kin_tag",
+                        initial.kin_tag,
+                    );
                 }
             }
             _ => {}
@@ -147,6 +153,14 @@ impl Visit for Enums<'_> {
                     *priority,
                 );
             }
+            if let Some(interface_row::Row::SetKinTag(kin_tag)) = row.row.as_ref() {
+                self.raw::<pharmakos_proto::gp::v1::kin_tag_row::Tagging>(
+                    &pointer::at(&pointer::child(at, "rows"), index),
+                    &["set_kin_tag", "tagging"],
+                    "tagging",
+                    kin_tag.tagging,
+                );
+            }
             if let Some(interface_row::Row::Press(press)) = row.row.as_ref()
                 && pharmakos_proto::gp::v1::press_row::Kind::try_from(press.kind).is_err()
             {
@@ -157,7 +171,64 @@ impl Visit for Enums<'_> {
                     press.kind,
                 );
             }
+            if let Some(interface_row::Row::Tamper(tamper)) = row.row.as_ref() {
+                self.raw::<pharmakos_proto::gp::v1::tamper_row::Act>(
+                    &pointer::at(&pointer::child(at, "rows"), index),
+                    &["tamper", "act"],
+                    "act",
+                    tamper.act,
+                );
+            }
+            // M5's `study1`: a fire card's check and chooser.
+            if let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref()
+                && let Some(rote) = install.rote.as_ref()
+            {
+                let cards_at = pointer::child(
+                    &pointer::child(
+                        &pointer::child(
+                            &pointer::at(&pointer::child(at, "rows"), index),
+                            "install_rote",
+                        ),
+                        "rote",
+                    ),
+                    "cards",
+                );
+                for (place, card) in rote.cards.iter().enumerate() {
+                    let Some(pharmakos_proto::gp::v1::card_action::Action::Fire(fire)) =
+                        card.act.as_ref().and_then(|act| act.action.as_ref())
+                    else {
+                        continue;
+                    };
+                    let here = pointer::at(&cards_at, place);
+                    self.raw::<pharmakos_proto::gp::v1::fire::Check>(
+                        &here,
+                        &["act", "fire", "check"],
+                        "check",
+                        fire.check,
+                    );
+                    self.raw::<pharmakos_proto::gp::v1::fire::Chooser>(
+                        &here,
+                        &["act", "fire", "choose"],
+                        "choose",
+                        fire.choose,
+                    );
+                }
+            }
+            if let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref()
+                && let Some(reline) = install.reline.as_ref()
+            {
+                self.raw::<build_target::Line>(
+                    &pointer::at(&pointer::child(at, "rows"), index),
+                    &["install_rote", "reline", "line"],
+                    "line",
+                    reline.line,
+                );
+            }
         }
+    }
+
+    fn build_target(&mut self, at: &str, target: &BuildTarget) {
+        self.raw::<build_target::Line>(at, &["line"], "line", target.line);
     }
 
     fn location(&mut self, at: &str, place: &Location, _slot: Slot<'_>) {
@@ -180,7 +251,13 @@ impl Visit for Enums<'_> {
         self.raw::<beacon_filter::MandateKind>(at, &["mandate"], "mandate", filter.mandate);
     }
 
-    fn mandate(&mut self, at: &str, settings: &MandateSettings, _carrier: Carrier) {
+    fn mandate(
+        &mut self,
+        at: &str,
+        settings: &MandateSettings,
+        _carrier: Carrier,
+        _holder: Holder<'_>,
+    ) {
         self.raw::<mandate_settings::Roe>(at, &["roe"], "roe", settings.roe);
         match settings.mandate.as_ref() {
             Some(mandate_settings::Mandate::Build(build)) => {

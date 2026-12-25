@@ -52,17 +52,19 @@ use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
 use pharmakos_proto::gp::v1::by_richness::Richness;
 use pharmakos_proto::gp::v1::{Licence, Voxel};
 use pharmakos_proto::json;
+use pharmakos_sim::holdfast::Grade;
 use pharmakos_sim::knowledge::SeatEconomy;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Kw, Money};
+use pharmakos_sim::rote::Machine;
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
-use pharmakos_sim::tables::{NOT_RUINED, SeatId};
+use pharmakos_sim::tables::{NOT_RUINED, QuarterTurns, SeatId, StructureKind};
 use pharmakos_verifier::catalogue::{CATALOGUE, Emitter, Stage, catalogue_json};
 use pharmakos_verifier::{
-    FeatureKind, Input, InputError, KnownBeacon, KnownCable, KnownFeature, MAX_PER_CODE,
-    MAX_PLAYBOOK_CHARS, ONCE_PER_REPORT, Ownership, Roll, Scope, ScopeError, Sighted, Sighting,
-    StakeHoldfast, VERIFIER_VERSION, hash, is_too_long, is_too_long_in_bytes, verify,
+    Doubt, FeatureKind, Input, InputError, KnownBeacon, KnownCable, KnownFeature, KnownGun,
+    MAX_PER_CODE, MAX_PLAYBOOK_CHARS, ONCE_PER_REPORT, Ownership, Roll, Scope, ScopeError, Sighted,
+    Sighting, StakeHoldfast, VERIFIER_VERSION, hash, is_too_long, is_too_long_in_bytes, verify,
 };
 
 // ---------------------------------------------------------------------------
@@ -292,6 +294,8 @@ const SHORT_CASES: &[&str] = &["w0601_an_existing_shortfall"];
 /// a feature, and the one whose lint reads the map around a fixed site.
 const MAP_CASES: &[&str] = &[
     "budget_128_cards",
+    "budget_128_gun_cards",
+    "budget_128_guns",
     "budget_128_sentries",
     "cover_the_nearest_vent",
     "e0111_covering_without_coverage",
@@ -390,7 +394,7 @@ fn map_scope() -> Scope {
 
 /// The cases checked against [`sight_scope`]: the ones whose code reads how
 /// long ago the seat saw something (S2's `vfy2`).
-const SIGHT_CASES: &[&str] = &["e0418_an_attack_target_seen_too_long_ago"];
+const SIGHT_CASES: &[&str] = &["w0720_a_raid_on_an_old_look_of_a_beacon"];
 
 /// [`fixture_scope`] with the seat's sightings and nothing else changed:
 ///
@@ -494,6 +498,11 @@ const CABLE_CASES: &[&str] = &[
     "w0718_a_cable_run_under_a_stake",
     "w0506_a_vouch_at_a_selector",
     "e0521_a_commission_at_an_entered_stake_with_no_vouch",
+    "i0008_a_mortar_that_spares_its_own",
+    "e0523_an_underwrite_with_no_vouch",
+    "w0507_an_underwrite_before_its_vouch",
+    "w0509_a_rote_resting_on_a_planned_underwrite",
+    "w0510_a_house_at_an_unkeyed_stake",
 ];
 
 /// [`cable_scope`] with `b_01`, `b_02` and `b_03` vouched by hand, entered
@@ -505,6 +514,8 @@ fn net_scope() -> Scope {
         vouched: true,
         entered: true,
         roll: Roll::Joined,
+        warded: false,
+        doubt: Doubt::Clear,
     };
     cable_scope()
         .with_holdfast("b_01", joined)
@@ -579,6 +590,30 @@ fn net_snapshot() -> Vec<u8> {
     .unwrap_or_else(|error| panic!("encoding the network snapshot: {error}"))
 }
 
+/// [`cable_scope`] with surety (M4's `sur2`) as the sim works it out:
+/// `b_02`, vouched by hand, underwritten, so every entered Stake of the seat
+/// with no hand vouch inside its base holding is its ward: `b_01` (22 voxels
+/// off), `b_03` (10) and `b_04` (14), each entered. `b_05` (40) is outside
+/// it.
+fn surety_scope() -> Scope {
+    let ward = StakeHoldfast {
+        entered: true,
+        warded: true,
+        ..StakeHoldfast::default()
+    };
+    let mut scope = cable_scope();
+    for stake in ["b_01", "b_03", "b_04"] {
+        scope = scope
+            .with_holdfast(stake, ward)
+            .and_then(|scope| scope.with_guarantors(stake, vec!["b_02".to_owned()]))
+            .unwrap_or_else(|error| panic!("the surety fixture builds: {error:?}"));
+    }
+    scope
+}
+
+/// The cases checked against [`surety_scope`].
+const SURETY_CASES: &[&str] = &["w0508_a_rote_at_a_ward_with_one_guarantor"];
+
 /// The cases checked against [`net_scope`] and [`net_snapshot`].
 const NET_CASES: &[&str] = &[
     "a_cable_whole_in_the_snapshot_written_again",
@@ -588,12 +623,136 @@ const NET_CASES: &[&str] = &[
     "a_commission_at_a_selector_turns_the_roll_warnings_off",
 ];
 
+/// [`map_scope`] with every alg and part held (decisions-log item 334): the at-budget
+/// case whose gun rotes are all alg cards is checked against it, so the
+/// Ledger reads every card's words in full rather than stopping at `E0526`.
+/// `crates/bench/src/quick.rs` restates it.
+fn alg_scope() -> Scope {
+    [
+        Licence::Arming,
+        Licence::ClearLine,
+        Licence::ClearBlast,
+        Licence::TargetChoice,
+        Licence::KinTag,
+        Licence::KinNetwork,
+    ]
+    .into_iter()
+    .try_fold(map_scope(), Scope::with_licence)
+    .unwrap_or_else(|error| panic!("the alg fixture builds: {error:?}"))
+}
+
+/// The cases checked against [`alg_scope`].
+const ALG_CASES: &[&str] = &["budget_128_alg_cards"];
+
+/// [`fixture_scope`] as a seat that has seen its enemy sees it, for M6's
+/// tampering cases:
+///
+/// | What | Where | Told |
+/// | --- | --- | --- |
+/// | `e_01`, seat 1's | 300, 300, 40 | in live vision, Vouched |
+/// | seat 1's Sentry | 290, 300, 40 | in live vision, facing east |
+/// | seat 1's autocannon | 310, 305, 40 | last seen 60 000 ms ago |
+/// | `b_01`, the seat's own | 80, 11, 55 | Commissioned in force, in doubt |
+/// | `b_02`, the seat's own | 100, 20, 58 | Commissioned in force |
+fn tamper_scope() -> Scope {
+    let joined = StakeHoldfast {
+        vouched: true,
+        entered: true,
+        roll: Roll::Joined,
+        ..StakeHoldfast::default()
+    };
+    let gun =
+        |kind: StructureKind, at: (i32, i32, i32), facing: Option<u32>, age_ms: u32| KnownGun {
+            owner: SeatId::new(1),
+            machine: Machine::Structure(kind),
+            at: Voxel {
+                x: at.0,
+                y: at.1,
+                z: at.2,
+            },
+            facing: facing.and_then(QuarterTurns::new),
+            age_ms,
+        };
+    fixture_scope()
+        .with_sighting(Sighting {
+            what: Sighted::Beacon("e_01".to_owned()),
+            at: Voxel {
+                x: 300,
+                y: 300,
+                z: 40,
+            },
+            age_ms: 0,
+        })
+        .with_enemy_grade("e_01", Grade::Vouched)
+        .and_then(|scope| {
+            scope.with_known_gun(gun(StructureKind::Sentry, (290, 300, 40), Some(1), 0))
+        })
+        .and_then(|scope| {
+            scope.with_known_gun(gun(StructureKind::Autocannon, (310, 305, 40), None, 60_000))
+        })
+        .and_then(|scope| {
+            scope.with_holdfast(
+                "b_01",
+                StakeHoldfast {
+                    doubt: Doubt::InDoubt,
+                    ..joined
+                },
+            )
+        })
+        .and_then(|scope| scope.with_holdfast("b_02", joined))
+        .unwrap_or_else(|error| panic!("the tampering fixture builds: {error:?}"))
+}
+
+/// The seat's frozen snapshot with `b_01`, `b_02` and the one gun the seat
+/// has, a Sentry of `b_02`'s beside its key-core, facing east.
+fn tamper_snapshot() -> Vec<u8> {
+    let raw = |voxels: i16| raw_voxels(voxels);
+    Snapshot {
+        version: SNAPSHOT_VERSION,
+        match_seed: 0x0102_0304_0506_0708,
+        tick: 3_600,
+        beacon_id: vec![7, 3],
+        beacon_seat: vec![0, 0],
+        beacon_hp: vec![100, 100],
+        beacon_free: vec![0, 0],
+        beacon_ordinal: vec![1, 2],
+        beacon_pressed: vec![3, 3],
+        beacon_pos: vec![raw(80), raw(11), raw(55), raw(100), raw(20), raw(58)],
+        beacon_in_doubt: vec![1, 0],
+        structure_kind: vec![StructureKind::Sentry.id()],
+        structure_seat: vec![0],
+        structure_free: vec![0],
+        structure_hp: vec![100],
+        structure_home: vec![3],
+        structure_rotation: vec![1],
+        structure_ruined_at: vec![NOT_RUINED],
+        structure_pos: vec![raw(98), raw(20), raw(58)],
+        ..Snapshot::default()
+    }
+    .to_bytes()
+    .unwrap_or_else(|error| panic!("encoding the tampering snapshot: {error}"))
+}
+
+/// The cases checked against [`tamper_scope`] and [`tamper_snapshot`].
+const TAMPER_CASES: &[&str] = &[
+    "w0512_a_stake_in_doubt_no_row_scans",
+    "w0513_a_stake_whose_only_gun_is_stood_down",
+    "w0719_a_strip_in_a_sentrys_arc",
+    "w0722_a_mortar_on_marks_over_its_own_raid",
+];
+
 /// The view a case is checked against.
 fn scope_for(case: &str) -> Scope {
     if MAP_CASES.contains(&case) {
         map_scope()
+    } else if TAMPER_CASES.contains(&case) {
+        tamper_scope()
+    } else if ALG_CASES.contains(&case) {
+        alg_scope()
     } else if NET_CASES.contains(&case) {
         net_scope()
+    } else if SURETY_CASES.contains(&case) {
+        surety_scope()
     } else if CABLE_CASES.contains(&case) {
         cable_scope()
     } else if SIGHT_CASES.contains(&case) {
@@ -605,12 +764,43 @@ fn scope_for(case: &str) -> Scope {
     }
 }
 
+/// [`fixture_snapshot`] with the seat's core `b_01` in it, at the column
+/// [`fixture_scope`] names, so the Stake a visit to it installs at is one the
+/// Ledger can read: its rotes, its grade and its own gun.
+fn stake_snapshot() -> Vec<u8> {
+    Snapshot {
+        version: SNAPSHOT_VERSION,
+        match_seed: 0x0102_0304_0506_0708,
+        tick: 3_600,
+        beacon_id: vec![7],
+        beacon_seat: vec![0],
+        beacon_hp: vec![100],
+        beacon_free: vec![0],
+        beacon_ordinal: vec![1],
+        beacon_pressed: vec![0],
+        beacon_pos: vec![raw_voxels(80), raw_voxels(11), raw_voxels(55)],
+        ..Snapshot::default()
+    }
+    .to_bytes()
+    .unwrap_or_else(|error| panic!("encoding the Stake snapshot: {error}"))
+}
+
+/// The cases checked against [`stake_snapshot`].
+const STAKE_CASES: &[&str] = &[
+    "i0008_a_mortar_that_spares_its_own",
+    "w0723_a_wall_above_a_guns_eye",
+];
+
 /// The snapshot a case is checked against.
 fn snapshot_for(case: &str) -> Vec<u8> {
     if SEGMENT_CASES.contains(&case) {
         segment_snapshot()
     } else if NET_CASES.contains(&case) {
         net_snapshot()
+    } else if TAMPER_CASES.contains(&case) {
+        tamper_snapshot()
+    } else if STAKE_CASES.contains(&case) {
+        stake_snapshot()
     } else {
         fixture_snapshot()
     }
@@ -913,9 +1103,11 @@ fn the_spire_fixture_adds_the_licence_and_the_spire_and_nothing_else() {
 }
 
 /// Freshness reads ages and nothing else (spec section 6; AGENTS.md section 3
-/// rule 2): the same Attack target qualifies on its freshness when the
-/// sighting is inside the window, and is `E0418` when it is not, or when the
-/// view holds none.
+/// rule 2): an Attack target naming an enemy beacon qualifies on any look of
+/// it, silent inside the window and warned past it (`W0720`; M7's `reach1`,
+/// decisions-log item 355 (1): a Stake stands still, so a raid goes on an old
+/// look and decides on arrival), and is `E0418` only when the view holds
+/// none.
 #[test]
 fn an_attack_targets_freshness_is_its_sightings_age_against_the_window() {
     let rules = rules();
@@ -940,19 +1132,40 @@ fn an_attack_targets_freshness_is_its_sightings_age_against_the_window() {
             None => plain,
         }
     };
-    let playbook = case_bytes("e0418_an_attack_target_seen_too_long_ago");
+    let playbook = case_bytes("w0720_a_raid_on_an_old_look_of_a_beacon");
     let snapshot = fixture_snapshot();
-    let refused = |scope: &Scope, bytes: &[u8]| -> bool {
+    // (qualifies, E0418, W0720)
+    let verdict = |scope: &Scope, bytes: &[u8]| -> (bool, bool, bool) {
         let input = Input::new(bytes, &snapshot, scope, &rules).expect("an input");
-        verify(&input, Depth::Quick)
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == "E0418")
+        let report = verify(&input, Depth::Quick);
+        let has = |code: &str| report.diagnostics.iter().any(|d| d.code == code);
+        (report.qualifies, has("E0418"), has("W0720"))
     };
-    assert!(!refused(&with_age(Some(0)), &playbook), "seen now");
-    assert!(!refused(&with_age(Some(window)), &playbook), "at the edge");
-    assert!(refused(&with_age(Some(window + 1)), &playbook), "past it");
-    assert!(refused(&with_age(None), &playbook), "never seen");
+    assert_eq!(
+        verdict(&with_age(Some(0)), &playbook),
+        (true, false, false),
+        "seen now"
+    );
+    assert_eq!(
+        verdict(&with_age(Some(window)), &playbook),
+        (true, false, false),
+        "at the edge"
+    );
+    assert_eq!(
+        verdict(&with_age(Some(window + 1)), &playbook),
+        (true, false, true),
+        "past it: warned, and it still goes"
+    );
+    assert_eq!(
+        verdict(&with_age(Some(u32::MAX)), &playbook),
+        (true, false, true),
+        "the oldest look a view can hold"
+    );
+    assert_eq!(
+        verdict(&with_age(None), &playbook),
+        (false, true, false),
+        "never seen"
+    );
 }
 
 /// A commander target reads the commander sightings alone, with the same ages
@@ -978,7 +1191,7 @@ fn a_commander_targets_freshness_warns_unset_and_refuses_set() {
         let has = |code: &str| report.diagnostics.iter().any(|d| d.code == code);
         (report.qualifies, has("E0418"), has("W0708"))
     };
-    let seatless = String::from_utf8(case_bytes("e0418_an_attack_target_seen_too_long_ago"))
+    let seatless = String::from_utf8(case_bytes("w0720_a_raid_on_an_old_look_of_a_beacon"))
         .expect("UTF-8")
         .replace(
             "\"beacon\": {\n                    \"beacon_id\": \"e_01\"\n                  }",
@@ -1040,11 +1253,13 @@ fn a_commander_targets_freshness_warns_unset_and_refuses_set() {
 
 /// The nearest known enemy beacon as an Attack target (S2's `atk2`,
 /// decisions-log item 150 (2)): `nearest` with the filter
-/// `side: ENEMY_KNOWN` and nothing else qualifies, warned (`W0709`) while no
-/// enemy beacon is seen inside the window, because the sim chooses it at
-/// launch and holds the force until one is. Every other enemy selector, and
-/// this one with a further filter field or anywhere but an Attack target, is
-/// still `E0015`.
+/// `side: ENEMY_KNOWN` and nothing else qualifies, warned (`W0709`) while the
+/// seat remembers no enemy beacon, because the sim chooses it at launch and
+/// holds the force until it knows one, and warned (`W0720`) while its
+/// freshest look is older than the window, because the raid goes on that
+/// old look (M7's `reach1`, decisions-log item 355 (1)). Every other enemy
+/// selector, and this one with a further filter field or anywhere but an
+/// Attack target, is still `E0015`.
 #[test]
 fn only_the_nearest_known_enemy_beacon_is_lifted_and_it_is_warned_unseen() {
     let rules = rules();
@@ -1055,12 +1270,12 @@ fn only_the_nearest_known_enemy_beacon_is_lifted_and_it_is_warned_unseen() {
     )
     .expect("a window is not negative");
     let snapshot = fixture_snapshot();
-    // (qualifies, E0015, W0709)
-    let verdict = |scope: &Scope, bytes: &[u8]| -> (bool, bool, bool) {
+    // (qualifies, E0015, W0709, W0720)
+    let verdict = |scope: &Scope, bytes: &[u8]| -> (bool, bool, bool, bool) {
         let input = Input::new(bytes, &snapshot, scope, &rules).expect("an input");
         let report = verify(&input, Depth::Quick);
         let has = |code: &str| report.diagnostics.iter().any(|d| d.code == code);
-        (report.qualifies, has("E0015"), has("W0709"))
+        (report.qualifies, has("E0015"), has("W0709"), has("W0720"))
     };
     let lifted = String::from_utf8(case_bytes(
         "w0709_a_raid_on_the_nearest_known_beacon_with_no_sighting",
@@ -1075,25 +1290,38 @@ fn only_the_nearest_known_enemy_beacon_is_lifted_and_it_is_warned_unseen() {
             age_ms,
         })
     };
-    for (scope, unseen, why) in [
-        (fixture_scope(), true, "none seen"),
-        (seen_beacon(10), false, "seen"),
-        (seen_beacon(window), false, "at the edge"),
-        (seen_beacon(window + 1), true, "past it"),
+    for (scope, unseen, old, why) in [
+        (fixture_scope(), true, false, "none seen"),
+        (seen_beacon(10), false, false, "seen"),
+        (seen_beacon(window), false, false, "at the edge"),
+        (seen_beacon(window + 1), false, true, "past it"),
     ] {
         assert_eq!(
             verdict(&scope, lifted.as_bytes()),
-            (true, false, unseen),
+            (true, false, unseen, old),
             "{why}"
         );
     }
+    // The freshest look decides: one fresh look among old ones warns of none.
+    let fresh_among_old = seen_beacon(window + 1).with_sighting(Sighting {
+        what: Sighted::Beacon("e_02".to_owned()),
+        at: Voxel { x: 2, y: 2, z: 1 },
+        age_ms: 10,
+    });
+    assert_eq!(
+        verdict(&fresh_among_old, lifted.as_bytes()),
+        (true, false, false, false)
+    );
     // A fresh commander sighting says nothing about a beacon raid.
     let commander = fixture_scope().with_sighting(Sighting {
         what: Sighted::Commander(SeatId::new(1)),
         at: Voxel { x: 1, y: 1, z: 1 },
         age_ms: 10,
     });
-    assert_eq!(verdict(&commander, lifted.as_bytes()), (true, false, true));
+    assert_eq!(
+        verdict(&commander, lifted.as_bytes()),
+        (true, false, true, false)
+    );
     // Every other shape stays refused, seen or not.
     for refused in [
         lifted.replace("\"nearest\"", "\"weakest\""),
@@ -1102,8 +1330,8 @@ fn only_the_nearest_known_enemy_beacon_is_lifted_and_it_is_warned_unseen() {
         lifted.replace(filter, &format!("{filter}, \"tags\": [\"east\"]")),
     ] {
         assert_ne!(refused, lifted, "the shape was changed");
-        let (qualifies, e0015, w0709) = verdict(&seen_beacon(10), refused.as_bytes());
-        assert!(!qualifies && e0015 && !w0709, "{refused}");
+        let (qualifies, e0015, w0709, w0720) = verdict(&seen_beacon(10), refused.as_bytes());
+        assert!(!qualifies && e0015 && !w0709 && !w0720, "{refused}");
     }
 }
 
@@ -2405,6 +2633,191 @@ fn a_spire_is_licensed_by_the_seats_view_and_refused_by_e0507_alone() {
     );
 }
 
+/// An install row for one card on `machine`, firing as `fire` says, on
+/// `when`.
+fn one_card(machine: &str, when: &str, fire: &str) -> String {
+    format!(
+        r#"{{"install_rote":{{"rote":{{"id":"case","machine":"{machine}","cards":[{{"when":{{"{when}":{{}}}},"act":{{"fire":{fire}}}}}]}},"turn":{{"tower":{{"x":20,"y":20,"z":12}},"rotation_quarter_turns":1}}}}}}"#
+    )
+}
+
+/// `E0526` reads the seat's own licences, one alg at a time: a seat that
+/// holds none is told each alg the card names, at the word that names it; a
+/// seat that holds some is told only the rest; a seat that holds them all
+/// seals the card (M5's `study1`; the review of PR 371).
+#[test]
+fn e0526_names_only_the_algs_the_seat_does_not_hold() {
+    let text = one_visit(
+        "b_01",
+        &one_card(
+            "sentry",
+            "stranger_in_holding",
+            r#"{"check":"CLEAR_LINE","choose":"NEAREST_MY_STAKE"}"#,
+        ),
+    );
+    let card = "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0";
+    let none = found_in(&text, &fixture_scope());
+    assert_eq!(
+        with_code(&none, "E0526"),
+        [
+            format!("{card}/when").as_str(),
+            format!("{card}/act/fire/check").as_str(),
+            format!("{card}/act/fire/choose").as_str(),
+        ]
+    );
+    let held = |licences: &[Licence]| {
+        licences
+            .iter()
+            .try_fold(fixture_scope(), |scope, licence| {
+                scope.with_licence(*licence)
+            })
+            .unwrap_or_else(|error| panic!("the licences join the view: {error}"))
+    };
+    let some = found_in(&text, &held(&[Licence::Arming, Licence::ClearLine]));
+    assert_eq!(
+        with_code(&some, "E0526"),
+        [format!("{card}/act/fire/choose").as_str()]
+    );
+    let all = found_in(
+        &text,
+        &held(&[Licence::Arming, Licence::ClearLine, Licence::TargetChoice]),
+    );
+    assert!(with_code(&all, "E0526").is_empty(), "{all:?}");
+    assert!(with_code(&all, "E0525").is_empty(), "{all:?}");
+}
+
+/// `E0527` reads the seat's own licences: a row or a new beacon's initial
+/// setting that sets the kin tag on is refused until the seat holds the
+/// part, with a Fix that leaves it off; setting it off needs nothing (M5's
+/// `study1k`).
+#[test]
+fn e0527_refuses_the_kin_tag_on_until_the_seat_holds_it() {
+    let rows = one_visit(
+        "b_01",
+        r#"{"set_kin_tag":{"tagging":"ON"}},{"set_kin_tag":{"tagging":"OFF"}}"#,
+    );
+    let none = found_in(&rows, &fixture_scope());
+    assert_eq!(
+        with_code(&none, "E0527"),
+        ["/declarative/route/0/interface/rows/0/set_kin_tag/tagging"]
+    );
+    let held = fixture_scope()
+        .with_licence(Licence::KinTag)
+        .unwrap_or_else(|error| panic!("the licence joins the view: {error}"));
+    assert!(with_code(&found_in(&rows, &held), "E0527").is_empty());
+
+    let placed = route_of(
+        r#"{"label":"p","place_beacon":{"at":{"voxel":{"x":96,"y":11,"z":62}},"initial":{"kin_tag":"ON"}}}"#,
+        "",
+    );
+    assert_eq!(
+        with_code(&found_in(&placed, &fixture_scope()), "E0527"),
+        ["/declarative/route/0/place_beacon/initial/kin_tag"]
+    );
+    assert!(with_code(&found_in(&placed, &held), "E0527").is_empty());
+}
+
+/// A kin-tag row that says neither on nor off is refused by the structure
+/// stage, as the sim's compile refuses it (`E0111`).
+#[test]
+fn an_unset_kin_tag_row_is_refused() {
+    let rows = one_visit("b_01", r#"{"set_kin_tag":{}}"#);
+    assert_eq!(
+        with_code(&found_in(&rows, &fixture_scope()), "E0111"),
+        ["/declarative/route/0/interface/rows/0/set_kin_tag"]
+    );
+}
+
+/// Where a `tamper` row may stand (M6's `tamp0`): alone in a visit to an
+/// enemy's beacon the seat has seen. Every other row there is `E0405`'s, the
+/// scan among them, and each mistake is told once.
+#[test]
+fn a_tamper_row_stands_alone_at_an_enemys_beacon() {
+    const STAKE: &str = r#"{"tamper":{"act":"STRIP_STAKE"}}"#;
+    const MACHINE: &str =
+        r#"{"tamper":{"act":"STRIP_MACHINE","machine":{"x":290,"y":300,"z":40}}}"#;
+    let codes = |beacon: &str, rows: &str| {
+        let found = found_in(&one_visit(beacon, rows), &fixture_scope());
+        let mut codes: Vec<(String, String)> = found
+            .iter()
+            // The frame writes no fallback, which is its own error.
+            .filter(|(code, at)| code.starts_with('E') && at != "/fallback")
+            .cloned()
+            .collect();
+        codes.sort();
+        codes
+    };
+    let row = |code: &str, rest: &str| {
+        (
+            code.to_owned(),
+            format!("/declarative/route/0/interface/{rest}"),
+        )
+    };
+    for fine in [STAKE, MACHINE] {
+        assert_eq!(codes("e_01", fine), []);
+    }
+    for beside in [
+        format!("{STAKE},{MACHINE}"),
+        format!(r#"{{"press":{{"kind":"VOUCH"}}}},{MACHINE}"#),
+    ] {
+        let found = codes("e_01", &beside);
+        assert!(!found.is_empty());
+        assert!(
+            found
+                .iter()
+                .all(|(code, at)| code == "E0528" && at.ends_with("/tamper")),
+            "{found:?}"
+        );
+    }
+    for other in [
+        r#"{"press":{"kind":"SCAN"}}"#,
+        r#"{"press":{"kind":"VOUCH"}}"#,
+        r#"{"recycle":{}}"#,
+    ] {
+        assert_eq!(
+            codes("e_01", other),
+            [row("E0405", "beacon/beacon_id")],
+            "{other}"
+        );
+    }
+    assert_eq!(codes("b_01", STAKE), [row("E0529", "rows/0/tamper")]);
+    assert_eq!(codes("e_07", STAKE), [row("E0401", "beacon/beacon_id")]);
+    assert_eq!(
+        codes("e_01", r#"{"tamper":{}}"#),
+        [row("E0111", "rows/0/tamper")]
+    );
+    assert_eq!(
+        codes("e_01", r#"{"tamper":{"act":9}}"#),
+        [row("E0018", "rows/0/tamper/act")]
+    );
+    assert_eq!(
+        codes(
+            "e_01",
+            r#"{"tamper":{"act":"STRIP_MACHINE","machine":{"x":290,"y":900,"z":40}}}"#
+        ),
+        [row("E0402", "rows/0/tamper/machine")]
+    );
+}
+
+/// `E0525` for each gun: clear line on a gun whose shell bursts is refused
+/// as clear blast on a Sentry is, and each gun's own check is not.
+#[test]
+fn e0525_refuses_the_check_each_gun_does_not_fit() {
+    let check = "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check";
+    let codes = |machine: &str, fire: &str| {
+        let text = one_visit("b_01", &one_card(machine, "unanswered_in_reach", fire));
+        let found = found_in(&text, &fixture_scope());
+        with_code(&found, "E0525")
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(codes("mortar", r#"{"check":"CLEAR_LINE"}"#), [check]);
+    assert!(codes("mortar", r#"{"check":"CLEAR_BLAST"}"#).is_empty());
+    assert!(codes("autocannon", r#"{"check":"CLEAR_LINE"}"#).is_empty());
+    assert_eq!(codes("autocannon", r#"{"check":"CLEAR_BLAST"}"#), [check]);
+}
+
 /// One Spire per beacon (spec section 8), at plan time: a second queue at one
 /// beacon in one list, and a route's queue where the frozen snapshot holds
 /// one, are E0513. A handler's queue where one stands is not: a handler is
@@ -3398,7 +3811,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0515", Carries::Engine),
     (
         "E0516",
-        Carries::Player("e0516_a_rote_for_a_machine_that_runs_none", "autocannon"),
+        Carries::Player("e0516_a_rote_for_a_machine_that_runs_none", "generator"),
     ),
     ("E0517", Carries::Engine),
     (
@@ -3413,6 +3826,21 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0521", Carries::Engine),
     // A machine that runs a rote, so a name the catalogue resolves.
     ("E0522", Carries::Engine),
+    ("E0523", Carries::Engine),
+    // The reason is the engine's: the blueprint is named only as
+    // `proving_house`, never as the player wrote it.
+    ("E0524", Carries::Engine),
+    // A machine that runs a rote, and a check's or an alg's name from the
+    // string table.
+    ("E0525", Carries::Engine),
+    ("E0526", Carries::Engine),
+    // The message names nothing the player wrote.
+    ("E0527", Carries::Engine),
+    ("E0528", Carries::Engine),
+    ("E0529", Carries::Engine),
+    ("E0530", Carries::Engine),
+    ("E0531", Carries::Engine),
+    ("E0532", Carries::Engine),
     ("W0501", Carries::Engine),
     (
         "W0502",
@@ -3424,6 +3852,13 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0504", Carries::Engine),
     ("W0505", Carries::Engine),
     ("W0506", Carries::Engine),
+    ("W0507", Carries::Engine),
+    ("W0508", Carries::Engine),
+    ("W0509", Carries::Engine),
+    ("W0510", Carries::Engine),
+    ("W0511", Carries::Engine),
+    ("W0512", Carries::Engine),
+    ("W0513", Carries::Engine),
     ("E0601", Carries::Engine),
     ("E0602", Carries::Engine),
     ("E0603", Carries::Engine),
@@ -3452,6 +3887,11 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0716", Carries::Engine),
     ("W0717", Carries::Engine),
     ("W0718", Carries::Engine),
+    ("W0719", Carries::Engine),
+    ("W0720", Carries::Engine),
+    ("W0721", Carries::Engine),
+    ("W0722", Carries::Engine),
+    ("W0723", Carries::Engine),
     ("I0001", Carries::Engine),
     ("I0002", Carries::Engine),
     ("I0003", Carries::Engine),
@@ -3459,6 +3899,8 @@ const CARRIES: &[(&str, Carries)] = &[
     ("I0005", Carries::Engine),
     ("I0006", Carries::Engine),
     ("I0007", Carries::Engine),
+    ("I0008", Carries::Engine),
+    ("I0009", Carries::Engine),
 ];
 
 /// ESC, BEL, U+202E RIGHT-TO-LEFT OVERRIDE and 200,000 more characters.

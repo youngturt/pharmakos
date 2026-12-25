@@ -23,12 +23,24 @@
 //!
 //! # The rules beyond the fields' own
 //!
-//! - **One of each engine play at the core**: at most one card of each of
-//!   `raise_spire`, `raise_sentry`, `vouch` and `network`, since the engine
-//!   raises one Spire and one Sentry at the core and writes one network. A
-//!   second would be a card that never acts ([`DoctrineError::Twice`]).
-//! - **Only plays that offer candidates stand in a pool**: those four offer
+//! - **One of each engine play**: at most one card of each of
+//!   `raise_spire`, `raise_sentry`, `vouch`, `network`, `arm_guns`,
+//!   `underwrite` and `strip_sentry`, one `raise_house` card a line, one
+//!   `scan` card at the core or the benches and one at the Stakes in doubt,
+//!   since the engine raises one Spire and one Sentry at the core, writes one
+//!   network, arms the guns there once, pledges there once, countersigns once
+//!   a round, clears doubt once a round, strips one Sentry a round and raises
+//!   one House a line (M5's `study3`, M6's `tamp3`). A second would be a card
+//!   that never acts ([`DoctrineError::Twice`]).
+//! - **Only plays that offer candidates stand in a pool**: those nine offer
 //!   none to rank ([`DoctrineError::NotInAPool`]).
+//! - **Each play takes its own sites**: `raise_house` the core or the
+//!   quietest vouched Stake, `scan` the core, every bench or the Stakes in
+//!   doubt, and every other play that names a site the core
+//!   ([`DoctrineError::SiteOff`]).
+//! - **A machine's rotes never fall in grade**, and list no rote twice: a
+//!   grade may be listed again, its later rote one that names an alg, which
+//!   is installed once the seat holds it ([`rote_at`]; M5's `study3`).
 //! - **A vouch is written in the Sentry's visit** to the core, beside the
 //!   rote installed there, so a doctrine that vouches raises a Sentry
 //!   ([`DoctrineError::VouchWithoutSentry`]) whose card reads `always` or
@@ -39,7 +51,16 @@
 //! - **[`BASIC_SENTRY_ROTE`] only first**: a Sentry lists it, if at all, as
 //!   its first rote, since it is what every Sentry runs until another is
 //!   installed; listed above another it could never be installed
-//!   ([`DoctrineError::SentryRotes`]).
+//!   ([`DoctrineError::SentryRotes`]). A gun's basic rote ([`Gun::basic`])
+//!   likewise ([`DoctrineError::GunRotes`]).
+//! - **Each kind of gun once** in the `arm_guns` card (decisions-log item
+//!   299; [`DoctrineError::GunRotes`]).
+//! - **A switched-off card** (`off`, M4's `stew0`) is checked whole and
+//!   played by no rule: it joins none of the rules above, which read the
+//!   cards that play; a pool whose every card is off plays nothing; and a
+//!   doctrine plays at least one card ([`DoctrineError::NothingPlays`]).
+//!   [`Checked::cards`] holds the cards that play and [`Checked::listed`]
+//!   every card, so the words say a switched-off card in its place.
 
 use crate::gp::v1::{
     self as gp, int_compare, situation_reading, steward_card, steward_play, steward_pool,
@@ -48,8 +69,10 @@ use crate::gp::v1::{
 /// The most cards a doctrine holds, every card counted: a pool's own card
 /// and each card in it.
 ///
-/// Settled at 16 by the owner at M2's close (decisions-log item 297 (3)).
-pub const MAX_STEWARD_CARDS: usize = 16;
+/// Settled at 16 by the owner at M2's close (decisions-log item 297 (3)), and
+/// raised to 32 by the owner on 2026-12-12 (decisions-log items 330 (11) and
+/// 331), so a player who starts from a shipped doctrine has room to add cards.
+pub const MAX_STEWARD_CARDS: usize = 32;
 
 /// The longest label a card may carry, in characters.
 pub const MAX_LABEL_CHARS: usize = 120;
@@ -71,13 +94,27 @@ pub const DOCTRINE_MINOR: u32 = 0;
 /// rote other than it to ride with.
 pub const BASIC_SENTRY_ROTE: &str = "sentry.basic";
 
+/// The most rotes one machine's list holds: a rote for each of the three
+/// grades, and at each a further rote for each of the four algs of the
+/// judgement line that a later rote may wait on (M5's `study3`;
+/// `docs/design/study.md`, section 3.1). The list's size is the bound on the
+/// rows a doctrine's play may write; a fifth rote at one grade could only
+/// wait on an alg the line does not hold.
+pub const MAX_GRADE_ROTES: usize = 3 * 5;
+
 /// A doctrine, checked: what [`check`] answers, and only [`check`] makes.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Checked {
     id: String,
     title: String,
     note: String,
+    /// The cards that play: a switched-off card left out, and a pool's
+    /// switched-off cards left out of it.
     cards: Vec<Entry>,
+    /// Every card, in list order, a switched-off one included.
+    listed: Vec<Entry>,
+    /// The places of the switched-off cards, in list order.
+    off: Vec<Place>,
 }
 
 impl Checked {
@@ -99,13 +136,29 @@ impl Checked {
         &self.note
     }
 
-    /// Its cards, in list order.
+    /// The cards that play, in list order: a switched-off card is left out,
+    /// and so is a pool that plays nothing.
     #[must_use]
     pub fn cards(&self) -> &[Entry] {
         &self.cards
     }
 
-    /// Its id, title, note and cards, for a mind that keeps them as its own.
+    /// Every card, in list order, a switched-off one included: what the
+    /// doctrine's words say, each card in its place.
+    #[must_use]
+    pub fn listed(&self) -> &[Entry] {
+        &self.listed
+    }
+
+    /// Whether the card at `place` is switched off: a pool's card is off
+    /// when it is, not when its pool is.
+    #[must_use]
+    pub fn is_off(&self, place: Place) -> bool {
+        self.off.contains(&place)
+    }
+
+    /// Its id, title, note and the cards that play, for a mind that keeps
+    /// them as its own.
     #[must_use]
     pub fn into_parts(self) -> (String, String, String, Vec<Entry>) {
         (self.id, self.title, self.note, self.cards)
@@ -214,14 +267,138 @@ pub enum Reading {
     ThreatAtCore,
     /// What the seat knows of its enemies' beacons is stale or missing.
     SightingsStale,
-    /// The seat holds the Resonance Spire's licence, the one licence there is.
-    SpireLicence,
+    /// The seat holds this licence: the Spire's, or an alg or a part of a
+    /// line of study (M5's `study3`).
+    Holds(Licence),
     /// The treasury, in whole $.
     Treasury(Compare),
     /// Supply less draw, in whole kW.
     KwHeadroom(Compare),
     /// The round about to be played.
     Round(Compare),
+    /// A Proving House of the seat's on this line stands or is going up
+    /// (M5's `study3`).
+    HouseStands(Line),
+    /// The last Push's own fire: the times the seat's guns opened fire on
+    /// its own units and the assets of its own its blasts held, added (M5's
+    /// `study3`).
+    OwnFire(Compare),
+    /// A Stake of the seat's own is in doubt (M6's `tamp3`).
+    StakeInDoubt,
+}
+
+/// A licence a card may read (`gp.v1.Licence`): every value the schema
+/// names.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Licence {
+    /// The Resonance Spire.
+    ResonanceSpire,
+    /// The judgement line's arming.
+    Arming,
+    /// The judgement line's clear line.
+    ClearLine,
+    /// The judgement line's clear blast.
+    ClearBlast,
+    /// The judgement line's target choice.
+    TargetChoice,
+    /// The kin line's kin tag, a part.
+    KinTag,
+    /// The kin line's kin on the network, a part.
+    KinNetwork,
+}
+
+impl Licence {
+    /// Every licence, in the schema's order.
+    pub const ALL: [Licence; 7] = [
+        Licence::ResonanceSpire,
+        Licence::Arming,
+        Licence::ClearLine,
+        Licence::ClearBlast,
+        Licence::TargetChoice,
+        Licence::KinTag,
+        Licence::KinNetwork,
+    ];
+
+    /// The `gp.v1.Licence` value.
+    #[must_use]
+    pub const fn wire(self) -> gp::Licence {
+        match self {
+            Licence::ResonanceSpire => gp::Licence::ResonanceSpire,
+            Licence::Arming => gp::Licence::Arming,
+            Licence::ClearLine => gp::Licence::ClearLine,
+            Licence::ClearBlast => gp::Licence::ClearBlast,
+            Licence::TargetChoice => gp::Licence::TargetChoice,
+            Licence::KinTag => gp::Licence::KinTag,
+            Licence::KinNetwork => gp::Licence::KinNetwork,
+        }
+    }
+
+    /// The licence a `gp.v1.Licence` value names, or `None` for the unset
+    /// zero.
+    #[must_use]
+    pub const fn of_wire(licence: gp::Licence) -> Option<Licence> {
+        match licence {
+            gp::Licence::ResonanceSpire => Some(Licence::ResonanceSpire),
+            gp::Licence::Arming => Some(Licence::Arming),
+            gp::Licence::ClearLine => Some(Licence::ClearLine),
+            gp::Licence::ClearBlast => Some(Licence::ClearBlast),
+            gp::Licence::TargetChoice => Some(Licence::TargetChoice),
+            gp::Licence::KinTag => Some(Licence::KinTag),
+            gp::Licence::KinNetwork => Some(Licence::KinNetwork),
+            gp::Licence::Unspecified => None,
+        }
+    }
+}
+
+/// A line of study (`gp.v1.BuildTarget.Line`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Line {
+    /// The judgement line.
+    Judgement,
+    /// The kin line.
+    Kin,
+}
+
+impl Line {
+    /// Its name on the wire and in a Build target, lower case as the
+    /// gateway's JSON-RPC answers spell it: `judgement`, `kin`.
+    #[must_use]
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Line::Judgement => "judgement",
+            Line::Kin => "kin",
+        }
+    }
+
+    /// Its name as a playbook's canonical proto JSON spells it:
+    /// `JUDGEMENT`, `KIN`.
+    #[must_use]
+    pub const fn proto_name(self) -> &'static str {
+        match self {
+            Line::Judgement => "JUDGEMENT",
+            Line::Kin => "KIN",
+        }
+    }
+}
+
+/// Where a `raise_house` card raises its House.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HouseSite {
+    /// At the core.
+    Core,
+    /// At the quietest Stake a House may be raised at.
+    QuietestVouched,
+}
+
+/// Where a `scan` card scans.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ScanSite {
+    /// The core, while a bench stands there.
+    Core,
+    /// Every Stake where a bench stands.
+    Benches,
+    /// Every Stake in doubt that the round's route passes (M6's `tamp3`).
+    Doubted,
 }
 
 /// A comparison with a whole number, as `gp.v1.IntCompare` reads.
@@ -282,6 +459,69 @@ pub enum Play {
     Vouch,
     /// The core and its partner on the roll, joined by cable.
     Network,
+    /// Install on the guns at the core the rote each kind runs at each
+    /// grade, lowest first (decisions-log item 299): one entry a kind, in
+    /// the doctrine's order.
+    Guns(Vec<(Gun, Vec<(Grade, String)>)>),
+    /// Underwrite the core once a hand has vouched it (M4, surety).
+    Underwrite,
+    /// Raise a Proving House on a line at a site (M5's `study3`).
+    House {
+        /// Where.
+        site: HouseSite,
+        /// The line it studies.
+        line: Line,
+    },
+    /// Scan Stakes: where a bench stands (M5's `study3`), or in doubt (M6's
+    /// `tamp3`).
+    Scan(ScanSite),
+    /// Strip an enemy Sentry the seat knows of, an outpost's before a
+    /// core's (M6's `tamp3`).
+    StripSentry,
+}
+
+/// A kind of gun with no arc that a doctrine arms (`gp.v1.StewardPlay.GunRotes`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Gun {
+    /// The autocannon.
+    Autocannon,
+    /// The mortar.
+    Mortar,
+    /// The core's own gun.
+    Core,
+}
+
+impl Gun {
+    /// Every kind, in the order the schema lists them.
+    pub const ALL: [Gun; 3] = [Gun::Autocannon, Gun::Mortar, Gun::Core];
+
+    /// The machine, as `gp.v1.Rote.machine` spells it.
+    #[must_use]
+    pub const fn machine(self) -> &'static str {
+        match self {
+            Gun::Autocannon => "autocannon",
+            Gun::Mortar => "mortar",
+            Gun::Core => "core",
+        }
+    }
+
+    /// The rote this kind runs until another is installed: never installed
+    /// by a doctrine, so listed, if at all, only first.
+    #[must_use]
+    pub const fn basic(self) -> &'static str {
+        match self {
+            Gun::Autocannon => "autocannon.basic",
+            Gun::Mortar => "mortar.basic",
+            Gun::Core => "core.basic",
+        }
+    }
+
+    /// The kind `machine` spells, or `None` for any other machine, the
+    /// Sentry's among them.
+    #[must_use]
+    pub fn of_machine(machine: &str) -> Option<Gun> {
+        Gun::ALL.into_iter().find(|gun| gun.machine() == machine)
+    }
 }
 
 /// A play that offers candidates, on a card outside a pool: the four
@@ -372,16 +612,25 @@ pub enum Grade {
     Commissioned,
 }
 
-/// The rote `rotes` installs at `grade`: the one listed for the highest grade
-/// at or below it, or none when no grade so low is listed. [`BASIC_SENTRY_ROTE`]
-/// is answered as listed; whether to install it is the caller's.
+/// The rote `rotes` installs at `grade`: the last one listed at a grade at
+/// or below it that `may` install, or none when there is none. `may` answers
+/// whether the seat may install a rote, false for one that names an alg the
+/// seat does not hold yet (M5's `study3`), so a grade listed twice runs its
+/// first rote until the seat holds what its second names.
+/// [`BASIC_SENTRY_ROTE`] is answered as listed; whether to install it is the
+/// caller's.
 #[must_use]
-pub fn rote_at(rotes: &[(Grade, String)], grade: Grade) -> Option<&str> {
+pub fn rote_at(
+    rotes: &[(Grade, String)],
+    grade: Grade,
+    may: impl Fn(&str) -> bool,
+) -> Option<&str> {
     rotes
         .iter()
         .rev()
-        .find(|(listed, _)| *listed <= grade)
+        .filter(|(listed, _)| *listed <= grade)
         .map(|(_, rote)| rote.as_str())
+        .find(|rote| may(rote))
 }
 
 /// Why a doctrine is refused. Each names the card it is about, where there is
@@ -401,6 +650,8 @@ pub enum DoctrineError {
     Note,
     /// No card.
     NoCard,
+    /// Every card switched off, or in a pool whose every card is.
+    NothingPlays,
     /// Past [`MAX_STEWARD_CARDS`] cards, every card counted, a pool's own
     /// card among them.
     TooManyCards,
@@ -425,9 +676,9 @@ pub enum DoctrineError {
     RaidTarget(Place),
     /// A play with no site.
     Site(Place),
-    /// A Sentry with no rote, a grade unset or out of order, a rote id that
-    /// is not a library name, or [`BASIC_SENTRY_ROTE`] listed other than
-    /// first.
+    /// A Sentry with no rote or past [`MAX_GRADE_ROTES`], a grade unset or
+    /// falling, a rote listed twice, a rote id that is not a library name,
+    /// or [`BASIC_SENTRY_ROTE`] listed other than first.
     SentryRotes(Place),
     /// A second card of a play the engine plays once a round at the core.
     Twice(Place),
@@ -445,6 +696,19 @@ pub enum DoctrineError {
     /// [`BASIC_SENTRY_ROTE`] or none: its visit installs nothing for the
     /// vouch to ride with.
     VouchUncarried(Place),
+    /// An `arm_guns` card naming no gun, a machine that is not a gun with no
+    /// arc ([`Gun`]), one kind twice, or a kind with no rote or past
+    /// [`MAX_GRADE_ROTES`], a grade unset or falling, a rote listed twice, a
+    /// rote id that is not a library name, or its basic rote listed other
+    /// than first.
+    GunRotes(Place),
+    /// A play naming a site it does not take: `raise_house` takes the core
+    /// or the quietest vouched Stake, `scan` the core, every bench or the
+    /// Stakes in doubt, and
+    /// every other play the core.
+    SiteOff(Place),
+    /// A `raise_house` card naming no line.
+    HouseLine(Place),
 }
 
 impl core::fmt::Display for DoctrineError {
@@ -497,9 +761,13 @@ impl core::fmt::Display for DoctrineError {
             Self::Site(at) => write!(formatter, "card {at}'s play names no site"),
             Self::SentryRotes(at) => write!(
                 formatter,
-                "card {at}'s Sentry needs a rote for at least one grade, the grades set and \
-                 rising, each rote a name the library may hold, and `{BASIC_SENTRY_ROTE}` \
-                 only as the first"
+                "card {at}'s Sentry needs a rote for at least one grade and at most \
+                 {MAX_GRADE_ROTES}, the grades set and never falling, no rote twice, each rote \
+                 a name the library may hold, and `{BASIC_SENTRY_ROTE}` only as the first"
+            ),
+            Self::NothingPlays => write!(
+                formatter,
+                "every card of the doctrine is switched off: a doctrine plays at least one"
             ),
             Self::Twice(at) => write!(
                 formatter,
@@ -523,6 +791,24 @@ impl core::fmt::Display for DoctrineError {
                 formatter,
                 "card {at} vouches for the core, and the Sentry installs no rote other than \
                  `{BASIC_SENTRY_ROTE}` at the vouched grade for the vouch to ride with"
+            ),
+            Self::GunRotes(at) => write!(
+                formatter,
+                "card {at} arms guns: it needs at least one of `autocannon`, `mortar` and \
+                 `core`, each at most once, each with a rote for at least one grade and at \
+                 most {MAX_GRADE_ROTES}, the grades set and never falling, no rote twice, each \
+                 rote a name the library may hold, and the gun's basic rote only as the first"
+            ),
+            Self::SiteOff(at) => write!(
+                formatter,
+                "card {at} names a site its play does not take: a House is raised at the core \
+                 or the quietest vouched Stake, a scan is at the core, every bench or the \
+                 Stakes in doubt, and \
+                 every other play is at the core"
+            ),
+            Self::HouseLine(at) => write!(
+                formatter,
+                "card {at} raises a Proving House and names no line for it to study"
             ),
         }
     }
@@ -581,6 +867,8 @@ pub fn check(doctrine: &gp::Doctrine) -> Result<Checked, DoctrineError> {
     }
     let mut seen = Seen::default();
     let mut cards = Vec::with_capacity(doctrine.cards.len());
+    let mut listed = Vec::with_capacity(doctrine.cards.len());
+    let mut off = Vec::new();
     for (index, card) in doctrine.cards.iter().enumerate() {
         let place = Place {
             card: index.checked_add(1).ok_or(DoctrineError::TooManyCards)?,
@@ -588,21 +876,42 @@ pub fn check(doctrine: &gp::Doctrine) -> Result<Checked, DoctrineError> {
         };
         let label = label_of(card, place)?;
         let when = reading_of(card.when.as_ref(), place)?;
-        let entry = match card.act.as_ref() {
+        if card.off {
+            off.push(place);
+        }
+        match card.act.as_ref() {
             None => return Err(DoctrineError::NoAct(place)),
             Some(steward_card::Act::Play(play)) => {
                 let play = lone_of(play, place)?;
-                seen.mark(&play, place, when)?;
-                Entry::Play(Card {
+                if !card.off {
+                    seen.mark(&play, place, when)?;
+                }
+                let entry = Entry::Play(Card {
                     place,
                     label,
                     when,
                     play,
-                })
+                });
+                if !card.off {
+                    cards.push(entry.clone());
+                }
+                listed.push(entry);
             }
-            Some(steward_card::Act::Pool(pool)) => pool_of(pool, place, label, when)?,
-        };
-        cards.push(entry);
+            Some(steward_card::Act::Pool(pool)) => {
+                let (entry, members_off) = pool_of(pool, place, label, when)?;
+                let playing = if card.off {
+                    None
+                } else {
+                    playing_pool(&entry, &members_off)
+                };
+                off.extend(members_off);
+                cards.extend(playing);
+                listed.push(entry);
+            }
+        }
+    }
+    if cards.is_empty() {
+        return Err(DoctrineError::NothingPlays);
     }
     seen.vouch_is_carried()?;
     Ok(Checked {
@@ -610,17 +919,50 @@ pub fn check(doctrine: &gp::Doctrine) -> Result<Checked, DoctrineError> {
         title: doctrine.title.clone(),
         note: doctrine.note.clone(),
         cards,
+        listed,
+        off,
+    })
+}
+
+/// A pool as it plays, its switched-off cards left out (`off`), or `None`
+/// when none of its cards is on: a pool that plays nothing.
+fn playing_pool(pool: &Entry, off: &[Place]) -> Option<Entry> {
+    let Entry::Pool {
+        place,
+        label,
+        when,
+        order,
+        cards,
+    } = pool
+    else {
+        return None;
+    };
+    let on: Vec<Member> = cards
+        .iter()
+        .filter(|member| !off.contains(&member.place))
+        .cloned()
+        .collect();
+    if on.is_empty() {
+        return None;
+    }
+    Some(Entry::Pool {
+        place: *place,
+        label: label.clone(),
+        when: *when,
+        order: *order,
+        cards: on,
     })
 }
 
 /// A pool's card, its own `place`, `label` and `when` read: its order and
-/// its cards, each a play that offers candidates.
+/// its cards, each a play that offers candidates, every one of them, and the
+/// places of those switched off.
 fn pool_of(
     pool: &gp::StewardPool,
     place: Place,
     label: String,
     when: Reading,
-) -> Result<Entry, DoctrineError> {
+) -> Result<(Entry, Vec<Place>), DoctrineError> {
     let order = match named(pool.order, place)? {
         steward_pool::Order::BestWorthForTime => PoolOrder::BestWorthForTime,
         steward_pool::Order::Unspecified => return Err(DoctrineError::Pool(place)),
@@ -629,11 +971,15 @@ fn pool_of(
         return Err(DoctrineError::Pool(place));
     }
     let mut members = Vec::with_capacity(pool.cards.len());
+    let mut off = Vec::new();
     for (inner, member) in pool.cards.iter().enumerate() {
         let at = Place {
             card: place.card,
             member: Some(inner.checked_add(1).ok_or(DoctrineError::TooManyCards)?),
         };
+        if member.off {
+            off.push(at);
+        }
         let member_label = label_of(member, at)?;
         let member_when = reading_of(member.when.as_ref(), at)?;
         let goal = match member.act.as_ref() {
@@ -648,13 +994,53 @@ fn pool_of(
             goal,
         });
     }
-    Ok(Entry::Pool {
-        place,
-        label,
-        when,
-        order,
-        cards: members,
-    })
+    Ok((
+        Entry::Pool {
+            place,
+            label,
+            when,
+            order,
+            cards: members,
+        },
+        off,
+    ))
+}
+
+/// A machine's rote at each grade, as `RaiseSentry.rotes` and
+/// `GunRotes.rotes` write them: `None` when they break the shape (no rote,
+/// past [`MAX_GRADE_ROTES`], a grade unset or falling, a rote twice, an id
+/// that is not a library name, or `basic` listed other than first), or the
+/// card's refusal of a number its grade does not name.
+fn grade_rotes(
+    listed: &[steward_play::GradeRote],
+    basic: &str,
+    place: Place,
+) -> Option<Result<Vec<(Grade, String)>, DoctrineError>> {
+    if listed.is_empty() || listed.len() > MAX_GRADE_ROTES {
+        return None;
+    }
+    let mut rotes: Vec<(Grade, String)> = Vec::with_capacity(listed.len());
+    for rote in listed {
+        let grade = match named(rote.grade, place) {
+            Err(unknown) => return Some(Err(unknown)),
+            Ok(steward_play::grade_rote::Grade::Unkeyed) => Grade::Unkeyed,
+            Ok(steward_play::grade_rote::Grade::Vouched) => Grade::Vouched,
+            Ok(steward_play::grade_rote::Grade::Commissioned) => Grade::Commissioned,
+            Ok(steward_play::grade_rote::Grade::Unspecified) => return None,
+        };
+        // A grade may be listed again (M5's `study3`): its later rote waits
+        // on an alg ([`rote_at`]).
+        let falling = rotes.last().is_some_and(|(before, _)| *before > grade);
+        let twice = rotes.iter().any(|(_, seen)| *seen == rote.rote);
+        // The basic rote is what the machine runs until another is
+        // installed: listed above another, it could never be.
+        let basic_later = !rotes.is_empty() && rote.rote == basic;
+        if falling || twice || basic_later || crate::library::id_fault(&rote.rote).is_some() {
+            return None;
+        }
+        rotes.push((grade, rote.rote.clone()));
+    }
+    Some(Ok(rotes))
 }
 
 /// Whether `text` is one line of at most `most` characters: no character of
@@ -690,6 +1076,12 @@ struct Seen {
     sentry: Option<SeenSentry>,
     vouch: Option<(Place, Reading)>,
     network: Option<Place>,
+    guns: Option<Place>,
+    underwrite: Option<Place>,
+    scan: Option<Place>,
+    doubted: Option<Place>,
+    strip: Option<Place>,
+    houses: Vec<Line>,
 }
 
 impl Seen {
@@ -707,6 +1099,16 @@ impl Seen {
                 .is_some(),
             Play::Vouch => self.vouch.replace((place, when)).is_some(),
             Play::Network => self.network.replace(place).is_some(),
+            Play::Guns(_) => self.guns.replace(place).is_some(),
+            Play::Underwrite => self.underwrite.replace(place).is_some(),
+            Play::Scan(ScanSite::Core | ScanSite::Benches) => self.scan.replace(place).is_some(),
+            Play::Scan(ScanSite::Doubted) => self.doubted.replace(place).is_some(),
+            Play::StripSentry => self.strip.replace(place).is_some(),
+            Play::House { line, .. } => {
+                let twice = self.houses.contains(line);
+                self.houses.push(*line);
+                twice
+            }
             Play::Lone(_) => false,
         };
         if taken {
@@ -726,7 +1128,12 @@ impl Seen {
         if sentry.when != Reading::Always && sentry.when != vouch_reads {
             return Err(DoctrineError::VouchReadsApart(vouch));
         }
-        match rote_at(&sentry.rotes, Grade::Vouched) {
+        // Every rote counted as one the seat may install: the vouch rides
+        // the Sentry's visit at the vouched grade, with the rote installed
+        // there; where that rote names an alg the seat does not hold yet,
+        // the operator makes the vouch alone (its `Kin::Vouch`), so a list
+        // whose vouched grade names any rote but the basic one carries it.
+        match rote_at(&sentry.rotes, Grade::Vouched, |_| true) {
             Some(rote) if rote != BASIC_SENTRY_ROTE => Ok(()),
             Some(_) | None => Err(DoctrineError::VouchUncarried(vouch)),
         }
@@ -772,10 +1179,11 @@ fn reading_of(
         Some(situation_reading::Reading::Always(_)) => Ok(Reading::Always),
         Some(situation_reading::Reading::ThreatAtCore(_)) => Ok(Reading::ThreatAtCore),
         Some(situation_reading::Reading::SightingsStale(_)) => Ok(Reading::SightingsStale),
-        Some(situation_reading::Reading::LicenceHeld(held)) => match named(held.licence, place)? {
-            gp::Licence::ResonanceSpire => Ok(Reading::SpireLicence),
-            gp::Licence::Unspecified => Err(refused.clone()),
-        },
+        Some(situation_reading::Reading::LicenceHeld(held)) => {
+            Licence::of_wire(named(held.licence, place)?)
+                .map(Reading::Holds)
+                .ok_or_else(|| refused.clone())
+        }
         Some(situation_reading::Reading::Treasury(treasury)) => {
             Ok(Reading::Treasury(compare(treasury.dollars.as_ref())?))
         }
@@ -785,7 +1193,24 @@ fn reading_of(
         Some(situation_reading::Reading::Round(round)) => {
             Ok(Reading::Round(compare(round.round.as_ref())?))
         }
+        Some(situation_reading::Reading::HouseStands(stands)) => line_of(stands.line, place)?
+            .map(Reading::HouseStands)
+            .ok_or(refused),
+        Some(situation_reading::Reading::OwnFire(fire)) => {
+            Ok(Reading::OwnFire(compare(fire.count.as_ref())?))
+        }
+        Some(situation_reading::Reading::StakeInDoubt(_)) => Ok(Reading::StakeInDoubt),
     }
+}
+
+/// The line a `gp.v1.BuildTarget.Line` value names, `None` for the unset
+/// zero, or the card's refusal of a number the schema does not name.
+fn line_of(line: i32, place: Place) -> Result<Option<Line>, DoctrineError> {
+    Ok(match named(line, place)? {
+        gp::build_target::Line::Judgement => Some(Line::Judgement),
+        gp::build_target::Line::Kin => Some(Line::Kin),
+        gp::build_target::Line::Unspecified => None,
+    })
 }
 
 /// A card's play outside a pool: an engine play, or a play that offers
@@ -830,11 +1255,17 @@ enum Wired<'p> {
 
 fn wired(play: &gp::StewardPlay, place: Place) -> Result<Wired<'_>, DoctrineError> {
     use steward_play::Play as Wire;
-    let core = |site: Option<&steward_play::Site>| -> Result<(), DoctrineError> {
+    let site_of = |site: Option<&steward_play::Site>| {
         let site = site.ok_or(DoctrineError::Site(place))?;
         match named(site.kind, place)? {
-            steward_play::site::Kind::Core => Ok(()),
             steward_play::site::Kind::Unspecified => Err(DoctrineError::Site(place)),
+            kind => Ok(kind),
+        }
+    };
+    let core = |site: Option<&steward_play::Site>| -> Result<(), DoctrineError> {
+        match site_of(site)? {
+            steward_play::site::Kind::Core => Ok(()),
+            _ => Err(DoctrineError::SiteOff(place)),
         }
     };
     Ok(match play.play.as_ref() {
@@ -854,35 +1285,52 @@ fn wired(play: &gp::StewardPlay, place: Place) -> Result<Wired<'_>, DoctrineErro
         Some(Wire::SteppingStone(stone)) => Wired::Offers(Goal::Stone, stone.choose.as_ref()),
         Some(Wire::RaiseSentry(sentry)) => {
             core(sentry.site.as_ref())?;
-            // One rote a grade at most, the grades rising: three.
-            if sentry.rotes.is_empty() || sentry.rotes.len() > 3 {
-                return Err(DoctrineError::SentryRotes(place));
-            }
-            let mut rotes: Vec<(Grade, String)> = Vec::with_capacity(sentry.rotes.len());
-            for rote in &sentry.rotes {
-                let grade = match named(rote.grade, place)? {
-                    steward_play::grade_rote::Grade::Unkeyed => Grade::Unkeyed,
-                    steward_play::grade_rote::Grade::Vouched => Grade::Vouched,
-                    steward_play::grade_rote::Grade::Commissioned => Grade::Commissioned,
-                    steward_play::grade_rote::Grade::Unspecified => {
-                        return Err(DoctrineError::SentryRotes(place));
-                    }
-                };
-                let rising = rotes.last().is_none_or(|(before, _)| *before < grade);
-                // The basic rote is what a Sentry runs until another is
-                // installed: listed above another, it could never be.
-                let basic_later = !rotes.is_empty() && rote.rote == BASIC_SENTRY_ROTE;
-                if !rising || basic_later || crate::library::id_fault(&rote.rote).is_some() {
-                    return Err(DoctrineError::SentryRotes(place));
-                }
-                rotes.push((grade, rote.rote.clone()));
-            }
+            let rotes = grade_rotes(&sentry.rotes, BASIC_SENTRY_ROTE, place)
+                .ok_or(DoctrineError::SentryRotes(place))??;
             Wired::Engine(Play::Sentry(rotes))
+        }
+        Some(Wire::ArmGuns(arm)) => {
+            core(arm.site.as_ref())?;
+            let refused = DoctrineError::GunRotes(place);
+            if arm.guns.is_empty() || arm.guns.len() > Gun::ALL.len() {
+                return Err(refused);
+            }
+            let mut guns: Vec<(Gun, Vec<(Grade, String)>)> = Vec::with_capacity(arm.guns.len());
+            for listed in &arm.guns {
+                let gun = Gun::of_machine(&listed.machine).ok_or_else(|| refused.clone())?;
+                if guns.iter().any(|(seen, _)| *seen == gun) {
+                    return Err(refused);
+                }
+                let rotes = grade_rotes(&listed.rotes, gun.basic(), place)
+                    .ok_or_else(|| refused.clone())??;
+                guns.push((gun, rotes));
+            }
+            Wired::Engine(Play::Guns(guns))
         }
         Some(Wire::Vouch(vouch)) => {
             core(vouch.site.as_ref())?;
             Wired::Engine(Play::Vouch)
         }
         Some(Wire::Network(_)) => Wired::Engine(Play::Network),
+        Some(Wire::Underwrite(underwrite)) => {
+            core(underwrite.site.as_ref())?;
+            Wired::Engine(Play::Underwrite)
+        }
+        Some(Wire::RaiseHouse(house)) => {
+            let site = match site_of(house.site.as_ref())? {
+                steward_play::site::Kind::Core => HouseSite::Core,
+                steward_play::site::Kind::QuietestVouched => HouseSite::QuietestVouched,
+                _ => return Err(DoctrineError::SiteOff(place)),
+            };
+            let line = line_of(house.line, place)?.ok_or(DoctrineError::HouseLine(place))?;
+            Wired::Engine(Play::House { site, line })
+        }
+        Some(Wire::Scan(scan)) => Wired::Engine(Play::Scan(match site_of(scan.site.as_ref())? {
+            steward_play::site::Kind::Core => ScanSite::Core,
+            steward_play::site::Kind::Benches => ScanSite::Benches,
+            steward_play::site::Kind::Doubted => ScanSite::Doubted,
+            _ => return Err(DoctrineError::SiteOff(place)),
+        })),
+        Some(Wire::StripSentry(_)) => Wired::Engine(Play::StripSentry),
     })
 }

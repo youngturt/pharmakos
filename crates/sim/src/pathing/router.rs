@@ -34,14 +34,9 @@
 //! One walker in the spike was buried by its own destruction, and "no path"
 //! fired on 4.5 % of repaths. So a unit whose route the oracle refuses **parks
 //! and reports** — [`WalkState::Sealed`] — rather than asking again every tick.
-//! It tries again exactly when the graph that refused it has changed: on a tick
-//! whose repair rebuilt the components, the oracle is asked again about every
-//! sealed unit, and one it now calls connected to its destination is re-armed.
-//! The question is the same two array reads that refused the route in the first
-//! place (item 60), and asking it of the whole graph rather than of the
-//! repaired clusters alone is what stops a unit whose moat was opened two
-//! clusters away from parking for the rest of the match. That is the difference
-//! between a state and a repath loop.
+//! It tries again when it has something new to ask with, or after a stated wait
+//! ([`crate::pathing::ways`]): that is the difference between a state and a
+//! repath loop.
 //!
 //! # The speed accumulator (item 90)
 //!
@@ -66,9 +61,11 @@ use crate::math::fixed::{Angle, Fx};
 use crate::math::quantity::{Hp, TICK_HZ};
 use crate::pathing::MAX_ROUTE_NODES;
 use crate::pathing::clusters::Clusters;
-use crate::pathing::route::{NoPath, RouteOutcome};
+use crate::pathing::graph::Graph;
+use crate::pathing::route::{NoPath, RouteOutcome, Surcharge, Terms};
 use crate::pathing::search::{Misfit, Scratch};
 use crate::pathing::surface::{Node, Surface};
+use crate::pathing::ways::Closed;
 use crate::reserved::Reserved;
 use crate::tables::UnitKind;
 
@@ -82,9 +79,12 @@ pub enum WalkState {
     Waiting,
     /// Following a route.
     Walking,
-    /// Parked: the oracle says no route exists. Re-armed when the graph that
-    /// refused it is repaired.
+    /// Shut in: it knows of no way on. It stands until it has something new to
+    /// ask with ([`crate::pathing::ways`]).
     Sealed,
+    /// The ground refused its step, or its seat knows of no way: it waits for
+    /// its turn to look round for one ([`crate::pathing::look`]).
+    Looking,
 }
 
 impl WalkState {
@@ -97,6 +97,7 @@ impl WalkState {
             WalkState::Waiting => 1,
             WalkState::Walking => 2,
             WalkState::Sealed => 3,
+            WalkState::Looking => 4,
         }
     }
 
@@ -108,6 +109,7 @@ impl WalkState {
             1 => Some(WalkState::Waiting),
             2 => Some(WalkState::Walking),
             3 => Some(WalkState::Sealed),
+            4 => Some(WalkState::Looking),
             _ => None,
         }
     }
@@ -158,6 +160,18 @@ pub struct ServeReport {
     pub sealed: u32,
 }
 
+/// A step the ground refused: the unit in row `unit` was to take it from the
+/// column `from` to the column `to`, next on its route.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Refused {
+    /// The unit's row.
+    pub unit: u32,
+    /// The column it stands on.
+    pub from: Node,
+    /// The column its route takes it to.
+    pub to: Node,
+}
+
 /// Every unit's route and walk state.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Router {
@@ -182,6 +196,9 @@ pub struct Router {
     digest_bytes: Reserved<u8>,
     /// Units that reached the end of a route this tick, in unit-index order.
     arrived: Reserved<u32>,
+    /// The steps the last [`Router::advance`] was refused, in unit order: at
+    /// most one a unit. Read within the tick, never hashed.
+    refused: Reserved<Refused>,
     /// Units served this tick, in the order the round robin reached them.
     /// Diagnostic, never hashed: it is what lets a test compare the discipline
     /// against a model of it, and what T10's event bus will carry.
@@ -224,6 +241,7 @@ impl Router {
             buffer: Reserved::with_capacity(stride),
             digest_bytes: Reserved::with_capacity(stride.saturating_mul(4)),
             arrived: Reserved::with_capacity(count),
+            refused: Reserved::with_capacity(count),
             served_this_tick: Reserved::with_capacity(count),
             sealed_this_tick: Reserved::with_capacity(count),
             served_total: 0,
@@ -265,6 +283,7 @@ impl Router {
         self.route_partial.reserve(count);
         self.nodes.reserve(count.saturating_mul(stride));
         self.arrived.reserve(count);
+        self.refused.reserve(count);
         self.served_this_tick.reserve(count);
         self.sealed_this_tick.reserve(count);
     }
@@ -413,6 +432,12 @@ impl Router {
         &self.arrived
     }
 
+    /// The steps the last [`Router::advance`] was refused, in unit order.
+    #[must_use]
+    pub fn refused(&self) -> &[Refused] {
+        &self.refused
+    }
+
     /// The units the last [`Router::serve`] reached, in the order the round
     /// robin reached them.
     #[must_use]
@@ -430,6 +455,39 @@ impl Router {
     /// Ask for a route. Idempotent: a unit already waiting stays waiting.
     pub fn request(&mut self, unit: u32) {
         self.set_state(unit, WalkState::Waiting);
+    }
+
+    /// A unit waits for its turn to look round for a way. It keeps the route it
+    /// has, which it looks for its way back to.
+    pub(crate) fn look(&mut self, unit: u32) {
+        self.set_state(unit, WalkState::Looking);
+    }
+
+    /// A unit is shut in: it stands, and its route is forgotten.
+    pub(crate) fn seal(&mut self, unit: u32) {
+        self.set_state(unit, WalkState::Sealed);
+        self.set_route_len(unit, 0, 0, 0, false);
+    }
+
+    /// A unit walks `way`, which starts where it stands: on to its route from
+    /// the place `rejoin` of it, or, with none, as a route of its own, whole
+    /// when it ends at the goal.
+    pub(crate) fn take_way(&mut self, unit: u32, way: &[Node], rejoin: Option<usize>, whole: bool) {
+        let mut buffer = core::mem::take(&mut self.buffer);
+        buffer.clear();
+        buffer.extend_from_slice(way);
+        let mut partial = !whole;
+        if let Some(rejoin) = rejoin {
+            let after = self.route(unit).get(rejoin.saturating_add(1)..);
+            // E7: cannot miss: the place is one of the route's
+            let after = after.unwrap_or(&[]);
+            let room = crate::math::index::row(MAX_ROUTE_NODES).saturating_sub(buffer.len());
+            partial = self.route_partial(unit) || after.len() > room;
+            buffer.extend(after.iter().take(room));
+        }
+        self.write_route(unit, &buffer, partial);
+        self.buffer = buffer;
+        self.set_state(unit, WalkState::Walking);
     }
 
     /// Put a unit back to idle and forget its route.
@@ -511,7 +569,7 @@ impl Router {
             scratch,
             (positions, destinations),
             cap,
-            |_| crate::pathing::route::Surcharge::NONE,
+            |_| Surcharge::NONE,
         )
     }
 
@@ -528,32 +586,33 @@ impl Router {
         scratch: &mut Scratch,
         (positions, destinations): (&[[Fx; 3]], &[[Fx; 3]]),
         cap: u32,
-        costs: impl Fn(u32) -> crate::pathing::route::Surcharge<'z>,
+        costs: impl Fn(u32) -> Surcharge<'z>,
     ) -> Result<ServeReport, Misfit> {
         if !scratch.serves(surface, clusters) {
             return Err(Misfit);
         }
+        let graph = Graph::clear(surface, clusters);
         Ok(self.serve_in(
-            surface,
-            clusters,
+            |_| Some(graph),
             scratch,
             (positions, destinations),
             cap,
-            costs,
+            |unit| (costs(unit), Closed::NONE),
         ))
     }
 
-    /// [`Router::serve_costed`] in a scratch already held to
-    /// [`Scratch::serves`]: behind that door, or the world's own, which a
-    /// tick holds to its graph as it opens (`World::begin_tick`).
-    pub(crate) fn serve_in<'z>(
+    /// [`Router::serve_costed`] over the graph `graph_of` gives each unit, at
+    /// that graph's price and across none of the borders the unit takes for
+    /// closed, in a scratch already held to [`Scratch::serves`]: behind that
+    /// door, or the world's own, which a tick holds to its graph as it opens
+    /// (`World::begin_tick`). A unit it gives none is unplaced.
+    pub(crate) fn serve_in<'g, 'z>(
         &mut self,
-        surface: &Surface,
-        clusters: &Clusters,
+        graph_of: impl Fn(u32) -> Option<Graph<'g>>,
         scratch: &mut Scratch,
         (positions, destinations): (&[[Fx; 3]], &[[Fx; 3]]),
         cap: u32,
-        costs: impl Fn(u32) -> crate::pathing::route::Surcharge<'z>,
+        costs: impl Fn(u32) -> (Surcharge<'z>, Closed<'z>),
     ) -> ServeReport {
         self.served_this_tick.clear();
         self.sealed_this_tick.clear();
@@ -576,12 +635,15 @@ impl Router {
             if self.state(unit) != WalkState::Waiting {
                 continue;
             }
-            let start = node_at(surface, positions, unit);
-            let goal = node_at(surface, destinations, unit);
+            let placed = graph_of(unit).and_then(|graph| {
+                let start = node_at(graph.surface, positions, unit)?;
+                let goal = node_at(graph.surface, destinations, unit)?;
+                Some((graph, start, goal))
+            });
             served = served.saturating_add(1);
             self.served_total = self.served_total.saturating_add(1);
             self.served_this_tick.push(unit);
-            let (Some(start), Some(goal)) = (start, goal) else {
+            let Some((graph, start, goal)) = placed else {
                 self.no_path.count(NoPath::Unplaced);
                 self.set_state(unit, WalkState::Sealed);
                 self.set_route_len(unit, 0, 0, 0, false);
@@ -591,12 +653,13 @@ impl Router {
                 continue;
             };
             let mut buffer = core::mem::take(&mut self.buffer);
+            let (surcharge, closed) = costs(unit);
             let outcome = crate::pathing::route::route_served(
-                surface,
-                clusters,
+                graph.surface,
+                graph.clusters,
                 scratch,
                 (start, goal),
-                costs(unit),
+                Terms::new(surcharge, graph.price, closed),
                 &mut buffer,
             );
             match outcome {
@@ -658,52 +721,6 @@ impl Router {
         self.set_route_len(unit, len, 0, hash, partial || take < nodes.len());
     }
 
-    /// Re-arm the sealed units the repair might have freed.
-    ///
-    /// The repair publishes the clusters it rebuilt; a non-empty list means the
-    /// components were rebuilt with them, so **the oracle is asked again about
-    /// every sealed unit**: one that is now connected to its destination asks
-    /// for a route, and one that is still cut off stays parked. That is two
-    /// array reads per sealed unit (item 60), and it is the whole property
-    /// rather than a local approximation of it — an earlier version re-armed
-    /// only a unit standing in a repaired cluster or bound for one, which left
-    /// a unit behind a moat parked for the rest of the match when the moat was
-    /// opened two clusters away.
-    ///
-    /// What keeps this from being the repath loop item 60 rules out is that it
-    /// runs only on a tick whose repair changed the graph, and only for a unit
-    /// the oracle has changed its mind about.
-    pub fn rearm_sealed(
-        &mut self,
-        surface: &Surface,
-        clusters: &Clusters,
-        repaired: &[u16],
-        positions: &[[Fx; 3]],
-        destinations: &[[Fx; 3]],
-    ) -> u32 {
-        if repaired.is_empty() {
-            return 0;
-        }
-        let mut rearmed: u32 = 0;
-        let mut unit: u32 = 0;
-        while unit < self.len() {
-            if self.state(unit) == WalkState::Sealed {
-                let here = node_at(surface, positions, unit);
-                let there = node_at(surface, destinations, unit);
-                let freed = match (here, there) {
-                    (Some(here), Some(there)) => clusters.connected(surface, here, there),
-                    _ => false,
-                };
-                if freed {
-                    self.set_state(unit, WalkState::Waiting);
-                    rearmed = rearmed.saturating_add(1);
-                }
-            }
-            unit = unit.saturating_add(1);
-        }
-        rearmed
-    }
-
     /// Advance every walking unit along its route by one tick.
     ///
     /// Item 90's accumulator, and the step validation that notices terrain has
@@ -718,6 +735,7 @@ impl Router {
         headings: &mut [Angle],
     ) {
         self.arrived.clear();
+        self.refused.clear();
         let count = self.len();
         let mut walker: u32 = 0;
         while walker < count {
@@ -754,7 +772,8 @@ impl Router {
                     break;
                 };
                 let Some(step) = surface.step_cost_between(from, to) else {
-                    // The terrain moved under the route.
+                    // The ground stands otherwise than the route was made for.
+                    self.refused.push(Refused { unit: id, from, to });
                     ask_again = true;
                     break;
                 };
@@ -969,6 +988,7 @@ impl Router {
         self.buffer = Reserved::with_capacity(stride);
         self.digest_bytes = Reserved::with_capacity(stride.saturating_mul(4));
         self.arrived = Reserved::with_capacity(units);
+        self.refused = Reserved::with_capacity(units);
         self.served_this_tick = Reserved::with_capacity(units);
         true
     }

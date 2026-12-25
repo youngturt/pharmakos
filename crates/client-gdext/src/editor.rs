@@ -68,10 +68,10 @@ use pharmakos_proto::gp::api::v1::LeftOut;
 use pharmakos_proto::gp::api::v1::diagnostic::Severity;
 use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::api::v1::{
-    ComposeBuildTargetResponse, ComposeRecycleStructureResponse, ComposeTurnSentryResponse,
-    ComposeWallBoxResponse, GetBriefingResponse, GetDraftResponse, ListDraftsResponse,
-    NewRuleResponse, PatchPlanResponse, SaveNotesResponse, SaveRoteResponse, SetValueTextResponse,
-    SubmitPlanResponse, VerifyPlanResponse, VerifyReport,
+    ComposeBuildTargetResponse, ComposeRecycleStructureResponse, ComposeTamperResponse,
+    ComposeTurnSentryResponse, ComposeWallBoxResponse, GetBriefingResponse, GetDraftResponse,
+    ListDraftsResponse, NewRuleResponse, PatchPlanResponse, SaveNotesResponse, SaveRoteResponse,
+    SetValueTextResponse, SubmitPlanResponse, VerifyPlanResponse, VerifyReport,
 };
 use pharmakos_proto::json::{self, Json};
 
@@ -79,6 +79,8 @@ use crate::enums;
 use crate::error::BridgeError;
 use crate::rig::proto3_text;
 use crate::rule_list::{self, ChipEditor, NameKind, RuleList};
+use crate::steward::{self, StewardList};
+use crate::steward_draft::{self, RoundOpens, StewardDraft};
 use crate::targeting::{self, Chip, Feature, FeatureKind};
 use crate::variant::proto3_integer;
 use crate::variant::text_or_empty;
@@ -290,6 +292,25 @@ impl Priority {
     }
 }
 
+/// What a click asks the commander to strip by hand (`gp.v1.TamperRow.Act`; M6's `tamp4b`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Strip {
+    /// `STRIP_MACHINE`: the gun on the clicked column.
+    Machine,
+    /// `STRIP_STAKE`: the whole Stake the clicked gun answers to, or the clicked one.
+    Stake,
+}
+
+impl Strip {
+    /// Its name on the JSON-RPC wire.
+    const fn wire_name(self) -> &'static str {
+        match self {
+            Self::Machine => "strip_machine",
+            Self::Stake => "strip_stake",
+        }
+    }
+}
+
 /// What the player chose from the map's menu (spec section 13, "Map route").
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
@@ -311,6 +332,10 @@ pub enum Action {
     /// the seat's own Sentries, whose visit the gateway composes (`compose_turn_sentry`,
     /// decisions-log item 256), as Recycle a structure's is.
     TurnSentry(u8),
+    /// Strip an enemy's gun, or its whole Stake: a click on a gun or a Stake the seat has seen,
+    /// whose visit the gateway composes (`compose_tamper`, decisions-log item 345), since which
+    /// Stake a gun answers to is not on the view.
+    Strip(Strip),
     /// Place beacon: a place-beacon step at a voxel.
     Place,
     /// Place beacon covering a feature: a place-beacon step whose site is `covering` the
@@ -321,7 +346,7 @@ pub enum Action {
 impl Action {
     /// The action a name stands for: `go`, `visit_low`, `visit_normal`, `visit_high`,
     /// `recycle`, `recycle_structure`, `turn_north`, `turn_east`, `turn_south`, `turn_west`,
-    /// `place`, `place_covering`.
+    /// `strip_machine`, `strip_stake`, `place`, `place_covering`.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
@@ -335,6 +360,8 @@ impl Action {
             "turn_east" => Some(Self::TurnSentry(1)),
             "turn_south" => Some(Self::TurnSentry(2)),
             "turn_west" => Some(Self::TurnSentry(3)),
+            "strip_machine" => Some(Self::Strip(Strip::Machine)),
+            "strip_stake" => Some(Self::Strip(Strip::Stake)),
             "place" => Some(Self::Place),
             "place_covering" => Some(Self::PlaceCovering),
             _ => None,
@@ -348,6 +375,7 @@ impl Action {
             Self::Visit(_) => "visit",
             Self::Recycle | Self::RecycleStructure => "recycle",
             Self::TurnSentry(_) => "turn",
+            Self::Strip(_) => "strip",
             Self::Place | Self::PlaceCovering => "place",
         }
     }
@@ -782,7 +810,7 @@ pub struct DraftRow {
 
 /// What a write whose answer was lost reads back, each said as `status_lost_<what>_read` once
 /// read ([`Editor::lost_resolved`]).
-pub const LOST_WRITES: [&str; 4] = ["notes", "drafts", "rotes", "submit"];
+pub const LOST_WRITES: [&str; 6] = ["notes", "drafts", "rotes", "submit", "steward", "doctrines"];
 
 /// Why the rule list took no edit: each said on the status line by its own words
 /// (`rule_refused_<name>` in `godot/scripts/strings.gd`), never a silent `false`.
@@ -841,7 +869,8 @@ pub enum RuleEditRefusal {
     NotInRule,
     /// No family, predicate, mandate, blueprint, setting, target or name at that index.
     NoSuchEntry,
-    /// The gateway locked the entry or its family: its reason is drawn beside it.
+    /// The gateway locked the entry, its family or the choice's value: its reason is drawn
+    /// beside it (a value's as its tooltip).
     Locked,
     /// No detail of that beacon is on hand: none was read, it was another beacon's, or its
     /// read was refused.
@@ -870,6 +899,13 @@ pub enum RuleEditRefusal {
     /// The list a Save to library names is not a rote's cards: no `/cards` ends it
     /// (decisions-log item 263).
     NotARote,
+    /// The seat's own Steward has not been read this match, or its read was refused (M4's
+    /// `stew1`): no card of it is on screen to edit.
+    StewardUnread,
+    /// No change to the Steward is on hand to undo.
+    NothingToUndo,
+    /// The Steward is being read: its cards are drawn again when the read lands (M4's `stew1`).
+    StewardReading,
 }
 
 impl RuleEditRefusal {
@@ -913,6 +949,9 @@ impl RuleEditRefusal {
             Self::AtTheEnd => "at_the_end",
             Self::CardChanged => "card_changed",
             Self::NotARote => "not_a_rote",
+            Self::StewardUnread => "steward_unread",
+            Self::NothingToUndo => "nothing_to_undo",
+            Self::StewardReading => "steward_reading",
         }
     }
 
@@ -1229,12 +1268,31 @@ enum Job {
         /// field's popup, and no other, hears what became of it; `None` when no field sent it.
         field: Option<u64>,
     },
-    /// `get_draft`: open the draft `id` (the carried one) as the text.
+    /// `get_draft`: open the draft `id` (the carried one) as the text: as the Lull opens, or
+    /// `by_hand` (Last round's orders), when Undo gives the text before it back.
     GetDraft {
         id: String,
+        by_hand: bool,
+    },
+    /// `get_steward_draft`: the seat's own Steward's draft this Lull (M4's `draft2`), read as
+    /// the Lull opens and opened as [`RoundOpens`] says, or read again `by_hand` (Redraft) and
+    /// opened, when Undo gives the text before it back.
+    StewardDraft {
+        by_hand: bool,
     },
     /// `get_map_summary`: the features the vent click picks from, read every Lull.
     MapSummary,
+    /// `get_steward`: the seat's own Steward, read every Lull and again after a patch the
+    /// gateway refused as made against another doctrine (M4's `stew1`).
+    OwnSteward,
+    /// `patch_doctrine`: one JSON Patch to the Steward ([`DoctrinePatch`]).
+    PatchDoctrine(DoctrinePatch),
+    /// `save_doctrine`: a copy of the Steward to the player's own library as `id`, titled
+    /// `title`.
+    SaveDoctrine {
+        id: String,
+        title: String,
+    },
     /// The `allow_dormant_beacons` checkbox: `on`, the verifier's own patch from E0601;
     /// off, the removal of the option the text sets.
     SetOption {
@@ -1313,14 +1371,23 @@ enum Job {
         at: [i32; 3],
         facing: u8,
     },
-    /// The route step about one of the seat's own structures the gateway composed: a visit to
-    /// `beacon`, the one it is homed to, with its one `row` (a `recycle_structure` row, or an
-    /// `install_rote` row's turn), labelled `<stem>_N` against the text the patch is applied
-    /// to, as a map action is.
+    /// A click on an enemy's gun or Stake the seat has seen: `compose_tamper` for the clicked
+    /// column and what to strip (decisions-log item 345), whose answer becomes
+    /// [`Job::RecycleVisit`] with the `tamper` row.
+    ComposeStrip {
+        at: [i32; 3],
+        strip: Strip,
+    },
+    /// The route step the gateway composed for a click on a structure or an enemy's Stake: a
+    /// visit to `beacon`, the one named in its answer, with its one `row` (a
+    /// `recycle_structure` row, an `install_rote` row's turn or a `tamper` row), labelled
+    /// `<stem>_N` against the text the patch is applied to, as a map action is. `title` is the
+    /// gateway's words for the step where it sent some, said when the step lands.
     RecycleVisit {
         beacon: String,
         row: Json,
         stem: &'static str,
+        title: Option<String>,
     },
 }
 
@@ -1351,6 +1418,7 @@ impl Job {
                 | Self::ComposeTarget { .. }
                 | Self::ComposeRecycle { .. }
                 | Self::ComposeTurn { .. }
+                | Self::ComposeStrip { .. }
                 | Self::RecycleVisit { .. }
         )
     }
@@ -1369,6 +1437,7 @@ impl Job {
                 | Self::New { .. }
                 | Self::RuleEdit { .. }
                 | Self::GetDraft { .. }
+                | Self::StewardDraft { .. }
                 | Self::SetOption { .. }
                 | Self::Visit { .. }
                 | Self::SetValue { .. }
@@ -1379,6 +1448,7 @@ impl Job {
                 | Self::ComposeTarget { .. }
                 | Self::ComposeRecycle { .. }
                 | Self::ComposeTurn { .. }
+                | Self::ComposeStrip { .. }
                 | Self::RecycleVisit { .. }
         )
     }
@@ -1402,6 +1472,97 @@ enum Undo {
         text: Option<String>,
         file: Option<String>,
     },
+}
+
+impl Undo {
+    /// The bytes the entry holds: what the history's room counts.
+    fn held_bytes(&self) -> usize {
+        match self {
+            Self::Patch(text) | Self::Text(text) => text.len(),
+            // The bytes of whichever of the two are there: an absent one holds none.
+            Self::Restore { text, file } => text.iter().chain(file).map(String::len).sum(),
+        }
+    }
+}
+
+/// The room of the Undo history, in bytes of the texts and patches it holds: sixty-four texts
+/// the transport can carry to the gateway (`MAX_MESSAGE_BYTES`, which every check of the text
+/// on screen is sent within). Each entry holds at most one text or one patch of it, so the
+/// history is a stated amount of memory however long a Lull runs: a Redraft, a template or New
+/// pushes a whole copy of the text each time, and only the seat's rate limit bounds how often.
+/// Past the room, the oldest entries go, each counted under [`UndoForgot`]; the newest entry
+/// always stays, so the last edit can always be undone.
+pub const UNDO_ROOM_BYTES: usize = 64 * pharmakos_proto::transport::MAX_MESSAGE_BYTES;
+
+/// Why the Undo history let an entry go: an enumerated reason for every drop.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UndoForgot {
+    /// The history held more than [`UNDO_ROOM_BYTES`]; its oldest entry went.
+    Room,
+}
+
+impl UndoForgot {
+    /// The reason's name, as the editor state carries it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Room => "room",
+        }
+    }
+}
+
+/// What Undo can take back, newest last, within [`UNDO_ROOM_BYTES`].
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+struct UndoHistory {
+    entries: VecDeque<Undo>,
+    /// The bytes `entries` hold, as [`Undo::held_bytes`] counts them.
+    held: usize,
+    /// The entries let go for room since the editor began, by reason.
+    forgot_for_room: u64,
+}
+
+impl UndoHistory {
+    fn push(&mut self, entry: Undo) {
+        self.held = self.held.saturating_add(entry.held_bytes());
+        self.entries.push_back(entry);
+        while self.held > UNDO_ROOM_BYTES && self.entries.len() > 1 {
+            if let Some(oldest) = self.entries.pop_front() {
+                self.held = self.held.saturating_sub(oldest.held_bytes());
+                self.forget(UndoForgot::Room);
+            }
+        }
+    }
+
+    fn forget(&mut self, reason: UndoForgot) {
+        match reason {
+            UndoForgot::Room => self.forgot_for_room = self.forgot_for_room.saturating_add(1),
+        }
+    }
+
+    fn pop(&mut self) -> Option<Undo> {
+        let entry = self.entries.pop_back()?;
+        self.held = self.held.saturating_sub(entry.held_bytes());
+        Some(entry)
+    }
+
+    fn last(&self) -> Option<&Undo> {
+        self.entries.back()
+    }
+
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// A new text's history: the entries go, which is no drop (they undo a text no longer
+    /// on screen), and the count stays.
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.held = 0;
+    }
 }
 
 /// The call in flight, with what the answer is needed for.
@@ -1441,7 +1602,10 @@ enum Sent {
         revision: u64,
     },
     Briefing,
-    Drafts,
+    /// `list_drafts`, asked in `round`.
+    Drafts {
+        round: u32,
+    },
     Notes {
         notes: String,
     },
@@ -1463,6 +1627,23 @@ enum Sent {
     GetDraft {
         id: String,
         round: u32,
+        by_hand: bool,
+    },
+    /// `get_steward_draft`, asked in `round` ([`Job::StewardDraft`]).
+    StewardDraft {
+        round: u32,
+        by_hand: bool,
+    },
+    /// `get_steward`, asked in `round` ([`Job::OwnSteward`]).
+    OwnSteward {
+        round: u32,
+    },
+    /// `patch_doctrine` ([`Job::PatchDoctrine`]), kept whole for a connection that drops
+    /// before the answer: sent again, the fingerprint makes it land once.
+    PatchDoctrine(DoctrinePatch),
+    /// `save_doctrine`, saving the Steward as `id`.
+    SaveDoctrine {
+        id: String,
     },
     /// `resolve_refs` for the text at `revision`: the chips.
     Resolve {
@@ -1505,6 +1686,8 @@ enum Wire {
     ComposeRecycle { retry: Box<Job> },
     /// `compose_turn_sentry` for the clicked column, asked again as `retry` after a drop.
     ComposeTurn { retry: Box<Job> },
+    /// `compose_tamper` for the clicked column, asked again as `retry` after a drop.
+    ComposeStrip { retry: Box<Job> },
 }
 
 /// One call to send: the method and its params.
@@ -1544,7 +1727,7 @@ pub struct Editor {
     seat: String,
     text: Option<String>,
     revision: u64,
-    undo: Vec<Undo>,
+    undo: UndoHistory,
     queue: VecDeque<Job>,
     in_flight: Option<Sent>,
     owed: Owed,
@@ -1564,10 +1747,36 @@ pub struct Editor {
     drafts: Vec<DraftRow>,
     known: Known,
     sealed: Option<String>,
+    /// The round whose Lull the list of drafts was last settled in, read or refused: the
+    /// round's text waits on it, since it says whether last round's orders were carried in.
+    drafts_read_round: Option<u32>,
     submitted: Option<Submitted>,
     round: u32,
-    carried_round: u32,
+    /// The round whose opening text is decided: the Steward's draft, last round's orders, or
+    /// neither. Decided once a round, so a list read again later opens nothing over the text.
+    opened_round: u32,
+    /// The seat's own Steward's draft this Lull, as read (M4's `draft2`).
+    steward: StewardDraft,
+    /// How each round's Lull opens the editor: the lobby's switch.
+    round_opens: RoundOpens,
+    /// The seat's own Steward, as `get_steward` or the last `patch_doctrine` answered (M4's
+    /// `stew1`).
+    own_steward: OwnSteward,
+    /// The rendering id of the Steward on screen, bumped on every answer taken, as
+    /// [`Editor::rules_rendering`] is the rule list's.
+    steward_rendering: u64,
+    /// The patches that undo the Steward's edits, the latest last, each with the fingerprint it
+    /// is valid against, as `patch_doctrine` handed them back.
+    doctrine_undo: Vec<DoctrineUndo>,
+    /// The Steward's Undo entries let go for room since the editor began.
+    doctrine_forgot_for_room: u64,
+    /// The last refusal of an edit or a save of the Steward, said under it: the string table's
+    /// key and its detail.
+    doctrine_refusal: Option<(String, String)>,
     beacon_prose: String,
+    /// The beacon clicked last (M5's `study4b`): an answer about any other, still in flight
+    /// when the click came, is dropped, so the panel never says another beacon's sentence.
+    beacon_asked: Option<String>,
     status: Status,
     refusals: u32,
     /// The editor's calls that did not complete for another cause ([`Editor::unfinished`]).
@@ -1625,6 +1834,12 @@ pub struct Editor {
     /// slice 3), so Visit & change offers no second press of either there.
     commission_marks: Vec<String>,
     strike_marks: Vec<String>,
+    /// The beacons the text on screen underwrites by hand (M4's surety), so Visit & change
+    /// offers no second pledge there.
+    underwrite_marks: Vec<String>,
+    /// The beacons the text on screen scans by hand (M6's `tamp4b`), so Visit & change offers no
+    /// second scan there.
+    scan_marks: Vec<String>,
     chips_revision: Option<u64>,
     /// The chips (`resolve_refs`) are owed for the newest text.
     resolve_owed: bool,
@@ -1632,6 +1847,13 @@ pub struct Editor {
     features: Vec<Feature>,
     /// The Lull's "this round" sentence, from the last briefing; `None` when it had none.
     this_round: Option<String>,
+    /// The gateway's sentence of the seat's units still out, from this round's last briefing;
+    /// `None` when it told none (M7's `sense4-own`).
+    units_out: Option<String>,
+    /// The enemy guns this round's briefing told that the seat does not see now.
+    remembered: Vec<targeting::RememberedGun>,
+    /// The enemy Stakes but the cores this round's briefing told that the seat does not see now.
+    remembered_stakes: Vec<targeting::RememberedStake>,
     /// The verifier's own patch that sets `allow_dormant_beacons`, from E0601's suggestion
     /// in the report the rows came from; `None` when that report had no E0601.
     dormant_patch: Option<String>,
@@ -1786,6 +2008,15 @@ impl Editor {
             };
             self.queue.push_back(Job::ComposeTurn { at: *at, facing });
             self.say("turn_composing", "");
+            self.touch();
+            return true;
+        }
+        if let Action::Strip(strip) = action {
+            let Target::Voxel(at) = target else {
+                return false;
+            };
+            self.queue.push_back(Job::ComposeStrip { at: *at, strip });
+            self.say("strip_composing", "");
             self.touch();
             return true;
         }
@@ -2002,13 +2233,17 @@ impl Editor {
     /// Ask the gateway about one beacon, for the map menu's heading
     /// (`skeleton-plan-t16a-notes.md` section B, "T19" (4): a click maps onto `get_beacon`
     /// through the beacon's `b_NN` id).
+    ///
+    /// What was said of the beacon clicked before goes at once, even when the door is shut and
+    /// nothing is asked: it is another beacon's (M5's `study4b`).
     pub fn describe_beacon(&mut self, id: &str) {
-        if self.shut_to_asks() {
-            return;
-        }
         self.beacon_prose.clear();
         self.beacon = None;
         self.beacon_failed = None;
+        self.beacon_asked = Some(id.to_owned());
+        if self.shut_to_asks() {
+            return;
+        }
         self.queue.retain(|job| !matches!(job, Job::Beacon { .. }));
         self.queue.push_back(Job::Beacon { id: id.to_owned() });
         self.touch();
@@ -2253,6 +2488,42 @@ impl Editor {
         &self.strike_marks
     }
 
+    /// The beacons the text on screen underwrites by hand, in the file's order
+    /// ([`targeting::planned_presses`]; M4's surety).
+    #[must_use]
+    pub fn planned_underwrites(&self) -> &[String] {
+        &self.underwrite_marks
+    }
+
+    /// The beacons the text on screen scans by hand, in the file's order
+    /// ([`targeting::planned_presses`]; M6's `tamp4b`).
+    #[must_use]
+    pub fn planned_scans(&self) -> &[String] {
+        &self.scan_marks
+    }
+
+    /// The enemy guns the seat remembers and does not see now, as this Lull's briefing told them
+    /// ([`targeting::remembered_guns`]; M6's `tamp4b`): none outside a Lull, whose briefing is
+    /// the only one that tells them.
+    #[must_use]
+    pub fn remembered_guns(&self) -> &[targeting::RememberedGun] {
+        match self.door {
+            Door::Open | Door::Ready => &self.remembered,
+            Door::Push | Door::Recap | Door::Ended => &[],
+        }
+    }
+
+    /// The enemy Stakes, not cores, the seat remembers and does not see now, as this Lull's
+    /// briefing told them ([`targeting::remembered_stakes`]; `known2`): none outside a Lull, as
+    /// [`Editor::remembered_guns`].
+    #[must_use]
+    pub fn remembered_stakes(&self) -> &[targeting::RememberedStake] {
+        match self.door {
+            Door::Open | Door::Ready => &self.remembered_stakes,
+            Door::Push | Door::Recap | Door::Ended => &[],
+        }
+    }
+
     /// The chips: what each feature reference in the text reads now, in the file's order.
     #[must_use]
     pub fn chips(&self) -> &[Chip] {
@@ -2276,6 +2547,16 @@ impl Editor {
     #[must_use]
     pub fn this_round(&self) -> Option<&str> {
         self.this_round.as_deref()
+    }
+
+    /// The gateway's sentence of the seat's units still out, in a Lull; `None` in any other phase
+    /// and when the briefing told none.
+    #[must_use]
+    pub fn units_out(&self) -> Option<&str> {
+        match self.door {
+            Door::Open | Door::Ready => self.units_out.as_deref(),
+            Door::Push | Door::Recap | Door::Ended => None,
+        }
     }
 
     // --- The rule list (S3's `ed3b`) -------------------------------------------------------
@@ -2410,7 +2691,8 @@ impl Editor {
     /// # Errors
     ///
     /// A [`RuleEditRefusal`], said on the status line, as for [`Editor::set_number_text`], and
-    /// for a value the chip does not list, a value text that is not JSON, or a chip naming no op.
+    /// for a value the chip does not list, a value the gateway locked, a value text that is not
+    /// JSON, or a chip naming no op.
     pub fn choose(
         &mut self,
         chip: usize,
@@ -2430,10 +2712,13 @@ impl Editor {
         which: usize,
     ) -> Result<(String, String), RuleEditRefusal> {
         let found = self.chip_drawn(chip, revision, pointer)?;
-        let ChipEditor::Choice { values, .. } = &found.editor else {
+        let ChipEditor::Choice { values, locked, .. } = &found.editor else {
             return Err(RuleEditRefusal::NotThisEditor);
         };
         let text = values.get(which).ok_or(RuleEditRefusal::NoSuchValue)?;
+        if locked.get(which).is_some_and(Option::is_some) {
+            return Err(RuleEditRefusal::Locked);
+        }
         if *text == found.value_json {
             return Err(RuleEditRefusal::Unchanged);
         }
@@ -2871,7 +3156,7 @@ impl Editor {
     /// as every other is. A shut door is said as the door's own line.
     pub fn refuse_rule_edit(&mut self, refusal: RuleEditRefusal) -> RuleEditRefusal {
         if refusal == RuleEditRefusal::Shut {
-            let key = format!("closed_{}", self.door.name());
+            let key = format!("closed_{}", self.door().name());
             self.say(&key, "");
         } else {
             let key = format!("rule_refused_{}", refusal.name());
@@ -3280,8 +3565,8 @@ impl Editor {
     ///
     /// # Errors
     ///
-    /// As [`Editor::change_setting_number_text`], and for a value the setting does not list or
-    /// one that is not JSON.
+    /// As [`Editor::change_setting_number_text`], and for a value the setting does not list, one
+    /// the gateway locked, or one that is not JSON.
     pub fn change_setting_choice(
         &mut self,
         beacon: &str,
@@ -3301,11 +3586,14 @@ impl Editor {
         which: usize,
     ) -> Result<Json, RuleEditRefusal> {
         let found = self.setting_drawn(beacon, setting, pointer)?;
-        let ChipEditor::Choice { values, .. } = &found.editor else {
+        let ChipEditor::Choice { values, locked, .. } = &found.editor else {
             return Err(RuleEditRefusal::NotThisEditor);
         };
         // No `Unchanged`, as for a number: the verifier says what the row does.
         let text = values.get(which).ok_or(RuleEditRefusal::NoSuchValue)?;
+        if locked.get(which).is_some_and(Option::is_some) {
+            return Err(RuleEditRefusal::Locked);
+        }
         let value = json::read(text).map_err(|_| RuleEditRefusal::NotJson)?;
         let settings = vocabulary::nested_setting(&found.pointer, value)?;
         Ok(vocabulary::settings_row(settings))
@@ -3551,10 +3839,12 @@ impl Editor {
     }
 
     /// Appends a visit to beacon `beacon` whose one row puts it on the roll by hand
-    /// (`{"press":{"kind":"COMMISSION"}}`) or strikes it from the roll (`STRIKE`), S4's slice 3:
-    /// composed from the click. Whether the press may be made is the Ledger's (`E0521` refuses
-    /// a commission no hand vouch can precede); the menu offers each row only where the view's
-    /// grades say the record holds a vouch, or a commission, and decides nothing of its own.
+    /// (`{"press":{"kind":"COMMISSION"}}`), strikes it from the roll (`STRIKE`), S4's slice 3,
+    /// underwrites it (`UNDERWRITE`, M4's surety), or scans it (`SCAN`, M6's `tamp4b`): composed
+    /// from the click. Whether the press may be made is the Ledger's (`E0521` refuses a
+    /// commission no hand vouch can precede); the menu offers each row but the scan only where
+    /// the view's grades say the record holds a vouch, or a commission, and the scan where the
+    /// text holds none there, and decides nothing of its own.
     ///
     /// # Errors
     ///
@@ -3645,6 +3935,9 @@ impl Editor {
             // was last round's: so is its line, which no carried draft replaces, because the
             // gateway carries nothing after a round it filed (item 143 (3)).
             self.this_round = None;
+            self.units_out = None;
+            self.remembered.clear();
+            self.remembered_stakes.clear();
             self.features.clear();
             self.filed = None;
             if self.status.key == "safe_filed" {
@@ -3656,6 +3949,19 @@ impl Editor {
             self.vocabulary_failed = None;
             self.beacon = None;
             self.beacon_failed = None;
+            // So is the gateway's sentence of it, its hit points among them.
+            self.beacon_prose.clear();
+            // The Steward drafts afresh each Lull: last Lull's draft is last round's.
+            self.steward = StewardDraft::Unread;
+            // A refusal of an edit of the Steward was last round's.
+            self.doctrine_refusal = None;
+        }
+        // The Steward's draft first, before the round's text is decided, and again in the same
+        // Lull only when it was not read (a door shut on the read).
+        if !self.steward.settled() {
+            self.queue
+                .retain(|job| !matches!(job, Job::StewardDraft { by_hand: false }));
+            self.queue.push_back(Job::StewardDraft { by_hand: false });
         }
         // The vocabulary every Lull, never carried across one (decisions-log item 160 (4)), and again in
         // the same Lull only when it is not on hand.
@@ -3681,6 +3987,12 @@ impl Editor {
         self.queue.push_back(Job::Drafts);
         // The features the vent click picks from: their coverage moves every round.
         self.queue.push_back(Job::MapSummary);
+        // The seat's own Steward every Lull, after the reads the round opens on (M4's `stew1`), so a resumed match draws the
+        // doctrine the gateway holds; the one on screen stays drawn until the answer replaces it.
+        if !matches!(self.in_flight, Some(Sent::OwnSteward { round }) if round == self.round) {
+            self.queue.retain(|job| !matches!(job, Job::OwnSteward));
+            self.queue.push_back(Job::OwnSteward);
+        }
         if new_round && self.text.is_some() {
             self.owed.quick = true;
             self.owed.estimate = true;
@@ -3936,6 +4248,7 @@ impl Editor {
                         | Sent::Preview { .. }
                         | Sent::PreviewCheck
                         | Sent::GetDraft { .. }
+                        | Sent::StewardDraft { .. }
                         | Sent::Wire(_)
                 )
             )
@@ -4055,7 +4368,8 @@ impl Editor {
                 Wire::WallBox { retry, .. }
                 | Wire::ComposeTarget { retry, .. }
                 | Wire::ComposeRecycle { retry }
-                | Wire::ComposeTurn { retry },
+                | Wire::ComposeTurn { retry }
+                | Wire::ComposeStrip { retry },
             ) => {
                 self.queue.push_front(*retry);
             }
@@ -4069,16 +4383,7 @@ impl Editor {
             Sent::Full { .. } => self.owed.edited = true,
             Sent::Submit { .. } => self.queue.push_front(Job::Submit),
             Sent::Briefing => self.queue.push_front(Job::Briefing),
-            Sent::Drafts | Sent::SaveDraft => self.queue.push_front(Job::Drafts),
-            // Never sent again: the rote may be saved. The vocabulary says whether it is, and
-            // the status line says so until it has.
-            Sent::SaveRote { name } => {
-                self.say("rote_maybe_saved", &name);
-                self.lost_pending = Some("rotes");
-                if !self.queue.contains(&Job::Vocabulary) {
-                    self.queue.push_front(Job::Vocabulary);
-                }
-            }
+            Sent::Drafts { .. } | Sent::SaveDraft => self.queue.push_front(Job::Drafts),
             Sent::Preview { at, .. } => {
                 if self.ghost.as_ref().is_some_and(|ghost| ghost.at == at) {
                     self.queue.push_front(Job::Preview { at });
@@ -4102,11 +4407,20 @@ impl Editor {
                     self.queue.push_front(Job::Instantiate);
                 }
             }
-            Sent::GetDraft { id, round } => {
+            Sent::GetDraft { id, round, by_hand } => {
                 if round == self.round {
-                    self.queue.push_front(Job::GetDraft { id });
+                    self.queue.push_front(Job::GetDraft { id, by_hand });
                 }
             }
+            Sent::StewardDraft { round, by_hand } => {
+                if round == self.round {
+                    self.queue.push_front(Job::StewardDraft { by_hand });
+                }
+            }
+            sent @ (Sent::SaveRote { .. }
+            | Sent::OwnSteward { .. }
+            | Sent::PatchDoctrine(_)
+            | Sent::SaveDoctrine { .. }) => self.library_dropped(sent),
             Sent::Resolve { .. } => self.resolve_owed = true,
             Sent::MapSummary => self.queue.push_front(Job::MapSummary),
             Sent::Vocabulary { round } => {
@@ -4116,7 +4430,7 @@ impl Editor {
             }
         }
         if self.door != Door::Open && self.shut() {
-            let key = format!("closed_{}", self.door.name());
+            let key = format!("closed_{}", self.door().name());
             self.say(&key, "");
         }
         self.touch();
@@ -4140,6 +4454,15 @@ impl Editor {
     #[must_use]
     pub fn undo_depth(&self) -> usize {
         self.undo.len()
+    }
+
+    /// How many edits the Undo history let go, by reason, since the editor began: each the
+    /// oldest, past [`UNDO_ROOM_BYTES`].
+    #[must_use]
+    pub const fn undo_forgotten(&self, reason: UndoForgot) -> u64 {
+        match reason {
+            UndoForgot::Room => self.undo.forgot_for_room,
+        }
     }
 
     /// The rows on screen.
@@ -4326,7 +4649,13 @@ impl Editor {
         let asked = self.queue.iter().any(|job| {
             !matches!(
                 job,
-                Job::Briefing | Job::Drafts | Job::Templates | Job::MapSummary | Job::Vocabulary
+                Job::Briefing
+                    | Job::Drafts
+                    | Job::Templates
+                    | Job::MapSummary
+                    | Job::Vocabulary
+                    | Job::StewardDraft { by_hand: false }
+                    | Job::OwnSteward
             )
         });
         let waiting_ghost = self
@@ -4480,7 +4809,10 @@ impl Editor {
                 )
             }
             Job::Briefing => self.send(Sent::Briefing, "get_briefing", object(Vec::new())),
-            Job::Drafts => self.send(Sent::Drafts, "list_drafts", object(Vec::new())),
+            Job::Drafts => {
+                let round = self.round;
+                self.send(Sent::Drafts { round }, "list_drafts", object(Vec::new()))
+            }
             Job::Notes { notes } => {
                 let params = object(vec![("notes", Json::String(notes.clone()))]);
                 self.send(Sent::Notes { notes }, "save_notes", params)
@@ -4585,10 +4917,11 @@ impl Editor {
                 self.say("new_opened", "");
                 None
             }
-            Job::GetDraft { id } => {
+            Job::GetDraft { id, by_hand } => Some(self.send_get_draft(id, by_hand)),
+            Job::StewardDraft { by_hand } => {
                 let round = self.round;
-                let params = object(vec![("draft_id", Json::String(id.clone()))]);
-                Some(self.send(Sent::GetDraft { id, round }, "get_draft", params))
+                let sent = Sent::StewardDraft { round, by_hand };
+                Some(self.send(sent, "get_steward_draft", object(Vec::new())))
             }
             Job::MapSummary => {
                 Some(self.send(Sent::MapSummary, "get_map_summary", object(Vec::new())))
@@ -4618,6 +4951,9 @@ impl Editor {
                     object(Vec::new()),
                 ))
             }
+            Job::OwnSteward => Some(self.own_steward_call()),
+            Job::PatchDoctrine(patch) => Some(self.patch_doctrine_call(patch)),
+            Job::SaveDoctrine { id, title } => Some(self.save_doctrine_call(id, title)),
             Job::Visit { beacon, row, field } => {
                 let playbook = self.text.clone()?;
                 let revision = self.revision;
@@ -4642,7 +4978,12 @@ impl Editor {
     /// ([`Job::ComposeRecycle`]) and the step it answers ([`Job::RecycleVisit`]).
     fn render_recycle(&mut self, job: Job) -> Option<Call> {
         match job {
-            Job::RecycleVisit { beacon, row, stem } => {
+            Job::RecycleVisit {
+                beacon,
+                row,
+                stem,
+                title,
+            } => {
                 let playbook = self.text.clone()?;
                 let revision = self.revision;
                 let label = fresh_label(&playbook, stem);
@@ -4651,7 +4992,12 @@ impl Editor {
                 Some(self.send(
                     Sent::Edit {
                         base: revision,
-                        retry: Box::new(Job::RecycleVisit { beacon, row, stem }),
+                        retry: Box::new(Job::RecycleVisit {
+                            beacon,
+                            row,
+                            stem,
+                            title,
+                        }),
                     },
                     "patch_plan",
                     params,
@@ -4667,6 +5013,19 @@ impl Editor {
                         retry: Box::new(Job::ComposeTurn { at, facing }),
                     }),
                     "compose_turn_sentry",
+                    params,
+                ))
+            }
+            Job::ComposeStrip { at, strip } => {
+                let params = object(vec![
+                    ("at", voxel_params(at)),
+                    ("act", text(strip.wire_name())),
+                ]);
+                Some(self.send(
+                    Sent::Wire(Wire::ComposeStrip {
+                        retry: Box::new(Job::ComposeStrip { at, strip }),
+                    }),
+                    "compose_tamper",
                     params,
                 ))
             }
@@ -4764,6 +5123,7 @@ impl Editor {
             } => Some(self.render_compose_target(beacon, blueprint, at, (rotation, into))),
             job @ (Job::ComposeRecycle { .. }
             | Job::ComposeTurn { .. }
+            | Job::ComposeStrip { .. }
             | Job::RecycleVisit { .. }) => self.render_recycle(job),
             other => self.render(other),
         }
@@ -4949,6 +5309,30 @@ impl Editor {
         ))
     }
 
+    /// The Lull's briefing: the notes, the round's sentence, the units still out and the
+    /// remembered guns and Stakes (M6's `tamp4b`, `known2`; M7's `sense4-own`).
+    ///
+    /// # Errors
+    ///
+    /// As [`targeting::units_out_of`], [`targeting::remembered_guns`] and
+    /// [`targeting::remembered_stakes`]. They are read last, so one told in no shape the gateway
+    /// sends loses no notes, and none of the three is kept from an answer that refuses any.
+    fn settle_briefing(&mut self, response: GetBriefingResponse) -> Result<(), BridgeError> {
+        self.notes = response.notes;
+        self.known.notes = true;
+        self.this_round = targeting::this_round_of(&response.prose);
+        self.lost_resolved("notes");
+        self.remembered.clear();
+        self.remembered_stakes.clear();
+        self.units_out = None;
+        let units_out = targeting::units_out_of(&response.prose, !response.units_out.is_empty())?;
+        let guns = targeting::remembered_guns(&response.known_guns)?;
+        self.remembered_stakes = targeting::remembered_stakes(&response.known_stakes)?;
+        self.remembered = guns;
+        self.units_out = units_out;
+        Ok(())
+    }
+
     fn settle(&mut self, sent: Sent, result: &Json) -> Result<(), BridgeError> {
         match sent {
             Sent::Load { candidate, file } => self.settle_load(candidate, file, result)?,
@@ -5004,10 +5388,7 @@ impl Editor {
             Sent::Briefing => {
                 let response: GetBriefingResponse =
                     json::decode_json(&body(result, "gp.api.v1.GetBriefingResponse"))?;
-                self.notes = response.notes;
-                self.known.notes = true;
-                self.this_round = targeting::this_round_of(&response.prose);
-                self.lost_resolved("notes");
+                self.settle_briefing(response)?;
             }
             Sent::Notes { .. } => {
                 let response: SaveNotesResponse =
@@ -5015,31 +5396,36 @@ impl Editor {
                 self.notes_saved = Some(response.characters);
                 self.say("notes_saved", &response.characters.to_string());
             }
-            Sent::Drafts => {
-                let response: ListDraftsResponse =
-                    json::decode_json(&body(result, "gp.api.v1.ListDraftsResponse"))?;
-                self.settle_drafts(response);
+            Sent::Drafts { round } => {
+                let decoded: Result<ListDraftsResponse, _> =
+                    json::decode_json(&body(result, "gp.api.v1.ListDraftsResponse"));
+                match decoded {
+                    Ok(response) => self.settle_drafts(round, response),
+                    // A list this client cannot read settles the round's wait on it as a
+                    // refused one does: no orders are known to be carried in. Its reason is
+                    // the error returned, said as any unreadable answer is.
+                    Err(error) => {
+                        self.drafts_settled(round);
+                        return Err(error.into());
+                    }
+                }
                 self.lost_resolved("drafts");
             }
             Sent::SaveDraft => {
                 self.queue.push_back(Job::Drafts);
                 self.say("draft_saved", "");
             }
-            Sent::SaveRote { .. } => {
-                let response: SaveRoteResponse =
-                    json::decode_json(&body(result, "gp.api.v1.SaveRoteResponse"))?;
-                // The vocabulary again, so "Install a rote" lists it.
-                if !self.queue.contains(&Job::Vocabulary) {
-                    self.queue.push_back(Job::Vocabulary);
-                }
-                self.say("rote_saved", &response.rote_id);
-            }
+            sent @ (Sent::SaveRote { .. }
+            | Sent::OwnSteward { .. }
+            | Sent::PatchDoctrine(_)
+            | Sent::SaveDoctrine { .. }) => self.settle_library(&sent, result)?,
             sent @ (Sent::Render { .. }
             | Sent::Beacon { .. }
             | Sent::Vocabulary { .. }
             | Sent::Templates
             | Sent::Instantiate { .. }
             | Sent::GetDraft { .. }
+            | Sent::StewardDraft { .. }
             | Sent::Resolve { .. }
             | Sent::MapSummary) => self.settle_pr2(sent, result)?,
         }
@@ -5102,18 +5488,13 @@ impl Editor {
                     wizard.refusal = None;
                 }
             }
-            Sent::GetDraft { id: _, round } => {
-                let response: GetDraftResponse =
-                    json::decode_json(&body(result, "gp.api.v1.GetDraftResponse"))?;
-                if round == self.round {
-                    self.undo.clear();
-                    self.preview = None;
-                    self.ghost = None;
-                    // Last round's seal, from the gateway: no file of the player's.
-                    self.file = None;
-                    self.accept_text(response.playbook_jsonc);
-                    self.say("carried", &response.label);
-                }
+            Sent::GetDraft {
+                id: _,
+                round,
+                by_hand,
+            } => self.settle_get_draft(round, by_hand, result)?,
+            Sent::StewardDraft { round, by_hand } => {
+                self.settle_steward_draft(round, by_hand, result)?;
             }
             Sent::Resolve { revision } => {
                 if revision == self.revision
@@ -5124,6 +5505,8 @@ impl Editor {
                 }
             }
             Sent::MapSummary => self.features = targeting::features_of(result)?,
+            // An answer about a beacon clicked before the last click is another beacon's.
+            Sent::Beacon { id } if self.beacon_asked.as_deref() != Some(id.as_str()) => {}
             Sent::Beacon { id } => {
                 // The detail beside the prose: another seat's beacon carries none, and so its
                 // detail lists nothing (decisions-log item 160 (4)).
@@ -5152,6 +5535,8 @@ impl Editor {
                     }
                     // A lost `save_rote` is read back here: the rote is listed or it is not.
                     self.lost_resolved("rotes");
+                    // And a lost `save_doctrine`: the player's doctrines are listed beside it.
+                    self.lost_resolved("doctrines");
                 }
                 Err(error) => {
                     if round == self.round {
@@ -5236,47 +5621,57 @@ impl Editor {
                 });
             }
             Wire::ComposeTarget { beacon, into, .. } => {
-                let answer: ComposeBuildTargetResponse =
-                    json::decode_json(&body(result, "gp.api.v1.ComposeBuildTargetResponse"))?;
-                let target = answer.target.ok_or_else(|| {
-                    BridgeError::Rpc("compose_build_target answered no target".to_owned())
-                })?;
-                match into {
-                    Composed::Row => {
-                        // The target as the gateway composed it, in the playbook's canonical
-                        // spelling.
-                        let target = json::encode_json(&target)?;
-                        self.queue.push_front(Job::Visit {
-                            beacon,
-                            row: vocabulary::add_composed_target_row(target),
-                            field: None,
-                        });
-                    }
-                    Composed::Chip { pointer, op } => {
-                        // The chip draws the anchor alone: the composed target's anchor is
-                        // written there, in the canonical spelling, with the chip's op.
-                        let anchor = target.anchor.ok_or_else(|| {
-                            BridgeError::Rpc(
-                                "compose_build_target answered a target with no anchor".to_owned(),
-                            )
-                        })?;
-                        let anchor = json::encode_json(&anchor)?;
-                        let patch =
-                            rule_list::chip_patch(op, &pointer, anchor).ok_or_else(|| {
-                                BridgeError::Rpc(
-                                    "a chip with no pick op was composed for".to_owned(),
-                                )
-                            })?;
-                        self.queue.push_front(Job::RuleEdit {
-                            patch,
-                            pointer,
-                            field: None,
-                        });
-                    }
-                }
+                self.settle_target(beacon, into, result)?;
             }
             Wire::ComposeRecycle { .. } => self.settle_recycle(result)?,
             Wire::ComposeTurn { .. } => self.settle_turn(result)?,
+            Wire::ComposeStrip { .. } => self.settle_strip(result)?,
+        }
+        Ok(())
+    }
+
+    /// `compose_build_target`'s answer: the composed target as a visit's row, or its anchor
+    /// written at the chip the player opened.
+    fn settle_target(
+        &mut self,
+        beacon: String,
+        into: Composed,
+        result: &Json,
+    ) -> Result<(), BridgeError> {
+        let answer: ComposeBuildTargetResponse =
+            json::decode_json(&body(result, "gp.api.v1.ComposeBuildTargetResponse"))?;
+        let target = answer.target.ok_or_else(|| {
+            BridgeError::Rpc("compose_build_target answered no target".to_owned())
+        })?;
+        match into {
+            Composed::Row => {
+                // The target as the gateway composed it, in the playbook's canonical
+                // spelling.
+                let target = json::encode_json(&target)?;
+                self.queue.push_front(Job::Visit {
+                    beacon,
+                    row: vocabulary::add_composed_target_row(target),
+                    field: None,
+                });
+            }
+            Composed::Chip { pointer, op } => {
+                // The chip draws the anchor alone: the composed target's anchor is
+                // written there, in the canonical spelling, with the chip's op.
+                let anchor = target.anchor.ok_or_else(|| {
+                    BridgeError::Rpc(
+                        "compose_build_target answered a target with no anchor".to_owned(),
+                    )
+                })?;
+                let anchor = json::encode_json(&anchor)?;
+                let patch = rule_list::chip_patch(op, &pointer, anchor).ok_or_else(|| {
+                    BridgeError::Rpc("a chip with no pick op was composed for".to_owned())
+                })?;
+                self.queue.push_front(Job::RuleEdit {
+                    patch,
+                    pointer,
+                    field: None,
+                });
+            }
         }
         Ok(())
     }
@@ -5295,6 +5690,7 @@ impl Editor {
             beacon: answer.beacon_id,
             row: object(vec![("recycle_structure", row)]),
             stem: Action::RecycleStructure.stem(),
+            title: None,
         });
         Ok(())
     }
@@ -5313,6 +5709,26 @@ impl Editor {
             beacon: answer.beacon_id,
             row: object(vec![("install_rote", row)]),
             stem: Action::TurnSentry(0).stem(),
+            title: None,
+        });
+        Ok(())
+    }
+
+    /// `compose_tamper`'s answer: the visit that strips the gun or the Stake, queued first
+    /// ([`Job::RecycleVisit`] with the `tamper` row; M6's `tamp4b`).
+    fn settle_strip(&mut self, result: &Json) -> Result<(), BridgeError> {
+        let answer: ComposeTamperResponse =
+            json::decode_json(&body(result, "gp.api.v1.ComposeTamperResponse"))?;
+        let row = answer
+            .row
+            .ok_or_else(|| BridgeError::Rpc("compose_tamper answered no row".to_owned()))?;
+        // The row as the gateway composed it, in the playbook's canonical spelling.
+        let row = json::encode_json(&row)?;
+        self.queue.push_front(Job::RecycleVisit {
+            beacon: answer.beacon_id,
+            row: object(vec![("tamper", row)]),
+            stem: Action::Strip(Strip::Stake).stem(),
+            title: Some(answer.title),
         });
         Ok(())
     }
@@ -5340,6 +5756,10 @@ impl Editor {
                 Job::SetOption { on: true, .. } => self.say("dormant_allowed", ""),
                 Job::SetOption { on: false, .. } => self.say("dormant_disallowed", ""),
                 Job::NewRule => self.say("rule_added", ""),
+                // Which Stake a gun answers to is the gateway's reading, so its words name it.
+                Job::RecycleVisit {
+                    title: Some(title), ..
+                } => self.say("visit_added", title),
                 // A map action has no line of its own, and the last one (a submission, a
                 // Fix, a template's playbook) no longer describes the text on screen.
                 _ => self.say("", ""),
@@ -5385,7 +5805,16 @@ impl Editor {
         Ok(())
     }
 
-    fn settle_drafts(&mut self, response: ListDraftsResponse) {
+    /// The list of drafts asked in `round` settled, read or not: the round's text waits on it
+    /// no longer when it is this round's ([`Editor::carry_forward`]).
+    fn drafts_settled(&mut self, round: u32) {
+        if round == self.round {
+            self.drafts_read_round = Some(round);
+            self.open_round_text();
+        }
+    }
+
+    fn settle_drafts(&mut self, round: u32, response: ListDraftsResponse) {
         self.drafts = response
             .drafts
             .into_iter()
@@ -5396,7 +5825,7 @@ impl Editor {
             })
             .collect();
         self.known.drafts = true;
-        self.carry_forward();
+        self.drafts_settled(round);
     }
 
     fn settle_submit(
@@ -5429,8 +5858,67 @@ impl Editor {
         Ok(())
     }
 
+    /// What the round's Lull opens the editor on, decided once a round: the seat's own
+    /// Steward's draft (M4's `draft2`; decisions-log item 290 (3), "the editor opens on the
+    /// draft each Lull"), or, when the Steward drafted nothing, last round's orders, as the
+    /// editor opened before M4 ([`Editor::carry_forward`]); or no text, when the player
+    /// switched the lobby's switch off (item 290 (3)'s "start blank"; [`RoundOpens::Blank`]).
+    /// It waits on the draft's read, so last round's orders never go on screen only to be
+    /// replaced a moment later. Whatever it opens, the player's own text on screen is kept for
+    /// Undo ([`Editor::open_for_round`]).
+    fn open_round_text(&mut self) {
+        if self.opened_round == self.round || !self.steward.settled() {
+            return;
+        }
+        match (&self.round_opens, &self.steward) {
+            (RoundOpens::Blank, _) => {
+                let had_text = self.text.is_some();
+                self.open_for_round(None);
+                if had_text {
+                    self.say("opened_blank", "");
+                }
+            }
+            (RoundOpens::StewardDraft, StewardDraft::Drafted(drafted)) => {
+                let (text, doctrine) =
+                    (drafted.playbook_jsonc.clone(), drafted.doctrine_id.clone());
+                self.open_for_round(Some(text));
+                self.say("steward_opened", &doctrine);
+            }
+            (RoundOpens::StewardDraft, _) => self.carry_forward(),
+        }
+    }
+
+    /// The round's text opened as the Lull opens (`None`: no text), with no file of the
+    /// player's. Opening a round is an edit like any other: the text it opens over, when there
+    /// is one, goes onto the Undo history as one step, and the history before it stays, so no
+    /// text that was on screen is ever lost to a round's opening (last round's sealed orders,
+    /// the player's own unsealed text after a round the gateway filed, an older seal opened
+    /// again, a file opened before the Lull), whether or not the gateway carried it forward.
+    fn open_for_round(&mut self, text: Option<String>) {
+        self.opened_round = self.round;
+        if text.is_none() && self.text.is_none() {
+            return;
+        }
+        if self.text.is_some() {
+            self.undo.push(Undo::Restore {
+                text: self.text.clone(),
+                file: self.file.take(),
+            });
+        }
+        self.preview = None;
+        self.ghost = None;
+        match text {
+            Some(text) => {
+                self.file = None;
+                self.accept_text(text);
+            }
+            None => self.restore(None, None),
+        }
+    }
+
     /// Draft continuity (spec section 13): "each Lull opens with last round's playbook
-    /// pre-loaded as an editable draft, re-verified against the new snapshot".
+    /// pre-loaded as an editable draft, re-verified against the new snapshot", when the round
+    /// does not open on the Steward's draft ([`Editor::open_round_text`]).
     ///
     /// The gateway pre-loads the sealed playbook as the `carried` draft when the Lull opens,
     /// and `list_drafts` says it is there. The editor **fetches it with `get_draft` and opens
@@ -5452,20 +5940,177 @@ impl Editor {
     /// present is a preference the spec does not state; a click that opens any listed draft
     /// is a small draft browser ahead of S6's.
     fn carry_forward(&mut self) {
-        let carried = self
-            .drafts
-            .iter()
-            .any(|draft| draft.id == CARRIED_DRAFT_ID && draft.round == self.round);
-        if !carried || self.carried_round == self.round {
+        // Whether orders were carried in is the list's to say: the round waits on it, read or
+        // not, and its settling asks again ([`Editor::drafts_settled`]).
+        if self.opened_round == self.round || self.drafts_read_round != Some(self.round) {
             return;
         }
-        self.carried_round = self.round;
+        if !self.last_round_listed() {
+            // Nothing carried into this round, as the list settled this round says: the text on
+            // screen stays, and the round's text is decided, so a later Redraft or Last round's
+            // orders is an edit with its own Undo, not the round's opening.
+            self.opened_round = self.round;
+            return;
+        }
+        self.opened_round = self.round;
         self.queue
             .retain(|job| !matches!(job, Job::GetDraft { .. }));
         self.queue.push_back(Job::GetDraft {
             id: CARRIED_DRAFT_ID.to_owned(),
+            by_hand: false,
         });
         self.touch();
+    }
+
+    /// Whether `list_drafts` lists last round's orders, carried into this round.
+    #[must_use]
+    pub fn last_round_listed(&self) -> bool {
+        self.drafts
+            .iter()
+            .any(|draft| draft.id == CARRIED_DRAFT_ID && draft.round == self.round)
+    }
+
+    /// Redraft: read the seat's own Steward's draft for this Lull again and open it in place
+    /// of the text on screen, which Undo gives back (M4's `draft2`). Read afresh, so the text
+    /// is the gateway's copy, as a carried draft's is. When the Steward drafted nothing, the
+    /// status line says the gateway's words and the text stays.
+    pub fn redraft(&mut self) {
+        if self.shut_to_asks() {
+            return;
+        }
+        self.queue
+            .retain(|job| !matches!(job, Job::StewardDraft { .. }));
+        self.queue.push_back(Job::StewardDraft { by_hand: true });
+        self.say("steward_asking", "");
+        self.touch();
+    }
+
+    /// Last round's orders: open the `carried` draft in place of the text on screen, which Undo
+    /// gives back, for a round that opened on the Steward's draft. Returns whether it was
+    /// asked; when `list_drafts` lists no orders carried into this round, the status line says
+    /// so.
+    pub fn open_last_round(&mut self) -> bool {
+        if self.shut_to_asks() {
+            return false;
+        }
+        if !self.last_round_listed() {
+            self.say("no_last_round", "");
+            return false;
+        }
+        self.queue
+            .retain(|job| !matches!(job, Job::GetDraft { .. }));
+        self.queue.push_back(Job::GetDraft {
+            id: CARRIED_DRAFT_ID.to_owned(),
+            by_hand: true,
+        });
+        self.touch();
+        true
+    }
+
+    /// The lobby's switch: how each round's Lull opens the editor from the next round on. The
+    /// text on screen stays as it is.
+    pub fn set_round_opens(&mut self, opens: RoundOpens) {
+        self.round_opens = opens;
+        self.touch();
+    }
+
+    /// How each round's Lull opens the editor.
+    #[must_use]
+    pub const fn round_opens(&self) -> RoundOpens {
+        self.round_opens
+    }
+
+    /// The seat's own Steward's draft this Lull, as read.
+    #[must_use]
+    pub const fn steward_draft(&self) -> &StewardDraft {
+        &self.steward
+    }
+
+    /// `get_draft` for the draft `id`, opened as the Lull opens or `by_hand`.
+    fn send_get_draft(&mut self, id: String, by_hand: bool) -> Call {
+        let round = self.round;
+        let params = object(vec![("draft_id", Json::String(id.clone()))]);
+        let sent = Sent::GetDraft { id, round, by_hand };
+        self.send(sent, "get_draft", params)
+    }
+
+    /// `get_draft`'s answer, asked in `round`: last round's orders on screen, as the Lull opens
+    /// or `by_hand`, either way one Undo step that gives the text before it back.
+    fn settle_get_draft(
+        &mut self,
+        round: u32,
+        by_hand: bool,
+        result: &Json,
+    ) -> Result<(), BridgeError> {
+        let response: GetDraftResponse =
+            json::decode_json(&body(result, "gp.api.v1.GetDraftResponse"))?;
+        if round != self.round {
+            return Ok(());
+        }
+        if by_hand {
+            self.open_by_hand(response.playbook_jsonc);
+        } else {
+            // Last round's seal, from the gateway: no file of the player's.
+            self.open_for_round(Some(response.playbook_jsonc));
+        }
+        self.say("carried", &response.label);
+        Ok(())
+    }
+
+    /// `get_steward_draft`'s answer, asked in `round`: the draft kept for the panel, opened at
+    /// once `by_hand` (Redraft), and the round's text decided ([`Editor::open_round_text`]).
+    /// An answer this client cannot read is kept as a read that did not come, so the round
+    /// opens as without the draft, and its reason is the error returned.
+    fn settle_steward_draft(
+        &mut self,
+        round: u32,
+        by_hand: bool,
+        result: &Json,
+    ) -> Result<(), BridgeError> {
+        if round != self.round {
+            return Ok(());
+        }
+        let read = steward_draft::drafted_of(result);
+        let outcome = match read {
+            Ok(drafted) => {
+                if by_hand {
+                    let doctrine = drafted.doctrine_id.clone();
+                    self.open_by_hand(drafted.playbook_jsonc.clone());
+                    self.say("steward_opened", &doctrine);
+                }
+                self.steward = StewardDraft::Drafted(drafted);
+                Ok(())
+            }
+            Err(error) => {
+                // A Redraft that cannot be read leaves the draft already read on the panel,
+                // still the text's source; why it failed is on the status line.
+                if !(by_hand && matches!(self.steward, StewardDraft::Drafted(_))) {
+                    self.steward = StewardDraft::Failed(ReadFailed::Unreadable(error.to_string()));
+                }
+                Err(error)
+            }
+        };
+        self.open_round_text();
+        outcome
+    }
+
+    /// A text opened by hand in place of the text on screen (a Redraft, last round's orders):
+    /// Undo gives the text before it back with its file, as after a template's playbook, and
+    /// an open wizard's pages go, since another text is on screen. Asked before the round's
+    /// own text was decided, it opens as the round's opening ([`Editor::open_for_round`]),
+    /// one Undo step back like any other.
+    fn open_by_hand(&mut self, text: String) {
+        if self.opened_round == self.round {
+            self.undo.push(Undo::Restore {
+                text: self.text.clone(),
+                file: self.file.take(),
+            });
+            self.drop_settled_ghost();
+            self.accept_text(text);
+        } else {
+            self.open_for_round(Some(text));
+        }
+        self.wizard_close();
     }
 
     /// Undo of the wizard's playbook: the text before it, as it was (`None`: no text), and
@@ -5484,6 +6129,8 @@ impl Editor {
         self.vouch_marks.clear();
         self.commission_marks.clear();
         self.strike_marks.clear();
+        self.underwrite_marks.clear();
+        self.scan_marks.clear();
         self.step_labels.clear();
         self.rule_ids.clear();
         self.revision = self.revision.wrapping_add(1);
@@ -5526,6 +6173,8 @@ impl Editor {
         self.vouch_marks = targeting::planned_vouches(&text);
         self.commission_marks = targeting::planned_presses(&text, targeting::PressKind::Commission);
         self.strike_marks = targeting::planned_presses(&text, targeting::PressKind::Strike);
+        self.underwrite_marks = targeting::planned_presses(&text, targeting::PressKind::Underwrite);
+        self.scan_marks = targeting::planned_presses(&text, targeting::PressKind::Scan);
         self.step_labels = vocabulary::step_labels(&text);
         self.rule_ids = vocabulary::rule_ids(&text);
         self.rule_refusal = None;
@@ -5601,6 +6250,36 @@ impl Editor {
     }
 
     fn refused(&mut self, sent: &Sent, code: &str, message: &str) -> Settled {
+        // A patch made against a doctrine the gateway no longer holds (sent twice, or after a
+        // change this client did not see): nothing changed, the undo history names patches of
+        // another doctrine, and the Steward is read again.
+        // A patch sent again after a lost answer that is refused so may be the first send's
+        // own effect: it is said as possibly made, never as not applied.
+        if let (Sent::PatchDoctrine(patch), STALE_DOCTRINE_CODE) = (sent, code) {
+            self.doctrine_undo.clear();
+            self.doctrine_refusal = None;
+            if !self.queue.contains(&Job::OwnSteward) {
+                self.queue.push_front(Job::OwnSteward);
+            }
+            if patch.resent {
+                self.say("doctrine_maybe_patched", "");
+            } else {
+                self.say("doctrine_moved", message);
+            }
+            return Settled::Answered;
+        }
+        // A seat no Steward advises by a doctrine of its own has none to read: the read's
+        // answer, said where the Steward is drawn, and never a refused call.
+        if let (Sent::OwnSteward { round }, NO_STEWARD_CODE) = (sent, code) {
+            if *round == self.round {
+                self.own_steward = OwnSteward::None(message.to_owned());
+                self.doctrine_undo.clear();
+                self.doctrine_refusal = None;
+                self.steward_rendering = self.steward_rendering.wrapping_add(1);
+                self.touch();
+            }
+            return Settled::Answered;
+        }
         if let (Sent::Estimate { revision }, ESTIMATE_FOUND_NOTHING) = (sent, code) {
             if *revision == self.revision {
                 self.route = Route {
@@ -5608,6 +6287,20 @@ impl Editor {
                     found_nothing: message.to_owned(),
                     ..Route::default()
                 };
+                self.touch();
+            }
+            return Settled::Answered;
+        }
+        // The Steward drafted nothing: the read's answer, said in the gateway's words where the
+        // draft is drawn, and never a refused call.
+        if let (Sent::StewardDraft { round, by_hand }, steward_draft::UNDRAFTED_CODE) = (sent, code)
+        {
+            if *round == self.round {
+                self.steward = StewardDraft::Undrafted(message.to_owned());
+                if *by_hand {
+                    self.say("steward_undrafted", message);
+                }
+                self.open_round_text();
                 self.touch();
             }
             return Settled::Answered;
@@ -5671,6 +6364,8 @@ impl Editor {
             Sent::SaveDraft => (Job::Drafts, "drafts"),
             Sent::SaveRote { .. } => (Job::Vocabulary, "rotes"),
             Sent::Submit { .. } => (Job::Briefing, "submit"),
+            Sent::PatchDoctrine(_) => (Job::OwnSteward, "steward"),
+            Sent::SaveDoctrine { .. } => (Job::Vocabulary, "doctrines"),
             _ => (Job::Briefing, "notes"),
         };
         self.lost_pending = Some(what);
@@ -5725,13 +6420,43 @@ impl Editor {
             Sent::Vocabulary { round } if *round == self.round => {
                 self.vocabulary_failed = Some(failed());
             }
-            Sent::Beacon { .. } => {
+            // A Steward already drawn stays drawn; the refusal is the status line's.
+            Sent::OwnSteward { round }
+                if *round == self.round && !matches!(self.own_steward, OwnSteward::Read(_)) =>
+            {
+                self.own_steward = OwnSteward::Failed(failed());
+            }
+            // Kept under the Steward only when the call surely changed nothing: the gateway
+            // refused it, or it was never sent. A call whose answer was lost may have been
+            // taken, which the lost write's line says (`write_lost`).
+            Sent::PatchDoctrine(_) | Sent::SaveDoctrine { .. }
+                if matches!(
+                    refuser,
+                    Refuser::Gateway | Refuser::TooLarge | Refuser::SendFailed
+                ) =>
+            {
+                self.doctrine_refusal = Some((field_key.to_owned(), detail.to_owned()));
+            }
+            Sent::Beacon { id } if self.beacon_asked.as_deref() == Some(id.as_str()) => {
                 self.beacon = None;
                 self.beacon_failed = Some(failed());
             }
             Sent::Templates => {
                 self.templates = TemplateList::default();
                 self.templates_failed = Some(failed());
+            }
+            // The round's text waits on the list no longer: no orders are known to be carried.
+            Sent::Drafts { round } => self.drafts_settled(*round),
+            // A refused Redraft leaves the draft already read on the panel; the status line
+            // says the refusal.
+            Sent::StewardDraft {
+                round,
+                by_hand: true,
+            } if *round == self.round && matches!(self.steward, StewardDraft::Drafted(_)) => {}
+            // The round's text waits on the draft's read no longer: it opens as without it.
+            Sent::StewardDraft { round, .. } if *round == self.round => {
+                self.steward = StewardDraft::Failed(failed());
+                self.open_round_text();
             }
             _ => {}
         }
@@ -5894,7 +6619,12 @@ pub struct UnfinishedCalls {
 const fn writes(sent: &Sent) -> bool {
     matches!(
         sent,
-        Sent::Submit { .. } | Sent::Notes { .. } | Sent::SaveDraft | Sent::SaveRote { .. }
+        Sent::Submit { .. }
+            | Sent::Notes { .. }
+            | Sent::SaveDraft
+            | Sent::SaveRote { .. }
+            | Sent::PatchDoctrine(_)
+            | Sent::SaveDoctrine { .. }
     )
 }
 
@@ -5916,6 +6646,495 @@ pub const CLOSED_ON_KEY: &str = "status_call_closed_on";
 /// The string table's key for a call this client did not send because the gateway could not
 /// read one that large, drawn on its rule and in a value field's popup.
 pub const TOO_LARGE_KEY: &str = "status_call_too_large";
+
+/// The gateway's code for a patch made against a doctrine it no longer holds
+/// (`PatchDoctrineRequest.fingerprint`): the Steward is read again.
+pub const STALE_DOCTRINE_CODE: &str = "STALE_SNAPSHOT";
+
+/// The gateway's code for a seat no Steward advises by a doctrine of its own: `get_steward`'s
+/// answer, never a refused call.
+pub const NO_STEWARD_CODE: &str = "NOT_FOUND";
+
+/// What the editor knows of the seat's own Steward (M4's `stew1`).
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub enum OwnSteward {
+    /// Not read yet this match.
+    #[default]
+    Unread,
+    /// As the gateway last answered it.
+    Read(StewardList),
+    /// No Steward advises this seat by a doctrine of its own: the gateway's words.
+    None(String),
+    /// The read was refused, or its answer could not be read, before any was taken.
+    Failed(ReadFailed),
+}
+
+/// One JSON Patch to the Steward, as queued and as sent: kept whole for a connection that
+/// drops before the answer.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DoctrinePatch {
+    /// The patch, composed from the gateway's pointers or handed back by it.
+    pub patch: String,
+    /// The doctrine's fingerprint the patch was made against.
+    pub fingerprint: String,
+    /// A patch an earlier answer handed back to undo an edit.
+    pub undo: bool,
+    /// Sent again after its answer was lost, so it may have landed the first time.
+    pub resent: bool,
+}
+
+/// A patch that undoes one edit of the Steward, and the fingerprint it is valid against.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DoctrineUndo {
+    /// The patch, as `patch_doctrine` handed it back.
+    pub patch: String,
+    /// The doctrine's fingerprint after the edit it undoes.
+    pub fingerprint: String,
+}
+
+impl Editor {
+    /// The seat's own Steward, as last read (M4's `stew1`).
+    #[must_use]
+    pub const fn own_steward(&self) -> &OwnSteward {
+        &self.own_steward
+    }
+
+    /// The rendering id of the Steward on screen: what a control drawn from it names back, so
+    /// an edit never lands on a card of another rendering.
+    #[must_use]
+    pub const fn steward_rendering(&self) -> u64 {
+        self.steward_rendering
+    }
+
+    /// The last refusal of an edit or a save of the Steward: its key and detail.
+    #[must_use]
+    pub fn doctrine_refusal(&self) -> Option<&(String, String)> {
+        self.doctrine_refusal.as_ref()
+    }
+
+    /// Whether an edit of the Steward is on hand to undo.
+    #[must_use]
+    pub fn doctrine_undoable(&self) -> bool {
+        !self.doctrine_undo.is_empty()
+    }
+
+    /// Why the Steward takes no edit now: the door is shut or Ready pressed, it has not been
+    /// read, an edit of it is queued or on its way, or a read of it is. `None` when it takes
+    /// one.
+    #[must_use]
+    pub fn steward_blocked(&self) -> Option<RuleEditRefusal> {
+        let editing = self
+            .queue
+            .iter()
+            .any(|job| matches!(job, Job::PatchDoctrine(_)))
+            || matches!(self.in_flight, Some(Sent::PatchDoctrine(_)));
+        let reading = self.queue.contains(&Job::OwnSteward)
+            || matches!(self.in_flight, Some(Sent::OwnSteward { .. }));
+        // `door()`, so a pressed Ready shuts the Steward to new asks as the sent Ready does.
+        if self.door() != Door::Open {
+            Some(RuleEditRefusal::Shut)
+        } else if !matches!(self.own_steward, OwnSteward::Read(_)) {
+            Some(RuleEditRefusal::StewardUnread)
+        } else if editing {
+            Some(RuleEditRefusal::Busy)
+        } else if reading {
+            Some(RuleEditRefusal::StewardReading)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the Steward's controls take a click now ([`Editor::steward_blocked`]).
+    #[must_use]
+    pub fn steward_editable(&self) -> bool {
+        self.steward_blocked().is_none()
+    }
+
+    /// Chip `chip` of the Steward's rendering `rendering` (its pointer `pointer`, as drawn)
+    /// took its `which`th value as sent: a card switched off or on, or its chooser picked. One
+    /// JSON Patch, the op the chip names, at the chip's pointer.
+    ///
+    /// # Errors
+    ///
+    /// A [`RuleEditRefusal`], said on the status line, asking nothing: the Steward takes no
+    /// edit now or was redrawn since, no such chip or value, a value the gateway locked, a value
+    /// it holds already, a value text that is not JSON, or a chip naming no op.
+    pub fn steward_choose(
+        &mut self,
+        chip: usize,
+        rendering: u64,
+        pointer: &str,
+        which: usize,
+    ) -> Result<(), RuleEditRefusal> {
+        let outcome = self.steward_choice_patch(chip, rendering, pointer, which);
+        self.ask_doctrine_patch(outcome)
+    }
+
+    fn steward_choice_patch(
+        &self,
+        chip: usize,
+        rendering: u64,
+        pointer: &str,
+        which: usize,
+    ) -> Result<(String, String), RuleEditRefusal> {
+        let list = self.steward_drawn(rendering)?;
+        let found = list.chips.get(chip).ok_or(RuleEditRefusal::NoSuchChip)?;
+        if found.pointer != pointer {
+            return Err(RuleEditRefusal::Changed);
+        }
+        let ChipEditor::Choice { values, locked, .. } = &found.editor else {
+            return Err(RuleEditRefusal::NotThisEditor);
+        };
+        let text = values.get(which).ok_or(RuleEditRefusal::NoSuchValue)?;
+        if locked.get(which).is_some_and(Option::is_some) {
+            return Err(RuleEditRefusal::Locked);
+        }
+        if *text == found.value_json {
+            return Err(RuleEditRefusal::Unchanged);
+        }
+        // The gateway's own value text, which its contract says is JSON.
+        let value = json::read(text).map_err(|_| RuleEditRefusal::NotJson)?;
+        let patch = rule_list::chip_patch(found.op, &found.pointer, value)
+            .ok_or(RuleEditRefusal::NoPickOp)?;
+        Ok((patch, list.fingerprint.clone()))
+    }
+
+    /// A click on card `card` of the Steward's rendering `rendering` (its pointer `pointer`,
+    /// as drawn): `edit`, one JSON Patch composed from the gateway's pointers, as a rote
+    /// card's is ([`Editor::edit_card`]).
+    ///
+    /// # Errors
+    ///
+    /// A [`RuleEditRefusal`], said on the status line: the Steward takes no edit now or was
+    /// redrawn since, there is no such card, or a move past the end its card stands at.
+    pub fn steward_card(
+        &mut self,
+        card: usize,
+        rendering: u64,
+        pointer: &str,
+        edit: CardEdit,
+    ) -> Result<(), RuleEditRefusal> {
+        let outcome = self.steward_card_patch(card, rendering, pointer, edit);
+        self.ask_doctrine_patch(outcome)
+    }
+
+    fn steward_card_patch(
+        &self,
+        card: usize,
+        rendering: u64,
+        pointer: &str,
+        edit: CardEdit,
+    ) -> Result<(String, String), RuleEditRefusal> {
+        let list = self.steward_drawn(rendering)?;
+        let member = &list
+            .cards
+            .get(card)
+            .ok_or(RuleEditRefusal::NoSuchCard)?
+            .member;
+        if member.pointer != pointer {
+            return Err(RuleEditRefusal::CardChanged);
+        }
+        let neighbour = |sent: &str| {
+            if sent.is_empty() {
+                Err(RuleEditRefusal::AtTheEnd)
+            } else {
+                Ok(sent.to_owned())
+            }
+        };
+        let patch = match edit {
+            CardEdit::Earlier => {
+                rule_list::move_patch(&member.pointer, &neighbour(&member.before)?)
+            }
+            CardEdit::Later => rule_list::move_patch(&member.pointer, &neighbour(&member.after)?),
+            CardEdit::Copy => rule_list::copy_patch(&member.pointer, &member.list),
+            CardEdit::Remove => rule_list::remove_patch(&member.pointer),
+        };
+        Ok((patch, list.fingerprint.clone()))
+    }
+
+    /// Undo the latest edit of the Steward: the patch `patch_doctrine` handed back for it,
+    /// sent unchanged with the fingerprint it is valid against.
+    ///
+    /// # Errors
+    ///
+    /// A [`RuleEditRefusal`], said on the status line: the Steward takes no edit now, or no
+    /// edit of it is on hand to undo.
+    pub fn doctrine_undo(&mut self) -> Result<(), RuleEditRefusal> {
+        let outcome = match self.steward_blocked() {
+            Some(blocked) => Err(blocked),
+            None => self
+                .doctrine_undo
+                .last()
+                .map(|undo| (undo.patch.clone(), undo.fingerprint.clone()))
+                .ok_or(RuleEditRefusal::NothingToUndo),
+        };
+        match outcome {
+            Ok((patch, fingerprint)) => {
+                self.doctrine_refusal = None;
+                self.queue.push_back(Job::PatchDoctrine(DoctrinePatch {
+                    patch,
+                    fingerprint,
+                    undo: true,
+                    resent: false,
+                }));
+                self.say("doctrine_undoing", "");
+                Ok(())
+            }
+            Err(refusal) => Err(self.refuse_rule_edit(refusal)),
+        }
+    }
+
+    /// Save the Steward as the gateway holds it to the player's own library as `id`, titled
+    /// `title`, both as typed (`save_doctrine`): whether each is one, and whether the library
+    /// takes it, are the gateway's.
+    ///
+    /// # Errors
+    ///
+    /// A [`RuleEditRefusal`], said on the status line: the door is shut or the Steward has not
+    /// been read.
+    pub fn save_doctrine(&mut self, id: &str, title: &str) -> Result<(), RuleEditRefusal> {
+        let blocked = match self.steward_blocked() {
+            Some(RuleEditRefusal::Busy) | None => None,
+            Some(other) => Some(other),
+        };
+        if let Some(refusal) = blocked {
+            return Err(self.refuse_rule_edit(refusal));
+        }
+        self.doctrine_refusal = None;
+        self.queue.push_back(Job::SaveDoctrine {
+            id: id.to_owned(),
+            title: title.to_owned(),
+        });
+        self.say("saving_doctrine", id);
+        Ok(())
+    }
+
+    /// The Steward on screen, when it is the rendering `rendering` and takes an edit now.
+    fn steward_drawn(&self, rendering: u64) -> Result<&StewardList, RuleEditRefusal> {
+        if let Some(blocked) = self.steward_blocked() {
+            return Err(blocked);
+        }
+        if rendering != self.steward_rendering {
+            return Err(RuleEditRefusal::Changed);
+        }
+        match &self.own_steward {
+            OwnSteward::Read(list) => Ok(list),
+            OwnSteward::Unread | OwnSteward::None(_) | OwnSteward::Failed(_) => {
+                Err(RuleEditRefusal::StewardUnread)
+            }
+        }
+    }
+
+    /// Queue a composed patch of the Steward, or say why none goes out.
+    fn ask_doctrine_patch(
+        &mut self,
+        outcome: Result<(String, String), RuleEditRefusal>,
+    ) -> Result<(), RuleEditRefusal> {
+        match outcome {
+            Ok((patch, fingerprint)) => {
+                self.doctrine_refusal = None;
+                self.queue.push_back(Job::PatchDoctrine(DoctrinePatch {
+                    patch,
+                    fingerprint,
+                    undo: false,
+                    resent: false,
+                }));
+                self.say("doctrine_patching", "");
+                Ok(())
+            }
+            Err(refusal) => Err(self.refuse_rule_edit(refusal)),
+        }
+    }
+
+    /// A call of the player's library or Steward the connection dropped before its answer: the
+    /// Steward's read and a patch of it are asked again (the patch's fingerprint makes it land
+    /// once); a save, a rote's or a doctrine's, is never sent again.
+    fn library_dropped(&mut self, sent: Sent) {
+        match sent {
+            // Never sent again: the rote may be saved. The vocabulary says whether it is, and
+            // the status line says so until it has.
+            Sent::SaveRote { name } => {
+                self.say("rote_maybe_saved", &name);
+                self.lost_pending = Some("rotes");
+                if !self.queue.contains(&Job::Vocabulary) {
+                    self.queue.push_front(Job::Vocabulary);
+                }
+            }
+            Sent::OwnSteward { round } => {
+                if round == self.round {
+                    self.queue.push_front(Job::OwnSteward);
+                }
+            }
+            // Sent again: a patch that landed is refused as made against another doctrine, and
+            // the Steward is read again (`refused`), so it never lands twice. Behind a shut
+            // door it is not sent again, and the line says it may have landed.
+            Sent::PatchDoctrine(patch) => {
+                if self.door() == Door::Open {
+                    self.queue.push_front(Job::PatchDoctrine(DoctrinePatch {
+                        resent: true,
+                        ..patch
+                    }));
+                } else {
+                    // Nothing reads the Steward again until the next Lull, whose read says
+                    // what it holds (`lost_steward_read`).
+                    self.say("doctrine_maybe_patched_shut", "");
+                    self.lost_writes = self.lost_writes.saturating_add(1);
+                    self.lost_pending = Some("steward");
+                }
+            }
+            // Never sent again: the doctrine may be saved. The vocabulary lists the player's
+            // doctrines, and the status line says so until it has been read.
+            Sent::SaveDoctrine { id } => {
+                self.say("doctrine_maybe_saved", &id);
+                self.lost_pending = Some("doctrines");
+                if !self.queue.contains(&Job::Vocabulary) {
+                    self.queue.push_front(Job::Vocabulary);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `get_steward`, asked in this round.
+    fn own_steward_call(&mut self) -> Call {
+        let round = self.round;
+        self.send(
+            Sent::OwnSteward { round },
+            "get_steward",
+            object(Vec::new()),
+        )
+    }
+
+    /// `patch_doctrine`: one JSON Patch against the fingerprint it was made against.
+    fn patch_doctrine_call(&mut self, patch: DoctrinePatch) -> Call {
+        let params = object(vec![
+            ("json_patch", Json::String(patch.patch.clone())),
+            ("fingerprint", Json::String(patch.fingerprint.clone())),
+        ]);
+        self.send(Sent::PatchDoctrine(patch), "patch_doctrine", params)
+    }
+
+    /// `save_doctrine`: the Steward to the player's library as `id`, titled `title`.
+    fn save_doctrine_call(&mut self, id: String, title: String) -> Call {
+        let params = object(vec![
+            ("doctrine_id", Json::String(id.clone())),
+            ("title", Json::String(title)),
+        ]);
+        self.send(Sent::SaveDoctrine { id }, "save_doctrine", params)
+    }
+
+    /// The answer of a call of the player's library or Steward.
+    fn settle_library(&mut self, sent: &Sent, result: &Json) -> Result<(), BridgeError> {
+        match sent {
+            Sent::SaveRote { .. } => {
+                let response: SaveRoteResponse =
+                    json::decode_json(&body(result, "gp.api.v1.SaveRoteResponse"))?;
+                // The vocabulary again, so "Install a rote" lists it.
+                if !self.queue.contains(&Job::Vocabulary) {
+                    self.queue.push_back(Job::Vocabulary);
+                }
+                self.say("rote_saved", &response.rote_id);
+            }
+            Sent::OwnSteward { round } => match steward::steward_list_of(result) {
+                Ok(list) => {
+                    self.take_read_steward(list);
+                    // A lost `patch_doctrine` is read back here: the Steward as the gateway
+                    // holds it.
+                    self.lost_resolved("steward");
+                }
+                Err(error) => {
+                    if *round == self.round && !matches!(self.own_steward, OwnSteward::Read(_)) {
+                        self.own_steward =
+                            OwnSteward::Failed(ReadFailed::Unreadable(error.to_string()));
+                    }
+                    return Err(error);
+                }
+            },
+            Sent::PatchDoctrine(patch) => {
+                let undo = patch.undo;
+                let (list, inverse) = steward::patched_of(result)?;
+                if undo {
+                    self.doctrine_undo.pop();
+                } else {
+                    self.doctrine_undo.push(DoctrineUndo {
+                        patch: inverse,
+                        fingerprint: list.fingerprint.clone(),
+                    });
+                    self.bound_doctrine_undo();
+                }
+                let doctrine = list.title.clone();
+                self.take_steward(list);
+                self.doctrine_refusal = None;
+                self.say(
+                    if undo {
+                        "doctrine_undone"
+                    } else {
+                        "doctrine_patched"
+                    },
+                    &doctrine,
+                );
+            }
+            Sent::SaveDoctrine { .. } => {
+                let id = steward::saved_of(result)?;
+                self.doctrine_refusal = None;
+                self.say("doctrine_saved", &id);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// A Steward read with no gateway behind it, put on screen as an answer's is: what the
+    /// bridge's hostless reader draws for the client check. With no gateway there is no Lull
+    /// to edit it in, so the door is shut and no control takes a click.
+    pub(crate) fn show_steward(&mut self, list: StewardList) {
+        self.door = Door::Ended;
+        self.take_steward(list);
+    }
+
+    /// The Steward's Undo history within [`UNDO_ROOM_BYTES`], as the rule list's is: its
+    /// oldest entries go first, each counted ([`Editor::doctrine_undo_forgotten`]), and the
+    /// newest stays however large, so the edit just made can always be undone.
+    fn bound_doctrine_undo(&mut self) {
+        let held = |undo: &DoctrineUndo| undo.patch.len().saturating_add(undo.fingerprint.len());
+        let mut total = self
+            .doctrine_undo
+            .iter()
+            .fold(0_usize, |sum, undo| sum.saturating_add(held(undo)));
+        while total > UNDO_ROOM_BYTES && self.doctrine_undo.len() > 1 {
+            let gone = self.doctrine_undo.remove(0);
+            total = total.saturating_sub(held(&gone));
+            self.doctrine_forgot_for_room = self.doctrine_forgot_for_room.saturating_add(1);
+        }
+    }
+
+    /// The Steward's Undo entries let go for room since the editor began.
+    #[must_use]
+    pub const fn doctrine_undo_forgotten(&self) -> u64 {
+        self.doctrine_forgot_for_room
+    }
+
+    /// A read's Steward (`get_steward`), put on screen: an Undo history made against another
+    /// doctrine is dropped, and so is a refusal the read has answered.
+    fn take_read_steward(&mut self, list: StewardList) {
+        if self
+            .doctrine_undo
+            .last()
+            .is_some_and(|undo| undo.fingerprint != list.fingerprint)
+        {
+            self.doctrine_undo.clear();
+        }
+        self.doctrine_refusal = None;
+        self.take_steward(list);
+    }
+
+    /// An answer's Steward, put on screen as a new rendering.
+    fn take_steward(&mut self, list: StewardList) {
+        self.own_steward = OwnSteward::Read(list);
+        self.steward_rendering = self.steward_rendering.wrapping_add(1);
+        self.touch();
+    }
+}
 
 /// The job a call was sent for, when an answer to it may be a value field's to say.
 fn sent_job(sent: &Sent) -> Option<&Job> {
@@ -6094,8 +7313,12 @@ pub fn step_value(action: Action, target: &Target, label: &str) -> Option<Json> 
             };
             ("place_beacon", object(vec![("at", location)]))
         }
-        // Its visit is the gateway's to compose ([`Job::ComposeRecycle`], [`Job::ComposeTurn`]).
-        Action::RecycleStructure | Action::TurnSentry(_) | Action::PlaceCovering => return None,
+        // Its visit is the gateway's to compose ([`Job::ComposeRecycle`], [`Job::ComposeTurn`],
+        // [`Job::ComposeStrip`]).
+        Action::RecycleStructure
+        | Action::TurnSentry(_)
+        | Action::Strip(_)
+        | Action::PlaceCovering => return None,
     };
     Some(object(vec![
         ("label", Json::String(label.to_owned())),
@@ -6261,8 +7484,20 @@ pub fn route_len(text: &str) -> Option<usize> {
     route_steps(text).map(|steps| steps.len())
 }
 
+/// The machine a visit's `tamper` row names, which is where that visit walks (M6's
+/// `tamp0`): a visit that strips a whole Stake names none and walks to its beacon.
+fn stripped_machine(visit: &Json) -> Option<&Json> {
+    match visit.get("rows") {
+        Some(Json::Array(rows)) => rows
+            .first()
+            .and_then(|row| row.get("tamper"))
+            .and_then(|tamper| tamper.get("machine")),
+        _ => None,
+    }
+}
+
 /// Where each step of the route sends the commander, as `gp.v1.Location`s in route order:
-/// a move's `to`, a visit's beacon, a placement's `at`. Steps that go nowhere (a hold, a
+/// a move's `to`, a visit's beacon or the machine it strips, a placement's `at`. Steps that go nowhere (a hold, a
 /// wait, a broadcast) and steps this lax walk cannot read are left out. `None` when the
 /// text is not JSON once its comments are gone.
 #[must_use]
@@ -6275,8 +7510,13 @@ pub fn route_waypoints(text: &str) -> Option<Vec<Json>> {
                 if let Some(to) = step.get("move").and_then(|value| value.get("to")) {
                     return Some(to.clone());
                 }
-                if let Some(beacon) = step.get("interface").and_then(|value| value.get("beacon")) {
-                    return Some(object(vec![("beacon_anchor", beacon.clone())]));
+                if let Some(visit) = step.get("interface") {
+                    if let Some(machine) = stripped_machine(visit) {
+                        return Some(object(vec![("voxel", machine.clone())]));
+                    }
+                    if let Some(beacon) = visit.get("beacon") {
+                        return Some(object(vec![("beacon_anchor", beacon.clone())]));
+                    }
                 }
                 step.get("place_beacon")
                     .and_then(|value| value.get("at"))
@@ -6423,6 +7663,17 @@ mod tests {
 
     const EXPAND_EAST: &str = include_str!("../../../examples/playbooks/expand_east.jsonc");
 
+    /// The fingerprint of the Steward in the gateway's golden `get_steward` answer.
+    const FIXTURE_FINGERPRINT: &str = "35b673ed20bb0d88";
+
+    /// The seat's own Steward as `get_steward` answers it: the gateway's golden's `result`.
+    fn own_steward() -> Json {
+        read(include_str!("../../../godot/fixtures/own_steward.json"))
+            .get("result")
+            .cloned()
+            .expect("a result")
+    }
+
     fn read(text: &str) -> Json {
         json::read(text).expect("json")
     }
@@ -6553,6 +7804,34 @@ mod tests {
         assert_eq!(route_waypoints("not json"), None);
     }
 
+    /// M6's `tamp0`: a visit that strips one machine walks to the machine, and one that
+    /// strips the whole Stake walks to the beacon.
+    #[test]
+    fn a_visit_that_strips_a_machine_goes_to_the_machine() {
+        let visit = |tamper: &str| {
+            format!(
+                r#"{{"interface":{{"beacon":{{"beacon_id":"e_01"}},"rows":[{{"tamper":{tamper}}}]}}}}"#
+            )
+        };
+        let text = format!(
+            r#"{{"declarative":{{"route":[{},{}]}}}}"#,
+            visit(r#"{"act":"STRIP_MACHINE","machine":{"x":7,"y":8,"z":9}}"#),
+            visit(r#"{"act":"STRIP_STAKE"}"#)
+        );
+        let waypoints: Vec<String> = route_waypoints(&text)
+            .expect("reads")
+            .iter()
+            .map(compact)
+            .collect();
+        assert_eq!(
+            waypoints,
+            [
+                r#"{"voxel":{"x":7,"y":8,"z":9}}"#,
+                r#"{"beacon_anchor":{"beacon_id":"e_01"}}"#
+            ]
+        );
+    }
+
     #[test]
     fn open_and_save_give_the_same_bytes() {
         for text in [
@@ -6611,13 +7890,19 @@ mod tests {
             heading: None,
             ring: None,
             arc: None,
+            danger: None,
             look: None,
             title: String::new(),
             building: false,
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
+            study: None,
+            line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }]);
         // The load itself owes a route estimate.
         let call = editor.next_call(false).expect("the estimate");
@@ -6966,6 +8251,19 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 return;
             };
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "get_briefing" => read(r#"{"notes":"remember the vent"}"#),
                 "get_vocabulary" => read(r#"{"families":[]}"#),
@@ -7065,13 +8363,19 @@ mod tests {
             heading: None,
             ring: None,
             arc: None,
+            danger: None,
             look: None,
             title: String::new(),
             building: false,
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
+            study: None,
+            line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -7105,6 +8409,19 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 break;
             };
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "render_plan" => read(EXPAND_AND_MINE_RENDER)
                     .get("result")
@@ -7210,6 +8527,19 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 return;
             };
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "render_plan" => render.clone(),
                 "estimate_route" => read(r#"{"reachable":true}"#),
@@ -7430,7 +8760,10 @@ mod tests {
             | RuleEditRefusal::NoSuchCard
             | RuleEditRefusal::AtTheEnd
             | RuleEditRefusal::CardChanged
-            | RuleEditRefusal::NotARote => refusal,
+            | RuleEditRefusal::NotARote
+            | RuleEditRefusal::StewardUnread
+            | RuleEditRefusal::NothingToUndo
+            | RuleEditRefusal::StewardReading => refusal,
         };
         for refusal in [
             RuleEditRefusal::Shut,
@@ -7469,6 +8802,9 @@ mod tests {
             RuleEditRefusal::AtTheEnd,
             RuleEditRefusal::CardChanged,
             RuleEditRefusal::NotARote,
+            RuleEditRefusal::StewardUnread,
+            RuleEditRefusal::NothingToUndo,
+            RuleEditRefusal::StewardReading,
         ] {
             let key = format!("\"status_rule_refused_{}\":", listed(refusal).name());
             assert!(STRINGS.contains(&key), "strings.gd has no {key}");
@@ -7809,6 +9145,19 @@ mod tests {
                 assert!(editor.answered(Ok(&bad)).is_err(), "the client refuses it");
                 continue;
             }
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "estimate_route" => read(r#"{"reachable":true}"#),
                 "resolve_refs" => read(r#"{"refs":[]}"#),
@@ -8079,6 +9428,19 @@ mod tests {
                 break;
             };
             asked.push(call.method);
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "get_briefing" => read(
                     r#"{"notes":"n","prose":"Round 1 of 3, the Lull. This round: step 1 finds no vent you can cover."}"#,
@@ -8299,6 +9661,565 @@ mod tests {
         assert!(editor.prose_current(), "and rendered again");
     }
 
+    /// The Steward's drafted text in the editor tests (M4's `draft2`): one part, its line also
+    /// a comment in the text, as `draft1`'s operator writes it.
+    const STEWARD_TEXT: &str =
+        "{\n  // Card 4 of your Steward: B2 is entered, so vouch it.\n  \"route\": []\n}\n";
+
+    fn steward_answer() -> Json {
+        object(vec![
+            ("playbook_jsonc", Json::String(STEWARD_TEXT.to_owned())),
+            (
+                "parts",
+                read(
+                    r#"[{"pointer":"/route","card":"4, \"raid\"","line":"B2 is entered, so vouch it."}]"#,
+                ),
+            ),
+            ("doctrine_id", text("first.watch")),
+        ])
+    }
+
+    /// Answers every call the editor makes until it is quiet, `get_steward_draft` with
+    /// `steward` (`Ok`, the draft; `Err`, the gateway's code and words), `list_drafts` with
+    /// `drafts`, and `get_draft` with [`EXPAND_EAST`]; returns the methods asked, in order.
+    fn drain_steward(
+        editor: &mut Editor,
+        drafts: &str,
+        steward: Result<&Json, (&str, &str)>,
+    ) -> Vec<&'static str> {
+        let mut asked = Vec::new();
+        for _ in 0..32 {
+            let Some(call) = editor.next_call(false) else {
+                return asked;
+            };
+            asked.push(call.method);
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                let _ = editor.answered(steward);
+                continue;
+            }
+            let answer = match call.method {
+                "get_briefing" => read(r#"{"notes":""}"#),
+                "get_vocabulary" => read(r#"{"families":[]}"#),
+                "get_map_summary" => read(r#"{"features":[]}"#),
+                "resolve_refs" => read(r#"{"refs":[]}"#),
+                "list_drafts" => read(drafts),
+                "list_templates" => read(r#"{"templates":[]}"#),
+                "estimate_route" => read(r#"{"reachable":true}"#),
+                "render_plan" => read(r#"{"prose":"Playbook\n"}"#),
+                "get_draft" => object(vec![
+                    ("playbook_jsonc", Json::String(EXPAND_EAST.to_owned())),
+                    ("label", text("carried from round 1")),
+                    ("round", Json::Number("2".to_owned())),
+                ]),
+                _ => quick_report("", true),
+            };
+            editor.answered(Ok(&answer)).expect("reads");
+        }
+        panic!("the editor never went quiet");
+    }
+
+    const CARRIED_IN_ROUND_2: &str =
+        r#"{"drafts":[{"draft_id":"carried","label":"carried from round 1","round":2}]}"#;
+
+    /// An editor with `text` on screen, which this client sealed last round.
+    fn sealed(text: &str) -> Editor {
+        let mut editor = loaded(text);
+        editor.sealed = Some(text.to_owned());
+        editor
+    }
+
+    /// **Each Lull opens on the Steward's draft** (M4's `draft2`; decisions-log item 290 (3)):
+    /// the draft is read before anything else, put on screen byte for byte in place of last
+    /// round's orders, which are not fetched, checked at once, and each part's line kept as
+    /// sent for the panel.
+    #[test]
+    fn a_lull_opens_on_the_stewards_draft_with_each_line_as_sent() {
+        let mut editor = sealed(EXPAND_EAST);
+        editor.lull_opened(2);
+        let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert_eq!(asked.first(), Some(&"get_steward_draft"), "{asked:?}");
+        assert!(!asked.contains(&"get_draft"), "{asked:?}");
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+        assert_eq!(editor.status().key, "steward_opened");
+        assert_eq!(editor.status().detail, "first.watch");
+        assert!(editor.rows_current(), "checked against the new snapshot");
+        assert_eq!(
+            editor.undo_depth(),
+            1,
+            "the round's opening is one edit, back to the text before it"
+        );
+        let StewardDraft::Drafted(drafted) = editor.steward_draft() else {
+            panic!("{:?}", editor.steward_draft());
+        };
+        assert_eq!(drafted.parts.len(), 1);
+        assert_eq!(
+            drafted.parts.first().map(|part| part.card.as_str()),
+            Some("4, \"raid\"")
+        );
+        assert!(
+            editor.last_round_listed(),
+            "last round's orders stay one click away"
+        );
+        // The same round's Lull opened again (a door reopened): nothing is opened over the text.
+        editor.lull_opened(2);
+        let again = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert!(
+            !again.contains(&"get_steward_draft"),
+            "read once a Lull: {again:?}"
+        );
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+    }
+
+    /// **A Steward that drafted nothing is the read's answer, not a refusal**: the gateway's
+    /// words are kept for the panel, nothing is counted as refused, and the round opens as
+    /// without the draft, on last round's orders.
+    #[test]
+    fn a_round_whose_steward_drafted_nothing_opens_last_rounds_orders() {
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(2);
+        let words = "this seat's Steward drafted nothing this Lull";
+        let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Err(("NOT_FOUND", words)));
+        assert!(asked.contains(&"get_draft"), "{asked:?}");
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        assert_eq!(editor.status().key, "carried");
+        assert_eq!(
+            editor.refusals(),
+            0,
+            "the Steward's answer, never a refused call"
+        );
+        assert_eq!(
+            editor.steward_draft(),
+            &StewardDraft::Undrafted(words.to_owned())
+        );
+    }
+
+    /// **A draft read that does not come does not hold the round's text back**: a refusal
+    /// other than the Steward's own answer is counted and said, an answer this client cannot
+    /// read is said, and either way the round opens on last round's orders.
+    #[test]
+    fn a_draft_read_that_does_not_come_opens_the_round_as_without_it() {
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(2);
+        let _ = drain_steward(
+            &mut editor,
+            CARRIED_IN_ROUND_2,
+            Err(("RATE_LIMITED", "slow down")),
+        );
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        assert_eq!(editor.refusals(), 1);
+        assert_eq!(
+            editor.steward_draft(),
+            &StewardDraft::Failed(ReadFailed::Refused("RATE_LIMITED: slow down".to_owned()))
+        );
+
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(2);
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&read("{}")));
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        assert!(
+            matches!(
+                editor.steward_draft(),
+                StewardDraft::Failed(ReadFailed::Unreadable(_))
+            ),
+            "{:?}",
+            editor.steward_draft()
+        );
+    }
+
+    /// **The round's text waits on the draft's read**: a dropped read is asked again, and last
+    /// round's orders, listed meanwhile, are not put on screen only to be replaced.
+    #[test]
+    fn a_dropped_draft_read_is_asked_again_before_the_round_opens() {
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(2);
+        assert_eq!(method_of(editor.next_call(false)), "get_steward_draft");
+        editor.dropped();
+        // The list comes first this time; the round is not decided until the draft's read is.
+        editor.queue.push_front(Job::Drafts);
+        assert_eq!(method_of(editor.next_call(false)), "list_drafts");
+        editor
+            .answered(Ok(&read(CARRIED_IN_ROUND_2)))
+            .expect("reads");
+        assert!(
+            !editor.has_text(),
+            "nothing opened while the draft is unread"
+        );
+        assert!(
+            !editor
+                .queue
+                .iter()
+                .any(|job| matches!(job, Job::GetDraft { .. }))
+        );
+        let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert!(asked.contains(&"get_steward_draft"), "{asked:?}");
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+    }
+
+    /// **The lobby's switch, off** (decisions-log item 290 (3), "start blank"): a round opens
+    /// with no text, last round's sealed orders going as they do when a draft opens, and the
+    /// Steward's draft is still read and one click away: Redraft reads it afresh and opens it,
+    /// and Undo gives the blank back; Last round's orders opens them, undoably.
+    #[test]
+    fn the_switch_opens_each_round_blank_with_the_draft_and_the_orders_one_click_away() {
+        let mut editor = sealed(EXPAND_EAST);
+        editor.set_round_opens(RoundOpens::Blank);
+        editor.lull_opened(2);
+        let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert!(
+            asked.contains(&"get_steward_draft") && !asked.contains(&"get_draft"),
+            "{asked:?}"
+        );
+        assert!(!editor.has_text(), "the round opens blank");
+        assert_eq!(editor.status().key, "opened_blank");
+        assert_eq!(
+            editor.undo_depth(),
+            1,
+            "the round's opening is one edit, back to the text before it"
+        );
+        assert!(matches!(editor.steward_draft(), StewardDraft::Drafted(_)));
+        assert!(editor.last_round_listed());
+
+        editor.redraft();
+        let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert_eq!(
+            asked.first(),
+            Some(&"get_steward_draft"),
+            "read afresh: {asked:?}"
+        );
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+        assert_eq!(editor.status().key, "steward_opened");
+        assert!(editor.undo());
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert!(!editor.has_text(), "Undo gives the blank back");
+        assert_eq!(
+            editor.undo_depth(),
+            1,
+            "the round's opening is still there to undo"
+        );
+
+        editor.redraft();
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert!(editor.open_last_round());
+        let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert!(asked.contains(&"get_draft"), "{asked:?}");
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        assert!(editor.undo());
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert_eq!(
+            editor.bytes(),
+            STEWARD_TEXT.as_bytes(),
+            "Undo gives the draft back"
+        );
+    }
+
+    /// **Opening a round never loses the player's own text** (the draft2 reviews' finding):
+    /// a round whose safe playbook the gateway filed carries nothing forward, so the text on
+    /// screen is the player's, never sealed; the draft (or, switched off, the blank) opens over
+    /// it, and Undo gives it back with its file.
+    #[test]
+    fn a_round_opening_keeps_the_players_unsealed_text_for_undo() {
+        for opens in [RoundOpens::StewardDraft, RoundOpens::Blank] {
+            let mut editor = loaded(EXPAND_EAST);
+            editor.file = Some("plan.jsonc".to_owned());
+            editor.set_round_opens(opens);
+            editor.lull_opened(2);
+            let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+            match opens {
+                RoundOpens::StewardDraft => assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes()),
+                RoundOpens::Blank => assert!(!editor.has_text()),
+            }
+            assert_eq!(editor.undo_depth(), 1, "{opens:?}");
+            assert_eq!(
+                editor.file(),
+                None,
+                "the round's text is no file of the player's"
+            );
+            assert!(editor.undo());
+            let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+            assert_eq!(
+                editor.bytes(),
+                EXPAND_EAST.as_bytes(),
+                "{opens:?}: the player's text is back"
+            );
+            assert_eq!(
+                editor.file(),
+                Some("plan.jsonc"),
+                "{opens:?}: with its file"
+            );
+        }
+        // Whether the text on screen was sealed, sealed and then edited, or never sealed
+        // makes no difference: the round's opening keeps it one Undo step back all the same.
+        for seal in [Some(EXPAND_EAST), Some("{}"), None] {
+            let mut editor = loaded(EXPAND_EAST);
+            editor.sealed = seal.map(str::to_owned);
+            editor.lull_opened(3);
+            let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+            assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes(), "{seal:?}");
+            assert_eq!(editor.undo_depth(), 1, "{seal:?}");
+            assert!(editor.undo());
+            let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+            assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes(), "{seal:?}: back");
+        }
+    }
+
+    /// **A list of drafts asked in an earlier round settles nothing**: its answer does not
+    /// decide this round's text, which waits on this round's own list.
+    #[test]
+    fn a_list_of_drafts_from_an_earlier_round_settles_nothing() {
+        let mut editor = loaded(EXPAND_EAST);
+        editor.lull_opened(2);
+        let mut asked = false;
+        for _ in 0..32 {
+            let Some(call) = editor.next_call(false) else {
+                break;
+            };
+            match call.method {
+                "get_steward" => {
+                    let _ = editor.answered(Ok(&own_steward()));
+                }
+                "get_steward_draft" => {
+                    let _ = editor.answered(Err(("NOT_FOUND", "drafted nothing")));
+                }
+                "list_drafts" => {
+                    asked = true;
+                    break;
+                }
+                _ => {
+                    let _ = editor.answered(Ok(&quick_report("", true)));
+                }
+            }
+        }
+        assert!(asked, "round 2's list is in flight");
+        editor.lull_opened(3);
+        editor
+            .answered(Ok(&read(CARRIED_IN_ROUND_2)))
+            .expect("round 2's list reads");
+        assert_ne!(
+            editor.drafts_read_round,
+            Some(3),
+            "round 2's list is not round 3's"
+        );
+        assert_ne!(editor.opened_round, 3, "round 3's text still waits");
+        let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Err(("NOT_FOUND", "none")));
+        assert_eq!(editor.drafts_read_round, Some(3));
+        assert_eq!(editor.opened_round, 3, "round 3's own list decides it");
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+    }
+
+    /// **A round with nothing to open is decided all the same**: the draft not read and nothing
+    /// carried into the round, the text on screen stays, and a later Redraft is an edit on top
+    /// of the player's history, which it keeps.
+    #[test]
+    fn a_redraft_after_a_round_with_nothing_to_open_keeps_the_history() {
+        let mut editor = loaded(EXPAND_EAST);
+        editor.lull_opened(2);
+        let _ = drain_steward(
+            &mut editor,
+            r#"{"drafts":[]}"#,
+            Err(("RATE_LIMITED", "slow down")),
+        );
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        for step in ["[1]", "[2]", "[3]"] {
+            editor.undo.push(Undo::Patch(step.to_owned()));
+        }
+        editor.redraft();
+        let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+        assert_eq!(editor.undo_depth(), 4, "the three edits and the Redraft");
+    }
+
+    /// **A list of drafts that does not come does not hold the round back**: refused or
+    /// unreadable, the round is decided with no orders known to be carried in, the text on
+    /// screen stays, and a later Redraft is an edit on top of the history.
+    #[test]
+    fn a_list_of_drafts_that_does_not_come_settles_the_round() {
+        for unreadable in [false, true] {
+            let mut editor = loaded(EXPAND_EAST);
+            editor.lull_opened(2);
+            for _ in 0..32 {
+                let Some(call) = editor.next_call(false) else {
+                    break;
+                };
+                match call.method {
+                    "get_steward" => {
+                        let _ = editor.answered(Ok(&own_steward()));
+                    }
+                    "get_steward_draft" => {
+                        let _ = editor.answered(Err(("NOT_FOUND", "drafted nothing")));
+                    }
+                    "list_drafts" if unreadable => {
+                        assert!(
+                            editor.answered(Ok(&read(r#"{"drafts":5}"#))).is_err(),
+                            "an unreadable list is said"
+                        );
+                    }
+                    "list_drafts" => {
+                        let _ = editor.answered(Err(("RATE_LIMITED", "slow down")));
+                    }
+                    _ => {
+                        let _ = editor.answered(Ok(&quick_report("", true)));
+                    }
+                }
+            }
+            assert_eq!(editor.opened_round, 2, "unreadable {unreadable}: decided");
+            assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+            editor.undo.push(Undo::Patch("[]".to_owned()));
+            editor.redraft();
+            let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+            assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+            // The proof is `opened_round` above; the depth only shows the edit is kept.
+            assert_eq!(editor.undo_depth(), 2, "the edit and the Redraft");
+        }
+    }
+
+    /// **Redraft asked before the round's text is decided** opens as the round's text would:
+    /// one edit, which Undo takes back to the text before it.
+    #[test]
+    fn a_redraft_before_the_round_opens_opens_it_as_the_round() {
+        let mut editor = sealed(EXPAND_EAST);
+        editor.lull_opened(2);
+        editor.redraft();
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+        assert_eq!(editor.undo_depth(), 1, "one edit");
+        assert!(editor.undo());
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+    }
+
+    /// **A Redraft that does not come leaves the draft already read on the panel**: refused or
+    /// unreadable, the panel keeps the parts of the text on screen, and the status line and the
+    /// returned error say why.
+    #[test]
+    fn a_failed_redraft_keeps_the_draft_on_the_panel() {
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(1);
+        let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+        editor.redraft();
+        let _ = drain_steward(
+            &mut editor,
+            r#"{"drafts":[]}"#,
+            Err(("RATE_LIMITED", "slow down")),
+        );
+        assert!(matches!(editor.steward_draft(), StewardDraft::Drafted(_)));
+        assert_eq!(editor.refusals(), 1);
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+
+        editor.redraft();
+        assert_eq!(method_of(editor.next_call(false)), "get_steward_draft");
+        assert!(
+            matches!(
+                editor.answered(Ok(&read("{}"))),
+                Err(BridgeError::Schema { .. })
+            ),
+            "the decode's error comes back to be said"
+        );
+        assert!(matches!(editor.steward_draft(), StewardDraft::Drafted(_)));
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+    }
+
+    /// **The Undo history has a stated room**: past [`UNDO_ROOM_BYTES`] the oldest entries go,
+    /// each counted under [`UndoForgot::Room`], the newest stays however large, and Undo still
+    /// takes back the newest edits in order.
+    #[test]
+    fn the_undo_history_keeps_its_room_and_counts_what_it_lets_go() {
+        let text = |mark: char| {
+            mark.to_string()
+                .repeat(pharmakos_proto::transport::MAX_MESSAGE_BYTES)
+        };
+        let mut editor = Editor::new("seat.0");
+        for at in 0..70_u32 {
+            let mark = char::from_digit(at.rem_euclid(10), 10).expect("a digit");
+            editor.undo.push(Undo::Text(text(mark)));
+        }
+        assert_eq!(editor.undo_depth(), 64);
+        assert_eq!(editor.undo_forgotten(UndoForgot::Room), 6);
+        assert!(editor.undo.held <= UNDO_ROOM_BYTES);
+        assert_eq!(
+            editor.undo.last(),
+            Some(&Undo::Text(text('9'))),
+            "the newest edit is undone first"
+        );
+        assert_eq!(editor.undo.pop(), Some(Undo::Text(text('9'))));
+        assert_eq!(editor.undo_depth(), 63);
+
+        // One entry past the whole room stays alone: the last edit can always be undone.
+        editor.undo.push(Undo::Restore {
+            text: Some("x".repeat(UNDO_ROOM_BYTES)),
+            file: Some("plan.jsonc".to_owned()),
+        });
+        assert_eq!(editor.undo_depth(), 1);
+        assert_eq!(editor.undo_forgotten(UndoForgot::Room), 69);
+
+        // A new text's history goes with no drop counted.
+        editor.undo.clear();
+        assert_eq!(editor.undo_depth(), 0);
+        assert_eq!(editor.undo.held, 0);
+        assert_eq!(editor.undo_forgotten(UndoForgot::Room), 69);
+        assert_eq!(UndoForgot::Room.name(), "room");
+    }
+
+    /// **An answer from an earlier round opens nothing**: the read in flight as the next
+    /// round's Lull opens is dropped, and the new round reads its own.
+    #[test]
+    fn a_draft_read_from_an_earlier_round_opens_nothing() {
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(2);
+        assert_eq!(method_of(editor.next_call(false)), "get_steward_draft");
+        editor.lull_opened(3);
+        editor
+            .answered(Ok(&steward_answer()))
+            .expect("an answer for round 2, dropped");
+        assert!(!editor.has_text());
+        assert_eq!(editor.steward_draft(), &StewardDraft::Unread);
+        let asked = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+        assert!(
+            asked.contains(&"get_steward_draft"),
+            "round 3 reads its own: {asked:?}"
+        );
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+    }
+
+    /// **Redraft when the Steward drafted nothing** says the gateway's words and leaves the
+    /// text; Last round's orders with none carried into the round says so and asks nothing.
+    #[test]
+    fn a_redraft_of_nothing_and_no_last_round_are_said() {
+        let mut editor = loaded(EXPAND_EAST);
+        editor.lull_opened(1);
+        let words = "this seat's Steward drafted nothing this Lull";
+        let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Err(("NOT_FOUND", words)));
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        editor.redraft();
+        assert_eq!(editor.status().key, "steward_asking");
+        let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Err(("NOT_FOUND", words)));
+        assert_eq!(editor.status().key, "steward_undrafted");
+        assert_eq!(editor.status().detail, words);
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        assert!(!editor.open_last_round());
+        assert_eq!(editor.status().key, "no_last_round");
+        assert!(editor.next_call(false).is_none());
+        assert_eq!(editor.refusals(), 0);
+    }
+
+    /// **Round 1 opens on the draft too**, over no text, and a shut door asks for nothing.
+    #[test]
+    fn round_one_opens_on_the_draft_and_a_shut_door_asks_nothing() {
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(1);
+        let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+        editor.set_door(Door::Push);
+        editor.redraft();
+        assert!(!editor.open_last_round());
+        assert!(editor.next_call(false).is_none());
+    }
+
     #[test]
     fn a_restarted_editor_opens_the_carried_draft_through_get_draft() {
         // A new process after a resume: no text, nothing submitted, nothing sealed.
@@ -8311,6 +10232,19 @@ mod tests {
                 break;
             };
             methods.push(call.method);
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "get_briefing" => read(r#"{"notes":"remember the vent"}"#),
                 "list_templates" => read(r#"{"templates":[]}"#),
@@ -8554,6 +10488,534 @@ mod tests {
         assert_eq!(editor.status().key, "lost_rotes_read");
     }
 
+    /// An editor whose Lull has opened and whose reads are answered, the seat's own Steward
+    /// among them (M4's `stew1`).
+    fn with_steward() -> Editor {
+        let mut editor = loaded(EXPAND_EAST);
+        editor.lull_opened(1);
+        drain(&mut editor, r#"{"drafts":[]}"#);
+        assert!(
+            matches!(editor.own_steward(), OwnSteward::Read(_)),
+            "{:?}",
+            editor.own_steward()
+        );
+        editor
+    }
+
+    /// The Steward on screen.
+    fn steward_on_screen(editor: &Editor) -> StewardList {
+        match editor.own_steward() {
+            OwnSteward::Read(list) => list.clone(),
+            other => panic!("no Steward on screen: {other:?}"),
+        }
+    }
+
+    /// Locks value `which` of a choice as the gateway would (M5's `study4b`).
+    fn lock_value(editor: &mut ChipEditor, which: usize) {
+        let ChipEditor::Choice { values, locked, .. } = editor else {
+            panic!("a choice: {editor:?}");
+        };
+        locked.resize(values.len(), None);
+        *locked.get_mut(which).expect("a listed value") = Some(rule_list::Locked {
+            lock: rule_list::Lock::Alg,
+            reason: "needs the alg Clear blast".to_owned(),
+        });
+    }
+
+    /// **A locked value is never composed** (M5's `study4b`, decisions-log item 329 (4)): a
+    /// rule chip, a beacon's setting and a Steward's chip each refuse a pick of a value the
+    /// gateway locked, asking nothing, and still take an open one.
+    #[test]
+    fn a_locked_value_is_refused_on_every_choice_and_an_open_one_taken() {
+        let mut editor = rendered(EXPAND_EAST);
+        let (priority, revision, at) = drawn(&editor, "/initial/priority");
+        lock_value(
+            &mut editor
+                .rule_list
+                .chips
+                .get_mut(priority)
+                .expect("the chip")
+                .editor,
+            1,
+        );
+        assert_eq!(
+            editor.choose(priority, revision, &at, 1),
+            Err(RuleEditRefusal::Locked)
+        );
+        assert!(editor.next_call(false).is_none(), "nothing asked");
+        assert_eq!(editor.choose(priority, revision, &at, 2), Ok(()));
+        assert!(editor.next_call(false).is_some(), "the open value's patch");
+
+        let mut editor = visit_editor();
+        let setting = setting_named(&editor, "/build/rebuild_destroyed");
+        lock_value(
+            &mut editor
+                .beacon
+                .as_mut()
+                .and_then(|detail| detail.settings.get_mut(setting.0))
+                .expect("the setting")
+                .editor,
+            0,
+        );
+        assert_eq!(
+            editor.change_setting_choice("b_00", setting.0, &setting.1, 0),
+            Err(RuleEditRefusal::Locked)
+        );
+        assert!(editor.next_call(false).is_none(), "nothing asked");
+        assert_eq!(
+            editor.change_setting_choice("b_00", setting.0, &setting.1, 1),
+            Ok(())
+        );
+
+        let mut editor = with_steward();
+        let rendering = editor.steward_rendering();
+        let pointer = "/cards/7/play/cover_seam/choose/kind";
+        let kind = steward_on_screen(&editor)
+            .chips
+            .iter()
+            .position(|chip| chip.pointer == pointer)
+            .expect("the chooser");
+        let OwnSteward::Read(list) = &mut editor.own_steward else {
+            panic!("no Steward on screen");
+        };
+        lock_value(&mut list.chips.get_mut(kind).expect("the chip").editor, 1);
+        assert_eq!(
+            editor.steward_choose(kind, rendering, pointer, 1),
+            Err(RuleEditRefusal::Locked)
+        );
+        assert!(editor.next_call(false).is_none(), "nothing asked");
+        // Value 0 is the one held, so an open value is shown taken by unlocking 1 again.
+        let OwnSteward::Read(list) = &mut editor.own_steward else {
+            panic!("no Steward on screen");
+        };
+        let ChipEditor::Choice { locked, .. } =
+            &mut list.chips.get_mut(kind).expect("the chip").editor
+        else {
+            panic!("a choice");
+        };
+        for slot in locked.iter_mut() {
+            *slot = None;
+        }
+        assert_eq!(editor.steward_choose(kind, rendering, pointer, 1), Ok(()));
+    }
+
+    /// **A click's heading is the beacon clicked** (M5's `study4b`): what the gateway said of
+    /// the last beacon goes at the next click, even when the door is shut and nothing is asked.
+    #[test]
+    fn a_shut_door_keeps_no_other_beacons_prose() {
+        let mut editor = loaded(EXPAND_EAST);
+        drain_checks(&mut editor);
+        editor.describe_beacon("b_00");
+        let _ = editor.next_call(false).expect("get_beacon");
+        editor
+            .answered(Ok(&read(
+                r#"{"prose":"Yours.","mandate":"build","settings":[]}"#,
+            )))
+            .expect("reads");
+        assert_eq!(editor.beacon_prose(), "Yours.");
+        editor.door = Door::Push;
+        editor.describe_beacon("b_01");
+        assert_eq!(editor.beacon_prose(), "");
+        assert!(editor.beacon_detail().is_none());
+        assert!(
+            editor.next_call(false).is_none(),
+            "nothing asked through a shut door"
+        );
+    }
+
+    /// **An answer about the beacon clicked before is dropped** (M5's `study4b`): a click on
+    /// `b_01` while `b_00`'s `get_beacon` is in flight, through an open door or a shut one,
+    /// never puts `b_00`'s sentence or detail under `b_01`'s heading.
+    #[test]
+    fn an_answer_about_another_beacon_in_flight_is_dropped() {
+        for shut in [false, true] {
+            let mut editor = loaded(EXPAND_EAST);
+            drain_checks(&mut editor);
+            editor.describe_beacon("b_00");
+            let _ = editor.next_call(false).expect("get_beacon");
+            if shut {
+                editor.door = Door::Push;
+            }
+            editor.describe_beacon("b_01");
+            editor
+                .answered(Ok(&read(
+                    r#"{"prose":"Yours.","mandate":"build","settings":[]}"#,
+                )))
+                .expect("reads");
+            assert_eq!(editor.beacon_prose(), "", "shut: {shut}");
+            assert!(editor.beacon_detail().is_none(), "shut: {shut}");
+        }
+    }
+
+    /// A `patch_doctrine` answer: the fixture's Steward, its fingerprint `fingerprint`, and
+    /// the patch that undoes the edit.
+    fn doctrine_patched(fingerprint: &str, inverse: &str) -> Json {
+        let mut answer = own_steward();
+        if let Json::Object(entries) = &mut answer {
+            for (name, value) in entries.iter_mut() {
+                if let (&mut Json::Object(ref mut steward), "steward") =
+                    (&mut *value, name.as_str())
+                {
+                    for (field, held) in steward.iter_mut() {
+                        if field == "fingerprint" {
+                            *held = Json::String(fingerprint.to_owned());
+                        }
+                    }
+                }
+            }
+            entries.push((
+                "inverse_json_patch".to_owned(),
+                Json::String(inverse.to_owned()),
+            ));
+        }
+        answer
+    }
+
+    /// **The Steward's chips and cards** (M4's `stew1`, decisions-log item 318 (1) to (3)): a
+    /// chip's value is one patch at its pointer with the op it names, made against the
+    /// fingerprint drawn; a card's move is one `move` onto the neighbour sent; each answer
+    /// redraws the Steward and keeps the patch that undoes it, which Undo sends back unchanged.
+    #[test]
+    fn a_stewards_chip_and_card_are_one_patch_each_and_undo_sends_the_gateways_inverse() {
+        let mut editor = with_steward();
+        let list = steward_on_screen(&editor);
+        let rendering = editor.steward_rendering();
+        let kind = list
+            .chips
+            .iter()
+            .position(|chip| chip.pointer == "/cards/7/play/cover_seam/choose/kind")
+            .expect("the chooser");
+        assert_eq!(
+            editor.steward_choose(kind, rendering, "/cards/7/play/cover_seam/choose/kind", 0),
+            Err(RuleEditRefusal::Unchanged)
+        );
+        assert_eq!(
+            editor.steward_choose(
+                kind,
+                rendering.wrapping_add(1),
+                "/cards/7/play/cover_seam/choose/kind",
+                1
+            ),
+            Err(RuleEditRefusal::Changed)
+        );
+        assert!(editor.next_call(false).is_none(), "nothing asked");
+        assert_eq!(
+            editor.steward_choose(kind, rendering, "/cards/7/play/cover_seam/choose/kind", 1),
+            Ok(())
+        );
+        assert_eq!(
+            editor.steward_card(12, rendering, "/cards/7", CardEdit::Earlier),
+            Err(RuleEditRefusal::Busy),
+            "one edit of the Steward at a time"
+        );
+        let call = editor.next_call(false).expect("the patch");
+        assert_eq!(call.method, "patch_doctrine");
+        let sent = json::write(&call.params);
+        assert!(
+            sent.contains(r#""fingerprint": "35b673ed20bb0d88""#),
+            "{sent}"
+        );
+        assert!(sent.contains("replace"), "{sent}");
+        assert!(sent.contains("RICHEST"), "{sent}");
+        editor
+            .answered(Ok(&doctrine_patched(
+                "1111111111111111",
+                "[{\"op\":\"replace\"}]",
+            )))
+            .expect("reads");
+        assert_eq!(editor.status().key, "doctrine_patched");
+        assert!(editor.doctrine_undoable());
+        assert_ne!(editor.steward_rendering(), rendering, "redrawn");
+
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(12, rendering, "/cards/7", CardEdit::Later),
+            Err(RuleEditRefusal::AtTheEnd)
+        );
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/7", CardEdit::Later),
+            Err(RuleEditRefusal::CardChanged)
+        );
+        assert_eq!(
+            editor.steward_card(12, rendering, "/cards/7", CardEdit::Earlier),
+            Ok(())
+        );
+        let call = editor.next_call(false).expect("the move");
+        let sent = json::write(&call.params);
+        assert!(sent.contains("move"), "{sent}");
+        assert!(
+            sent.contains(r#""fingerprint": "1111111111111111""#),
+            "{sent}"
+        );
+        editor
+            .answered(Ok(&doctrine_patched(
+                "2222222222222222",
+                "[{\"op\":\"move\"}]",
+            )))
+            .expect("reads");
+
+        // Undo sends the latest inverse, against the fingerprint it is valid against.
+        assert_eq!(editor.doctrine_undo(), Ok(()));
+        let call = editor.next_call(false).expect("the undo");
+        assert_eq!(call.method, "patch_doctrine");
+        let sent = json::write(&call.params);
+        assert!(
+            sent.contains(r#""fingerprint": "2222222222222222""#),
+            "{sent}"
+        );
+        assert!(sent.contains(r#"\"op\":\"move\""#), "{sent}");
+        editor
+            .answered(Ok(&doctrine_patched("1111111111111111", "[]")))
+            .expect("reads");
+        assert_eq!(editor.status().key, "doctrine_undone");
+        assert_eq!(editor.doctrine_undo(), Ok(()));
+        let call = editor.next_call(false).expect("the second undo");
+        assert!(json::write(&call.params).contains(r#"\"op\":\"replace\""#));
+        editor
+            .answered(Ok(&doctrine_patched(FIXTURE_FINGERPRINT, "[]")))
+            .expect("reads");
+        assert!(!editor.doctrine_undoable());
+        assert_eq!(editor.doctrine_undo(), Err(RuleEditRefusal::NothingToUndo));
+        assert_eq!(editor.status().key, "rule_refused_nothing_to_undo");
+    }
+
+    /// **A patch made against another doctrine** (decisions-log item 318 (2) and (6)): the
+    /// gateway's refusal changes nothing, clears the Undo history and reads the Steward again;
+    /// a patch whose answer is lost is sent again whole, and a save whose answer is lost is
+    /// never sent again.
+    #[test]
+    fn a_stale_patch_reads_the_steward_again_and_a_lost_save_is_never_resent() {
+        let mut editor = with_steward();
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+            Ok(())
+        );
+        let call = editor.next_call(false).expect("the copy");
+        let first = json::write(&call.params);
+        editor.dropped();
+        let again = editor.next_call(false).expect("the copy, again");
+        assert_eq!(again.method, "patch_doctrine");
+        assert_eq!(json::write(&again.params), first, "sent again whole");
+        editor
+            .answered(Ok(&doctrine_patched("1111111111111111", "[]")))
+            .expect("reads");
+        assert!(editor.doctrine_undoable());
+
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/0", CardEdit::Remove),
+            Ok(())
+        );
+        assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+        let _ = editor.answered(Err((STALE_DOCTRINE_CODE, "the doctrine changed")));
+        assert_eq!(editor.status().key, "doctrine_moved");
+        assert!(
+            !editor.doctrine_undoable(),
+            "the history named another doctrine"
+        );
+        assert_eq!(
+            editor.refusals(),
+            0,
+            "the gateway's answer, not a refused call"
+        );
+        assert_eq!(method_of(editor.next_call(false)), "get_steward");
+        editor.answered(Ok(&own_steward())).expect("reads");
+
+        assert_eq!(editor.save_doctrine("my.watch", "My watch"), Ok(()));
+        assert_eq!(editor.status().key, "saving_doctrine");
+        let call = editor.next_call(false).expect("the save");
+        assert_eq!(call.method, "save_doctrine");
+        let sent = json::write(&call.params);
+        assert!(sent.contains(r#""doctrine_id": "my.watch""#), "{sent}");
+        assert!(sent.contains(r#""title": "My watch""#), "{sent}");
+        editor.dropped();
+        assert_eq!(editor.status().key, "doctrine_maybe_saved");
+        assert_eq!(method_of(editor.next_call(false)), "get_vocabulary");
+        editor
+            .answered(Ok(&read(r#"{"families":[]}"#)))
+            .expect("reads");
+        assert_eq!(editor.status().key, "lost_doctrines_read");
+        assert!(
+            editor.next_call(false).is_none(),
+            "the save is never sent again"
+        );
+    }
+
+    /// **A Steward drawn with no gateway behind it takes no click** (the client check's
+    /// hostless reader, `Bridge::editor_own_steward_of_response`).
+    #[test]
+    fn a_steward_shown_with_no_gateway_takes_no_edit() {
+        let mut editor = Editor::default();
+        editor.show_steward(steward::steward_list_of(&own_steward()).expect("a Steward"));
+        assert_eq!(editor.steward_blocked(), Some(RuleEditRefusal::Shut));
+        assert!(!editor.steward_editable());
+    }
+
+    /// **A resent patch refused as stale may have landed** (the review of M4's `stew1`): the
+    /// line says so rather than "not applied", the Steward is read again, and a read showing
+    /// another doctrine drops the Undo history made against the one before.
+    #[test]
+    fn a_resent_patch_refused_as_stale_is_said_as_possibly_made() {
+        let mut editor = with_steward();
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+            Ok(())
+        );
+        assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+        editor
+            .answered(Ok(&doctrine_patched("1111111111111111", "[]")))
+            .expect("reads");
+        assert!(editor.doctrine_undoable());
+
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+            Ok(())
+        );
+        assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+        editor.dropped();
+        assert_eq!(
+            editor.steward_blocked(),
+            Some(RuleEditRefusal::Busy),
+            "the patch is queued again"
+        );
+        assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+        let _ = editor.answered(Err((STALE_DOCTRINE_CODE, "the doctrine changed")));
+        assert_eq!(editor.status().key, "doctrine_maybe_patched");
+        assert_eq!(editor.refusals(), 0);
+        assert_eq!(
+            editor.steward_blocked(),
+            Some(RuleEditRefusal::StewardReading),
+            "the read is queued"
+        );
+        assert_eq!(method_of(editor.next_call(false)), "get_steward");
+        editor.answered(Ok(&own_steward())).expect("reads");
+        assert!(!editor.doctrine_undoable(), "made against another doctrine");
+        assert_eq!(editor.steward_blocked(), None);
+    }
+
+    /// **A read after a lost patch keeps the Undo history only for the doctrine it was made
+    /// against** (the delta review of M4's `stew1`): a patch whose answer is lost is read back,
+    /// and a read showing another doctrine drops the history, one showing the same keeps it.
+    #[test]
+    fn a_read_after_a_lost_patch_keeps_undo_only_for_the_same_doctrine() {
+        for (landed, kept) in [("1111111111111111", false), (FIXTURE_FINGERPRINT, true)] {
+            let mut editor = with_steward();
+            let rendering = editor.steward_rendering();
+            assert_eq!(
+                editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+                Ok(())
+            );
+            assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+            editor
+                .answered(Ok(&doctrine_patched(landed, "[]")))
+                .expect("reads");
+            let rendering = editor.steward_rendering();
+            assert_eq!(
+                editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+                Ok(())
+            );
+            assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+            let _ = editor.unfinished(Cause::ClosedOn, "the link closed");
+            assert_eq!(editor.status().key, "call_maybe_taken");
+            assert_eq!(
+                editor.steward_blocked(),
+                Some(RuleEditRefusal::StewardReading)
+            );
+            assert_eq!(method_of(editor.next_call(false)), "get_steward");
+            editor.answered(Ok(&own_steward())).expect("reads");
+            assert_eq!(editor.doctrine_undoable(), kept, "landed as {landed}");
+            assert_eq!(editor.status().key, "lost_steward_read");
+        }
+    }
+
+    /// **The Steward's Undo history is bounded as the rule list's** (the delta review of M4's
+    /// `stew1`): past [`UNDO_ROOM_BYTES`] the oldest entries go, each counted, and the newest
+    /// stays however large.
+    #[test]
+    fn the_stewards_undo_history_keeps_its_room_and_its_newest_entry() {
+        let mut editor = with_steward();
+        let quarter = UNDO_ROOM_BYTES.checked_div(4).expect("a room");
+        for _ in 0..6 {
+            editor.doctrine_undo.push(DoctrineUndo {
+                patch: "x".repeat(quarter),
+                fingerprint: FIXTURE_FINGERPRINT.to_owned(),
+            });
+            editor.bound_doctrine_undo();
+        }
+        assert_eq!(editor.doctrine_undo.len(), 3);
+        assert_eq!(editor.doctrine_undo_forgotten(), 3);
+        editor.doctrine_undo.push(DoctrineUndo {
+            patch: "x".repeat(UNDO_ROOM_BYTES.saturating_add(1)),
+            fingerprint: FIXTURE_FINGERPRINT.to_owned(),
+        });
+        editor.bound_doctrine_undo();
+        assert_eq!(editor.doctrine_undo.len(), 1, "the newest stays");
+        assert_eq!(editor.doctrine_undo_forgotten(), 6);
+        assert!(editor.doctrine_undoable());
+    }
+
+    /// **A seat with no Steward of its own** (the review of M4's `stew1`): the gateway's
+    /// `NOT_FOUND` is the read's answer, drawn in its words, never a refused call.
+    #[test]
+    fn a_seat_with_no_steward_of_its_own_is_told_and_not_refused() {
+        let mut editor = loaded(EXPAND_EAST);
+        editor.lull_opened(1);
+        for _ in 0..32 {
+            let Some(call) = editor.next_call(false) else {
+                break;
+            };
+            if call.method == "get_steward" {
+                let _ = editor.answered(Err((NO_STEWARD_CODE, "no Steward advises this seat")));
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                let _ = editor.answered(Err(("NOT_FOUND", "drafted nothing")));
+                continue;
+            }
+            let answer = match call.method {
+                "list_drafts" => read(r#"{"drafts":[]}"#),
+                "get_briefing" => read(r#"{"notes":""}"#),
+                "list_templates" => read(r#"{"templates":[]}"#),
+                "get_vocabulary" => read(r#"{"families":[]}"#),
+                "get_map_summary" => read(r#"{"features":[]}"#),
+                _ => quick_report("", true),
+            };
+            let _ = editor.answered(Ok(&answer));
+        }
+        assert_eq!(
+            editor.own_steward(),
+            &OwnSteward::None("no Steward advises this seat".to_owned())
+        );
+        assert_eq!(editor.refusals(), 0);
+        assert_ne!(editor.status().key, "gateway_refused");
+        assert_eq!(
+            editor.steward_blocked(),
+            Some(RuleEditRefusal::StewardUnread)
+        );
+    }
+
+    /// **The Steward takes no edit unread or behind a shut door** (decisions-log item 318 (1)).
+    #[test]
+    fn an_unread_steward_takes_no_edit() {
+        let mut editor = loaded(EXPAND_EAST);
+        assert_eq!(
+            editor.steward_card(0, 0, "/cards/0", CardEdit::Copy),
+            Err(editor.steward_blocked().expect("blocked"))
+        );
+        assert!(editor.save_doctrine("a", "b").is_err());
+        while let Some(call) = editor.next_call(false) {
+            assert!(
+                !matches!(call.method, "patch_doctrine" | "save_doctrine"),
+                "{}",
+                call.method
+            );
+            let _ = editor.answered(Ok(&quick_report("", true)));
+        }
+    }
+
     #[test]
     fn a_missed_round_does_not_reopen_an_older_playbook_as_last_rounds() {
         let mut editor = loaded(EXPAND_EAST);
@@ -8608,6 +11070,19 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 break;
             };
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 // Nothing is sealed or carried in round 1, so the gateway's prose has no
                 // "This round" sentence.
@@ -8777,13 +11252,19 @@ mod tests {
             heading: None,
             ring: None,
             arc: None,
+            danger: None,
             look: None,
             title: String::new(),
             building: false,
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
+            study: None,
+            line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -8867,6 +11348,19 @@ mod tests {
             if call.method == "list_templates" {
                 return;
             }
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "get_briefing" => read(r#"{"notes":""}"#),
                 "get_vocabulary" => read(r#"{"families":[]}"#),
@@ -8922,6 +11416,19 @@ mod tests {
                 let Some(call) = editor.next_call(false) else {
                     return asked;
                 };
+                if call.method == "get_steward" {
+                    editor
+                        .answered(Ok(&own_steward()))
+                        .expect("the Steward's read");
+                    continue;
+                }
+                if call.method == "get_steward_draft" {
+                    // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                    editor
+                        .answered(Err(("NOT_FOUND", "drafted nothing")))
+                        .expect("the draft's read");
+                    continue;
+                }
                 let answer = match call.method {
                     "list_templates" => {
                         asked += 1;
@@ -9049,13 +11556,19 @@ mod tests {
             heading: None,
             ring: None,
             arc: None,
+            danger: None,
             look: None,
             title: String::new(),
             building: false,
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
+            study: None,
+            line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -9071,6 +11584,19 @@ mod tests {
     /// Answers every call the editor owes, so a test can go on with an idle editor.
     fn drain_checks(editor: &mut Editor) {
         while let Some(call) = editor.next_call(false) {
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "verify_plan" => quick_report("", true),
                 "render_plan" => read(r#"{"prose":"","_status":{"phase":"lull"}}"#),
@@ -9358,13 +11884,19 @@ mod tests {
             heading: None,
             ring: None,
             arc: None,
+            danger: None,
             look: None,
             title: String::new(),
             building: false,
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
+            study: None,
+            line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         let said = "waypoint 1 covers nothing: its step would fail `illegal_site`";
@@ -9401,13 +11933,19 @@ mod tests {
             heading: None,
             ring: None,
             arc: None,
+            danger: None,
             look: None,
             title: String::new(),
             building: false,
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
+            study: None,
+            line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         let settled = editor
@@ -9434,13 +11972,19 @@ mod tests {
             heading: None,
             ring: None,
             arc: None,
+            danger: None,
             look: None,
             title: String::new(),
             building: false,
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
+            study: None,
+            line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
+            news: crate::view::News::default(),
         };
         for door in [Door::Push, Door::Recap, Door::Ended, Door::Ready] {
             let mut editor = loaded(EXPAND_EAST);
@@ -9519,6 +12063,19 @@ mod tests {
             if call.method == "get_vocabulary" {
                 asked += 1;
                 vocabulary(editor);
+                continue;
+            }
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
                 continue;
             }
             let answer = match call.method {
@@ -9723,6 +12280,19 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 break;
             };
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "render_plan" => render.clone(),
                 "estimate_route" => read(r#"{"reachable":true}"#),
@@ -10311,8 +12881,8 @@ mod tests {
         assert!(!editor.has_pending_jobs(), "a called-off pick asks nothing");
     }
 
-    /// **A Stake's roll rows are one press each** (S4's slice 3, cab4): Commission and Strike
-    /// append a visit whose one row presses that kind.
+    /// **A Stake's roll rows are one press each** (S4's slice 3, cab4): Commission, Strike and
+    /// Underwrite (M4's surety) append a visit whose one row presses that kind.
     #[test]
     fn a_stakes_roll_rows_are_one_press_each() {
         let mut editor = visit_editor();
@@ -10329,6 +12899,22 @@ mod tests {
         assert_eq!(
             visit_patch(&mut editor),
             visit_step_patch(r#"{"press":{"kind":"STRIKE"}}"#)
+        ); // And an underwrite (M4's surety), one press as the others.
+        let mut editor = visit_editor();
+        assert_eq!(
+            editor.press("b_00", targeting::PressKind::Underwrite),
+            Ok(())
+        );
+        assert_eq!(
+            visit_patch(&mut editor),
+            visit_step_patch(r#"{"press":{"kind":"UNDERWRITE"}}"#)
+        );
+        // And a scan (M6's `tamp4b`).
+        let mut editor = visit_editor();
+        assert_eq!(editor.press("b_00", targeting::PressKind::Scan), Ok(()));
+        assert_eq!(
+            visit_patch(&mut editor),
+            visit_step_patch(r#"{"press":{"kind":"SCAN"}}"#)
         );
     }
 
@@ -10667,6 +13253,133 @@ mod tests {
             "NOT_FOUND: no Sentry of yours stands on this column"
         );
         assert!(!refused.has_pending_jobs());
+    }
+
+    /// **The map menu's Strip on an enemy's gun or Stake is the gateway's to compose** (M6's
+    /// `tamp4b`): a click asks `compose_tamper` for the clicked column and the act, and the step
+    /// is a visit to the Stake it answered, by the seat's handle, with the `tamper` row in the
+    /// playbook's spelling, labelled `strip_N`; its refusal is said, and nothing written.
+    #[test]
+    fn a_strip_is_composed_by_the_gateway() {
+        for (name, strip) in [
+            ("strip_machine", Strip::Machine),
+            ("strip_stake", Strip::Stake),
+        ] {
+            assert_eq!(Action::from_name(name), Some(Action::Strip(strip)));
+            let mut editor = visit_editor();
+            assert!(!editor.act(Action::Strip(strip), &Target::Beacon("e_01".to_owned())));
+            assert!(editor.act(Action::Strip(strip), &Target::Voxel([362, 361, 29])));
+            assert_eq!(editor.status().key, "strip_composing");
+            let call = editor.next_call(false).expect("the composition");
+            assert_eq!(call.method, "compose_tamper");
+            assert_eq!(
+                compact(&call.params),
+                format!(r#"{{"at":{{"x":362,"y":361,"z":29}},"act":"{name}"}}"#)
+            );
+        }
+        let mut editor = visit_editor();
+        assert!(editor.act(
+            Action::Strip(Strip::Machine),
+            &Target::Voxel([362, 361, 29])
+        ));
+        let _ = editor.next_call(false).expect("the composition");
+        // The hosted gateway's own answer: the committed golden its `tests/editor_wire.rs`
+        // writes.
+        let golden = read(include_str!(
+            "../../../tests/golden/gateway/compose_tamper/expected.response.json"
+        ));
+        let answer = golden.get("result").expect("the golden's result");
+        editor.answered(Ok(answer)).expect("settled");
+        assert_eq!(
+            visit_patch(&mut editor),
+            r#"[{"op":"add","path":"/declarative/route/-","value":{"label":"strip_1","interface":{"beacon":{"beacon_id":"e_01"},"rows":[{"tamper":{"act":"STRIP_MACHINE","machine":{"x":362,"y":361,"z":29}}}]}}}]"#
+        );
+        editor
+            .answered(Ok(&read(
+                r#"{"playbook_jsonc":"{}","inverse_json_patch":"[]"}"#,
+            )))
+            .expect("the step lands");
+        assert_eq!(editor.status().key, "visit_added");
+        assert_eq!(editor.status().detail, "Strip the Sentry at (362, 361)");
+        let mut refused = visit_editor();
+        assert!(refused.act(Action::Strip(Strip::Stake), &Target::Voxel([80, 11, 56])));
+        let _ = refused.next_call(false).expect("the composition");
+        refused
+            .answered(Err((
+                "NOT_FOUND",
+                "no enemy gun or Stake you have seen stands on this column",
+            )))
+            .expect("settled");
+        assert_eq!(
+            refused.status().detail,
+            "NOT_FOUND: no enemy gun or Stake you have seen stands on this column"
+        );
+        assert!(!refused.has_pending_jobs());
+    }
+
+    /// The units still out are this Lull's alone, as the gateway's briefing words them, and a
+    /// briefing that counts them without the words keeps its notes (M7's `sense4-own`).
+    #[test]
+    fn the_units_still_out_are_this_lulls() {
+        let out = "Still out, their news not in yet: 1 scout of b_02, gone 41 s ago.";
+        let told = |editor: &mut Editor, notes: &str, words: &str, rows: &str| {
+            editor.in_flight = Some(Sent::Briefing);
+            editor.answered(Ok(&read(&format!(
+                r#"{{"notes":"{notes}","prose":"Round 2 of 3, the Lull. {words}This round: go."{rows}}}"#
+            ))))
+        };
+        let row = r#","units_out":[{"beacon_id":"b_02","subtype":"scout","count":1,"longest_out_ms":41000}]"#;
+        let mut editor = visit_editor();
+        told(&mut editor, "first", &format!("{out} "), row).expect("settled");
+        assert_eq!(editor.units_out(), Some(out));
+        assert_eq!(editor.this_round(), Some("This round: go."));
+        editor.door = Door::Push;
+        assert_eq!(editor.units_out(), None);
+        editor.door = Door::Open;
+        let round = editor.round;
+        editor.lull_opened(round.saturating_add(1));
+        assert_eq!(editor.units_out(), None, "last round's");
+        told(&mut editor, "first", &format!("{out} "), row).expect("settled");
+        told(&mut editor, "none out", "", "").expect("settled");
+        assert_eq!(editor.units_out(), None);
+        told(&mut editor, "first", &format!("{out} "), row).expect("settled");
+        assert!(told(&mut editor, "second", "", row).is_err());
+        assert_eq!(editor.notes(), "second");
+        assert_eq!(editor.units_out(), None);
+    }
+
+    /// The guns and the Stakes a Lull's briefing tells (M6's `tamp4b`, `known2`): held while
+    /// the Lull lasts, none in a Push, none of last round's in the next; and a gun or a Stake in
+    /// no shape the gateway sends is an error that loses neither the notes nor the round's
+    /// sentence of the same answer, and keeps neither list.
+    #[test]
+    fn the_remembered_guns_are_this_lulls() {
+        let told = |editor: &mut Editor, notes: &str, gun_age: &str, stake_age: &str| {
+            editor.in_flight = Some(Sent::Briefing);
+            editor.answered(Ok(&read(&format!(
+                r#"{{"notes":"{notes}","prose":"Round 1 of 3, the Lull. This round: {notes}.","known_guns":[{{"owner":"seat.1","machine":"sentry","at":{{"x":4,"y":5,"z":6}},"sighting_age_ms":{gun_age},"age_step":"fresh"}}],"known_stakes":[{{"owner":"seat.1","name":"e_03","at":{{"x":7,"y":8,"z":9}},"sighting_age_ms":{stake_age},"age_step":"fresh"}}]}}"#
+            ))))
+        };
+        let mut editor = visit_editor();
+        told(&mut editor, "first", "45000", "45000").expect("settled");
+        assert_eq!(editor.remembered_guns().len(), 1);
+        assert_eq!(editor.remembered_stakes().len(), 1);
+        editor.door = Door::Push;
+        assert!(editor.remembered_guns().is_empty());
+        assert!(editor.remembered_stakes().is_empty());
+        editor.door = Door::Open;
+        let round = editor.round;
+        editor.lull_opened(round.saturating_add(1));
+        assert!(editor.remembered_guns().is_empty());
+        assert!(editor.remembered_stakes().is_empty());
+        for (gun, stake) in [("-1", "45000"), ("45000", "-1")] {
+            told(&mut editor, "first", "45000", "45000").expect("settled");
+            assert!(told(&mut editor, "second", gun, stake).is_err());
+            assert_eq!(editor.notes(), "second");
+            assert_eq!(editor.this_round(), Some("This round: second."));
+            assert!(editor.remembered_guns().is_empty(), "{gun} {stake}");
+            assert!(editor.remembered_stakes().is_empty(), "{gun} {stake}");
+        }
     }
 
     /// **Item 6: each Visit & change row is one route step with one row**, each exact.
@@ -11088,6 +13801,8 @@ mod tests {
                 locked: None,
                 anchor_shape: vocabulary::AnchorShape::Point,
                 arc_reach: None,
+                danger: None,
+                spares: None,
             });
             let nameless = words.blueprints.last().cloned();
             words.queue_blueprints.extend(nameless);

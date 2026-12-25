@@ -106,7 +106,7 @@ named fills it.
 | `schema/` | Generated JSON Schema and `get_schema` output | T13 |
 | `docs/` | Generated documentation output | T15 |
 | `scenarios/` | Hash chains and event logs the scenario runner asserts on | T11, T15, T18b, T20 |
-| `operator/` | The playbook the built-in operator seals for each seat, per seed | T18 |
+| `operator/` | The playbook the built-in operator seals for each seat, per seed; what it suggests to the wizard; and its memo of a round with scouts still out | T18, `sense3-picture` |
 | `vista/` | The rendered screenshots, compared with a tolerance, and the client's geometry and event-list goldens | T16, T20 (T19's scenes) |
 | `package/` | The unsigned zips' manifests: every entry's path, per platform | T21 |
 

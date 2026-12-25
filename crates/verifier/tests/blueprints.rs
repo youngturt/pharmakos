@@ -82,8 +82,14 @@ fn target(id: &str, anchor: &str, boxed: bool) -> String {
     } else {
         ""
     };
+    // A Proving House names its line (M5's `study0`).
+    let line = if id == "proving_house" {
+        r#","line":"JUDGEMENT""#
+    } else {
+        ""
+    };
     format!(
-        r#"{{"add_build_target":{{"target":{{"blueprint_id":"{id}","anchor":{anchor}{wall_box}{far}}}}}}}"#
+        r#"{{"add_build_target":{{"target":{{"blueprint_id":"{id}","anchor":{anchor}{wall_box}{far}{line}}}}}}}"#
     )
 }
 

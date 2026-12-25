@@ -68,12 +68,19 @@ fn fresh_dir(name: &str) -> PathBuf {
     dir
 }
 
-/// Run one command line in process, from the workspace root.
+/// Run one command line in process, from the workspace root, on the stack
+/// `gamectl`'s `main` runs every command on
+/// (`pharmakos_plan_core::stack::player_text_thread`): a match command hosts a
+/// whole match, which the test thread's own size was never measured against.
 fn gamectl(args: &[&str]) -> pharmakos_gamectl::Outcome {
     let root = root();
     let mut all: Vec<String> = vec![String::from("--root"), root.display().to_string()];
     all.extend(args.iter().map(|arg| (*arg).to_owned()));
-    pharmakos_gamectl::run(all, &root)
+    pharmakos_plan_core::stack::player_text_thread("gamectl test")
+        .spawn(move || pharmakos_gamectl::run(all, &root))
+        .expect("the command's thread starts")
+        .join()
+        .unwrap_or_else(|_| panic!("the command panicked"))
 }
 
 fn dir_arg(dir: &Path) -> String {
@@ -142,6 +149,7 @@ fn easy_through_the_external_door_plays_the_match_easy_plays_in_process() {
         rules: String::from("rules/rules.v1.json"),
         round_limit: PARITY_ROUNDS,
         segment_lengths_ms: PARITY_SEGMENTS_MS.to_vec(),
+        first_round: None,
         seats: vec![
             Seat {
                 seat: 0,
@@ -358,6 +366,7 @@ fn sealed_replay_of(dir: &Path) -> Scenario {
         rules: String::from("rules/rules.v1.json"),
         round_limit: PARITY_ROUNDS,
         segment_lengths_ms: PARITY_SEGMENTS_MS.to_vec(),
+        first_round: None,
         seats: vec![sealed(0), sealed(1)],
         segments: PARITY_SEGMENTS_MS
             .into_iter()
@@ -1314,11 +1323,40 @@ fn the_external_seat_keeps_no_players_library() {
             .collect(),
         other => panic!("`rotes` is {other:?}"),
     };
-    assert_eq!(
-        names,
-        ["sentry.basic", "sentry.kin", "sentry.mark"],
-        "the shipped rotes alone"
-    );
+    // Every machine's basic, kin-mark (decisions-log item 261), marking
+    // (item 267), stand-down (item 306) and armed (item 330) rotes, the
+    // core's raw rote (item 310) and the judgement line's three starters
+    // (item 330), in the library's order.
+    let shipped: Vec<String> = [
+        "autocannon.armed",
+        "autocannon.basic",
+        "autocannon.kin",
+        "autocannon.mark",
+        "autocannon.stand_down",
+        "core.armed",
+        "core.basic",
+        "core.kin",
+        "core.mark",
+        "core.raw",
+        "core.stand_down",
+        "mortar.armed",
+        "mortar.basic",
+        "mortar.clear",
+        "mortar.kin",
+        "mortar.mark",
+        "mortar.stand_down",
+        "sentry.armed",
+        "sentry.basic",
+        "sentry.choice",
+        "sentry.clear",
+        "sentry.kin",
+        "sentry.mark",
+        "sentry.stand_down",
+    ]
+    .iter()
+    .map(|name| (*name).to_owned())
+    .collect();
+    assert_eq!(names, shipped, "the shipped rotes alone");
     assert!(
         !dir.join("library").exists(),
         "no player's library in the folder"
@@ -1329,5 +1367,43 @@ fn the_external_seat_keeps_no_players_library() {
             .join("library")
             .exists(),
         "nor beside it"
+    );
+}
+
+/// The external seat is never handed a round the built-in operator drafted
+/// (M4's `draft1`; decisions-log item 315 (8)): its line names the seat's own
+/// Steward, `first.watch`, as the lobby's does, yet `get_steward_draft`
+/// answers `NOT_FOUND` and no draft is filed or refused for it in the audit
+/// log, since its advisor is told to draft nothing.
+#[test]
+fn the_external_seat_is_never_handed_a_drafted_round() {
+    let root = root();
+    let rules_json =
+        std::fs::read_to_string(root.join("rules").join("rules.v1.json")).expect("the rules");
+    let dir = fresh_dir("no-draft");
+    let lengths: Vec<String> = PARITY_SEGMENTS_MS.iter().map(i32::to_string).collect();
+    let line = ConfigLine::parse(&format!(
+        "{MATCH_ID}\t0x{PARITY_SEED:x}\t2\t0\t{}\t{PARITY_ROUNDS}\tcustom\t-\t0:first.watch\n",
+        lengths.join(",")
+    ))
+    .expect("a config line naming the seat's Steward");
+    let setup = Setup {
+        player_library: false,
+        rules_json: rules_json.clone(),
+        library: Some(root.join(pharmakos_gamectl::host::LIBRARY_PATH)),
+        operators: Box::new(EasyOperators::new(&rules_json).expect("Easy reads the rules")),
+    };
+    let mut door = External::open(setup, &dir, &line).expect("the external match opens");
+    let answer = door.call(r#"{"jsonrpc":"2.0","id":1,"method":"get_steward_draft","params":{}}"#);
+    assert_eq!(code_of(&answer), "NOT_FOUND", "{answer:?}");
+    let log = std::fs::read_to_string(dir.join("matches").join(MATCH_ID).join("audit.log"))
+        .expect("the audit log");
+    assert!(
+        log.contains("file advice"),
+        "the Lull's advice is in the log: {log}"
+    );
+    assert!(
+        !log.contains("file advice draft"),
+        "no draft was filed or refused for the outside seat"
     );
 }

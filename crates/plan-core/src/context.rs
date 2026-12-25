@@ -61,6 +61,7 @@ pub struct PlanContext {
     supply: Kw,
     draw: Kw,
     segment_ms: Option<Ms>,
+    held: crate::shape::Held,
 }
 
 impl PlanContext {
@@ -106,7 +107,16 @@ impl PlanContext {
             ),
             draw: Kw::new(*snapshot.seat_draw.get(row).ok_or_else(|| ragged("draw"))?),
             segment_ms: segment_length_ms(snapshot),
+            held: held_of(snapshot, seat)?,
         })
+    }
+
+    /// What the seat holds that a chip's value may need (M5's `study2`): its
+    /// algs and the kin tag, read from the snapshot's licence table, for the
+    /// chips' locks. The seat's own: a seat never reads another's.
+    #[must_use]
+    pub const fn held(&self) -> crate::shape::Held {
+        self.held
     }
 
     /// Which seat this is.
@@ -167,6 +177,42 @@ impl PlanContext {
     pub const fn segment_ms(&self) -> Option<Ms> {
         self.segment_ms
     }
+}
+
+/// What `seat` holds in `snapshot`'s licence table: its algs, and whether it
+/// holds the kin tag.
+///
+/// # Errors
+///
+/// A licence column the seat column does not match row for row, or a row of
+/// the seat's holding a licence value this build does not define: a
+/// snapshot the sim would not write, read as no alg it would be silently
+/// wrong.
+fn held_of(snapshot: &Snapshot, seat: u8) -> Result<crate::shape::Held, Error> {
+    if snapshot.licence_seat.len() != snapshot.licence_kind.len() {
+        return Err(Error::at(
+            "",
+            pharmakos_proto::said!("the frozen snapshot's licence columns are ragged"),
+        ));
+    }
+    let mut held = Vec::new();
+    for (owner, kind) in snapshot.licence_seat.iter().zip(&snapshot.licence_kind) {
+        if *owner != seat {
+            continue;
+        }
+        let licence = pharmakos_proto::gp::v1::Licence::try_from(i32::from(*kind)).map_err(|_| {
+            Error::at(
+                "",
+                pharmakos_proto::said!(
+                    "the frozen snapshot holds licence {} for seat {}, which this build does not define",
+                    *kind,
+                    seat
+                ),
+            )
+        })?;
+        held.push(licence);
+    }
+    Ok(crate::shape::Held::of_licences(held))
 }
 
 #[cfg(test)]

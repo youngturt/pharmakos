@@ -1,0 +1,72 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "W0513",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/install_rote/rote",
+      "message": "every gun at `b_02` may hold its fire under the rote it is left with, and no gun of yours that fires covers its key-core: an enemy commander could work there unchallenged.",
+      "beginner": "A commander who stands at a key-core long enough can strip every gun of the Stake. Leave one gun that fires where it can reach the key-core.",
+      "map_refs": [
+        {
+          "x": 100,
+          "y": 20,
+          "z": 58
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "message": "your Sentry at (98, 20, 58), which an install row's turn at a visit to its beacon re-faces, faces east (it may run the basic rote until a row of step 1 installs `sentry.stand_down` there), and your beacon b_02 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included, unless its rote spares them.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.",
+      "suggestions": [
+        {
+          "title": "Recycle the Sentry: visit its beacon first and take it down",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0\",\"value\":{\"label\":\"recycle the Sentry\",\"interface\":{\"beacon\":{\"beacon_id\":\"b_02\"},\"rows\":[{\"recycle_structure\":{\"structure\":{\"x\":98,\"y\":20,\"z\":58}}}]}}}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 98,
+          "y": 20,
+          "z": 58
+        }
+      ]
+    },
+    {
+      "code": "W0716",
+      "severity": "WARNING",
+      "message": "`b_01` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.",
+      "beginner": "Commissioned works only where whole cable joins a Stake to another Stake on your roll. Lay a cable from this Stake to another one you commission."
+    },
+    {
+      "code": "W0716",
+      "severity": "WARNING",
+      "message": "`b_02` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.",
+      "beginner": "Commissioned works only where whole cable joins a Stake to another Stake on your roll. Lay a cable from this Stake to another one you commission."
+    },
+    {
+      "code": "W0512",
+      "severity": "WARNING",
+      "message": "`b_01` is in doubt, and no row of this playbook scans it: until a scan there clears it, a Proving House there earns no proof, and a contact that only Stakes in doubt marked is unconfirmed, which no card fires at. Once cleared, its run starts again, and this Push's book there is not clean either way.",
+      "beginner": "An enemy's hand was seen at this Stake, or its House found a machine running something you never installed. Send your commander to scan it: the scan mends what was stripped and clears the doubt.",
+      "map_refs": [
+        {
+          "x": 80,
+          "y": 11,
+          "z": 55
+        }
+      ]
+    }
+  ],
+  "report_hash": "lcvLDZT0e8M=",
+  "rules_hash": "ew5zBKM5nac=",
+  "plan_fingerprint": "yb/6ttZgYTk=",
+  "verifier_version": "0.1.0-s4.20",
+  "size_units": 2,
+  "size_budget": 128
+}
+

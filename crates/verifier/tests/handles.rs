@@ -316,7 +316,14 @@ fn the_sim_reads_an_enemy_handle_as_foreign_and_resolves_it_to_nothing() {
     let spec = beacon_spec_of(&handle, &rules).expect("an e_NN compiles");
     assert_eq!(spec, BeaconSpec::Foreign(1));
     assert_eq!(
-        resolve_beacon_in(&snapshot(), &rules, SeatId::new(0), spec, None),
+        resolve_beacon_in(
+            &snapshot(),
+            &rules,
+            &pharmakos_sim::sight::Sight::default(),
+            SeatId::new(0),
+            spec,
+            None
+        ),
         None
     );
 }

@@ -19,7 +19,7 @@ doctrines                   print the library's shipped doctrines in words, as o
 scenario run <file>         play a scenario headless and check its assertions on events and hashes; with --seeds, play an arm over a seed set and write a result instead
 arena <file> --seeds <file> play a scenario's seats against each other as contestants over the seed file --seeds names, every seed once from every seat, each match to its end, and write who won how often
 seat doctor                 check this installation and report what is wrong
-host                        serve one match to the game client over this process's stdio pipe; the lobby starts it, and it refuses a terminal
+host [--unreported-view]    serve one match to the game client over this process's stdio pipe; the lobby starts it, and it refuses a terminal
 match new --dir <dir>       experimental: start a headless match in a new folder, one seat played from outside through the commands below and every other seat built in
 match call <method>         experimental: make one gp.api.v1 call as that seat and print the answer; `set_ready` is what lets the Push play
 match submit <playbook>     experimental: submit a playbook file as that seat's orders for the round and print the verifier's report
@@ -44,6 +44,7 @@ match serve                 experimental: answer that seat's calls on this proce
     --seeds <file>          arena only: the seed file, which the arena needs: every seed is played once per rotation of the contestants over the seats, each seed replacing the scenario's map seed
     --format <text|json>    arena only: how the arena writes its result (default: text)
     --out <path>            arena only: the file the arena writes its result to (default: standard output)
+    --unreported-view       host only: for testing: let the game client switch its Push view between what its seat has been told and everything its seat's own sensors see; off until the client turns it on
     --dir <dir>             match only: the match's own folder: `new` makes it, and every other match command names it; one folder, one match
     --seed <seed>           match only: `new`: the match seed, `0x` and hex digits or decimal (default: 1)
     --seats <n>             match only: `new`: how many seats the match has (default: 2)
@@ -61,7 +62,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-158 messages. A field's name is the one the canonical form writes, which is
+178 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -179,6 +180,7 @@ gp.v1.BuildTarget
   order                        4   uint32
   wall_box                     5   gp.v1.Area
   cable_to                     6   gp.v1.BeaconRef
+  line                         7   gp.v1.BuildTarget.Line
 
 gp.v1.BuiltinMandate
   builtin_id                   1   string
@@ -323,6 +325,8 @@ gp.v1.FeatureRef
   covered                      4   gp.v1.Covered
 
 gp.v1.Fire
+  check                        1   gp.v1.Fire.Check
+  choose                       2   gp.v1.Fire.Chooser
 
 gp.v1.Freshness
   kind                         1   gp.v1.Freshness.Kind
@@ -349,10 +353,16 @@ gp.v1.HoldStep
 gp.v1.InitialSettings
   priority                     1   gp.v1.InterfaceRow.QuartermasterPriority
   mandate                      2   gp.v1.MandateSettings
+  kin_tag                      3   gp.v1.KinTagRow.Tagging
 
 gp.v1.InstallRoteRow
   rote                         1   gp.v1.Rote
   turn                         2   gp.v1.InstallRoteRow.Turn
+  reline                       3   gp.v1.InstallRoteRow.Reline
+
+gp.v1.InstallRoteRow.Reline
+  house                        1   gp.v1.Voxel
+  line                         2   gp.v1.BuildTarget.Line
 
 gp.v1.InstallRoteRow.Turn
   tower                        1   gp.v1.Voxel
@@ -374,10 +384,15 @@ gp.v1.InterfaceRow
   install_rote                 8   gp.v1.InstallRoteRow
   press                        9   gp.v1.PressRow
   recycle_structure            10  gp.v1.RecycleStructureRow
+  set_kin_tag                  11  gp.v1.KinTagRow
+  tamper                       12  gp.v1.TamperRow
 
 gp.v1.InterfaceStep
   beacon                       1   gp.v1.BeaconRef
   rows                         2   repeated gp.v1.InterfaceRow
+
+gp.v1.KinTagRow
+  tagging                      1   gp.v1.KinTagRow.Tagging
 
 gp.v1.KwDraw
   kw                           1   gp.v1.IntCompare
@@ -521,6 +536,9 @@ gp.v1.Reading
   marked_in_range              4   gp.v1.MarkedInRange
   motion_in_reach              5   gp.v1.MotionInReach
   unanswered_in_reach          6   gp.v1.UnansweredInReach
+  stranger_in_holding          7   gp.v1.StrangerInHolding
+  unconfirmed_in_range         8   gp.v1.UnconfirmedInRange
+  structure_in_sight           9   gp.v1.StructureInSight
 
 gp.v1.RecycleRow
 
@@ -561,6 +579,10 @@ gp.v1.RulesTable
   materials                    26  gp.v1.RulesTable.Materials
   pathing                      27  gp.v1.RulesTable.Pathing
   licences                     28  gp.v1.RulesTable.Licences
+  study                        29  gp.v1.RulesTable.Study
+  scan                         30  gp.v1.RulesTable.Scan
+  tamper                       31  gp.v1.RulesTable.Tamper
+  sensing                      32  gp.v1.RulesTable.Sensing
 
 gp.v1.RulesTable.Beacon
   sphere_radius_voxels         1   uint32
@@ -591,6 +613,8 @@ gp.v1.RulesTable.Commander
   placement_range_voxels       6   uint32
   interface_range_voxels       7   uint32
   vision_radius_voxels         8   uint32
+  eye_height_voxels            9   uint32
+  top_height_voxels            10  uint32
   reserved 3
   reserved 4
   reserved respawn_base_ms, respawn_growth_ms
@@ -629,6 +653,8 @@ gp.v1.RulesTable.InterfaceTimes
   press_vouch_ms               13  int32
   press_commission_ms          14  int32
   press_strike_ms              15  int32
+  press_underwrite_ms          16  int32
+  set_kin_tag_ms               17  int32
 
 gp.v1.RulesTable.Licences
   resonance_vents              1   uint32
@@ -706,6 +732,21 @@ gp.v1.RulesTable.Power
   beacon_base_draw_kw          7   uint32
   reserved 8 to 15
 
+gp.v1.RulesTable.Scan
+  base_ms                      1   uint32
+  per_stripped_ms              2   uint32
+
+gp.v1.RulesTable.Sensing
+  group_room_per_stake         1   uint32
+  unit_room                    2   uint32
+  unit_strike_off_ms           3   uint32
+  ground_clusters_per_tick     4   uint32
+  surprise_searches_per_tick   5   uint32
+  shut_in_wait_ms              6   uint32
+  news_room                    7   uint32
+  unit_ground_room             8   uint32
+  group_ground_room            9   uint32
+
 gp.v1.RulesTable.StructureKind
   oneof: _idle_draw_kw
   cost_dollars                 1   uint32
@@ -714,6 +755,8 @@ gp.v1.RulesTable.StructureKind
   vision_radius_voxels         4   uint32
   weapon                       5   gp.v1.RulesTable.Weapon
   idle_draw_kw                 6   uint32
+  eye_height_voxels            7   uint32
+  top_height_voxels            8   uint32
 
 gp.v1.RulesTable.Structures
   beacon                       1   gp.v1.RulesTable.StructureKind
@@ -733,6 +776,28 @@ gp.v1.RulesTable.Structures
   cable_cost_per_voxel         15  uint32
   cable_ms_per_voxel           16  uint32
   mark_ms                      17  uint32
+  proving_house                18  gp.v1.RulesTable.StructureKind
+
+gp.v1.RulesTable.Study
+  ramp_after_ms                1   repeated uint32
+  ramp_pace                    2   repeated uint32
+  witness_pace                 3   uint32
+  witness_after_ms             4   uint32
+  challenge_proof              5   uint32
+  countersign_proof            6   uint32
+  clean_book_proof             7   uint32
+  judgement_thresholds         8   repeated uint32
+  kin_thresholds               9   repeated uint32
+  clear_line_voxels            10  uint32
+
+gp.v1.RulesTable.Tamper
+  strip_machine_ms             1   uint32
+  strip_core_ms                2   gp.v1.RulesTable.Tamper.StripCore
+
+gp.v1.RulesTable.Tamper.StripCore
+  unkeyed                      1   uint32
+  vouched                      2   uint32
+  commissioned                 3   uint32
 
 gp.v1.RulesTable.UnitKind
   cost_dollars                 1   uint32
@@ -741,6 +806,8 @@ gp.v1.RulesTable.UnitKind
   cost_per_second              4   uint32
   vision_radius_voxels         5   uint32
   weapon                       6   gp.v1.RulesTable.Weapon
+  eye_height_voxels            7   uint32
+  top_height_voxels            8   uint32
 
 gp.v1.RulesTable.Units
   build_drone                  1   gp.v1.RulesTable.UnitKind
@@ -750,6 +817,7 @@ gp.v1.RulesTable.Units
   scout                        5   gp.v1.RulesTable.UnitKind
   starting_build_drones        6   uint32
   starting_mining_drones       7   uint32
+  kin_tag_cost_dollars         8   uint32
 
 gp.v1.RulesTable.Verifier
   size_budget_units            1   uint32
@@ -801,16 +869,27 @@ gp.v1.SituationReading
   treasury                     5   gp.v1.Treasury
   kw_headroom                  6   gp.v1.KwHeadroom
   round                        7   gp.v1.SituationReading.RoundNumber
+  house_stands                 8   gp.v1.SituationReading.HouseStands
+  own_fire                     9   gp.v1.SituationReading.OwnFire
+  stake_in_doubt               10  gp.v1.SituationReading.StakeInDoubt
 
 gp.v1.SituationReading.Always
 
+gp.v1.SituationReading.HouseStands
+  line                         1   gp.v1.BuildTarget.Line
+
 gp.v1.SituationReading.LicenceHeld
   licence                      1   gp.v1.Licence
+
+gp.v1.SituationReading.OwnFire
+  count                        1   gp.v1.IntCompare
 
 gp.v1.SituationReading.RoundNumber
   round                        1   gp.v1.IntCompare
 
 gp.v1.SituationReading.SightingsStale
+
+gp.v1.SituationReading.StakeInDoubt
 
 gp.v1.SituationReading.ThreatAtCore
 
@@ -845,6 +924,7 @@ gp.v1.StewardCard
   when                         2   gp.v1.SituationReading
   play                         3   gp.v1.StewardPlay
   pool                         4   gp.v1.StewardPool
+  off                          5   bool
 
 gp.v1.StewardPlay
   oneof: play
@@ -859,6 +939,15 @@ gp.v1.StewardPlay
   raise_sentry                 9   gp.v1.StewardPlay.RaiseSentry
   vouch                        10  gp.v1.StewardPlay.Vouch
   network                      11  gp.v1.StewardPlay.Network
+  arm_guns                     12  gp.v1.StewardPlay.ArmGuns
+  underwrite                   13  gp.v1.StewardPlay.Underwrite
+  raise_house                  14  gp.v1.StewardPlay.RaiseHouse
+  scan                         15  gp.v1.StewardPlay.Scan
+  strip_sentry                 16  gp.v1.StewardPlay.StripSentry
+
+gp.v1.StewardPlay.ArmGuns
+  site                         1   gp.v1.StewardPlay.Site
+  guns                         2   repeated gp.v1.StewardPlay.GunRotes
 
 gp.v1.StewardPlay.Chooser
   kind                         1   gp.v1.StewardPlay.Chooser.Kind
@@ -875,10 +964,18 @@ gp.v1.StewardPlay.GradeRote
 
 gp.v1.StewardPlay.GuardCore
 
+gp.v1.StewardPlay.GunRotes
+  machine                      1   string
+  rotes                        2   repeated gp.v1.StewardPlay.GradeRote
+
 gp.v1.StewardPlay.Network
 
 gp.v1.StewardPlay.Raid
   target                       1   gp.v1.StewardPlay.Raid.Target
+
+gp.v1.StewardPlay.RaiseHouse
+  site                         1   gp.v1.StewardPlay.Site
+  line                         2   gp.v1.BuildTarget.Line
 
 gp.v1.StewardPlay.RaiseSentry
   site                         1   gp.v1.StewardPlay.Site
@@ -886,16 +983,24 @@ gp.v1.StewardPlay.RaiseSentry
 
 gp.v1.StewardPlay.RaiseSpire
 
+gp.v1.StewardPlay.Scan
+  site                         1   gp.v1.StewardPlay.Site
+
 gp.v1.StewardPlay.Site
   kind                         1   gp.v1.StewardPlay.Site.Kind
 
 gp.v1.StewardPlay.SteppingStone
   choose                       1   gp.v1.StewardPlay.Chooser
 
+gp.v1.StewardPlay.StripSentry
+
 gp.v1.StewardPlay.SurveyPost
 
 gp.v1.StewardPlay.TapVent
   choose                       1   gp.v1.StewardPlay.Chooser
+
+gp.v1.StewardPlay.Underwrite
+  site                         1   gp.v1.StewardPlay.Site
 
 gp.v1.StewardPlay.Vouch
   site                         1   gp.v1.StewardPlay.Site
@@ -904,6 +1009,10 @@ gp.v1.StewardPool
   order                        1   gp.v1.StewardPool.Order
   cards                        2   repeated gp.v1.StewardCard
 
+gp.v1.StrangerInHolding
+
+gp.v1.StructureInSight
+
 gp.v1.SurveySettings
   oneof: _scout_count
   probe_areas                  1   repeated gp.v1.Area
@@ -911,6 +1020,10 @@ gp.v1.SurveySettings
   clear_probe_areas            4   bool
   reserved 3
   reserved probe_directions
+
+gp.v1.TamperRow
+  act                          1   gp.v1.TamperRow.Act
+  machine                      2   gp.v1.Voxel
 
 gp.v1.TemplateParameter
   pointer                      1   string
@@ -929,6 +1042,8 @@ gp.v1.Treasury
 gp.v1.UnansweredInArc
 
 gp.v1.UnansweredInReach
+
+gp.v1.UnconfirmedInRange
 
 gp.v1.VentPick
   rank                         1   gp.v1.FeatureRef.Rank
@@ -949,7 +1064,7 @@ gp.v1.Weakest
 
 ## The enumerations (gp.v1)
 
-29 of them. JSON spells an enum by value name.
+34 of them. JSON spells an enum by value name.
 
 
 gp.v1.AttackSettings.AfterAction
@@ -990,6 +1105,11 @@ gp.v1.BuildSettings.Terraform
   DIG                              3
   BOTH                             4
 
+gp.v1.BuildTarget.Line
+  LINE_UNSPECIFIED                 0
+  JUDGEMENT                        1
+  KIN                              2
+
 gp.v1.ByRichness.Richness
   RICHNESS_UNSPECIFIED             0
   LEAN                             1
@@ -1020,6 +1140,17 @@ gp.v1.FeatureRef.Rank
   RANK_UNSPECIFIED                 0
   NEAREST                          1
 
+gp.v1.Fire.Check
+  CHECK_UNSPECIFIED                0
+  CLEAR_LINE                       1
+  CLEAR_BLAST                      2
+
+gp.v1.Fire.Chooser
+  CHOOSER_UNSPECIFIED              0
+  FURTHEST_FROM_OWN                1
+  NEAREST_MY_STAKE                 2
+  MARKED_FIRST                     3
+
 gp.v1.Freshness.Kind
   FRESHNESS_UNSPECIFIED            0
   VISIBLE_NOW                      1
@@ -1047,9 +1178,20 @@ gp.v1.InterfaceRow.QuartermasterPriority
   NORMAL                           2
   HIGH                             3
 
+gp.v1.KinTagRow.Tagging
+  TAGGING_UNSPECIFIED              0
+  ON                               1
+  OFF                              2
+
 gp.v1.Licence
   LICENCE_UNSPECIFIED              0
   RESONANCE_SPIRE                  1
+  ARMING                           2
+  CLEAR_LINE                       3
+  CLEAR_BLAST                      4
+  TARGET_CHOICE                    5
+  KIN_TAG                          6
+  KIN_NETWORK                      7
 
 gp.v1.MandateSettings.Roe
   ROE_UNSPECIFIED                  0
@@ -1091,6 +1233,8 @@ gp.v1.PressRow.Kind
   VOUCH                            1
   COMMISSION                       2
   STRIKE                           3
+  UNDERWRITE                       4
+  SCAN                             5
 
 gp.v1.RulesTable.Match.FirstRound
   FIRST_ROUND_UNSPECIFIED          0
@@ -1117,15 +1261,23 @@ gp.v1.StewardPlay.Raid.Target
 gp.v1.StewardPlay.Site.Kind
   KIND_UNSPECIFIED                 0
   CORE                             1
+  QUIETEST_VOUCHED                 2
+  BENCHES                          3
+  DOUBTED                          4
 
 gp.v1.StewardPool.Order
   ORDER_UNSPECIFIED                0
   BEST_WORTH_FOR_TIME              1
 
+gp.v1.TamperRow.Act
+  ACT_UNSPECIFIED                  0
+  STRIP_MACHINE                    1
+  STRIP_STAKE                      2
+
 
 ## Diagnostics
 
-143 codes. A code is language-neutral, append-only and never
+167 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1391,8 +1543,8 @@ E0404  WARNING  references and placement  raised at: semantics
   Nothing can match both of these at once, so this selector never finds anything.
 
 E0405  ERROR  references and placement  raised at: semantics
-  `{id}` is a beacon this seat does not own.
-  A commander interfaces with your own beacons.
+  `{id}` is a beacon this seat does not own, and the one row that works there is `tamper`.
+  Your commander gives orders at your own beacons. At an enemy's it can only tamper, in a step of its own.
 
 E0406  ERROR  references and placement  raised at: semantics
   the area is inside out: min ({minx}, {miny}, {minz}) is not at or below max ({maxx}, {maxy}, {maxz}) on every axis.
@@ -1443,8 +1595,8 @@ E0417  ERROR  references and placement  raised at: structure
   A wall is found by its anchor, so the anchor has to be one of the wall's own voxels.
 
 E0418  ERROR  references and placement  raised at: semantics
-  {what}; this Attack target must have been seen within the reach window, {max} ms, when the playbook is sealed.
-  An Attack beacon attacks what the seat has seen recently. Look again with a scout, or choose a target the seat has seen.
+  {what}; this Attack target must be one the seat has seen when the playbook is sealed: an enemy beacon at any time, a commander within the reach window, {max} ms.
+  An Attack beacon attacks what the seat has seen: a beacon it has ever seen, or a commander seen recently. Look with a scout, or choose a target the seat has seen.
 
 E0419  ERROR  references and placement  raised at: semantics
   `enemy_commander` names seat {seat}, {why}; it hunts another seat's commander in this match, or, without a seat, the nearest the seat has seen.
@@ -1523,8 +1675,8 @@ E0515  ERROR  settings and recycle  raised at: structure
   A `clear_` setting empties a list the beacon already holds, so it goes in a Change settings row on its own: not beside entries of the same list, and not where the beacon or its new mandate starts with no list at all.
 
 E0516  ERROR  settings and recycle  raised at: structure
-  a rote names the machine `{id}`, which runs no rote; only `sentry` does.
-  A rote is written for one kind of machine. In this build the Sentry is the only machine that runs one.
+  a rote names the machine `{id}`, which runs no rote; `sentry`, `autocannon`, `mortar` and `core` do.
+  A rote is written for one kind of machine. In this build the guns run one: the Sentry, the autocannon, the mortar and the core's gun.
 
 E0517  ERROR  settings and recycle  raised at: semantics
   `{id}` has not been entered in the Ledger's books, so a vouch there fails; the Ledger enters every standing Stake at each settlement.
@@ -1550,6 +1702,46 @@ E0522  ERROR  settings and recycle  raised at: structure
   a rote for `{id}` reads `{reading}`, which the machine's sensor does not read: a Sentry senses its arc, and a gun with no arc its whole reach.
   A Sentry's sensor sees only the quarter in front of it, so its cards read its arc; a gun with no arc sees all round it, so its cards read its reach.
 
+E0523  ERROR  settings and recycle  raised at: semantics
+  `{id}` holds no hand vouch, and {why}, so an underwrite there fails; a Stake pledges surety only once the commander has vouched for it by hand.
+  Your commander has to vouch for a Stake by hand before underwriting it, and can vouch only for a Stake the Ledger has entered, at the end of a round. Add the vouch before the underwrite, or underwrite it in a later round.
+
+E0524  ERROR  settings and recycle  raised at: structure
+  {why}.
+  A Proving House studies one line, judgement or kin, named by its target's `line` or set on site by a reline, which names the line it sets; no other building takes a line.
+
+E0525  ERROR  settings and recycle  raised at: semantics
+  a card of a rote for `{id}` holds its shot to `{check}`, which its gun does not fit: {why}.
+  Clear line keeps a gun that fires straight at its target from firing past a friend; clear blast keeps a gun whose shell bursts from landing it on one. Each gun takes the check that fits how it fires.
+
+E0526  ERROR  settings and recycle  raised at: semantics
+  a card of a rote for `{id}` names {alg}, an alg your seat does not hold yet.
+  A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg.
+
+E0527  ERROR  settings and recycle  raised at: semantics
+  this sets the kin tag on, a part your seat does not hold yet.
+  A beacon can fit the kin tag to the units it makes only once the Ledger has granted the tag to your seat, for proof a Proving House on the kin line entered at a settlement. Leave it off until then.
+
+E0528  ERROR  settings and recycle  raised at: structure
+  a `tamper` row stands beside another row; it is alone in its step, because the commander walks to that row's own target.
+  Tampering is a trip of its own: your commander walks up to one machine, or one Stake's key-core, and works there. Give each its own step.
+
+E0529  ERROR  settings and recycle  raised at: semantics
+  a `tamper` row works at an enemy's beacon, named by its `e_` handle, and {why}.
+  Your commander tampers with an enemy's machines, never your own. Pick a beacon of an enemy's that your side has seen.
+
+E0530  ERROR  settings and recycle  raised at: structure
+  this `tamper` row strips the whole Stake, at its key-core, and names one machine as well, which is never read.
+  Strip the whole Stake, or one machine of it. To strip one machine, pick that act instead.
+
+E0531  ERROR  settings and recycle  raised at: structure
+  a card of a rote for `{id}` acts with `{act}` on `{reading}`; a machine marks only what its own sensor finds, and fires at nothing that only Stakes in doubt marked.
+  A machine marks only what it found for itself, so no card marks a contact because another Stake did. A contact is unconfirmed while only Stakes in doubt have marked it, and a card may only hold its fire on one. It counts again once a Stake not in doubt marks it, or your commander scans the doubtful one.
+
+E0532  ERROR  settings and recycle  raised at: structure
+  a card of a rote for `{id}` acts with `{act}` on `structure_in_sight`; an enemy structure in sight may only be marked.
+  No gun fires on an enemy building or Stake because it sees one. A machine may mark it instead, and a mortar the mark reaches by cable shells the place it names.
+
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.
   "Safest" digs the nearest seam that no enemy weapon your side sees can reach.
@@ -1563,16 +1755,44 @@ W0503  WARNING  settings and recycle  raised at: lint
   A recycle names a structure the visited beacon already has. Check the structure's column on the map.
 
 W0504  WARNING  settings and recycle  raised at: semantics
-  this rote's cards from card {first} on that need `{id}` to be Vouched ({count} in all) are skipped by the Sentries there until it is, and it may not be when this row runs; they read on down the list.
-  Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the Sentry reads it.
+  this rote's cards from card {first} on that need `{id}` to be Vouched ({count} in all) are skipped by {machines} there until it is, and it may not be when this row runs; they read on down the list.
+  Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the gun reads it.
 
 W0505  WARNING  settings and recycle  raised at: semantics
-  this rote's cards from card {first} on that need `{id}` to be Commissioned ({count} in all) are skipped by the Sentries there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.
-  Cards that mark, or fire on a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are.
+  this rote's cards from card {first} on that need `{id}` to be Commissioned ({count} in all) are skipped by {machines} there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.
+  Cards that mark, or read a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are.
 
 W0506  WARNING  settings and recycle  raised at: semantics
   `{id}` may hold no hand vouch when this row runs: the vouch this playbook presses there may come after it or not at all, and a commission there then fails.
   Put the vouch before the commission, in the same visit, so it is sure to come first.
+
+W0507  WARNING  settings and recycle  raised at: semantics
+  `{id}` may hold no hand vouch when this row runs: the vouch this playbook presses there may come after it or not at all, and an underwrite there then fails.
+  Put the vouch before the underwrite, in the same visit, so it is sure to come first.
+
+W0508  WARNING  settings and recycle  raised at: semantics
+  `{id}` holds no hand vouch, so this rote's cards from card {first} on that need it Vouched ({count} in all) rest on one guarantor, `{guarantor}`{spire}: if {lost} falls, {machines} there skip them from the next tick and read on down the list.
+  This Stake is Vouched only because one guarantor's surety covers it. Vouch for it by hand, or underwrite a second Stake whose holding covers it, so one loss does not drop its challenge cards.
+
+W0509  WARNING  settings and recycle  raised at: semantics
+  `{id}` holds no hand vouch, so this rote's cards from card {first} on that need it Vouched ({count} in all) rest on the underwrite this playbook presses at `{guarantor}`: `{id}` is a ward only from the tick's end after that pledge, and only while `{guarantor}` stands; until then, and if it falls, {machines} there skip them and read on down the list.
+  Surety covers this Stake once its guarantor's underwrite has been pressed. Vouch for it by hand if its cards must work from the start, whatever happens to the guarantor.
+
+W0510  WARNING  settings and recycle  raised at: semantics
+  this Build target raises a Proving House at `{id}`, which holds no hand vouch and no surety, and no row of this playbook vouches for it or underwrites a Stake whose surety would cover it: a Stake below Vouched is offline, so the House's run waits there and it earns no proof until `{id}` is vouched by hand or covered by surety.
+  A Proving House earns proof only at a Stake that is Vouched. Vouch for the Stake by hand, or cover it by surety, so its House can study.
+
+W0511  WARNING  settings and recycle  raised at: semantics
+  this Build target raises a Proving House at the Stake this step places, which starts Unkeyed: a Stake below Vouched is offline, so the House earns no proof until a visit vouches for the new Stake by hand, which holds only where the Ledger has entered the Stake.
+  A new Stake starts Unkeyed, and a Proving House earns proof only at a Stake that is Vouched. Plan a visit that vouches for it where the Ledger has entered it.
+
+W0512  WARNING  settings and recycle  raised at: lint
+  `{id}` is in doubt, and no row of this playbook scans it: until a scan there clears it, a Proving House there earns no proof{marks}. Once cleared, its run starts again, and this Push's book there is not clean either way.
+  An enemy's hand was seen at this Stake, or its House found a machine running something you never installed. Send your commander to scan it: the scan mends what was stripped and clears the doubt.
+
+W0513  WARNING  settings and recycle  raised at: lint
+  every gun at `{id}` may hold its fire under the rote it is left with, and no gun of yours that fires covers its key-core: an enemy commander could work there unchallenged.
+  A commander who stands at a key-core long enough can strip every gun of the Stake. Leave one gun that fires where it can reach the key-core.
 
 E0601  ERROR  economy, power and messaging  raised at: estimate
   the playbook adds {found} kW of draw beyond supply; set `allow_dormant_beacons` to accept the shortfall instead.
@@ -1635,32 +1855,32 @@ W0708  WARNING  schedule, conflicts and staleness  raised at: semantics
   This Attack beacon's raiders wait until your side has recently seen an enemy commander, then hunt the nearest one. Scouts help them find one sooner.
 
 W0709  WARNING  schedule, conflicts and staleness  raised at: semantics
-  {what}, and the reach window is {max} ms; the Attack raids the enemy beacon seen within it nearest its staging point when its force is ready to launch, and the force waits until there is one.
-  This Attack beacon's raiders wait until your side has recently seen an enemy beacon, then raid the nearest one. Scouts help them find one sooner.
+  {what}; the Attack raids the enemy beacon the seat knows of nearest its staging point when its force is ready to launch, and the force waits until there is one.
+  This Attack beacon's raiders wait until your side has seen an enemy beacon, then raid the nearest one it knows of. Scouts help them find one sooner.
 
 W0710  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}{until}, and {what} may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included, unless its rote spares them.
-  A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and your drones come and go there.
+  {gun}{until}, and {what} may stand in {area}; {kind} fires on whatever moves {aims}, your own units included, unless its rote spares them.
+  A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.
 
 W0711  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}{until}, and {what} may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.
-  A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.
+  {gun}{until}, and {what} may cross {area}; your mining drones walk it, and {kind} fires on whatever moves {aims}, unless its rote spares your units.
+  A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your mining drones walk between their beacon and the seam, and that walk may pass where this gun fires.
 
 W0712  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}{until}, and {what} may cross its arc; under these rules a Sentry fires on its own seat's Keybearer, unless its rote spares it.
-  Under this match's rules a Sentry fires on its own Keybearer, unless its rote spares it. Your Keybearer's walk may pass in front of this Sentry.
+  {gun}{until}, and {what} may cross {area}; under these rules {kind} fires on its own seat's Keybearer, unless its rote spares it.
+  Under this match's rules a gun fires on its own Keybearer, unless its rote spares it. Your Keybearer's walk may pass where this gun fires.
 
 W0713  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}{until}, and {what} may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.
-  A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.
+  {gun}{until}, and {what} may lie in {area}; your build drones walk to it and work there, and {kind} fires on whatever moves {aims}, unless its rote spares your units.
+  A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires.
 
 W0714  WARNING  schedule, conflicts and staleness  raised at: lint
   this Build target names column {x}, {y}, as an earlier Build target of this step does; a seat holds one Build target other than a wall on a column, so this one is not written.
   Two buildings cannot share a column. Move one of them to a column of its own.
 
 W0715  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}{until}, and {what} may lie in its arc; your build drones lay a cable along its run and mend it there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.
-  A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be in front of this Sentry.
+  {gun}{until}, and {what} may lie in {area}; your build drones lay a cable along its run and mend it there, and {kind} fires on whatever moves {aims}, unless its rote spares your units.
+  A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be where this gun fires.
 
 W0716  WARNING  schedule, conflicts and staleness  raised at: lint
   `{id}` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.
@@ -1673,6 +1893,26 @@ W0717  WARNING  schedule, conflicts and staleness  raised at: lint
 W0718  WARNING  schedule, conflicts and staleness  raised at: lint
   the cable from `{from}` to `{to}` runs under {what} at column ({x}, {y}), whose footing no edit reaches, so the cable is never whole while it stands.
   Nothing can be dug or laid under a building. Run the cable between two Stakes whose straight line passes no building of yours.
+
+W0719  WARNING  schedule, conflicts and staleness  raised at: lint
+  this work keeps your commander standing for {time} where {guns} may fire on the commander, and a hit breaks the work. Your side sees an enemy's gun and never the rote it runs, so it may hold its fire; many rotes fire only on what moves, so the walk in is a risk too.
+  Your commander stands still while it strips a machine or a Stake, and one hit ends the work with nothing done. Pick a target no enemy gun reaches, or send a force to take the gun down first.
+
+W0720  WARNING  schedule, conflicts and staleness  raised at: semantics
+  {what}, older than the reach window, {max} ms; a beacon does not move, so the raid still goes on an old look, and decides where it arrives whether its beacon still stands.
+  Your side's look at the enemy beacon this raid goes to is old. The raid still goes, but the beacon may have fallen or gained guns since; a scout's fresh look tells you.
+
+W0721  WARNING  schedule, conflicts and staleness  raised at: semantics
+  no whole cable joins {stake} to the Stakes that report to your seat, so its raid picks {target} from what that Stake and any cabled to it have seen or been told, which may not be what your seat knows; the force waits until they {known}.
+  A Stake with no cable home hears only what reaches it on foot. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names.
+
+W0722  WARNING  schedule, conflicts and staleness  raised at: lint
+  {mortar} may fire on a marked place it does not see, and its reach and blast take in {places}. Without kin on the network, a gun knows of no friend it does not see but your commander, so its shells may land on your raid.
+  A mortar on marks shells where another machine saw an enemy, and your raiders may be there. Keep the raid out of its reach, or give the mortar a rote that fires on no marks, until you hold kin on the network.
+
+W0723  WARNING  schedule, conflicts and staleness  raised at: lint
+  {wall} stands at or above the eye of {gun}, and may hide what is behind it from there{more}.
+  A gun looks from its own eye, and a wall as high as the eye hides what lies behind it. Build the wall lower, or put the gun on higher ground or in front of the wall.
 
 I0001  INFO  information  raised at: estimate
   the route is at least {found} ms of walking, between the places it names.
@@ -1702,72 +1942,105 @@ I0007  INFO  information  raised at: the report builder
   {count} more `{code}` not listed: a report lists at most {max} of one code one by one{budget}.{verdict}
   Not shown: {count} more `{code}`. {next}
 
+I0008  INFO  information  raised at: lint
+  {gun} runs a rote that spares your units, but {what} may lie in {area}; its shell bursts where it lands, so a shell aimed at a stranger beside your units may hit them too.
+  A shell that bursts hurts everything near where it lands. This gun's rote never aims at your own units, but a shell aimed at an enemy beside them can still hit them.
+
+I0009  INFO  information  raised at: lint
+  stripping `{id}` is priced at {found} ms of work: {why}.
+  The more an enemy trusts its Stake, the longer it takes to strip. The grade in force when the work starts sets the time.
+
 ## Shipped doctrines (library/doctrines)
 
 The doctrines a built-in seat's Steward may play, each card in the words
 get_vocabulary sends. A file left out is named with its reason.
 
 bastion  Bastion
-  Raises its Sentry first, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: its Sentry never takes the kin-mark rote, so it fires on anything that moves in its arc, its own units included, wherever its facing does not keep them out.
-  1, "the Sentry first": raise a Sentry at the core, running sentry.basic from the start.
-  2, "guard the core": place a Defend post beside the core, the one worth most for its time.
-  3, "the Spire": queue the Resonance Spire at the core.
-  4, "build with the rest": fund the cards below together, the one worth most for its time first.
-  4.1, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
-  4.2, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
-  4.3, "tap vents": tap a vent a beacon of yours covers.
-  4.4, "step out": place a stepping stone toward ground further out.
+  Raises its Sentry first, vouches for its core and proves the kin line there, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: it vouches for its core alone, so its outposts stay raw: Unkeyed, proving nothing, their machines firing on whatever moves.
+  1, "the Sentry first": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.
+  2, "trust the core": vouch for the core by hand, at the visits that install rotes there.
+  3, "prove kin at home": raise a Proving House on the kin line at the core.
+  4, "guard the core": place a Defend post beside the core, the one worth most for its time.
+  5, "the Spire": queue the Resonance Spire at the core.
+  6, "send scouts": place a Survey post beside the core, the one worth most for its time.
+  7, "build with the rest": fund the cards below together, the one worth most for its time first.
+  7.1, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
+  7.2, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
+  7.3, "tap vents": tap a vent a beacon of yours covers.
+  7.4, "step out": place a stepping stone toward ground further out.
 
 easy  Easy
-  Builds, guards and raids by what is worth the time; raises a Sentry and vouches for its core.
+  Builds, guards and raids by what is worth the time; raises a Sentry, vouches for its core and pledges it for the Stakes around it; raises a Proving House once its own fire hits its own.
   1, "the Spire": queue the Resonance Spire at the core.
-  2, "what is worth the time": fund the cards below together, the one worth most for its time first.
-  2.1, "guard the core": place a Defend post beside the core.
-  2.2, "look again": place a Survey post beside the core.
-  2.3, "raid": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see.
-  2.4, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
-  2.5, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
-  2.6, "tap vents": tap a vent a beacon of yours covers.
-  2.7, "step out": place a stepping stone toward ground further out.
-  3, "a home Sentry": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.
-  4, "trust the core": vouch for the core by hand, at the Sentry's visit.
-  5, "the network": put the core and the Stake nearest it on your roll, joined by buried cable.
+  2, "send scouts": place a Survey post beside the core, the one worth most for its time.
+  3, "what is worth the time": fund the cards below together, the one worth most for its time first.
+  3.1, "guard the core": place a Defend post beside the core.
+  3.2, "raid": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see.
+  3.3, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
+  3.4, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
+  3.5, "tap vents": tap a vent a beacon of yours covers.
+  3.6, "step out": place a stepping stone toward ground further out.
+  4, "a home Sentry": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.
+  5, "trust the core": vouch for the core by hand, at the visits that install rotes there.
+  6, "pledge the core": underwrite the core once your hand has vouched it, so the entered Stakes in its holding are vouched with no walk.
+  7, "the network": put the core and the Stake nearest it on your roll, joined by buried cable.
+  8, "arm the guns": arm the guns at the core: the core's gun, running core.basic from the start, then core.stand_down once vouched, then core.armed in its place once you hold the alg it names; its autocannons, running autocannon.basic from the start, then autocannon.stand_down once vouched, then autocannon.armed in its place once you hold the alg it names; its mortars, running mortar.basic from the start, then mortar.stand_down once vouched, then mortar.armed in its place once you hold the alg it names. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.
+  9, "prove after own fire": raise a Proving House on the judgement line at your quietest vouched Stake, the one enemies you see threaten least, while the times your own fire hit your own last Push are at least 1.
+  10, "countersign": scan every Stake of yours where a bench stands: the commander's countersign.
+  11, "clear doubt": scan each Stake of yours in doubt that the route passes, which clears it, while a Stake of yours is in doubt.
 
 first.watch  First Watch
-  Builds, guards its core and vouches for it, and raids nobody. Weakness: an opponent that builds faster is never set back.
+  Builds, guards its core, vouches for it and pledges it for the Stakes around it, and raids nobody. Weakness: an opponent that builds faster is never set back.
   1, "the Spire": queue the Resonance Spire at the core.
-  2, "what is worth the time": fund the cards below together, the one worth most for its time first.
-  2.1, "guard the core": place a Defend post beside the core.
-  2.2, "look again": place a Survey post beside the core.
-  2.3, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
-  2.4, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
-  2.5, "tap vents": tap a vent a beacon of yours covers.
-  2.6, "step out": place a stepping stone toward ground further out.
-  3, "a home Sentry": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.
-  4, "trust the core": vouch for the core by hand, at the Sentry's visit.
+  2, "send scouts": place a Survey post beside the core, the one worth most for its time.
+  3, "what is worth the time": fund the cards below together, the one worth most for its time first.
+  3.1, "guard the core": place a Defend post beside the core.
+  3.2, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
+  3.3, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
+  3.4, "tap vents": tap a vent a beacon of yours covers.
+  3.5, "step out": place a stepping stone toward ground further out.
+  4, "a home Sentry": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.
+  5, "trust the core": vouch for the core by hand, at the visits that install rotes there.
+  6, "pledge the core": underwrite the core once your hand has vouched it, so the entered Stakes in its holding are vouched with no walk.
+  7, "arm the guns": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.
 
 network  Network
-  Vouches for its core and puts it on the roll beside the nearest Stake, joined by buried cable; its Sentry runs the marking rote once on the roll. Weakness: its marks reach only other Sentries on its network, and it raises one, so they reach nobody; and a cut sets its Stake apart.
+  Vouches for its core, pledges it for the Stakes around it, and puts it on the roll beside the nearest Stake, joined by buried cable; its Sentry runs the marking rote once on the roll. Weakness: its marks reach only other Sentries on its network, and it raises one, so they reach nobody; and a cut sets its Stake apart.
   1, "a marking Sentry": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched, then sentry.mark once commissioned.
-  2, "trust the core": vouch for the core by hand, at the Sentry's visit.
-  3, "the network": put the core and the Stake nearest it on your roll, joined by buried cable.
-  4, "the Spire": queue the Resonance Spire at the core.
-  5, "what is worth the time": fund the cards below together, the one worth most for its time first.
-  5.1, "guard the core": place a Defend post beside the core.
-  5.2, "look again": place a Survey post beside the core.
-  5.3, "raid": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see.
-  5.4, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
-  5.5, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
-  5.6, "tap vents": tap a vent a beacon of yours covers.
-  5.7, "step out": place a stepping stone toward ground further out.
+  2, "trust the core": vouch for the core by hand, at the visits that install rotes there.
+  3, "pledge the core": underwrite the core once your hand has vouched it, so the entered Stakes in its holding are vouched with no walk.
+  4, "the network": put the core and the Stake nearest it on your roll, joined by buried cable.
+  5, "the Spire": queue the Resonance Spire at the core.
+  6, "send scouts": place a Survey post beside the core, the one worth most for its time.
+  7, "what is worth the time": fund the cards below together, the one worth most for its time first.
+  7.1, "guard the core": place a Defend post beside the core.
+  7.2, "raid": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see.
+  7.3, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
+  7.4, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
+  7.5, "tap vents": tap a vent a beacon of yours covers.
+  7.6, "step out": place a stepping stone toward ground further out.
+  8, "arm the guns": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.
+  9, "prove at home": raise a Proving House on the judgement line at the core.
+  10, "countersign": scan every Stake of yours where a bench stands: the commander's countersign.
 
 raider  Raider
   Weighs a raid before it builds, and funds one when a raid is worth its time; builds with what is left. Weakness: it guards nothing, so its own core stands open to a counter-raid.
   1, "raid first": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see, the one worth most for its time.
-  2, "find them and build": fund the cards below together, the one worth most for its time first.
-  2.1, "look again": place a Survey post beside the core.
-  2.2, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
-  2.3, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
-  2.4, "tap vents": tap a vent a beacon of yours covers.
-  2.5, "step out": place a stepping stone toward ground further out.
-  3, "the Spire": queue the Resonance Spire at the core.
+  2, "send scouts": place a Survey post beside the core, the one worth most for its time.
+  3, "build with the rest": fund the cards below together, the one worth most for its time first.
+  3.1, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
+  3.2, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
+  3.3, "tap vents": tap a vent a beacon of yours covers.
+  3.4, "step out": place a stepping stone toward ground further out.
+  4, "the Spire": queue the Resonance Spire at the core.
+
+sapper  Sapper
+  Builds and scouts for four rounds, then sends its commander to strip an enemy Sentry it has seen, once a match at most. Weakness: it guards nothing, so while its commander is away its own home is unwatched.
+  1, "send scouts": place a Survey post beside the core, the one worth most for its time.
+  2, "build with the rest": fund the cards below together, the one worth most for its time first.
+  2.1, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
+  2.2, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
+  2.3, "tap vents": tap a vent a beacon of yours covers.
+  2.4, "step out": place a stepping stone toward ground further out.
+  3, "strip a Sentry": strip an enemy Sentry you have seen, an outpost's before a core's: it runs its basic rote until its own commander mends it, while the round is exactly 5.
+  4, "the Spire": queue the Resonance Spire at the core.

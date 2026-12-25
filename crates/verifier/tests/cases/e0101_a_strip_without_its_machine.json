@@ -1,0 +1,38 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "gun",
+        "interface": {
+          "beacon": {
+            "beacon_id": "e_01"
+          },
+          "rows": [
+            {
+              "tamper": {
+                "act": "STRIP_MACHINE"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

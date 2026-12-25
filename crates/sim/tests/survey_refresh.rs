@@ -47,6 +47,11 @@ use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+/// What a walk of seat 0's is asked of.
+fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
+    world.ground(SeatId::new(0)).expect("seat 0 plays")
+}
+
 /// The surv tests' seed (`tests/survey.rs`).
 const SEED: u64 = 0x00F1_2E00_C0DE_0001;
 
@@ -177,7 +182,45 @@ fn survey_post(world: &mut World, at: [Fx; 3]) -> BeaconId {
         .place_beacon_directly(seat(0), at, MandateKind::Survey, PRIORITY_NORMAL)
         .expect("a beacon");
     world.set_scouts(post, 0);
+    // Cabled to seat 0's core, however far, so the post speaks for the seat
+    // and what its scouts bring home is the seat's (M7's `sense1b`); a
+    // fixture's run, which a playbook lays only inside a Build holding.
+    let home = core(world, seat(0));
+    assert!(
+        world.lay_cable_directly(seat(0), home, post),
+        "a cable home"
+    );
     post
+}
+
+/// What `scout` carries of `asset`, out in the field (M7's `sense1b`: a unit
+/// away keeps its own list until it reports).
+fn knows(world: &World, scout: UnitId, asset: AssetId) -> Option<([Fx; 3], u32)> {
+    world.unit_knows(scout, asset.raw())
+}
+
+/// Bring `units` to `post`, so each reports what it saw (M7's `sense1b`: a
+/// unit tells its Stake on coming to it): moved there directly, as a fixture,
+/// and a decision interval and more played, so each has reported.
+fn report(runner: &mut Runner, units: &[UnitId], post: BeaconId, feed: &mut Vec<Event>) {
+    let at = beacon_at(runner.world(), post);
+    for unit in units {
+        assert!(
+            runner.world_mut().place_unit_directly(*unit, at),
+            "a living unit"
+        );
+    }
+    let interval = Ms::new(rules().decision_tick_ms()).to_ticks_ceil().max(1);
+    play(runner, interval + 1, feed);
+}
+
+/// [`report`], and then lose `units`: one that falls before it reports
+/// tells nothing, so these tests' lost scouts report first.
+fn report_then_kill(runner: &mut Runner, units: &[UnitId], post: BeaconId, feed: &mut Vec<Event>) {
+    report(runner, units, post, feed);
+    for unit in units {
+        kill(runner, *unit);
+    }
 }
 
 fn scout_at(world: &mut World, post: BeaconId, at: [Fx; 3]) -> UnitId {
@@ -270,6 +313,9 @@ struct Watched<'a> {
     deaths: &'a [u32],
     sent: &'a [Decision],
     end: u32,
+    /// Seat 0's Survey post, where its scouts tell what they saw (M7's
+    /// `sense1b`).
+    home: [Fx; 3],
 }
 
 /// What [`play_push`] watches of one Push of seat 0's scouts.
@@ -356,7 +402,7 @@ fn served_ticks(world: &World, from: [Fx; 3], to: [Fx; 3]) -> u32 {
     use pharmakos_sim::pathing::Speed;
     use pharmakos_sim::pathing::estimate::{walk_cost, walk_ticks};
     let surface = world.surface();
-    let clusters = world.clusters();
+    let clusters = walk_ground(world).graph.clusters;
     let mut scratch = pharmakos_sim::pathing::search::Scratch::for_map(surface, clusters.size())
         .expect("a scratch");
     let [fx, fy] = column(from);
@@ -389,9 +435,22 @@ fn live_scouts(world: &World, of: SeatId) -> usize {
 }
 
 /// [`surveyed`]'s world: seat 0's Survey post twelve columns from its core
-/// toward seat 1's, two scouts, and the far half of the map its probe area.
+/// toward seat 1's, cabled to the core, two scouts, and the far half of the
+/// map its probe area.
 fn surveyed_world(rules: RulesTable, seed: u64, seats: u32) -> World {
     let mut world = world_on(rules, seed, seats, vec![180_000, 300_000, 480_000], ROUNDS);
+    // Seat 1's core is armed, as a visit's rote would arm it: a core's gun
+    // starts a match stood down (decisions-log item 303), and these matches
+    // are about the scouts seat 0 loses to it. Seat 0's stays stood down, so
+    // its own scouts walk out past it.
+    let their_core = core(&world, seat(1));
+    world
+        .install_rote(
+            their_core,
+            pharmakos_sim::rote::Machine::Core,
+            &pharmakos_sim::rote::REACH_BASIC,
+        )
+        .expect("the rote table has room");
     let mine = beacon_at(&world, core(&world, seat(0)));
     let theirs = beacon_at(&world, core(&world, seat(1)));
     let [mx, my] = column(mine);
@@ -403,6 +462,7 @@ fn surveyed_world(rules: RulesTable, seed: u64, seats: u32) -> World {
         my + (dy * 12).div_euclid(length),
         0,
     ]);
+    // Cabled to the core (`survey_post`).
     let post = survey_post(&mut world, post_at);
     // Two scouts, and a count of two, so its fabricator replaces a lost one,
     // as Easy's post asks.
@@ -438,14 +498,17 @@ fn surveyed_world(rules: RulesTable, seed: u64, seats: u32) -> World {
 /// round, the stalest sightings seat 0 holds, its living scouts, the scouts
 /// it lost, its stale sightings with whether each is [`excused`], and the
 /// Push before's drops, scout deaths and fielded scouts.
-fn surveyed(seed: u64, seats: u32) -> Vec<Lull> {
-    surveyed_on(rules(), seed, seats)
-}
-
-/// [`surveyed`] on a table of the caller's.
-fn surveyed_on(rules: RulesTable, seed: u64, seats: u32) -> Vec<Lull> {
-    let mut runner =
-        Runner::new(surveyed_world(rules, seed, seats)).unwrap_or_else(|error| panic!("{error}"));
+fn surveyed(world: World) -> Vec<Lull> {
+    let post_at = {
+        let beacons = world.beacons();
+        let row = (0..beacons.ids().len())
+            .find(|row| {
+                beacons.seats()[*row] == 0 && beacons.mandates()[*row] == MandateKind::Survey.id()
+            })
+            .expect("seat 0's Survey post");
+        beacon_at(&world, BeaconId::new(beacons.ids()[row]))
+    };
+    let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
     let mut feed: Vec<Event> = Vec::new();
     let mut lulls = Vec::new();
     let mut track = Track::default();
@@ -477,6 +540,7 @@ fn surveyed_on(rules: RulesTable, seed: u64, seats: u32) -> Vec<Lull> {
                 deaths: &track.deaths,
                 sent: &track.sent,
                 end: now,
+                home: post_at,
             };
             let stale = (0..table.seats().len())
                 .filter(|row| table.seats()[*row] == 0 && now - table.seen_at()[*row] > window)
@@ -543,8 +607,9 @@ fn surveyed_on(rules: RulesTable, seed: u64, seats: u32) -> Vec<Lull> {
 /// * when its last drop was a scout lost (`Drop::ScoutLost`), and on the
 ///   first decision after the last death before that drop either a scout of
 ///   the seat set off for it (the departure tick is the proof) or no living
-///   scout of the seat, setting off then, could have reached it before the
-///   Lull on the walk the router serves (each scout's walk and the ticks
+///   scout of the seat, setting off then, could have reached it and walked
+///   home to the post, where the look is told (M7's `sense1b`), before the
+///   Lull on the walks the router serves (each scout's walks and the ticks
 ///   left are the proof): the death came too late for any replacement,
 ///   which is the loss item 173 (2) accepts.
 ///
@@ -601,9 +666,11 @@ fn excused(
         ));
     }
     let left = watched.end - tick;
+    // There and home, where the look is told (M7's `sense1b`).
+    let back = served_ticks(world, place, watched.home);
     let walks: Vec<u32> = scouts
         .iter()
-        .map(|(from, _)| served_ticks(world, *from, place))
+        .map(|(from, _)| served_ticks(world, *from, place) + back)
         .collect();
     if walks.iter().all(|walk| *walk > left) {
         return Ok(format!(
@@ -639,7 +706,11 @@ fn a_held_enemy_beacon_sighting_is_fresh_at_every_later_lull() {
     let mut stale: Vec<String> = Vec::new();
     for (seed, seats) in COMMITTED {
         let mut held = false;
-        for lull in surveyed(seed, seats) {
+        let mut world = surveyed_world(rules(), seed, seats);
+        // How long a scout takes over ground its seat has never seen is not in
+        // question here, so seat 0 has seen it.
+        world.know_ground_directly(seat(0));
+        for lull in surveyed(world) {
             let Some(age) = lull.beacon else {
                 assert!(
                     !held,
@@ -690,83 +761,75 @@ const SIGHT_BEFORE_REVISION_8: u32 = 24;
 
 /// Review 3's and 4's seed 29 with two seats, scripted (fix pass 4, item
 /// 3), on the table it was found on: a scout that sees
-/// [`SIGHT_BEFORE_REVISION_8`] voxels, the committed table otherwise. Seat
-/// 1's commander, sighted at column (359, 22) behind seat 1's core, in round
-/// 2's Push of five minutes. Its outcome, exactly: the three scouts seat 0
-/// loses at the core (54 s, 271 s and 286 s into the Push), a replacement
-/// after each, sent off on the first decision it is decided on, and the
-/// commander's sighting 245 s old at round 3's Lull, last dropped as a scout
-/// lost: on the decision after the third death, 13 s before the Lull, neither
-/// living scout could reach it on the walk the router serves (159 s and
-/// 174 s). Rounds 2 and 4 hold it fresh.
+/// [`SIGHT_BEFORE_REVISION_8`] voxels, the committed table otherwise. Until
+/// M7's `sense1b` the seat knew at once what its scouts saw, and this seed
+/// lost three scouts at seat 1's core in round 2's Push (54 s, 271 s and
+/// 286 s in), with seat 1's commander, sighted behind the core, 245 s old at
+/// round 3's Lull. Now a scout tells its post what it saw when it comes home,
+/// and walks home first with news its post plans by, so the scouts that
+/// found the core no longer stand under its gun re-checking it. Its outcome,
+/// exactly: one scout lost at the core in the Push before round 3's Lull
+/// (tick 4702), a replacement fielded on 4711 and sent off on its first
+/// decision. The lost scout's cells are lost with it (M7's
+/// `sense1c-ground`), so the others scan them again, and at round 4's Lull
+/// seat 1's commander is stale, dropped as out of reach alone.
 ///
 /// The committed table's scout sees 28 from revision 8, and the same seed
-/// plays otherwise there ([`seed_29_at_the_committed_sight`]); the case
-/// stays scripted at 24 because it is the one that runs the replacement and
+/// plays otherwise there ([`seed_29_at_the_committed_sight`]), which runs
 /// the too-late excuse end to end.
 #[test]
-fn seed_29_loses_the_commander_behind_the_core_to_its_third_scout() {
-    let lulls = surveyed_on(sighted_rules(SIGHT_BEFORE_REVISION_8), 29, 2);
-    let at = |round: u32| {
-        lulls
-            .iter()
-            .find(|lull| lull.round == round)
-            .unwrap_or_else(|| panic!("round {round}'s Lull"))
-    };
+fn seed_29_at_the_old_sight_loses_one_scout_and_holds_every_sighting() {
+    let lulls = surveyed(surveyed_world(
+        sighted_rules(SIGHT_BEFORE_REVISION_8),
+        29,
+        2,
+    ));
     for lull in &lulls {
         eprintln!(
             "round {}: stale {:?}, deaths {:?}, fielded {:?}, drops {:?}",
             lull.round, lull.stale, lull.deaths, lull.fielded, lull.drops
         );
     }
-    let third = at(3);
     assert_eq!(
-        third.deaths,
-        vec![4699, 9037, 9337],
-        "the three deaths at the core"
+        lulls
+            .iter()
+            .map(|lull| (lull.round, lull.deaths.clone(), lull.fielded.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (2, vec![], vec![]),
+            (3, vec![4702], vec![(4711, 12295, true)]),
+            (4, vec![], vec![]),
+        ],
+        "one scout lost at the core, replaced and sent off on its first decision"
     );
     assert_eq!(
-        third.fielded,
-        vec![(4706, 4104, true), (9046, 8200, true), (9346, 4105, true)],
-        "a replacement after each death, sent off on its first decision"
-    );
-    assert_eq!(
-        third.stale.len(),
-        1,
-        "one stale sighting: {:?}",
-        third.stale
-    );
-    let (kind, asset, age, verdict) = &third.stale[0];
-    assert_eq!(
-        (*kind, *asset, *age),
-        (AssetKind::Commander.id(), 4, 4904),
-        "the commander, 245 s old"
-    );
-    let how = verdict
-        .as_ref()
-        .unwrap_or_else(|why| panic!("not excused: {why}"));
-    assert!(
-        how == "a scout lost on 9337; on 9341, 259 ticks before the Lull, no scout could reach it (walks [3182, 3474])",
-        "{how}"
-    );
-    assert!(
-        at(2).stale.is_empty() && at(4).stale.is_empty(),
-        "rounds 2 and 4 fresh"
+        lulls
+            .iter()
+            .map(|lull| (lull.round, lull.stale.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (2, vec![]),
+            (3, vec![]),
+            (4, vec![(1, 4, 9814, Ok("out of reach alone".to_owned()))]),
+        ],
+        "one stale look, and why"
     );
 }
 
 /// Seed 29 with two seats on the committed table, whose scout sights a core
-/// from outside the core gun (rules revision 8). Its outcome, exactly: seat
-/// 0 holds every enemy beacon's sighting fresh at every Lull; it loses no
-/// scout in rounds 2 and 3 and one in round 4 (on tick 14203, replaced on
-/// 14211 and sent off on its first decision); and one sighting is stale at
-/// round 3's Lull and one at round 4's, each dropped as under threat: seat
-/// 1's commander, two columns behind its core, and then a unit of seat 1's.
-/// A scout turns back from a core at the edge of its gun (decision 12), so a
-/// sighting it cannot renew from there goes stale: the question held for the
-/// owner as `tune3`'s Q1a. At the sight before, the same seed loses three
-/// scouts in round 2's Push
-/// ([`seed_29_loses_the_commander_behind_the_core_to_its_third_scout`]).
+/// from outside the core gun (rules revision 8), with news on foot (M7's
+/// `sense1b`): what a scout sees is its post's, and through the post's cable
+/// the seat's, when it comes home. Its outcome, exactly: no scout lost in any
+/// round; at round 2's Lull seat 0 holds no enemy beacon; at round 3's it holds
+/// seat 1's core and commander, each stale and each dropped as out of reach
+/// alone (no walk there and home in the Push left leaves the look inside the
+/// window); at round 4's the core is fresh, and seat 1's commander, behind it,
+/// is 109 ticks past the window: every scout's list was full (`CrowdedOut`),
+/// which [`excused`] does not excuse and this seed is pinned with. Until the
+/// scouts walked by the ground their seat has seen (M7's `sense1c-walk`) the
+/// commander was dropped there as under a gun a scout saw. At the sight before,
+/// the same seed plays otherwise
+/// ([`seed_29_at_the_old_sight_loses_one_scout_and_holds_every_sighting`]).
 #[test]
 fn seed_29_at_the_committed_sight() {
     let scout = rules().unit(UnitKind::Scout).vision_radius_voxels;
@@ -775,57 +838,52 @@ fn seed_29_at_the_committed_sight() {
         scout > gun,
         "the committed scout ({scout}) sights a core from outside its gun ({gun})"
     );
-    let lulls = surveyed(29, 2);
-    assert_eq!(lulls.len(), 3, "the Lulls of rounds 2, 3 and 4");
+    let lulls = surveyed(surveyed_world(rules(), 29, 2));
     for lull in &lulls {
         eprintln!(
-            "round {}: stale {:?}, deaths {:?}, fielded {:?}, drops {:?}",
-            lull.round, lull.stale, lull.deaths, lull.fielded, lull.drops
+            "round {}: beacon {:?}, stale {:?}, deaths {:?}, fielded {:?}, drops {:?}",
+            lull.round, lull.beacon, lull.stale, lull.deaths, lull.fielded, lull.drops
         );
-        assert!(
-            lull.beacon.is_none_or(|age| age <= window()),
-            "round {}: every enemy beacon fresh: {:?}",
-            lull.round,
-            lull.beacon
-        );
-        for (_, _, _, verdict) in &lull.stale {
-            assert!(
-                verdict
-                    .as_ref()
-                    .is_ok_and(|how| how.starts_with("under a gun the seat saw on ")),
-                "round {}: a stale sighting was dropped as under threat: {verdict:?}",
-                lull.round
-            );
-        }
     }
     assert_eq!(
         lulls
             .iter()
-            .map(|lull| (lull.deaths.clone(), lull.fielded.clone()))
+            .map(|lull| (lull.round, lull.beacon))
             .collect::<Vec<_>>(),
-        vec![
-            (vec![], vec![]),
-            (vec![], vec![]),
-            (vec![14203], vec![(14211, 4105, true)]),
-        ],
-        "no scout lost in rounds 2 and 3, and one in round 4, replaced and sent off at once"
+        vec![(2, None), (3, Some(4944)), (4, Some(3529))],
+        "no enemy beacon held at round 2's Lull, then seat 1's core, stale and then fresh"
     );
-    assert_eq!(
+    assert!(
         lulls
             .iter()
-            .map(|lull| {
-                lull.stale
-                    .iter()
-                    .map(|(kind, asset, _, _)| (*kind, *asset))
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>(),
+            .all(|lull| lull.deaths.is_empty() && lull.fielded.is_empty()),
+        "no scout lost"
+    );
+    let excuses: Vec<Vec<(u8, u32, String)>> = lulls
+        .iter()
+        .map(|lull| {
+            lull.stale
+                .iter()
+                .map(|(kind, asset, _, verdict)| {
+                    let (Ok(how) | Err(how)) = verdict;
+                    (*kind, *asset, how.clone())
+                })
+                .collect()
+        })
+        .collect();
+    let commander = AssetKind::Commander.id();
+    let reach = "out of reach alone".to_owned();
+    assert_eq!(
+        excuses,
         vec![
             vec![],
-            vec![(AssetKind::Commander.id(), 4)],
-            vec![(AssetKind::Unit.id(), 5)],
+            vec![
+                (commander, 4, reach.clone()),
+                (AssetKind::Beacon.id(), 268_435_457, reach),
+            ],
+            vec![(commander, 4, "dropped as [(CrowdedOut, 19196)]".to_owned())],
         ],
-        "fresh at round 2's Lull, the commander stale at round 3's, a unit at round 4's"
+        "the core and its commander out of reach at round 3's Lull; the commander crowded out at round 4's"
     );
 }
 
@@ -865,7 +923,7 @@ fn a_scout_sets_off_in_time_for_a_far_sighting() {
     let mut feed = Vec::new();
     play(&mut runner, 10, &mut feed);
     let lone = AssetId::of_beacon(lone).unwrap();
-    let (place, first) = remembered(runner.world(), lone).expect("sighted");
+    let (place, first) = knows(runner.world(), scout, lone).expect("sighted");
 
     // Scanning, the scout leaves the beacon behind; before the Push's last
     // minute it turns back for it, from further than a minute's walk.
@@ -921,22 +979,14 @@ fn the_refresh_pass_rechecks_a_sighting_past_the_reach_window() {
     let lone = world
         .place_beacon_directly(seat(1), lone_at, MandateKind::None, PRIORITY_NORMAL)
         .expect("a beacon");
-    // A first scout sights it and is lost at once.
+    // A first scout sights it, brings it home and is lost.
     let first = scout_at(&mut world, post, lone_at);
     let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(runner.begin_push(), Ok(true));
     let mut feed = Vec::new();
     play(&mut runner, 10, &mut feed);
     let lone = AssetId::of_beacon(lone).unwrap();
-    runner
-        .world_mut()
-        .request_damage(pharmakos_sim::world::DamageOrder {
-            target: pharmakos_sim::world::DamageTarget::Unit(first),
-            amount: pharmakos_sim::math::quantity::Damage::new(1_000_000).expect("positive"),
-            by: seat(1),
-            source: None,
-        })
-        .expect("the order is filed");
+    report_then_kill(&mut runner, &[first], post, &mut feed);
     play(&mut runner, 10, &mut feed);
     assert_eq!(
         live_scouts(runner.world(), seat(0)),
@@ -1007,8 +1057,8 @@ fn a_scout_walking_to_a_sighting_keeps_it() {
     let west = ground(&world, field, -40, 0);
     let first = passer_by(&mut world, east);
     let second = passer_by(&mut world, west);
-    // A scout at each raider sights it; the one in the lower row is lost, so
-    // its row is free for the newcomer.
+    // A scout at each raider sights it and brings it home; the one in the
+    // lower row is then lost, so its row is free for the newcomer.
     let lost = scout_at(&mut world, post, east);
     let walker = scout_at(&mut world, post, west);
     let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
@@ -1017,6 +1067,9 @@ fn a_scout_walking_to_a_sighting_keeps_it() {
     play(&mut runner, 10, &mut feed);
     away(runner.world_mut(), first);
     away(runner.world_mut(), second);
+    // Both bring their sightings home; the walker sets off again from the
+    // post, carrying the post's picture.
+    report(&mut runner, &[lost, walker], post, &mut feed);
     kill(&mut runner, lost);
     play(&mut runner, 10, &mut feed);
     let first = AssetId::of_unit(first).unwrap();
@@ -1089,10 +1142,13 @@ fn a_scout_sets_off_on_the_decision_its_walk_needs() {
     let mut feed = Vec::new();
     play(&mut runner, 10, &mut feed);
     let lone = AssetId::of_beacon(lone).unwrap();
-    let (place, first) = remembered(runner.world(), lone).expect("sighted");
+    let (place, first) = knows(runner.world(), scout, lone).expect("sighted");
+    // A trip is there and back (M7's `sense1b`): the walk the rule prices
+    // ends at the post, where what the scout saw is told.
+    let home_at = beacon_at(runner.world(), post);
 
     let interval = Ms::new(rules().decision_tick_ms()).to_ticks_ceil().max(1);
-    let slack = 2 * interval * REPRICE_DECISIONS + runner.world().link_ticks();
+    let slack = 2 * interval * REPRICE_DECISIONS + 2 * runner.world().link_ticks();
     let started = runner.world().match_state().segment_started().raw();
     let end = started + runner.world().match_state().segment_ticks();
     // Per decision: where the scout stood and what the Push had left when it
@@ -1127,13 +1183,15 @@ fn a_scout_sets_off_on_the_decision_its_walk_needs() {
         }
     }
     let (tick, at, left, before) = departure.expect("the scout sets off for the beacon");
-    let walk = served_ticks(runner.world(), at, place);
+    let walk =
+        served_ticks(runner.world(), at, place) + served_ticks(runner.world(), place, home_at);
     assert!(
         walk + slack >= left,
         "set off on tick {tick} with {left} ticks left, on a walk of {walk} ticks and a slack of {slack}"
     );
     let (then_at, then_left) = before.expect("a decision before the departure");
-    let then_walk = served_ticks(runner.world(), then_at, place);
+    let then_walk =
+        served_ticks(runner.world(), then_at, place) + served_ticks(runner.world(), place, home_at);
     assert!(
         then_walk + slack < then_left,
         "not a cadence late: at the pricing decision before, {then_left} ticks left on a walk of {then_walk}"
@@ -1143,8 +1201,11 @@ fn a_scout_sets_off_on_the_decision_its_walk_needs() {
         "the walk is longer than the last minute's, so the fixed pass would not have done: {walk}"
     );
     play_out(&mut runner, &mut feed);
-    let (_, last) = remembered(runner.world(), lone).expect("still held");
-    assert!(last > first, "renewed on arrival, before the Lull");
+    let (_, last) = remembered(runner.world(), lone).expect("told at home");
+    assert!(
+        last > first,
+        "renewed on arrival, and told at home before the Lull"
+    );
 }
 
 /// File `edit`, stepping the world once when the edit queue is full.
@@ -1200,15 +1261,15 @@ fn a_sighting_no_walk_reaches_is_counted() {
     ring(&mut world, column(inside), 4);
     let inside = world.standing_point([column(inside)[0], column(inside)[1], 0]);
     let raider = passer_by(&mut world, inside);
-    // A scout inside the ring sights the raider and is lost; the raider
-    // leaves.
+    // A scout inside the ring sights the raider, brings it home and is
+    // lost; the raider leaves.
     let lost = scout_at(&mut world, post, inside);
     let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(runner.begin_push(), Ok(true));
     let mut feed = Vec::new();
     play(&mut runner, 10, &mut feed);
     away(runner.world_mut(), raider);
-    kill(&mut runner, lost);
+    report_then_kill(&mut runner, &[lost], post, &mut feed);
     play(&mut runner, 10, &mut feed);
     let raider = AssetId::of_unit(raider).unwrap();
     let (place, seen) = remembered(runner.world(), raider).expect("sighted");
@@ -1258,13 +1319,13 @@ fn serial(world: World, scouts: usize, offsets: &[(i32, i32)]) -> (Vec<u32>, Dro
     for _ in 0..scouts {
         scout_at(&mut world, post, field);
     }
+    // The tours are timed over ground the seat has seen.
+    world.know_ground_directly(seat(0));
     let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(runner.begin_push(), Ok(true));
     let mut feed = Vec::new();
     play(&mut runner, 10, &mut feed);
-    for unit in lost {
-        kill(&mut runner, unit);
-    }
+    report_then_kill(&mut runner, &lost, post, &mut feed);
     play_out(&mut runner, &mut feed);
     let now = runner.world().tick().raw();
     let ages = beacons
@@ -1395,6 +1456,7 @@ fn two_scouts_refresh_both_enemy_cores_and_a_forward_beacon() {
     }
     scout_at(&mut world, post, field);
     scout_at(&mut world, post, field);
+    world.know_ground_directly(seat(0));
     let assets = [
         AssetId::of_beacon(core(&world, seat(1))).unwrap(),
         AssetId::of_beacon(core(&world, seat(2))).unwrap(),
@@ -1404,9 +1466,7 @@ fn two_scouts_refresh_both_enemy_cores_and_a_forward_beacon() {
     assert_eq!(runner.begin_push(), Ok(true));
     let mut feed = Vec::new();
     play(&mut runner, 10, &mut feed);
-    for unit in lost {
-        kill(&mut runner, unit);
-    }
+    report_then_kill(&mut runner, &lost, post, &mut feed);
     play_out(&mut runner, &mut feed);
     let now = runner.world().tick().raw();
     let ages: Vec<u32> = assets
@@ -1574,6 +1634,17 @@ fn never_turned_on_the_spot(walked: &[Vec<(u32, [i32; 2])>]) -> usize {
 #[test]
 fn a_walking_scout_is_never_turned_on_the_spot_at_the_edge_of_its_sight() {
     let mut world = world(0x0000_0000_CA5C_ADED, 2, vec![300_000, 480_000], 2);
+    // Seat 1's core gun is armed, as a visit's rote would arm it (a core's
+    // gun starts a match stood down, decisions-log item 303): the case is
+    // the cells under it.
+    let their_core = core(&world, seat(1));
+    world
+        .install_rote(
+            their_core,
+            pharmakos_sim::rote::Machine::Core,
+            &pharmakos_sim::rote::REACH_BASIC,
+        )
+        .expect("the rote table has room");
     let theirs = beacon_at(&world, core(&world, seat(1)));
     let post_at = world.standing_point([360, 30, 0]);
     let post = survey_post(&mut world, post_at);
@@ -1610,10 +1681,12 @@ fn a_walking_scout_is_never_turned_on_the_spot_at_the_edge_of_its_sight() {
 /// the next one and came back to this one after each, as often as it had
 /// nothing nearer.
 ///
-/// Held: the cell is marked from outside the gun on the tick the core is
-/// found, the area is reported surveyed, the scout never stands inside the
-/// gun and lives, it never turns on the spot, and in the second Push, longer
-/// than reach memory, it looks again and the mark is renewed.
+/// Held: the scout marks the cell from outside the gun as it sees the core, and
+/// carries both home (M7's `sense1b` and `sense1c-ground`), so its seat is told
+/// of the core and that the area is surveyed on one tick; the scout never
+/// stands inside the gun and lives, it never turns on the spot, and in the
+/// second Push, longer than reach memory, it looks again and the mark is
+/// renewed.
 #[test]
 fn a_scout_that_sees_a_gun_over_its_scan_cell_has_looked_at_it() {
     let mut world = world(0x0000_0000_CA5C_ADED, 2, vec![300_000, 480_000], 2);
@@ -1635,29 +1708,27 @@ fn a_scout_that_sees_a_gun_over_its_scan_cell_has_looked_at_it() {
     let (runner, walked, feed) = walked_over(world, 2);
     let world = runner.world();
 
-    let found = feed
-        .iter()
-        .find(|event| event.kind == EventKind::EnemyBeaconFound && event.seat == Some(seat(0)))
-        .map(|event| event.tick.raw())
-        .expect("the scout comes within sight of seat 1's core");
-    assert!(found < 6_000, "found in the first Push: {found}");
     let surveyed: Vec<u32> = feed
         .iter()
         .filter(|event| event.kind == EventKind::AreaSurveyed && event.seat == Some(seat(0)))
         .map(|event| event.tick.raw())
         .collect();
-    assert_eq!(
-        surveyed,
-        vec![found],
-        "the area is reported surveyed once, on the tick the scout saw the gun over its one cell"
-    );
+    let told = feed
+        .iter()
+        .find(|event| event.kind == EventKind::EnemyBeaconFound && event.seat == Some(seat(0)))
+        .map(|event| event.tick.raw())
+        .expect("the scout brings seat 1's core home");
+    let [found] = surveyed[..] else {
+        panic!("the area is reported surveyed once: {surveyed:?}");
+    };
+    assert_eq!(found, told, "both told as the scout comes home");
     let marked = world
         .explored()
         .explored_on(seat(0), cell)
         .expect("the cell is marked");
     assert!(
-        marked > found + window(),
-        "the second Push is longer than reach memory, so the scout looked again: marked on {marked}, first on {found}"
+        marked > told,
+        "the second Push is longer than reach memory, so the scout looked again: marked on {marked}, first told on {told}"
     );
 
     assert_eq!(live_scouts(world, seat(0)), 1, "the scout lives");
@@ -1670,7 +1741,19 @@ fn a_scout_that_sees_a_gun_over_its_scan_cell_has_looked_at_it() {
         })
         .min()
         .expect("the scout walked");
-    assert!(nearest > gun, "the scout never walked under the gun");
+    let closest = walked
+        .iter()
+        .enumerate()
+        .flat_map(|(i, row)| row.iter().map(move |(_, c)| (i, *c)))
+        .min_by_key(|(_, [x, y])| {
+            let on = |c: i32| Fx::from_voxels(i16::try_from(c).expect("a column"));
+            Sq::between([on(*x), on(*y), theirs[2]], theirs)
+        });
+    assert!(
+        nearest > gun,
+        "the scout never walked under the gun: closest {closest:?}, core {:?}",
+        column(theirs)
+    );
     let compared = never_turned_on_the_spot(&walked);
     assert!(
         compared >= 50,

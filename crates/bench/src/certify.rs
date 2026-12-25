@@ -915,8 +915,13 @@ mod tests {
             calls_per_case: plan_calls,
             pooled: summary(each * cases),
             budget: summary(each),
-            cards: summary(each),
-            sentries: summary(each),
+            beside: quick::BESIDE_BUDGET_CASES
+                .into_iter()
+                .map(|name| quick::AtBudget {
+                    name,
+                    summary: summary(each),
+                })
+                .collect(),
             slowest: (String::new(), 1),
         }
     }

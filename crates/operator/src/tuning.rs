@@ -131,7 +131,9 @@ pub(crate) struct Tuning {
     /// plus that many `units.raider.cost_dollars`).
     pub(crate) raid_cost_dollars: i64,
     /// `verifier.reach_memory_ms`: how long a sighting stays fresh, the
-    /// window an Attack target's sighting must fall inside (E0418).
+    /// window a commander target's sighting must fall inside (E0418) and the
+    /// one Easy names a beacon target inside (the Ledger warns past it,
+    /// `W0720`; M7's `reach1`).
     pub(crate) reach_memory_ms: i64,
     /// What a Survey post spends, whole $: its beacon and the scouts it
     /// fields (`structures.beacon.cost_dollars` plus
@@ -156,6 +158,15 @@ pub(crate) struct Tuning {
     pub(crate) sentry_cost_dollars: i64,
     /// `structures.sentry.draw_kw`: what it draws once it stands.
     pub(crate) sentry_draw_kw: i64,
+    /// `structures.proving_house.cost_dollars`: what a House takes from the
+    /// treasury when its target is paid for (M5's `study3`; [`crate::house`]).
+    pub(crate) house_cost_dollars: i64,
+    /// `structures.proving_house.draw_kw`: what it draws once it stands.
+    pub(crate) house_draw_kw: i64,
+    /// `commander.interface_range_voxels`: how far from a Stake the
+    /// commander may work on it, which bounds what a route passes
+    /// ([`crate::tamper`]).
+    pub(crate) interface_range_voxels: u16,
     /// `structures.sentry.weapon.range_voxels`: how far its gun reaches,
     /// which bounds what Easy reads of its arc ([`crate::sentry`]).
     pub(crate) sentry_range_voxels: i64,
@@ -192,6 +203,7 @@ struct Threats {
     survey_post: u64,
     resonance_spire: u64,
     sentry: u64,
+    proving_house: u64,
 }
 
 impl Threats {
@@ -223,6 +235,7 @@ impl Threats {
             survey_post: structure("survey_post", structures.survey_post)?,
             resonance_spire: structure("resonance_spire", structures.resonance_spire)?,
             sentry: structure("sentry", structures.sentry)?,
+            proving_house: structure("proving_house", structures.proving_house)?,
         })
     }
 }
@@ -357,6 +370,12 @@ pub(crate) struct Times {
     pub(crate) recycle_structure: i64,
     /// `press_vouch_ms` (S4's slice 2).
     pub(crate) press_vouch: i64,
+    /// `set_kin_tag_ms` (M5's `study1k`).
+    pub(crate) set_kin_tag: i64,
+    /// `tamper.strip_machine_ms` (M6's `tamp0`).
+    pub(crate) strip_machine: i64,
+    /// The longest of `tamper.strip_core_ms`'s three (M6's `tamp0`).
+    pub(crate) strip_stake: i64,
     /// `switch_mandate_ms`.
     pub(crate) switch_mandate: i64,
     /// `recycle_ms`.
@@ -371,7 +390,21 @@ impl Times {
     /// [`RulesError`] for a rate refused as the type's docs say.
     fn read(
         times: &pharmakos_proto::gp::v1::rules_table::InterfaceTimes,
+        tamper: Option<&pharmakos_proto::gp::v1::rules_table::Tamper>,
     ) -> Result<Times, RulesError> {
+        let missing = |row: &str| RulesError(format!("the rules text has no `{row}` row"));
+        let tamper = tamper.ok_or_else(|| missing("tamper"))?;
+        let core = tamper
+            .strip_core_ms
+            .as_ref()
+            .ok_or_else(|| missing("tamper.strip_core_ms"))?;
+        let strip = |row: &str, value: u32| {
+            if value > 0 {
+                Ok(i64::from(value))
+            } else {
+                Err(missing(row))
+            }
+        };
         let rate = |name: &str, value: i32, positive: bool| {
             let value = i64::from(value);
             if value > 0 || (!positive && value == 0) {
@@ -398,6 +431,14 @@ impl Times {
             // Easy writes no such row, and the sim loads a zero one.
             recycle_structure: rate("recycle_structure_ms", times.recycle_structure_ms, false)?,
             press_vouch: rate("press_vouch_ms", times.press_vouch_ms, true)?,
+            // Easy writes no such row, and the sim loads a zero one.
+            set_kin_tag: rate("set_kin_tag_ms", times.set_kin_tag_ms, false)?,
+            // Easy writes no such row either; the sim refuses a zero one.
+            strip_machine: strip("tamper.strip_machine_ms", tamper.strip_machine_ms)?,
+            strip_stake: strip(
+                "tamper.strip_core_ms",
+                core.unkeyed.max(core.vouched).max(core.commissioned),
+            )?,
             switch_mandate: rate("switch_mandate_ms", times.switch_mandate_ms, false)?,
             recycle: rate("recycle_ms", times.recycle_ms, false)?,
             place_beacon_deploy: rate(
@@ -474,7 +515,41 @@ impl SpireRows {
     }
 }
 
+/// How near its target a commander works, in voxels: zero means the row is
+/// missing, and one past a `u16` is no reach on any map.
+fn reach(commander: &Commander) -> Result<u16, RulesError> {
+    let voxels = u16::try_from(commander.interface_range_voxels).map_err(|error| {
+        RulesError(format!(
+            "`commander.interface_range_voxels` is past a u16: {error}"
+        ))
+    })?;
+    if voxels == 0 {
+        return Err(RulesError(String::from(
+            "the rules text has no `commander.interface_range_voxels` row",
+        )));
+    }
+    Ok(voxels)
+}
+
+/// Zero (or, for a time, below it) where zero means nothing is a missing row.
+fn refuse_zeros(rows: &[(&str, i64)]) -> Result<(), RulesError> {
+    match rows.iter().find(|(_, value)| *value <= 0) {
+        Some((row, _)) => Err(RulesError(format!("the rules text has no `{row}` row"))),
+        None => Ok(()),
+    }
+}
+
 impl Tuning {
+    /// The least time a commander takes to walk `voxels` along one axis, game
+    /// milliseconds: every step at the cheapest cost. A floor, never an
+    /// estimate; `None` for a figure that does not fit.
+    pub(crate) fn least_walk_ms(&self, voxels: i64) -> Option<i64> {
+        voxels
+            .checked_mul(self.step_cost_min)?
+            .checked_mul(1_000)?
+            .checked_div(self.commander_cost_per_second)
+    }
+
     /// Read the rows from the rules text.
     ///
     /// # Errors
@@ -503,6 +578,7 @@ impl Tuning {
         let locomotion = table.locomotion.ok_or_else(|| missing("locomotion"))?;
         let commander = table.commander.ok_or_else(|| missing("commander"))?;
         let (step_cost_min, commander_cost_per_second) = walking(&locomotion, &commander)?;
+        let interface_range_voxels = reach(&commander)?;
         let threats = Threats::read(&units, &structures)?;
         let build_drone = units
             .build_drone
@@ -516,9 +592,11 @@ impl Tuning {
             .weapon
             .ok_or_else(|| missing("structures.sentry.weapon"))?
             .range_voxels;
-        let rates = Times::read(&times)?;
-        // Zero (or, for a time, below it) where zero means nothing: refused.
-        for (row, value) in [
+        let house_row = structures
+            .proving_house
+            .ok_or_else(|| missing("structures.proving_house"))?;
+        let rates = Times::read(&times, table.tamper.as_ref())?;
+        refuse_zeros(&[
             (
                 "beacon.sphere_radius_voxels",
                 i64::from(beacon.sphere_radius_voxels),
@@ -536,11 +614,7 @@ impl Tuning {
                 "structures.sentry.weapon.range_voxels",
                 i64::from(sentry_range),
             ),
-        ] {
-            if value <= 0 {
-                return Err(missing(row));
-            }
-        }
+        ])?;
         let (tap_cost_dollars, vent_cost_dollars, guard_cost_dollars, survey_cost_dollars) =
             route_prices(
                 generator_row.cost_dollars,
@@ -573,6 +647,9 @@ impl Tuning {
             sentry_cost_dollars: i64::from(sentry_row.cost_dollars),
             sentry_draw_kw: i64::from(sentry_row.draw_kw),
             sentry_range_voxels: i64::from(sentry_range),
+            house_cost_dollars: i64::from(house_row.cost_dollars),
+            house_draw_kw: i64::from(house_row.draw_kw),
+            interface_range_voxels,
             walk_allowance_ms: walk_allowance_ms(locomotion.repath_cap_per_tick)?,
             step_cost_min,
             commander_cost_per_second,
@@ -609,6 +686,7 @@ impl Tuning {
             // moves in its arc, which a threat sum does not model and need
             // not until Easy plans around arcs.
             Asset::Structure(StructureKind::Sentry) => t.sentry,
+            Asset::Structure(StructureKind::ProvingHouse) => t.proving_house,
         }
     }
 
@@ -667,6 +745,24 @@ mod tests {
     #[test]
     fn the_committed_rules_read() {
         assert!(Tuning::read(&committed()).is_ok());
+    }
+
+    /// M5: a Proving House carries no gun in the committed rows, so it adds
+    /// no threat, read from its own row as every structure's is.
+    #[test]
+    fn a_proving_house_is_no_threat() {
+        let tuning = Tuning::read(&committed()).unwrap();
+        assert_eq!(
+            tuning.threat(crate::situation::Asset::Structure(
+                crate::situation::StructureKind::ProvingHouse
+            )),
+            0
+        );
+        assert!(
+            tuning.threat(crate::situation::Asset::Structure(
+                crate::situation::StructureKind::Sentry
+            )) > 0
+        );
     }
 
     #[test]

@@ -26,7 +26,7 @@
     = {"safest":{}}, replace
   7:142-177 "structure of no kind the file names"
     /declarative/handlers/0/when/all/items/2/beacon_has_structure/blueprint_id
-    choice "generator" (Generator) | "autocannon" (Autocannon) | "mortar" (Mortar) | "resonance_spire" (Resonance Spire) | "sentry" (Sentry)
+    choice "generator" (Generator) | "autocannon" (Autocannon) | "mortar" (Mortar) | "resonance_spire" (Resonance Spire) | "sentry" (Sentry) | "proving_house" (Proving House)
     = "", outside, add
   7:182-203 "the safest own beacon"
     /declarative/handlers/0/when/all/items/3/beacon_powered/beacon

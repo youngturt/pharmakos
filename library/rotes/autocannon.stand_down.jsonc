@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// autocannon.stand_down.jsonc: the autocannon's stand-down rote (M3's `gun3`;
+// decisions-log items 290 (3), 299 and 306; holdfast.md, section 12).
+//
+// One card that holds the fire on whatever moves in the reach, so the gun
+// stands down: it fires on nothing. An autocannon runs off the core's deep
+// bore and draws nothing, stood down or not. It changes only at a visit:
+// install another rote to arm it again.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "autocannon.stand_down",
+  "machine": "autocannon",
+  "cards": [
+    {"label": "hold", "when": {"motion_in_reach": {}}, "act": {"hold_fire": {}}}
+  ]
+}

@@ -116,6 +116,59 @@ static func fill(container: Container, list: Dictionary, revision: int, editable
 	return true
 
 
+## Replaces the rows in `container` with the seat's own Steward (the bridge's `own_steward`,
+## M4's `stew1`) unless that is what is drawn already; returns whether it redrew. Each card is
+## its line, drawn in runs as the rule list's are, its switch and its chooser as chips, and a row
+## of its four controls under it, each as a rote card's (`_cards`). `on_chip` is called with a
+## chip's index in the Steward's `chips` when one is clicked, `on_card` with a card's index, its
+## pointer, the rendering and the edit's name. Nothing is composed here: the bridge names each
+## patch from the pointers the gateway sent, and whether the doctrine may be left that way is
+## the gateway's check.
+static func fill_steward(container: Container, steward: Dictionary, on_chip: Callable, on_card: Callable) -> bool:
+	var drawn := var_to_str(steward)
+	if container.has_meta(DRAWN) and String(container.get_meta(DRAWN)) == drawn:
+		return false
+	container.set_meta(DRAWN, drawn)
+	for child in container.get_children():
+		container.remove_child(child)
+		child.queue_free()
+	var chips: Array = steward.get("chips", [])
+	var lines: Array = steward.get("lines", [])
+	var editable: bool = steward.get("editable", false)
+	var rendering := int(steward.get("rendering", -1))
+	var unread: Array = []
+	for index in steward.get("cards", []).size():
+		var card: Dictionary = steward["cards"][index]
+		var line := _index(card.get("line", -1), unread)
+		if line < 0 or line >= lines.size():
+			continue
+		var row := _row(lines[line], chips, editable, -1, on_chip, unread)
+		row.set_meta("steward_card", index)
+		container.add_child(row)
+		var title := String(card.get("title", ""))
+		var pointer := String(card.get("pointer", ""))
+		var controls := HBoxContainer.new()
+		controls.set_meta("steward_controls", index)
+		var open := {"earlier": card.get("has_before", false), "later": card.get("has_after", false), "copy": true, "remove": true}
+		for edit in ["earlier", "later", "copy", "remove"]:
+			var button := Button.new()
+			button.flat = true
+			button.focus_mode = Control.FOCUS_NONE
+			button.text = Strings.text("rule_card_" + edit)
+			button.accessibility_name = Strings.text("rule_card_named", {"title": title, "edit": button.text})
+			button.disabled = not editable or not open[edit]
+			button.set_meta("card_edit", edit)
+			button.pressed.connect(func() -> void: on_card.call(index, pointer, rendering, edit))
+			controls.add_child(button)
+		container.add_child(controls)
+	var refusal: Dictionary = steward.get("refusal", {})
+	if not refusal.is_empty():
+		container.add_child(_note(Strings.text(String(refusal.get("key", "rule_refused")), {"detail": refusal.get("detail", "")})))
+	if not unread.is_empty():
+		container.add_child(_note(Values.unreadable_text(Strings.text("value_index"), unread[0])))
+	return true
+
+
 ## The cards written on line `line` (the list's `members`), each a row of the gateway's title for
 ## it ("card 2 of the rote twice") and its four controls; Up and Down take no click where the
 ## gateway sent no member on that side. Nothing is composed here: the bridge names the patch from

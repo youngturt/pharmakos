@@ -19,14 +19,14 @@
       "code": "E0405",
       "severity": "ERROR",
       "path": "/declarative/route/0/interface/beacon/beacon_id",
-      "message": "`e_01` is a beacon this seat does not own.",
-      "beginner": "A commander interfaces with your own beacons."
+      "message": "`e_01` is a beacon this seat does not own, and the one row that works there is `tamper`.",
+      "beginner": "Your commander gives orders at your own beacons. At an enemy's it can only tamper, in a step of its own."
     }
   ],
-  "report_hash": "5eXZCNzUfAs=",
-  "rules_hash": "pgbOx1hoFIE=",
+  "report_hash": "s7AC2SCF+J8=",
+  "rules_hash": "ew5zBKM5nac=",
   "plan_fingerprint": "ni52baauOTw=",
-  "verifier_version": "0.1.0-s4.9",
+  "verifier_version": "0.1.0-s4.20",
   "size_units": 2,
   "size_budget": 128
 }

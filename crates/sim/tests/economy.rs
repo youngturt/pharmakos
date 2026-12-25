@@ -630,28 +630,39 @@ fn paid_means_yours_survives_a_mid_build_death() {
 #[test]
 fn a_dormant_beacon_powers_down_everything_homed_to_it() {
     // A seat's starting force is homed to its core, so a dormant core parks all
-    // of it. The dormancy is set as a fixture rather than caused by loading the
-    // grid: this test is about what dormancy *does*, and the brownout order has
-    // a test of its own.
+    // of it. The dormancy is set as a fixture, on a core loaded past its surplus
+    // so that it stays: this test is about what dormancy *does*, and the
+    // brownout order has a test of its own.
     //
     // The fixture has to **stay** dormant through the settle that follows it,
-    // and a shed core revives once the load homed to it leaves
-    // `power.revive_margin_kw` of its surplus spare (its surplus comes back
-    // with it; `power::revive_cost`). At the committed table the starting force
-    // leaves more than that, so the core would light straight back up. The
-    // surplus is therefore cut to one kilowatt short of the margin over the
-    // starting force's load: a dormant core stays dark, and a lit one would
-    // not be short.
+    // and a shed core revives once its surplus, which comes back with it,
+    // covers the load homed to it (`power::revive_cost`; decisions-log item
+    // 335 (1)). At the committed table it covers the starting force, so the
+    // core would light straight back up. Mortars are therefore homed to this
+    // seat's core, the fewest that outrun its surplus; the neighbour's core
+    // carries none and stays lit.
     let grid = Grid::of(&rules());
-    assert!(grid.margin > 0, "a revive margin to stay under: {grid:?}");
-    let surplus = grid.starting_load().strict_add(grid.margin).strict_sub(1);
-    let rules = rules_with_core_surplus(
-        u32::try_from(surplus).unwrap_or_else(|error| panic!("the value fits: {error}")),
-    );
-    let mut runner =
-        Runner::new(world_with(rules, &[20_000])).unwrap_or_else(|error| panic!("{error}"));
+    assert!(grid.mortar > 0, "a Mortar draws: {grid:?}");
+    let mut runner = Runner::new(world(&[20_000])).unwrap_or_else(|error| panic!("{error}"));
     let seat = SeatId::new(0);
     let core = core_of(runner.world(), seat);
+    let at = runner
+        .world()
+        .beacons()
+        .positions()
+        .get(row_of(core.raw()))
+        .copied()
+        .unwrap_or_else(|| panic!("the value is there"));
+    let mut load = grid.starting_load();
+    let mut voxels: i16 = 2;
+    while load <= grid.surplus {
+        runner
+            .world_mut()
+            .raise_structure(seat, core, StructureKind::Mortar, offset(at, voxels))
+            .unwrap_or_else(|| panic!("room for a Mortar"));
+        load = load.strict_add(grid.mortar);
+        voxels = voxels.strict_add(1);
+    }
 
     assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
     // Give the units somewhere to be, so "parked" is a visible change.
@@ -667,8 +678,8 @@ fn a_dormant_beacon_powers_down_everything_homed_to_it() {
     let world = runner.world();
     assert!(
         dormant(world, core),
-        "the fixture held: the starting force leaves the core less than the \
-         margin spare, so it did not revive"
+        "the fixture held: the core's homed load outruns its surplus, so \
+         it did not revive"
     );
 
     let (supply, draw) = supply_and_draw(world, seat);
@@ -901,7 +912,7 @@ fn a_placed_beacon_adds_no_draw() {
     clippy::too_many_lines,
     reason = "one case per construct or step, each the whole of what it checks; split, the halves would share every fixture"
 )]
-fn a_shed_core_revives_once_its_load_leaves_the_margin_spare() {
+fn a_shed_core_revives_once_its_surplus_covers_its_load() {
     // Item 113 (5): a shed core brings its deep-bore surplus back with it, so
     // its revival is weighed with that surplus credited. Spec section 5 loses
     // the surplus for good only when the core is **destroyed**; before this, a
@@ -910,16 +921,15 @@ fn a_shed_core_revives_once_its_load_leaves_the_margin_spare() {
     //
     // The core is shed by its own homed load — its starting force plus enough
     // Survey Posts to outrun the surplus — and then the posts are knocked down
-    // one a tick. It must stay dark while the load leaves less than the margin
-    // spare (including while the load is **within** the surplus, which is the
-    // margin doing its anti-flicker work), revive on the first tick the load
-    // leaves at least the margin, and never be shed and revived on alternating
-    // ticks.
+    // one a tick. It must stay dark while the load outruns the surplus, revive
+    // on the first tick the surplus covers it (relighting it then costs the
+    // grid nothing, so the margin is not asked: decisions-log item 335 (1)),
+    // and never be shed and revived on alternating ticks.
     let grid = Grid::of(&rules());
     assert!(
         grid.post > 0 && grid.margin > grid.post,
-        "the margin has to span more than one post for the dark-but-not-short \
-         band to be visible: {grid:?}"
+        "the margin has to span more than one post for the core to be seen \
+         reviving under it: {grid:?}"
     );
     let mut runner = Runner::new(world(&[60_000])).unwrap_or_else(|error| panic!("{error}"));
     let seat = SeatId::new(0);
@@ -960,7 +970,6 @@ fn a_shed_core_revives_once_its_load_leaves_the_margin_spare() {
         "a total blackout: the surplus left the grid with the core"
     );
 
-    let mut dark_within_supply = false;
     let mut revived_at: Option<i32> = None;
     while let Some(post) = posts.pop() {
         assert!(
@@ -984,25 +993,21 @@ fn a_shed_core_revives_once_its_load_leaves_the_margin_spare() {
         if revived_at.is_none() {
             assert_eq!(
                 dark,
-                spare < grid.margin,
+                spare < 0,
                 "load {load} kW leaves {spare} kW of the surplus spare: dark \
-                 exactly while that is under the margin"
+                 exactly while the load outruns it"
             );
-            if dark && spare >= 0 {
-                dark_within_supply = true;
-            }
             if !dark {
+                assert!(
+                    spare < grid.margin,
+                    "it revived only with {spare} kW spare, the margin met"
+                );
                 revived_at = Some(load);
             }
         } else {
             assert!(!dark, "once revived, a falling load keeps it lit");
         }
     }
-    assert!(
-        dark_within_supply,
-        "the fixture passed through a load the surplus covers but without the \
-         margin, and the core stayed dark there"
-    );
     assert!(revived_at.is_some(), "the core revived");
 
     // And it stays lit: no shed at the next settle, nor at any after it.
@@ -1634,21 +1639,19 @@ fn the_commander_walks_through_a_blackout_drawing_nothing() {
     // everything else homed there. While its home is lit it draws
     // `power.kw_per_unit` like any other unit.
     //
-    // The surplus is cut to one kilowatt short of the margin over the starting
+    // The dark half cuts the surplus to one kilowatt short of the starting
     // force's load, so a core set dormant stays dark (the fixture of
-    // `a_dormant_beacon_powers_down_everything_homed_to_it`).
+    // `a_dormant_beacon_powers_down_everything_homed_to_it`); the lit half
+    // keeps the committed surplus, which covers it.
     let grid = Grid::of(&rules());
-    let surplus = grid.starting_load().strict_add(grid.margin).strict_sub(1);
-    let varied = || {
-        rules_with_core_surplus(
-            u32::try_from(surplus).unwrap_or_else(|error| panic!("the value fits: {error}")),
-        )
-    };
+    let surplus = grid.starting_load().strict_sub(1);
+    let short = rules_with_core_surplus(
+        u32::try_from(surplus).unwrap_or_else(|error| panic!("the value fits: {error}")),
+    );
     let seat = SeatId::new(0);
 
     // Lit: the commander is in the draw.
-    let mut lit =
-        Runner::new(world_with(varied(), &[20_000])).unwrap_or_else(|error| panic!("{error}"));
+    let mut lit = Runner::new(world(&[20_000])).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(lit.begin_push(), Ok(true), "the Push begins");
     lit.play_tick();
     let (_, draw) = supply_and_draw(lit.world(), seat);
@@ -1661,7 +1664,7 @@ fn the_commander_walks_through_a_blackout_drawing_nothing() {
 
     // Dark: the core is dormant, and the commander walks on, drawing nothing.
     let mut runner =
-        Runner::new(world_with(varied(), &[20_000])).unwrap_or_else(|error| panic!("{error}"));
+        Runner::new(world_with(short, &[20_000])).unwrap_or_else(|error| panic!("{error}"));
     let core = core_of(runner.world(), seat);
     let at = runner
         .world()
@@ -1789,13 +1792,32 @@ fn the_dark_load_is_what_the_brownout_took_off_the_grid() {
     let dark = i32::try_from(dark).unwrap_or_else(|error| panic!("the value fits: {error}"));
     assert!(dark > 0, "the fixture sheds something");
     let load = dark_load(world, seat).unwrap_or_else(|error| panic!("{error}"));
+    let row = usize::from(seat.raw());
+    let column = |values: &[Kw]| {
+        values
+            .get(row)
+            .copied()
+            .unwrap_or_else(|| panic!("the seat has a column row"))
+            .raw()
+    };
+    let headroom = column(world.seats().supplies()) - column(world.seats().draws());
     assert_eq!(
         load,
         DarkLoad {
             draw: Kw::new(grid.mortar.strict_mul(dark)),
             supply: Kw::ZERO,
+            headroom: Kw::new(headroom),
         },
-        "the dark load is the shed beacons' Mortars"
+        "the dark load is the shed beacons' Mortars, and the headroom the meter's"
+    );
+    assert!(
+        headroom >= 0,
+        "the brownout brought draw within supply: {headroom}"
+    );
+    assert_eq!(
+        load.short_by(),
+        Ok(Kw::new(grid.mortar.strict_mul(dark) - headroom)),
+        "short by the shed less the headroom"
     );
     assert_eq!(
         load.shed(),
@@ -1803,8 +1825,8 @@ fn the_dark_load_is_what_the_brownout_took_off_the_grid() {
         "and the shed kW is the same, with no supply gone dark"
     );
     assert_eq!(
-        dark_load(world, SeatId::new(1)),
-        Ok(DarkLoad::default()),
+        dark_load(world, SeatId::new(1)).map(|load| (load.draw, load.supply)),
+        Ok((Kw::ZERO, Kw::ZERO)),
         "a seat with nothing dark holds nothing off its grid"
     );
     assert_eq!(
@@ -1812,11 +1834,17 @@ fn the_dark_load_is_what_the_brownout_took_off_the_grid() {
         Err(PowerError::NoSuchSeat(SeatId::new(7))),
         "and a seat that is not seated is a typed refusal, not a zero"
     );
+}
 
-    // A dark core takes its surplus off the grid with it: the supply half.
+#[test]
+fn a_dark_core_holds_its_surplus_off_the_grid() {
+    // The supply half of item 134 (2) (c)'s read: a dark core takes its
+    // surplus off the grid with it.
+    let grid = Grid::of(&rules());
+    let seat = SeatId::new(0);
     let mut runner = Runner::new(world_with(
         rules_with_core_surplus(
-            u32::try_from(grid.starting_load().strict_add(grid.margin).strict_sub(1))
+            u32::try_from(grid.starting_load().strict_sub(1))
                 .unwrap_or_else(|error| panic!("the value is there: {error}")),
         ),
         &[20_000],
@@ -1828,14 +1856,132 @@ fn the_dark_load_is_what_the_brownout_took_off_the_grid() {
     runner.play_tick();
     let world = runner.world();
     assert!(dormant(world, core), "the fixture held");
-    let surplus = grid.starting_load().strict_add(grid.margin).strict_sub(1);
+    let surplus = grid.starting_load().strict_sub(1);
     assert_eq!(
         dark_load(world, seat),
         Ok(DarkLoad {
             draw: Kw::new(grid.starting_load()),
             supply: Kw::new(surplus),
+            headroom: Kw::ZERO,
         }),
-        "a dark core holds its homed load and its surplus off the grid"
+        "a dark core holds its homed load and its surplus off the grid, and with it dark \
+         the seat has nothing lit to supply or draw"
+    );
+    // Lit, the core would cost the grid 1 kW and leave -1 kW spare, short of
+    // the margin, so it stays dark: its shed is the 1 kW its surplus falls
+    // short of its homed load, and the seat is short by all of it.
+    let load = dark_load(world, seat).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(load.shed(), Ok(Kw::new(1)));
+    assert_eq!(load.short_by(), Ok(Kw::new(1)));
+}
+
+#[test]
+fn a_dark_beacon_that_costs_the_grid_nothing_relights_at_once() {
+    // Decisions-log item 335 (1), the owner's "Relight at once": a dark beacon
+    // whose relighting would cost the grid nothing, or would add supply,
+    // relights at the next settle, whatever the margin, because lit it
+    // adds no load the brownout could shed it for (item 127 (8)); one whose
+    // guns arm themselves is `algs.rs`'s case. A dark core whose deep
+    // bore covers its homed load exactly costs nothing; one whose surplus is
+    // margin - 1 kW past it adds supply. Before the ruling both waited for
+    // the margin: the first for ever, the second until other supply came.
+    let grid = Grid::of(&rules());
+    let seat = SeatId::new(0);
+    for (surplus, says) in [
+        (grid.starting_load(), "a core that costs the grid nothing"),
+        (
+            grid.starting_load().strict_add(grid.margin).strict_sub(1),
+            "a core that adds supply short of the margin",
+        ),
+    ] {
+        let mut runner = Runner::new(world_with(
+            rules_with_core_surplus(
+                u32::try_from(surplus)
+                    .unwrap_or_else(|error| panic!("the value is there: {error}")),
+            ),
+            &[20_000],
+        ))
+        .unwrap_or_else(|error| panic!("{error}"));
+        let core = core_of(runner.world(), seat);
+        assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+        runner.world_mut().set_dormant(core, true);
+        runner.play_tick();
+        let world = runner.world();
+        assert!(!dormant(world, core), "{says} relights at once");
+        assert_eq!(
+            dark_load(world, seat).map(|load| (load.draw, load.supply)),
+            Ok((Kw::ZERO, Kw::ZERO)),
+            "{says}: nothing is held off the grid"
+        );
+    }
+    // An expansion the same way, beside a lit core one kW short of leaving a
+    // Mortar's draw and the margin spare: with the Mortar on it supply would
+    // cover it lit, and the margin still holds it dark; with nothing on it, it
+    // relights.
+    assert!(
+        grid.mortar > 0 && grid.margin > 1,
+        "a band between short and the margin: {grid:?}"
+    );
+    for loaded in [true, false] {
+        let surplus = grid
+            .starting_load()
+            .strict_add(if loaded { grid.mortar } else { 0 })
+            .strict_add(grid.margin)
+            .strict_sub(1);
+        let mut runner = Runner::new(world_with(
+            rules_with_core_surplus(
+                u32::try_from(surplus)
+                    .unwrap_or_else(|error| panic!("the value is there: {error}")),
+            ),
+            &[60_000],
+        ))
+        .unwrap_or_else(|error| panic!("{error}"));
+        let core = core_of(runner.world(), seat);
+        let at = runner
+            .world()
+            .beacons()
+            .positions()
+            .get(row_of(core.raw()))
+            .copied()
+            .unwrap_or_else(|| panic!("the value is there"));
+        let expansion = runner
+            .world_mut()
+            .place_beacon_directly(seat, offset(at, 6), MandateKind::None, PRIORITY_NORMAL)
+            .unwrap_or_else(|| panic!("room for a beacon"));
+        if loaded {
+            runner
+                .world_mut()
+                .raise_structure(seat, expansion, StructureKind::Mortar, offset(at, 8))
+                .unwrap_or_else(|| panic!("room for a Mortar"));
+        }
+        assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+        runner.world_mut().set_dormant(expansion, true);
+        for tick in 0..20 {
+            runner.play_tick();
+            assert_eq!(
+                dormant(runner.world(), expansion),
+                loaded,
+                "tick {tick}: a beacon carrying a Mortar ({loaded}) waits for the margin"
+            );
+            assert!(!dormant(runner.world(), core), "and the core stays lit");
+        }
+    }
+    // And a core that would leave the grid a kilowatt short stays dark.
+    let mut runner = Runner::new(world_with(
+        rules_with_core_surplus(
+            u32::try_from(grid.starting_load().strict_sub(1))
+                .unwrap_or_else(|error| panic!("the value is there: {error}")),
+        ),
+        &[20_000],
+    ))
+    .unwrap_or_else(|error| panic!("{error}"));
+    let core = core_of(runner.world(), seat);
+    assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+    runner.world_mut().set_dormant(core, true);
+    runner.play_tick();
+    assert!(
+        dormant(runner.world(), core),
+        "a core whose surplus is 1 kW short of its load stays dark"
     );
 }
 
@@ -2707,7 +2853,9 @@ fn a_sighting_stores_the_tick_it_was_taken_at_so_the_lull_adds_nothing() {
     // that the brownout order cannot take this test's eye away from it: the
     // beacon furthest from the core sheds first within a band, and this is by
     // a long way the furthest.
-    world
+    // The eye stands alone, a group of one, so what it sees is its own
+    // picture's (M7's `sense1b`), read here as the eye's.
+    let eye = world
         .place_beacon_directly(watcher, offset(at, 4), MandateKind::None, PRIORITY_HIGH)
         .unwrap_or_else(|| panic!("room for a beacon"));
 
@@ -2715,6 +2863,13 @@ fn a_sighting_stores_the_tick_it_was_taken_at_so_the_lull_adds_nothing() {
     let mut feed: Vec<Event> = Vec::new();
     play_segment(&mut runner, &mut feed);
 
+    let sightings_of = |world: &World, _: SeatId| -> Vec<(u8, u32)> {
+        world
+            .picture_looks(eye)
+            .iter()
+            .map(|look| (look.owner, look.seen))
+            .collect()
+    };
     let seen = sightings_of(runner.world(), watcher);
     assert!(
         !seen.is_empty(),
@@ -2760,28 +2915,6 @@ fn living_scouts(world: &World, beacon: BeaconId) -> u32 {
         }
     }
     total
-}
-
-/// One seat's sightings as `(owner, tick it was taken at)`, in table order.
-fn sightings_of(world: &World, seat: SeatId) -> Vec<(u8, u32)> {
-    let table = world.sightings();
-    let owners = table.owners();
-    let seen = table.seen_at();
-    let mut out: Vec<(u8, u32)> = Vec::new();
-    for (row, who) in table.seats().iter().enumerate() {
-        if *who == seat.raw() {
-            out.push((
-                owners
-                    .get(row)
-                    .copied()
-                    .unwrap_or_else(|| panic!("the value is there")),
-                seen.get(row)
-                    .copied()
-                    .unwrap_or_else(|| panic!("the value is there")),
-            ));
-        }
-    }
-    out
 }
 
 // ---------------------------------------------------------------------------

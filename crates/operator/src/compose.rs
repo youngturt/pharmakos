@@ -13,13 +13,16 @@
 //! the Survey post -- is scored in the same terms ([`crate::candidates`]) and
 //! funded in score order from **one** budget: the share, the treasury and the
 //! kW headroom (the forecast's supply less its draw; S3's `opr3`, fix pass 2,
-//! item 2). One thing is funded ahead of the ranking, as ruled: the
-//! Resonance Spire once the licence is held (S3's plan, decisions 6 and 13).
+//! item 2). Two things are funded ahead of that ranking. The Resonance Spire
+//! is, as ruled, once the licence is held (S3's plan, decisions 6 and 13).
+//! And a doctrine's card outside a pool is funded where the card stands, so
+//! the Survey post, which every shipped doctrine plays as a card of its own
+//! before its pool, comes before the pool's goals (M7's `sense3-scouts`).
 //! The guard post was funded ahead too, in the round after a Push in which
 //! the commander died (S2's plan, decision 35), until the defeat rule: a seat
 //! whose Keybearer dies plans no further round (decisions-log items 235 and
 //! 236), so the guard is ranked on its threat like every other candidate.
-//! The top-k of what the Spire leaves -- every candidate worth something
+//! The top-k of what those leave -- every candidate worth something
 //! whose time fits the share and that the walk would not refuse for good, by
 //! utility per second, ties to the lowest id -- is walked in rank order.
 //! Whatever the walk funds, a post or a goal, takes its time out of the
@@ -106,7 +109,7 @@
 use pharmakos_proto::json::Json;
 
 use crate::candidates::{Candidate, Goal, NoVent, RaidTarget, core_threat, route_index, tap_step};
-use crate::doctrine::{Claim, Walk};
+use crate::doctrine::{Claim, Kind as GoalKind, Walk};
 use crate::easy::{
     CORE_DIG_MAX_DEPTH, DEFEND_THE_CORE, EASY_ROUTE_FILL_PERCENT, SAFE_PLAYBOOK, SURVEY_SCOUT_COUNT,
 };
@@ -132,6 +135,40 @@ pub(crate) struct Composed {
     /// patch writes one ([`crate::sentry`]): right after the core's dig depth,
     /// so the arc check can take it out whatever its report says.
     pub(crate) sentry_step: Option<String>,
+    /// Each step a claim on the purse wrote, by its label (M4's `draft1`):
+    /// what a Steward's draft names its parts by. The core's dig depth and
+    /// the template's own steps are the engine's and the library's, written
+    /// by no card, so none of them is here.
+    pub(crate) authored: Vec<Authored>,
+    /// Whether the round's House was funded (M5's `study3`): its step is not
+    /// in the patch, since it comes with the round's last steps
+    /// ([`crate::house`]).
+    pub(crate) house: bool,
+}
+
+/// One step a claim on the round's purse wrote ([`Composed::authored`]).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Authored {
+    /// The step's label, as the composed route carries it.
+    pub(crate) label: String,
+    /// Which claim, by its place in the round's claims
+    /// ([`crate::doctrine::Round::by`] names its card).
+    pub(crate) claim: usize,
+    /// The kind of goal it serves, for a walk's step; none for the Spire's
+    /// and the Sentry's.
+    pub(crate) kind: Option<GoalKind>,
+    /// Why, in one sentence of English.
+    pub(crate) line: String,
+}
+
+/// The claim each funded part came from ([`Funded`]), in [`fund`]'s
+/// numbering of the round's claims.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+struct Bys {
+    spire: Option<usize>,
+    sentry: Option<usize>,
+    post: Option<usize>,
+    house: Option<usize>,
 }
 
 /// The Resonance Spire Easy queues at its core (S3's plan, `opr3`; decisions
@@ -163,7 +200,10 @@ pub(crate) struct Spire {
 /// verifier's E0513), and Easy queues one only at its core, so any Spire of
 /// the seat's is the core's.
 pub(crate) fn spire(situation: &Situation, tuning: &Tuning) -> Option<Spire> {
-    if !situation.spire_licensed || !situation.view_complete() || situation.own_spire_seen() {
+    if !situation.holds(pharmakos_proto::doctrine::Licence::ResonanceSpire)
+        || !situation.view_complete()
+        || situation.own_spire_seen()
+    {
         return None;
     }
     let core = situation.core()?;
@@ -178,12 +218,15 @@ pub(crate) fn spire(situation: &Situation, tuning: &Tuning) -> Option<Spire> {
     })
 }
 
+/// The label of the Spire's step ([`spire_step`]).
+const SPIRE_LABEL: &str = "queue_spire";
+
 /// The step that queues the Resonance Spire at the core: one
 /// `queue_structure` row, skipped rather than retried if it fails (the
 /// licence voided, the core gone, a Spire already going up).
 pub(crate) fn spire_step(core: &str) -> Json {
     object(vec![
-        ("label", string("queue_spire")),
+        ("label", string(SPIRE_LABEL)),
         (
             "interface",
             object(vec![
@@ -332,6 +375,10 @@ struct Funded<'a> {
     sentry: Option<&'a Sentry>,
     /// The goals, in rank order.
     goals: Vec<Candidate>,
+    /// The claim each of `goals` came from, in their order.
+    goal_by: Vec<usize>,
+    /// The claims the post, the Spire and the Sentry came from.
+    by: Bys,
 }
 
 /// How many of the evaluated candidates the round's budget would fund on
@@ -356,9 +403,8 @@ pub(crate) fn fundable(
                 tuning,
                 declared,
                 std::slice::from_ref(*candidate),
-                &[Claim::Walk(EASY_WALK)],
-                None,
-                None,
+                &[Claim::Walk(EVERY_KIND)],
+                (None, None, None),
                 fill,
             )
             .is_some_and(|funded| funded.post.is_some() || !funded.goals.is_empty())
@@ -366,8 +412,17 @@ pub(crate) fn fundable(
         .count()
 }
 
-/// Easy's one walk: every kind of goal, worth over time, as many as fit.
-pub(crate) const EASY_WALK: Walk = Walk {
+/// What the round adds beside its walks, each composed before it is funded:
+/// the Spire, the Sentry and the House (M5's `study3`).
+pub(crate) type Additions<'a> = (
+    Option<&'a Spire>,
+    Option<&'a Sentry>,
+    Option<&'a crate::house::House>,
+);
+
+/// A walk over every kind of goal, worth over time, as many as fit: what
+/// [`fundable`] funds each candidate alone by.
+pub(crate) const EVERY_KIND: Walk = Walk {
     kinds: crate::doctrine::Kinds::all(),
     order: crate::doctrine::Order::BestWorthForTime,
     one: false,
@@ -377,21 +432,17 @@ pub(crate) const EASY_WALK: Walk = Walk {
 /// claim in the doctrine's order ([`crate::doctrine::Round`]): the Spire
 /// where its card stands, each walk's top-k in rank order, its unwalked
 /// places cut again once it funds something, and the Sentry where its card
-/// stands. Easy's doctrine claims the Spire, one walk over every kind and the
-/// Sentry, in that order, which is the order this function funded in before
-/// doctrines. `None` when the headroom does not fit the arithmetic.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the round's inputs, each read once; a struct would only rename them"
-)]
+/// stands, and the round's House where the card on its line stands (M5's
+/// `study3`). Easy's doctrine claims the Spire, the Survey post, one walk
+/// over every other kind, the Sentry and its House, in that order. `None`
+/// when the headroom does not fit the arithmetic.
 fn fund<'a>(
     situation: &Situation,
     tuning: &Tuning,
     declared: &[Declared],
     evaluated: &'a [Candidate],
     claims: &[Claim],
-    spire: Option<&'a Spire>,
-    sentry: Option<&'a Sentry>,
+    (spire, sentry, house): Additions<'a>,
     fill: i64,
 ) -> Option<Funded<'a>> {
     let defend = declared_template(declared, DEFEND_THE_CORE).is_some();
@@ -408,6 +459,8 @@ fn fund<'a>(
         spire: None,
         sentry: None,
         goals: Vec::new(),
+        goal_by: Vec::new(),
+        by: Bys::default(),
     };
     let core = situation.core().map(|core| core.id.as_str());
     let ground = Ground {
@@ -419,7 +472,7 @@ fn fund<'a>(
     // Every walk's candidates, so a candidate one walk weighed is never
     // weighed again by the next.
     let mut walked: Vec<usize> = Vec::new();
-    for claim in claims {
+    for (index, claim) in claims.iter().enumerate() {
         match claim {
             // Its step is at the core the route opens at, so a seat shown no
             // core queues no Spire; its time comes out of the hold, as the
@@ -428,13 +481,16 @@ fn fund<'a>(
                 funded.spire = spire
                     .filter(|spire| core == Some(spire.core.as_str()))
                     .filter(|spire| purse.spend(0, spire.cost_dollars, spire.draw_kw));
+                if funded.spire.is_some() {
+                    funded.by.spire = Some(index);
+                }
             }
             Claim::Walk(walk) => walk_claim(
                 situation,
                 tuning,
                 &ground,
                 evaluated,
-                walk,
+                (walk, index),
                 &mut walked,
                 &mut purse,
                 &mut funded,
@@ -445,6 +501,19 @@ fn fund<'a>(
                 funded.sentry = sentry
                     .filter(|sentry| core == Some(sentry.core.as_str()))
                     .filter(|sentry| purse.spend(0, sentry.cost_dollars, sentry.draw_kw));
+                if funded.sentry.is_some() {
+                    funded.by.sentry = Some(index);
+                }
+            }
+            // Its time comes out of nothing: its step comes with the round's
+            // last steps, which fall together if the plan stops qualifying.
+            Claim::House(line) => {
+                if funded.by.house.is_none()
+                    && let Some(house) = house.filter(|house| house.line == *line)
+                    && purse.spend(0, house.cost_dollars, house.draw_kw)
+                {
+                    funded.by.house = Some(index);
+                }
             }
         }
     }
@@ -464,7 +533,7 @@ fn walk_claim<'a>(
     tuning: &Tuning,
     ground: &Ground<'_>,
     evaluated: &'a [Candidate],
-    walk: &Walk,
+    (walk, claim): (&Walk, usize),
     walked: &mut Vec<usize>,
     purse: &mut Purse,
     funded: &mut Funded<'a>,
@@ -502,6 +571,13 @@ fn walk_claim<'a>(
             }
         }
         if held != (funded.post.is_some(), funded.goals.len()) {
+            // What this walk funded is this claim's.
+            if !held.0 && funded.post.is_some() {
+                funded.by.post = Some(claim);
+            }
+            if funded.goals.len() > held.1 {
+                funded.goal_by.push(claim);
+            }
             if walk.one {
                 return;
             }
@@ -738,8 +814,7 @@ pub(crate) fn compose(
     tuning: &Tuning,
     evaluated: &[Candidate],
     claims: &[Claim],
-    spire: Option<&Spire>,
-    sentry: Option<&Sentry>,
+    additions: Additions<'_>,
     declared: &[Declared],
 ) -> Option<Composed> {
     let fill = fill_ms(situation)?;
@@ -749,8 +824,10 @@ pub(crate) fn compose(
         spire,
         sentry,
         goals,
+        goal_by,
+        by,
     } = fund(
-        situation, tuning, declared, evaluated, claims, spire, sentry, fill,
+        situation, tuning, declared, evaluated, claims, additions, fill,
     )?;
     // The walk to the core: one estimate's first leg, the same for every
     // candidate, the largest taken so no reading of it is under-held.
@@ -771,49 +848,64 @@ pub(crate) fn compose(
         Some(post) => Some(post_step(situation, tuning, declared, post)?),
         None => None,
     };
-    let (template, goals, (mut patch, mut removals), front) = match (goals.first(), post) {
-        (Some(first), _) => {
-            let template = declared_template(declared, first.goal.template())?;
-            let filled = Fill {
-                share_ms: fill,
-                held_back: held_back(tuning, core.as_deref(), lead, spire, sentry, post)?,
-                shift: core_shift.checked_add(usize::from(post.is_some()))?,
-                lead_back: lead_back(declared, &template.template_id, walk_of(post))?,
-            };
-            let parts = place_patch(template, &goals, filled, tuning)?;
-            (template, goals, parts, post_step)
-        }
-        // Alone, the guard fills the Defend template itself.
-        (None, Some(Post::Guard(guard))) => {
-            let template = declared_template(declared, DEFEND_THE_CORE)?;
-            let goals = vec![guard.clone()];
-            let filled = Fill {
-                share_ms: fill,
-                held_back: held_back(tuning, core.as_deref(), lead, spire, sentry, None)?,
-                shift: core_shift,
-                lead_back: lead_back(declared, &template.template_id, 0)?,
-            };
-            let parts = place_patch(template, &goals, filled, tuning)?;
-            (template, goals, parts, None)
-        }
-        (None, Some(Post::Survey(_)) | None) => {
-            let survey = post_step
-                .as_ref()
-                .map(|(post, step)| (post.candidate(), step));
-            return additions_alone(
-                situation,
-                tuning,
-                spire,
-                sentry,
-                survey,
-                core.as_deref()?,
-                declared,
-            );
-        }
-    };
+    let (template, (goals, goal_by), (mut patch, mut removals, labels), front) =
+        match (goals.first(), post) {
+            (Some(first), _) => {
+                let template = declared_template(declared, first.goal.template())?;
+                let filled = Fill {
+                    share_ms: fill,
+                    held_back: held_back(tuning, core.as_deref(), lead, spire, sentry, post)?,
+                    shift: core_shift.checked_add(usize::from(post.is_some()))?,
+                    lead_back: lead_back(declared, &template.template_id, walk_of(post))?,
+                };
+                let parts = place_patch(template, &goals, filled, tuning)?;
+                (template, (goals, goal_by), parts, post_step)
+            }
+            // Alone, the guard fills the Defend template itself.
+            (None, Some(Post::Guard(guard))) => {
+                let template = declared_template(declared, DEFEND_THE_CORE)?;
+                let goals = vec![guard.clone()];
+                let filled = Fill {
+                    share_ms: fill,
+                    held_back: held_back(tuning, core.as_deref(), lead, spire, sentry, None)?,
+                    shift: core_shift,
+                    lead_back: lead_back(declared, &template.template_id, 0)?,
+                };
+                let parts = place_patch(template, &goals, filled, tuning)?;
+                // The guard is the post's claim's, filling the template alone.
+                (
+                    template,
+                    (goals, by.post.into_iter().collect()),
+                    parts,
+                    None,
+                )
+            }
+            (None, Some(Post::Survey(_)) | None) => {
+                let survey = post_step
+                    .as_ref()
+                    .map(|(post, step)| (post.candidate(), step));
+                return additions_alone(
+                    situation,
+                    tuning,
+                    (spire, sentry, survey),
+                    by,
+                    core.as_deref()?,
+                    declared,
+                );
+            }
+        };
     let template_id = goals.first()?.goal.template();
     let posted = front.as_ref().map(|(post, _)| *post);
     let why = round_why(situation, tuning, &goals, posted, spire, sentry, fill)?;
+    let mut authored = goals_authored(&goals, &labels, &goal_by, fill);
+    authored.extend(
+        front
+            .as_ref()
+            .zip(by.post)
+            .and_then(|((post, step), claim)| post_authored(post, step, claim, tuning, fill)),
+    );
+    authored.extend(spire_authored(spire, by, tuning));
+    authored.extend(sentry_authored(sentry, by));
     patch.push(note_op(template, &with_seed(situation, &why)));
     front_steps(
         &mut patch,
@@ -832,6 +924,85 @@ pub(crate) fn compose(
         // The core's dig depth goes in last, so it is route 0 and the
         // Sentry's step route 1 ([`front_steps`]).
         sentry_step: sentry.map(|_| String::from("/declarative/route/1")),
+        authored,
+        house: by.house.is_some(),
+    })
+}
+
+/// Each goal's step that carries a label, as the claim that funded it wrote
+/// it: `labels` and `goal_by` in the goals' order.
+fn goals_authored(
+    goals: &[Candidate],
+    labels: &[Option<String>],
+    goal_by: &[usize],
+    fill: i64,
+) -> Vec<Authored> {
+    goals
+        .iter()
+        .zip(labels)
+        .zip(goal_by)
+        .filter_map(|((goal, label), claim)| {
+            Some(Authored {
+                label: label.clone()?,
+                claim: *claim,
+                kind: Some(crate::candidates::kind_of(&goal.goal)),
+                line: why_for(goal, 1, fill),
+            })
+        })
+        .collect()
+}
+
+/// A step's label, when it carries one: a step with none is no part of a
+/// draft, which finds its parts by label ([`crate::draft`]).
+pub(crate) fn label_of(step: &Json) -> Option<String> {
+    match step.get("label") {
+        Some(Json::String(label)) => Some(label.clone()),
+        _ => None,
+    }
+}
+
+/// The post's step, as the claim that funded it wrote it (`place_guard`,
+/// `survey_post` or a raid's post); none for a step with no label, which no
+/// post's step is.
+fn post_authored(
+    post: &Post<'_>,
+    step: &Json,
+    claim: usize,
+    tuning: &Tuning,
+    fill: i64,
+) -> Option<Authored> {
+    let candidate = post.candidate();
+    let line = match post {
+        Post::Guard(guard) => why_for(guard, 1, fill),
+        Post::Survey(survey) => survey_why(survey, tuning, fill),
+    };
+    Some(Authored {
+        label: label_of(step)?,
+        claim,
+        kind: Some(crate::candidates::kind_of(&candidate.goal)),
+        line,
+    })
+}
+
+/// The Spire's step, when a claim funded it.
+fn spire_authored(spire: Option<&Spire>, by: Bys, tuning: &Tuning) -> Option<Authored> {
+    Some(Authored {
+        label: String::from(SPIRE_LABEL),
+        claim: by.spire?,
+        kind: None,
+        line: spire_why(spire?, tuning, true),
+    })
+}
+
+/// The Sentry's step, when a claim funded it and the step carries a label,
+/// which the Sentry's own composition always writes.
+fn sentry_authored(sentry: Option<&Sentry>, by: Bys) -> Option<Authored> {
+    let sentry = sentry?;
+    Some(Authored {
+        label: label_of(&sentry.step)?,
+        claim: by.sentry?,
+        kind: None,
+        line: sentry_why(sentry),
     })
 }
 
@@ -965,9 +1136,8 @@ fn survey_why(survey: &Candidate, tuning: &Tuning, fill: i64) -> String {
 fn additions_alone(
     situation: &Situation,
     tuning: &Tuning,
-    spire: Option<&Spire>,
-    sentry: Option<&Sentry>,
-    survey: Option<(&Candidate, &Json)>,
+    (spire, sentry, survey): (Option<&Spire>, Option<&Sentry>, Option<(&Candidate, &Json)>),
+    by: Bys,
     core: &str,
     declared: &[Declared],
 ) -> Option<Composed> {
@@ -982,6 +1152,17 @@ fn additions_alone(
         return None;
     };
     let fill = fill_ms(situation)?;
+    let mut authored: Vec<Authored> = spire_authored(spire, by, tuning).into_iter().collect();
+    authored.extend(sentry_authored(sentry, by));
+    if let (Some((survey, step)), Some(claim)) = (survey, by.post) {
+        authored.extend(post_authored(
+            &Post::Survey(survey),
+            step,
+            claim,
+            tuning,
+            fill,
+        ));
+    }
     let mut route = vec![own.first()?.clone(), deepen_core(core)];
     let mut sentry_step = None;
     let mut why: Vec<String> = Vec::new();
@@ -1008,6 +1189,8 @@ fn additions_alone(
         removals: Vec::new(),
         why,
         sentry_step,
+        authored,
+        house: by.house.is_some(),
     })
 }
 
@@ -1224,7 +1407,7 @@ fn place_patch(
     goals: &[Candidate],
     filled: Fill,
     tuning: &Tuning,
-) -> Option<(Vec<Json>, Vec<Vec<Json>>)> {
+) -> Option<Placed> {
     let Fill {
         share_ms: fill,
         held_back,
@@ -1237,31 +1420,17 @@ fn place_patch(
     let place_index = route_index(&covering)?;
     let place_prefix = format!("/declarative/route/{place_index}");
     let place_step = pointer_get(&template.body, &place_prefix)?.clone();
+    let place_label = label_of(&place_step);
     let below = covering.strip_prefix(&place_prefix)?.to_owned();
+    // Each goal's step's label, in the goals' order ([`Composed::authored`]).
+    let mut labels: Vec<Option<String>> = Vec::new();
     // A raid's two more settings, which only the Raid template declares.
     let raid_target = template.pointer_ending("/attack/target").map(str::to_owned);
     let raid_staging = template
         .pointer_ending("/attack/staging")
         .map(str::to_owned);
-    let mut patch: Vec<Json> = Vec::new();
+    let mut patch: Vec<Json> = held(template, goals, (fill, held_back), place_index)?;
     let mut removals: Vec<Vec<Json>> = Vec::new();
-    if let Some(hold) = template.pointer_ending("/hold/ms") {
-        let used = goals
-            .iter()
-            .try_fold(0_i64, |used, goal| used.checked_add(goal.time_ms))?;
-        let left = fill.checked_sub(used)?.checked_sub(held_back)?;
-        if left > 0 {
-            patch.push(op("replace", hold, Some(number(left))));
-        } else {
-            // A hold lasts a positive time, and none is left: the step goes,
-            // rather than keeping the template's own length past the share.
-            let step = hold.strip_suffix("/hold/ms")?;
-            if route_index(step)? <= place_index {
-                return None;
-            }
-            patch.push(op("remove", step, None));
-        }
-    }
     let timeout_at = format!("{place_prefix}/timeout_ms");
     let mut back = lead_back;
     for (k, goal) in goals.iter().enumerate() {
@@ -1275,6 +1444,7 @@ fn place_patch(
                 if k == 0 {
                     patch.push(op("replace", &covering, Some(named(name))));
                     patch.push(op("add", &timeout_at, Some(number(timeout))));
+                    labels.push(place_label.clone());
                     continue;
                 }
                 timed(&place_copy(&place_step, &below, name, n)?, timeout)
@@ -1304,6 +1474,7 @@ fn place_patch(
                         patch.push(op("replace", pointer, Some(value)));
                     }
                     patch.push(op("add", &timeout_at, Some(number(timeout))));
+                    labels.push(place_label.clone());
                     continue;
                 }
                 let mut step = place_copy(&place_step, &below, seam, n)?;
@@ -1321,12 +1492,14 @@ fn place_patch(
                     _ => stone_step(&numbered("stone", k, n), feature, Some(timeout)),
                 };
                 if k == 0 {
+                    labels.push(label_of(&step));
                     patch.push(op("replace", &place_prefix, Some(step)));
                     continue;
                 }
                 step
             }
         };
+        labels.push(label_of(&step));
         let index = place_index.checked_add(k)?;
         patch.push(op(
             "add",
@@ -1336,7 +1509,41 @@ fn place_patch(
         let shifted = format!("/declarative/route/{}", index.checked_add(shift)?);
         removals.push(vec![op("remove", &shifted, None)]);
     }
-    Some((patch, removals))
+    Some((patch, removals, labels))
+}
+
+/// What [`place_patch`] writes: the patch, the removals, and each goal's
+/// step's label in the goals' order ([`Composed::authored`]), none for a
+/// step that carries none.
+type Placed = (Vec<Json>, Vec<Vec<Json>>, Vec<Option<String>>);
+
+/// The operations Hold & Build's declared hold takes, when the template has
+/// one: filled with what is left of the share once the goals' time and what
+/// the steps in front of the template's hold back are paid, or taken out
+/// when nothing is left, so the hold never keeps the template's own length
+/// past the share. `None` when the sums do not fit, or the hold to take out
+/// stands at or before the place step.
+fn held(
+    template: &Declared,
+    goals: &[Candidate],
+    (share, held_back): (i64, i64),
+    place_index: usize,
+) -> Option<Vec<Json>> {
+    let Some(hold) = template.pointer_ending("/hold/ms") else {
+        return Some(Vec::new());
+    };
+    let used = goals
+        .iter()
+        .try_fold(0_i64, |used, goal| used.checked_add(goal.time_ms))?;
+    let left = share.checked_sub(used)?.checked_sub(held_back)?;
+    if left > 0 {
+        return Some(vec![op("replace", hold, Some(number(left)))]);
+    }
+    let step = hold.strip_suffix("/hold/ms")?;
+    if route_index(step)? <= place_index {
+        return None;
+    }
+    Some(vec![op("remove", step, None)])
 }
 
 /// What [`place_patch`] fills the template's route with besides the goals.
@@ -1681,6 +1888,8 @@ mod tests {
             spire: None,
             sentry: None,
             goals: Vec::new(),
+            goal_by: Vec::new(),
+            by: super::Bys::default(),
         }
     }
 
@@ -1753,6 +1962,8 @@ mod tests {
             spire: None,
             sentry: None,
             goals: vec![candidate(13, mine_on_it, 1_000, 0)],
+            goal_by: Vec::new(),
+            by: super::Bys::default(),
         };
         assert!(refused(
             &candidate(14, guard("seam_13_13"), 1_000, 0),
@@ -1781,6 +1992,8 @@ mod tests {
             spire: None,
             sentry: None,
             goals: vec![first, far],
+            goal_by: Vec::new(),
+            by: super::Bys::default(),
         };
         // A second post, a goal of another template, a feature named
         // already (a funded vent; the post's seam, for a goal of the same

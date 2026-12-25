@@ -80,5 +80,6 @@ The text below was in AGENTS.md until its second slimming pass and is moved here
    same door, audit and fog filter as a socket, with its own rate limit
    (`limit::IN_PROCESS_LIMITS`). An advisor's token is narrower than a seat's twice over: it never
    holds `plan.submit`, and `serve.rs`'s `ADVISOR_METHODS` allow-list refuses every write and every
-   read of the seat's drafts. Its `get_briefing` still carries the seat's notebook; the operator
+   read of the seat's drafts, its own Steward's draft (`get_steward_draft`, which the advisor
+   files and never reads back; decisions-log item 312) among them. Its `get_briefing` still carries the seat's notebook; the operator
    never reads it, and a test pins that (decisions-log item 111).

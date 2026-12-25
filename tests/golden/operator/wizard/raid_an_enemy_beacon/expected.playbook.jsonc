@@ -10,23 +10,30 @@
 // condition holds. They walk to the target and fight it: an enemy beacon is
 // hit at its weak point, the lowest-HP structure of that seat's inside its
 // sphere, else the beacon itself. If the target has moved or died when they
-// arrive, "nearest known" sends them on to the nearest enemy beacon you have a
-// fresh sighting of. They break off once fewer than half the launch force
-// is left -- with two raiders, as soon as one is lost -- and the survivors
-// regroup at the staging point.
+// arrive, "nearest known" sends them on to the nearest enemy beacon their
+// beacon knows of, however long ago it was seen. They break off once fewer
+// than half the launch force is left -- with two raiders, as soon as one is
+// lost -- and the survivors regroup at the staging point.
 //
-// What to raid is yours to say: the nearest enemy beacon you know of,
-// {"beacon": {"nearest": {"filter": {"side": "ENEMY_KNOWN"}}}}, which is the
-// template's own; an enemy beacon by the name your beacon list gives it, such
-// as {"beacon": {"beacon_id": "e_01"}}; the enemy commander,
-// {"enemy_commander": {}}, or {"enemy_commander": {"seat": 1}} for one
-// seat's; or a voxel. A beacon by name, or one seat's commander, that you
-// have never seen or not seen recently is refused at the seal. The nearest
-// enemy beacon, and the enemy commander with no seat named, are chosen when
-// the force is ready to launch, from the sightings you have then: nearest the
-// staging point, among those seen recently. Until you have one the raiders
-// wait at the staging point, and the checks say so. The wizard offers the
-// nearest enemy beacon you know of by name, which is what the built-in
+// What to raid is yours to say. The template's own is the nearest enemy beacon
+// the raid's own beacon knows of,
+// {"beacon": {"nearest": {"filter": {"side": "ENEMY_KNOWN"}}}}. You may write
+// an enemy beacon by the name your beacon list gives it, such as
+// {"beacon": {"beacon_id": "e_01"}}; the enemy commander,
+// {"enemy_commander": {}}, or {"enemy_commander": {"seat": 1}} for one seat's;
+// or a voxel. A beacon by name that you have never seen, or one seat's
+// commander you have not seen recently, is refused at the seal; a beacon seen
+// long ago is not, since a beacon does not move, and the checks say how old
+// your look is.
+//
+// The nearest enemy beacon, and the enemy commander with no seat named, are
+// chosen when the force is ready to launch, nearest the staging point, from
+// what the raid's own beacon and any cabled to it have seen or been told by
+// then: any enemy beacon, and only a commander seen recently. That may be less
+// than you know: a beacon with no cable home hears only what reaches it on
+// foot. Until it knows of one the raiders wait at the staging point, and the
+// checks say so. A target you name goes with the order, so the wizard offers
+// the nearest enemy beacon you know of by name, which is what the built-in
 // operator suggests. The template's own staging point is the middle of the
 // map, which is why the wizard asks for it.
 //

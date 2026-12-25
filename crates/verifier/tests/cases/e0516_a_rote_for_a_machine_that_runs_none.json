@@ -20,7 +20,7 @@
               "install_rote": {
                 "rote": {
                   "id": "sentry.basic",
-                  "machine": "autocannon",
+                  "machine": "generator",
                   "cards": [
                     {
                       "label": "anything that moves",

@@ -51,7 +51,7 @@ tests/golden/scenarios/arena-result/expected.result.json
 
 **Item 233 added `arena-result/expected.result.json`**, the second golden here
 that is neither a hash chain nor an event log: the JSON result
-(`pharmakos.arena-result.v2`) that `gamectl arena <file> --seeds <file>
+(`pharmakos.arena-result.v4`) that `gamectl arena <file> --seeds <file>
 --format json` writes, for the match-up
 `scenarios/arena/three-way.scenario.jsonc` (Easy, the placeholder playbook and
 the safe playbook) over `scenarios/nightly/fixture/two.seeds.txt`: six
@@ -64,7 +64,11 @@ It holds the contestants (each its number and its kind; a playbook's path and
 (at each seat's index, the contestant that sat there), `winners` (seats, as
 the nightly result's are), `winning_contestants`, the end reason, the end
 tick, the rounds, `launches` and `hunts_unlaunched` by seat as the nightly
-result has them, and the audit's lines by seat; and a standing a contestant,
+result has them, the audit's lines by seat, and `shots`, `holdfast`, `study` and
+`tampering`, what S4's slices 1 and 2, M5 and M6 measure, counted as `gamectl match tally`
+counts them (decisions-log items 332 and 344; every study and tampering count 0 here, since
+no contestant of the match-up raises a Proving House, strips or scans in two one-minute
+rounds); and a standing a contestant,
 whose `win_rate_percent` is `wins x 100 / matches` rounded down and whose
 `wins_by_seat` splits the wins by seat. **It moves** when the format moves (a
 contract change, AGENTS.md section 5), or when any of the six matches ends
@@ -379,8 +383,9 @@ chain.** The rule: the pathing graph is settled in the phase that edits the
 terrain. The cluster repair, and the re-arming of the walkers it frees, ran in
 the next tick's Pathing phase; they run at the end of the Voxels phase of the
 tick that edited the terrain, so no later phase, Lull or restore reads a graph
-that disagrees with the surface (`crates/sim/src/world.rs`,
-`World::settle_graph`). Each chain moves where a read in the tick after an edit
+that disagrees with the surface (then `World::settle_graph` in
+`crates/sim/src/world.rs`; M7's `sense1c-walk` removed it, and a seat's turns
+mend its graph in the same phase). Each chain moves where a read in the tick after an edit
 changed:
 
 * `breach-and-raze` from line 1697 and `mortar-breaks-wall` from line 1828:
@@ -410,7 +415,9 @@ diagonally between two wall sides, so the ring still seals the way, and the
 breach search reads a diagonal's sides the same way, so it does not slip
 through a corner either. It names a box's wall; the lead raider plants a
 charge at tick 5826, the charge fires at 5926, the raiders destroy the beacon
-at 6300, and the attack ends at 6450. Before the lane's second fix pass the
+at 6300, and the attack ends at 6450 (these ticks, and the next section's
+ticks and columns, are that lane's; M7's `sense1c-walk`, below, moved them).
+Before the lane's second fix pass the
 breach search read a diagonal's sides at their footing, walked through an open
 corner, reached the target across no wall, and the attack ended sealed at
 tick 3120 with nothing planted. The chain is that rule, played. It pins
@@ -537,6 +544,119 @@ determinism chain did not move. Three things moved them:
   destination, and the walk is the router's, which prices no threat for a
   scout); `tune3`'s Q1b, held for the owner, is whether a scout should route
   round a seen gun.
+
+**M7's `sense3-scouts` moved the two `against-easy` chains, the nightly result
+and the arena result, and no other.** The rule: every shipped doctrine sends its
+scouts by a card of its own, before the cards that share the round's time, so a
+seat that holds no fresh sighting of an enemy beacon places a Survey beacon
+beside its core first. Seat 1 of both chains is played by Easy:
+
+* **`against-easy`, from line 1.** With one 80 s segment the scouts' post and
+  the Sentry are the whole round, so seat 1's route starts with the walk to
+  safety of the safe playbook it is written into. The post stands at tick 606,
+  its two scouts are fabricated at ticks 661 and 666, and the Build beacon on
+  seat 1's starting vent, tick 736 before, waits for a later round.
+* **`against-easy-three-rounds`, from line 76.** The post stands at tick 571, a
+  stepping stone at 1356. In round 2 seat 1 vouches for its core (3771) and
+  lays its cable; in round 3 it puts the core and the post on its roll, joined
+  (5556). It writes no pledge: the post is the only Stake in the core's
+  holding, and the network vouches for it by hand. So the file asserts
+  `stake_vouched` and `stake_joined` where it asserted `stake_underwritten` and
+  `ward_covered`.
+
+The determinism chain did not move: nobody plays Easy in it.
+
+**M7's `sense1b2-marks` moved four chains, and no other.** The rule: a Stake
+that falls out of touch leaves its last report in the hashed state until the next
+Push opens (decisions-log item 362 (8)). Each chain first differs on the tick
+such a Stake falls: `breach-and-raze` and `breach-at-a-corner` at 6300,
+`breach-at-a-slant` at 6805 and `spire-lost` at 22501. **No run changed**: with
+the new block left out of the hash, all four old chains held. The nightly and the
+arena results moved by the rules hash alone (revision 22), and the determinism
+chain did not move.
+
+**M7's `sense1b3-gone` moved nine chains, and no other.** The rule: any machine
+that sees an old contact's place empty strikes it off, a Stake or a building on
+the next decision tick and a unit once its look is 1,200 ticks old
+(decisions-log item 351 (6)); a unit's strike answers that look and older ones,
+and never a newer look of another place. Struck contacts are hashed, so each
+chain first differs on the tick of its first strike:
+
+* **A unit last seen 1,200 ticks before.** `survey-finds-the-enemy` at 4876 and
+  `survey-keeps-a-core-fresh` at 5246, struck by seat 1's Stake;
+  `raid-on-a-mortar` at 6996, by seat 1's gun; `enemy-known-rule` and
+  `turn-the-sentry-to-a-sighting` at 9051, by seat 0's core.
+* **What had just fallen, last seen on the decision tick before.**
+  `breach-and-raze` and `breach-at-a-corner` at 6301 and `breach-at-a-slant` at
+  6806, the enemy Stake, and `spire-lost` at 22326, a building: each off the
+  raiders' own lists.
+
+Every other assertion of the nine held, and the determinism chain, the nightly
+result and the arena result did not move.
+
+**M7's `sense1b3-news` moved eleven chains, and no other.** Three rules, each
+hashed state:
+
+* **A look keeps the kind of the unit it is of** (decisions-log item 372 (7)).
+  Each of these first differs on the tick of its first look at an enemy unit
+  other than a commander: `survey-finds-the-enemy` at 3666,
+  `survey-keeps-a-core-fresh` at 3751, `against-easy-three-rounds` at 5366,
+  `raid-on-a-mortar` at 5756, `breach-and-raze` and `breach-at-a-corner` at
+  5931, `breach-at-a-slant` at 6241, `hunt-the-commander` at 6366 and
+  `spire-lost` at 21581.
+* **What a unit or a group out of touch saw its seat lose is news it carries**
+  (`docs/design/sensing.md`, section 7). `brownout-by-recycle` first differs so,
+  at 4296; the news is hashed later in five that already differ:
+  `raid-on-a-mortar` from 5797, `breach-and-raze` and `breach-at-a-corner` from
+  6300, `breach-at-a-slant` from 6805 and `spire-lost` from 22324.
+* **The tick of a Stake's last scan is kept** (section 6). `a-house-at-the-core`
+  first differs at 4391, where its Stake is scanned.
+
+Every other assertion of the eleven held, no events log moved, and the
+determinism chain, the nightly result and the arena result did not move. The
+runner now reads an assertion's events from the sim's bus and not the gateway's
+feed, which tells a line about a machine out of touch only when its seat is told.
+
+**M7's `sense1c-ground` moved every chain here, and the determinism chain, each
+from tick 2.** The rule: each seat has its own ground (`docs/design/sensing.md`,
+section 5). Tick 2 is the first on which a seat's sensors look at it, and the
+cells they see are hashed; the columns a seat was told of, its queue and what a
+unit or a cut-off group learnt are hashed where there are any.
+
+**Only three runs changed.** With the new blocks left out of the hash, the
+determinism chain and 28 of the 31 old chains here held; the other three have a
+Survey scout that scanned, and first differ then on the tick of its first scan,
+which its seat now hears of when the scout comes home and no longer at once:
+
+* `against-easy-three-rounds` at 2391;
+* `survey-keeps-a-core-fresh` at 3261;
+* `survey-finds-the-enemy` at 3606. Its `area_surveyed` comes at 6601, with the
+  scout, where it came with the scan, so its assertion's `by_tick` is now 7,200.
+
+**M7's `sense1c-walk` moved every chain here, and the determinism chain.** The
+rule: a unit walks by the ground its seat knows, and learns what it meets
+(`docs/design/sensing.md`, section 5); what a unit learnt, the borders it took
+for closed and the units shut in are hashed. Each chain first differs on the
+tick a core's mining drone digs its first column and learns it, and the walks
+part from there: `sealed-replay` at 143, the determinism chain at 203,
+`enemy-known-rule`, `resonance-spire`, `spire-lost`, `toward-stepping-stone` and
+`turn-the-sentry-to-a-sighting` at 211, and every other at 155. What each
+scenario asserts stands; its ticks and deadlines follow the walk.
+
+* **The three breaches come some 700 ticks later.** Seat 1's ring is one seat 0
+  never saw, so its raiders walk up to it and round it before they know that it
+  is closed. `breach-at-a-corner` plants by tick 6700 and ends by 7500;
+  `breach-at-a-slant` names the wall column [361, 334], plants at [362, 334] by
+  7050 and ends by 7800. It still pins which wall column is chosen and from
+  where.
+* **`mortar-breaks-wall` has a new playbook.** The commander walks round the ring
+  and back into touch, and the raid launches 50 s later, or its seat would not
+  know the ring is closed and the raider would find that out before the mortar
+  fired.
+* **The events logs** of `resonance-spire`, `spire-lost` and
+  `survey-keeps-a-core-fresh` moved in the ticks their events fire on.
+* **`arena-result`** moved in one seat's holdings in one match, 620 to 612;
+  `nightly-result` did not move.
 
 `expand-east-segment` carries one more thing worth knowing before its chain is
 read. The playbook it seals **does not qualify against either seat's own frozen

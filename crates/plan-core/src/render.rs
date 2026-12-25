@@ -121,8 +121,8 @@ use pharmakos_proto::gp::v1::{
     NearPlace, Options, Playbook, Step, SurveySettings, Voxel, attack_settings, attack_target,
     beacon_filter, beacon_ref, beacon_units_by_role, build_settings, cmdr_hp_pct, condition,
     defend_settings, enemy_structure_near, fallback, freshness, handler, int_compare,
-    interface_row, location, mandate_settings, meta, mine_settings, near_place, on_fail, playbook,
-    protected_asset, step,
+    interface_row, kin_tag_row, location, mandate_settings, meta, mine_settings, near_place,
+    on_fail, playbook, protected_asset, step, tamper_row,
 };
 use pharmakos_proto::json::grammar::escaped;
 
@@ -346,8 +346,9 @@ pub fn render(
     })?;
 
     let mut out = Out::default();
-    // `context` is the frozen snapshot's half of the rendering. Nothing in the
-    // prose reads it yet. The one fact the prose would take from it, the
+    // `context` is the frozen snapshot's half of the rendering. The chips
+    // read the seat's algs from it, to lock a card word the seat does not
+    // hold (M5's `study2`); nothing in the prose reads it yet. The one fact the prose would take from it, the
     // coming segment's length, has been in the snapshot since T10
     // (`crate::context::segment_length_ms`); whether the route fits it is the
     // verifier's estimate stage's to say (S1's `proj`), so the prose does not
@@ -376,7 +377,7 @@ pub fn render(
     let kinds = crate::vocabulary::blueprints_by_slot();
     let rules = pending
         .into_iter()
-        .map(|rule| rule.finish(&kinds))
+        .map(|rule| rule.finish(&kinds, context.held()))
         .collect::<Result<Vec<RenderedRule>, Error>>()?;
     Ok(Rendering {
         prose: out.prose,
@@ -405,7 +406,7 @@ enum Spec {
     /// A rote card's readings that its machine's sensor reads
     /// ([`Shape::arms_except`]); every reading for a machine that runs no
     /// rote, which the verifier refuses (`E0516`).
-    Readings(Option<pharmakos_sim::tables::StructureKind>),
+    Readings(Option<pharmakos_sim::rote::Machine>),
     /// A blueprint id, a choice over the kinds the verifier takes in that
     /// slot ([`crate::vocabulary::blueprints_by_slot`]).
     Blueprint(Slot),
@@ -835,7 +836,11 @@ impl Pending {
         self
     }
 
-    fn finish(self, kinds: &[crate::vocabulary::Blueprint]) -> Result<RenderedRule, Error> {
+    fn finish(
+        self,
+        kinds: &[crate::vocabulary::Blueprint],
+        holding: crate::shape::Held,
+    ) -> Result<RenderedRule, Error> {
         let pointer = self.pointer;
         let chips = self
             .marks
@@ -848,7 +853,7 @@ impl Pending {
                 };
                 let shape = match placed.spec {
                     Spec::Ready(shape) => shape,
-                    Spec::Choice(name) => Shape::choice(name).map_err(|error| {
+                    Spec::Choice(name) => Shape::choice_held(name, holding).map_err(|error| {
                         Error::at(
                             placed.pointer.clone(),
                             pharmakos_proto::json::grammar::Said::engine_error(&error),
@@ -865,15 +870,16 @@ impl Pending {
                         // verifier's to refuse (`E0516`); its chip offers
                         // every reading, as a card outside a rote's would.
                         let unread: &[&str] = match kind {
-                            Some(kind) => &pharmakos_sim::rote::unread_readings(kind),
+                            Some(machine) => &machine.unread_readings(),
                             None => &[],
                         };
-                        Shape::arms_except("gp.v1.Reading", "reading", unread).map_err(|error| {
-                            Error::at(
-                                placed.pointer.clone(),
-                                pharmakos_proto::json::grammar::Said::engine_error(&error),
-                            )
-                        })?
+                        Shape::arms_except_held("gp.v1.Reading", "reading", unread, holding)
+                            .map_err(|error| {
+                                Error::at(
+                                    placed.pointer.clone(),
+                                    pharmakos_proto::json::grammar::Said::engine_error(&error),
+                                )
+                            })?
                     }
                     Spec::Blueprint(slot) => slot.shape(kinds),
                 };
@@ -1103,6 +1109,9 @@ fn step_body(entry: &Step, here: &str, ctx: &Ctx<'_>) -> Text {
                 .map(|(index, row)| row_item(row, &at(&rows_at, index)))
                 .collect();
             let spent = interface::interface_ms(visit, ctx.rates).total;
+            // An enemy Stake's strip takes longer the higher its grade, which
+            // is read when the work starts (M6's `tamp0`).
+            let sure = interface::least_interface_ms(visit, ctx.rates) == spent;
             let what = if rows.is_empty() {
                 Text::default()
             } else {
@@ -1114,6 +1123,7 @@ fn step_body(entry: &Step, here: &str, ctx: &Ctx<'_>) -> Text {
                 beacon_chip(visit.beacon.as_ref(), at(&visit_at, "beacon"), &BEACON_ARMS),
                 what,
                 " (",
+                if sure { "" } else { s::UP_TO },
                 wide_duration(spent),
                 " on site)"
             )
@@ -1187,6 +1197,15 @@ fn initial_parts(
             after_mandate,
             priority_chip(initial.priority, at(initial_at, "priority")),
             " Quartermaster priority"
+        ));
+        after_mandate = "; at ";
+    }
+    if initial.kin_tag != 0 {
+        let lead = if after_mandate == ", at " { ", " } else { "; " };
+        sentence.push(cat!(
+            lead,
+            s::INITIAL_KIN_TAG,
+            kin_tag_chip(initial.kin_tag, at(initial_at, "kin_tag"))
         ));
     }
 }
@@ -1312,6 +1331,11 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
             " ",
             priority_chip(*value, at(here, "set_priority"))
         ),
+        Some(interface_row::Row::SetKinTag(kin_tag)) => cat!(
+            s::ROW_SET_KIN_TAG,
+            " ",
+            kin_tag_chip(kin_tag.tagging, at(&at(here, "set_kin_tag"), "tagging"))
+        ),
         Some(interface_row::Row::Recycle(_)) => cat!(s::ROW_RECYCLE),
         Some(interface_row::Row::AddBuildTarget(add)) => add_target_words(add, here),
         Some(interface_row::Row::RemoveBuildTarget(remove)) => {
@@ -1356,8 +1380,8 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
         Some(interface_row::Row::InstallRote(install)) => {
             install_words(install, &at(here, "install_rote"))
         }
-        // A press, by its kind (S4's slice 2). Plain words: the kind is the
-        // row.
+        // A press, by its kind (S4's slices 2 and 3, M4's surety). Plain
+        // words: the kind is the row.
         Some(interface_row::Row::Press(press)) => {
             match pharmakos_proto::gp::v1::press_row::Kind::try_from(press.kind) {
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Vouch) => cat!(s::ROW_PRESS_VOUCH),
@@ -1365,9 +1389,30 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
                     cat!(s::ROW_PRESS_COMMISSION)
                 }
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Strike) => cat!(s::ROW_PRESS_STRIKE),
+                Ok(pharmakos_proto::gp::v1::press_row::Kind::Underwrite) => {
+                    cat!(s::ROW_PRESS_UNDERWRITE)
+                }
+                Ok(pharmakos_proto::gp::v1::press_row::Kind::Scan) => cat!(s::ROW_PRESS_SCAN),
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Unspecified) | Err(_) => {
                     cat!(s::ROW_PRESS_NOTHING)
                 }
+            }
+        }
+        // An enemy's machine is named by its column, as a structure's recycle
+        // names one (M6's `tamp0`).
+        Some(interface_row::Row::Tamper(tamper)) => {
+            match (
+                tamper_row::Act::try_from(tamper.act),
+                tamper.machine.as_ref(),
+            ) {
+                (Ok(tamper_row::Act::StripMachine), Some(voxel)) => cat!(
+                    s::ROW_STRIP_MACHINE,
+                    " ",
+                    format!("{}, {}", voxel.x, voxel.y)
+                ),
+                (Ok(tamper_row::Act::StripMachine), None) => cat!(s::ROW_STRIP_NO_MACHINE),
+                (Ok(tamper_row::Act::StripStake), _) => cat!(s::ROW_STRIP_STAKE),
+                (Ok(tamper_row::Act::Unspecified) | Err(_), _) => cat!(s::ROW_TAMPER_NOTHING),
             }
         }
         // A structure is named by its column; the height is not read
@@ -1457,6 +1502,18 @@ fn add_target_words(add: &pharmakos_proto::gp::v1::AddBuildTargetRow, here: &str
         }
         _ => Text::default(),
     };
+    // A Proving House's line (M5), as a chip, and a line on any other
+    // blueprint, so a line the file writes is never hidden; whether it may
+    // stand there is the verifier's (`E0524`).
+    let line = match target {
+        Some(target) if target.blueprint_id == "proving_house" || target.line != 0 => cat!(
+            ", ",
+            s::TARGET_STUDIES,
+            " ",
+            line_chip(target.line, at(&target_at, "line"))
+        ),
+        _ => Text::default(),
+    };
     cat!(
         s::ROW_ADD_TARGET,
         " ",
@@ -1466,7 +1523,8 @@ fn add_target_words(add: &pharmakos_proto::gp::v1::AddBuildTargetRow, here: &str
         cable_to,
         wall_box,
         stands,
-        facing
+        facing,
+        line
     )
 }
 
@@ -1499,8 +1557,7 @@ fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow, here: &str) 
         }
         // The machine whose sensor its cards' reading chips offer, when it
         // is one that runs a rote.
-        let machine = pharmakos_sim::tables::StructureKind::from_blueprint_id(&rote.machine)
-            .filter(|&kind| pharmakos_sim::rote::runs_a_rote(kind));
+        let machine = pharmakos_sim::rote::Machine::from_wire(&rote.machine);
         for ((index, card), place) in rote.cards.iter().enumerate().zip(1_u32..) {
             text.push(if place == 1 { ": " } else { "; " });
             text.push(card_words(card, place, &at(&list_at, index), machine));
@@ -1526,10 +1583,75 @@ fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow, here: &str) 
             at(&at(here, "turn"), "rotation_quarter_turns"),
         ));
     }
-    if install.rote.is_none() && install.turn.is_none() {
+    if let Some(reline) = install.reline.as_ref() {
+        if install.rote.is_some() || install.turn.is_some() {
+            text.push(", and ");
+        }
+        text.push(format!(
+            "{} {} {} ",
+            s::ROW_RELINE,
+            corner(reline.house.as_ref()),
+            s::RELINE_TO_STUDY
+        ));
+        text.push(line_chip(reline.line, at(&at(here, "reline"), "line")));
+    }
+    if install.rote.is_none() && install.turn.is_none() && install.reline.is_none() {
         text.push(s::ROW_INSTALL_NOTHING);
     }
     text
+}
+
+/// A House's line (M5) as a chip of the lines; an unset line reads as none,
+/// for the verifier to refuse (`E0524`).
+fn line_chip(line: i32, pointer: String) -> Text {
+    let words = match pharmakos_proto::gp::v1::build_target::Line::try_from(line) {
+        Ok(pharmakos_proto::gp::v1::build_target::Line::Judgement) => s::LINE_JUDGEMENT,
+        Ok(pharmakos_proto::gp::v1::build_target::Line::Kin) => s::LINE_KIN,
+        Ok(pharmakos_proto::gp::v1::build_target::Line::Unspecified) | Err(_) => s::LINE_NONE,
+    };
+    enum_chip(words, line, pointer, "gp.v1.BuildTarget.Line")
+}
+
+/// A fire card's shot (M5, the judgement line's algs): its check and its
+/// chooser, each a chip on every fire card, so the editor can add either to
+/// a raw shot and take either back: an unset one reads as the raw word
+/// ("with no check", "at the nearest") and its chip adds the field.
+fn shot_words(fire: pharmakos_proto::gp::v1::Fire, fire_at: &str) -> Text {
+    use pharmakos_proto::gp::v1::fire::{Check, Chooser};
+    let check_words = match Check::try_from(fire.check) {
+        Ok(Check::ClearLine) => s::CHECK_CLEAR_LINE,
+        Ok(Check::ClearBlast) => s::CHECK_CLEAR_BLAST,
+        // Unset, or a number the schema does not name (the verifier
+        // refuses that).
+        Ok(Check::Unspecified) | Err(_) => s::CHECK_NONE,
+    };
+    let check = cat!(
+        " ",
+        enum_chip(
+            check_words,
+            fire.check,
+            at(fire_at, "check"),
+            "gp.v1.Fire.Check"
+        )
+    );
+    let words = match Chooser::try_from(fire.choose) {
+        Ok(Chooser::FurthestFromOwn) => s::CHOOSE_FURTHEST_FROM_OWN,
+        Ok(Chooser::NearestMyStake) => s::CHOOSE_NEAREST_MY_STAKE,
+        Ok(Chooser::MarkedFirst) => s::CHOOSE_MARKED_FIRST,
+        // Unset, or a number the schema does not name (the verifier
+        // refuses that).
+        Ok(Chooser::Unspecified) | Err(_) => s::CHOOSE_NEAREST,
+    };
+    let choose = cat!(
+        " ",
+        enum_chip(
+            words,
+            fire.choose,
+            at(fire_at, "choose"),
+            "gp.v1.Fire.Chooser"
+        )
+    );
+    cat!(check, choose)
 }
 
 /// What a rote does at each grade of holdfast, when that differs (S4's slice
@@ -1593,7 +1715,7 @@ fn card_words(
     card: &pharmakos_proto::gp::v1::Card,
     place: u32,
     card_at: &str,
-    machine: Option<pharmakos_sim::tables::StructureKind>,
+    machine: Option<pharmakos_sim::rote::Machine>,
 ) -> Text {
     use pharmakos_proto::gp::v1::{card_action, reading};
     let mut text = Text::default();
@@ -1629,6 +1751,9 @@ fn card_words(
                     reading::Reading::MarkedInRange(_) => s::READING_MARKED_IN_RANGE,
                     reading::Reading::MotionInReach(_) => s::READING_MOTION_IN_REACH,
                     reading::Reading::UnansweredInReach(_) => s::READING_UNANSWERED_IN_REACH,
+                    reading::Reading::StrangerInHolding(_) => s::READING_STRANGER_IN_HOLDING,
+                    reading::Reading::UnconfirmedInRange(_) => s::READING_UNCONFIRMED_IN_RANGE,
+                    reading::Reading::StructureInSight(_) => s::READING_STRUCTURE_IN_SIGHT,
                 },
                 when_at,
                 // The readings its machine's sensor reads (decisions-log
@@ -1651,12 +1776,18 @@ fn card_words(
     let act_at = at(card_at, "act");
     text.push(
         match card.act.as_ref().map(|act| (act, act.action.as_ref())) {
-            Some((act, Some(card_action::Action::Fire(_)))) => chip(
-                s::ACT_FIRE,
-                act_at,
-                Spec::Arms("gp.v1.CardAction", "action"),
-                Value::Act(*act),
-            ),
+            Some((act, Some(card_action::Action::Fire(fire)))) => {
+                let fire_at = at(&act_at, "fire");
+                cat!(
+                    chip(
+                        s::ACT_FIRE,
+                        act_at,
+                        Spec::Arms("gp.v1.CardAction", "action"),
+                        Value::Act(*act),
+                    ),
+                    shot_words(*fire, &fire_at)
+                )
+            }
             Some((act, Some(card_action::Action::HoldFire(_)))) => chip(
                 s::ACT_HOLD_FIRE,
                 act_at,
@@ -1689,6 +1820,7 @@ pub fn rote_words(rote: &pharmakos_proto::gp::v1::Rote) -> String {
     let row = pharmakos_proto::gp::v1::InstallRoteRow {
         rote: Some(rote.clone()),
         turn: None,
+        reline: None,
     };
     install_words(&row, "").words
 }
@@ -2537,6 +2669,20 @@ fn priority(value: i32) -> &'static str {
         Ok(interface_row::QuartermasterPriority::High) => s::PRIORITY_HIGH,
         Ok(interface_row::QuartermasterPriority::Unspecified) | Err(_) => s::PRIORITY_UNSET,
     }
+}
+
+/// A kin-tag setting's word (M5's `study1k`).
+fn kin_tag(value: i32) -> &'static str {
+    match kin_tag_row::Tagging::try_from(value) {
+        Ok(kin_tag_row::Tagging::On) => s::KIN_TAG_ON,
+        Ok(kin_tag_row::Tagging::Off) => s::KIN_TAG_OFF,
+        Ok(kin_tag_row::Tagging::Unspecified) | Err(_) => s::KIN_TAG_UNSET,
+    }
+}
+
+/// A kin-tag setting's word, as a chip when the file writes one.
+fn kin_tag_chip(value: i32, pointer: String) -> Text {
+    enum_chip(kin_tag(value), value, pointer, "gp.v1.KinTagRow.Tagging")
 }
 
 /// A Quartermaster priority's word, as a chip when the file writes one.
@@ -3438,11 +3584,15 @@ fn budget(book: &Playbook, rates: &Rates, size_budget: u32, out: &mut Out) {
         cat!(format!("{} of {size_budget} size units.", size_units(book))),
         out,
     );
+    let longest = interface::route_ms(book, rates);
+    // As a strip's own line says it: what the commander finds decides.
+    let sure = interface::least_route_ms(book, rates) == longest;
     line(
         1,
         cat!(format!(
-            "{} standing at a beacon along the route.",
-            wide_duration(interface::route_ms(book, rates))
+            "{}{} standing at a beacon along the route.",
+            if sure { "" } else { s::UP_TO },
+            wide_duration(longest)
         )),
         out,
     );

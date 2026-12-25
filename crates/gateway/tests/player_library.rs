@@ -35,6 +35,47 @@ use support::{
     seat_token, text_of,
 };
 
+/// The shipped library's rotes, in its order (file-name order): every
+/// machine's basic, kin-mark, marking and stand-down rotes (M3's `gun3`,
+/// decisions-log item 306), the core's raw rote (item 310), and from M5's
+/// `study3` (item 330) every machine's armed rote and the judgement line's
+/// three starters, `mortar.clear`, `sentry.choice` and `sentry.clear`.
+const SHIPPED_ROTES: [&str; 24] = [
+    "autocannon.armed",
+    "autocannon.basic",
+    "autocannon.kin",
+    "autocannon.mark",
+    "autocannon.stand_down",
+    "core.armed",
+    "core.basic",
+    "core.kin",
+    "core.mark",
+    "core.raw",
+    "core.stand_down",
+    "mortar.armed",
+    "mortar.basic",
+    "mortar.clear",
+    "mortar.kin",
+    "mortar.mark",
+    "mortar.stand_down",
+    "sentry.armed",
+    "sentry.basic",
+    "sentry.choice",
+    "sentry.clear",
+    "sentry.kin",
+    "sentry.mark",
+    "sentry.stand_down",
+];
+
+/// The shipped library's rotes, then `more`.
+fn shipped_then(more: &[&str]) -> Vec<String> {
+    SHIPPED_ROTES
+        .iter()
+        .chain(more)
+        .map(|name| (*name).to_owned())
+        .collect()
+}
+
 /// Where the rote sits in [`TEXT`].
 const POINTER: &str = "/declarative/route/0/interface/rows/0/install_rote/rote";
 
@@ -156,15 +197,11 @@ fn a_rote_saved_by_the_human_seat_is_listed_to_it_and_to_no_other_seat() {
     let (mine, _) = rote_names(&mut surface, 0);
     assert_eq!(
         mine,
-        ["sentry.basic", "sentry.kin", "sentry.mark", "my.kin"],
+        shipped_then(&["my.kin"]),
         "shipped first, then the player's"
     );
     let (theirs, _) = rote_names(&mut surface, 1);
-    assert_eq!(
-        theirs,
-        ["sentry.basic", "sentry.kin", "sentry.mark"],
-        "never another seat's"
-    );
+    assert_eq!(theirs, shipped_then(&[]), "never another seat's");
 }
 
 #[test]
@@ -231,11 +268,7 @@ fn every_refusal_is_typed_and_writes_nothing() {
         "INVALID_ARGUMENT"
     );
     let (names, _) = rote_names(&mut elsewhere, 0);
-    assert_eq!(
-        names,
-        ["sentry.basic", "sentry.kin", "sentry.mark"],
-        "no player's library here"
-    );
+    assert_eq!(names, shipped_then(&[]), "no player's library here");
 }
 
 #[test]
@@ -249,8 +282,8 @@ fn a_player_file_under_a_shipped_name_and_files_past_the_count_are_refused_said(
     )
     .unwrap();
     std::fs::write(rotes.join("big.jsonc"), " ".repeat(MAX_ROTE_FILE_BYTES + 1)).unwrap();
-    // Two shipped rotes, so this many more fills the listing, and two past it.
-    let room = MAX_LISTED_ROTES - 2;
+    // The shipped rotes, so this many more fills the listing, and two past it.
+    let room = MAX_LISTED_ROTES - SHIPPED_ROTES.len();
     for index in 0..room + 2 {
         let id = format!("r{index:03}");
         std::fs::write(rotes.join(format!("{id}.jsonc")), rote_file_of(&id, "x")).unwrap();
@@ -263,7 +296,7 @@ fn a_player_file_under_a_shipped_name_and_files_past_the_count_are_refused_said(
         [
             (String::from("too_large"), String::from("1")),
             (String::from("rote_id_taken"), String::from("1")),
-            (String::from("over_the_count"), String::from("3")),
+            (String::from("over_the_count"), String::from("2")),
         ]
     );
     assert_eq!(
@@ -344,6 +377,7 @@ impl Advisor for ReadingAdvisor {
             safe_playbook_jsonc: safe_playbook().expect("the fallback"),
             suggestions: Vec::new(),
             start_here: None,
+            drafting: pharmakos_gateway::advice::Drafting::Nothing,
         }
     }
 }
@@ -387,19 +421,54 @@ fn the_advisor_sees_the_shipped_rotes_alone_and_saves_nothing() {
     let told = told.lock().expect("told").clone();
     assert_eq!(
         told,
-        [
-            "sentry.basic",
-            "sentry.kin",
-            "sentry.mark",
-            "save_rote: FORBIDDEN_SCOPE"
-        ],
+        shipped_then(&["save_rote: FORBIDDEN_SCOPE"]),
         "the shipped rotes alone"
     );
     assert!(!folder.join("rotes").join("advised.jsonc").exists());
     let (mine, _) = rote_names(&mut surface, 0);
-    assert_eq!(
-        mine,
-        ["sentry.basic", "sentry.kin", "sentry.mark", "my.kin"],
-        "the client's own"
+    assert_eq!(mine, shipped_then(&["my.kin"]), "the client's own");
+}
+
+/// A rote whose card names an alg the seat does not hold is listed locked:
+/// the alg lock, a reason that names the alg, and no skeleton to insert,
+/// since the Ledger would refuse the row (`E0526`; M5's `study2`). A rote
+/// that names no alg is listed open.
+#[test]
+fn a_player_rote_that_needs_an_alg_is_listed_locked() {
+    let folder = library("alg");
+    let mut surface = hosted(Some(folder));
+    let needs = TEXT.replacen(
+        r#""act": {"fire": {}}"#,
+        r#""act": {"fire": {"check": "CLEAR_BLAST"}}"#,
+        1,
     );
+    assert_ne!(needs, TEXT);
+    for (text, id) in [(needs.as_str(), "my.blast"), (TEXT, "my.kin")] {
+        let saved = result(&save(&mut surface, 0, text, POINTER, id), "save_rote");
+        assert_eq!(text_of(&saved, "rote_id"), id);
+    }
+    let token = seat_token(&mut surface, 0);
+    let words = result(
+        &call(&mut surface, &token, "get_vocabulary", "{}"),
+        "get_vocabulary",
+    );
+    let rotes = array_of(&words, "rotes");
+    let entry = |name: &str| {
+        rotes
+            .iter()
+            .find(|entry| text_of(entry, "name") == name)
+            .unwrap_or_else(|| panic!("{name} is listed"))
+            .clone()
+    };
+    let blast = entry("my.blast");
+    assert_eq!(text_of(&blast, "lock"), "alg", "{blast:?}");
+    assert!(
+        text_of(&blast, "locked").contains("Clear blast"),
+        "{blast:?}"
+    );
+    assert_eq!(text_of(&blast, "skeleton_json"), "", "{blast:?}");
+    let open = entry("my.kin");
+    assert_eq!(open.get("locked"), None, "{open:?}");
+    assert_eq!(open.get("lock"), None, "{open:?}");
+    assert_ne!(text_of(&open, "skeleton_json"), "");
 }

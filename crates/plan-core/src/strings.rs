@@ -112,6 +112,8 @@ pub const ROW_SET_MANDATE: &str = "switch it to";
 pub const ROW_SET_SETTINGS: &str = "change its mandate settings";
 /// `set_priority`.
 pub const ROW_SET_PRIORITY: &str = "set its Quartermaster priority to";
+/// `set_kin_tag` (M5's `study1k`), before the setting's chip.
+pub const ROW_SET_KIN_TAG: &str = "set its kin tag";
 /// `recycle`.
 pub const ROW_RECYCLE: &str = "recycle it and its structures";
 /// `recycle_structure`, before the structure's column (decisions-log item
@@ -128,8 +130,28 @@ pub const ROW_PRESS_COMMISSION: &str = "put it on the roll by hand";
 /// `press` with `kind: STRIKE` (S4's slice 3): the Keybearer takes the Stake
 /// off the seat's roll.
 pub const ROW_PRESS_STRIKE: &str = "strike it from the roll by hand";
+/// `press` with `kind: UNDERWRITE` (M4, surety; holdfast.md, section 7).
+pub const ROW_PRESS_UNDERWRITE: &str =
+    "underwrite it by hand, so it vouches for every entered Stake of yours in its holding";
+/// `press` with `kind: SCAN` (M5, research; study.md, section 3.3).
+pub const ROW_PRESS_SCAN: &str = "scan it by hand, which takes longer for each machine stripped there: what was stripped is \
+     mended and a doubt ends, and where nothing is found its benches keep their loose proof and \
+     gain a countersign";
 /// A `press` row of no kind, which the verifier refuses.
 pub const ROW_PRESS_NOTHING: &str = "press its key-core for no kind the row names";
+/// `tamper` with `act: STRIP_MACHINE` (M6; study.md, section 3.5), before the
+/// machine's column.
+pub const ROW_STRIP_MACHINE: &str = "strip its machine on column";
+/// `tamper` with `act: STRIP_MACHINE` and no machine, which the verifier
+/// refuses.
+pub const ROW_STRIP_NO_MACHINE: &str = "strip a machine the row does not name";
+/// `tamper` with `act: STRIP_STAKE` (M6).
+pub const ROW_STRIP_STAKE: &str = "strip the whole Stake at its key-core";
+/// A `tamper` row of no act, which the verifier refuses.
+pub const ROW_TAMPER_NOTHING: &str = "tamper with it by no act the row names";
+/// Before a visit's time where what the commander finds there decides it: the
+/// longest it can take.
+pub const UP_TO: &str = "up to ";
 /// `add_build_target`.
 pub const ROW_ADD_TARGET: &str = "add a build target:";
 /// A `wall` target's box, before its first corner (`BuildTarget.wall_box`).
@@ -180,14 +202,26 @@ pub const READING_ANSWERED: &str = "a contact it challenged has answered";
 /// `gp.v1.Reading.unanswered_in_arc` (S4's slice 2).
 pub const READING_UNANSWERED_IN_ARC: &str =
     "something moves in its arc that has not answered its challenge";
-/// `gp.v1.Reading.marked_in_range` (S4's slice 3).
-pub const READING_MARKED_IN_RANGE: &str =
-    "a contact the network marked is within its reach, in any direction";
+/// `gp.v1.Reading.marked_in_range` (S4's slice 3; from M7 the machine's own
+/// sight, decisions-log item 354, and for a mortar the place the mark names,
+/// `sense1b2-marks`).
+pub const READING_MARKED_IN_RANGE: &str = "a contact a Stake not in doubt marked is within its \
+     reach and its own sight, or was marked within a mortar's reach, in any direction";
 /// `gp.v1.Reading.motion_in_reach` (M3; decisions-log item 299).
 pub const READING_MOTION_IN_REACH: &str = "something moves within its reach";
 /// `gp.v1.Reading.unanswered_in_reach` (M3; decisions-log item 299).
 pub const READING_UNANSWERED_IN_REACH: &str =
     "something moves within its reach that has not answered its challenge";
+/// `gp.v1.Reading.stranger_in_holding` (M5, the arming alg).
+pub const READING_STRANGER_IN_HOLDING: &str =
+    "a contact that has not answered its challenge stands in its Stake's holding";
+/// `gp.v1.Reading.unconfirmed_in_range` (M6; read as [`READING_MARKED_IN_RANGE`]
+/// is from M7).
+pub const READING_UNCONFIRMED_IN_RANGE: &str = "a contact only Stakes in doubt marked is within \
+     its reach and its own sight, or was marked within a mortar's reach, in any direction";
+/// `gp.v1.Reading.structure_in_sight` (M7's `sense1b2-marks`).
+pub const READING_STRUCTURE_IN_SIGHT: &str =
+    "an enemy building or Stake stands within its own sight, in any direction";
 /// A card whose reading is absent or unset.
 pub const READING_NOTHING: &str = "nothing the file names happens";
 /// Before the cards a rote may act on at a Commissioned Stake (S4's slice 3).
@@ -201,12 +235,39 @@ pub const GRADE_AT_UNKEYED: &str = "at an Unkeyed Stake";
 pub const GRADE_NO_CARD: &str = "no card, so it holds its fire";
 /// `gp.v1.CardAction.fire`.
 pub const ACT_FIRE: &str = "fire";
+/// `gp.v1.Fire.Check.CHECK_UNSPECIFIED`: a raw shot (M5).
+pub const CHECK_NONE: &str = "with no check";
+/// `gp.v1.Fire.Check.CLEAR_LINE` (M5, the clear-line alg).
+pub const CHECK_CLEAR_LINE: &str = "only with a clear line";
+/// `gp.v1.Fire.Check.CLEAR_BLAST` (M5, the clear-blast alg).
+pub const CHECK_CLEAR_BLAST: &str = "only with a clear blast";
+/// `gp.v1.Fire.Chooser.CHOOSER_UNSPECIFIED`: the nearest (M5).
+pub const CHOOSE_NEAREST: &str = "at the nearest";
+/// `gp.v1.Fire.Chooser.FURTHEST_FROM_OWN` (M5, the target-choice alg).
+pub const CHOOSE_FURTHEST_FROM_OWN: &str = "at the one furthest from its own";
+/// `gp.v1.Fire.Chooser.NEAREST_MY_STAKE` (M5, the target-choice alg).
+pub const CHOOSE_NEAREST_MY_STAKE: &str = "at the one nearest its Stake";
+/// `gp.v1.Fire.Chooser.MARKED_FIRST` (M5, the target-choice alg).
+pub const CHOOSE_MARKED_FIRST: &str = "at a marked one first";
 /// `gp.v1.CardAction.hold_fire` (S4's slice 2).
 pub const ACT_HOLD_FIRE: &str = "hold fire";
 /// `gp.v1.CardAction.mark` (S4's slice 3).
 pub const ACT_MARK: &str = "mark it for the network";
 /// A card whose action is absent or unset.
 pub const ACT_NOTHING: &str = "do nothing the file names";
+/// An `install_rote` row's reline (M5), before the House's voxel.
+pub const ROW_RELINE: &str = "set the Proving House at";
+/// A reline, before the line the House is to study; and a Proving House
+/// target, before its line.
+pub const RELINE_TO_STUDY: &str = "to study";
+/// A Proving House target's line, before the line (M5).
+pub const TARGET_STUDIES: &str = "studying";
+/// `gp.v1.BuildTarget.Line.JUDGEMENT` (M5).
+pub const LINE_JUDGEMENT: &str = "judgement";
+/// `gp.v1.BuildTarget.Line.KIN` (M5).
+pub const LINE_KIN: &str = "kin";
+/// A line the file leaves unset, which the verifier refuses (`E0524`).
+pub const LINE_NONE: &str = "no line";
 /// An `install_rote` row's turn, before the tower's voxel.
 pub const ROW_TURN: &str = "turn the Sentry at";
 /// A turn, before the way the Sentry is to face.
@@ -395,6 +456,16 @@ pub const PRIORITY_NORMAL: &str = "normal";
 pub const PRIORITY_HIGH: &str = "high";
 /// The priority left unspecified, which the verifier rejects.
 pub const PRIORITY_UNSET: &str = "unset";
+/// `KinTagRow.Tagging.ON`.
+pub const KIN_TAG_ON: &str = "on";
+/// `KinTagRow.Tagging.OFF`.
+pub const KIN_TAG_OFF: &str = "off";
+/// `KinTagRow.Tagging.TAGGING_UNSPECIFIED`, or a value the schema does not
+/// name.
+pub const KIN_TAG_UNSET: &str = "unset";
+/// A new beacon's initial kin-tag setting, before its chip: "…, with its
+/// kin tag on".
+pub const INITIAL_KIN_TAG: &str = "with its kin tag ";
 
 // --- Conditions -------------------------------------------------------------
 
@@ -663,6 +734,14 @@ pub const ARTICLE_AN: &str = "an";
 
 /// A lock's lead before the stage: "from S6".
 pub const VOCABULARY_FROM: &str = "from";
+/// An alg's lock (M5's `study2`), before the alg's name: "needs the alg
+/// Clear blast, which the Ledger grants ...".
+pub const VOCABULARY_NEEDS_ALG: &str = "needs the alg";
+/// An alg's lock, after the alg's name.
+pub const VOCABULARY_ALG_GRANTED: &str = "which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn";
+/// The kin tag's `ON` while the seat does not hold the kin tag (M5's
+/// `study2`; the Ledger's `E0527`).
+pub const KIN_TAG_LOCKED: &str = "needs the kin tag, which the Ledger grants on the kin line at a settlement, from the proof your Proving Houses earn";
 /// The Resonance Spire's lock while the seat holds no licence.
 pub const VOCABULARY_NEEDS_SPIRE_LICENCE: &str = "needs the Resonance Spire licence, which the Ledger awards at a settlement where your \
      Generators run on two vents";
@@ -863,6 +942,20 @@ pub const BLUEPRINT_WALL: &str = "Wall";
 pub const BLUEPRINT_SENTRY: &str = "Sentry";
 /// A buried cable (S4's slice 3).
 pub const BLUEPRINT_CABLE: &str = "Cable";
+/// `gp.v1.Licence.ARMING` (M5, the judgement line's first alg).
+pub const LICENCE_ARMING: &str = "Arming";
+/// `gp.v1.Licence.CLEAR_LINE` (M5).
+pub const LICENCE_CLEAR_LINE: &str = "Clear line";
+/// `gp.v1.Licence.CLEAR_BLAST` (M5).
+pub const LICENCE_CLEAR_BLAST: &str = "Clear blast";
+/// `gp.v1.Licence.TARGET_CHOICE` (M5).
+pub const LICENCE_TARGET_CHOICE: &str = "Target choice";
+/// `gp.v1.Licence.KIN_TAG` (M5, the kin line's part).
+pub const LICENCE_KIN_TAG: &str = "Kin tag";
+/// `gp.v1.Licence.KIN_NETWORK` (M7, the kin line's second part).
+pub const LICENCE_KIN_NETWORK: &str = "Kin on the network";
+/// `proving_house` (M5): the House that studies a line.
+pub const BLUEPRINT_PROVING_HOUSE: &str = "Proving House";
 /// Before a cable target's far end: "add a build target: Cable at `b_00`, to
 /// `b_01`".
 pub const CABLE_TO: &str = "to";
@@ -959,11 +1052,32 @@ pub mod doctrine {
     pub const ONCE_COMMISSIONED: &str = "once commissioned";
     /// Between a rote and the next, which takes over at its grade.
     pub const THEN: &str = ", then ";
-    /// `vouch`.
-    pub const VOUCH: &str = "vouch for the core by hand, at the Sentry's visit";
+    /// `vouch`: written at each visit to the core that installs a rote,
+    /// the Sentry's and the guns' (decisions-log item 306).
+    pub const VOUCH: &str = "vouch for the core by hand, at the visits that install rotes there";
+    /// `arm_guns`, before its guns.
+    pub const ARM_GUNS: &str = "arm the guns at the core: ";
+    /// `arm_guns` with no gun listed.
+    pub const ARM_NO_GUNS: &str = "arm no gun at the core";
+    /// Between one kind of gun and the next in `arm_guns`.
+    pub const NEXT_GUN: &str = "; ";
+    /// After the guns of `arm_guns`: Easy's traffic rule (M3's `site`,
+    /// decisions-log item 308), which the play keeps whatever the card lists.
+    pub const STAND_DOWN_OVER_TRAFFIC: &str = ". A kind whose rote may fire on your own units \
+        stands down while a way of yours runs inside one of its guns' danger area, the view tells \
+        no reach for one, or the Ledger warns that one fires on them";
+    /// The core's own gun, in `arm_guns`.
+    pub const CORE_GUN: &str = "the core's gun";
+    /// The core's autocannons, in `arm_guns`.
+    pub const AUTOCANNONS: &str = "its autocannons";
+    /// The core's mortars, in `arm_guns`.
+    pub const MORTARS: &str = "its mortars";
     /// `network`.
     pub const NETWORK: &str =
         "put the core and the Stake nearest it on your roll, joined by buried cable";
+    /// `underwrite` (M4, surety).
+    pub const UNDERWRITE: &str = "underwrite the core once your hand has vouched it, so the \
+        entered Stakes in its holding are vouched with no walk";
     /// `guard_core`.
     pub const GUARD: &str = "place a Defend post beside the core";
     /// `survey_post`.
@@ -986,13 +1100,71 @@ pub mod doctrine {
     pub const CHOSEN_RICHEST: &str = "the richest";
     /// The chooser `BEST_WORTH_FOR_TIME`, and a lone guard, survey or raid.
     pub const CHOSEN_BY_WORTH: &str = "the one worth most for its time";
+    /// After a switched-off card's sentence (M4's `stew0`).
+    pub const SWITCHED_OFF: &str = "Switched off.";
+    /// The switch's value `false`, a card that plays, as the rule list's
+    /// chip names it.
+    pub const SWITCH_PLAYS: &str = "plays";
+    /// The switch's value `true`, as the rule list's chip names it.
+    pub const SWITCH_OFF: &str = "switched off";
+    /// A card as a member of its list, before its place: "card 4 of your
+    /// Steward".
+    pub const CARD: &str = "card ";
+    /// After a card's place in a member's title.
+    pub const OF_YOUR_STEWARD: &str = " of your Steward";
     /// `threat_at_core`.
     pub const THREAT_AT_CORE: &str = "while an enemy you see threatens your core";
     /// `sightings_stale`.
     pub const SIGHTINGS_STALE: &str =
         "while what you know of your enemies' beacons is stale or missing";
-    /// `licence_held`.
+    /// `licence_held` of the Resonance Spire.
     pub const SPIRE_LICENCE: &str = "while you hold the Resonance Spire's licence";
+    /// `licence_held` of arming (M5's `study3`).
+    pub const HOLDS_ARMING: &str = "while you hold arming";
+    /// `licence_held` of clear line.
+    pub const HOLDS_CLEAR_LINE: &str = "while you hold clear line";
+    /// `licence_held` of clear blast.
+    pub const HOLDS_CLEAR_BLAST: &str = "while you hold clear blast";
+    /// `licence_held` of target choice.
+    pub const HOLDS_TARGET_CHOICE: &str = "while you hold target choice";
+    /// `licence_held` of the kin tag.
+    pub const HOLDS_KIN_TAG: &str = "while you hold the kin tag";
+    /// `licence_held` of kin on the network (M7).
+    pub const HOLDS_KIN_NETWORK: &str = "while you hold kin on the network";
+    /// `house_stands` of the judgement line (M5's `study3`).
+    pub const HOUSE_STANDS_JUDGEMENT: &str =
+        "while a Proving House of yours on the judgement line stands or is going up";
+    /// `house_stands` of the kin line.
+    pub const HOUSE_STANDS_KIN: &str =
+        "while a Proving House of yours on the kin line stands or is going up";
+    /// `own_fire`, before its comparison (M5's `study3`).
+    pub const OWN_FIRE: &str = "while the times your own fire hit your own last Push are ";
+    /// `raise_house` on the judgement line, before its site.
+    pub const HOUSE_JUDGEMENT: &str = "raise a Proving House on the judgement line ";
+    /// `raise_house` on the kin line, before its site.
+    pub const HOUSE_KIN: &str = "raise a Proving House on the kin line ";
+    /// `raise_house` at the core.
+    pub const AT_THE_CORE: &str = "at the core";
+    /// `raise_house` at the quietest vouched Stake.
+    pub const AT_THE_QUIETEST: &str =
+        "at your quietest vouched Stake, the one enemies you see threaten least";
+    /// `scan` at the core.
+    pub const SCAN_CORE: &str =
+        "scan the core while a bench stands there: the commander's countersign";
+    /// `scan` at every bench.
+    pub const SCAN_BENCHES: &str =
+        "scan every Stake of yours where a bench stands: the commander's countersign";
+    /// `scan` at the Stakes in doubt (M6's `tamp3`).
+    pub const SCAN_DOUBTED: &str =
+        "scan each Stake of yours in doubt that the route passes, which clears it";
+    /// `strip_sentry` (M6's `tamp3`).
+    pub const STRIP_SENTRY: &str = "strip an enemy Sentry you have seen, an outpost's before a core's: it \
+         runs its basic rote until its own commander mends it";
+    /// `stake_in_doubt` (M6's `tamp3`).
+    pub const STAKE_IN_DOUBT: &str = "while a Stake of yours is in doubt";
+    /// A machine's rote listed again at the grade before it, which waits on
+    /// an alg (M5's `study3`): after the rote's name.
+    pub const ONCE_HELD: &str = "in its place once you hold the alg it names";
     /// `treasury`, before its comparison.
     pub const TREASURY: &str = "while your treasury is ";
     /// `kw_headroom`, before its comparison.

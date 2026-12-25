@@ -46,7 +46,7 @@
 #     seat's own base, which the live view must show); the shots it took are said, sights
 #     apart from drifts. It is switched off at the recap and then answers no shot;
 #   * THE SOUNDS (the watch pass's W3, decisions-log item 282): the live client's bank holds the
-#     eight sounds, each a wave of samples; through round 1's Push the cues the bridge hears from
+#     nine sounds, each a wave of samples; through round 1's Push the cues the bridge hears from
 #     this seat's feed and view are drained and said by sound, every one names a sound of the
 #     bank, and every kind the ear hears that the feed placed was heard as its sound;
 #   * THE WIZARD, for every template `list_templates` lists (generic: no template is named
@@ -118,6 +118,11 @@
 #   * the pacer at 4x plays the Push, and the admin connection's `_status` footer reaches
 #     RECAP; the seat connection then catches up before the rows are counted, and the
 #     recap is read once through `get_recap`, its prose round 1's (S1's plan, task `ui`);
+#   * THE STEWARD'S DRAFT (M4's `draft2`, decisions-log item 316; `_stewards_draft_opened`), in
+#     the Probation client before the unsaved host: a two-seat match naming `first.watch` for
+#     the human seat opens round 1 on its draft, each part's card and line drawn as sent, and
+#     Redraft opens it again as one edit. The main match names no Steward for the human seat, so
+#     its rounds open as before, on last round's orders;
 #   * THE RESUME LEG: Continue leads into round 2's Lull, where the carried draft is opened
 #     through `get_draft`; Recycle this structure on the empty ground beside the commander
 #     asks the hosted gateway's `compose_recycle_structure` once (decisions-log item 251),
@@ -395,6 +400,12 @@ func _option_cases() -> void:
 		if got["given"] != want["given"] or String(got["text"]) != String(want["text"]) or got["repeated"] != want["repeated"]:
 			_failures.append("prefixed_arg(%s, %s) answered %s, not %s" % [JSON.stringify(case[0]), case[1], JSON.stringify(got), JSON.stringify(want)])
 	print("[watch-check] the --gamectl= and --root= reader's table: %d case(s)" % cases.size())
+	# The test switch is on the host's command line only when the launch asks for it.
+	for case in [[[], false], [["--rounds=3"], false], [["--unreported-view", "--rounds=3"], true]]:
+		var got := HostLink.host_arguments("r", PackedStringArray(case[0]))
+		var want := PackedStringArray(["host", "--root", "r"] + (["--unreported-view"] if case[1] else []))
+		if got != want:
+			_failures.append("host_arguments(%s) answered %s, not %s" % [JSON.stringify(case[0]), got, want])
 
 
 func _process(_delta: float) -> void:
@@ -473,8 +484,8 @@ func _run() -> void:
 	var heard := {}
 	var bank: Array = vista.bridge.sound_bank()
 	var names := bank.map(func(entry: Dictionary) -> String: return String(entry["name"]))
-	if bank.size() != 8 or bank.any(func(entry: Dictionary) -> bool: return (entry["pcm"] as PackedByteArray).size() < 2000):
-		_failures.append("the live client's sound bank is not its eight waves: %s" % [names])
+	if bank.size() != 9 or bank.any(func(entry: Dictionary) -> bool: return (entry["pcm"] as PackedByteArray).size() < 2000):
+		_failures.append("the live client's sound bank is not its nine waves: %s" % [names])
 		_finish()
 		return
 	vista.bridge.sound_cues()
@@ -621,6 +632,9 @@ func _run_probation() -> void:
 		_finish()
 		return
 	if not await _ended_match_refused():
+		_finish()
+		return
+	if not await _stewards_draft_opened():
 		_finish()
 		return
 	if not await _unsaved_host_said():
@@ -2054,7 +2068,8 @@ func _on_received(answer: Dictionary) -> void:
 			_captions_by_kind[String(row.get("kind", ""))] = String(row["caption"])
 			if String(row["caption"]).strip_edges() == "":
 				_failures.append("a feed row carries an empty caption: %s" % row)
-		if (row as Dictionary).has("at"):
+		# A row told late is not heard as its kind (M7's sense4-news).
+		if (row as Dictionary).has("at") and not (row as Dictionary).get("late", false):
 			var kind := String(row.get("kind", ""))
 			_placed[kind] = int(_placed.get(kind, 0)) + 1
 	if answer.has("view"):
@@ -2247,8 +2262,19 @@ func _rote_edited(core: String) -> bool:
 	if rotes.is_empty():
 		_failures.append("the planning wire: the vocabulary offers no rote to install")
 		return false
+	# The first rote the seat may install: a rote that names an alg the seat does not hold yet is
+	# sent `locked`, with its reason, and refused (M5's `study3` ships the armed rotes, each
+	# locked behind Arming, ahead of the basic ones in the library's order).
+	var open_rote := -1
+	for index in rotes.size():
+		if String(rotes[index].get("locked", "")) == "":
+			open_rote = index
+			break
+	if open_rote < 0:
+		_failures.append("the planning wire: every rote the vocabulary offers is locked")
+		return false
 	var before := _count(_editor(), "revision")
-	if not vista.bridge.editor_visit_row(core, "install_rote", 0):
+	if not vista.bridge.editor_visit_row(core, "install_rote", open_rote):
 		_failures.append("the planning wire: Install a rote took nothing: %s" % _editor().get("status_key", ""))
 		return false
 	if not await _editor_until(func(s: Dictionary) -> bool: return _count(s, "revision") > before and s.get("rules_editable", false) and not s.get("rule_list", {}).get("members", []).is_empty(), "the planning wire: the installed rote's cards were never drawn"):
@@ -2631,6 +2657,66 @@ func _ended_match_refused() -> bool:
 	if FileAccess.file_exists(path) and DirAccess.remove_absolute(path) != OK:
 		_failures.append("the ended-match leg could not remove %s" % path)
 		return false
+	return true
+
+
+## **The editor opens on the Steward's draft** (M4's `draft2`, decisions-log item 316): a
+## two-seat match whose config line names `first.watch` for the human seat reaches round 1's Lull,
+## where the editor reads `get_steward_draft` first and opens the round on it, with no refusal:
+## the panel names the doctrine and one line a part, each part naming its card, and no orders
+## were carried into round 1. Redraft reads the draft afresh and opens the same bytes in place
+## of the text on screen, as one edit Undo takes back. The host then exits with its standard
+## input closed. Returns false when a step failed, with the reason recorded.
+func _stewards_draft_opened() -> bool:
+	var line := HostLink.config_line(HostLink.match_id("watch-check-steward"), SEGMENT, 2, CHECK_SEED, CHECK_PRESET, HostLink.FIRST_ROUND, HostLink.doctrines_field("", 2))
+	if not line.strip_edges().ends_with("\t0:" + HostLink.STEWARD):
+		_failures.append("the Steward leg's line names no Steward for the human seat: `%s`" % line.strip_edges())
+		return false
+	if not link.start(_gamectl, _root, line):
+		_failures.append("the Steward leg could not start its host")
+		return false
+	var pid: int = link.host_pid()
+	editor.begin(HostLink.my_seat())
+	if not await _until(func() -> bool: return _state().get("phase", "") == "lull" and _state().get("view_settled", false), START_WAIT):
+		_failures.append("the Steward leg's host never reached a Lull with a complete keyframe")
+		return false
+	if not await _editor_until(func(s: Dictionary) -> bool: return String((s.get("steward_draft", {}) as Dictionary).get("state", "")) == "drafted" and String(s.get("status_key", "")) == "steward_opened" and not s.get("busy", true), "round 1 did not open on the Steward's draft"):
+		return false
+	var state := _editor()
+	var draft: Dictionary = state["steward_draft"]
+	var parts: Array = draft.get("parts", [])
+	if String(draft.get("doctrine_id", "")) != HostLink.STEWARD:
+		_failures.append("the Steward's draft names `%s`, not %s" % [draft.get("doctrine_id"), HostLink.STEWARD])
+	if parts.is_empty():
+		_failures.append("the Steward's draft came with no part")
+	for part in parts:
+		if String((part as Dictionary).get("card", "")) == "" or String((part as Dictionary).get("line", "")) == "":
+			_failures.append("a part of the Steward's draft names no card or gives no line: %s" % [part])
+	if draft.get("last_round_listed", true) or _count(state, "undo_depth") != 0 or not state.get("has_text", false):
+		_failures.append("round 1 opened on the draft with orders carried, an Undo or no text: %s" % [state])
+	# What the panel draws, read from its own label: each part's card and line as sent.
+	editor.refresh()
+	var drawn: String = editor._steward.text
+	for part in parts:
+		var said := Strings.text("steward_part", {"card": (part as Dictionary).get("card", ""), "line": (part as Dictionary).get("line", "")})
+		if not drawn.contains(said):
+			_failures.append("the panel does not draw a part of the draft as sent: `%s` is not in `%s`" % [said, drawn])
+	var opened: PackedByteArray = vista.bridge.editor_bytes()
+	if opened.is_empty():
+		_failures.append("the Steward's draft opened as no text")
+	vista.bridge.editor_redraft()
+	if not await _editor_until(func(s: Dictionary) -> bool: return String(s.get("status_key", "")) == "steward_opened" and _count(s, "undo_depth") == 1 and not s.get("busy", true) and not s.get("pending", true), "Redraft did not open the draft again as one edit"):
+		return false
+	if vista.bridge.editor_bytes() != opened:
+		_failures.append("Redraft opened other bytes than the Lull's draft (%d against %d)" % [vista.bridge.editor_bytes().size(), opened.size()])
+	if int(_editor().get("refusals", 0)) != 0:
+		_failures.append("the gateway refused %s of the editor's calls in the Steward leg" % _editor().get("refusals"))
+	print("[watch-check] round 1 opened on %s's draft: %d part(s), %d bytes; Redraft opened it again as one edit" % [HostLink.STEWARD, parts.size(), opened.size()])
+	link.quit()
+	if not await _until(func() -> bool: return not OS.is_process_running(pid), EXIT_WAIT):
+		_failures.append("the Steward leg's host (pid %d) was still running after its standard input closed" % pid)
+		return false
+	link.reset()
 	return true
 
 

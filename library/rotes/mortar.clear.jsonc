@@ -1,0 +1,29 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// mortar.clear.jsonc: the mortar's clear-blast rote
+// (M5's `study3`; decisions-log item 330; docs/design/study.md,
+// sections 3.1 and 6.4).
+//
+// The kin-mark rote with its shell held to a clear blast: card 1 fires on
+// what moves in the reach and has not answered, passing over a contact with
+// a unit, structure or beacon of your own inside the shell's blast where it
+// is aimed, and reading the next one the mortar ranks. Card 2 holds the
+// fire while one of your own units that has answered is in its reach. A
+// mortar beside a work site on this rote stays quiet while a friend is in
+// the blast.
+//
+// Card 1 names the clear-blast alg: the Ledger refuses this rote at the
+// seal until your seat holds it, and says so. Both cards need Vouched in
+// force at the mortar's Stake.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "mortar.clear",
+  "machine": "mortar",
+  "cards": [
+    {"label": "a stranger with a clear blast", "when": {"unanswered_in_reach": {}}, "act": {"fire": {"check": "CLEAR_BLAST"}}},
+    {"label": "a friend answers", "when": {"answered": {}}, "act": {"hold_fire": {}}}
+  ]
+}

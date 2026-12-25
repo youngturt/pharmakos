@@ -248,6 +248,8 @@ mod resolved;
 mod runner;
 mod scenario;
 mod scope;
+#[cfg(test)]
+mod scratch;
 mod shard;
 mod zip;
 
@@ -516,7 +518,13 @@ struct Shot {
 /// items 161 (6), 162 (5), 182 (9) and 200 (5)): the beacon's ring at its base
 /// and grown by a Resonance Spire, the lobby's Probation words, the template
 /// list with its guided pick, Playtest mode and its survey, the rule list with
-/// its chips, and the condition picker with a locked entry.
+/// its chips, and the condition picker with a locked entry. M7's `sense4-own`
+/// adds two, each from a view page written by hand under `godot/fixtures/`: a
+/// seat's own things out of touch, and the test view with its banner; and its
+/// `sense4-seen` two more, made the same way: what a seat remembers of the
+/// others in a Push, and unconfirmed contacts and marked buildings in a Lull;
+/// and its `sense4-ground` one, made the same way: a map half seen, the ground
+/// nobody has looked at under its veil.
 const SHOTS: &[Shot] = &[
     Shot {
         name: "vista",
@@ -581,6 +589,41 @@ const SHOTS: &[Shot] = &[
         actual: "golden/vista/actual.picker.png",
         min_variance: png::MIN_VARIANCE,
     },
+    Shot {
+        name: "out_of_touch",
+        scene: "res://scenes/out_of_touch_shot.tscn",
+        golden: "tests/golden/vista/expected.out_of_touch.png",
+        actual: "golden/vista/actual.out_of_touch.png",
+        min_variance: png::MIN_VARIANCE,
+    },
+    Shot {
+        name: "test_view",
+        scene: "res://scenes/test_view_shot.tscn",
+        golden: "tests/golden/vista/expected.test_view.png",
+        actual: "golden/vista/actual.test_view.png",
+        min_variance: png::MIN_VARIANCE,
+    },
+    Shot {
+        name: "last_sightings",
+        scene: "res://scenes/last_sightings_shot.tscn",
+        golden: "tests/golden/vista/expected.last_sightings.png",
+        actual: "golden/vista/actual.last_sightings.png",
+        min_variance: png::MIN_VARIANCE,
+    },
+    Shot {
+        name: "unconfirmed",
+        scene: "res://scenes/unconfirmed_shot.tscn",
+        golden: "tests/golden/vista/expected.unconfirmed.png",
+        actual: "golden/vista/actual.unconfirmed.png",
+        min_variance: png::MIN_VARIANCE,
+    },
+    Shot {
+        name: "veil",
+        scene: "res://scenes/veil_shot.tscn",
+        golden: "tests/golden/vista/expected.veil.png",
+        actual: "golden/vista/actual.veil.png",
+        min_variance: png::MIN_VARIANCE,
+    },
 ];
 
 /// The render the screenshot step asks Godot for, and the xvfb screen it runs
@@ -623,6 +666,31 @@ const ENTRY_SYMBOL: &str = "gdext_rust_init";
 /// and quits non-zero if the bridge caught a panic or the two upload paths
 /// disagreed.
 const CLIENT_CHECK_SCENE: &str = "res://scenes/client_check.tscn";
+
+/// The line the client check prints, once, when every check passed.
+const CLIENT_CHECK_OK: &str = "[client-check] OK";
+
+/// How a GDScript error begins in Godot's log: a script that failed to parse
+/// or load, or a function that stopped part way on a runtime error. Godot
+/// prints the line and carries on, so a run's exit code and the scene's own
+/// verdict both miss it. Every Godot run of xtask's that runs the game's
+/// scripts fails on it ([`script_errors`]): the client check, each screenshot
+/// and the package's in-editor smoke check, as `.github/workflows/ci.yml`'s
+/// watch run and clean launches do. Two runs are not held to it, each because
+/// a judged run covers it: the import ([`import_project_in`]), which runs no
+/// scene and whose cold first run has no class cache yet, is followed by the
+/// client check or the shots, which load every script they reach; and the
+/// package's export, which runs no scene either, follows the smoke check in
+/// the same copy.
+const SCRIPT_ERROR: &str = "SCRIPT ERROR";
+
+/// The lines of a Godot run's log that report a GDScript error
+/// ([`SCRIPT_ERROR`]), in the order printed.
+fn script_errors(log: &str) -> Vec<&str> {
+    log.lines()
+        .filter(|line| line.starts_with(SCRIPT_ERROR))
+        .collect()
+}
 
 // ---------------------------------------------------------------------------
 // Step table
@@ -3600,7 +3668,11 @@ fn step_screenshot(ctx: &Ctx) -> Result<Outcome, String> {
     let mut rendered: Vec<(&Shot, Result<png::Image, String>)> = Vec::new();
     for shot in SHOTS {
         let actual_path = workspace.target_dir.join(shot.actual);
-        let image = render_shot(ctx, &godot, &xvfb_run, shot, &actual_path);
+        let log_path = workspace
+            .target_dir
+            .join("screenshot")
+            .join(format!("{}.log", shot.name));
+        let image = render_shot(ctx, &godot, &xvfb_run, shot, &actual_path, &log_path);
         match &image {
             Ok(image) => {
                 let variance = image.red_variance()?;
@@ -3629,40 +3701,58 @@ fn step_screenshot(ctx: &Ctx) -> Result<Outcome, String> {
     }
 }
 
-/// Renders one shot to `actual_path` and decodes it. A stale PNG from an
-/// earlier run is removed first, so it can never pass for this one.
+/// Renders one shot to `actual_path` and decodes it, Godot's output printed
+/// as it comes and written to `log_path` ([`run_teed`]). A stale PNG from an earlier run is removed
+/// first, so it can never pass for this one; a non-zero exit or any
+/// `SCRIPT ERROR` line in the log fails the shot, since a frame drawn past a
+/// GDScript error may show only what ran before it.
 fn render_shot(
     ctx: &Ctx,
     godot: &str,
     xvfb_run: &str,
     shot: &Shot,
     actual_path: &Path,
+    log_path: &Path,
 ) -> Result<png::Image, String> {
-    if let Some(parent) = actual_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("creating {}: {error}", parent.display()))?;
+    for path in [actual_path, log_path] {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("creating {}: {error}", parent.display()))?;
+        }
     }
-    if actual_path.exists() {
-        fs::remove_file(actual_path)
-            .map_err(|error| format!("removing {}: {error}", actual_path.display()))?;
+    remove_stale(actual_path)?;
+    remove_stale(log_path)?;
+    let args = [
+        "-a".to_owned(),
+        "-s".to_owned(),
+        VISTA_SCREEN.to_owned(),
+        godot.to_owned(),
+        "--path".to_owned(),
+        GODOT_PROJECT_DIR.to_owned(),
+        "--resolution".to_owned(),
+        VISTA_RESOLUTION.to_owned(),
+        "--".to_owned(),
+        format!("--scene={}", shot.scene),
+        format!("--shot={}", actual_path.to_string_lossy()),
+    ];
+    let status = run_teed(ctx.require_tools, xvfb_run, &args, &ctx.root, &[], log_path)?;
+    if !status.success() {
+        return Err(format!(
+            "`{}` failed ({}); its output is above and in {}",
+            render_command(xvfb_run, &args),
+            describe_exit(status),
+            log_path.display()
+        ));
     }
-    run(
-        ctx,
-        xvfb_run,
-        &[
-            "-a".to_owned(),
-            "-s".to_owned(),
-            VISTA_SCREEN.to_owned(),
-            godot.to_owned(),
-            "--path".to_owned(),
-            GODOT_PROJECT_DIR.to_owned(),
-            "--resolution".to_owned(),
-            VISTA_RESOLUTION.to_owned(),
-            "--".to_owned(),
-            format!("--scene={}", shot.scene),
-            format!("--shot={}", actual_path.to_string_lossy()),
-        ],
-    )?;
+    let log = package::read_text(log_path)?;
+    let errors = script_errors(&log);
+    if !errors.is_empty() {
+        return Err(format!(
+            "Godot printed {} {SCRIPT_ERROR} line(s) while it drew the shot: {}",
+            errors.len(),
+            errors.join(" | ")
+        ));
+    }
     let bytes = fs::read(actual_path).map_err(|error| {
         format!(
             "{} was not produced ({error}). Godot rendered nothing — check that the run was \
@@ -3747,10 +3837,13 @@ fn judge_shot(ctx: &Ctx, shot: &Shot, image: Result<png::Image, String>) -> Resu
 /// ([`client_env`]): never the machine's, whose `user://` is the owner's real
 /// game folder (decisions-log item 129 (4)).
 ///
-/// With `--check`, the headless client check runs afterwards and its exit code
-/// is the step's: that is where T12's "assert the caught-panic count is 0"
-/// lives, and where paths A and B are compared inside the engine rather than
-/// only under `cargo test`.
+/// With `--check`, the headless client check runs afterwards, its output
+/// printed as it comes and written to `<target>/client-check/client-check.log`
+/// ([`run_teed`]), and the
+/// step fails on a non-zero exit, on any `SCRIPT ERROR` line, or on anything
+/// but one `[client-check] OK` line ([`judge_client_check`]): that is where
+/// T12's "assert the caught-panic count is 0" lives, and where paths A and B
+/// are compared inside the engine rather than only under `cargo test`.
 ///
 /// A missing project, missing metadata or a workspace without the client crate
 /// is a failure (decisions-log item 116 (6)(g)); macOS is the one skip.
@@ -3775,6 +3868,9 @@ fn step_stage_client(ctx: &Ctx) -> Result<Outcome, String> {
     }
 
     let workspace = metadata(ctx)?;
+    // A log an earlier run left is never read as this one's, whichever part
+    // of the step fails.
+    remove_stale(&client_check_log(&workspace.target_dir))?;
     let (library, staged_bytes) = stage_library(ctx, workspace, &project)?;
 
     let godot = godot_program();
@@ -3808,8 +3904,9 @@ fn step_stage_client(ctx: &Ctx) -> Result<Outcome, String> {
         )));
     }
 
-    run_with_env(
-        ctx,
+    let log_path = client_check_log(&workspace.target_dir);
+    let status = run_teed(
+        ctx.require_tools,
         &godot,
         &[
             "--headless".to_owned(),
@@ -3817,22 +3914,72 @@ fn step_stage_client(ctx: &Ctx) -> Result<Outcome, String> {
             GODOT_PROJECT_DIR.to_owned(),
             CLIENT_CHECK_SCENE.to_owned(),
         ],
+        &ctx.root,
         &environment,
-    )
-    .map_err(|error| {
-        format!(
-            "{error}\n      The client check failed inside Godot. Its own report is above: a \
-             non-zero caught-panic count means gdext caught a panic at a `#[func]` boundary and \
-             turned it into a healthy-looking result, which is the failure the counter exists \
-             to make visible (spike G1 section 10.12)."
-        )
-    })?;
+        &log_path,
+    )?;
+    let exit = if status.success() {
+        Ok(())
+    } else {
+        Err(describe_exit(status))
+    };
+    judge_client_check(&exit, &package::read_text(&log_path)?)?;
 
     Ok(Outcome::Done(format!(
         "{library} staged ({staged_bytes} bytes, carries `{ENTRY_SYMBOL}`); {import_note}; the \
-         headless client check passed with no caught panics, with Godot's user folders under {}",
-        data.display()
+         headless client check passed with no caught panics and no GDScript error, with \
+         Godot's user folders under {} and its log at {}",
+        data.display(),
+        log_path.display()
     )))
+}
+
+/// The client check's log: `<target>/client-check/client-check.log`, beside
+/// its user folders and outside them, so emptying them keeps it.
+fn client_check_log(target_dir: &Path) -> PathBuf {
+    target_dir.join("client-check").join("client-check.log")
+}
+
+/// The client check's verdict from its exit (`Err` naming a non-zero one) and
+/// its log: every failure is said, not only the first. A non-zero exit is the
+/// check's own verdict; a `SCRIPT ERROR` line is one Godot printed and went on
+/// past, which the scene's verdict cannot see (a check script that failed to
+/// load, or a function that stopped part way and left its checks unrun); and
+/// a clean exit without exactly one `[client-check] OK` is a run that never
+/// reached its end.
+fn judge_client_check(exit: &Result<(), String>, log: &str) -> Result<(), String> {
+    let mut failures: Vec<String> = Vec::new();
+    if let Err(exit) = exit {
+        failures.push(format!(
+            "the client check failed inside Godot ({exit}). Its own report is above: a \
+             non-zero caught-panic count means gdext caught a panic at a `#[func]` boundary and \
+             turned it into a healthy-looking result, which is the failure the counter exists \
+             to make visible (spike G1 section 10.12)."
+        ));
+    }
+    let errors = script_errors(log);
+    if !errors.is_empty() {
+        failures.push(format!(
+            "the client check printed {} {SCRIPT_ERROR} line(s): Godot went on past a GDScript \
+             error, so a check may not have run at all: {}",
+            errors.len(),
+            errors.join(" | ")
+        ));
+    }
+    let ok = log
+        .lines()
+        .filter(|line| line.starts_with(CLIENT_CHECK_OK))
+        .count();
+    if exit.is_ok() && ok != 1 {
+        failures.push(format!(
+            "the client check exited cleanly and printed {ok} `{CLIENT_CHECK_OK}` lines, not one"
+        ));
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("\n      "))
+    }
 }
 
 /// The client check's own user folders: `<target>/client-check/data/`.
@@ -3895,6 +4042,154 @@ fn reset_client_data(
         fs::create_dir_all(folder).map_err(|error| format!("creating {folder}: {error}"))?;
     }
     Ok(())
+}
+
+/// Removes `path` if it is there: a file an earlier run left, which must never
+/// pass for this run's.
+fn remove_stale(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("removing {}: {error}", path.display())),
+    }
+}
+
+/// Runs `program` in `cwd` as [`run_with_env`] does, and both
+/// prints its output as it comes, each line behind `      | `, and writes it
+/// to `log` (its folder made, the file replaced), standard output and
+/// standard error together, so a run that hangs until the job's time limit
+/// has still shown everything up to the hang, and a judge can read the whole
+/// of a run that ended. Answers the child's exit status; failing to launch it,
+/// to make or write the log, or to read its output is an error, said after
+/// the child has ended. Both pipes are read to their end even after a write
+/// fails, so the child never blocks on a full pipe. The readers end when the
+/// pipes close, which is when the child and everything it started that
+/// inherited them have exited: a scene run this way must not leave a process
+/// running past its own exit with the pipes open (today the client check and
+/// the shots start none, and `xvfb-run` sends Xvfb's output to its own file).
+fn run_teed(
+    require_tools: bool,
+    program: &str,
+    args: &[String],
+    cwd: &Path,
+    environment: &[(String, String)],
+    log: &Path,
+) -> Result<ExitStatus, String> {
+    let prefix: Vec<String> = environment
+        .iter()
+        .map(|(key, value)| format!("{key}=\"{value}\" "))
+        .collect();
+    println!(
+        "   $ {}{}  > {}",
+        prefix.concat(),
+        render_command(program, args),
+        log.display()
+    );
+    if let Some(parent) = log.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("creating {}: {error}", parent.display()))?;
+    }
+    let file =
+        fs::File::create(log).map_err(|error| format!("creating {}: {error}", log.display()))?;
+    let mut command = child_command(require_tools, program, args, cwd);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (key, value) in environment {
+        command.env(key, value);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("failed to launch `{program}`: {error}"))?;
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        return Err(format!(
+            "`{program}` was started without the pipes its output is read through; {}",
+            stop_child(&mut child)
+        ));
+    };
+    let file = std::sync::Mutex::new(file);
+    let file = &file;
+    let (out, err) = std::thread::scope(|scope| {
+        let out =
+            std::thread::Builder::new().spawn_scoped(scope, move || tee_lines(stdout, file, log));
+        let err =
+            std::thread::Builder::new().spawn_scoped(scope, move || tee_lines(stderr, file, log));
+        match (out, err) {
+            (Ok(out), Ok(err)) => Ok((out.join(), err.join())),
+            (out, err) => {
+                let why: Vec<String> = [out.err(), err.err()]
+                    .into_iter()
+                    .flatten()
+                    .map(|error| error.to_string())
+                    .collect();
+                // Stopped before the scope ends, so a reader that did start
+                // sees its pipe close and the scope's join returns.
+                Err(format!(
+                    "no thread could be started to read `{program}`'s output ({}); {}",
+                    why.join("; "),
+                    stop_child(&mut child)
+                ))
+            }
+        }
+    })?;
+    let status = child
+        .wait()
+        .map_err(|error| format!("waiting for `{program}`: {error}"))?;
+    for read in [out, err] {
+        read.map_err(|_| format!("a reader of `{program}`'s output panicked"))??;
+    }
+    Ok(status)
+}
+
+/// Kills `child` and waits for it, on a path that cannot read its output:
+/// says what became of it, for the error that path returns.
+fn stop_child(child: &mut std::process::Child) -> String {
+    let killed = child.kill();
+    match (killed, child.wait()) {
+        (Ok(()), Ok(status)) => format!("it was stopped ({})", describe_exit(status)),
+        (Err(error), Ok(status)) => {
+            format!(
+                "it had ended ({}); killing it said: {error}",
+                describe_exit(status)
+            )
+        }
+        (_, Err(error)) => format!("stopping it failed: {error}"),
+    }
+}
+
+/// Copies `from` line by line to the console, each line behind `      | `,
+/// and to `log`, until it ends. A failure to write the log is said once the
+/// output has ended, and the rest is still read, so the child never blocks.
+fn tee_lines(
+    from: impl std::io::Read,
+    log: &std::sync::Mutex<fs::File>,
+    path: &Path,
+) -> Result<(), String> {
+    use std::io::{BufRead, Write};
+    let mut reader = std::io::BufReader::new(from);
+    let mut line: Vec<u8> = Vec::new();
+    let mut failure: Option<String> = None;
+    loop {
+        line.clear();
+        let read = reader
+            .read_until(b'\n', &mut line)
+            .map_err(|error| format!("reading a child's output for {}: {error}", path.display()))?;
+        if read == 0 {
+            return failure.map_or(Ok(()), Err);
+        }
+        if failure.is_none() {
+            let written = match log.lock() {
+                Ok(mut file) => file
+                    .write_all(&line)
+                    .map_err(|error| format!("writing {}: {error}", path.display())),
+                Err(_) => Err(format!("the lock on {} was poisoned", path.display())),
+            };
+            failure = written.err();
+        }
+        let text = String::from_utf8_lossy(&line);
+        println!("      | {}", text.trim_end_matches(['\n', '\r']));
+    }
 }
 
 /// [`run`], with `environment` set for the child on top of what
@@ -5819,6 +6114,94 @@ fn line_at(bytes: &[u8], offset: usize) -> String {
 mod tests {
     use super::*;
 
+    /// A clean run with its one OK line passes; a GDScript error fails it even
+    /// when the scene exits 0 and says OK, and every failure is said at once.
+    #[test]
+    fn the_client_check_fails_on_a_gdscript_error_whatever_its_exit() {
+        let clean = "[client-check] upload path: a\n[client-check] OK\n";
+        assert_eq!(judge_client_check(&Ok(()), clean), Ok(()));
+
+        let errored = "[client-check] upload path: a\n\
+            SCRIPT ERROR: Invalid call. Nonexistent function 'x' in base 'Nil'.\n   \
+            at: _check_the_sound (res://scripts/client_check.gd:812)\n\
+            SCRIPT ERROR: Parse Error: Identifier \"y\" not declared in the current scope.\n\
+            [client-check] OK\n";
+        let error = judge_client_check(&Ok(()), errored).expect_err("a script error fails it");
+        assert!(error.contains("printed 2 SCRIPT ERROR line(s)"), "{error}");
+        assert!(error.contains("Nonexistent function 'x'"), "{error}");
+        assert!(error.contains("Identifier \"y\""), "{error}");
+        assert!(!error.contains("caught-panic"), "{error}");
+
+        let both = judge_client_check(&Err("exit code 1".to_owned()), errored)
+            .expect_err("a failed exit fails it");
+        assert!(both.contains("(exit code 1)"), "{both}");
+        assert!(both.contains("caught-panic"), "{both}");
+        assert!(both.contains("printed 2 SCRIPT ERROR"), "{both}");
+    }
+
+    /// A clean exit must carry exactly one OK line: none is a run that never
+    /// reached its end, and two is not one check's report.
+    #[test]
+    fn the_client_check_needs_one_ok_line_on_a_clean_exit() {
+        let none = judge_client_check(&Ok(()), "[client-check] upload path: a\n")
+            .expect_err("no OK line fails it");
+        assert!(
+            none.contains("printed 0 `[client-check] OK` lines"),
+            "{none}"
+        );
+        let two = judge_client_check(&Ok(()), "[client-check] OK\n[client-check] OK\n")
+            .expect_err("two OK lines fail it");
+        assert!(two.contains("printed 2"), "{two}");
+        // A failed exit is said for itself, not again as a missing OK line.
+        let failed = judge_client_check(&Err("exit code 1".to_owned()), "")
+            .expect_err("a failed exit fails it");
+        assert!(!failed.contains("lines, not one"), "{failed}");
+    }
+
+    /// The streamed run writes both of the child's streams to its log, replacing
+    /// what was there, and answers the child's own exit status.
+    #[test]
+    fn a_teed_run_logs_both_streams_and_keeps_the_exit_status() {
+        let folder = crate::scratch::Scratch::new("teed", "run");
+        let log = folder.join("nested").join("run.log");
+        fs::create_dir_all(folder.join("nested")).expect("the folder is made");
+        fs::write(&log, "stale\n").expect("a stale log is written");
+        let (program, args): (String, Vec<String>) = if cfg!(windows) {
+            (
+                env::var("ComSpec").expect("Windows names its shell"),
+                vec![
+                    "/c".to_owned(),
+                    "echo out-line& echo SCRIPT ERROR: err-line 1>&2& exit 3".to_owned(),
+                ],
+            )
+        } else {
+            (
+                "sh".to_owned(),
+                vec![
+                    "-c".to_owned(),
+                    "echo out-line; echo 'SCRIPT ERROR: err-line' 1>&2; exit 3".to_owned(),
+                ],
+            )
+        };
+        let status =
+            run_teed(false, &program, &args, &env::temp_dir(), &[], &log).expect("the run is made");
+        assert_eq!(status.code(), Some(3));
+        let text = fs::read_to_string(&log).expect("the log is read");
+        assert!(!text.contains("stale"), "{text}");
+        assert!(text.contains("out-line"), "{text}");
+        assert_eq!(script_errors(&text).len(), 1, "{text}");
+    }
+
+    /// Only a line that begins with the marker is a GDScript error: a line
+    /// that quotes it, or Godot's engine `ERROR:` lines, are not.
+    #[test]
+    fn a_script_error_is_a_line_that_begins_with_the_marker() {
+        let log = "SCRIPT ERROR: a\r\n[check] said SCRIPT ERROR in passing\n\
+            ERROR: engine\n USER ERROR: pushed\nSCRIPT ERROR: b";
+        assert_eq!(script_errors(log), ["SCRIPT ERROR: a", "SCRIPT ERROR: b"]);
+        assert!(script_errors("").is_empty());
+    }
+
     #[test]
     fn reads_names_features_and_bins_from_metadata() {
         let metadata = r#"{"packages":[
@@ -6285,8 +6668,7 @@ mod tests {
 
     #[test]
     fn hash_chains_are_validated() {
-        let dir = env::temp_dir().join("pharmakos-xtask-tests");
-        fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::scratch::Scratch::new("hash-chains", "validated");
 
         let good = dir.join("good.txt");
         fs::write(&good, "0\t0123456789abcdef\n1\tfedcba9876543210\n").expect("write");
@@ -6477,8 +6859,7 @@ overflow-checks = true\n";
     /// is not there leaves nothing to check.
     #[test]
     fn an_unreadable_cargo_config_is_a_failure_not_a_pass() {
-        let dir = std::env::temp_dir().join(format!("xtask-read-config-{}", std::process::id()));
-        fs::create_dir_all(&dir).expect("a scratch folder");
+        let dir = crate::scratch::Scratch::new("read-config", "unreadable");
         // A folder where the file should be: there, and not readable as text.
         let error = read_config(&dir).expect_err("a folder is not a config");
         assert!(error.contains("cannot read"), "{error}");
@@ -6492,7 +6873,6 @@ overflow-checks = true\n";
         let not_utf8 = dir.join("binary.toml");
         fs::write(&not_utf8, [0xff_u8, 0xfe, 0x00]).expect("write");
         assert!(read_config(&not_utf8).is_err());
-        fs::remove_dir_all(&dir).expect("the scratch folder goes");
     }
 
     #[test]
@@ -6884,6 +7264,7 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
             ("runner.rs", include_str!("runner.rs")),
             ("scenario.rs", include_str!("scenario.rs")),
             ("scope.rs", include_str!("scope.rs")),
+            ("scratch.rs", include_str!("scratch.rs")),
             ("shard.rs", include_str!("shard.rs")),
             ("zip.rs", include_str!("zip.rs")),
         ];
@@ -7195,10 +7576,7 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
 
     #[test]
     fn the_client_check_keeps_its_user_folders_under_the_target_directory() {
-        let target = env::temp_dir().join(format!(
-            "pharmakos-xtask-client-data-{}",
-            std::process::id()
-        ));
+        let target = crate::scratch::Scratch::new("client-data", "target");
         let data = client_data_dir(&target);
         let environment = client_env(&data);
         let keys: Vec<&str> = environment.iter().map(|(key, _)| key.as_str()).collect();
@@ -7225,21 +7603,14 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
             assert!(Path::new(folder).is_dir(), "{folder}");
         }
         // Never a folder outside the target directory, nor the directory itself.
-        let elsewhere = env::temp_dir().join(format!(
-            "pharmakos-xtask-not-the-target-{}",
-            std::process::id()
-        ));
+        let elsewhere = crate::scratch::path("client-data", "not-the-target");
         assert!(reset_client_data(&target, &elsewhere, &environment).is_err());
         assert!(reset_client_data(&target, &target, &environment).is_err());
-        fs::remove_dir_all(&target).expect("clean up");
     }
 
     #[test]
     fn emptying_the_fresh_outputs_removes_a_stale_actual() {
-        let parent = env::temp_dir().join(format!(
-            "pharmakos-xtask-fresh-outputs-{}",
-            std::process::id()
-        ));
+        let parent = crate::scratch::Scratch::new("fresh-outputs", "stale-actual");
         let golden = parent.join("golden");
         let stale = golden
             .join("scenarios")
@@ -7251,7 +7622,6 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
         assert!(!golden.exists());
         // Already empty is the state it wants, not an error.
         empty_fresh_outputs(&golden).expect("nothing to empty");
-        fs::remove_dir_all(&parent).expect("clean up");
     }
 
     #[test]
@@ -7279,7 +7649,7 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
 
     #[test]
     fn a_tool_is_found_by_path_without_running_it() {
-        let dir = env::temp_dir().join("pharmakos-xtask-find-on-path");
+        let dir = crate::scratch::Scratch::new("find-on-path", "probe");
         let empty = dir.join("empty");
         let full = dir.join("full");
         fs::create_dir_all(&empty).expect("temp dir");
@@ -7880,7 +8250,12 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
                 "templates",
                 "playtest",
                 "rule_list",
-                "picker"
+                "picker",
+                "out_of_touch",
+                "test_view",
+                "last_sightings",
+                "unconfirmed",
+                "veil"
             ]
         );
         // Each shot's scene is in the project, and the screenshot job uploads
@@ -8157,6 +8532,111 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
         );
     }
 
+    /// The leg jobs over their shards (decisions-log item 365). The macOS leg's
+    /// job waits for no macOS runner, since it only merges and compares files,
+    /// while every shard still runs on the operating system it is named for and
+    /// each leg reads its own system's shards. Every artefact is named with its
+    /// attempt, and the leg and the guard each take the highest one, so a part
+    /// that a failed attempt left is never read in place of a re-run's whole.
+    #[test]
+    fn the_macos_leg_only_reads_files_and_the_latest_attempt_is_read() {
+        let ci = include_str!("../../.github/workflows/ci.yml");
+        let job = |name: &str| -> &str {
+            let start = format!("\n  {name}:\n");
+            let rest = ci
+                .find(&start)
+                .and_then(|at| ci.get(at + start.len()..))
+                .unwrap_or_else(|| panic!("no job {name}"));
+            // The next line at a job's own indentation ends it.
+            let end = rest
+                .match_indices("\n  ")
+                .map(|(at, _)| at)
+                .find(|at| {
+                    rest.get(at + 3..)
+                        .is_some_and(|next| !next.starts_with([' ', '#']))
+                })
+                .unwrap_or(rest.len());
+            rest.get(..end).unwrap_or(rest)
+        };
+        for (system, os, runner) in [
+            ("ubuntu", "ubuntu-latest", "${{ matrix.os }}"),
+            ("windows", "windows-latest", "${{ matrix.os }}"),
+            ("macos", "macos-latest", "ubuntu-latest"),
+        ] {
+            let shard = job(&format!("ci-shard-{system}"));
+            let leg = job(&format!("ci-{system}"));
+            for (job, runner) in [(shard, "${{ matrix.os }}"), (leg, runner)] {
+                assert!(job.contains(&format!("\n    runs-on: {runner}\n")), "{job}");
+                assert!(job.contains(&format!("\n        os: [{os}]\n")), "{job}");
+            }
+            assert!(
+                leg.contains(&format!("\n    needs: ci-shard-{system}\n"))
+                    || leg.starts_with(&format!("    needs: ci-shard-{system}\n")),
+                "{leg}"
+            );
+            for (job, steps) in [(shard, "shard-steps"), (leg, "leg-steps")] {
+                assert!(
+                    ["&", "*"]
+                        .iter()
+                        .any(|mark| job.contains(&format!("\n    steps: {mark}{steps}"))),
+                    "{job}"
+                );
+            }
+        }
+        for (upload, name) in [
+            (
+                "Upload this shard's report and outputs",
+                "name: shard-${{ matrix.os }}-${{ matrix.shard }}-attempt${{ github.run_attempt }}",
+            ),
+            (
+                "Upload what the cross-OS guard compares",
+                "name: cross-os-${{ matrix.os }}-attempt${{ github.run_attempt }}",
+            ),
+        ] {
+            assert!(step_lines(ci, upload).contains(&name), "{upload}");
+        }
+        let latest = |step: &str, find: &str| {
+            let lines = step_lines(ci, step);
+            assert!(
+                has_run(
+                    &lines,
+                    &[
+                        find,
+                        "while IFS= read -r dir; do",
+                        r#"rm -rf "${dir%-attempt*}""#,
+                        r#"mv "$dir" "${dir%-attempt*}""#,
+                        r#"echo "took ${dir##*/}""#,
+                        "done < attempts.txt",
+                    ],
+                ),
+                "{step}: {lines:?}"
+            );
+            lines
+        };
+        let shards = latest(
+            "Keep each shard's latest attempt",
+            "find shards -mindepth 1 -maxdepth 1 -type d -name 'shard-${{ matrix.os }}-*-attempt*' | sort -V > attempts.txt",
+        );
+        assert!(
+            has_run(
+                &shards,
+                &[
+                    "if [ -f shards/status.txt ]; then",
+                    r"n=$(sed -n 's|^shard=\([0-9][0-9]*\)/.*|\1|p' shards/status.txt | head -n 1)",
+                    "mv shards lone-shard",
+                    "mkdir shards",
+                    r#"mv lone-shard "shards/shard-${{ matrix.os }}-${n:-0}""#,
+                    "fi",
+                ],
+            ),
+            "a lone report is put back in its own shard's folder: {shards:?}"
+        );
+        latest(
+            "Keep each leg's latest attempt",
+            "find legs -mindepth 1 -maxdepth 1 -type d -name 'cross-os-*-attempt*' | sort -V > attempts.txt",
+        );
+    }
+
     /// The split spreads by name, through the paths the steps themselves
     /// take: `shard_part` for `test` and `test-research` (with each unit's
     /// own key, its name included), and `scenario_on_shard` for `scenario`,
@@ -8330,6 +8810,10 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
                     "run: |",
                     r#"if [ "${{ steps.shards.outcome }}" != "success" ] || [ -n "${{ steps.shards.outputs.failed }}" ]; then"#,
                     "~did not pass, or their reports could not be read",
+                    "exit 1",
+                    "fi",
+                    r#"if [ "${{ join(needs.*.result, ' ') }}" != "success" ]; then"#,
+                    "~whatever its shards reported",
                     "exit 1",
                     "fi",
                 ],

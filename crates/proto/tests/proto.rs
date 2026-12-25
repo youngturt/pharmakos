@@ -1233,9 +1233,76 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 13,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, and revision 13 the mark's time"
+        table.revision, 22,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, and revision 21 M7's heights and sensing rows"
     );
+    // Revision 20 (M6's `tamp1`; decisions-log item 341): what each stripped
+    // machine a scan has to mend adds to it.
+    let scan = table.scan.as_ref().expect("the scan block");
+    assert_eq!((scan.base_ms, scan.per_stripped_ms), (3_000, 2_000));
+    // Revision 19 (M6's `tamp0`; decisions-log item 339): how long a
+    // commander works to strip an enemy's machine, and its whole Stake by
+    // grade.
+    let tamper = table.tamper.as_ref().expect("the tamper block");
+    assert_eq!(tamper.strip_machine_ms, 8_000);
+    assert_eq!(
+        tamper
+            .strip_core_ms
+            .as_ref()
+            .map(|core| (core.unkeyed, core.vouched, core.commissioned)),
+        Some((20_000, 30_000, 40_000))
+    );
+    // Revision 18 (M5's `study1k`; decisions-log item 326): the kin tag's
+    // part price and its row's time.
+    assert_eq!(
+        table.units.as_ref().map(|units| units.kin_tag_cost_dollars),
+        Some(5)
+    );
+    assert_eq!(
+        table
+            .interface_times
+            .as_ref()
+            .map(|times| times.set_kin_tag_ms),
+        Some(1_500)
+    );
+    // Revision 17 (M5's `study1`; decisions-log item 325): the clear line.
+    assert_eq!(
+        table.study.as_ref().map(|study| study.clear_line_voxels),
+        Some(2)
+    );
+    // Revision 16 (M5's `study0`; decisions-log item 324 (3)): the Proving
+    // House, the study block in milliseconds and the scan's time.
+    let house = table
+        .structures
+        .as_ref()
+        .expect("structures")
+        .proving_house
+        .expect("the Proving House's row");
+    assert_eq!(house.cost_dollars, 300);
+    let study = table.study.as_ref().expect("the study block");
+    assert_eq!(study.ramp_after_ms, [0, 60_000, 180_000, 480_000]);
+    assert_eq!(study.ramp_pace, [1, 2, 3, 4]);
+    assert_eq!(study.judgement_thresholds, [4800, 7200, 14_400, 21_600]);
+    // Revision 22 (M7's `sense1b2-marks`): the line's second step.
+    assert_eq!(study.kin_thresholds, [7200, 14_400]);
+    assert_eq!(table.scan.as_ref().expect("the scan block").base_ms, 3000);
+    // Revision 15 (M4's `sur0`; decisions-log item 314 (2)): the underwrite
+    // press, priced as the vouch is.
+    assert_eq!(
+        table
+            .interface_times
+            .as_ref()
+            .expect("interface times")
+            .press_underwrite_ms,
+        3000
+    );
+    // Revision 14 (M3; decisions-log item 302 (9)): a stood-down gun's draw,
+    // on the two guns that draw from the grid, and on no other kind.
+    let structures = table.structures.as_ref().expect("the structures block");
+    let idle = |row: Option<&rules_table::StructureKind>| row.expect("the kind's row").idle_draw_kw;
+    assert_eq!(idle(structures.mortar.as_ref()), Some(1));
+    assert_eq!(idle(structures.sentry.as_ref()), Some(1));
+    assert_eq!(idle(structures.autocannon.as_ref()), None);
 
     let pathing = table.pathing.expect("the pathing block");
     assert_eq!(
@@ -1396,6 +1463,59 @@ fn the_structure_recycles_row_is_the_owners_and_ruled_in_the_readme() {
     assert!(
         line.contains("Ruled, not a placeholder") && !line.contains("**PLACEHOLDER**"),
         "the 2.5 s is the owner's answer, not a guess"
+    );
+}
+
+#[test]
+fn the_rules_table_carries_m7s_rows() {
+    // Revision 21 (M7's `sense0`; decisions-log item 352): each kind's eye
+    // and top heights, and the sensing block.
+    let table = committed_rules_table();
+    let units = table.units.as_ref().expect("the units block");
+    let scout = units.scout.as_ref().expect("the scout's row");
+    assert_eq!((scout.eye_height_voxels, scout.top_height_voxels), (1, 1));
+    let structures = table.structures.as_ref().expect("the structures block");
+    let sentry = structures.sentry.as_ref().expect("the Sentry's row");
+    assert_eq!((sentry.eye_height_voxels, sentry.top_height_voxels), (3, 3));
+    let commander = table.commander.as_ref().expect("the commander block");
+    assert_eq!(
+        (commander.eye_height_voxels, commander.top_height_voxels),
+        (1, 1)
+    );
+    let sensing = table.sensing.as_ref().expect("the sensing block");
+    assert_eq!(
+        (
+            sensing.group_room_per_stake,
+            sensing.unit_room,
+            sensing.unit_strike_off_ms,
+            sensing.ground_clusters_per_tick,
+            sensing.surprise_searches_per_tick,
+            sensing.shut_in_wait_ms,
+            sensing.news_room,
+            sensing.unit_ground_room,
+            sensing.group_ground_room,
+        ),
+        (160, 32, 60_000, 2, 1, 10_000, 8, 64, 256)
+    );
+}
+
+#[test]
+fn the_unit_strike_off_row_is_the_owners_and_ruled_in_the_readme() {
+    let sensing = committed_rules_table().sensing.expect("the sensing block");
+    assert_eq!(
+        sensing.unit_strike_off_ms, 60_000,
+        "decisions-log item 351: the owner's minute"
+    );
+    let readme = fs::read_to_string(workspace_root().join("rules").join("README.md"))
+        .expect("reading rules/README.md");
+    let opening = "| `sensing.unit_strike_off_ms` 60000 |";
+    let line = readme
+        .lines()
+        .find(|line| line.starts_with(opening))
+        .unwrap_or_else(|| panic!("rules/README.md has no table row opening {opening}"));
+    assert!(
+        line.contains("Ruled, not a placeholder") && !line.contains("**PLACEHOLDER**"),
+        "the minute is the owner's answer, not a guess"
     );
 }
 
@@ -2479,6 +2599,7 @@ fn a_wall_target_round_trips_with_its_box() {
                 min: Some(Voxel { x: 30, y: 40, z: 5 }),
                 max: Some(Voxel { x: 38, y: 40, z: 7 }),
             }),
+            line: 0,
         },
         concat!(
             r#"{"blueprint_id":"wall","anchor":{"voxel":{"x":30,"y":40,"z":5}},"order":2,"#,
@@ -2691,6 +2812,27 @@ fn the_s3_licence_wire_round_trips_in_its_documented_spellings() {
     );
 }
 
+/// M7's `sense1b3`: a line told late says when what it tells was seen and where
+/// the Stake stands that it was brought to.
+#[test]
+fn a_line_told_late_round_trips_with_its_two_times_and_its_stake() {
+    round_trips(
+        &gp_api::Event {
+            at_ms: 9_000,
+            kind: "killing_shot".to_owned(),
+            text: "Fire.".to_owned(),
+            seen_ms: Some(4_000),
+            told_at: Some(gp_v1::Voxel { x: 1, y: 2, z: 3 }),
+            ..gp_api::Event::default()
+        },
+        concat!(
+            r#"{"at_ms":9000,"kind":"killing_shot","text":"Fire.","seen_ms":4000,"#,
+            r#""told_at":{"x":1,"y":2,"z":3}}"#
+        ),
+        &["seen_ms", "told_at"],
+    );
+}
+
 #[test]
 fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
     // S3's plan, E5: on the feed as a kind of its own, and listed on the recap.
@@ -2713,6 +2855,8 @@ fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
             at: None,
             payload: Some(Payload::LedgerMemo(memo.clone())),
             caption: None,
+            seen_ms: None,
+            told_at: None,
         },
         concat!(
             r#"{"at_ms":42000,"kind":"ledger_memo","text":"Notice of shortfall.","#,
@@ -2729,6 +2873,8 @@ fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
             at: None,
             payload: None,
             caption: Some("Easy's Raider is down.".to_owned()),
+            seen_ms: None,
+            told_at: None,
         },
         concat!(
             r#"{"at_ms":9000,"kind":"unit_destroyed","text":"A unit of seat 1 was destroyed.","#,
@@ -2766,6 +2912,142 @@ fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
     ] {
         assert_eq!(scope::wire_name("gp.api.v1.LedgerMemo.Id", value), wire);
     }
+}
+
+#[test]
+fn m7s_sensing_fields_round_trip_in_their_documented_spellings() {
+    // M7's `sense2`: when a seat was told what it knows, whether the look is
+    // unconfirmed, and what of its own is out. Each age has presence, so an age
+    // of 0 is not one left out.
+    use gp_api::{BeaconSummary, Event, GetBriefingResponse, KnownGun, KnownStake, UnitsOut};
+
+    round_trips(
+        &KnownGun {
+            told_age_ms: Some(0),
+            unconfirmed: true,
+            ..KnownGun::default()
+        },
+        r#"{"told_age_ms":0,"unconfirmed":true}"#,
+        &["told_age_ms", "unconfirmed"],
+    );
+    round_trips(
+        &KnownStake {
+            told_age_ms: Some(0),
+            unconfirmed: true,
+            ..KnownStake::default()
+        },
+        r#"{"told_age_ms":0,"unconfirmed":true}"#,
+        &["told_age_ms", "unconfirmed"],
+    );
+    round_trips(
+        &BeaconSummary {
+            told_age_ms: Some(0),
+            unconfirmed: true,
+            ..BeaconSummary::default()
+        },
+        r#"{"told_age_ms":0,"unconfirmed":true}"#,
+        &["told_age_ms", "unconfirmed"],
+    );
+    // A look taken before the segment began is told a time below zero.
+    round_trips(
+        &Event {
+            at_ms: 42_000,
+            kind: "enemy_beacon_found".to_owned(),
+            seen_ms: Some(-1_500),
+            ..Event::default()
+        },
+        r#"{"at_ms":42000,"kind":"enemy_beacon_found","seen_ms":-1500}"#,
+        &["seen_ms"],
+    );
+    round_trips(
+        &GetBriefingResponse {
+            units_out: vec![UnitsOut {
+                beacon_id: "b_00".to_owned(),
+                subtype: "scout".to_owned(),
+                count: 2,
+                longest_out_ms: 90_000,
+            }],
+            ..GetBriefingResponse::default()
+        },
+        concat!(
+            r#"{"units_out":[{"beacon_id":"b_00","subtype":"scout","count":2,"#,
+            r#""longest_out_ms":90000}]}"#
+        ),
+        &[
+            "units_out",
+            "beacon_id",
+            "subtype",
+            "count",
+            "longest_out_ms",
+        ],
+    );
+}
+
+#[test]
+fn m7s_remembered_contacts_round_trip_in_their_documented_spellings() {
+    // M7's `sense2-seen`: what the view tells from memory, and the age steps.
+    use gp_api::remembered_contact::AgeStep;
+    use gp_api::{GetViewResponse, KnownGun, KnownStake, RememberedContact, ViewEntity};
+    use pharmakos_proto::gp::v1::Voxel;
+
+    round_trips(
+        &GetViewResponse {
+            remembered: vec![RememberedContact {
+                id: "u_3".to_owned(),
+                kind: gp_api::view_entity::Kind::Unit.into(),
+                subtype: "raider".to_owned(),
+                owner: "seat.1".to_owned(),
+                at: Some(Voxel { x: 1, y: 2, z: 3 }),
+                title: "Raider".to_owned(),
+                seen_age_ms: 220_000,
+                told_age_ms: Some(0),
+                age_step: AgeStep::ThreeMinutes.into(),
+                unconfirmed: true,
+                marked_by: vec!["b_01".to_owned()],
+                ..RememberedContact::default()
+            }],
+            ..GetViewResponse::default()
+        },
+        concat!(
+            r#"{"remembered":[{"id":"u_3","kind":"UNIT","subtype":"raider","#,
+            r#""owner":"seat.1","at":{"x":1,"y":2,"z":3},"title":"Raider","#,
+            r#""seen_age_ms":220000,"told_age_ms":0,"age_step":"THREE_MINUTES","#,
+            r#""unconfirmed":true,"marked_by":["b_01"]}]}"#
+        ),
+        &[
+            "remembered",
+            "seen_age_ms",
+            "told_age_ms",
+            "age_step",
+            "unconfirmed",
+            "marked_by",
+        ],
+    );
+    round_trips(
+        &KnownGun {
+            age_step: AgeStep::Fresh.into(),
+            ..KnownGun::default()
+        },
+        r#"{"age_step":"FRESH"}"#,
+        &["age_step"],
+    );
+    round_trips(
+        &KnownStake {
+            age_step: AgeStep::Older.into(),
+            ..KnownStake::default()
+        },
+        r#"{"age_step":"OLDER"}"#,
+        &["age_step"],
+    );
+    round_trips(
+        &ViewEntity {
+            age_step: AgeStep::AMinute.into(),
+            out_ms: Some(0),
+            ..ViewEntity::default()
+        },
+        r#"{"age_step":"A_MINUTE","out_ms":0}"#,
+        &["age_step", "out_ms"],
+    );
 }
 
 #[test]

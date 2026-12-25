@@ -152,14 +152,17 @@ approves.
    the match; the in-process seats, the external seat's three crossings, the harness's seal, the
    save seams, the last Push's capture and restore and the `ended` boundary are reached only from
    where [`no-dry-runs.md`](docs/agents/no-dry-runs.md) says; an ended match is never resumed, and a
-   boundary is durable before anyone is told it happened. In full, method by method with each guard
-   test: [`no-dry-runs.md`](docs/agents/no-dry-runs.md).
+   boundary is durable before anyone is told it happened. A planning answer comes from the ground the
+   asking seat was told of, never the true ground, and only the test switch (§7) reads what a seat was
+   not told. In full, method by method with each guard test:
+   [`no-dry-runs.md`](docs/agents/no-dry-runs.md).
 3. **The operator is not privileged.** It sees the world only through `gp.api.v1` calls (the human's
    snapshot, verifier and submit path) on its seat's own token, plus the public rules text and its
    seat's checked doctrine, and its library depends on `pharmakos-proto` alone. Every in-process
    seat goes through the same door, audit and fog filter as a socket; an advisor's token never holds
-   `plan.submit` and is refused every write and every read of the seat's drafts; the operator never
-   reads the seat's notebook. In full: [`crate-map.md`](docs/agents/crate-map.md).
+   `plan.submit` and is refused every write and every read of the seat's drafts, its own Steward's
+   draft among them; the operator never reads the seat's notebook. In full:
+   [`crate-map.md`](docs/agents/crate-map.md).
 4. **The client is thin.** `client-gdext` contains marshalling and nothing else: no rules, no time
    arithmetic, no validation, no gameplay decisions. The editor "runs no validation or time maths of
    its own" — it asks the gateway. GDScript is views and editor UI only. A verdict, a travel time, a
@@ -255,7 +258,9 @@ them in the same PR and say why. A change to how a hashed column is computed re-
 and golden it moves and names the rule that moved them; for a column hashed as a block, the PR still
 names every chain that moves. For the chunk store there is a **fourth** place: a voxel write must
 mark its chunk; only `set` and `crater` reach a chunk after generation, and a new write path joins
-them and never bypasses them. **The derived-table rule:** a table derived from the match's inputs
+them and never bypasses them. A write to a seat's ground (`crates/sim/src/ground.rs`) must likewise
+mark its cluster, and only `Sheet`'s own `set` and `take` reach a column. **The derived-table rule:**
+a table derived from the match's inputs
 (the feature table) is generated with the map, regenerated on restore and pinned by its own golden,
 and while it stays a pure function of those inputs it is not hashed per tick or snapshotted; once it
 holds anything a tick writes it is state, in the three places. A vector the world owns that a tick
@@ -299,8 +304,9 @@ to full quality once and changed only with the owner's explicit approval.
   fixed-point types, the snapshot and replay formats, the tick loop, the `research` feature and the
   `fork` implementation
 - The formats a match leaves on a player's disk: the save container (`save.json`,
-  `crates/gateway/src/save.rs`, format version 9; a built-in seat's doctrine resumes from the save's
-  text, never the library's, and the `ended` boundary is never resumed), the private replay's inputs
+  `crates/gateway/src/save.rs`, format version 17; the doctrine a seat's Steward plays or advises by
+  resumes from the save's text, never the library's, and the `ended` boundary is never resumed), the
+  private replay's inputs
   (`match.json`, written by `crates/gateway/src/cache.rs`, `seats/<seat>/sealed/<round>.jsonc` and
   `replay/<round>.hashes.txt`), the audit log's leading sequence and tick fields, and the lobby's
   config line (`user://last_match.txt`, read by `serve::ConfigLine`, without `resume`, and no
@@ -400,12 +406,17 @@ share of that premise.
 - **Secrecy.** Playbooks, drafts, the seat notebook and the private replay cache never leave the
   gateway for another seat. On a local host this is enforcement, not cryptography: the private match
   cache is plain local state, and the spec says so out loud. Do not claim more.
+  The Push view's test switch shows a seat what its own sensors saw and it was not told. It exists
+  only in a match started by `gamectl host --unreported-view`, starts off, is turned by the `admin`
+  scope, is audited, and changes only the view sent under the host's own client's seat token
+  (decisions-log item 366).
 - **No access to the host's filesystem or the host's network through playbooks, rule cards or
   rotes.** No verb in any of them reads a path, opens a socket, shells out or loads code, and none
   may be added; nothing in the template library executes. Outside the match cache the gateway writes
-  a player's text only into the player's own rote library, through `save_rote` and `write_new_rote`
-  alone, a new file never over one, and lets no program outside and no advisor leave text there or
-  read it.
+  a player's text only into the player's own library of rotes and doctrines, through `save_rote` and
+  `write_new_rote`, and `save_doctrine` and `write_new_doctrine`, alone, a new file never over one,
+  and lets no program outside and no advisor leave text there or read it. A doctrine read from it is
+  data, never for a built-in seat, and passes the doctrine's one check before a Steward advises by it.
 - **A player's text is quoted wherever a person is shown it.** Do not build such a sentence from a
   `String`, do not add a way to make a `Said` or a `Quoted` from raw text, and do not weaken the
   scans (`crates/plan-core/tests/door.rs`) to pass a change; quoting never changes the bytes of the

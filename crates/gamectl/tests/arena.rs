@@ -38,7 +38,15 @@ const MATCH_UPS: &[&str] = &[
     FIRST_WATCH,
     BASTION,
     RAIDER,
+    SAPPER,
     NETWORK,
+    NEVER_PROVE,
+    PROVE_EARLY,
+    PROVE_EARLY_HOME_VOUCHED,
+    PROVE_EARLY_WARM_START,
+    RAIDER_VS_PROVE_EARLY,
+    PROVE_CLEAR,
+    PROVE_CHOICE,
 ];
 
 /// Easy against each rung of the shipped ladder (S4's `ladder1`,
@@ -46,6 +54,7 @@ const MATCH_UPS: &[&str] = &[
 const FIRST_WATCH: &str = "scenarios/arena/first-watch.scenario.jsonc";
 const BASTION: &str = "scenarios/arena/bastion.scenario.jsonc";
 const RAIDER: &str = "scenarios/arena/raider.scenario.jsonc";
+const SAPPER: &str = "scenarios/arena/sapper.scenario.jsonc";
 const NETWORK: &str = "scenarios/arena/network.scenario.jsonc";
 
 /// The three kinds of contestant: Easy, the placeholder playbook and the safe
@@ -57,6 +66,16 @@ const NEVER_VOUCH: &str = "scenarios/arena/never-vouch.scenario.jsonc";
 
 /// Easy against its never-commission arm (decisions-log item 271).
 const NEVER_COMMISSION: &str = "scenarios/arena/never-commission.scenario.jsonc";
+
+/// M5's arms (decisions-log item 332): Easy against its never-prove arm, and
+/// the prove-early arm against it under each first-round setting.
+const NEVER_PROVE: &str = "scenarios/arena/never-prove.scenario.jsonc";
+const PROVE_EARLY: &str = "scenarios/arena/prove-early.scenario.jsonc";
+const PROVE_EARLY_HOME_VOUCHED: &str = "scenarios/arena/prove-early-home-vouched.scenario.jsonc";
+const PROVE_EARLY_WARM_START: &str = "scenarios/arena/prove-early-warm-start.scenario.jsonc";
+const RAIDER_VS_PROVE_EARLY: &str = "scenarios/arena/raider-vs-prove-early.scenario.jsonc";
+const PROVE_CLEAR: &str = "scenarios/arena/prove-clear.scenario.jsonc";
+const PROVE_CHOICE: &str = "scenarios/arena/prove-choice.scenario.jsonc";
 
 /// A nightly arm, which seats two contestants: Easy and the placeholder
 /// playbook.
@@ -488,24 +507,31 @@ fn arm_doctrine(name: &str) -> scenario::SeatDoctrine {
     }
 }
 
+/// A doctrine file's cards, canonical.
+fn doctrine_cards(path: &str) -> Vec<pharmakos_proto::json::Json> {
+    let read = pharmakos_plan_core::library::doctrine_file(&root().join(path))
+        .unwrap_or_else(|refused| panic!("{path}: {refused:?}"));
+    match read.canonical.get("cards") {
+        Some(pharmakos_proto::json::Json::Array(cards)) => cards.clone(),
+        other => panic!("{path}: cards, not {other:?}"),
+    }
+}
+
 /// Each arm is Easy's own doctrine less one card, by its label, so an arm's
 /// result measures that one card: the never-vouch arm lacks "trust the
-/// core" and the never-commission arm "the network", every other card as
-/// Easy's, in Easy's order.
+/// core", the never-commission arm "the network" and the never-prove arm
+/// "prove after own fire", every other card as Easy's, in Easy's order.
 #[test]
 fn each_arm_is_easys_doctrine_less_one_card() {
-    let cards = |path: &str| {
-        let read = pharmakos_plan_core::library::doctrine_file(&root().join(path))
-            .unwrap_or_else(|refused| panic!("{path}: {refused:?}"));
-        match read.canonical.get("cards") {
-            Some(pharmakos_proto::json::Json::Array(cards)) => cards.clone(),
-            other => panic!("{path}: cards, not {other:?}"),
-        }
-    };
+    let cards = doctrine_cards;
     let easy = cards("library/doctrines/easy.jsonc");
     for (arm, left_out) in [
         ("scenarios/doctrines/never_vouch.jsonc", "trust the core"),
         ("scenarios/doctrines/never_commission.jsonc", "the network"),
+        (
+            "scenarios/doctrines/never_prove.jsonc",
+            "prove after own fire",
+        ),
     ] {
         let less: Vec<_> = easy
             .iter()
@@ -517,6 +543,290 @@ fn each_arm_is_easys_doctrine_less_one_card() {
         assert_eq!(less.len() + 1, easy.len(), "Easy has one card {left_out:?}");
         assert_eq!(cards(arm), less, "{arm}");
     }
+}
+
+/// The prove-early arm is Easy's own doctrine with one card changed: its
+/// Proving House card reads `always` where Easy's waits for its own fire, and
+/// is labelled so (decisions-log item 332). Every other card is Easy's, in
+/// Easy's order.
+#[test]
+fn the_prove_early_arm_is_easys_doctrine_with_its_house_card_played_at_once() {
+    use pharmakos_proto::json::Json;
+    let label = |card: &Json| card.get("label").cloned();
+    let easy = doctrine_cards("library/doctrines/easy.jsonc");
+    let early = doctrine_cards("scenarios/doctrines/prove_early.jsonc");
+    assert_eq!(early.len(), easy.len());
+    let mut changed = 0;
+    for (theirs, ours) in easy.iter().zip(&early) {
+        if label(theirs) == Some(Json::String(String::from("prove after own fire"))) {
+            changed += 1;
+            assert_eq!(
+                label(ours),
+                Some(Json::String(String::from("prove from the start")))
+            );
+            assert_eq!(
+                ours.get("when"),
+                Some(&Json::Object(vec![(
+                    String::from("always"),
+                    Json::Object(Vec::new())
+                )]))
+            );
+            assert_eq!(ours.get("play"), theirs.get("play"), "the same House");
+        } else {
+            assert_eq!(ours, theirs);
+        }
+    }
+    assert_eq!(changed, 1, "Easy has one House card");
+}
+
+/// Removes every `{grade, rote}` entry naming one of `added` from `json`,
+/// each of which must stand last in its list, and returns the rotes removed
+/// in document order.
+fn strip_added(json: &mut pharmakos_proto::json::Json, added: &[&str]) -> Vec<String> {
+    use pharmakos_proto::json::Json;
+    let names = |entry: &Json| match entry.get("rote") {
+        Some(Json::String(rote)) if added.contains(&rote.as_str()) => Some(rote.clone()),
+        _ => None,
+    };
+    let mut removed = Vec::new();
+    match json {
+        Json::Array(items) => {
+            let found: Vec<usize> = items
+                .iter()
+                .enumerate()
+                .filter_map(|(at, item)| names(item).map(|_| at))
+                .collect();
+            if let Some(first) = found.first() {
+                assert_eq!(
+                    found,
+                    (*first..items.len()).collect::<Vec<usize>>(),
+                    "an added starter stands last on its list"
+                );
+                removed.extend(items.drain(*first..).filter_map(|item| names(&item)));
+            }
+            for item in items.iter_mut() {
+                removed.extend(strip_added(item, added));
+            }
+        }
+        Json::Object(members) => {
+            for (_, value) in members.iter_mut() {
+                removed.extend(strip_added(value, added));
+            }
+        }
+        _ => {}
+    }
+    removed
+}
+
+/// The two alg arms are the prove-early arm with starter rotes added last on
+/// their gun lists, so each runs once the Ledger grants its alg and nothing
+/// else changes (decisions-log item 332): `prove_clear` adds `sentry.clear`
+/// to its Sentry and `mortar.clear` to its mortar, `prove_choice` adds
+/// `sentry.choice` to its Sentry. Take the added entries out and every card
+/// is `prove_early`'s, whole.
+#[test]
+fn each_alg_arm_is_the_prove_early_arm_with_starters_added() {
+    use pharmakos_proto::json::Json;
+    let early = doctrine_cards("scenarios/doctrines/prove_early.jsonc");
+    for (arm, added) in [
+        (
+            "scenarios/doctrines/prove_clear.jsonc",
+            &["sentry.clear", "mortar.clear"][..],
+        ),
+        (
+            "scenarios/doctrines/prove_choice.jsonc",
+            &["sentry.choice"][..],
+        ),
+    ] {
+        let mut cards = Json::Array(doctrine_cards(arm));
+        let removed = strip_added(&mut cards, added);
+        assert_eq!(removed, added, "{arm}: each starter added once");
+        assert_eq!(
+            cards,
+            Json::Array(early.clone()),
+            "{arm}: else prove_early's"
+        );
+    }
+}
+
+/// The prove-early arm raises a House, is granted an alg and counts its
+/// study in the arena's result, and the never-prove arm across the table is
+/// granted none (decisions-log item 332): one seed, each arm on each seat.
+#[test]
+fn the_arenas_result_counts_each_seats_study() {
+    let loaded = scenario::load(&root(), Path::new(PROVE_EARLY)).expect("a valid match-up");
+    let contestants = arena::contestants_of(&loaded).expect("two contestants");
+    let seeds = [Listed {
+        seed: 0x0102_0304_0506_0708,
+        line: 1,
+    }];
+    let result = arena::play_seeds(
+        &root(),
+        &loaded,
+        &contestants,
+        &seeds,
+        Operator::Easy,
+        "one seed",
+    )
+    .expect("the match-up plays");
+    assert_eq!(result.matches.len(), 2, "each arm on each seat");
+    for played in &result.matches {
+        assert!(played.study.complete, "no event dropped");
+        for (seat, contestant) in played.contestant_by_seat.iter().enumerate() {
+            let study = played
+                .study
+                .seats
+                .get(seat)
+                .unwrap_or_else(|| panic!("seat {seat}'s study"));
+            if *contestant == 0 {
+                assert!(study.houses > 0, "the prove-early arm raised a House");
+                assert!(
+                    study.first_alg_round().is_some(),
+                    "the prove-early arm was granted an alg: {study:?}"
+                );
+            } else {
+                assert_eq!(study.houses, 0, "the never-prove arm raised no House");
+                assert_eq!(study.first_alg_round(), None, "and was granted no alg");
+            }
+        }
+    }
+    let json = arena::render_json(&result).expect("the result as JSON");
+    assert!(json.contains("\"first_alg_round\": null"), "{json}");
+}
+
+/// The whole of M6's loop in a played match (decisions-log item 344): Sapper's
+/// commander strips a Sentry in its one round, Easy's sensors see the hand,
+/// and Easy's own commander scans the Stake on its way and ends the doubt. Easy
+/// strips nothing.
+///
+/// Two seeds, one with the Sapper at each seat. Until M7's `sense1b`
+/// (decisions-log item 357) one seed served for both: since then the Sapper
+/// strips only a gun its seat has been told of, which a scout must carry home
+/// first, and on the committed hundred seeds it strips in 32 of the 200
+/// matches (28 until M7's `sense1c-walk`), in both of one seed's only once. Where
+/// it strips, the rest of the loop plays every time. So each seed is pinned with the rotation it strips in,
+/// and the other rotation of the same seed, where it is told of no gun, strips
+/// nothing. When a change moves the chains and these two stop stripping,
+/// find two again the way these were found: play the match-up over
+/// `scenarios/arena/hundred.seeds.txt` (`gamectl arena
+/// scenarios/arena/sapper.scenario.jsonc --seeds
+/// scenarios/arena/hundred.seeds.txt`) and take, from the result's
+/// `tampering` rows, a seed on which the Sapper strips with it at seat 0 and
+/// one with it at seat 1.
+#[test]
+fn a_sapper_strips_a_sentry_and_easy_scans_the_stake_it_left_in_doubt() {
+    let loaded = scenario::load(&root(), Path::new(SAPPER)).expect("a valid match-up");
+    let contestants = arena::contestants_of(&loaded).expect("two contestants");
+    // (seed, the rotation the Sapper strips in): rotation 0 seats it at seat
+    // 1, rotation 1 at seat 0.
+    let pinned: [(u64, usize); 2] = [(0xce3f_b78e_83d8_b8e4, 0), (0x6bf9_98d4_c092_d0ea, 1)];
+    let seeds = pinned.map(|(seed, _)| Listed { seed, line: 1 });
+    let result = arena::play_seeds(
+        &root(),
+        &loaded,
+        &contestants,
+        &seeds,
+        Operator::Easy,
+        "two seeds",
+    )
+    .expect("the match-up plays");
+    assert_eq!(
+        result.matches.len(),
+        4,
+        "each contestant on each seat, twice"
+    );
+    for played in &result.matches {
+        assert!(played.tampering.complete, "no event dropped");
+        assert_eq!(played.tampering.seats.len(), 2, "every seat is listed");
+        let strips = pinned.contains(&(played.seed, played.rotation));
+        for (seat, contestant) in played.contestant_by_seat.iter().enumerate() {
+            let counted = played
+                .tampering
+                .seats
+                .get(seat)
+                .unwrap_or_else(|| panic!("seat {seat}'s tampering"));
+            if *contestant == 0 {
+                assert_eq!(counted.machines_stripped, 0, "Easy never tampers");
+                assert_eq!(counted.first_strip_round, None);
+                let loop_count = u64::from(strips);
+                assert_eq!(
+                    counted.hands_seen, loop_count,
+                    "it saw the hand: {counted:?}"
+                );
+                assert_eq!(
+                    counted.doubts_cleared, loop_count,
+                    "and cleared it: {counted:?}"
+                );
+                assert_eq!(
+                    counted.scans_mended, loop_count,
+                    "and mended it: {counted:?}"
+                );
+            } else if strips {
+                assert_eq!(counted.machines_stripped, 1, "one a match: {counted:?}");
+                assert_eq!(counted.first_strip_round, Some(5), "in its own round");
+                assert_eq!(counted.stakes_stripped, 0);
+            } else {
+                assert_eq!(counted.machines_stripped, 0, "told of no gun: {counted:?}");
+            }
+        }
+    }
+    let json = arena::render_json(&result).expect("the result as JSON");
+    assert!(json.contains("\"first_strip_round\": 5"), "{json}");
+    assert!(json.contains("\"first_strip_round\": null"), "{json}");
+    let text = arena::render_text(&result);
+    for line in [
+        "seat 0 0 machine(s) 0 Stake(s) 0 broken, seat 1 1 machine(s) 0 Stake(s) 0 broken",
+        "seat 0 1 machine(s) 0 Stake(s) 0 broken, seat 1 0 machine(s) 0 Stake(s) 0 broken",
+    ] {
+        assert!(text.contains(line), "{text}");
+    }
+}
+
+/// A match-up's `first_round` key reaches the match: the setting's id is
+/// hashed with the match, so each setting's chain is its own, and a file
+/// that names `cold_start` plays the match one that names none plays
+/// (decisions-log item 332; `holdfast.md`, section 13). What each setting
+/// does in play is the sim's to hold (`crates/sim/tests/holdfast.rs`,
+/// `home_vouched_starts_every_founding_stake_vouched_and_warm_start_enters_at_once`).
+#[test]
+fn a_match_ups_first_round_setting_is_the_matchs() {
+    let cold = scenario::load(&root(), Path::new(PROVE_EARLY)).expect("a valid match-up");
+    let warm =
+        scenario::load(&root(), Path::new(PROVE_EARLY_WARM_START)).expect("a valid match-up");
+    let home =
+        scenario::load(&root(), Path::new(PROVE_EARLY_HOME_VOUCHED)).expect("a valid match-up");
+    assert_eq!(cold.first_round, None, "the rules table's own");
+    assert_eq!(
+        warm.first_round,
+        Some(pharmakos_sim::holdfast::FirstRound::WarmStart)
+    );
+    assert_eq!(
+        home.first_round,
+        Some(pharmakos_sim::holdfast::FirstRound::HomeVouched)
+    );
+    let chain = |loaded: &scenario::Scenario| {
+        scenario::run::play(&root(), loaded)
+            .expect("the match-up plays")
+            .chain
+    };
+    assert_ne!(
+        chain(&cold),
+        chain(&home),
+        "the setting's id is hashed with the match, so the two chains part"
+    );
+    assert_ne!(
+        chain(&home),
+        chain(&warm),
+        "the setting's id is hashed with the match, so the two chains part"
+    );
+    // Absent is the rules table's own, Cold start, named or not.
+    let mut named = cold.clone();
+    named.first_round = Some(pharmakos_sim::holdfast::FirstRound::ColdStart);
+    assert_eq!(
+        chain(&cold),
+        chain(&named),
+        "absent is the table's Cold start"
+    );
 }
 
 /// The never-vouch arm presses no vouch, and Easy across the table does
@@ -545,8 +855,12 @@ fn the_never_vouch_arm_presses_no_vouch_and_easy_does() {
 
 /// Easy puts its core and a Stake beside it on the roll and joins them by
 /// cable, and the never-commission arm across the table, which vouches as
-/// Easy does, commissions nothing and lays no cable (decisions-log item
-/// 271): played on the file's own seed, its three rounds.
+/// Easy does, commissions nothing (decisions-log item 271): played on the
+/// file's own seed, its three rounds. It laid no cable at all until M7's
+/// `sense1b`; now every Easy seat, the arm too, cables the Stakes beside its
+/// core so that what they learn reaches the seat
+/// ([`pharmakos_operator::JoinRound`]), which is not the network card's
+/// commission and is not counted here.
 #[test]
 fn the_never_commission_arm_commissions_nothing_and_easy_joins_a_stake() {
     let loaded = scenario::load(&root(), Path::new(NEVER_COMMISSION)).expect("a valid match-up");
@@ -576,12 +890,11 @@ fn the_never_commission_arm_commissions_nothing_and_easy_joins_a_stake() {
         0,
         "the arm commissions nothing"
     );
-    assert_eq!(fired("cable_whole", 1), 0, "the arm lays no cable");
 }
 
 /// A seat that plays a doctrine is named by it in both of the arena's
 /// writings (S4's plan, section 8.4): the JSON names the file and the
-/// doctrine as it was read (`pharmakos.arena-result.v2`), the text names the
+/// doctrine as it was read (`pharmakos.arena-result.v4`), the text names the
 /// file, and the seat that plays Easy's own names neither.
 #[test]
 fn a_doctrine_seat_is_named_by_its_file_and_as_it_was_read() {
@@ -606,7 +919,7 @@ fn a_doctrine_seat_is_named_by_its_file_and_as_it_was_read() {
     assert_eq!(
         read.get("format"),
         Some(&pharmakos_proto::json::Json::String(String::from(
-            "pharmakos.arena-result.v2"
+            "pharmakos.arena-result.v4"
         )))
     );
     let listed = match read.get("contestants") {

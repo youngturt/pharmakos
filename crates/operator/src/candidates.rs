@@ -114,6 +114,9 @@
 //! summed threat of the other seats' assets the view shows inside the core's
 //! sphere, each its weapon's damage per second from the rules rows and zero
 //! if unarmed ([`core_threat`]), at [`DEFENCE_POINTS_PER_HP_PER_SECOND`].
+//! It counts every enemy the seat is shown there, of any kind and with no
+//! split by the age of a look: the split decisions-log item 355 (1) makes is
+//! for what a raid may go on, not for the threat.
 //! (Until the defeat rule it was also worth a fixed sum in the round after a
 //! Push in which the seat's commander died, S2's plan, decision 35; a seat
 //! whose Keybearer dies now plans no further round, decisions-log items 235
@@ -132,8 +135,12 @@
 //! owner's answer of 2026-10-26, which pins one seat's commander). A round
 //! with neither, once a Survey post stands beside the core, raids the place
 //! the seat last saw the nearest enemy beacon, as a voxel
-//! ([`RaidTarget::LastSeen`], decisions-log item 278): a voxel needs no fresh
-//! sighting, and the raiders fire on any enemy the seat sees in their reach
+//! ([`RaidTarget::LastSeen`], decisions-log item 278). Naming a beacon only on
+//! a fresh look is Easy's own rule and not the Ledger's: since M7's `reach1`
+//! the Ledger lets a raid name a beacon on a look of any age the seat holds
+//! and warns past the window (`W0720`), and Easy is kept as it was built
+//! (decisions-log items 355 (1) and 356 (4)). A voxel needs no look at all,
+//! and the raiders fire on any enemy they see in their reach
 //! on the way and on arrival. Spec
 //! section 14: Easy "scores enemy-commander raids like any other target", so
 //! both kinds are one list, ordered by ground distance from the core, ties to
@@ -164,15 +171,20 @@
 //! enemy beacon's inside `verifier.reach_memory_ms` ([`raid_goals`]), so the
 //! trigger is that none is held ([`sightings_stale`]); then one probe asks
 //! whether a Survey beacon stands beside the core already ([`survey_post`]).
-//! It is enumerated with the guard, so the cut never drops it, and **ranked**
-//! with every other candidate (fix pass 2, item 2). Its worth is what it buys:
-//! the sightings a raid needs, so it is scored as the raid it buys -- an
+//! It is enumerated with the guard, so the cut never drops it. Its worth is
+//! what it buys, the sightings a raid needs, so it is scored as that raid: an
 //! undefended target's [`RAID_POINTS`], less the raid's price, discounted by
 //! the [`crate::easy::SURVEY_RAID_ROUNDS`] its worth takes to arrive, less its
 //! own price -- over its own time and the raid's (at least its own: the raid
-//! post stands on the same seam). So it never outranks the round's goals of
-//! real worth, the seat's first Generator among them. It and the guard both
-//! cover the post seam, so a round places one of them ([`crate::compose`]).
+//! post stands on the same seam). A doctrine that pools it ranks it there by
+//! that worth, below the round's goals of real worth. **Every shipped
+//! doctrine plays it as a card of its own ahead of its pool** (M7's
+//! `sense3-scouts`; `docs/design/sensing.md`, section 7), so it is funded
+//! before the pool's goals whatever they are worth: a seat is shown only what
+//! it has been told, so until a scout has gone out and come home its picture
+//! of the enemy may be empty. It, the guard and a raid's post all cover the
+//! post seam, so a round places one of them ([`crate::compose`]): a round that
+//! sends scouts raises no guard post and no raid.
 //! The sequence is: a round places the post, its scouts sight the enemy, the
 //! next Lull holds a fresh sighting, a raid is weighed and the Survey post is
 //! not. When the post stands and a Lull still holds no fresh sighting, the
@@ -295,10 +307,12 @@ pub(crate) enum RaidTarget {
     },
     /// The place the seat last saw an enemy beacon whose sighting has gone
     /// stale (older than `verifier.reach_memory_ms`), raided as a voxel once
-    /// a Survey post stands beside the core ([`raid_goals`]): a
-    /// beacon by name needs a fresh sighting at the seal (`E0418`), and a
-    /// voxel needs none. The raiders march there and fire on any enemy the
-    /// seat sees in their reach on the way and on arrival
+    /// a Survey post stands beside the core ([`raid_goals`]): Easy names a
+    /// beacon only on a fresh sighting, its own rule from when the Ledger
+    /// refused an older one (`E0418`; since M7's `reach1`, decisions-log item
+    /// 355 (1), the Ledger warns of it instead, `W0720`, and Easy is kept as
+    /// built), and a voxel needs none. The raiders march there and fire on
+    /// any enemy they see in their reach on the way and on arrival
     /// (`crates/sim/src/attack.rs`), so a seat that once found its enemy
     /// keeps going to meet it (decisions-log item 278).
     LastSeen {
@@ -1027,16 +1041,20 @@ fn post_beside_core(
 /// Whether the enemy sightings Easy needs are stale or missing (spec section
 /// 14: the operator "places a Survey post when the enemy sightings it needs
 /// are stale or missing"): no enemy beacon the seat holds a sighting of
-/// inside `verifier.reach_memory_ms`, the window a raid's target must be
-/// sighted in (E0418), so exactly a round with no beacon to raid by name
+/// inside `verifier.reach_memory_ms` by the age it was **seen** at, however
+/// lately the seat was told and whether or not the look is confirmed
+/// ([`crate::situation::Look`]): the window Easy names a raid's target
+/// in (its own rule; the Ledger refused an older look as `E0418` until M7's
+/// `reach1` and warns of it since, `W0720`), so exactly a round with no
+/// beacon to raid by name
 /// ([`raid_goals`]). An enemy commander in sight is no sighting this needs:
 /// it is never remembered, so it raids only while it is in sight.
 pub(crate) fn sightings_stale(situation: &Situation, tuning: &Tuning) -> bool {
     !situation.beacons.iter().any(|beacon| {
         !beacon.own
             && beacon
-                .sighting_age_ms
-                .is_some_and(|age| age <= tuning.reach_memory_ms)
+                .look
+                .is_some_and(|look| look.seen_age_ms <= tuning.reach_memory_ms)
     })
 }
 
@@ -1127,8 +1145,11 @@ type RaidKey = (bool, Option<i64>, u8, String);
 
 /// The raids a round could make: one goal per fixed target, the post beside
 /// the core ([`post_seam`]) for all of them. A target is an enemy beacon with
-/// a sighting inside `verifier.reach_memory_ms` (an older one is E0418's
-/// refusal at the seal), or an enemy commander the view shows now, which is
+/// a sighting inside `verifier.reach_memory_ms` by the age it was seen at,
+/// confirmed or not ([`crate::situation::Look`]; an older one Easy raids
+/// only as the place it was seen, below: its own rule, kept as built since
+/// the Ledger turned that refusal, `E0418`, into a warning, `W0720`, in M7's
+/// `reach1`), or an enemy commander the view shows now, which is
 /// a sighting of age 0 -- a remembered commander is on no seat-facing wire,
 /// so Easy raids only one it sees. One list, ordered by ground distance from
 /// the core, ties to the lowest seat, then a seat's commander before its
@@ -1164,10 +1185,10 @@ fn raid_goals(situation: &Situation, tuning: &Tuning, survey: Post) -> Vec<Goal>
     // nearest is raided as the place it was seen when nothing fresher is.
     let mut stale: Vec<(RaidKey, RaidTarget)> = Vec::new();
     for beacon in situation.beacons.iter().filter(|beacon| !beacon.own) {
-        let Some(age) = beacon.sighting_age_ms else {
+        let Some(look) = beacon.look else {
             continue;
         };
-        if age > tuning.reach_memory_ms {
+        if look.seen_age_ms > tuning.reach_memory_ms {
             let d2 = ground(beacon.at);
             stale.push((
                 (d2.is_none(), d2, beacon.seat, beacon.id.clone()),
@@ -1657,10 +1678,7 @@ fn walk_floor_ms(situation: &Situation, tuning: &Tuning, anchor: [i32; 2]) -> Op
         .max(across(y, cy)?)
         .checked_sub(tuning.sphere_radius_voxels)?
         .max(0);
-    voxels
-        .checked_mul(tuning.step_cost_min)?
-        .checked_mul(1_000)?
-        .checked_div(tuning.commander_cost_per_second)
+    tuning.least_walk_ms(voxels)
 }
 
 /// A goal's points and its own time, for a stone's worth: the Mine or
@@ -1869,6 +1887,19 @@ pub(crate) fn core_threat_whole(situation: &Situation, tuning: &Tuning) -> Optio
             .map(|enemy| u128::from(tuning.threat(enemy.asset)))
             .sum(),
     )
+}
+
+/// The summed threat of the other seats' assets the view shows inside the
+/// sphere of the seat's own Stake `stake`, as [`core_threat`] reads the
+/// core's (M5's `study3`: the quietest Stake a House may be raised at);
+/// `None` for a Stake whose sphere the seat is not told, or a sum that does
+/// not fit.
+pub(crate) fn threat_at(
+    situation: &Situation,
+    tuning: &Tuning,
+    stake: &crate::situation::Beacon,
+) -> Option<u64> {
+    threat_near(situation, tuning, stake.at, stake.sphere_radius_voxels?)
 }
 
 /// The summed threat of the other seats' assets the view shows within
@@ -2294,7 +2325,7 @@ mod cut_tests {
     use super::*;
 
     impl By {
-        /// Easy's one walk: every kind, worth over time.
+        /// A walk over every kind, worth over time, as Easy ranks.
         const EASY: By = By {
             kinds: Kinds::all(),
             order: Order::BestWorthForTime,

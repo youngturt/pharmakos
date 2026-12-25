@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// autocannon.kin.jsonc: the autocannon's kin-mark rote (M3's `gun3`;
+// decisions-log items 290 (3), 299 and 306; holdfast.md, section 12).
+//
+// It challenges what moves in the autocannon's reach, in any direction, out
+// to its gun's range, and tells friend from foe by the answer: every unit of
+// your own seat answers the challenge, and another seat's never does. A
+// challenge takes a moment to answer, so a fast mover can cross the reach
+// before it is read.
+//
+// Card 1 fires on what moves in the reach and has not answered. Card 2 holds
+// the fire while one of your own units that has answered stands in range.
+// Read from the top, the first card whose reading is true acts.
+//
+// Both cards need Vouched in force at the gun's Stake: have your Keybearer
+// vouch for the Stake by hand first, once the Ledger has entered it at a
+// settlement. At an Unkeyed Stake both cards are skipped and the gun holds
+// its fire, and you are told.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "autocannon.kin",
+  "machine": "autocannon",
+  "cards": [
+    {"label": "a stranger moves", "when": {"unanswered_in_reach": {}}, "act": {"fire": {}}},
+    {"label": "a friend answers", "when": {"answered": {}}, "act": {"hold_fire": {}}}
+  ]
+}

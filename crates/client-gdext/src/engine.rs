@@ -22,8 +22,20 @@
 //! # RIDs are not reference counted
 //!
 //! Nothing frees a mesh or an instance but [`ChunkRenderer::free_all`], which the node
-//! calls from `_exit_tree`. That is the price of path B and it is paid here rather than
-//! spread across the bridge.
+//! calls from `_exit_tree`, and the end of a chunk's cross-fade, which frees the old one. That
+//! is the price of path B and it is paid here rather than spread across the bridge.
+//!
+//! # A changed chunk cross-fades
+//!
+//! On path B a chunk that changes keeps its old mesh for [`crate::fade::CROSS_FADE`] beside a new
+//! one (M7's `sense4-news`; `docs/design/fog-brief.md`, part 6), both drawn by [`FADE_SHADER`]:
+//! each pixel shows the old ground or the new, more of them the new as the fade goes on, so
+//! nothing is sorted and nothing behind the ground shows through. Then the old one is freed and
+//! the new one is drawn by the chunks' own material. A chunk that changes again meanwhile changes
+//! in place and keeps the fade it has, so a chunk holds two meshes at most. Path A draws a change
+//! at once.
+
+use std::collections::BTreeMap;
 
 use godot::builtin::{
     Aabb, Color, PackedByteArray, PackedColorArray, PackedInt32Array, PackedVector3Array,
@@ -38,8 +50,13 @@ use godot::obj::{EngineEnum, Gd, NewAlloc, NewGd, Singleton};
 use godot::prelude::Rid;
 
 use crate::error::BridgeError;
+use crate::fade::Fades;
 use crate::surface::{Surface, SurfaceProbe};
 use crate::upload::{UploadOp, UploadPath, Uploader};
+
+/// The render layer the ground is drawn on, on both paths and while it fades, and nothing else is:
+/// the veil's decal takes this layer alone (`godot/scripts/veil.gd`), so no marker is under it.
+pub(crate) const GROUND_LAYER: u32 = 1 << 1;
 
 /// The unshaded, vertex-coloured material every chunk surface uses, owned for as long as
 /// any RID taken from it is in use.
@@ -93,6 +110,50 @@ struct ChunkRids {
     instance: Rid,
 }
 
+impl ChunkRids {
+    /// Frees both.
+    fn free(self, server: &mut Gd<RenderingServer>) {
+        server.free_rid(self.instance);
+        server.free_rid(self.mesh);
+    }
+}
+
+/// The chunks' own look over a share of the pixels: the new mesh those whose grain is below
+/// `share`, the old one, whose `share` is negative, those whose grain is not.
+const FADE_SHADER: &str = "shader_type spatial;
+render_mode unshaded, cull_back;
+
+instance uniform float share = 1.0;
+
+void fragment() {
+	float grain = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
+	if (share >= 0.0 ? grain >= share : grain < -share) {
+		discard;
+	}
+	ALBEDO = COLOR.rgb;
+}
+";
+
+/// [`FADE_SHADER`]'s parameter.
+const SHARE: &str = "share";
+
+/// The material a fading chunk is drawn by, made for the first fade and owned by the renderer.
+#[derive(Debug)]
+struct FadeMaterial {
+    shader: Rid,
+    material: Rid,
+}
+
+impl FadeMaterial {
+    fn new(server: &mut Gd<RenderingServer>) -> Self {
+        let shader = server.shader_create();
+        server.shader_set_code(shader, FADE_SHADER);
+        let material = server.material_create();
+        server.material_set_shader(material, shader);
+        Self { shader, material }
+    }
+}
+
 /// Executes upload ops against the engine, on whichever path this build selected.
 #[derive(Debug)]
 pub(crate) struct ChunkRenderer {
@@ -102,6 +163,12 @@ pub(crate) struct ChunkRenderer {
     scenario: Rid,
     /// Path B: one mesh and one instance RID per chunk.
     rids: Vec<Option<ChunkRids>>,
+    /// Path B: whether each chunk has been drawn, empty or not: its first drawing is no change.
+    drawn: Vec<bool>,
+    /// Path B: the chunks fading, and the old mesh of each that had one.
+    fades: Fades,
+    leaving: BTreeMap<usize, ChunkRids>,
+    fade_material: Option<FadeMaterial>,
     /// Path A: one `MeshInstance3D` per chunk, parented to the holder.
     instances: Vec<Option<Gd<MeshInstance3D>>>,
     /// Path A: the node the instances hang from.
@@ -129,6 +196,10 @@ impl ChunkRenderer {
             material: Material::new(),
             scenario,
             rids: (0..chunks).map(|_| None).collect(),
+            drawn: vec![false; chunks],
+            fades: Fades::default(),
+            leaving: BTreeMap::new(),
+            fade_material: None,
             instances: (0..chunks).map(|_| None).collect(),
             holder,
             resources_created: 0,
@@ -150,7 +221,8 @@ impl ChunkRenderer {
 
     /// Meshes-to-engine for one chunk: plan, then execute.
     ///
-    /// `origin` is the chunk's corner in voxels, which is where the instance is placed.
+    /// `origin` is the chunk's corner in voxels, which is where the instance is placed. With
+    /// `fading`, a chunk drawn before cross-fades to its new surface ([`ChunkRenderer::advance`]).
     ///
     /// # Errors
     ///
@@ -161,14 +233,80 @@ impl ChunkRenderer {
         chunk: usize,
         origin: [f32; 3],
         surface: &Surface,
+        fading: bool,
     ) -> Result<(), BridgeError> {
         let slots = ArraySlots::of_engine()?;
+        let begins = fading
+            && self.uploader.path() == UploadPath::RenderingServerRids
+            && self.drawn.get(chunk) == Some(&true)
+            && !self.fades.running(chunk);
+        if begins {
+            if let Some(old) = self.rids.get_mut(chunk).and_then(Option::take) {
+                self.leaving.insert(chunk, old);
+            }
+            self.uploader.release(chunk);
+        }
         let op = self.uploader.plan(chunk, surface)?;
         match self.uploader.path() {
             UploadPath::ArrayMesh => self.execute_path_a(chunk, origin, &op, slots),
             UploadPath::RenderingServerRids => self.execute_path_b(chunk, origin, &op, slots),
         }
+        if let Some(drawn) = self.drawn.get_mut(chunk) {
+            *drawn = true;
+        }
+        if begins {
+            self.fades.begin(chunk);
+            self.draw_fade(chunk, 0.0);
+        }
         Ok(())
+    }
+
+    /// Moves every cross-fade on by `delta` seconds, an infinite one to its end, and returns how
+    /// many go on.
+    pub(crate) fn advance(&mut self, delta: f32) -> usize {
+        for (chunk, share) in self.fades.advance(delta) {
+            if share < 1.0 {
+                self.draw_fade(chunk, share);
+                continue;
+            }
+            let mut server = RenderingServer::singleton();
+            if let Some(old) = self.leaving.remove(&chunk) {
+                old.free(&mut server);
+            }
+            if let Some(Some(new)) = self.rids.get(chunk) {
+                server.instance_geometry_set_material_override(new.instance, Rid::Invalid);
+            }
+        }
+        self.fades.count()
+    }
+
+    /// A new match begins: every fade ends, and the next drawing of each chunk is its first.
+    pub(crate) fn match_begun(&mut self) {
+        self.advance(f32::INFINITY);
+        self.drawn.fill(false);
+    }
+
+    /// Draws `chunk`'s fade with `share` of its new mesh.
+    fn draw_fade(&mut self, chunk: usize, share: f32) {
+        let mut server = RenderingServer::singleton();
+        let material = self
+            .fade_material
+            .get_or_insert_with(|| FadeMaterial::new(&mut server))
+            .material;
+        let new = self.rids.get(chunk).and_then(Option::as_ref);
+        let old = self.leaving.get(&chunk);
+        // The old mesh's share is negative: one just short of nothing is drawn whole.
+        let of_old = -share.max(f32::MIN_POSITIVE);
+        for (rids, share) in [(new, share), (old, of_old)] {
+            if let Some(rids) = rids {
+                server.instance_geometry_set_material_override(rids.instance, material);
+                server.instance_geometry_set_shader_parameter(
+                    rids.instance,
+                    SHARE,
+                    &share.to_variant(),
+                );
+            }
+        }
     }
 
     /// Path A: a fresh `ArrayMesh` on a `MeshInstance3D`.
@@ -205,6 +343,7 @@ impl ChunkRenderer {
                 instance.set_name(&format!("chunk_{chunk}"));
                 instance.set_position(Vector3::new(origin[0], origin[1], origin[2]));
                 instance.set_mesh(&mesh);
+                instance.set_layer_mask(GROUND_LAYER);
                 if let Some(holder) = self.holder.as_mut() {
                     holder.add_child(&instance);
                 }
@@ -238,6 +377,7 @@ impl ChunkRenderer {
                 server.mesh_set_custom_aabb(mesh, chunk_aabb());
 
                 let instance = server.instance_create2(mesh, self.scenario);
+                server.instance_set_layer_mask(instance, GROUND_LAYER);
                 server.instance_set_transform(
                     instance,
                     Transform3D::IDENTITY.translated(Vector3::new(origin[0], origin[1], origin[2])),
@@ -247,8 +387,10 @@ impl ChunkRenderer {
                 }
                 // The layout is a property of the format, so it is read back once, from
                 // the first surface the engine actually built.
-                let probe = read_back_probe(&mut server, mesh, surface);
-                self.uploader.record_probe(probe);
+                if self.uploader.probe() == SurfaceProbe::default() {
+                    let probe = read_back_probe(&mut server, mesh, surface);
+                    self.uploader.record_probe(probe);
+                }
             }
             (UploadOp::Rebuild { surface, .. }, Some((mesh, instance))) => {
                 server.mesh_clear(mesh);
@@ -300,11 +442,14 @@ impl ChunkRenderer {
     /// `_exit_tree`.
     pub(crate) fn free_all(&mut self) {
         let mut server = RenderingServer::singleton();
-        for slot in &mut self.rids {
-            if let Some(rids) = slot.take() {
-                server.free_rid(rids.instance);
-                server.free_rid(rids.mesh);
-            }
+        let old = std::mem::take(&mut self.leaving).into_values();
+        for rids in self.rids.iter_mut().filter_map(Option::take).chain(old) {
+            rids.free(&mut server);
+        }
+        self.fades.clear();
+        if let Some(fade) = self.fade_material.take() {
+            server.free_rid(fade.material);
+            server.free_rid(fade.shader);
         }
         for slot in &mut self.instances {
             if let Some(mut instance) = slot.take() {

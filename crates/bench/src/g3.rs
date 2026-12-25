@@ -20,7 +20,7 @@
 //! | [`layout`] | The gate's layout: 37 beacons and 100 units a seat, placed through `Host::seed_layout` |
 //! | [`stream`] | The crater stream at item 65's 20 a second, filed through the host's seam |
 //! | [`segment`] | The 8-minute segment, every tick timed phase by phase through the phase stepper |
-//! | [`sight`] | `World::seen_by` restated and timed at the gate's load (item 148 (4)) |
+//! | [`sight`] | `World::seen_by` timed at the gate's load (item 148 (4)) |
 //! | [`support`] | The support search's worst-case tick (item 138 (3)), and the footing query at its worst (item 148 (4)) |
 //! | [`fourth`] | A fourth, unplaced seat's decision-tick cost (decision 2's separate line) |
 //! | [`sweep`] | The power sweep: item 65's arithmetic with every input measured, for `tune2`'s power rows |
@@ -30,8 +30,9 @@
 //!
 //! The load is real play from the layout on, on the finished S2 sim (`dfnd`,
 //! `atk` and `surv` merged; S2's plan, task `g3r`): Mine digs, Survey walks
-//! its scouts, every core's autocannon fires at the enemy raiders in its
-//! range, each Defend beacon's guards (an unset `roe` reads `FREE_FIRE`) go
+//! its scouts, every core's gun, armed with the basic rote that fires on
+//! motion in its reach ([`layout::armed_cores`]; decisions-log items 302 and
+//! 303), fires at the units moving in its reach, each Defend beacon's guards (an unset `roe` reads `FREE_FIRE`) go
 //! after the enemy Attack raiders standing three voxels from it, craters land
 //! at the budget's rate, regions collapse and units repath, all through the
 //! sim's own phases. In S2's load, which G3′ was certified on, two mandates do
@@ -45,10 +46,13 @@
 //! adds every seat's playbook at the size budget (E24's test (c)). From S4's
 //! slice 1, [`segment::GateLoad::S2_SENTRIES`] and
 //! [`segment::GateLoad::RAIDS_SENTRIES`] stand 24 Sentries round every core
-//! with their rotes installed (S4's plan, step 2; decisions-log item 257): the
-//! alarm plays the first, and the certifying runs re-run the raids, the raids at
-//! the size budget and the raids with Sentries on the owner's machine beside
-//! S2's certified figure. Build still builds nothing in any of them. The repath cap bounds what a launched
+//! with their rotes installed (S4's plan, step 2; decisions-log item 257),
+//! and from M5's close [`segment::GateLoad::RAIDS_SENTRIES_ALGS`] puts every
+//! gun on algs (`study.md` section 7; decisions-log item 334): the alarm
+//! plays it, so the raiders bring strangers into the holdings and the guns'
+//! clear-line shots are timed, and the certifying runs re-run the raids, the
+//! raids at the size budget, the raids with Sentries and the raids with
+//! Sentries on algs on the owner's machine beside S2's certified figure. Build still builds nothing in any of them. The repath cap bounds what a launched
 //! force's walk adds to Pathing, and the footing query, which Build's
 //! structures lengthen, is also measured over full tables on a world of the
 //! bench's own ([`support::footing_at_room`]). Every notice names the seed,
@@ -157,26 +161,40 @@ pub fn provenance_notice(report: &SegmentReport, os: &str) -> String {
     )
 }
 
-/// What the provenance says of the Sentries (S4's plan, step 2).
+/// What the provenance says of the Sentries (S4's plan, step 2), and of the
+/// algs, under a load on them (decisions-log item 334).
 fn sentries(report: &SegmentReport) -> String {
     let p = &report.provenance;
+    let algs = if p.load.algs {
+        format!(
+            "; every gun on algs: every seat holds every alg ({} licences in all), its core \
+             vouched by the Home vouched setting, and every Sentry's rote and every core gun's \
+             is {} cards reading `stranger_in_holding` and the unanswered reading by turns, each \
+             shot held to a clear line and taken furthest from the seat's own",
+            p.licences,
+            layout::alg_cards(true).len(),
+        )
+    } else {
+        String::new()
+    };
     if p.load.sentries {
         format!(
             "{} Sentries stand round the cores (machines {}), each facing away from its own, with \
-             {} rotes of {} cards in all installed at the cores; their cards opened fire on a new \
-             target {} times, {} of them on their own seat's units and {} on another seat's, and \
-             {} Sentries stood at the end",
+             {} rotes of {} cards in all installed at the cores; the guns' cards, the Sentries' \
+             and the {} armed cores', opened fire on a new target {} times, {} of them on their \
+             own seat's units and {} on another seat's, and {} Sentries stood at the end",
             p.sentries,
             hex(p.machines_digest),
             p.rotes,
             p.rote_cards,
+            p.armed_cores,
             report.cards_fired,
             report.cards_fired_on_own,
             report.cards_fired_on_enemy,
             report.sentries_at_end,
-        )
+        ) + &algs
     } else {
-        "no Sentry stands".to_owned()
+        format!("no Sentry stands{algs}")
     }
 }
 
@@ -247,12 +265,17 @@ pub fn tick_verdict(
         report.provenance.load.sealed.name(),
         match (
             report.provenance.load.raids,
-            report.provenance.load.sentries
+            report.provenance.load.sentries,
+            report.provenance.load.algs
         ) {
-            (true, true) => ", the raids launching, Sentries standing",
-            (true, false) => ", the raids launching",
-            (false, true) => ", Sentries standing",
-            (false, false) => "",
+            (true, true, true) => ", the raids launching, Sentries standing, every gun on algs",
+            (true, true, false) => ", the raids launching, Sentries standing",
+            (true, false, true) => ", the raids launching, every gun on algs",
+            (true, false, false) => ", the raids launching",
+            (false, true, true) => ", Sentries standing, every gun on algs",
+            (false, true, false) => ", Sentries standing",
+            (false, false, true) => ", every gun on algs",
+            (false, false, false) => "",
         },
         ms(report.tick.p99_ns),
         ms(p99_bar_ns),
@@ -482,8 +505,8 @@ pub fn sight_notice(report: &SegmentReport, os: &str) -> String {
         })
         .collect();
     format!(
-        "::notice title=G3' seen_by and density::on {os}, seen_by restated from the sim's \
-         sensor walk and timed between ticks: {}",
+        "::notice title=G3' seen_by and density::on {os}, the sim's own seen_by \
+         timed between ticks: {}",
         minutes.join("; ")
     )
 }

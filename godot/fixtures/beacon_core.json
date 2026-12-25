@@ -15,7 +15,8 @@
       "powered": true,
       "hp": 3000,
       "max_hp": 3000,
-      "sphere_radius_voxels": 24
+      "sphere_radius_voxels": 24,
+      "mandate": "build"
     },
     "prose": "Yours. Beacon b_00 carries the Build mandate and has 3000 HP.",
     "mandate": "build",

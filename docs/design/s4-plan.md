@@ -319,13 +319,14 @@ interview before S4's second half was planned, and the owner answered it on 2026
 grammar at three clocks, the shipped ladder at built-in seats now and the player's own doctrine
 there from S5 (decisions-log item 290 (1) to (3)). Section 8 plans it.
 
-**In S4's second half** the owner is asked: in the next batch, whether tampering is built as a
-milestone of its own, apart from radio (section 8.8), whether the mortar's check against a splash
-that holds an own asset goes with point 51 (section 8.5), and whether a built-in seat's sealed
-orders may be read after a match (section 8.12); whether a guarantor may be commissioned, before
-`sur1` merges; a sleeper's effects, what wakes it and what each side is told of it, before
-`tamp0`'s sleeper vocabulary merges (item 290 (13)); the sensing batch, before M7; the radio
-batch, with its two proposals, before M8; and each milestone's tag (section 8.2).
+**In S4's second half** the owner is asked: what M7's design note finds is theirs, before `sense0`
+(item 337); the radio batch, with its two
+proposals, before M8; and each milestone's tag (section 8.2). Answered: the sensing
+batch (items 337 and 351) and the Push view (item 359 (1)); sleepers and seeding wait for S5, with the questions on them (item 336);
+tampering as a milestone of its own, M6, apart from radio (decisions-log item 309 (2)); the
+mortar's check against a splash that holds an own asset (item 301); a guarantor may be
+commissioned (item 309 (3)); whether a built-in seat's sealed orders may be read after a match is
+decided when S7 is detailed (item 309 (4)).
 
 ## 7. What the AI play harness measures before each slice closes
 
@@ -352,7 +353,7 @@ seat, recorded and not tuned on (item 227, point 35).
 
 **Drafted under decisions-log item 290**, from the owner's answers on point 46 (item 290 (1) to
 (3)), the order the owner accepted for this half, with tampering proposed as a milestone of its
-own (item 290 (10); held for the owner, section 8.8), and the research and tampering design in
+own (item 290 (10); ruled by the owner, item 309 (2)), and the research and tampering design in
 `study.md`. It is planned now because the owner asked for no fun-gate verdict and for development
 to go on (item 287 (2)), and closed the point-46 interview by asking the main session to go on
 with its recommendations (item 290 (13)). The main session's working notes for it are `order.md`
@@ -377,9 +378,9 @@ Ledger, the editor and Easy's siting, so holdfast governs every gun and vouching
 matches. **M4** gives the player their own Steward: it drafts the round's orders with a line
 naming the card behind each part, the editor opens on the draft, the player edits the Steward in
 the rule list and seals; surety lands beside it. **M5** is research (`study`): the Proving House,
-proof and the two lines of algs. **M6** is tampering, proposed and held for the owner (section
-8.8): a commander's hand strips, plants a sleeper or seeds, a Stake falls in doubt, and its own
-commander scans it. **M7** makes each machine sense for itself (line of sight, fog, rule A, the
+proof and the two lines of algs. **M6** is tampering, a milestone of its own (item 309 (2); section
+8.8): a commander's hand strips a machine or a whole Stake, the Stake falls in doubt, and its own
+commander scans it; sleepers and seeding wait for S5 (item 336). **M7** makes each machine sense for itself (line of sight, fog, rule A, the
 scouts' routing), and **M8** brings radio and the trust phase, closing S4. The award fund and the symmetric three-way generator move to S5 (item 290
 (3)).
 
@@ -398,15 +399,14 @@ is the carry-in, which has no tag of its own.
 | AGENTS.md section 11's edit in `seat1` | the shipped rungs (`ladder1`) | Section 11 rules out "operator personalities beyond Balanced" until `seat1`'s edit merges (item 290 (1)); a rung merged before it would break a rule in force. |
 | The doctrine engine (`doc1`) | the first chain-moving lane (`gun1`) | `doc1`'s test is that no chain moves; it is cleanest to prove against chains nothing else is moving. |
 | Every gun on cards (`gun1`) | the player's draft (`draft1`) | Until every gun runs cards, holdfast governs only the Sentry (section 9, weak point 1); a draft that teaches vouching before vouching matters teaches the wrong lesson. |
-| The Ledger's danger areas (`gun2`) | Easy's traffic rule (`site`) | One definition of "may fire on its own" (`may_fire_on_its_own` and `spares` in `crates/verifier/src/arc.rs`, item 280), served through the vocabulary. |
+| The Ledger's danger areas (`gun2`) | Easy's traffic rule (`site`) | One definition of "may fire on its own" (`may_fire_on_its_own` and `spares` in `crates/verifier/src/arc.rs`, item 280), served through the vocabulary. Easy read every arc warning as a Sentry's (`arc_warning` and `arc_checked` in `crates/operator/src/easy.rs`) until `site`, which reads a warning as the Sentry's only on the Sentry's own step, and each other warning's gun by its map reference, the gun's voxel (decisions-log items 305 (9) and 308 (4)). |
 | Every gun on cards (`gun1`), the lock function's alg arm | research (M5) | Clear blast is a mortar's alg and clear line a direct-fire gun's; the alg lock has nothing to unlock until guns read cards (`study.md` section 3.1). |
-| M4's plays and M5's House and algs | tampering (M6) | A sleeper needs an alg held; a log anomaly needs a House; the scan and the tamper row are plays the Steward drafts; the attack is measured against a defence already built (item 290 (10)). Building tampering as a milestone of its own is proposed and held for the owner (section 8.8). |
-| The owner's revisit of a sleeper's effects, what wakes it and what each side is told (item 290 (13)) | the sleeper vocabulary's merge in `tamp0` | Held for the owner (`study.md` section 9). |
-| The sensing design batch | M7's contract (`sense0`) | What a seat knows against what a machine knows, and what the player's map shows, are owner-facing rules. |
+| M4's plays and M5's House | tampering (M6) | A log anomaly needs a House; the scan and the tamper row are plays the Steward drafts; the attack is measured against a defence already built (item 290 (10)). Tampering is a milestone of its own, as the owner ruled (item 309 (2); section 8.8). |
+| The owner's revisit of a sleeper's effects, what wakes it and what each side is told (item 290 (13)) | sleepers and seeding, in S5 | The owner moved both acts to S5 (item 336); M6 waits on neither (`study.md` section 9). |
+| The sensing design batch | M7's contract (`sense0`) | What a seat knows against what a machine knows, and what the player's map shows, are owner-facing rules. Answered, the Push view last (items 337, 351 and 359 (1)); the design note is `sensing.md`. |
 | Local sensing (M7) and the kin tag (M5) | radio (M8) | Radio carries marked contacts, which mean something only when machines sense for themselves (`holdfast.md` section 18); a kin tag is an emission an enemy listener could hear. |
 | Surety (`sur1`) | radio (M8) | Surety's price on radio stands until the radio batch rules (`holdfast.md` section 7). |
 | The radio batch (`holdfast.md` section 20, item 3) | M8's contract (`radio0`) | Lapsed, Outcast, false reports, static and casting out one's own Stake are the owner's. |
-| The owner's answer on a guarantor's commissioning (`holdfast.md` section 20, item 2) | surety's merge (`sur1`) | Held since item 229 (12); asked when the lane opens. |
 
 ```
 M0 carry-in: link (288), fired (289), price (287 (6)), playtest flag (287 (8)), deps3, tiers
@@ -420,13 +420,14 @@ M3  gun0 ─► gun1 ─┬─► gun2 (Ledger) ─► site (traffic rule)
 M4  draft0 ─► stew0 ─► sur0 (the milestone's three contract pull requests, in that order)
     draft0 ─► draft1 ─► draft2 (the editor opens on the draft)
     stew0 ─► stew1 (the Steward in the rule list, save_doctrine)
-    sur0 ─► sur1 ─► sur2 ─► sur3 ─► sur4;  ladder2                           ─► tag v0.4.0-m4
-M5  study0 ─► study1 ─┬► study2 (Ledger) ┬► study3 (Easy, library)
-                      └► study4 (client) ┘                                   ─► tag v0.4.0-m5
-M6  [held: its own milestone] tamp0 ─► tamp1 ─┬► tamp2 (Ledger) ┬► tamp3 (Easy, sapper)
-    [sleepers revisited]                      └► tamp4 (client) ┘            ─► tag v0.4.0-m6
-M7  [sensing batch] ─► sense0 ─► sense1 ─┬► sense2 (gateway) ┬► sense3 (Easy)
-                                         └► sense4 (client)  ┘               ─► tag v0.4.0-m7
+    sur0 (with sur1) ─► sur2 ─► sur3 ─► sur4;  ladder2                       ─► tag v0.4.0-m4
+M5  study0 ─► study1 ─► study1k ─┬► study2 (Ledger) ──────────────────────┬► study3 (Easy, library)
+                                 └► study4a (gateway) ─► study4b (client) ┘  ─► tag v0.4.0-m5
+M6  tamp0 ─► tamp1 ─► tamp1m ─┬► tamp2 (Ledger) ─► tamp3 (Easy, sapper) ──┐
+                              └► tamp4a (gateway) ─► tamp4b (client) ─────┴─► tag v0.4.0-m6
+    relight ─► flick (the grid; on their own)
+M7  [design note] ─► sight0 ─► sense0 ─► sense1a..d ─┬► sense2, 2a ┬► sense3 (Easy)
+                                                     └► sense4 ────┘  ─► tag v0.4.0-m7
 M8  [radio batch] ─► radio0 ─► radio1 ─┬► radio2 (Ledger) ┬► radio3 (Easy)
                                        ├► p7 (bench)      └► radio4 (client)
                                                          ─► tag v0.4.0, S4's stage demo
@@ -446,8 +447,10 @@ shared files are sequenced (named per milestone below).
 merge order (proto and rules first, then the sim, the Ledger, the gateway, the operator and
 library, the client), because every proto change regenerates the one generated tree
 (`crates/proto/src/generated/`). Every wire field a milestone needs is in its contract pull
-request, never in a later lane: `doc2`'s fields are in `doc0` and `study2`'s in `study0`. M4's
-three merge in the order `draft0`, `stew0`, `sur0`.
+request, never in a later lane: `doc2`'s fields are in `doc0`. M4's three merge in the order
+`draft0`, `stew0`, `sur0`. M5 is sliced by item 313 (1)'s rule instead (decisions-log item
+324 (1)): each of its lanes declares on the wire what it builds, so `study0` carries the
+House's wire and `study1k` and `study2` their own. M6 is sliced the same way (section 8.8).
 
 **Each milestone ends playable and is tagged on the owner's word** (AGENTS.md section 9,
 "Versions and tags"), with a version pull request (two reviews, `xtask/**`) and a `-dev` pull
@@ -513,11 +516,11 @@ identification and run rotes; a raw gun fires on motion and may be stood down by
 | Lane | What and where | Reviews |
 |---|---|---|
 | `gun0` the gun wire (built as decisions-log item 299) | `proto/gp/v1/playbook.proto` (`Rote.machine` checked against the blueprint catalogue plus a closed list of machines no Build target raises, today only `core`; the readings of a gun with no arc, `motion_in_reach` and `unanswered_in_reach`; `roe` read by no machine that runs a rote); `proto/gp/v1/rules.proto` (`StructureKind.idle_draw_kw`, an armed kind's draw while stood down, its values `gun1`'s; one challenge time for every machine, so no row); `gp.api.v1` (a gun's reach and blast on the view's entities and the vocabulary's blueprints, each rote's `spares` in the vocabulary); the sim's one rule for which readings a machine's sensor reads (`rote::unread_readings`), the compile's `OffTheSensor`, the verifier's `E0522` and the editor's reading chip. A card's aim is left to M5's contract and the doctrine's `arm_guns` play to `gun3` (item 299 (8)) | two |
-| `gun1` the sim | `crates/sim/src/rote.rs` (`basic()` for each gun; the core's gun's machine id, `core`); `crates/sim/src/world/combat.rs` (every gun's firer goes through `run_rote`, the Sentry's path generalised; the core gun's free fire and the mortar's clump aim give way to cards; raiders keep their writ's targeting); the lock function (level, grade, alg), one place the sim, the verifier and the vocabulary read, its alg arm answering "held" for every shipped word; a stood-down gun's idle draw; snapshot and save where the core gun's rote needs a kind id; `crates/bench` (G3′-real's alarm with every gun on cards); the machine a rote names as a closed type (`rote::Machine`, a structure kind or the core), the two readings of a gun with no arc mapped in `rote::card_of` (the verifier's semantics follows it), every armed kind's `idle_draw_kw` and the refusal of it lifted, no gun firing on its own seat's Keybearer, the mortar's own-splash check retired for the two blast rules (no shell whose blast holds the seat's Keybearer or the gun itself) with a blast that hits the seat's own told in the recap and counted toward the friendly-fire memo, and the Attack writ's breach shell kept as the writ's order, guarded by the breach scenarios (items 299 (11) to (13), 300 (1), 301) | two |
-| `gun2` the Ledger | `crates/verifier/src/arc.rs` (a danger area per gun: the Sentry's arc, a reach circle, a reach widened by blast for the mortar; `may_fire_on_its_own` per kind; W0710 to W0713 and W0715 for every gun, W0714 being `column_claimed`, not an arc warning; the Fix installs a sparing rote; a warning a step lower for a splash gun that never aims at the seat's own but whose blast may hit them, item 301 (4)); `crates/plan-core` prose; the gateway fills the vocabulary's `spares`, `reach_voxels` and `blast_voxels` (item 299 (8)), and refuses a `spares` list out of rising order, with a grade twice or the unset grade (item 299 (12)) | two (report goldens) |
-| `gun3` the gun rotes and Easy | `library/rotes/{autocannon,mortar,core}.{basic,kin,mark}.jsonc` and a `stand_down` rote per gun kind, each basic rote held to the sim's default by a test as `sentry.basic` is (item 242 (2)); `proto/gp/v1/doctrine.proto` and `crates/proto/src/doctrine.rs` (the `arm_guns` play: per kind of gun, its rote at each grade, checked as `raise_sentry`'s rotes are; item 299 (8)); `library/doctrines/easy.jsonc` (each machine play names the rote each gun runs at each grade); the operator's play words for every kind (`crates/operator/src/sentry.rs` generalised) | two (proto, nightly and arena re-blessed) |
-| `site` Easy's traffic rule | `crates/operator` (a siting module): Easy places, turns and keeps no gun that may fire on its own where its traffic walks now or will walk this round, reading the vocabulary's "spares" and the Ledger's warnings on its sealed playbook (the owner's rule, item 287 (3)); the rear guard kept as built (item 245 (12)); its card states the rule in words; its reader of `spares` refuses a list out of rising order, with a grade twice or the unset grade (item 299 (12)) | two (nightly re-blessed) |
-| `gun4` the client | the gateway fills the view's `reach_voxels` and `blast_voxels` (item 299 (8)); `crates/client-gdext/src/view.rs` and `godot/scripts/vista.gd` (every gun's danger area drawn, `_set_arc` generalised); the rule list and install rows for guns; the client's reader of `spares` refuses a list out of rising order, with a grade twice or the unset grade (item 299 (12)); AGENTS.md section 3 rule 4's line | two (a decoder of the view feed) |
+| `gun1` the sim (built as decisions-log item 302) | `crates/sim/src/rote.rs` (`basic()` for each gun; the core's gun's machine id, `core`); `crates/sim/src/world/combat.rs` (every gun's firer goes through `run_rote`, the Sentry's path generalised; the core gun's free fire and the mortar's clump aim give way to cards; raiders keep their writ's targeting); the lock function (level, grade, alg), one place the sim, the verifier and the vocabulary read, its alg arm answering "held" for every shipped word; a stood-down gun's idle draw; snapshot and save where the core gun's rote needs a kind id; `crates/bench` (G3′-real's alarm with every gun on cards); the machine a rote names as a closed type (`rote::Machine`, a structure kind or the core), the two readings of a gun with no arc mapped in `rote::card_of` (the verifier's semantics follows it), every armed kind's `idle_draw_kw` and the refusal of it lifted, no gun firing on its own seat's Keybearer, the mortar's own-splash check retired for the two blast rules (no shell whose blast holds the gun itself, or the seat's Keybearer where it could walk before the shell lands: item 304) with a blast that hits the seat's own told in the recap and counted toward the friendly-fire memo, and the Attack writ's breach shell kept as the writ's order, guarded by the breach scenarios (items 299 (11) to (13), 300 (1), 301) | two |
+| `gun2` the Ledger (built as decisions-log item 305) | `crates/verifier/src/arc.rs` (a danger area per gun: the Sentry's arc, a reach circle, a reach widened by blast for the mortar; `may_fire_on_its_own` per kind; W0710 to W0713 and W0715 for every gun, W0714 being `column_claimed`, not an arc warning; the Fix installs a sparing rote; a warning a step lower for a splash gun that never aims at the seat's own but whose blast may hit them, item 301 (4)); `crates/plan-core` prose; the gateway fills the vocabulary's `spares`, `reach_voxels` and `blast_voxels` (item 299 (8)), and refuses a `spares` list out of rising order, with a grade twice or the unset grade (item 299 (12)) | two (report goldens) |
+| `gun3` the gun rotes and Easy (built as decisions-log item 306) | `library/rotes/{autocannon,mortar,core}.{basic,kin,mark}.jsonc` and a `stand_down` rote per gun kind, each basic rote held to the sim's default by a test as `sentry.basic` is (item 242 (2)), and each kin rote held by a test to the cards the Ledger's Fix writes (item 305 (4)); `proto/gp/v1/doctrine.proto` and `crates/proto/src/doctrine.rs` (the `arm_guns` play: per kind of gun, its rote at each grade, checked as `raise_sentry`'s rotes are; item 299 (8)); `library/doctrines/easy.jsonc` (each machine play names the rote each gun runs at each grade); the operator's play words for every kind (`crates/operator/src/sentry.rs` generalised) | two (proto, nightly and arena re-blessed) |
+| `site` Easy's traffic rule | `crates/operator` (a siting module): Easy places, turns and keeps no gun that may fire on its own where its traffic walks now or will walk this round, reading the vocabulary's "spares" and the Ledger's warnings on its sealed playbook (the owner's rule, item 287 (3)); the rear guard kept as built (item 245 (12)); its card states the rule in words; its reader of `spares` refuses a list out of rising order, with a grade twice or the unset grade (item 299 (12)), through `pharmakos_proto::vocabulary::spares`, and refuses `spares` on an entry that is not a rote's (item 305 (6)) | two (nightly re-blessed) |
+| `gun4` the client (built as decisions-log item 307) | the gateway fills the view's `reach_voxels` and `blast_voxels` (item 299 (8)); `crates/client-gdext/src/view.rs` and `godot/scripts/vista.gd` (every gun's danger area drawn, `_set_arc` generalised); the rule list and install rows for guns; the client's reader of `spares` refuses a list out of rising order, with a grade twice or the unset grade (item 299 (12)), through `pharmakos_proto::vocabulary::spares`, and the client refuses `spares` off a rote's entry, `reach_voxels` and `blast_voxels` off a blueprint's, a reach of zero and a blast with no reach, as it refuses `arc_reach_voxels` (item 305 (6)); AGENTS.md section 3 rule 4's line | two (a decoder of the view feed) |
 
 Shared files sequenced: `crates/operator/src/easy.rs` and the operator's `lib.rs` (`gun3`, then
 `site`); `crates/gateway`'s vocabulary module (`gun2` fills the field `gun0` declares). The sim is
@@ -568,19 +571,20 @@ cluster.
 | Lane | What and where | Reviews |
 |---|---|---|
 | `draft0` the draft's wire | `gp.api.v1` (advice carries a whole draft and, per part, its JSON Pointer and the card that wrote it); the human seat's chosen doctrine in `match.json` and the save, as canonical bytes | two |
-| `draft1` the advisor drafts | `crates/operator` (the advisor runs the seat's doctrine, `first.watch` by default, through the full compose, within the advisor's in-process limit, item 272 (3)); `crates/gateway` (`serve.rs`'s advisor files the draft; `ADVISOR_METHODS` unchanged, so the advisor still never holds `plan.submit`, AGENTS.md section 3 rule 3); each part's line also written as a JSONC comment, so a saved file keeps it | two (the advisor's allow-list) |
+| `draft1` the advisor drafts | `crates/operator` (the advisor runs the seat's doctrine, `first.watch` by default, through the full compose, within the advisor's in-process limit, item 272 (3)); `crates/gateway` (`serve.rs`'s advisor files the draft; `ADVISOR_METHODS` gains only `compose_build_target`, which writes nothing, so the advisor still never holds `plan.submit`, AGENTS.md section 3 rule 3; decisions-log item 315 (4)); each part's line also written as a JSONC comment, so a saved file keeps it | two (the advisor's allow-list) |
 | `draft2` the editor opens on the draft | `crates/client-gdext/src/editor.rs` and `godot/scripts/editor.gd` (the draft opened each Lull, each line drawn as sent, Redraft, and a lobby switch to start blank); AGENTS.md section 3 rule 4's line | two (a decoder of answers) |
-| `stew0` the Steward's wire | `gp.api.v1` (`patch_doctrine` and `save_doctrine`, with their refusals); the generated tree; `get_schema`'s and `gamectl docs`' goldens; merged after `draft0` and before `sur0` | two (proto) |
-| `stew1` the Steward in the rule list | `crates/client-gdext/src/rule_list.rs` and `godot/scripts/rule_list.gd` (doctrine cards as chips: reorder, switch off, chooser; one JSON Patch per click, as rote cards are, item 255); `crates/gateway` (`patch_doctrine` and `save_doctrine` beside `save_rote`, on `cache.rs`'s new-file-only path, the player's library under item 263's rule); `crates/verifier` (a doctrine's check: decode, structure, levels, bounds, names; it never runs one); AGENTS.md section 7's bullet names doctrines | two (the player's library write path, a decoder) |
-| `sur0` to `sur4` surety | proto (the press row's kind gains underwrite) and rules rows; `crates/sim/src/holdfast.rs` and `world/holdfast.rs` (the guarantor's pledge; a ward's Vouched worked out live each tick, never stored); the verifier (warnings naming the guarantor, `holdfast.md` section 7); the operator (the underwrite play; whether Easy's doctrine uses it is the lane's to decide and state); the client (the underwrite row, the ward's badge) | two each |
+| `stew0` the Steward's wire | `gp.api.v1` (`get_steward`, `patch_doctrine` and `save_doctrine`, with their refusals) and `gp.v1.StewardCard.off`; the generated tree; `get_schema`'s and `gamectl docs`' goldens; and, because the gateway serves every method the schema declares (decisions-log item 313 (1)), the gateway's half: the three handlers beside `save_rote`, on `cache.rs`'s new-file-only path, the player's own doctrines under item 263's rule, the advisor following the player's edit, and AGENTS.md section 7's bullet naming doctrines; merged after `draft0` and before `sur0` | two (proto, the player's library write path) |
+| `stew1` the Steward in the rule list | `crates/client-gdext/src/rule_list.rs` and `godot/scripts/rule_list.gd` (doctrine cards as chips: reorder, switch off, chooser; one JSON Patch per click, as rote cards are, item 255; save under a name); `crates/verifier` (a doctrine's check: decode, structure, levels, bounds, names; it never runs one) | two (a decoder) |
+| `sur0` to `sur4` surety | `sur0`: proto (the press row's kind gains underwrite; the view's `underwritten` and `guarantors`) and the rules row, and, because a press kind on the wire is a press the sim runs (decisions-log item 314 (1)), `sur1`'s sim in the same pull request: `crates/sim/src/holdfast.rs` and `world/holdfast.rs` (the guarantor's pledge; a ward's Vouched worked out live each tick, never stored); `sur2` the Ledger: the verifier (warnings naming the guarantor, `holdfast.md` section 7); the operator (the underwrite play; whether Easy's doctrine uses it is the lane's to decide and state); the client (the underwrite row, the ward's badge) | two each |
 | `ladder2` | `first.watch` and the four rungs re-written for gun cards and surety, re-recorded | one, or two with a golden |
 
 Shared files sequenced: `crates/client-gdext/src/editor.rs` and `bridge.rs` (`draft2`, then
 `stew1`'s client part); `crates/gateway/src/serve.rs` and `save.rs` (`draft0`'s save part, then
-`draft1`); `crates/operator/src/lib.rs` (`draft1`, then `sur3`). The sim is `sur1`'s alone.
+`draft1`); `crates/operator/src/lib.rs` (`draft1`, then `sur3`). The sim is `sur0`'s alone, which carries
+`sur1`'s (decisions-log item 314 (1)).
 
-**Before it.** The owner's answer on whether a guarantor may be commissioned (`holdfast.md`
-section 20, item 2), before `sur1` merges.
+**Before it.** Answered: a guarantor may be commissioned, its wards still barred until a hand
+vouches each (decisions-log item 309 (3); `holdfast.md` section 7).
 
 **Playable and watchable.** Each Lull the editor holds a draft: "Card 4 of your Steward: B2 is
 entered, so vouch it and install `autocannon.kin`." The player opens their Steward, moves "raid"
@@ -596,7 +600,7 @@ record's new kind), the event vocabulary additively, and chains wherever a guara
 is every built-in scenario and the nightly if Easy's doctrine underwrites.
 
 **Contract paths.** `proto/**`, `rules/**`, the save container, the snapshot, the event
-vocabulary, AGENTS.md sections 3 and 7, `holdfast.md` sections 7 and 20.
+vocabulary, AGENTS.md sections 3 and 7, `holdfast.md` section 7.
 
 **Measured.** Playtest mode counts drafts sealed unchanged (F7).
 
@@ -614,11 +618,13 @@ countersign, with its base time; its depth arrives with M6.
 
 | Lane | What and where | Reviews |
 |---|---|---|
-| `study0` the contract | proto and rules: `study.*`, `structures.proving_house`, `units.kin_tag_cost_dollars`, new `gp.v1.Licence` values at the end, the `scan` press kind (`Press`, `crates/sim/src/holdfast.rs`, additive) and its base time `scan.base_ms`, the install row's `line` field, a beacon's kin-tag setting, the alg readings and choosers, the events `book_clean`, `challenge_passed`, `stake_countersigned`, `proof_entered`, `bench_lost` at the end; `gp.api.v1`'s fields for `study2` (lock reasons that name the lock, the "if online" estimate), so `study2` adds no wire field; `holdfast.md` and the spec (sections 7, 8, 14 and the term table) brought to the words as built | two (proto, rules, the event vocabulary) |
-| `study1` the sim | the House, the four states, the run (kept for every Stake of a seat with a finished House, so the network can witness), the witnesses, challenges with the challenge-credit table, kept and loose per Stake per line, the settlement's entry, the alg lock's real answer, the kin tag column, own fire's line (`crates/sim/src/licence.rs` for the entries) | two (determinism code: state hash, snapshot, the save's format version) |
-| `study2` the Ledger and vocabulary | the refusal of a card naming an alg the seat does not hold; lock reasons that name the lock; the warnings of `study.md` section 4 for this milestone; the "if online" estimate (ramp arithmetic over the snapshot, never a prediction, AGENTS.md section 3 rule 2) | two (report goldens, the planning snapshot widening) |
-| `study3` Easy and the library | Easy's House card and its scans; the ladder's study cards; a starter rote per alg (`sentry.clear`, `sentry.armed`) | two (the nightly and arena results re-blessed with Easy's House card) |
-| `study4` the client | the House panel (each witness its own line), the run clock, the book badge, the lock reasons, recap lines | two (a view-feed decoder) |
+| `study0` the House and the record | built (decisions-log item 324): the wire and the sim together. `structures.proving_house`, the `study` and `scan` rules blocks, the new `gp.v1.Licence` values at the end, `gp.v1.BuildTarget.Line`, a Build target's `line`, the install row's `reline`, the `scan` press as the countersign with `scan.base_ms`; the House on a line, the run (kept for every Stake of a seat with a finished House, so the network can witness), the witnesses, challenges passed with the challenge-credit table, kept, loose and banked proof per Stake per line, the clean book, the settlement's entry and the Ledger's grants; the events `book_clean`, `challenge_passed`, `stake_countersigned`, `proof_entered`, `bench_lost` at the end; `E0524` | two (proto, rules, determinism code, the event vocabulary) |
+| `study1` the algs | built (decisions-log item 325; merged as #371): the alg readings and choosers as card words; the alg lock's real answer (`rote::lock` reads the seat's licences); the seal's refusal of a card naming an alg the seat does not hold; own fire's line | two (the sim, report goldens) |
+| `study1k` the kin tag | built (decisions-log item 326; merged as #372): a beacon's kin-tag setting, `units.kin_tag_cost_dollars`, the tag column and the challenge's answer for a tagged unit | two (proto, rules, determinism code) |
+| `study2` the Ledger and vocabulary | built (decisions-log item 327; merged as #373): `gp.api.v1`'s fields it needs, declared here: lock reasons that name the lock and the "if online" estimate (ramp arithmetic over the snapshot, never a prediction, AGENTS.md section 3 rule 2); the warnings of `study.md` section 4 for this milestone; `holdfast.md` and the spec (sections 7, 8, 14 and the term table) brought to the words as built. As built: the chips' alg and kin-tag locks, the lock kinds, rotes locked behind an alg, the briefing's study with its estimate in a Lull only, and `W0510` and `W0511`; the spec's notes went where it speaks of these (sections 7, 8, 11, 12 and 13 and the term table); the snapshot already held the licence table, so it was not widened | two (proto, report goldens, the planning snapshot widening); as reviewed, two by risk (proto, the sim) |
+| `study3` Easy and the library | built (decisions-log item 330; its pull request is not yet open): Easy's House card and its scans; the ladder's study cards; a starter rote per alg (`sentry.clear`, `sentry.armed`). As built: the doctrine's readings `licence_held` (any licence), `house_stands` and `own_fire`, and its plays `raise_house` (offered at a second seal, once the round's other last steps have sealed) and `scan`, with the briefing's `own_fire` and a beacon summary's `mandate` and `house_lines` to read them by; a grade listed twice, so Easy's guns stand down once vouched and arm once it holds Arming; `bastion` and `network` raise a House and `network` scans; an armed rote for every machine, and `sentry.clear`, `mortar.clear` and `sentry.choice`. The nightly and arena results' goldens did not move; `against-easy-three-rounds`' chain did (item 330 (9)) | two (planned for the nightly and arena results re-blessed with Easy's House card); as built, two by risk (proto, a scenario's chain) |
+| `study4a` the wire and the gateway | built (decisions-log item 328; merged as #374): `study4` split in two, since the wire, the sim's read and the save format are a contract-class change and the client is its own lane under rule 4. The sim's read of a Stake's study (`World::stake_study`, through the study pass's own tests); `gp.api.v1`'s `ViewEntity.study` (`StakeStudy`: the run, online, witnessed, and in a Push only the countersign, the book and the challenges passed; the proof on each bench) and `ViewEntity.line` on a Proving House, told to the own seat and a spectator with no fog; the view feed's count of challenges passed at each Stake this Push, never saved; the recap's study lines, the seat's own, a sentence a kind; the save's format version 13, which keeps the recap's study record (a version-12 save loads without it) | two (proto, the sim, the save format) |
+| `study4b` the client | built (decisions-log item 329; merged as #375): the decoders of `study4a`'s fields; the House panel in the editor's beacon panel (each witness its own line), the run clock, the book badge on the vista, the chips' lock reasons (item 327 (2)), the recap's study lines drawn; their entries in rule 4's list | two (a view-feed decoder) |
 
 **Playable and watchable.** A Proving House rises at a vouched Stake; its panel shows the run, the
 witnesses and the challenges passed; a mortar on a clear-blast rote stands beside a work site and
@@ -637,37 +643,48 @@ vocabulary, `library/**`, `holdfast.md`, `study.md`, the spec.
 
 **Measured** (`study.md` section 7): time to the first alg under each first-round setting; how
 often own fire hits a seat's own; whether proving pays against a never-prove arm; whether one alg
-dominates; whether a raid's challenges make attacking pointless.
+dominates; whether a raid's challenges make attacking pointless. Measured at M5's close by the
+play harness's `study` count and eight arena match-ups over a hundred seeds (decisions-log item
+332): Easy never proves on this map; proving from the start pays under Cold start, and Home
+vouched shows nothing at a hundred seeds; no alg dominates, the judgement line granting all four in
+a fixed order; no seat lost anything to its own fire; and a raid meets a challenge in about one
+match in eight, so attacking is not made pointless. Nothing is tuned on them.
 
 ### 8.8 M6: tampering (tag `v0.4.0-m6`)
 
-**Proposed; held for the owner.** Building tampering as a milestone of its own, apart from the
-radio batch, changes point 37's placing (exploits and capture placed when S4 closes) and point
-63's grouping (tamper designed with radio as one batch), both owner rulings, so the main session
-does not decide it on its own word (item 168 (12)). It is the main session's reading of the
-owner's answers in item 290 (10) and (11), whose picked option puts strip, plant and seed in S4;
-it is asked at the head of the owner's next batch. Nothing below is decided until the owner
-answers: if they keep tampering with radio, these lanes move into M8.
+**Ruled by the owner** (decisions-log item 309 (2)): tampering is built as a milestone of its
+own, M6, apart from the radio batch, with its own harness measurement (section 7). Strip, plant
+and seed left the place point 37 left them (S4's close) and point 63's batch (radio); beacon
+capture and turning stay placed at S4's close (item 290 (11)). The main session proposed it in
+item 290 (10), and (16) held it for the owner. **Sleepers and seeding wait for S5** (the owner's
+answer, item 336), and with them every row, event, refusal and reading that names one: M6 adds no
+`tamper.sleeper_ms`, `tamper.seed_ms`, `scan.per_sleeper_ms` or `scan.purge_ms`, and no `sleeper`
+or `seed` column.
 
-**Goal.** `study.md` sections 3.4 to 3.8 and 4 built: the `tamper` row, performed by a commander
-only, and its acts (strip a machine, plant a sleeper, strip the Stake, seed); the work clock, its
-length fixed at the act's first tick; the log anomaly and a hand seen at work as marks against a
-Stake; doubt, with its marked contacts unconfirmed; the scan's depth (item 290 (10) to (13)). No
-act makes anything answer to the toucher's seat (item 290 (11)). No Lapsed key-core is needed.
+**Sliced by item 313 (1)'s rule**, as M5 was: each lane declares on the wire what it builds and
+carries the seal's refusals of what it declares, so no word loads before the sim serves it.
+
+**Goal.** `study.md` sections 3.4, 3.5, 3.7, 3.8 and 4 built, less what they say of sleepers and
+seeding: the `tamper` row, performed by a commander only, and its two acts (strip a machine, strip
+the Stake); the work clock, its length fixed at the act's first tick; the log anomaly and a hand
+seen at work as marks against a Stake; doubt, with its marked contacts unconfirmed; the scan's
+depth (item 290 (10) to (12)). No act makes anything answer to the toucher's seat (item 290 (11)).
+No Lapsed key-core is needed.
 
 | Lane | What and where | Reviews |
 |---|---|---|
-| `tamp0` the contract | the `tamper` row and its acts, carried on an interface step at an enemy Stake whose walk ends within reach of the named column or key-core (a visit may name an enemy beacon only to carry `tamper` rows, `study.md` section 3.5); the sleeper vocabulary; the scan's depth rows (`scan.per_sleeper_ms`, `scan.per_stripped_ms`, `scan.purge_ms`) and the tamper rows (`tamper.*`), each loaded only as a positive whole number of ticks; the events `marked_against` (its causes: a hand seen, a log anomaly), `tamper_done`, `tamper_broken`, `stake_in_doubt`, `stake_scanned` at the end | two (proto, rules, the event vocabulary) |
-| `tamp1` the sim | the work clock, strip, sleeper, seed, the log anomaly, doubt, unconfirmed marked contacts (`crates/sim/src/marks.rs`), the scan's depth | two (determinism code, the save format) |
-| `tamp2` the Ledger | the refusals and warnings of `study.md` section 4 for both sides (a `tamper` row on anything but a commander, on the seat's own Stake, or for an alg not held; any other row on a visit to an enemy Stake; a scan at another seat's Stake; the toucher's warning for a commander inside the arc or danger area of an enemy gun the seat has seen, never read from the enemy's rote, as W0712 is for a Keybearer's legs) | two (report goldens) |
-| `tamp3` Easy and the ladder | Easy scans a Stake in doubt when its route passes and never tampers; the `sapper` rung | two (`library/**`; nightly and arena results) |
-| `tamp4` the client | the commander's stand drawn with its clock, the doubt badge, unconfirmed contacts drawn apart, the scan's findings | two |
+| `tamp0` the strips | wire, rules, sim and seal together, as `study0` was: the `tamper` row and its two acts, carried on an interface step at an enemy Stake whose walk ends within reach of the named column or key-core (a visit may name an enemy beacon only to carry `tamper` rows, `study.md` section 3.5; whether one step may carry several is settled here and said in the proto); `tamper.strip_machine_ms`, and `tamper.strip_core_ms` as three values by grade (Unkeyed, Vouched, Commissioned), each loaded only as a positive whole number of ticks; the work clock, whose length is fixed when the act starts, where a press's is fixed today when the playbook is compiled (the lane says whether the visit's hashed end tick in `PlanState` holds it or a new column must); the events `tamper_done` and `tamper_broken`; the refusals (a `tamper` row on anything but a commander, or on the seat's own Stake; any other row on a visit to an enemy Stake; a scan at another seat's Stake); the comment on `Press.SCAN` (`proto/gp/v1/playbook.proto`) corrected, since it says a sleeper and a seeded key-core arrive with tampering | two (proto, rules, determinism code, the save format, the event vocabulary) |
+| `tamp1` doubt and the scan | a hand seen at work, the log anomaly (a stripped machine, once: `study.md` section 3.4) and doubt; `scan.per_stripped_ms` and the scan's run-time length; the events `marked_against` (its two causes), which also says the Stake fell in doubt (decisions-log item 341 (3)), and `stake_scanned`, at the end; the rules table's `note` gains item 340's words | two (rules, determinism code, the save format, the event vocabulary) |
+| `tamp1m` unconfirmed contacts | a contact posted only by Stakes in doubt is unconfirmed (`crates/sim/src/marks.rs`), and the card reading "an unconfirmed contact", a new arm of `Reading` | two (proto, determinism code) |
+| `tamp2` the Ledger's warnings | the warnings of `study.md` section 4 for both sides, with doubt on the planning snapshot they read; the toucher's warning for a commander inside the arc or danger area of an enemy gun the seat has seen is never read from the enemy's rote, as W0712 is for a Keybearer's legs. A strip of a Stake is priced by the grade the seat's snapshot shows it now and otherwise by the longest of the three, and the Ledger says which. Built as decisions-log item 343 says: `W0512`, `W0513`, `W0719` and `I0009`, and the arc warnings read a stripped gun on its basic rote | two (report goldens) |
+| `tamp3` Easy and the ladder | the doctrine's reading "a Stake of yours is in doubt" and its tamper play, on the wire here; Easy scans a Stake in doubt when its route passes and never tampers; the `sapper` rung; the harness's counts (below) | two (proto, `library/**`; nightly and arena results) |
+| `tamp4a` the wire and the gateway | on the view feed: a Stake in doubt, an own machine stripped, an unconfirmed contact, a commander's stand and its clock; the recap's lines for both sides; what the editor needs to offer a `tamper` row at an enemy Stake. Built as decisions-log item 345 says: `compose_tamper`, and the save at format version 15 | two (proto, the fog filter, the save) |
+| `tamp4b` the client | the editor's `tamper` row, beside the visit's other rows; the commander's stand drawn with its clock, and the Director's framing of it (item 281); the doubt badge; unconfirmed contacts drawn apart; the scan's findings. Built as decisions-log item 346 says: the strip from a click on the map, on a gun remembered too, and the scan's own row | two (a view-feed decoder) |
+| `relight` the grid | a dark beacon whose relighting would cost the grid nothing, or would add supply, relights at once rather than waiting for the revive margin (the owner's answer, decisions-log item 335 (1)); spec section 5's margin sentence brought in step for it; the chains it moves named | two (the sim, the chains) |
+| `flick` the grid | the revive margin and the priority swap weigh a dark beacon with its guns armed (decisions-log item 340) | two (the sim) |
 
-**Before it.** The owner's word on tampering as a milestone of its own (above). Then the owner's
-revisit of a sleeper's effects, what wakes it and what each side is told of it (item 290 (13);
-`study.md` section 9): `tamp0` brings the working draft back to the owner before the sleeper
-vocabulary merges; strip, the log anomaly, doubt and the scan do not wait on it, while sleepers
-and seeding (a seed carries a sleeper) do.
+**Before it.** Nothing: the owner's revisit of the sleepers (item 290 (13); `study.md` section 9)
+moved to S5 with them (item 336), and strip, the log anomaly, doubt and the scan never waited on it.
 
 **Playable and watchable.** A commander walks into an enemy holding, stands at a Sentry and strips
 it; the defender's recap says a hand was seen at work and the Stake is in doubt, its marked contacts
@@ -677,15 +694,15 @@ Director frames it (item 281).
 
 **Chains and goldens.** The rules hash (every verifier report golden); chains wherever a commander
 tampers or a Stake falls in doubt, and the nightly and arena results where Easy scans or the
-`sapper` rung plays; the snapshot and save (per machine `stripped` and `sleeper`, per Stake `seed`
-and `in_doubt`, per commander at work the act, its `length` and `spent`). Hashed as blocks after
-their rows, so a match with no tamper row and no doubt keeps its chain.
+`sapper` rung plays; the snapshot and save (per machine `stripped`, per Stake `in_doubt`, per
+commander at work the act, its `length` and `spent`). Hashed as blocks after their rows, so a match with no tamper row and no doubt keeps its chain; `relight` is apart, and names its own.
 
-**Contract paths.** `proto/**`, `rules/**`, determinism code, the save container, the event
-vocabulary, `library/**`.
+**Contract paths.** `proto/**`, `rules/**`, determinism code, the save container (AGENTS.md section
+5's version), the event vocabulary, `library/**`, `holdfast.md`, `study.md`, the spec.
 
 **Measured** (`study.md` section 7): how often tampering pays and how often the commander dies doing
-it; whether a House catches sleepers soon enough; the share of route time spent scanning.
+it; how often a Stake falls in doubt, by cause; the share of route time spent scanning. First
+figures: decisions-log item 344 (6).
 
 ### 8.9 M7: each machine senses for itself (tag `v0.4.0-m7`)
 
@@ -700,17 +717,46 @@ network (`study.md` section 3.1). Marked contacts start carrying news a gun did 
 (`holdfast.md` section 18). `sense1` re-points M5's and M6's "seen" (a hand seen, a challenge) at
 the new sensing in the pull request that moves every chain, and says so.
 
-**Before it.** A sensing design batch of four to eight questions: what a seat knows and what a
-machine knows; what the player's map shows; the line-of-sight model's shape and its cost; the fog
-price's value.
+**Before it.** The sensing design batch, answered in decisions-log items 337 and 351, the Push view last (item 359 (1)):
+
+- **A seat knows what its connected sensors report.** Until radio (M8) the connection is buried
+  cable: a Stake joined to the seat's core by whole cable reports, whatever its grade, and what one
+  reports whose trust is below Vouched is unconfirmed, so no gun fires on it. A cut leaves that
+  part of the map stale. A unit in the field acts on its own eyes and
+  reports what it saw when it reaches a connected Stake, with the sighting's age; one that falls
+  first reports nothing. Item 351 rules three exceptions: when the core falls, its oldest standing
+  Stake and those cabled to it speak for the seat; and in a Lull, the seat knows what its commander
+  has seen and all of its own.
+- **A gun senses for itself, with line of sight.** Only the mortar may fire at what it cannot see,
+  on a marked contact in its range.
+- **Ground and walls block sight**, read over the top of each column; units and other structures do
+  not.
+- **The map keeps generated ground and vents known**, dims ground never seen, and shows craters,
+  walls and lost contacts as last known, a contact with its age.
+- **A unit plans its walk over the ground its seat knows** and plans again when it meets what it did not
+  expect. The fallback, if the tick budget (G3′-real) or P3 breaks: it walks the true ground, as
+  today.
+- **What the screen shows during a Push** is what the seat has been told, with a host-only test
+  switch that shows the other way to the client of the seat played at this machine and to nothing
+  else: never the external seat, whose view feed is still what its seat has been told (item 359 (1);
+  `sensing.md` section 7). Both ways are drawn from the same two facts, what a unit saw and what the
+  seat was told, so the sim builds them once.
+
+**The design note** the answers ask for is `sensing.md` (decisions-log item 347). It settles where a
+seat's picture is kept, what a unit carries, what each machine and mandate reads, the seat's ground
+and what Easy does without a map that fills itself, and puts six questions to the owner (its
+section 9), which are answered before `sense0`: all six as recommended (decisions-log item 351).
 
 | Lane | What and where | Reviews |
 |---|---|---|
-| `sense0` | proto and rules (the view feed's fog, the sensor rows) | two |
-| `sense1` | the sim (`sight.rs`'s new model; `crates/sim/src/survey.rs`, mostly vision and sightings; per-machine contacts) | two |
-| `sense2` | the gateway (the fog filter, the fog-aware leg search, rule A in `resolve_refs` and `estimate_route`) | two (the fog filter) |
-| `sense3` | the operator (situation readings over the new knowledge; the scouts' routing; the Spire's trigger as a play) | two |
-| `sense4` | the client (the fog mask; what a machine saw) | two |
+| `sight0` (built, item 348) | one sight function in place of several, the walk line of sight will ask, and the figures that set the rooms and the ground's shape; no chain moves | two |
+| `sense0` | proto and rules: eye and top heights and the sensing rows (built as `sense0a`, item 352); its other pieces go to the lanes that first write or read them (item 353 (6)) | two |
+| `reach1` (built, item 356) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`; item 355 (1)), before `sense1b` | two |
+| `sense1a` to `sense1d` | the sim, in order: line of sight and own eyes (built, items 353 and 354); groups, reports, carrying and the scouts' routing (`sense1b` part one, built, item 357), then marks as places and kin on the network; a seat's ground, walking by it and rule A; the Sensor Spire | two each |
+| `sense2`, `sense2a` | the gateway (the fog filter, the briefing and recap from reports, the estimates) and the Ledger's warnings | two each |
+| `sense3` | the operator (scouts sent and brought home, reads of the new picture, the Spire as a play) | two |
+| `sense4` | the client (dimmed ground, last-seen marks, unconfirmed contacts, and the Push view of item 359 (1) with its test switch) | two |
+| `sense5` | gunfire heard (ruled, decisions-log item 351), with its own contract piece; may slip to M8 | two |
 
 **Chains and goldens.** Every chain (sight feeds the hashed sightings, `crates/sim/src/tables.rs`'s
 sighting table), the path-hash file the cross-OS guard compares, every estimate golden, the
@@ -733,11 +779,12 @@ point 18); P7, mast coverage rebuilt for 200 masts within 1 ms (spec section 16)
 depth gate; and of the radio contest (moved into S4 by item 227, point 37), what the radio batch
 rules.
 
-**Before it.** The radio batch (`holdfast.md` section 20, item 3): Lapsed, Outcast, false reports
+**Before it.** The radio batch (`holdfast.md` section 20, item 3; the owner's direction, not yet a
+ruling, in decisions-log item 359 (2)): Lapsed, Outcast, false reports
 beyond the unconfirmed rule, static, whether a seat may cast out its own Stake, what radio is for
 when cable reaches everywhere a seat holds, surety's price on radio, and the two proposals above.
-Whether tampering leaves this batch for a milestone of its own is held for the owner (section 8.8;
-item 290 (10)); if it stays, M6's lanes join this milestone.
+Tampering has left this batch for a milestone of its own, M6 (section 8.8; decisions-log item
+309 (2)).
 
 Lanes `radio0` (contract), `radio1` (the sim), `radio2` (the Ledger), `radio3` (Easy's plays and
 readings: raise a mast, re-key, purge, "a Stake of yours is Lapsed"), `radio4` (the client) and
@@ -756,9 +803,9 @@ point 37; item 290 (11)) and says whether the delegation runs into S5 (item 228,
 | M2 | 5 | 6,000–8,500 | none |
 | M3 | 6 | 7,800–10,800 | every chain (point 51) |
 | M4 | 4 to 6 groups | 7,400–10,000 | where a guarantor stands |
-| M5 | 5 | sized by `study0` | where a seat has a House or a tag is fitted |
-| M6 (held) | 5 | sized by `tamp0` | where a commander tampers or a Stake falls in doubt |
-| M7 | 5 | 6,500–10,600 | every chain (sight) |
+| M5 | 7 (`study1k` added, `study4` split) | sized by `study0` | where a seat has a House or a tag is fitted |
+| M6 | 9 (`tamp1` and `tamp4` split; `relight`, `flick`) | sized by `tamp0` | where a commander tampers or a Stake falls in doubt; `relight`'s own |
+| M7 | 11, `sense5` included, which may slip to M8 (`sensing.md`, section 8; item 351) | more than the 6,500–10,600 first planned; sized by `sight0`'s figures | every chain (sight, then reports, then walking) |
 | M8 | 6 | 8,000–12,000 | where radio is used |
 
 ### 8.12 Where the carried inputs land
@@ -768,36 +815,38 @@ point 37; item 290 (11)) and says whether the delegation runs into S5 (item 228,
 | Every gun onto cards (item 229, point 51) | **M3** | Ruled for this half; the precondition for the draft and for research. |
 | Surety with its price (point 57; `holdfast.md` section 7) | **M4** | Matters once every gun needs vouching; a play the Steward drafts; precedes radio, whose price it carries. |
 | Research: the kin tag and smarter judgement for bolder siting (item 287 (3)) | **M5** | Item 290 (2), (7) to (12); `study.md`. |
-| Tampering (`holdfast.md` section 11) | **M6, proposed; held for the owner** | Item 290 (10), (11); it changes point 37's placing (exploits and capture placed when S4 closes) and point 63's grouping (tamper designed with radio as one batch), so it is held for the owner (section 8.8). |
+| Tampering (`holdfast.md` section 11) | **M6** | Item 290 (10), (11), and the owner's ruling, item 309 (2), which places it apart from radio; beacon capture and turning stay placed at S4's close (item 290 (11); section 8.8). |
 | Each machine sensing for itself, line of sight (points 51 and 62); fog, rule A, the fog-aware leg search and fog price, `targeting.md`'s octile sentence (items 226 (5), 168 (10), 228 (6)); the scouts' routing (point 32); the Sensor Spire's licence trigger (spec section 8) | **M7** | Fog is the seat's knowledge of the ground, which the new sensing defines; the Spire is a sensing structure. |
 | Radio, the Signal spar and its licence trigger, the trust phase: Lapsed and Outcast (points 61 to 63); the radio contest (point 37); the radar lab (point 18); P7 (spec section 16) | **M8** | Ruled for this half, "when emissions matter"; what S4 builds of the contest is the radio batch's. |
 | The award fund (spec section 7) and the symmetric three-way generator with fairness tests (spec section 17's S4 row; point 37) | **S5** | Item 290 (3). The research design names neither, so neither comes back into M5. |
 | Beacon capture, and a machine or Stake turned to the toucher's seat | **placed at S4's close** | Item 227, point 37; item 290 (11). |
-| A rebuild drone heading straight for an unseen cut; a wait reason naming an unseen cut's column (item 288 (5)) | **kept as built**; the realism fixes (the crew searches along the run; generic words while unseen) are placed when a lane next touches `crates/sim/src/world/site.rs`'s `cable_voxel` or the wait reasons, not before M7 | Item 290 (4). After M7, because its sensing decides what a crew may know of an unseen break (decided). |
+| A rebuild drone heading straight for an unseen cut; a wait reason naming an unseen cut's column (item 288 (5)) | **built** (M7's `sense1b3-news`): the crew walks the run and looks, and the wait reason names no column until the cut is seen | Item 290 (4); `sensing.md`, section 6. |
 | The synthesised sounds (item 282) | **kept as placeholders** until a proper audio system, which no stage has placed yet | Item 290 (5). |
 | The merge queue and test tiers (point 29); the dependency-update lane (point 32) | **M0** | Ruled; they shorten every later lane. |
 | Re-dating the "owner, at S3's demo" and "the v0.1 gate" markers (items 227 (6), 228 (6)); every marker dated "owner, at the three towers' close", found by `git grep` in the committed tree at `089498a7`: `crates/sim/src/rote.rs:48` (`MAX_ROTE_CARDS`), `crates/sim/src/cable.rs:40`, `crates/sim/src/holdfast.rs:336`, `crates/sim/src/marks.rs:32`, `rules/README.md`'s rows at lines 340, 341, 343 and 344, and eleven comments in `proto/gp/v1/rules.proto` (lines 299, 310, 316, 321, 932, 934, 963, 970, 977, 984 and 1138) with their copies in the generated tree | the next pull request touching each file (a proto comment is a contract change, AGENTS.md section 5) | Told items (point 33): re-dated to S4's stage demo. |
 
 **Moved to S5 or later.** Ruled (item 290 (1)): the player's own doctrine at a built-in seat
-(S5). The main session's placements (decided; the owner can veto; item 290 (1) records none of
-them): Normal and Hard as minds over the same engine (S5); Sworn's Stake rotes (S5); the generic
+(S5). Ruled (item 336): sleepers and seeding, with the owner's revisit of them (S5). The main
+session's placements (decided; the owner can veto; item 290 (1) records none of them): Normal and Hard as minds over the same engine (S5); Sworn's Stake rotes (S5); the generic
 fill that lets a player's template become a play (S6). Held for the owner: units on cards; and
-reading a built-in seat's sealed orders after a match (proposed for S7), a policy question, since
-AGENTS.md section 7 keeps every seat's playbooks secret from the others. Editing the Steward moved
-the other way, from S6 into M4 (item 290 (3)).
+reading a built-in seat's sealed orders after a match, which the owner left to be decided when S7
+is detailed (decisions-log item 309 (4)): a policy question, since AGENTS.md section 7 keeps every
+seat's playbooks secret from the others. Editing the Steward moved the other way, from S6 into M4
+(item 290 (3)).
 
 **Still held, carried from S3's close** (items 226, 227 and 228, as they record them): the owner's
 global release rules (point 26); the decision tick's kinds' disagreement; item 217 (6)'s veto list
 and its two screenshot observations; the lane limit's wording in spec section 15; `vcap`'s two
 questions and PR #183's wire gaps; item 162 (8)'s stage-forecast proposal; the release branch (item
 228 (9) (g)); and the questions item 229 (12) adds that item 290 has not answered. Held by item
-290: a sleeper's effects, what wakes it and what each side is told (the working draft, including
-whether the toucher is told that a machine runs no alg it holds, which reveals something of another
-seat's sealed rote); whether an enemy hand wipes a pressed grade; turning and capture; carry-over
-between matches (`study.md` section 9). Held by item 290 (16), for the owner's next batch:
-tampering as a milestone of its own, apart from radio (section 8.8); reading a built-in seat's
-sealed orders after a match (the mortar's check against a splash that holds an own asset is
-answered: decisions-log item 301); and the radio batch's two proposals (section 8.10).
+290, and brought back when S5 is detailed (item 336): a sleeper's effects, what wakes it and what
+each side is told, apart from the scan's report (the working draft, including whether the toucher is told that a machine runs no alg it
+holds, which reveals something of another seat's sealed rote). Held by item 290: whether an enemy hand wipes a pressed grade; turning and capture; carry-over
+between matches (`study.md` section 9). Held by item 290 (16): the radio batch's two proposals
+(section 8.10); the sleeper draft is S5's (above). Of the rest of that batch, tampering as a milestone
+of its own is ruled (decisions-log item 309 (2)), the mortar's check against a splash that holds
+an own asset is answered (item 301), and reading a built-in seat's sealed orders after a match
+waits for S7 (item 309 (4)).
 
 ### 8.13 Risks, and the fallbacks written now
 
@@ -812,30 +861,31 @@ taking one is the owner's, at the milestone's review.
   question (the core's gun resting until a rote is installed; the core's gun sparing the seat's
   own); no cap is added (AGENTS.md section 12).
 - **The hottest path.** Every gun reading its rote each beat, then clear line and clear blast, then
-  sleepers and the anomaly test, then line of sight. **F6:** if G3′-real's alarm or P1 breaks, the
+  the anomaly test, then line of sight. **F6:** if G3′-real's alarm or P1 breaks, the
   lane does not merge, and brings the figures with the cost model's options (as F3).
-- **"Never vouch" still wins after M3.** The harness's arm (item 264) measures it; recorded and
+- **"Never vouch" still wins after M3.** Measured at M3's close: in the harness's arena it won 11
+  of 40 against Easy (item 310). The arm stays in the arenas; if it wins again it is recorded and
   brought to the owner, not tuned (item 227, point 35).
 - **The game plays itself.** **F7:** if Playtest mode shows most drafts sealed unchanged, the
   figures come to the owner with the draft question's other options (a button; drafts in Probation
   only).
-- **A design batch is late.** **F8:** if the sensing batch is not answered when M6 closes, the merge
+- **A design batch is late.** **F8:** if what M7's design note puts to the owner is not answered when M6 closes, the merge
   queue, the docs passes and S5's design notes fill the time, and nothing is built ahead of a
   design. **F1′:** if radio cannot be playable by S4's close, S4 may close on M2 to M7 with radio at
   S5's head; that moves an owner ruling (points 61 to 63), so it is the owner's.
-- **The sleepers wait on the owner.** **F9:** if the owner's revisit of the sleepers has not come
-  when `tamp1` is ready, M6 merges strip, the log anomaly, doubt and the scan, and sleepers and
-  seeding follow in a pull request of their own once ruled; M6's tag waits for the owner's word, as
-  every tag does.
-- **Tampering or the walk dominates; algs make proving a trap; raids feed the defender;
+- **The sleepers waited on the owner.** **F9** is closed: the owner moved sleepers and seeding to S5
+  (item 336), so M6 builds strip, the log anomaly, doubt and the scan; M6's tag waits for the
+  owner's word, as every tag does.
+- **Tampering or the walk dominates; algs make proving a trap (from S5, item 336); raids feed the defender;
   unconfirmed contacts confuse.** `study.md` section 10; each measured by the harness and recorded,
   not tuned.
 - **Contract churn.** Nine contract pull requests, several save-format moves and two every-chain
   re-blesses (M3, M7) in one half. Each is additive where it can be, single-concern, explained and
   reviewed twice.
 - **The draft reaches past the advisor's rights.** It must not: the advisor keeps
-  `ADVISOR_METHODS` and never holds `plan.submit` (AGENTS.md section 3 rule 3); `draft1`'s second
-  review reads exactly that.
+  `ADVISOR_METHODS`, which gains only the one composition that writes nothing (decisions-log item
+  315 (4)), and never holds `plan.submit` (AGENTS.md section 3 rule 3); `draft1`'s second review
+  reads exactly that.
 - **The half is long.** Seven milestones. Each ends playable and is tagged on the owner's word.
 
 ## 9. Known weak points and fallbacks, written before the stage starts
@@ -844,10 +894,10 @@ The weak points are `holdfast.md`'s (sections 18 and 19). The fallbacks are this
 the owner can veto), written now as AGENTS.md section 10 item 6 asks; taking one is the owner's,
 at the milestone review.
 
-1. **Holdfast governs only the Sentry until S4's second half**, so "never vouch" may win the
-   milestone's matches. Accepted by the owner (item 229, point 51). The milestone proves the
-   mechanics, not that trust decides matches; the harness's "never vouch" and "never commission"
-   arms record how far.
+1. **Holdfast governed only the Sentry until every gun ran cards**, so "never vouch" might win
+   the three towers' matches. Accepted by the owner (item 229, point 51). From M3 every gun runs a
+   rote, and the "never vouch" arm, even with Easy at M1, won 11 of 40 at M3's close (item 310);
+   the harness's "never vouch" and "never commission" arms keep recording it.
 2. **Round 1 could be nothing but friendly fire.** The arc drawing, the Ledger's warning with its
    Fix, and the memo answer it; the harness counts it in slice 1.
 3. **One rote may dominate**, making the cards an upgrade path. The reply delay is the first
@@ -877,5 +927,5 @@ reaches what the Sentry's sensor sees through the sim's existing sight seam, whi
 today, decisions-log item 144 (4); real line of sight is later work for that seam, with S4's second
 half, when each machine senses for itself); the code view (S6). Everything in AGENTS.md section 11
 stays out. Section 8 places what S4's second half builds of these (item 290): today's guns on cards
-(M3), surety (M4), tampering by a commander's hand (M6, proposed and held for the owner), line of
+(M3), surety (M4), tampering by a commander's hand (M6, item 309 (2)), line of
 sight (M7), and radio, the Signal spar, Lapsed, Outcast and false reports (M8).

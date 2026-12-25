@@ -55,6 +55,8 @@
 //! | [`limit`] | The rate limiter, counted in ticks and never in wall time |
 //! | [`audit`] | The audit log: tick, sequence number, subject, method, outcome |
 //! | [`fog`] | The per-match server-side fog policy and its filter |
+//! | `own` | Which of a seat's own things it is told of as they stand, and which by their last report (M7's `sense2-push`) |
+//! | `unreported` | The Push view's test switch: whether this host has it, and the feed it is drawn from |
 //! | [`feed`] | The event bus, the 60 s digest cadence and the opaque cursors |
 //! | [`viewfeed`] | The view's derived, unhashed state: the generated map, the stamps, the entitled bytes |
 //! | [`serve`] | The host loop: one config line in, one announce line out, one surface behind many connections |
@@ -104,7 +106,7 @@
 //!   four calls, and nowhere else. No method handler may: `verify_plan`, `estimate_route`,
 //!   `render_plan`, `patch_plan`, `get_economy_forecast` and `instantiate_template` all
 //!   answer from the frozen snapshot and the rules table, and `estimate_route` goes through
-//!   [`routes::RouteAdapter`], which borrows the hosted world's surface and clusters and
+//!   [`routes::RouteAdapter`], which borrows the graph of the asking seat's own ground and
 //!   never has a `World` in its hand, and answers only in a Lull. `submit_plan` **compiles** a playbook, which is a pure function of
 //!   the playbook and the rules table and steps nothing; sealing the result into the match
 //!   is the host's call and not a handler's.
@@ -143,9 +145,11 @@ pub mod fog;
 pub mod frame;
 pub mod handshake;
 mod headless;
+pub mod held;
 pub mod host;
 pub mod limit;
 pub mod net;
+mod own;
 pub mod probation;
 pub mod routes;
 pub mod rpc;
@@ -160,6 +164,7 @@ pub mod surface;
 pub mod targeting;
 pub mod time;
 pub mod token;
+mod unreported;
 pub mod view;
 pub mod viewfeed;
 

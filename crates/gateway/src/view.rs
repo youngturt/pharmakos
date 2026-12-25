@@ -211,7 +211,8 @@ pub const SHAPE_ENUM: &str = "gp.api.v1.ViewEntity.Look.Shape";
 #[must_use]
 pub const fn structure_shape(kind: StructureKind) -> Shape {
     match kind {
-        StructureKind::Generator => Shape::Block,
+        // M5: a House is a building, as a Generator is.
+        StructureKind::Generator | StructureKind::ProvingHouse => Shape::Block,
         StructureKind::Autocannon
         | StructureKind::SurveyPost
         | StructureKind::ResonanceSpire
@@ -246,6 +247,81 @@ pub fn sentry_reach(rules: &pharmakos_sim::rules::RulesTable) -> Result<u32, Err
                 "the rules table has no `structures.sentry.weapon.range_voxels`"
             ))
         })
+}
+
+/// A gun with no arc's reach, and for one whose shell bursts its blast, in
+/// whole voxels, from the rules table: `structures.<kind>.weapon.range_voxels`
+/// for the autocannon and the mortar, with its
+/// `weapon.projectile.splash_radius_voxels` where the row gives the weapon a
+/// shell, since the sim bursts a shell of any weapon whose row has one
+/// (`VocabularyEntry.reach_voxels` and `blast_voxels`; decisions-log items
+/// 299 and 305). `None` for a kind that is no such gun: the Sentry, told
+/// [`sentry_reach`], and every kind that fires nothing.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] when the rules table lacks a row: the
+/// rules the match was hosted with disagree with what loading them checked.
+pub fn gun_reach(
+    rules: &pharmakos_sim::rules::RulesTable,
+    kind: StructureKind,
+) -> Result<Option<(u32, Option<u32>)>, Error> {
+    let structures = rules.message().structures.as_ref();
+    let missing = |row: &'static str| {
+        Error::internal(pharmakos_proto::said!("the rules table has no `{}`", row))
+    };
+    let weapon = match kind {
+        StructureKind::Autocannon => structures
+            .and_then(|structures| structures.autocannon.as_ref())
+            .and_then(|autocannon| autocannon.weapon.as_ref())
+            .ok_or_else(|| missing("structures.autocannon.weapon"))?,
+        StructureKind::Mortar => structures
+            .and_then(|structures| structures.mortar.as_ref())
+            .and_then(|mortar| mortar.weapon.as_ref())
+            .ok_or_else(|| missing("structures.mortar.weapon"))?,
+        StructureKind::Sentry
+        | StructureKind::Generator
+        | StructureKind::SurveyPost
+        | StructureKind::ResonanceSpire
+        | StructureKind::Wall
+        | StructureKind::Cable
+        | StructureKind::ProvingHouse => return Ok(None),
+    };
+    Ok(Some(weapon_reach(weapon)))
+}
+
+/// The core's gun's reach, and its blast where its row gives the weapon a
+/// shell, in whole voxels, from the rules table's `beacon.core_weapon`: what
+/// `gp.api.v1.ViewEntity.reach_voxels` and `blast_voxels` tell on a seat's
+/// core, a gun with no arc as the autocannon is (decisions-log items 299 and
+/// 307).
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] when the rules table lacks the row: the
+/// rules the match was hosted with disagree with what loading them checked.
+pub fn core_reach(rules: &pharmakos_sim::rules::RulesTable) -> Result<(u32, Option<u32>), Error> {
+    rules
+        .message()
+        .beacon
+        .as_ref()
+        .and_then(|beacon| beacon.core_weapon.as_ref())
+        .map(weapon_reach)
+        .ok_or_else(|| {
+            Error::internal(pharmakos_proto::said!(
+                "the rules table has no `beacon.core_weapon`"
+            ))
+        })
+}
+
+/// A weapon row's reach and, where the row gives it a shell, the shell's
+/// splash: the sim bursts a shell of any weapon whose row has one.
+fn weapon_reach(weapon: &pharmakos_proto::gp::v1::rules_table::Weapon) -> (u32, Option<u32>) {
+    let blast = weapon
+        .projectile
+        .as_ref()
+        .map(|shell| shell.splash_radius_voxels);
+    (weapon.range_voxels, blast)
 }
 
 /// The way a Sentry faces as the wire's heading
@@ -347,9 +423,8 @@ pub fn value_shape(shape: &pharmakos_plan_core::shape::Shape) -> pharmakos_proto
             }
             ("integer", Json::Object(entries))
         }
-        Shape::Choice { options } => (
-            "choice",
-            Json::Object(vec![
+        Shape::Choice { options } => {
+            let mut entries = vec![
                 (
                     String::from("values"),
                     Json::Array(
@@ -368,8 +443,27 @@ pub fn value_shape(shape: &pharmakos_plan_core::shape::Shape) -> pharmakos_proto
                             .collect(),
                     ),
                 ),
-            ]),
-        ),
+            ];
+            // M5's `study2`: each value the seat cannot pick yet, with its
+            // lock and why, in `values`' order; left out, as proto3 leaves
+            // an empty list, when every value is open.
+            let locked: Vec<Json> = options
+                .iter()
+                .filter_map(|option| {
+                    option.locked.as_ref().map(|locked| {
+                        Json::Object(vec![
+                            (String::from("value"), Json::String(option.json.clone())),
+                            (String::from("lock"), lock_json(locked.lock)),
+                            (String::from("reason"), Json::String(locked.reason.clone())),
+                        ])
+                    })
+                })
+                .collect();
+            if !locked.is_empty() {
+                entries.push((String::from("locked"), Json::Array(locked)));
+            }
+            ("choice", Json::Object(entries))
+        }
         Shape::Reference { kind, arms } => (
             "reference",
             Json::Object(vec![
@@ -395,6 +489,29 @@ pub fn value_shape(shape: &pharmakos_plan_core::shape::Shape) -> pharmakos_proto
         Shape::Text => ("text", Json::Object(Vec::new())),
     };
     Json::Object(vec![(String::from(arm), body)])
+}
+
+/// A `gp.api.v1.Lock` as the wire spells it, lower case (decisions-log item
+/// 80): `stage`, `not_here`, `licence`, `alg` (M5's `study2`).
+pub(crate) fn lock_json(lock: pharmakos_plan_core::shape::Lock) -> pharmakos_proto::json::Json {
+    pharmakos_proto::json::Json::String(pharmakos_proto::scope::wire_name(
+        "gp.api.v1.Lock",
+        lock.proto_name(),
+    ))
+}
+
+/// A lock's two fields on a vocabulary entry, a family or a rote: `locked`,
+/// the reason, then `lock`, its kind (M5's `study2`).
+pub(crate) fn lock_fields(
+    locked: &pharmakos_plan_core::shape::Locked,
+) -> [(String, pharmakos_proto::json::Json); 2] {
+    [
+        (
+            String::from("locked"),
+            pharmakos_proto::json::Json::String(locked.reason.clone()),
+        ),
+        (String::from("lock"), lock_json(locked.lock)),
+    ]
 }
 
 #[cfg(test)]

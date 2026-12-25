@@ -226,6 +226,14 @@ impl Uploader {
         }
     }
 
+    /// Forgets what `chunk` has resident: its old mesh was taken away to fade, so its next surface
+    /// is a new one.
+    pub fn release(&mut self, chunk: usize) {
+        if let Some(slot) = self.resident.get_mut(chunk) {
+            *slot = None;
+        }
+    }
+
     /// Decides what to do with `chunk` given its freshly meshed `surface`.
     ///
     /// # Errors

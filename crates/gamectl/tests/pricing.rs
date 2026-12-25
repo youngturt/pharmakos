@@ -273,8 +273,10 @@ fn easy_prices_a_step_at_the_settings_cap_as_the_verifier_does() {
 /// Easy's own composed raid, priced as the verifier prices it (fix pass 2,
 /// item 6). No hosted seal on the committed rules holds one within the
 /// suite's rounds (no enemy is sighted in time), so the commander sees across
-/// the map here: round 1 sees the enemy commander and raids it (its staging
-/// at the post's site, its retarget `NONE`). A raid that kills the commander
+/// the map here, as far as its lines of sight reach. Five rounds since M7's
+/// `sense1b`, where three were enough before: what the seat's machines and
+/// scouts see reaches it only on foot or by cable, so a raid is composed in a
+/// later round (four of them on these seeds). A raid that kills the commander
 /// defeats its seat and ends a match of two (the defeat rule, decisions-log
 /// item 235), so no seat plans a round after its commander's death, and
 /// Easy no longer reads for one (item 236); the guard post, which threat
@@ -283,7 +285,7 @@ fn easy_prices_a_step_at_the_settings_cap_as_the_verifier_does() {
 #[test]
 fn easy_prices_its_composed_raid_as_the_verifier_does() {
     let base = rules_json();
-    let row = "\"vision_radius_voxels\": 10\n  },\n  \"beacon\"";
+    let row = "\"vision_radius_voxels\": 10,\n    \"eye_height_voxels\": 1,\n    \"top_height_voxels\": 1\n  },\n  \"beacon\"";
     let wide = base.replace(row, &row.replace("10", "500"));
     assert_ne!(wide, base, "the rules text carries the commander's sight");
     let mut seals: Vec<String> = Vec::new();
@@ -292,7 +294,7 @@ fn easy_prices_its_composed_raid_as_the_verifier_does() {
         (0x0000_0000_ca5c_aded, 2),
         (20, 2),
     ] {
-        seals.extend(hosted_seals(seed, seats, 3, &wide));
+        seals.extend(hosted_seals(seed, seats, 5, &wide));
     }
     let priced = priced_alike(&seals, &wide);
     let raids: Vec<&Json> = priced

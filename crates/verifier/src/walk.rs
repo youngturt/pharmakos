@@ -22,13 +22,30 @@
 
 use pharmakos_proto::gp::v1::{
     Area, AttackSettings, BeaconFilter, BeaconRef, BuildTarget, Condition, DefendSettings,
-    FeatureRef, InterfaceStep, Location, MandateSettings, NearPlace, Playbook, Step, attack_target,
-    beacon_ref, broadcast_step, condition, fallback, interface_row, location, mandate_settings,
-    near_place, protected_asset, step,
+    FeatureRef, InterfaceStep, Location, MandateSettings, NearPlace, Playbook, Step, Voxel,
+    attack_target, beacon_ref, broadcast_step, condition, fallback, interface_row, location,
+    mandate_settings, near_place, protected_asset, step, tamper_row,
 };
 
 use crate::pointer::{self, Here};
 use crate::strings;
+
+/// The machine a visit strips, which is where that visit walks (M6's `tamp0`):
+/// `None` for a visit that walks to its beacon, and for a strip that names no
+/// machine, which `E0101` refuses.
+pub(crate) fn stripped_machine(visit: &InterfaceStep) -> Option<Voxel> {
+    match visit.rows.as_slice() {
+        [row] => match row.row.as_ref() {
+            Some(interface_row::Row::Tamper(tamper))
+                if tamper.act == i32::from(tamper_row::Act::StripMachine) =>
+            {
+                tamper.machine
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
 
 /// Which list a step belongs to: the route, or one handler's body.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -84,7 +101,8 @@ pub(crate) enum Slot<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum BeaconSlot {
     /// An `interface` step's beacon, which `E0405` already answers for an
-    /// enemy one.
+    /// enemy one, but for a lone `tamper` row's, which is an enemy's
+    /// (`E0529`).
     Interface,
     /// A Defend beacon's protect list, which `E0414` already answers.
     Protect,
@@ -98,8 +116,9 @@ pub(crate) enum BeaconSlot {
     Broadcast,
 }
 
-/// Which beacon's mandate holds a Build target, as the file names it: what a
-/// wall box's sphere is measured from (S2's `vfy2`).
+/// Which beacon's mandate a settings block or a Build target is, as the file
+/// names it: what a wall box's sphere is measured from (S2's `vfy2`), and
+/// whose group of Stakes an Attack target is chosen by (M7's `sense2a`).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Holder<'a> {
     /// The beacon a `place_beacon` puts up at this voxel, whose `initial`
@@ -178,8 +197,16 @@ pub(crate) trait Visit {
     fn area(&mut self, _at: &str, _area: &Area, _of: AreaOf) {}
     /// Any condition node, all the way down.
     fn condition(&mut self, _at: &str, _condition: &Condition) {}
-    /// Any mandate settings block, with the row or step that carries it.
-    fn mandate(&mut self, _at: &str, _settings: &MandateSettings, _carrier: Carrier) {}
+    /// Any mandate settings block, with the row or step that carries it and
+    /// the beacon it is set at.
+    fn mandate(
+        &mut self,
+        _at: &str,
+        _settings: &MandateSettings,
+        _carrier: Carrier,
+        _holder: Holder<'_>,
+    ) {
+    }
     /// Any build target.
     fn build_target(&mut self, _at: &str, _target: &BuildTarget) {}
     /// Any build target, with the beacon whose mandate holds it.
@@ -398,12 +425,15 @@ fn walk_row(
         }
         // An install row holds no location and no reference: its tower is a
         // plain voxel, and its cards name nothing in the seat's view. A
-        // structure's recycle names a plain voxel too.
+        // structure's recycle and a `tamper` row's machine name a plain voxel
+        // too.
         Some(
             interface_row::Row::InstallRote(_)
+            | interface_row::Row::Tamper(_)
             | interface_row::Row::RecycleStructure(_)
             | interface_row::Row::Press(_)
             | interface_row::Row::SetPriority(_)
+            | interface_row::Row::SetKinTag(_)
             | interface_row::Row::Recycle(_)
             | interface_row::Row::QueueStructure(_),
         )
@@ -419,7 +449,7 @@ fn walk_mandate(
     holder: Holder<'_>,
     visitor: &mut dyn Visit,
 ) {
-    visitor.mandate(here.as_str(), settings, carrier);
+    visitor.mandate(here.as_str(), settings, carrier, holder);
     match settings.mandate.as_ref() {
         Some(mandate_settings::Mandate::Build(build)) => {
             let at = here.push("build");

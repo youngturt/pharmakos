@@ -166,8 +166,10 @@ pub struct Event {
     /// a line of kind `ledger_memo` and no other ([`crate::probation`]).
     pub memo: Option<crate::probation::Memo>,
     /// Where a **private** line's event happened, told to its seat with the
-    /// line (decisions-log item 279). Set only where the seat could see that
-    /// place as the line was written, or its fog was lifted: a seat's own
+    /// line (decisions-log item 279). Set only where the seat saw that place,
+    /// by a sensor that tells it what it sees, as the line was written, where
+    /// the line is itself the word of a look at that place
+    /// (`crate::surface`'s `told_place`), or its fog was lifted: a seat's own
     /// line can be about a place fog hides from it (a charge lost out of
     /// sight, a raid's target, the fall of a victim its shot killed out of
     /// sight), and a place the line told would be a sighting fog never gave.
@@ -175,13 +177,47 @@ pub struct Event {
     /// whose place is its audience's and is told to whoever fog lets see the
     /// line ([`Event::told_at`]); [`SegmentFeed::publish`] refuses one there.
     pub place: Option<Voxel>,
+    /// When what a **private** line tells was seen, on [`Event::at_ms`]'s
+    /// clock, where its seat was told it later (`gp.api.v1.Event.seen_ms`;
+    /// `docs/design/sensing.md`, section 7): always before `at_ms`, which is
+    /// the telling, and negative for a look taken before this segment began,
+    /// by a scout out across rounds or a cut-off group. On a line that stands
+    /// for several looks, the first of them. `None` where the two are one time.
+    pub seen_ms: Option<Ms>,
+    /// Where the Stake stands that a **private** line was brought to
+    /// (`gp.api.v1.Event.told_at`; M7's `sense1b3`): the one a unit came home
+    /// to, or the seat's commander stood by. `None` for a line told as it
+    /// happened, by a cable that joined, by a commander in the field, or in a
+    /// Lull.
+    pub brought_to: Option<Voxel>,
     /// The facts of this line's caption, a narrator's line written for the
     /// seat that reads it ([`crate::caption`]; the watch pass's W4). `None`
     /// for a kind that has none, and on a line a resume restored.
     pub caption: Option<crate::caption::Caption>,
+    /// Whether what a **world** line happened to was out of touch, outside a
+    /// Lull (M7's `sense2-push`; `docs/design/sensing.md`, section 7): owning
+    /// the thing then tells its seat nothing, and the line is told to who saw
+    /// it, its own seat among them ([`Event::told_to`]). The audience still
+    /// names whose the thing is. Only ever true on a world line that has an
+    /// owner; [`SegmentFeed::publish`] refuses it on any other.
+    pub out_of_touch: bool,
 }
 
 impl Event {
+    /// The audience the fog filter reads this line by: its own, or, for a line
+    /// about a thing out of touch, the same one with nobody's thing in it.
+    #[must_use]
+    pub fn told_to(&self) -> Audience {
+        match &self.audience {
+            Audience::World { at, top, .. } if self.out_of_touch => Audience::World {
+                owner: None,
+                at: *at,
+                top: *top,
+            },
+            audience => audience.clone(),
+        }
+    }
+
     /// The place told with this line (`gp.api.v1.Event.at`): a world line's
     /// own place, which fog shows only to a seat that owns the thing, saw the
     /// place or has its fog lifted, so telling it reveals nothing the line
@@ -197,7 +233,8 @@ impl Event {
     }
 }
 
-/// The seats that could see a world event as it reached the bus.
+/// The seats that saw a world event as it reached the bus, each by a sensor
+/// that tells it what it sees ([`crate::fog`], "Seen, and told").
 ///
 /// **Taken when the event is published, never at a read** (S3's `gwp`; item
 /// 155 (3) 6). A seat's sight moves with its units, and a listing re-filtered
@@ -206,8 +243,11 @@ impl Event {
 /// earlier rows, out of time order, and sight that shrank lost later ones,
 /// the seat's own among them. Stamped once, the list a seat is shown under
 /// one fog policy never changes, so the cursor's count stays a place in it.
-/// It is also what fog means for an event: a seat is told of what it could
-/// see when it happened, not of what happened at a place it sees later.
+/// It is also what fog means for an event: a seat is told of what it saw when
+/// it happened, not of what happened at a place it sees later. What only a
+/// unit in the field or a cut-off Stake saw is witnessed by no seat, and its
+/// line is told to none: M7's `sense1b3` carries that news home as lines of
+/// its own.
 ///
 /// One bit per seat id, so it holds the eight a `u8` counts, past v1's three
 /// (decisions-log item 110 (5)); a seat past that is refused at publish.
@@ -219,8 +259,9 @@ impl Witnesses {
     /// alone decides who is shown them.
     pub const NONE: Witnesses = Witnesses(0);
 
-    /// The seats of `seats` that see where `audience` says the event
-    /// happened, by `vision` as it stands. Only a world event is witnessed: a
+    /// The seats of `seats` that are told, as it happens, of where `audience`
+    /// says the event happened, by `vision` as it stands. Only a world event
+    /// is witnessed: a
     /// private line and an announcement are decided by their audience alone.
     ///
     /// # Errors
@@ -232,21 +273,25 @@ impl Witnesses {
         seats: impl IntoIterator<Item = SeatId>,
         audience: &Audience,
     ) -> Result<Witnesses, Error> {
-        let Audience::World { owner, at } = audience else {
+        let Audience::World { owner, at, top } = audience else {
             return Ok(Witnesses::NONE);
         };
         let mut bits = 0_u8;
         for seat in seats {
-            if *owner != Some(seat) && vision.sees(seat, at) {
-                bits |= Witnesses::bit(seat).ok_or_else(|| {
-                    Error::internal(said!(
-                        "seat {} is past the eight seats a feed's witness set holds",
-                        seat.raw()
-                    ))
-                })?;
+            if *owner != Some(seat) && vision.sees(seat, at, *top) {
+                bits |= Witnesses::bit_of(seat)?;
             }
         }
         Ok(Witnesses(bits))
+    }
+
+    /// This set and `seat`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Witnesses::of`].
+    pub fn with(self, seat: SeatId) -> Result<Witnesses, Error> {
+        Ok(Witnesses(self.0 | Witnesses::bit_of(seat)?))
     }
 
     /// True when `seat` saw it.
@@ -290,6 +335,20 @@ impl Witnesses {
         Ok(Witnesses(bits))
     }
 
+    /// A seat's bit.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for a seat past the eighth.
+    fn bit_of(seat: SeatId) -> Result<u8, Error> {
+        Witnesses::bit(seat).ok_or_else(|| {
+            Error::internal(said!(
+                "seat {} is past the eight seats a feed's witness set holds",
+                seat.raw()
+            ))
+        })
+    }
+
     /// A seat's bit, or `None` past the eighth.
     fn bit(seat: SeatId) -> Option<u8> {
         1_u8.checked_shl(u32::from(seat.raw()))
@@ -303,8 +362,18 @@ impl Witnesses {
 struct Witnessed(Witnesses);
 
 impl Vision for Witnessed {
-    fn sees(&self, seat: SeatId, _at: &pharmakos_proto::gp::v1::Voxel) -> bool {
+    fn sees(
+        &self,
+        seat: SeatId,
+        _at: &pharmakos_proto::gp::v1::Voxel,
+        _top: pharmakos_sim::sight::rows::Height,
+    ) -> bool {
         self.0.contains(seat)
+    }
+
+    /// A feed line is told by who witnessed it, never by a column.
+    fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+        None
     }
 }
 
@@ -421,7 +490,11 @@ impl Cursor {
     /// The feed is not the only listing a seat pages through -- `list_beacons`
     /// is another -- and both want the same properties: opaque, tied to the
     /// snapshot so a stale one is refused rather than silently restarted, and
-    /// counting **what this viewer has been shown** rather than what exists.
+    /// placed by **what this viewer has been shown** rather than what exists:
+    /// the feed's index counts the viewer's visible events, and the beacon
+    /// listing's is a listing key, every row at or above which is still to
+    /// come, built from the numbers in the viewer's own names for its rows
+    /// (decisions-log item 349).
     /// One rendering and one parser for both, rather than a second cursor
     /// format that would have to be got right twice -- but **not** one cursor:
     /// the listing is in the check, so a feed cursor handed to `list_beacons`
@@ -442,7 +515,9 @@ impl Cursor {
         self.snapshot
     }
 
-    /// How many of **this viewer's visible** events it is past.
+    /// How many of **this viewer's visible** events it is past, or, for the
+    /// beacon listing, the listing key every row at or above which is still
+    /// to come.
     #[must_use]
     pub const fn index(self) -> u32 {
         self.index
@@ -884,6 +959,24 @@ impl SegmentFeed {
                  audience's, and a public line is told no place",
             ));
         }
+        if event.brought_to.is_some() && !matches!(event.audience, Audience::Private(_)) {
+            return Err(Error::invalid(
+                "only a private line is brought to a Stake of its seat's",
+            ));
+        }
+        if let Some(seen) = event.seen_ms
+            && (seen >= event.at_ms || !matches!(event.audience, Audience::Private(_)))
+        {
+            return Err(Error::invalid(
+                "only a private line carries a seen time of its own, and only one before the time \
+                 its seat was told",
+            ));
+        }
+        if event.out_of_touch && !matches!(event.audience, Audience::World { owner: Some(_), .. }) {
+            return Err(Error::invalid(
+                "only a world line about a thing of a seat's own is about one out of touch",
+            ));
+        }
         if let Some(last) = self.events.last()
             && event.at_ms < last.at_ms
         {
@@ -1042,7 +1135,7 @@ impl SegmentFeed {
             .zip(&self.witnesses)
             .enumerate()
             .filter(move |(_, (event, witnesses))| {
-                FogFilter::new(policy, &Witnessed(**witnesses)).visible(viewer, &event.audience)
+                FogFilter::new(policy, &Witnessed(**witnesses)).visible(viewer, &event.told_to())
             })
             .map(|(place, _)| place)
     }
@@ -1160,7 +1253,10 @@ mod tests {
             audience,
             memo: None,
             place: None,
+            seen_ms: None,
+            brought_to: None,
             caption: None,
+            out_of_touch: false,
         }
     }
 
@@ -1184,6 +1280,7 @@ mod tests {
         Audience::World {
             owner: Some(SeatId::new(seat)),
             at: Voxel { x: 1, y: 2, z: 3 },
+            top: pharmakos_sim::sight::rows::Height::PLACE,
         }
     }
 
@@ -1218,6 +1315,87 @@ mod tests {
             let refused = put(&mut feed, placed).expect_err("a place of its own");
             assert_eq!(refused.code(), Code::InvalidArgument);
         }
+    }
+
+    /// A world line about a thing out of touch is told to its witnesses and to
+    /// nobody for owning the thing, its owner told as a witness like any other;
+    /// the line still names whose it is (M7's `sense2-push`). No other line is
+    /// about one.
+    #[test]
+    fn a_line_about_a_thing_out_of_touch_is_told_by_its_witnesses() {
+        let policy = FogPolicy::fogged();
+        let owner = SeatId::new(0);
+        let shown = |out_of_touch: bool, witnesses: super::Witnesses| -> Vec<bool> {
+            let mut feed = SegmentFeed::new(SNAPSHOT_SEED, 1, 0);
+            let mut line = event(0, "unit_destroyed", world(0));
+            line.out_of_touch = out_of_touch;
+            feed.publish(line.clone(), witnesses).expect("published");
+            assert!(
+                matches!(
+                    feed.events().first().map(|event| &event.audience),
+                    Some(Audience::World { owner: Some(named), .. }) if *named == owner
+                ),
+                "it names whose it is"
+            );
+            [
+                Viewer::Seat(owner),
+                Viewer::Seat(SeatId::new(1)),
+                Viewer::Spectator { nofog: true },
+            ]
+            .into_iter()
+            .map(|viewer| {
+                let page = feed.page(viewer, &policy, None, 8).expect("a page");
+                !page.events.is_empty()
+            })
+            .collect()
+        };
+        let none = super::Witnesses::NONE;
+        let its_own = none.with(owner).expect("a seat");
+        let theirs = none.with(SeatId::new(1)).expect("a seat");
+        assert_eq!(shown(false, none), [true, false, true], "in touch");
+        assert_eq!(shown(true, none), [false, false, true], "nobody saw it");
+        assert_eq!(shown(true, its_own), [true, false, true]);
+        assert_eq!(shown(true, theirs), [false, true, true]);
+
+        let nobodys = Audience::World {
+            owner: None,
+            at: Voxel { x: 1, y: 2, z: 3 },
+            top: pharmakos_sim::sight::rows::Height::PLACE,
+        };
+        for audience in [nobodys, Audience::Public, Audience::Private(owner)] {
+            let mut line = event(0, "unit_destroyed", audience);
+            line.out_of_touch = true;
+            let refused = SegmentFeed::new(SNAPSHOT_SEED, 1, 0)
+                .publish(line, none)
+                .expect_err("nobody's thing is out of touch");
+            assert_eq!(refused.code(), Code::InvalidArgument);
+        }
+    }
+
+    /// Only a private line carries a seen time of its own, and only one before
+    /// its seat was told, which may be before the segment began; `publish`
+    /// refuses any other (M7's `sense2`).
+    #[test]
+    fn only_a_private_line_is_told_when_it_was_seen_and_always_before_its_telling() {
+        let private = || Audience::Private(SeatId::new(0));
+        let seen_at = |audience, seen: i32| Event {
+            seen_ms: Some(Ms::new(seen)),
+            ..event(100, "enemy_beacon_found", audience)
+        };
+        let mut feed = SegmentFeed::new(SNAPSHOT_SEED, 1, 0);
+        for before in [50, 0, -50] {
+            put(&mut feed, seen_at(private(), before)).expect("seen before its telling");
+        }
+        for (audience, seen, why) in [
+            (private(), 100, "at its telling"),
+            (private(), 150, "after its telling"),
+            (world(0), 50, "a world line"),
+            (Audience::Public, 50, "a public line"),
+        ] {
+            let refused = put(&mut feed, seen_at(audience, seen)).expect_err(why);
+            assert_eq!(refused.code(), Code::InvalidArgument, "{why}");
+        }
+        assert_eq!(feed.len(), 3, "and none of those is on the bus");
     }
 
     #[test]
@@ -1695,8 +1873,17 @@ mod tests {
     struct Sees(bool);
 
     impl Vision for Sees {
-        fn sees(&self, _seat: SeatId, _at: &Voxel) -> bool {
+        fn sees(
+            &self,
+            _seat: SeatId,
+            _at: &Voxel,
+            _top: pharmakos_sim::sight::rows::Height,
+        ) -> bool {
             self.0
+        }
+
+        fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+            self.0.then_some(i32::MIN)
         }
     }
 
@@ -2003,6 +2190,8 @@ mod tests {
                         subject: None,
                         at: None,
                         value,
+                        told_at: None,
+                        knower: None,
                     }));
                 }
             }
@@ -2010,11 +2199,23 @@ mod tests {
         for memo in crate::probation::Memo::ALL {
             lines.push(memo.text(&rules).expect("a memo's words"));
         }
-        lines.push(crate::strings::sightings_refreshed(
-            SeatId::new(u8::MAX),
-            usize::MAX,
-            i64::MIN,
-        ));
+        for by_scouts in [true, false] {
+            lines.push(crate::strings::sightings_refreshed(
+                SeatId::new(u8::MAX),
+                usize::MAX,
+                i64::MIN,
+                by_scouts,
+            ));
+        }
+        // The Survey's three lines told later than seen, at the widest times.
+        let widest = crate::strings::ReportTimes {
+            told: Ms::new(i32::MAX),
+            seen: Ms::new(i32::MIN),
+            several: true,
+        };
+        for line in lines.clone() {
+            lines.push(crate::strings::with_times(&line, widest));
+        }
         // A cut its seat saw, for every value shape (item 288).
         for value in [i64::MIN, -1, 0, 1, 6_i64 << 32, i64::MAX] {
             for seat in [None, Some(SeatId::new(u8::MAX))] {
@@ -2027,6 +2228,8 @@ mod tests {
                         subject: None,
                         at: None,
                         value,
+                        told_at: None,
+                        knower: None,
                     },
                     crate::strings::CutSight::Seen,
                 ));

@@ -81,6 +81,19 @@ pub fn seat_ids(seats: u32) -> Result<Vec<SeatId>, Error> {
 ///
 /// [`Error::Gateway`] when the host refuses the match.
 pub fn open_host(opening: &Opening<'_>) -> Result<Host, Error> {
+    open_host_with(opening, None)
+}
+
+/// [`open_host`], under the first round's match setting `first_round`
+/// (`holdfast.md`, section 10): the rules table's own when `None`.
+///
+/// # Errors
+///
+/// As [`open_host`].
+pub fn open_host_with(
+    opening: &Opening<'_>,
+    first_round: Option<pharmakos_sim::holdfast::FirstRound>,
+) -> Result<Host, Error> {
     Host::open(
         &WorldConfig {
             match_seed: opening.seed,
@@ -89,7 +102,7 @@ pub fn open_host(opening: &Opening<'_>) -> Result<Host, Error> {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![opening.segment_ms],
                 round_limit: 1,
-                first_round: None,
+                first_round,
             },
         },
         None,
@@ -319,7 +332,7 @@ pub fn seat_core(world: &World, seat: SeatId, rules: &RulesTable) -> Result<Core
         id: "b_00".to_owned(),
         at: column,
         extent: [extent(map.size_x)?, extent(map.size_y)?],
-        far: far_point(world, column)?,
+        far: far_point(world, seat, column)?,
     })
 }
 
@@ -329,7 +342,7 @@ pub fn seat_core(world: &World, seat: SeatId, rules: &RulesTable) -> Result<Core
 pub const FAR_REACH: i32 = 45;
 
 /// The column within [`FAR_REACH`] of `core` along each axis, standable and
-/// connected to the core's own column, whose nearest vent (by squared
+/// connected to the core's own column for a walk of `seat`'s, whose nearest vent (by squared
 /// column distance to its anchor) is farthest; ties go to the first in
 /// `(y, x)` order. A pure function of the map, so the far covering kind
 /// walks to the same column on every run (`cert3` fix pass 3, N2 (c)).
@@ -338,11 +351,13 @@ pub const FAR_REACH: i32 = 45;
 ///
 /// # Errors
 ///
-/// [`Error::Layout`] when the core stands on no node, the map holds no
-/// vent, or no column qualifies.
-pub fn far_point(world: &World, core: [i32; 3]) -> Result<[i32; 2], Error> {
-    let surface = world.surface();
-    let clusters = world.clusters();
+/// [`Error::Layout`] when the match has not got `seat`, the core stands on no
+/// node, the map holds no vent, or no column qualifies.
+pub fn far_point(world: &World, seat: SeatId, core: [i32; 3]) -> Result<[i32; 2], Error> {
+    let walked = world
+        .graph(seat)
+        .ok_or_else(|| Error::Layout("the match has no such seat".to_owned()))?;
+    let surface = walked.surface;
     let home = surface
         .node_of(core[0], core[1])
         .ok_or_else(|| Error::Layout(format!("a core stands on no node at {core:?}")))?;
@@ -381,7 +396,7 @@ pub fn far_point(world: &World, core: [i32; 3]) -> Result<[i32; 2], Error> {
         for x in x0..=x1 {
             let reached = surface
                 .node_of(x, y)
-                .is_some_and(|node| clusters.connected(surface, home, node));
+                .is_some_and(|node| walked.connected(home, node));
             if !reached {
                 continue;
             }

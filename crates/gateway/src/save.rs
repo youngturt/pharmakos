@@ -189,7 +189,115 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// resume plays that text, never the library's again. It is **additive**: a
 /// version-8 or older save still loads ([`DOCTRINE_ABSENT`]) with no
 /// doctrine, every built-in seat Easy's own, as every such match was.
-pub const SAVE_FORMAT_VERSION: u32 = 9;
+///
+/// **10 is M3's `gun1`** (decisions-log items 299 and 301): every gun runs a
+/// rote, so each row of the last Push's count of gun fire names its machine
+/// (`machine`, `pharmakos_sim::rote::Machine::id`), and the record counts the
+/// seat's shells whose blasts hit its own (`blast_own`, a row a seat and
+/// armament, or `null` for a record that holds no count), both required in a
+/// version-10 save. They are **additive**: a version-9 or older save still
+/// loads ([`GUN_FIRE_ABSENT`]) with each row a Sentry's, the one gun that ran
+/// a rote then, and the own-blast count absent, `None`, which the recap says
+/// was not kept.
+///
+/// **11 is M4's `draft0`** (S4's plan section 8.6): `doctrines` may record
+/// the human seat's too, the doctrine that seat's own Steward advises by,
+/// with its seat, id, fingerprint and canonical text as a built-in seat's,
+/// and a resume advises by that text, never the library's again. It is
+/// **additive**: a version-10 or older save still loads
+/// ([`ADVISOR_DOCTRINE_ABSENT`]) with the human seat advised by Easy's own,
+/// as every such match was, and one of those versions that records a
+/// doctrine for the human seat is refused, as it always was.
+///
+/// **12 is M4's `sur4r`** (decisions-log item 321): the last Push's record
+/// lists each ward that lost its cover (`ward_drops`, a row a seat, when,
+/// the ward, its guarantor and whether the guarantor fell, or `null` for a
+/// record that holds none), required in a version-12 save. It is
+/// **additive**: a version-11 or older save still loads
+/// ([`WARD_DROPS_ABSENT`]) with the list absent, `None`, which the recap
+/// says was not kept.
+///
+/// **13 is M5's `study4`**: the last Push's record lists each seat's study
+/// (`study`, a row a proof entry, clean book, countersign or bench that went,
+/// and a Stake's challenges passed counted on one row, or `null` for a record
+/// that holds none), required in a version-13 save. It is **additive**: a
+/// version-12 or older save still loads ([`STUDY_ABSENT`]) with the list
+/// absent, `None`, which the recap says was not kept.
+///
+/// **14 is `darkfix`** (decisions-log item 333): each row of the last Push's
+/// dark beacons carries its seat's headroom as the segment ended
+/// (`headroom_kw`), required in a version-14 save, so the recap tells a
+/// shortfall only where draw would outrun supply with every beacon lit. It
+/// is **additive**: a version-13 or older save still loads
+/// ([`HEADROOM_ABSENT`]) with the headroom absent, `None`, and its recap
+/// tells a shortfall wherever the dark beacons shed draw, as the build that
+/// wrote it did.
+///
+/// **15 is M6's `tamp4a`**: the last Push's record lists each seat's side of
+/// tampering (`tampering`: `notes`, a row a strip done or broken, a mark made
+/// or a scan, each with when and where, and `doubt`, a row a Stake in doubt
+/// as the segment ended; or `null` for a record that holds none), required in
+/// a version-15 save. It is **additive**: a version-14 or older save still
+/// loads ([`TAMPERING_ABSENT`]) with the list absent, `None`, which the recap
+/// says was not kept.
+///
+/// **16 is M7's `sense2`** (`docs/design/sensing.md`, section 7): each line of
+/// the last Push's feed carries when what it tells was seen, where its seat
+/// was told later (`seen_ms`, or `null`), and the record lists each such
+/// report (`reports`, a row a line, or `null` for a record that holds none),
+/// both required in a version-16 save. It is **additive**: a version-15 or
+/// older save still loads ([`SEEN_ABSENT`]) with each line read as told when
+/// it was seen and the list absent, `None`, which the recap says was not kept.
+/// A seen time not before its telling, or before the match began, is refused.
+///
+/// **17 is M7's `sense1b3`** (`docs/design/sensing.md`, section 7): the last Push
+/// carries the lines whose machine is out of touch (`held`: `lines`, a row a
+/// line still to be told, and `gone`, a row a seat of the credit it was never
+/// told of), and each line of its feed the place of the Stake it was told at
+/// (`told_at`, or `null`), all required in a version-17 save. It is
+/// **additive**: a version-16 or older save still loads ([`HELD_ABSENT`]) with no
+/// line held and no Stake named.
+///
+/// Every version from [`LAST_PUSH_ABSENT`] to this one is read, so a member
+/// a version added is read and written by every later one: the checks below
+/// compare a version with the last one written before its member, never
+/// against a list.
+pub const SAVE_FORMAT_VERSION: u32 = 17;
+
+/// The last format version written before a save kept the lines no seat has
+/// been told yet: still read, with none held.
+pub const HELD_ABSENT: u32 = 16;
+
+/// The last format version written before a line of the last Push's feed kept
+/// when what it tells was seen, and its record the reports told late: still
+/// read, each line as told when it was seen and the list absent.
+pub const SEEN_ABSENT: u32 = 15;
+
+/// The last format version written before the last Push's record listed the
+/// seats' sides of tampering: still read, with the list absent.
+pub const TAMPERING_ABSENT: u32 = 14;
+
+/// The last format version written before each dark-beacon row of the last
+/// Push's record carried its seat's headroom: still read, with the headroom
+/// absent.
+pub const HEADROOM_ABSENT: u32 = 13;
+
+/// The last format version written before the last Push's record listed
+/// the seats' study: still read, with the list absent.
+pub const STUDY_ABSENT: u32 = 12;
+
+/// The last format version written before the last Push's record listed
+/// the wards that lost their cover: still read, with the list absent.
+pub const WARD_DROPS_ABSENT: u32 = 11;
+
+/// The last format version written before `doctrines` could record the
+/// human seat's: still read, the human seat advised by Easy's own.
+pub const ADVISOR_DOCTRINE_ABSENT: u32 = 10;
+
+/// The last format version written before each row of gun fire named its
+/// machine and the record counted own blasts: still read, each row a
+/// Sentry's and the own-blast count absent.
+pub const GUN_FIRE_ABSENT: u32 = 9;
 
 /// The last format version written before a save recorded the built-in
 /// seats' doctrines: still read, every built-in seat playing Easy's own.
@@ -432,8 +540,9 @@ pub struct Save {
     pub stamp: Stamp,
     /// The config line the match was hosted with.
     pub config: Config,
-    /// The doctrines its built-in seats play, by seat (S4's `seat1`): what a
-    /// resume plays, never the library's again. Empty before version 9.
+    /// The doctrines its seats' Stewards play, by seat (S4's `seat1`): what
+    /// a resume plays, never the library's again; from version 11 the human
+    /// seat's too, which its Steward advises by. Empty before version 9.
     pub doctrines: Vec<crate::doctrine::SeatDoctrine>,
     /// The match itself.
     pub state: SavedMatch,
@@ -482,12 +591,7 @@ impl Save {
         // Version 6's member (S4's slice 2): written by a save of that
         // version, and by no older one, as each version wrote it.
         let config = match config {
-            Json::Object(mut members)
-                if self.stamp.format_version == SAVE_FORMAT_VERSION
-                    || self.stamp.format_version == DOCTRINE_ABSENT
-                    || self.stamp.format_version == MEMO_ROUND_ABSENT
-                    || self.stamp.format_version == PLACE_ABSENT =>
-            {
+            Json::Object(mut members) if self.stamp.format_version > FIRST_ROUND_ABSENT => {
                 members.push((
                     String::from("first_round"),
                     self.config.first_round.map_or(Json::Null, |setting| {
@@ -526,10 +630,10 @@ impl Save {
             entries.push(("last_push", last_push.render_as(self.stamp.format_version)));
         }
         // Version 9's member (S4's `seat1`): written by a save of that
-        // version, and by an older one only if it holds a doctrine, which no
-        // older version wrote: written rather than dropped, it is refused
-        // when the save is read.
-        if self.stamp.format_version == SAVE_FORMAT_VERSION || !self.doctrines.is_empty() {
+        // version or a later one, and by an older one only if it holds a
+        // doctrine, which no older version wrote: written rather than
+        // dropped, it is refused when the save is read.
+        if self.stamp.format_version > DOCTRINE_ABSENT || !self.doctrines.is_empty() {
             entries.push((
                 "doctrines",
                 Json::Array(
@@ -578,14 +682,7 @@ impl Save {
                 SAVE_FORMAT_VERSION
             )));
         }
-        if format_version != SAVE_FORMAT_VERSION
-            && format_version != DOCTRINE_ABSENT
-            && format_version != MEMO_ROUND_ABSENT
-            && format_version != PLACE_ABSENT
-            && format_version != FIRST_ROUND_ABSENT
-            && format_version != SENTRY_FIRE_ABSENT
-            && format_version != LAST_PUSH_ABSENT
-        {
+        if !(LAST_PUSH_ABSENT..=SAVE_FORMAT_VERSION).contains(&format_version) {
             return Err(Error::invalid(said!(
                 "this save is format version {} and this build reads version \
                  {}; a save from another build is refused rather than \
@@ -622,11 +719,9 @@ impl Save {
         // (version 4 without the count of Sentry fire).
         let last_push = match (format_version, root.get("last_push")) {
             (LAST_PUSH_ABSENT, None) => None,
-            (
-                SAVE_FORMAT_VERSION | DOCTRINE_ABSENT | MEMO_ROUND_ABSENT | PLACE_ABSENT
-                | FIRST_ROUND_ABSENT | SENTRY_FIRE_ABSENT,
-                Some(member),
-            ) => Some(LastPush::parse_as(member, format_version)?),
+            (version, Some(member)) if version > LAST_PUSH_ABSENT => {
+                Some(LastPush::parse_as(member, format_version)?)
+            }
             (LAST_PUSH_ABSENT, Some(_)) => {
                 return Err(damaged(said!(
                     "it is format version {} and holds a last Push, which that version never wrote",
@@ -863,20 +958,21 @@ fn check_memo_rounds(seats: &[SavedSeat], boundary: Boundary, round: u32) -> Res
 /// Whether a save of `format_version` writes each memo with its round:
 /// version 8 and later (decisions-log item 285).
 const fn memos_carry_rounds(format_version: u32) -> bool {
-    format_version == SAVE_FORMAT_VERSION || format_version == DOCTRINE_ABSENT
+    format_version > MEMO_ROUND_ABSENT
 }
 
-/// The built-in seats' doctrines a save recorded (S4's `seat1`): required
-/// from version 9, each read back through the one check and its fingerprint
-/// taken again ([`crate::doctrine::SeatDoctrine::from_record`]), by seat,
-/// each seat at most once and no seat the person's or past the match's;
-/// absent before it, where every built-in seat played Easy's own.
+/// The seats' doctrines a save recorded (S4's `seat1`): required from
+/// version 9, each read back through the one check and its fingerprint taken
+/// again ([`crate::doctrine::SeatDoctrine::from_record`]), by seat, each seat
+/// at most once and no seat past the match's, nor the person's before
+/// version 11 (M4's `draft0`); absent before version 9, where every built-in
+/// seat played Easy's own.
 fn parse_doctrines(
     root: &Json,
     format_version: u32,
     config: &Config,
 ) -> Result<Vec<crate::doctrine::SeatDoctrine>, Error> {
-    if format_version != SAVE_FORMAT_VERSION {
+    if format_version <= DOCTRINE_ABSENT {
         if root.get("doctrines").is_some() {
             return Err(damaged(said!(
                 "it is format version {} and records the seats' doctrines, which that version \
@@ -890,9 +986,17 @@ fn parse_doctrines(
     for recorded in array_at(root, "doctrines")? {
         let seat = u8::try_from(integer(member(recorded, "seat")?, "seat")?)
             .map_err(|_| damaged("a doctrine's seat is not a seat"))?;
-        if u32::from(seat) >= config.seats || config.human_seat == Some(seat) {
+        if u32::from(seat) >= config.seats {
             return Err(damaged(said!(
-                "it records a doctrine for seat {}, which is no built-in seat of the match",
+                "it records a doctrine for seat {}, which is no seat of the match",
+                seat
+            )));
+        }
+        if format_version <= ADVISOR_DOCTRINE_ABSENT && config.human_seat == Some(seat) {
+            return Err(damaged(said!(
+                "it is format version {} and records a doctrine for the person's seat {}, which \
+                 that version never wrote",
+                format_version,
                 seat
             )));
         }
@@ -955,11 +1059,7 @@ fn first_round_at(
     config_json: &Json,
     format_version: u32,
 ) -> Result<Option<pharmakos_sim::holdfast::FirstRound>, Error> {
-    if format_version != SAVE_FORMAT_VERSION
-        && format_version != DOCTRINE_ABSENT
-        && format_version != MEMO_ROUND_ABSENT
-        && format_version != PLACE_ABSENT
-    {
+    if format_version <= FIRST_ROUND_ABSENT {
         if config_json.get("first_round").is_some() {
             return Err(damaged(said!(
                 "it is format version {} and names a first-round setting, which that version \
@@ -1400,12 +1500,13 @@ impl Save {
     ///   handle table (`MAX_FOREIGN_HANDLES`) and its memos;
     /// * the last Push's feed, which is what the live feed retains: every line
     ///   of every drain of the sim's bus, at most `EVENT_BUS_CAPACITY` a drain
-    ///   (the bus drops and counts the rest), one drain a tick of the
+    ///   (the bus drops and counts the rest) told in `LINES_AN_EVENT` at most, one drain a tick of the
     ///   segment and `DRAINS_BEYOND_TICKS` more, for the longest segment of
     ///   this match's **own** ladder over the rounds it plays
     ///   ([`longest_segment_ticks`]), each line at most `MAX_LINE_CHARS`, and
-    ///   the recap's record beside it, whose failed steps and rows of Sentry
-    ///   fire are each no more than those lines;
+    ///   the recap's record beside it, whose failed steps, rows of Sentry
+    ///   fire, rows of tampering and late reports are each no more than those
+    ///   lines, and the lines still to be told, `HELD_LINES_A_SEAT` a seat;
     /// * the planning snapshot, at [`SNAPSHOT_BYTES_PER_VOXEL`] a voxel of
     ///   the rules' map.
     ///
@@ -1448,10 +1549,18 @@ impl Save {
         let seats = mul(u64::from(config.seats), mul(seat_chars, BYTES_PER_CHAR)?)?;
 
         let ticks = u64::from(longest_segment_ticks(config, rules)?);
+        let held = mul(
+            u64::from(config.seats),
+            count(crate::held::HELD_LINES_A_SEAT)?,
+        )?;
+        let events = mul(
+            add(ticks, crate::surface::last_push::DRAINS_BEYOND_TICKS)?,
+            count(pharmakos_sim::EVENT_BUS_CAPACITY)?,
+        )?;
         let lines = add(
-            mul(
-                add(ticks, crate::surface::last_push::DRAINS_BEYOND_TICKS)?,
-                count(pharmakos_sim::EVENT_BUS_CAPACITY)?,
+            add(
+                mul(events, crate::surface::last_push::LINES_AN_EVENT)?,
+                held,
             )?,
             add(
                 u64::from(config.seats),
@@ -1460,13 +1569,21 @@ impl Save {
         )?;
         let line = add(
             mul(count(crate::feed::MAX_LINE_CHARS)?, BYTES_PER_CHAR)?,
-            512,
+            512 + 64 + 128,
         )?;
-        // The feed's lines, and in the record beside it as many failed steps
-        // (64 bytes each) and as many rows of Sentry fire (each row counts an
+        // The feed's lines (their members beside the text, the last 64 and 128
+        // bytes each line's `seen_ms` and `told_at`), and in the record beside it as many failed steps
+        // (64 bytes each), as many rows of Sentry fire (each row counts an
         // opening, which was a line; 512 bytes each, its five numbers at
-        // their widest with the text's indentation).
-        let feed = mul(lines, add(line, 64 + 512)?)?;
+        // their widest with the text's indentation) and as many dropped
+        // wards (each was a `ward_dropped` line; 256 bytes each, its four
+        // numbers and a word at their widest, indented), and as many late
+        // reports (each was a line; `LATE_REPORT_BYTES` each).
+        let reports = count(crate::surface::last_push::LATE_REPORT_BYTES)?;
+        let feed = mul(lines, add(line, add(64 + 512 + 256, reports)?)?)?;
+        // The lines still to be told, beside both.
+        let waiting = mul(held, count(crate::surface::last_push::HELD_LINE_BYTES)?)?;
+        let feed = add(feed, waiting)?;
 
         let [x, y, z] = rules.map_size_voxels();
         let mut voxels: u64 = 1;
@@ -1475,7 +1592,8 @@ impl Save {
             voxels = mul(voxels, side)?;
         }
         let snapshot = mul(voxels, SNAPSHOT_BYTES_PER_VOXEL)?;
-        // Each built-in seat's doctrine record (S4's `seat1`).
+        // Each seat's doctrine record (S4's `seat1`; the human seat's from
+        // M4's `draft0`): one room per seat of the match.
         let doctrines = mul(u64::from(config.seats), count(DOCTRINE_RECORD_BYTES)?)?;
         add(
             add(add(add(FIXED_BYTES, seats)?, feed)?, snapshot)?,
@@ -1596,7 +1714,9 @@ mod tests {
                         memos: Vec::new(),
                     },
                 ],
-                last_push: Some(last_push(r#"{"feed": null, "recap": {"none": true}}"#)),
+                last_push: Some(last_push(
+                    r#"{"feed": null, "recap": {"none": true}, "held": {"lines": [], "gone": []}}"#,
+                )),
             },
         }
     }
@@ -1623,17 +1743,19 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 9);
-        for other in [2_u32, 10] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 17);
+        for other in [2_u32, 18] {
             let text = save().render().replace(
-                "\"format_version\": 9",
+                &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
                 &format!("\"format_version\": {other}"),
             );
             let error = Save::parse(&text).expect_err("another version");
             assert_eq!(error.code(), Code::InvalidArgument);
             assert!(
                 error.message().contains(&format!("format version {other}"))
-                    && error.message().contains("reads version 9")
+                    && error
+                        .message()
+                        .contains(&format!("reads version {}", super::SAVE_FORMAT_VERSION))
                     && error.message().contains("start a new match"),
                 "{}",
                 error.message()
@@ -1747,9 +1869,10 @@ mod tests {
 
     #[test]
     fn a_pre_s1_save_is_refused() {
-        let text = save()
-            .render()
-            .replace("\"format_version\": 9", "\"format_version\": 1");
+        let text = save().render().replace(
+            &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
+            "\"format_version\": 1",
+        );
         let error = Save::parse(&text).expect_err("a pre-S1 save");
         assert_eq!(error.code(), Code::InvalidArgument);
         assert!(
@@ -2138,15 +2261,60 @@ mod tests {
 
     /// Easy's doctrine for seat 1, as a match records it.
     fn easy_at_seat_1() -> crate::doctrine::SeatDoctrine {
+        easy_at(1)
+    }
+
+    fn easy_at(seat: u8) -> crate::doctrine::SeatDoctrine {
         let library = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library");
-        crate::doctrine::SeatDoctrine::from_library(&library, 1, "easy").expect("Easy's doctrine")
+        crate::doctrine::SeatDoctrine::from_library(&library, seat, "easy")
+            .expect("Easy's doctrine")
+    }
+
+    /// M4's `draft0`: a version-11 save records the person's seat's doctrine,
+    /// which its Steward advises by, beside a built-in seat's, and reads back
+    /// as itself; a version-10 save that records one for the person's seat is
+    /// refused, as that version never wrote one, and a version-10 save that
+    /// records none still loads.
+    #[test]
+    fn a_save_records_the_persons_doctrine_from_version_11() {
+        let mut written = save();
+        assert_eq!(written.config.human_seat, Some(0), "the fixture's person");
+        written.doctrines = vec![easy_at(0), easy_at_seat_1()];
+        written.config.doctrines = vec![(0, String::from("easy")), (1, String::from("easy"))];
+        let text = written.render();
+        assert_eq!(Save::parse(&text).expect("its own file"), written);
+
+        let older = text.replacen(
+            &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
+            "\"format_version\": 10",
+            1,
+        );
+        assert_ne!(older, text);
+        let error = Save::parse(&older).expect_err("version 10 never recorded the person's");
+        assert_eq!(error.code(), Code::InvalidArgument);
+        assert!(
+            error.message().contains("the person's seat 0"),
+            "{}",
+            error.message()
+        );
+
+        let mut ten = save();
+        ten.stamp.format_version = super::ADVISOR_DOCTRINE_ABSENT;
+        ten.doctrines = vec![easy_at_seat_1()];
+        ten.config.doctrines = vec![(1, String::from("easy"))];
+        assert_eq!(
+            Save::parse(&ten.render()).expect("a version-10 save loads"),
+            ten,
+            "the person advised by Easy's own"
+        );
     }
 
     /// A version-9 save records each built-in seat's doctrine and reads back
     /// as itself, its config naming the doctrines it records; a recorded
-    /// doctrine whose text is not its fingerprint's, one for the person's
-    /// seat, one for a seat past the match's, and one a version-8 save holds
-    /// are each refused, never played.
+    /// doctrine whose text is not its fingerprint's, one for a seat past the
+    /// match's, and one a version-8 save holds are each refused, never
+    /// played (one for the person's seat is refused before version 11:
+    /// `a_save_records_the_persons_doctrine_from_version_11`).
     #[test]
     fn a_save_records_its_doctrines_and_a_damaged_record_is_refused() {
         let mut written = save();
@@ -2166,14 +2334,6 @@ mod tests {
             (
                 text.replacen(
                     "\"seat\": 1,\n      \"id\": \"easy\"",
-                    "\"seat\": 0,\n      \"id\": \"easy\"",
-                    1,
-                ),
-                "the person's seat",
-            ),
-            (
-                text.replacen(
-                    "\"seat\": 1,\n      \"id\": \"easy\"",
                     "\"seat\": 5,\n      \"id\": \"easy\"",
                     1,
                 ),
@@ -2184,7 +2344,11 @@ mod tests {
                 "a text that is another doctrine",
             ),
             (
-                text.replacen("\"format_version\": 9", "\"format_version\": 8", 1),
+                text.replacen(
+                    &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
+                    "\"format_version\": 8",
+                    1,
+                ),
                 "a version-8 save that records doctrines",
             ),
             (

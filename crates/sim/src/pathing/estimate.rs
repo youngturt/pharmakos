@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The travel estimate (decisions log item 61, amended by item 90 and by lane
-//! `p3fix`: a clear query is the walk the router serves).
+//! `p3fix`: a query is priced at the walk the router serves).
 //!
 //! # The contract, and what it forbids
 //!
@@ -13,16 +13,16 @@
 //! and nothing else:
 //!
 //! 1. ask the connectivity oracle whether a route can exist at all;
-//! 2. under no fog, price the **walk the router serves** ([`walk_cost`], the
-//!    function every "nearest" ranks by); under a fog mask, search the
-//!    **abstract** graph and sum integer edge costs (below, "Fog");
+//! 2. price the **walk the router serves** over the graph it is handed
+//!    ([`walk_cost`], the function every "nearest" ranks by), each step over
+//!    ground the asking seat never saw at the fog price (below, "Fog");
 //! 3. divide by the walker's speed, rounding **up**.
 //!
 //! It never walks a route, never steps or forks the sim and never touches the
 //! stepping API: computing a route is a pure function of the graph, the same
 //! one the router calls, and nothing it computes is kept.
 //!
-//! # A clear query: the served walk
+//! # The served walk
 //!
 //! The abstract cost is the cost of the **unsmoothed** refinement exactly. On a
 //! route that crosses a cluster border, the border's transition node can lie
@@ -31,10 +31,10 @@
 //! per mille on routes of 4 to 8 cells, with the abstract cost up to six times
 //! the walk (lane `p3fix`'s step 0, on 1 080 walks over three seeds). Lane
 //! `p3fix` first priced only near pairs (two clusters that touch) at the route
-//! the router serves; its gateway step prices **every** clear query so, near
+//! the router serves; its gateway step prices **every** query so, near
 //! or far, because the abstract answer and the served walk are two measures,
 //! and a chip's `travel_ms`, `resolve_refs`' binding, `estimate_route`'s
-//! answer and the Push's walk must be one. A clear estimate's cost **is**
+//! answer and the Push's walk must be one. An estimate's cost **is**
 //! [`walk_cost`]'s: the same function the sim's
 //! [`crate::targeting::Ranker`] ranks by, over the same graph, under no
 //! surcharge. `legs` stays the abstract edge count, the first query's.
@@ -67,7 +67,7 @@
 //! later re-ask's wait priced, a walker is never later than `ticks`. Four
 //! things make it hold here rather than by luck:
 //!
-//! * a clear query's cost **is** the served walk's cost, by construction;
+//! * a query's cost **is** the served walk's cost, by construction;
 //! * `ticks` rounds up ([`ticks_for_cost`]), and the walker's own accumulator
 //!   arrives on `ceil(cost * 20 / cost_per_second)` exactly (item 90), so the
 //!   two computations of "when does it get there" agree at the tick, for a
@@ -77,10 +77,12 @@
 //!   rounding, as the walker banks nothing from one route into the next, and
 //!   the repath queue's longest wait in the world, which has a bound however
 //!   loaded the queue is;
-//! * a fogged query's abstract cost is the cost of the unsmoothed refinement
-//!   exactly, because every intra edge is an exact bounded search cost and
-//!   every inter edge is one grid step; the smoother only ever removes cost,
-//!   and fog only adds it.
+//! * the fog price only ever adds to a step's cost.
+//!
+//! It is a promise about the ground of the graph priced, the one the seat knows
+//! and its units walk by ([`crate::pathing::graph`]; `docs/design/sensing.md`,
+//! section 5): where the ground stands otherwise, a unit that meets it looks for
+//! a way round and can be later than its seat was quoted.
 //!
 //! **A chained walk is priced at its re-asks' bound.** A walker at the end of
 //! a partial route banks nothing into the next one and waits for the repath
@@ -106,39 +108,23 @@
 //!
 //! # Fog
 //!
-//! Priced per **abstract edge**, ×3/2 truncated ([`fog_price`]), when either
-//! endpoint cell is unknown — `locomotion.fog_cost_numerator` over
-//! `fog_cost_denominator`. Edge granularity is a deliberate approximation of
-//! section 11's per-cell rule. What the editor may render from a fogged leg is
-//! a dashed leg labelled as an upper bound, never an ETA (item 61).
+//! A step with either end on a column the asking seat has never seen costs
+//! ×3/2, truncated ([`FogPrice::step`]): `locomotion.fog_cost_numerator` over
+//! `fog_cost_denominator`, section 11's per-cell rule. Such an estimate is an
+//! upper bound and says so ([`Estimate::fogged`]), so that a reader is told "at
+//! most" and never an ETA (item 61).
 //!
-//! A query with a fog mask takes the abstract path for **every** pair: the
-//! served route read through fog would tell a seat things about columns it has
-//! not seen that the abstract answer does not, and fog policy is the gateway's
-//! and the owner's (AGENTS.md section 7).
-//! `tests/pathing.rs`'s `a_near_route_through_fog_tells_what_the_abstract_one_does_not`
-//! is the evidence: cratering only unseen ground moved the served-route answer
-//! alone on 26 of 50 near pairs, the abstract answer alone on none, and both
-//! on 17.
+//! **The mask is the seat's, and so is the ground under it** (decisions-log
+//! item 168 (10)): what the seat has not seen is read as it last knew it, the
+//! generated map's until it is told otherwise. So the walk itself is priced
+//! under a mask as it is without one, and tells the seat nothing it was not
+//! told. The price steers the walk, the estimate's and the unit's alike, round
+//! unseen ground where that is cheaper, and slows nobody: a unit pays each step
+//! its own cost ([`ServedWalk::clear`]).
 //!
-//! **The gap, plainly.** Under a mask a pair is priced as every pair was before
-//! lane `p3fix`, so the short-route miss the P3 gate measured comes back for
-//! any caller that sets a mask; and both fogged answers read true
-//! terrain under the unseen columns (the 17 above), which section 11's
-//! "last-known state" does not allow. Nothing reachable has the gap today: no
-//! production caller sets a mask (the gateway's `RouteAdapter` holds an empty
-//! one, so every query runs `Fog::Clear`). The owner has ruled
-//! (decisions-log item 168 (10)): at S4 a route is priced over the seat's
-//! knowledge, and until then the rough estimate under a mask stands.
-//!
-//! PLACEHOLDER: the fogged estimate priced over the seat's knowledge, last-known state (decisions-log item 168 (10)) — the S4 knowledge-store lane, at S4 with the knowledge store's mask (S3's plan, decision 2: S3-05 moved to S4).
-//!
-//! The cap item 61 sets, "+50 % over the clear estimate", was written when the
-//! clear estimate was the abstract one; it reads as the markup's own bound, at
-//! most [`fog_price`] of the **abstract** clear cost.
-//! `fog_never_makes_a_route_look_cheaper` asserts that, and that the fogged
-//! answer is never below the clear one as answered, which holds because a
-//! served route never costs more than the abstract answer.
+//! The fogged estimate is never below what its own walk costs without a mask, and
+//! never more than ×3/2 of that, item 61's cap
+//! (`fog_never_makes_a_route_look_cheaper`).
 //!
 //! # No cache
 //!
@@ -153,10 +139,8 @@
 //! anything: [`Surface`] answers "is this step legal and what does it cost",
 //! [`Clusters`] answers "is there a route at all", and the scratch holds arrays.
 //! The gateway hosts the match, so it lends its own through
-//! [`World::surface`](crate::world::World::surface),
-//! [`World::clusters`](crate::world::World::clusters) and
-//! [`World::scratch_mut`](crate::world::World::scratch_mut), and `plan-core`
-//! names no other sim type to ask a travel question (AGENTS.md §3 rule 2).
+//! [`World::graph`](crate::world::World::graph), which gives the asking seat's,
+//! with a scratch of its own beside it (AGENTS.md §3 rule 2).
 //! A caller that has only a [`Snapshot`](crate::snapshot::Snapshot) can build
 //! its own pair from the store the restore rebuilds — but it should not want to:
 //! the decomposition is seconds of work, and the whole point of borrowing the
@@ -165,18 +149,19 @@
 use crate::math::quantity::TICK_HZ;
 use crate::pathing::MAX_ROUTE_NODES;
 use crate::pathing::clusters::Clusters;
+use crate::pathing::graph::Graph;
 use crate::pathing::route::{
-    AbstractResult, NoPath, RouteOutcome, Surcharge, abstract_search, route_and_abstract,
+    AbstractResult, NoPath, RouteOutcome, Surcharge, Terms, route_and_abstract,
 };
-use crate::pathing::search::{Misfit, Scratch, Unanswered};
+use crate::pathing::search::{Scratch, Tally, Unanswered};
 use crate::pathing::surface::{Node, Surface};
+use crate::pathing::ways::Closed;
 
 /// What the query knows about the terrain it is pricing.
 ///
 /// The mask is one entry per column, `true` where the asking seat has never
-/// seen it. Producing it is the gateway's fog filter (T9); the sim only prices
-/// what it is handed, which is what keeps fog a per-match server-side policy
-/// rather than something baked into the graph.
+/// seen it: the seat's own, kept beside what it was told of the ground
+/// ([`crate::ground::GroundTables::unseen`]).
 #[derive(Clone, Copy, Debug)]
 pub enum Fog<'a> {
     /// Everything on the route is known: every edge costs what it costs.
@@ -198,30 +183,90 @@ impl Fog<'_> {
                 .unwrap_or(false),
         }
     }
+}
 
-    /// Whether nothing at all is hidden: [`Fog::Clear`], or a mask with no
-    /// unknown column. Such a query prices nothing at ×3/2, and a pair under
-    /// it is priced at the served walk like any clear query (lane `p3fix`): a
-    /// mask that hides nothing is a clear query, whoever built it.
+/// What a step costs a seat: its own cost, or the fog price where either end is
+/// a column the seat has never seen (the module docs' "Fog").
+#[derive(Clone, Copy, Debug)]
+pub struct FogPrice<'a> {
+    fog: Fog<'a>,
+    numerator: i32,
+    denominator: i32,
+}
+
+impl<'a> FogPrice<'a> {
+    /// Every step at its own cost.
+    pub const CLEAR: FogPrice<'static> = FogPrice {
+        fog: Fog::Clear,
+        numerator: 1,
+        denominator: 1,
+    };
+
+    /// `fog`, at the multiplier `rules` state.
     #[must_use]
-    pub fn is_clear(self) -> bool {
-        match self {
-            Fog::Clear => true,
-            Fog::Unknown(mask) => !mask.contains(&true),
+    pub const fn of_rules(fog: Fog<'a>, rules: &crate::rules::RulesTable) -> FogPrice<'a> {
+        FogPrice {
+            fog,
+            numerator: rules.fog_cost_numerator(),
+            denominator: rules.fog_cost_denominator(),
         }
+    }
+
+    /// `fog`, at the multiplier `speed` carries.
+    #[must_use]
+    pub const fn of_speed(fog: Fog<'a>, speed: Speed) -> FogPrice<'a> {
+        FogPrice {
+            fog,
+            numerator: speed.fog_numerator,
+            denominator: speed.fog_denominator,
+        }
+    }
+
+    /// What the seat has never seen.
+    #[must_use]
+    pub const fn fog(self) -> Fog<'a> {
+        self.fog
+    }
+
+    /// The price of a step, or of an abstract edge, from `from` to `to` that
+    /// costs `cost`, and whether it is the fog price.
+    #[must_use]
+    pub fn step(self, from: Node, to: Node, cost: i32) -> (i32, bool) {
+        if self.fog.is_unknown(from) || self.fog.is_unknown(to) {
+            (fog_price(cost, self.numerator, self.denominator), true)
+        } else {
+            (cost, false)
+        }
+    }
+
+    /// The price of walking `route`, whether any step of it is at the fog
+    /// price, or `None` when a step on it is illegal. Each step priced is
+    /// counted in `visits`, as [`crate::pathing::search::route_cost`] counts.
+    fn walk(self, surface: &Surface, route: &[Node], visits: &mut Tally) -> Option<(i32, bool)> {
+        let mut total: i32 = 0;
+        let mut fogged = false;
+        for pair in route.windows(2) {
+            visits.bump();
+            let from = pair.first().copied()?;
+            let to = pair.get(1).copied()?;
+            let (cost, unseen) = self.step(from, to, surface.step_cost_between(from, to)?);
+            total = total.checked_add(cost)?;
+            fogged |= unseen;
+        }
+        Some((total, fogged))
     }
 }
 
 /// A travel estimate: item 61's three numbers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Estimate {
-    /// The summed abstract cost, in cost units.
+    /// The walk's summed cost, in cost units.
     pub cost: i32,
     /// `ceil(cost * 20 / cost_per_second)` — the tick the walker arrives on.
     pub ticks: i32,
     /// Abstract edges crossed. What the editor draws the polyline from.
     pub legs: u32,
-    /// Whether any edge on the route was priced through fog.
+    /// Whether any step of the walk was priced through fog.
     ///
     /// Not one of item 61's three numbers and not part of the estimate: it is
     /// how the caller knows to draw the leg dashed and label it a bound rather
@@ -257,8 +302,7 @@ pub fn ticks_for_cost(cost: i32, cost_per_second: i32) -> Option<i32> {
     i32::try_from(rounded / i64::from(cost_per_second)).ok()
 }
 
-/// Price one abstract edge under fog: integer `cost * numerator / denominator`,
-/// when either endpoint cell is unknown.
+/// Price one step under fog: integer `cost * numerator / denominator`.
 ///
 /// Item 61 spells the rule as integer `cost * 3 / 2` and bounds the result at
 /// **+50 % over the clear estimate**. Integer division in Rust truncates, so
@@ -303,14 +347,15 @@ pub fn fog_price(cost: i32, numerator: i32, denominator: i32) -> i32 {
 ///    render the leg as a bound rather than an ETA.
 ///
 /// Everything else item 61 fixes is unchanged: no route from the oracle before
-/// any search, `legs` as the abstract-edge count, fog at ×3/2 per abstract edge
-/// as integer `cost * 3 / 2`, and no cache. Two sentences of item 61 are
-/// amended, with the owner's approval of 2026-11-21: a clear query is priced
-/// at the walk the router serves, plus the allowance per extra route, rather
-/// than by the abstract search (the module docs' "A clear query" and "A
-/// chained walk is priced at its re-asks' bound"); and "never optimistic"
-/// counts from the tick that serves the route (the module docs' "The error
-/// contract").
+/// any search, `legs` as the abstract-edge count, fog at ×3/2 as integer
+/// `cost * 3 / 2`, and no cache. Two sentences of item 61 are amended, with the
+/// owner's approval of 2026-11-21: a query is priced at the walk the router
+/// serves, plus the allowance per extra route, rather than by the abstract
+/// search (the module docs' "The served walk" and "A chained walk is priced at
+/// its re-asks' bound"); and "never optimistic" counts from the tick that
+/// serves the route (the module docs' "The error contract"). And the fog price
+/// is on a step of that walk, not on an abstract edge (the module docs' "Fog";
+/// item 168 (10)).
 ///
 /// `fog_numerator` and `fog_denominator` come from the rules table, so the
 /// multiplier is data rather than a constant here (AGENTS.md §12).
@@ -340,47 +385,9 @@ pub fn estimate(
     if clusters.touch(start, goal).is_err() {
         return Ok(None);
     }
-    if fog.is_clear() {
-        return served(world, clusters, scratch, (start, goal), speed);
-    }
-    let Some(result) = abstract_search(world, clusters, scratch, start, goal, fog, speed)
-        .map_err(|Misfit| EstimateError::Misfit)?
-    else {
-        return Ok(None);
-    };
-    // The partial routes the walk can chain, bounded by its cost as
-    // `walk_cost`'s chain is ("The chain ends"): at least `PARTIAL_PROGRESS`
-    // cardinal steps a partial route, and the fogged cost is at least the
-    // clear abstract cost the chain starts from.
-    let fall = i64::from(PARTIAL_PROGRESS) * i64::from(world.costs().cheapest().get());
-    let links = i64::from(result.cost).div_euclid(fall);
-    let walk = ServedWalk {
-        cost: i64::from(result.cost),
-        partials: u32::try_from(links).map_err(|_| EstimateError::PastTicks { ticks: links })?,
-    };
-    // A walker with no speed walks nowhere: no estimate.
-    let Some(ticks) = ticks_of(walk, speed)? else {
-        return Ok(None);
-    };
-    Ok(Some(Estimate {
-        cost: result.cost,
-        ticks,
-        legs: result.legs,
-        fogged: result.fogged,
-    }))
-}
-
-/// A clear query's estimate: the walk the router serves, priced by
-/// [`walk_cost`]'s own chain (the module docs' "A clear query").
-fn served(
-    world: &Surface,
-    clusters: &Clusters,
-    scratch: &mut Scratch,
-    pair: (Node, Node),
-    speed: Speed,
-) -> Result<Option<Estimate>, EstimateError> {
     scratch.served_estimates.bump();
-    let walked = match served_walk(world, clusters, scratch, pair) {
+    let price = FogPrice::of_speed(fog, speed);
+    let walked = match served_walk(world, clusters, scratch, (start, goal), price) {
         Ok(walked) => walked,
         // Any `NoPath` is no route: the walker would be sealed in as well.
         Err(WalkError::NoPath(_)) => return Ok(None),
@@ -398,14 +405,14 @@ fn served(
         cost,
         ticks,
         legs: walked.legs,
-        fogged: false,
+        fogged: walked.fogged,
     }))
 }
 
 /// A served walk, as [`walk_cost`] prices it: its summed step costs, and how
 /// many partial routes it chained before the one that reached the goal.
-/// "Nearest" ranks by `cost`; [`walk_ticks`] turns it into the tick the walker
-/// arrives on, at the latest.
+/// "Nearest" ranks by `clear`; [`walk_ticks`] turns `cost` into the tick the
+/// walker arrives on, at the latest.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct ServedWalk {
     /// The walk's summed step costs.
@@ -413,6 +420,13 @@ pub struct ServedWalk {
     /// The partial routes before the last: each a re-ask the walker makes
     /// where one stops.
     pub partials: u32,
+    /// The walk's cost with every step at its own cost: what "nearest" ranks
+    /// by, so that an order told to a seat is the order a walk is chosen in.
+    /// [`ServedWalk::cost`] where the graph has no fog price.
+    pub clear: i64,
+    /// Whether any step of it is at the fog price ([`FogPrice`]), which makes
+    /// its cost an upper bound.
+    pub fogged: bool,
 }
 
 /// The tick a walker arrives on, at the latest, walking `walk` at `speed`:
@@ -484,7 +498,7 @@ impl From<PastTicks> for EstimateError {
     }
 }
 
-/// Why [`estimate`] priced no walk for a clear query that has a route.
+/// Why [`estimate`] priced no walk for a query that has a route.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EstimateError {
     /// The scratch handed in does not serve this surface and decomposition
@@ -574,7 +588,8 @@ impl std::error::Error for EstimateError {}
 /// A query that does not fall is [`WalkError::Stalled`], never a missing
 /// route. `tests/pathing.rs`'s `a_partial_route_chain_spends_its_abstract_cost`
 /// holds real chains to the fall, and this module's tests reach `Stalled`
-/// with a router that does not progress.
+/// with a router that does not progress. At a fog price a query is held to a
+/// fall of one: no such count bounds that chain, and its cost does.
 ///
 /// # Errors
 ///
@@ -590,27 +605,41 @@ pub fn walk_cost(
     scratch: &mut Scratch,
     pair: (Node, Node),
 ) -> Result<ServedWalk, Unanswered<WalkError>> {
-    if !scratch.serves(world, clusters) {
-        return Err(Unanswered::Misfit);
-    }
-    walk_cost_in(world, clusters, scratch, pair).map_err(Unanswered::Ran)
+    walk_cost_over(&Graph::clear(world, clusters), scratch, pair)
 }
 
-/// [`walk_cost`] in a scratch already held to [`Scratch::serves`]: behind
-/// that door or a resolver's, or the world's own inside a tick, which holds
-/// it to the graph as it opens (`World::begin_tick`).
+/// [`walk_cost`] over `graph`, at its fog price: the walk a unit of the seat
+/// whose graph it is would be served.
+///
+/// # Errors
+///
+/// As [`walk_cost`].
+pub fn walk_cost_over(
+    graph: &Graph<'_>,
+    scratch: &mut Scratch,
+    pair: (Node, Node),
+) -> Result<ServedWalk, Unanswered<WalkError>> {
+    if !scratch.serves(graph.surface, graph.clusters) {
+        return Err(Unanswered::Misfit);
+    }
+    walk_cost_in(graph, scratch, pair).map_err(Unanswered::Ran)
+}
+
+/// [`walk_cost`] over `graph`, at its fog price, in a scratch already held to
+/// [`Scratch::serves`]: behind that door or a resolver's, or the world's own
+/// inside a tick, which holds it to the graph as it opens
+/// (`World::begin_tick`).
 ///
 /// # Errors
 ///
 /// [`WalkError`], as [`walk_cost`] answers it.
 pub(crate) fn walk_cost_in(
-    world: &Surface,
-    clusters: &Clusters,
+    graph: &Graph<'_>,
     scratch: &mut Scratch,
-    (start, goal): (Node, Node),
+    pair: (Node, Node),
 ) -> Result<ServedWalk, WalkError> {
     scratch.walks.bump();
-    served_walk(world, clusters, scratch, (start, goal)).map(Walked::walk)
+    served_walk(graph.surface, graph.clusters, scratch, pair, graph.price).map(Walked::walk)
 }
 
 /// A served walk: its cost, and the abstract edges its first query crossed.
@@ -623,6 +652,10 @@ pub(crate) struct Walked {
     pub(crate) legs: u32,
     /// The partial routes chained before the last.
     pub(crate) partials: u32,
+    /// [`ServedWalk::clear`].
+    pub(crate) clear: i64,
+    /// [`ServedWalk::fogged`].
+    pub(crate) fogged: bool,
 }
 
 impl Walked {
@@ -631,26 +664,48 @@ impl Walked {
         ServedWalk {
             cost: self.cost,
             partials: self.partials,
+            clear: self.clear,
+            fogged: self.fogged,
         }
     }
 }
 
-/// [`walk_cost`] and a clear [`estimate`]'s one walk: [`walk_chain`] over the
-/// router's own function, in the scratch's own buffer, under no surcharge. In
-/// a scratch its caller has already held to [`Scratch::serves`].
+/// [`walk_cost`] and [`estimate`]'s one walk: [`walk_chain`] over the router's
+/// own function, in the scratch's own buffer, under no surcharge, on ground
+/// priced at `price`, each step of what it serves at that price too. In a scratch its caller has already held to
+/// [`Scratch::serves`].
 fn served_walk(
     world: &Surface,
     clusters: &Clusters,
     scratch: &mut Scratch,
     pair: (Node, Node),
+    price: FogPrice<'_>,
 ) -> Result<Walked, WalkError> {
     let mut served = core::mem::take(&mut scratch.served);
-    let cheapest = world.costs().cheapest();
-    let walked = walk_chain(pair, cheapest, &mut served, |pair, out| {
-        route_and_abstract(world, clusters, scratch, pair, Surcharge::NONE, out)
+    let terms = Terms::new(Surcharge::NONE, price, Closed::NONE);
+    let fall = least_fall(price, world.costs().cheapest());
+    // What the fog adds: at most half an `i32` cost a route, over the few
+    // routes a chain holds ([`max_partials`]), inside an `i64`.
+    let mut over: i64 = 0;
+    let mut fogged = false;
+    let walked = walk_chain(pair, fall, &mut served, |pair, out| {
+        let answer = route_and_abstract(world, clusters, scratch, pair, terms, out)?;
+        if matches!(price.fog(), Fog::Unknown(_)) {
+            let (cost, unseen) = price
+                .walk(world, out, &mut scratch.visits)
+                .ok_or(NoPath::Unpriced)?;
+            let (_, clear) = answer;
+            over += i64::from(cost) - i64::from(clear.cost);
+            fogged |= unseen;
+        }
+        Ok(answer)
     });
     scratch.served = served;
-    walked
+    walked.map(|walked| Walked {
+        cost: walked.cost + over,
+        fogged,
+        ..walked
+    })
 }
 
 /// Why [`walk_cost`] priced no walk.
@@ -659,9 +714,8 @@ pub enum WalkError {
     /// The router serves no route from where the walk stands: its reason,
     /// always one about the ground.
     NoPath(NoPath),
-    /// A partial route's next query did not fall by [`PARTIAL_PROGRESS`]
-    /// cardinal steps (`walk_cost`'s "The chain ends"): a router that broke
-    /// the argument the chain's end rests on. `partials` is how many partial
+    /// A partial route's next query did not fall as it must (`walk_cost`'s "The
+    /// chain ends"): a router that broke the argument the chain's end rests on. `partials` is how many partial
     /// routes the walk had chained.
     Stalled {
         /// The partial routes chained before the query that did not fall.
@@ -693,6 +747,20 @@ pub fn max_partials(surface: &Surface) -> u64 {
     most.div_euclid(fall)
 }
 
+/// The least the abstract cost of a walk's next query lies under its last one's,
+/// one partial route on ([`walk_cost`]'s "The chain ends"): what the route's
+/// steps cost at the least; or, with ground at the fog price on it, one. An
+/// abstract edge is priced whole by its two ends, so what is left of one from the
+/// column a route stops on may be at the fog price where the whole was not, and
+/// takes back part of the fall.
+fn least_fall(price: FogPrice<'_>, cheapest: core::num::NonZeroI32) -> i64 {
+    match price.fog() {
+        // At most `PARTIAL_PROGRESS` (a `u32`) times an `i32`: inside an `i64`.
+        Fog::Clear => i64::from(PARTIAL_PROGRESS) * i64::from(cheapest.get()),
+        Fog::Unknown(_) => 1,
+    }
+}
+
 /// The fall check guards this loop's end: pricing chains every partial route
 /// to the goal in one call, so it must know the chain ends. The walker runs
 /// no such loop: the router serves it one partial route, it walks it and asks
@@ -704,19 +772,16 @@ pub fn max_partials(surface: &Surface) -> u64 {
 /// [`walk_cost`]'s chain over `route` (the router, or a test's double), with
 /// the served buffer the caller took out of the scratch. The loop carries the
 /// last query's abstract cost and refuses a query that does not fall below it
-/// by [`PARTIAL_PROGRESS`] × `cheapest`, so it cannot run past that cost's
-/// fall: an `i32` cost, at least `PARTIAL_PROGRESS` units a partial route.
+/// by `fall` ([`least_fall`]), so it cannot run past that cost's fall.
 pub(crate) fn walk_chain<R>(
     (start, goal): (Node, Node),
-    cheapest: core::num::NonZeroI32,
+    fall: i64,
     served: &mut Vec<Node>,
     mut route: R,
 ) -> Result<Walked, WalkError>
 where
     R: FnMut((Node, Node), &mut Vec<Node>) -> Result<(AbstractResult, RouteOutcome), NoPath>,
 {
-    // At most `PARTIAL_PROGRESS` (a `u32`) times an `i32`: inside an `i64`.
-    let fall = i64::from(PARTIAL_PROGRESS) * i64::from(cheapest.get());
     let (first, mut outcome) = route((start, goal), served)?;
     let legs = first.legs;
     let mut left = i64::from(first.cost);
@@ -725,10 +790,10 @@ where
     while let Some(end) = outcome.rest {
         let (next, then) = route((end, goal), served)?;
         let now = i64::from(next.cost);
-        // The cost carried falls by at least `fall` a turn and starts at no
-        // more than `i32::MAX`, so this loop turns fewer than `i32::MAX /
-        // PARTIAL_PROGRESS` times, a `u32` count; the walk's summed cost,
-        // that many routes of at most `i32::MAX` each, fits an `i64`.
+        // The cost carried falls by at least `fall`, itself at least one, a
+        // turn and starts at no more than `i32::MAX`, so this loop turns at most
+        // that often, a `u32` count; the walk's summed cost, that many routes of
+        // at most `i32::MAX` each, fits an `i64`.
         if now < 0 || now > left.saturating_sub(fall) {
             return Err(WalkError::Stalled { partials });
         }
@@ -741,19 +806,20 @@ where
         cost: total,
         legs,
         partials,
+        clear: total,
+        fogged: false,
     })
 }
 
 #[cfg(test)]
 mod walk_tests {
-    use super::{AbstractResult, RouteOutcome, WalkError, walk_chain};
+    use super::{AbstractResult, PARTIAL_PROGRESS, RouteOutcome, WalkError, walk_chain};
     use crate::pathing::route::NoPath;
 
-    /// A cardinal step of ten units, the committed table's.
-    const TEN: core::num::NonZeroI32 = match core::num::NonZeroI32::new(10) {
-        Some(ten) => ten,
-        None => core::num::NonZeroI32::MIN,
-    };
+    /// The fall of steps of ten units, the committed table's.
+    fn ten() -> i64 {
+        10 * i64::from(PARTIAL_PROGRESS)
+    }
 
     fn answer(abstract_cost: i32, cost: i32, rest: Option<u32>) -> (AbstractResult, RouteOutcome) {
         (
@@ -777,7 +843,7 @@ mod walk_tests {
     fn a_router_that_does_not_progress_is_stalled_not_unreachable() {
         let mut served = Vec::new();
         let mut asked = 0_u32;
-        let answer_of = walk_chain((0, 9), TEN, &mut served, |_, _| {
+        let answer_of = walk_chain((0, 9), ten(), &mut served, |_, _| {
             asked += 1;
             Ok(answer(50_000, 10_230, Some(5)))
         });
@@ -785,7 +851,7 @@ mod walk_tests {
         assert_eq!(asked, 2, "the first query, then the one that did not fall");
         // One that falls once, then stops falling.
         let mut costs = [60_000, 49_000, 48_999].into_iter();
-        let falls_once = walk_chain((0, 9), TEN, &mut served, |_, _| {
+        let falls_once = walk_chain((0, 9), ten(), &mut served, |_, _| {
             Ok(answer(costs.next().unwrap_or(0), 10_230, Some(5)))
         });
         assert_eq!(falls_once, Err(WalkError::Stalled { partials: 1 }));
@@ -798,7 +864,7 @@ mod walk_tests {
     fn the_fall_is_counted_in_cardinal_steps() {
         let mut served = Vec::new();
         let mut costs = [60_000, 60_000 - 5_000].into_iter();
-        let short = walk_chain((0, 9), TEN, &mut served, |_, _| {
+        let short = walk_chain((0, 9), ten(), &mut served, |_, _| {
             Ok(answer(costs.next().unwrap_or(0), 10_230, Some(5)))
         });
         assert_eq!(short, Err(WalkError::Stalled { partials: 0 }));
@@ -815,7 +881,7 @@ mod walk_tests {
             (9_540, 9_540, None),
         ]
         .into_iter();
-        let walked = walk_chain((0, 9), TEN, &mut served, |_, _| {
+        let walked = walk_chain((0, 9), ten(), &mut served, |_, _| {
             let (a, c, rest) = turns.next().unwrap_or((0, 0, None));
             Ok(answer(a, c, rest))
         });
@@ -825,10 +891,12 @@ mod walk_tests {
                 cost: 30_000,
                 legs: 1,
                 partials: 2,
+                clear: 30_000,
+                fogged: false,
             }),
             "the three routes' costs, the first query's abstract edges and the two partials"
         );
-        let none = walk_chain((0, 9), TEN, &mut served, |_, _| Err(NoPath::Unreachable));
+        let none = walk_chain((0, 9), ten(), &mut served, |_, _| Err(NoPath::Unreachable));
         assert_eq!(none, Err(WalkError::NoPath(NoPath::Unreachable)));
     }
 }

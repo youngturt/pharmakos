@@ -188,10 +188,17 @@ const ROUTE_LIFT := 1.2
 const ATTACK_COLOUR := Color(1.0, 0.35, 0.25)
 const ATTACK_MARK_LIFT := 2.0
 const ATTACK_BEACON_LIFT := 11.0
+## The three grades of holdfast the view names (`view.rs`' `Grade`), for Install a rote's line
+## to say a rote that spares the seat's own units at all three as sparing them at every grade.
+const EVERY_GRADE: Array[String] = ["unkeyed", "vouched", "commissioned"]
 ## A Build target's mark: its colour, and how far over its anchor it floats, in voxels.
 ## PLACEHOLDER: the Build target marks — OWNER, at S6.
 const BUILD_COLOUR := Color(0.45, 0.9, 1.0)
 const BUILD_MARK_LIFT := 2.5
+
+## The body of an enemy gun the briefing remembers and the view does not: the briefing sends no look
+## of it. PLACEHOLDER: the remembered gun's look — OWNER, at M6's demo.
+const REMEMBERED_SIZE := Vector3(1.6, 2.4, 1.6)
 
 ## Menu item ids.
 const ITEM_GO := 1
@@ -228,6 +235,17 @@ const ITEM_VOUCH := 35
 ## the Stake, a branch on what was sent; each one row is the bridge's.
 const ITEM_COMMISSION := 36
 const ITEM_STRIKE := 37
+## Visit & change's underwrite (M4's surety): offered where the record or the text holds a hand
+## vouch and the view tells no pledge there yet, a branch on what was sent; its one row is the
+## bridge's.
+const ITEM_UNDERWRITE := 38
+## Visit & change's scan by hand (M6's tamp4b): offered where the text holds none at the Stake
+## yet; its one row is the bridge's.
+const ITEM_SCAN := 39
+## An enemy gun's or Stake's menu (M6's tamp4b): strip the gun, or the whole Stake, by hand. The
+## visit is the gateway's to compose, since which Stake a gun answers to is not on the view.
+const ITEM_STRIP_MACHINE := 40
+const ITEM_STRIP_STAKE := 41
 const ENTRY_LISTS := {ITEM_LIST_MANDATE: ["mandate", "mandates", "menu_mandate"], ITEM_LIST_ADD_TARGET: ["add_target", "blueprints", "menu_add_target"], ITEM_LIST_QUEUE: ["queue", "queue_blueprints", "menu_queue"], ITEM_LIST_ROTE: ["install_rote", "rotes", "menu_install_rote"]}
 ## A locked entry's sentence colour. PLACEHOLDER: the entry list's look — OWNER, at S6.
 const LOCKED_COLOUR := Color(0.65, 0.65, 0.65)
@@ -290,6 +308,14 @@ var _attack_label: Label
 ## mark over each named beacon the vista draws, placed every frame because the vista
 ## redraws its markers with every view. id -> Label3D for the named beacons.
 var _attack_marks: Node3D
+## The enemy guns the seat remembers and does not see now, drawn where this Lull's briefing says they
+## stood (M6's tamp4b), a mark a row, and that list as the bridge sent it.
+var _remembered_marks: Node3D
+var _remembered_guns: Array = []
+## The enemy Stakes but the cores the seat remembers and does not see now, drawn where this Lull's
+## briefing says they stood (known2), a mark a row, and that list as the bridge sent it.
+var _remembered_stake_marks: Node3D
+var _remembered_stakes: Array = []
 var _attack_beacons := {}
 var _build_label: Label
 ## The map's marks for the Build targets the text writes: a mark per target whose anchor can be
@@ -302,6 +328,27 @@ var _meter_answers := -1
 var _forecast: Label
 var _this_round: Label
 var _this_round_box: VBoxContainer
+var _units_out: Label
+var _units_out_box: VBoxContainer
+## The seat's own Steward's draft this Lull (M4's `draft2`): its words, Redraft and Last
+## round's orders.
+var _steward: Label
+var _redraft_button: Button
+var _last_round_button: Button
+## The seat's own Steward (M4's `stew1`): its words, its cards as the rule list draws them, Undo
+## and Save to your library.
+var _own_steward: Label
+var _own_steward_box: VBoxContainer
+var _doctrine_undo_button: Button
+var _doctrine_save_button: Button
+var _doctrine_popup: PopupPanel
+var _doctrine_name: LineEdit
+var _doctrine_title: LineEdit
+## The Steward's chips as last drawn, which a chip click opens the choice menu on.
+var _steward_chips: Array = []
+var _steward_rendering := -1
+## Why the Steward takes no edit, by name ("" when it takes one), as the bridge sent it.
+var _steward_blocked := ""
 var _chips: Label
 var _dormant: CheckBox
 ## Why the box's last click was refused, beside it (S3's `fixp`, P6b finding 9).
@@ -357,6 +404,11 @@ var _rule_slots: Array = []
 ## drawn from, the submenus built from it, and the setting a number field is open for.
 var _visit_beacon := ""
 var _visit_drawn := ""
+## The beacon the panel's heading is of (M5's study4b): its id, empty for a heading of anything
+## else, and the gateway's sentence of it once `get_beacon` answers. The panel is drawn again
+## from the view each frame, so the run, the book and the challenges move while it is open.
+var _heading_id := ""
+var _heading_prose := ""
 ## The view's pip for the beacon the visit menu is open for (S4's slice 2): true only where the
 ## view sent `entered` true. Vouch is offered on it unless the text already vouches there.
 var _visit_entered := false
@@ -364,6 +416,11 @@ var _visit_entered := false
 ## view sent one, its grade in force otherwise. Commission is offered on a record that holds a
 ## vouch and no commission, Strike on one that holds a commission.
 var _visit_record := ""
+## Whether the view told the Stake's pip at all (M4's surety): it is told only while no hand has
+## vouched the Stake, so a Vouched grade beside it is a ward's, no hand's.
+var _visit_told_entered := false
+## Whether the view told the Stake as a guarantor (M4's surety): no second Underwrite is offered.
+var _visit_underwritten := false
 var _visit_submenus: Array[PopupMenu] = []
 ## The entry list (S3's `fixp`, P6b finding 5): the vocabulary's mandates or blueprints, as the
 ## Visit & change row that opened it lists them, for the beacon the menu was open for.
@@ -644,6 +701,11 @@ func this_round_text() -> String:
 	return _this_round.text
 
 
+## The sentence of the units still out as drawn, "" while it is hidden.
+func units_out_text() -> String:
+	return _units_out.text if _units_out_box.visible else ""
+
+
 ## The chips as drawn, one line each.
 func chips_text() -> String:
 	return _chips.text
@@ -679,7 +741,9 @@ func refresh() -> void:
 func _process(_delta: float) -> void:
 	if bridge != null:
 		refresh()
+	_draw_heading()
 	_place_attack_marks()
+	_hide_memories_drawn()
 
 
 ## A press on the panel closes the map menus before any control takes it, so a menu is
@@ -764,7 +828,12 @@ func map_click(at: Vector2, alt: bool) -> bool:
 		_take_map_click()
 		_on_structure_clicked(structure, at)
 		return true
+	var gun := _enemy_gun_under(camera, at)
 	var vent := _vent_under(camera, at)
+	if not gun.is_empty() and _gun_is_nearer(camera, at, gun, vent):
+		_take_map_click()
+		_on_enemy_gun_clicked(gun, at)
+		return true
 	if not vent.is_empty():
 		_take_map_click()
 		_on_vent_clicked(vent, alt, at)
@@ -834,7 +903,8 @@ func _beacon_under(camera: Camera3D, at: Vector2) -> Dictionary:
 
 ## The structure of the seat's own nearest the click on screen, within PICK_PIXELS, as the vista
 ## draws them; empty when there is none. Menu routing, not a rule: the owner is the gateway's own
-## field on the view, as for a beacon, and another seat's structure is left to the ground pick.
+## field on the view, as for a beacon. An enemy's gun has its own pick, [method _enemy_gun_under];
+## any other structure is left to the ground pick.
 func _own_structure_under(camera: Camera3D, at: Vector2) -> Dictionary:
 	var best := {}
 	var best_distance := PICK_PIXELS
@@ -856,6 +926,7 @@ func _own_structure_under(camera: Camera3D, at: Vector2) -> Dictionary:
 func _on_structure_clicked(structure: Dictionary, at: Vector2) -> void:
 	var where: Vector3i = structure["at"]
 	_selector = ""
+	_heading_id = ""
 	_beacon_label.text = Strings.text("structure_heading", {"x": where.x, "y": where.y})
 	_menu_target = {"voxel": where}
 	_menu_targets = {}
@@ -867,6 +938,152 @@ func _on_structure_clicked(structure: Dictionary, at: Vector2) -> void:
 			_menu.add_item(Strings.text("menu_" + String(TURNS[index])), ITEM_TURN_FIRST + index)
 	_menu.position = Vector2i(at)
 	_menu.popup()
+
+
+## The enemy gun nearest the click on screen, within PICK_PIXELS: a structure of another seat's
+## the view draws an arc or a danger area on, which is the view's word that it is a gun, or one
+## the seat remembers; or a Stake the seat remembers (known2), which takes the click as a gun
+## does; empty when there is none. Each: `at`, the voxel named, `position`, `heading`, the
+## panel's words for it, and `whole`, whether only its whole Stake is offered: a core's own gun,
+## which is stripped with its Stake, or a remembered Stake.
+func _enemy_gun_under(camera: Camera3D, at: Vector2) -> Dictionary:
+	var guns := []
+	for structure in vista.structures():
+		if String(structure["owner"]) not in ["", vista.my_seat] and (structure["arc"] > 0 or structure["reach"] > 0):
+			var where: Vector3i = structure["at"]
+			guns.append({"at": where, "position": structure["position"], "heading": Strings.text("enemy_gun_heading", {"x": where.x, "y": where.y}), "whole": false})
+	for index in _remembered_guns.size():
+		var gun: Dictionary = _remembered_guns[index]
+		guns.append({"at": gun["at"], "position": _memory_middle(gun, _remembered_marks.get_child(index)), "heading": remembered_text(gun), "whole": String(gun["machine"]) == "core"})
+	for index in _remembered_stakes.size():
+		var stake: Dictionary = _remembered_stakes[index]
+		guns.append({"at": stake["at"], "position": _memory_middle(stake, _remembered_stake_marks.get_child(index)), "heading": remembered_stake_text(stake), "whole": true})
+	var best := {}
+	var best_distance := PICK_PIXELS
+	for gun in guns:
+		var where: Vector3 = gun["position"]
+		if camera.is_position_behind(where):
+			continue
+		var distance := camera.unproject_position(where).distance_to(at)
+		if distance <= best_distance:
+			best_distance = distance
+			best = gun
+	return best
+
+
+## Whether `gun` is at least as near the click on screen as `vent`, or there is no vent: zoomed
+## out, a gun's pick reaches over a vent beside it, whose menu must stay in reach.
+func _gun_is_nearer(camera: Camera3D, at: Vector2, gun: Dictionary, vent: Dictionary) -> bool:
+	if vent.is_empty():
+		return true
+	var away := func(where: Vector3) -> float: return camera.unproject_position(where).distance_to(at)
+	return away.call(gun["position"]) <= away.call(_world(vent["at"]))
+
+
+## A click on an enemy's gun offers to strip it, or its whole Stake, by hand (M6's tamp4b); on a
+## remembered Stake, the whole Stake (known2).
+func _on_enemy_gun_clicked(gun: Dictionary, at: Vector2) -> void:
+	_open_strip_menu(String(gun["heading"]), gun["at"], not gun["whole"], at)
+
+
+## The strip menu for an enemy's gun or Stake at `where`: the gun alone where `alone`, and the
+## whole Stake. What may be stripped, and by which visit, is the gateway's word and the Ledger's.
+func _open_strip_menu(heading: String, where: Vector3i, alone: bool, at: Vector2) -> void:
+	_selector = ""
+	_heading_id = ""
+	_beacon_label.text = heading
+	_menu_target = {"voxel": where}
+	_menu_targets = {}
+	_menu.clear()
+	if alone:
+		_menu.add_item(Strings.text("menu_strip_machine"), ITEM_STRIP_MACHINE)
+	_menu.add_item(Strings.text("menu_strip_its_stake" if alone else "menu_strip_this_stake"), ITEM_STRIP_STAKE)
+	_menu.position = Vector2i(at)
+	_menu.popup()
+
+
+## The words for an enemy gun the seat remembers: what it is, as the string table names the
+## machine the gateway sent (or the name sent, for one it has no words for), and its ages.
+static func remembered_text(gun: Dictionary) -> String:
+	var machine := "machine_" + String(gun["machine"])
+	return Strings.seen_words(Strings.text(machine) if Strings.TEXT.has(machine) else String(gun["machine"]), gun, false)
+
+
+## The words for an enemy Stake the seat remembers: its handle, as the gateway sent it, and its ages
+## (known2).
+static func remembered_stake_text(stake: Dictionary) -> String:
+	return Strings.seen_words(Strings.text("remembered_stake", {"name": String(stake["name"])}), stake, false)
+
+
+## Draws each enemy gun the seat remembers and does not see now, as the bridge sent them, where it
+## last stood with its words over it. The bridge sends none outside a Lull.
+func _draw_remembered(guns: Array) -> void:
+	if guns == _remembered_guns:
+		return
+	_remembered_guns = guns
+	_draw_memories(_remembered_marks, guns.map(func(gun: Dictionary) -> Node3D: return _remembered_gun(gun)))
+
+
+## Draws each enemy Stake, not a core, the seat remembers and does not see now, as the bridge sent
+## them, where it last stood with its words over it (known2). The bridge sends none outside a Lull.
+func _draw_remembered_stakes(stakes: Array) -> void:
+	if stakes == _remembered_stakes:
+		return
+	_remembered_stakes = stakes
+	_draw_memories(_remembered_stake_marks, stakes.map(func(stake: Dictionary) -> Node3D: return _remembered_stake(stake)))
+
+
+## The figure of a remembered gun: a plain body, in the look the vista gives what is remembered.
+func _remembered_gun(gun: Dictionary) -> Node3D:
+	var box := BoxMesh.new()
+	box.size = REMEMBERED_SIZE
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = vista.seat_colour(String(gun["owner"]))
+	box.material = paint
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	body.mesh = box
+	body.position = Vector3(0.0, REMEMBERED_SIZE.y * 0.5, 0.0)
+	var node := Node3D.new()
+	node.add_child(body)
+	vista.dress_remembered(node, gun)
+	(node.get_node("Words") as Label3D).text = remembered_text(gun)
+	return node
+
+
+## The figure of a remembered Stake: the vista's own.
+func _remembered_stake(stake: Dictionary) -> Node3D:
+	var row := stake.duplicate()
+	row.merge({"id": stake["name"], "kind": "beacon", "subtype": ""})
+	var node: Node3D = vista.remembered_figure(row)
+	(node.get_node("Words") as Label3D).text = remembered_stake_text(stake)
+	return node
+
+
+## Replaces the marks under `marks` with `figures`, one a memory in the order of its list.
+func _draw_memories(marks: Node3D, figures: Array) -> void:
+	for child in marks.get_children():
+		marks.remove_child(child)
+		child.queue_free()
+	for figure in figures:
+		marks.add_child(figure)
+	_hide_memories_drawn()
+
+
+## Hides each memory of the briefing's that the view remembers too, which the vista draws: a contact
+## both lists name is drawn once. Read each frame, since the view and the briefing come apart.
+func _hide_memories_drawn() -> void:
+	for drawn in [[_remembered_guns, _remembered_marks], [_remembered_stakes, _remembered_stake_marks]]:
+		for index in (drawn[0] as Array).size():
+			var row: Dictionary = drawn[0][index]
+			(drawn[1] as Node3D).get_child(index).visible = vista.remembered_at(String(row["owner"]), row["at"]) == null
+
+
+## The middle of the body drawn for the memory `row`, the vista's or `own`, its mark here: where a
+## click on it lands.
+func _memory_middle(row: Dictionary, own: Node3D) -> Vector3:
+	var drawn: Node3D = vista.remembered_at(String(row["owner"]), row["at"])
+	return ((drawn if drawn != null else own).get_node("Body") as Node3D).global_position
 
 
 ## The heat vent nearest the click on screen, within PICK_PIXELS, as the bridge lists the
@@ -892,6 +1109,7 @@ func _vent_under(camera: Camera3D, at: Vector2) -> Dictionary:
 ## (the P6a finding). Alt only puts the description first.
 func _on_vent_clicked(vent: Dictionary, alt: bool, at: Vector2) -> void:
 	_selector = ""
+	_heading_id = ""
 	_beacon_label.text = Strings.text("feature_vent", {"x": vent.get("x", ""), "y": vent.get("y", "")})
 	_menu_target = {}
 	_menu_targets = {}
@@ -914,16 +1132,18 @@ static func vent_choices(vent_id: String, alt: bool) -> Array:
 
 func _on_beacon_clicked(beacon: Dictionary, alt: bool, at: Vector2) -> void:
 	# Menu routing, not a rule: the owner is the gateway's own field on the view, and the
-	# map route surface's menu is for the seat's own beacons (spec section 13). A visit
-	# to another seat's beacon is the verifier's E0401 if it is ever written by hand.
+	# map route surface's menu is for the seat's own beacons (spec section 13). Another seat's
+	# offers the one visit a commander makes there, the strip (M6's tamp4b).
 	if String(beacon["owner"]) != vista.my_seat:
-		_say_local("status_not_yours", {})
+		_open_strip_menu(beacon_panel(beacon, ""), beacon["at"], false, at)
 		return
 	var id := String(beacon["id"])
 	# The click maps onto get_beacon through the beacon's `b_NN` id (t16a notes section B,
 	# "T19" (4)); its description heads the panel while the menu is open.
 	bridge.editor_describe_beacon(id)
-	_beacon_label.text = beacon_heading(beacon)
+	_heading_id = id
+	_heading_prose = ""
+	_beacon_label.text = beacon_panel(beacon, "")
 	# The target choice is in the menu every time (the P6a finding): this beacon, or a
 	# selector chosen when the step starts. Alt held pre-selects the nearest own beacon.
 	_selector = SELECTORS[0] if alt else ""
@@ -940,6 +1160,10 @@ func _on_beacon_clicked(beacon: Dictionary, alt: bool, at: Vector2) -> void:
 	_menu.add_separator()
 	_visit_beacon = id
 	_visit_entered = beacon.get("entered", false) == true
+	# The pip is told only while no hand has vouched the Stake (`ViewEntity.entered`), so a
+	# grade of Vouched beside it, a ward's, is no hand vouch on the record.
+	_visit_told_entered = beacon.has("entered")
+	_visit_underwritten = beacon.get("underwritten", false) == true
 	_visit_record = String(beacon.get("pressed", beacon.get("grade", "")))
 	_visit_drawn = ""
 	_fill_visit_menu(bridge.editor_state())
@@ -963,7 +1187,43 @@ static func beacon_heading(beacon: Dictionary) -> String:
 		said = Strings.text("beacon_holdfast_pressed", {"said": said, "pressed": Strings.text("holdfast_grade_" + String(beacon["pressed"]))})
 	if beacon.has("entered"):
 		said = Strings.text("beacon_holdfast_entered" if beacon["entered"] == true else "beacon_holdfast_not_entered", {"said": said})
+	# A surety as sent (M4): a guarantor's words, or a ward's with its guarantors' names joined.
+	if beacon.get("underwritten", false) == true:
+		said = Strings.text("beacon_holdfast_guarantor", {"said": said})
+	elif beacon.has("guarantors"):
+		said = Strings.text("beacon_holdfast_ward", {"said": said, "guarantors": ", ".join(PackedStringArray(beacon["guarantors"]))})
+	# Tampering as sent (M6's tamp4a): told of the seat's own Stake alone.
+	if beacon.get("in_doubt", false) == true:
+		said = Strings.text("beacon_in_doubt", {"said": said})
+	if beacon.get("stripped", false) == true:
+		said = Strings.text("beacon_stripped", {"said": said})
+	# Out of touch, in a Push (M7's sense4-own): its last report's age as sent.
+	if beacon.has("last_report"):
+		said = Strings.text("beacon_last_report", {"said": said, "age": beacon["last_report"]["age"]})
 	return said
+
+
+## The beacon panel (M5's study4b): the beacon's heading with its holdfast, the gateway's sentence
+## of it when one came (`prose`, "" while none has), and a Stake's study as sent, each witness on
+## its own line. Every line is drawn from what was sent; nothing here works one out.
+static func beacon_panel(beacon: Dictionary, prose: String) -> String:
+	var lines := PackedStringArray([beacon_heading(beacon)])
+	if prose != "":
+		lines.append(prose)
+	if beacon.has("study"):
+		lines.append_array(Strings.study_lines(beacon["study"]))
+	return "\n".join(lines)
+
+
+## The panel of the beacon `_heading_id` names, as the view draws it now; nothing while the
+## heading is of anything else. A beacon the view no longer draws keeps its id's heading.
+func _draw_heading() -> void:
+	if _heading_id == "" or vista == null:
+		return
+	var beacon: Dictionary = vista.beacon_of(_heading_id)
+	var said := beacon_panel(beacon if not beacon.is_empty() else {"id": _heading_id}, _heading_prose)
+	if _beacon_label.text != said:
+		_beacon_label.text = said
 
 
 func _on_ground_clicked(at: Vector3i, where: Vector2) -> void:
@@ -971,6 +1231,7 @@ func _on_ground_clicked(at: Vector3i, where: Vector2) -> void:
 	_menu_targets = {}
 	_menu_ghost_at = null
 	_selector = ""
+	_heading_id = ""
 	_beacon_label.text = ""
 	# The ghost for this click: the draft with a beacon patched in here, checked by QUICK.
 	var asked: bool = bridge.editor_preview_place(at)
@@ -1027,6 +1288,12 @@ func _on_menu(id: int) -> void:
 	if id == ITEM_STRIKE:
 		bridge.editor_visit_row(_visit_beacon, "strike", 0)
 		return
+	if id == ITEM_UNDERWRITE:
+		bridge.editor_visit_row(_visit_beacon, "underwrite", 0)
+		return
+	if id == ITEM_SCAN:
+		bridge.editor_visit_row(_visit_beacon, "scan", 0)
+		return
 	var target := _menu_target.duplicate()
 	if _selector != "":
 		target = {"selector": _selector}
@@ -1039,6 +1306,10 @@ func _on_menu(id: int) -> void:
 			act("recycle_structure", target)
 		ITEM_TURN_FIRST, ITEM_TURN_FIRST + 1, ITEM_TURN_FIRST + 2, ITEM_TURN_FIRST + 3:
 			act(String(TURNS[id - ITEM_TURN_FIRST]), target)
+		ITEM_STRIP_MACHINE:
+			act("strip_machine", target)
+		ITEM_STRIP_STAKE:
+			act("strip_stake", target)
 		ITEM_PLACE:
 			act("place", target)
 		ITEM_COVER, ITEM_COVER_NEAREST:
@@ -1077,8 +1348,11 @@ func _draw_state(state: Dictionary) -> void:
 	_undo_button.disabled = depth is int and depth == 0
 	_undo_button.tooltip_text = "" if depth is int else Values.unreadable_text(Strings.text("value_undo_depth"), depth)
 	_new_button.disabled = not open
-	if state.get("beacon_prose", "") != "":
-		_beacon_label.text = String(state["beacon_prose"])
+	# The gateway's sentence of the beacon clicked joins its panel; the bridge drops it at the next
+	# click, so it is never another beacon's.
+	if _heading_id != "":
+		_heading_prose = String(state.get("beacon_prose", ""))
+		_draw_heading()
 	_draw_notes(state)
 	_draw_drafts(state.get("drafts", []))
 	_draw_route(state.get("route", {}), state.get("has_text", false), unchecked_text(state, "route"))
@@ -1089,7 +1363,16 @@ func _draw_state(state: Dictionary) -> void:
 	_draw_number_field(state.get("field", {}))
 	_fill_visit_menu(state)
 	_draw_this_round(String(state.get("this_round", "")))
+	_draw_units_out(String(state.get("units_out", "")))
+	var steward: Dictionary = state.get("steward_draft", {})
+	_steward.text = steward_text(steward)
+	_steward.accessibility_name = _steward.text
+	_redraft_button.disabled = not open
+	_last_round_button.disabled = not open or not steward.get("last_round_listed", false)
+	_draw_own_steward(state.get("own_steward", {}))
 	_draw_chips(state.get("chips", []), state.get("chips_current", false), state.get("has_text", false), unchecked_text(state, "chips"))
+	_draw_remembered(state.get("remembered_guns", []))
+	_draw_remembered_stakes(state.get("remembered_stakes", []))
 	_draw_attack(state.get("attack_targets", []))
 	_draw_build(state.get("build_targets", []), state.get("planned_turns", []))
 	_draw_dormant(state.get("dormant", {}))
@@ -1209,6 +1492,14 @@ func _draw_this_round(sentence: String) -> void:
 	_this_round.text = sentence
 	_this_round.accessibility_name = sentence
 	_this_round_box.visible = sentence != ""
+
+
+## The gateway's sentence of the seat's units still out, in a Lull; hidden where it told none
+## (M7's sense4-own).
+func _draw_units_out(sentence: String) -> void:
+	_units_out.text = sentence
+	_units_out.accessibility_name = sentence
+	_units_out_box.visible = sentence != ""
 
 
 ## One line per chip, each put together from the gateway's answer through strings.gd's
@@ -1553,11 +1844,7 @@ func _on_rule_chip(index: int) -> void:
 			_choice_chip = named
 			_choice_menu.clear()
 			# Drawn by the gateway's titles; the value sent is its own JSON, beside the title.
-			var values: PackedStringArray = chip.get("values", PackedStringArray())
-			var titles: PackedStringArray = chip.get("titles", PackedStringArray())
-			for which in values.size():
-				_choice_menu.add_radio_check_item(titles[which], which)
-				_choice_menu.set_item_checked(which, values[which] == String(chip.get("value_json", "")))
+			fill_choice(_choice_menu, chip, "")
 			_choice_menu.position = Vector2i(get_viewport().get_mouse_position())
 			_choice_menu.popup()
 		"pick":
@@ -1649,10 +1936,18 @@ func _fill_visit_menu(state: Dictionary) -> void:
 	var planned_commission := (state.get("planned_commissions", []) as Array).has(_visit_beacon)
 	var planned_strike := (state.get("planned_strikes", []) as Array).has(_visit_beacon)
 	var on_roll := _visit_record == "commissioned"
-	var vouched := _visit_record == "vouched" or on_roll or planned_vouch
+	var vouched := (_visit_record == "vouched" and not _visit_told_entered) or on_roll or planned_vouch
 	var commission := vouched and (not on_roll or planned_strike) and not planned_commission
 	var strike := (on_roll or planned_commission) and not planned_strike
-	var drawn := var_to_str([_visit_beacon, vouch, commission, strike, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
+	# Underwrite where the record or the text holds a hand vouch, unless the view says the Stake
+	# is a guarantor already or the text underwrites it already (M4's surety). The Ledger rules
+	# the pledge (`E0523`, `W0507`).
+	var planned_underwrite := (state.get("planned_underwrites", []) as Array).has(_visit_beacon)
+	var underwrite := vouched and not _visit_underwritten and not planned_underwrite
+	# A scan by hand mends what was stripped and ends a doubt (M6): offered at any Stake the text
+	# does not scan yet, since a scan of one in no doubt tells the seat so.
+	var scan := not (state.get("planned_scans", []) as Array).has(_visit_beacon)
+	var drawn := var_to_str([_visit_beacon, vouch, commission, strike, underwrite, scan, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
 	if drawn == _visit_drawn:
 		return
 	_visit_drawn = drawn
@@ -1700,6 +1995,10 @@ func _fill_visit_menu(state: Dictionary) -> void:
 		_visit_menu.add_item(Strings.text("menu_commission"), ITEM_COMMISSION)
 	if strike:
 		_visit_menu.add_item(Strings.text("menu_strike"), ITEM_STRIKE)
+	if underwrite:
+		_visit_menu.add_item(Strings.text("menu_underwrite"), ITEM_UNDERWRITE)
+	if scan:
+		_visit_menu.add_item(Strings.text("menu_scan"), ITEM_SCAN)
 
 
 ## The id of a list submenu's clear item; its entry lines take the ids after it.
@@ -1752,11 +2051,7 @@ func _setting_row(settings: PopupMenu, which: int, setting: Dictionary) -> void:
 			opaque(values)
 			settings.add_child(values)
 			settings.add_submenu_node_item(title, values)
-			var listed: PackedStringArray = setting.get("values", PackedStringArray())
-			var titles: PackedStringArray = setting.get("titles", PackedStringArray())
-			for value in listed.size():
-				values.add_radio_check_item(Strings.text("menu_setting_value", {"value": titles[value]}), value)
-				values.set_item_checked(value, listed[value] == String(setting.get("value_json", "")))
+			fill_choice(values, setting, "menu_setting_value")
 			var pointer := String(setting.get("pointer", ""))
 			values.id_pressed.connect(func(value: int) -> void: _on_setting_choice(which, pointer, value))
 		"number":
@@ -1771,6 +2066,29 @@ func _setting_row(settings: PopupMenu, which: int, setting: Dictionary) -> void:
 			if cause != "":
 				said = Strings.text("menu_setting_unreadable", {"said": said, "cause": cause})
 			settings.set_item_tooltip(settings.item_count - 1, said)
+
+
+## A choice's values in `menu`, as sent: each by its title (through `row`, a string-table row
+## taking `{value}`, when one is named), the value held checked, and a value the gateway locked
+## (M5's study2; `locked` and `locks`, one per value) greyed with its reason and its lock's kind
+## as its tooltip, never hidden. Whether a value is locked is the gateway's; the bridge refuses a
+## pick of one too (`RuleEditRefusal::Locked`).
+static func fill_choice(menu: PopupMenu, chip: Dictionary, row: String) -> void:
+	var values: PackedStringArray = chip.get("values", PackedStringArray())
+	var titles: PackedStringArray = chip.get("titles", PackedStringArray())
+	var locked: PackedStringArray = chip.get("locked", PackedStringArray())
+	var locks: PackedStringArray = chip.get("locks", PackedStringArray())
+	for which in values.size():
+		var title := Strings.text(row, {"value": titles[which]}) if row != "" else titles[which]
+		var reason := locked[which] if which < locked.size() else ""
+		if reason != "":
+			title = Strings.text("choice_locked", {"title": title})
+		menu.add_radio_check_item(title, which)
+		menu.set_item_checked(menu.get_item_index(which), values[which] == String(chip.get("value_json", "")))
+		if reason != "":
+			var index := menu.get_item_index(which)
+			menu.set_item_disabled(index, true)
+			menu.set_item_tooltip(index, Strings.locked_tooltip(reason, locks[which] if which < locks.size() else ""))
 
 
 ## A setting's value now as the menu says it, in the gateway's words: a number's `value_text` in
@@ -1885,11 +2203,21 @@ func _entry(entry: Dictionary, which: int) -> Control:
 	pick.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pick.custom_minimum_size = Vector2(PANEL_WIDTH - 40.0, 0)
 	row.add_child(pick)
+	var spares := spares_text(entry)
+	if spares != "":
+		var said := Label.new()
+		said.name = "Spares"
+		said.text = spares
+		said.accessibility_name = spares
+		said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		said.custom_minimum_size = Vector2(PANEL_WIDTH - 40.0, 0)
+		row.add_child(said)
 	var locked := String(entry.get("locked", ""))
 	if locked != "":
 		pick.disabled = true
 		var why := Label.new()
 		why.text = Strings.text("menu_entry_locked", {"locked": locked})
+		pick.tooltip_text = Strings.locked_tooltip(locked, String(entry.get("lock", "")))
 		why.accessibility_name = why.text
 		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		why.custom_minimum_size = Vector2(PANEL_WIDTH - 40.0, 0)
@@ -1999,6 +2327,9 @@ func _draw_number_field(field: Dictionary) -> void:
 
 
 func _on_choice(which: int) -> void:
+	if _choice_chip.get("steward", false):
+		bridge.editor_steward_choose(int(_choice_chip.get("index", -1)), int(_choice_chip.get("revision", -1)), String(_choice_chip.get("pointer", "")), which)
+		return
 	bridge.editor_choose(int(_choice_chip.get("index", -1)), int(_choice_chip.get("revision", -1)), String(_choice_chip.get("pointer", "")), which)
 
 
@@ -2065,6 +2396,133 @@ func _draw_notes(state: Dictionary) -> void:
 	var stored := int(state.get("notes_saved", -1))
 	if stored >= 0:
 		_notes_status.text = Strings.text("status_notes_saved", {"detail": stored})
+
+
+## The seat's own Steward (M4's `stew1`), as the bridge's `own_steward`: its words, its cards
+## drawn by `RuleList.fill_steward`, and Undo and Save, each taking a click only while the bridge
+## says the Steward takes an edit. Nothing here reads a card: the words and the chips are sent.
+func _draw_own_steward(steward: Dictionary) -> void:
+	_own_steward.text = own_steward_text(steward)
+	_own_steward.accessibility_name = _own_steward.text
+	var editable: bool = steward.get("editable", false)
+	var rendered := int(steward.get("rendering", -1))
+	if rendered != _steward_rendering and _choice_chip.get("steward", false):
+		_choice_menu.hide()
+	_steward_rendering = rendered
+	_steward_chips = steward.get("chips", [])
+	_steward_blocked = String(steward.get("blocked", ""))
+	RuleList.fill_steward(_own_steward_box, steward, Callable(self, "_on_steward_chip"), Callable(self, "_on_steward_card"))
+	_doctrine_undo_button.disabled = not editable or not steward.get("undoable", false)
+	_doctrine_save_button.disabled = String(steward.get("state", "")) != "read" or String(steward.get("blocked", "")) == "shut"
+
+
+## The Steward's words, by the state the bridge sent.
+static func own_steward_text(steward: Dictionary) -> String:
+	var state := String(steward.get("state", ""))
+	match state:
+		"unread":
+			return Strings.text("own_steward_unread")
+		"none":
+			return Strings.text("own_steward_none", {"detail": steward.get("said", "")})
+		"read":
+			return Strings.text("own_steward_read", {"title": steward.get("title", ""), "doctrine": steward.get("doctrine_id", "")})
+		"failed":
+			return Strings.text("own_steward_" + String(steward.get("failed", "")), {"detail": steward.get("detail", "")})
+	return Strings.text("own_steward_not_drawn", {"detail": state})
+
+
+## A click on one of the Steward's chips: the choice menu on its values, by the gateway's titles.
+func _on_steward_chip(index: int) -> void:
+	# No menu opens while the Steward takes no edit: the bridge's reason is said instead.
+	if _steward_blocked != "":
+		_say_local("status_rule_refused_" + _steward_blocked, {})
+		return
+	if index < 0 or index >= _steward_chips.size():
+		_say_local("status_rule_refused_no_such_chip", {})
+		return
+	var chip: Dictionary = _steward_chips[index]
+	_choice_chip = {"index": index, "revision": _steward_rendering, "pointer": String(chip.get("pointer", "")), "steward": true}
+	_choice_menu.clear()
+	fill_choice(_choice_menu, chip, "")
+	_choice_menu.position = Vector2i(get_viewport().get_mouse_position())
+	_choice_menu.popup()
+
+
+## A card's control: the bridge composes the patch from the gateway's pointers.
+func _on_steward_card(card: int, pointer: String, rendering: int, edit: String) -> void:
+	bridge.editor_steward_card(card, pointer, rendering, edit)
+
+
+## Save your Steward to your library: a name and a title asked here; whether each is one, and
+## whether the library takes the doctrine, are the gateway's.
+func _on_save_doctrine() -> void:
+	if _doctrine_popup == null:
+		_doctrine_popup = PopupPanel.new()
+		opaque(_doctrine_popup)
+		var box := VBoxContainer.new()
+		var heading := Label.new()
+		heading.text = Strings.text("doctrine_save_heading")
+		box.add_child(heading)
+		var name_label := Label.new()
+		name_label.text = Strings.text("doctrine_save_name")
+		box.add_child(name_label)
+		_doctrine_name = LineEdit.new()
+		_doctrine_name.custom_minimum_size = Vector2(240, 0)
+		_doctrine_name.accessibility_name = name_label.text
+		box.add_child(_doctrine_name)
+		var title_label := Label.new()
+		title_label.text = Strings.text("doctrine_save_title")
+		box.add_child(title_label)
+		_doctrine_title = LineEdit.new()
+		_doctrine_title.custom_minimum_size = Vector2(240, 0)
+		_doctrine_title.accessibility_name = title_label.text
+		_doctrine_title.text_submitted.connect(func(_typed: String) -> void: _send_doctrine_name())
+		box.add_child(_doctrine_title)
+		var save := Button.new()
+		save.text = Strings.text("doctrine_save_button")
+		save.pressed.connect(_send_doctrine_name)
+		box.add_child(save)
+		_doctrine_popup.add_child(box)
+		add_child(_doctrine_popup)
+	_doctrine_name.text = ""
+	_doctrine_title.text = ""
+	_doctrine_popup.position = Vector2i(get_viewport().get_mouse_position())
+	_doctrine_popup.popup()
+	_doctrine_name.grab_focus()
+
+
+## The name and title typed, sent as typed.
+func _send_doctrine_name() -> void:
+	_doctrine_popup.hide()
+	bridge.editor_save_doctrine(_doctrine_name.text, _doctrine_title.text)
+
+
+## The seat's own Steward's draft this Lull (M4's `draft2`), as the bridge's `steward_draft`
+## key sends it, in words: the doctrine it played and, one line a part in the gateway's order,
+## the card that wrote the part and its line, each as sent; the gateway's sentence when the
+## Steward drafted nothing; a read that did not come in its own words, as the template list's.
+## Its `opens` is the lobby's switch: `blank` says rounds open with no text.
+## It decides nothing: the draft's text is on screen, checked by the gateway.
+## A state this build has no words for is drawn as the bridge's refusal and logged. Static, so the
+## client check draws it from a fixture with no host.
+static func steward_text(draft: Dictionary) -> String:
+	var state := String(draft.get("state", ""))
+	match state:
+		"unread":
+			return Strings.text("steward_unread")
+		"undrafted":
+			return Strings.text("steward_undrafted", {"detail": draft.get("said", "")})
+		"failed":
+			return Strings.text("steward_" + String(draft.get("failed", "")), {"detail": draft.get("detail", "")})
+		"drafted":
+			var lines: PackedStringArray = [Strings.text("steward_drafted", {"doctrine": draft.get("doctrine_id", "")})]
+			if String(draft.get("opens", "")) == "blank":
+				lines.append(Strings.text("steward_switched_off"))
+			for part in draft.get("parts", []):
+				lines.append(Strings.text("steward_part", {"card": part.get("card", ""), "line": part.get("line", "")}))
+			return "\n".join(lines)
+	push_error("the bridge sent the Steward's draft in a state this build has no words for: %s" % state)
+	return Strings.text("steward_not_drawn", {"detail": state})
 
 
 func _draw_drafts(drafts: Array) -> void:
@@ -2228,8 +2686,12 @@ func _draw_build(targets: Array, turns: Array = []) -> void:
 			_box_outline(boxes, target["box_min"], target["box_max"])
 		# A planned structure that fires on an arc gets its arc drawn from the facing the file
 		# writes and the reach the vocabulary sends for its blueprint (decisions-log item 256).
+		# A planned gun with no arc gets its danger area drawn from the reach and blast the
+		# vocabulary sends for its blueprint (decisions-log item 307).
 		if at != null:
-			vista.planned_arc(boxes, _world(at), target.get("facing"), _arc_reach_of(String(target.get("blueprint", ""))))
+			var blueprint := String(target.get("blueprint", ""))
+			vista.planned_arc(boxes, _world(at), target.get("facing"), _blueprint_value(blueprint, "arc_reach"))
+			vista.planned_danger(boxes, _world(at), _blueprint_value(blueprint, "reach"), _blueprint_value(blueprint, "blast"))
 	# Each turn the file writes draws the arc it would leave: at the Sentry standing on its
 	# tower's column, with the reach the view draws on it (decisions-log item 256).
 	for turn in turns:
@@ -2238,13 +2700,33 @@ func _draw_build(targets: Array, turns: Array = []) -> void:
 	_build_label.accessibility_name = _build_label.text
 
 
-## The arc reach the vocabulary sends for blueprint `id`, as sent; null for a blueprint the
-## vocabulary sends none for, or does not list.
-func _arc_reach_of(id: String) -> Variant:
+## The value under `key` the vocabulary sends for blueprint `id` (`arc_reach`, `reach`,
+## `blast`), as sent; null for a blueprint the vocabulary sends none for, or does not list.
+func _blueprint_value(id: String, key: String) -> Variant:
 	for entry in _vocabulary.get("blueprints", []):
 		if String(entry.get("name", "")) == id:
-			return entry.get("arc_reach")
+			return entry.get(key)
 	return null
+
+
+## What Install a rote's list says under a rote's title (decisions-log item 307): the grades of
+## holdfast in force at which the rote spares the seat's own units, as the vocabulary sent them and
+## in its order, in the string table's words; "every grade" where it sent all three of the view's
+## grades, the line for none where it sent none, and nothing for an entry it sent no `spares` on.
+## The grades are named, never ranked; whether a rote spares them is the verifier's
+## (`may_fire_on_its_own`).
+static func spares_text(entry: Dictionary) -> String:
+	if not entry.has("spares"):
+		return ""
+	var grades: Array = entry["spares"]
+	if grades.is_empty():
+		return Strings.text("rote_spares_none")
+	if EVERY_GRADE.all(func(grade: String) -> bool: return grades.has(grade)):
+		return Strings.text("rote_spares_every")
+	var names := PackedStringArray()
+	for grade in grades:
+		names.append(Strings.text("holdfast_grade_" + String(grade)))
+	return Strings.text("rote_spares", {"grades": ", ".join(names)})
 
 
 ## The outline of the box whose corners are the voxels `low` and `high` (inclusive, as written,
@@ -2400,6 +2882,27 @@ func _build_panel() -> void:
 	_heading(column, "chips_heading")
 	_chips = _label(column)
 
+	# The Steward's draft (M4's `draft2`), below the checks and the route for the same reason.
+	_heading(column, "steward_heading")
+	_steward = _label(column)
+	var steward_buttons := HBoxContainer.new()
+	column.add_child(steward_buttons)
+	_redraft_button = _button(steward_buttons, "redraft", func() -> void: bridge.editor_redraft())
+	_redraft_button.tooltip_text = Strings.text("redraft_hint")
+	_last_round_button = _button(steward_buttons, "last_round", func() -> void: bridge.editor_open_last_round())
+	_last_round_button.tooltip_text = Strings.text("last_round_hint")
+
+	# The seat's own Steward (M4's `stew1`), under its draft: the cards the draft came from.
+	_heading(column, "own_steward_heading")
+	_own_steward = _label(column)
+	_own_steward_box = VBoxContainer.new()
+	column.add_child(_own_steward_box)
+	var doctrine_buttons := HBoxContainer.new()
+	column.add_child(doctrine_buttons)
+	_doctrine_undo_button = _button(doctrine_buttons, "doctrine_undo", func() -> void: bridge.editor_doctrine_undo())
+	_doctrine_save_button = _button(doctrine_buttons, "doctrine_save", _on_save_doctrine)
+	_doctrine_save_button.tooltip_text = Strings.text("doctrine_save_hint")
+
 	# Below the checks and the route, so the rows and their Fix buttons keep their place at
 	# the panel's top (F1's first-click check clicks them unscrolled).
 	_this_round_box = VBoxContainer.new()
@@ -2407,6 +2910,11 @@ func _build_panel() -> void:
 	column.add_child(_this_round_box)
 	_heading(_this_round_box, "this_round_heading")
 	_this_round = _label(_this_round_box)
+	_units_out_box = VBoxContainer.new()
+	_units_out_box.visible = false
+	column.add_child(_units_out_box)
+	_heading(_units_out_box, "units_out_heading")
+	_units_out = _label(_units_out_box)
 
 	_heading(column, "forecast_heading")
 	_forecast = _label(column)
@@ -2558,6 +3066,10 @@ func _build_map_nodes() -> void:
 	vista.add_child(_route_labels)
 	_attack_marks = Node3D.new()
 	vista.add_child(_attack_marks)
+	_remembered_marks = Node3D.new()
+	vista.add_child(_remembered_marks)
+	_remembered_stake_marks = Node3D.new()
+	vista.add_child(_remembered_stake_marks)
 	_build_marks = Node3D.new()
 	vista.add_child(_build_marks)
 	_build_boxes = MeshInstance3D.new()

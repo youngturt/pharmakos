@@ -18,19 +18,18 @@
 //!
 //! | Restated in the bench | From | Held by |
 //! |---|---|---|
-//! | `quick::fixture_scope`, `map_scope`, `short_scope`, `sight_scope`, `cable_scope`, `net_scope` | `crates/verifier/tests/verifier.rs`'s namesakes | `every_case_under_the_bench_fixture_is_its_committed_report` |
+//! | `quick::fixture_scope`, `map_scope`, `short_scope`, `sight_scope`, `cable_scope`, `net_scope`, `surety_scope` | `crates/verifier/tests/verifier.rs`'s namesakes | `every_case_under_the_bench_fixture_is_its_committed_report` |
 //! | `quick::fixture_snapshot`, `segment_snapshot`, `net_snapshot` | the same file's namesakes | the same test |
-//! | `quick::MAP_CASES`, `SHORT_CASES`, `SEGMENT_CASES`, `SIGHT_CASES`, `CABLE_CASES`, `NET_CASES` | the same file's namesakes | the same test |
+//! | `quick::MAP_CASES`, `SHORT_CASES`, `SEGMENT_CASES`, `SIGHT_CASES`, `CABLE_CASES`, `NET_CASES`, `SURETY_CASES` | the same file's namesakes | the same test |
 //! | `quick::Fixture` (its scope and snapshot fields, `committed`, `scope_for`, `snapshot_for`, `report`) | the same file's case-to-fixture routing | the same test |
 //! | `decision::hosted_budget_playbook` | `crates/verifier/tests/cases/budget_128.json` with its anchors named by role | `a_short_hosted_match_seals_every_seat_at_the_budget_and_pairs_its_decision_ticks`, and the unit test `the_hosted_playbook_is_the_budget_case_named_by_role` |
-//! | `g3::sight`'s `seen_by` (the sensor walk under `RadiusOnly`) | `crates/sim/src/world/combat.rs`'s private `World::seen_by` | none can reach a private item; the probe names it in its notice as a restatement, and `g3r` reviews it against the sim at the certifying run |
-//! | `g3::sight`'s core (a seat's lowest-id beacon row) | `crates/sim/src/power.rs`'s crate-private `core_of` | the same |
+//! | `g3::sight`'s core (a seat's lowest-id beacon row) | `crates/sim/src/power.rs`'s crate-private `core_of` | none can reach a private item; `g3r` reviewed it against the sim at the certifying run |
 //! | `g3::variant`'s draw per seat (`kw_per_unit` a unit, none for the commander, `beacon_base_draw_kw` a beacon) | `crates/sim/src/power.rs`'s draw rule | `the_gate_match_is_reproducible_from_its_seed_and_rules_hash`: an underpowered layout would brown out, and the unit test `the_variant_moves_only_its_named_rows` pins the sum |
 //! | `shapes::Shape::Handlers24` at 127 units (63 handlers of `any(any(any(21)))` and `all(all(all(21)))` over distinct `segment_elapsed EQ` leaves, and a route step) | `crates/verifier/src/lint.rs`'s `the_worst_case_is_bounded_by_the_memo` (`vfy5`; items 157 (7) and 158 (1)) | the unit test `the_handler_shape_at_127_is_item_157s_worst_case`, and `every_shape_at_every_size_qualifies_on_its_budget` |
 //! | `shapes`' anchors inside the fixture core's sphere (`b_01` at (80, 11, 55), 24 voxels) | `quick::fixture_scope` and the rules' `beacon.sphere_radius_voxels` | `every_shape_at_every_size_qualifies_on_its_budget`: an anchor off the map or out of the sphere is an error code, and a shape that does not qualify is refused before it is timed |
 //! | `full::sized_rules` (the committed table, `verifier.size_budget_units` set to the size) | the row the verifier reads at `crates/verifier/src/limits.rs`'s `size_budget_units` (E24) | `every_shape_at_every_size_qualifies_on_its_budget` (each report's `size_budget` is the size), and the unit test `a_sized_table_moves_only_its_budget_row` |
 //! | `p3::Graph::generate` (`mapgen::generate`, the store settled, `Surface::new`, `pathing::graph_for`) | `World::new`'s graph (`crates/sim/src/world.rs`) | `a_short_p3_run_measures_every_figure_on_the_worlds_own_graph`: the measurement refuses a hosted world whose graph's facts differ from the bench's |
-//! | `p3::mark_chunk_clusters` | `crates/sim/src/world.rs`'s private `mark_chunk_clusters` | `the_crater_streams_repair_is_a_rebuild`: after the stream's craters the repaired graph's transitions and edges are a from-scratch rebuild's, which a missed cluster would break |
+//! | `p3::mark_chunk_clusters` | the marks a seat's turn leaves in its graph (`crates/sim/src/pathing/graph.rs`'s `SeatGraph::take`), here for a whole chunk | `the_crater_streams_repair_is_a_rebuild`: after the stream's craters the repaired graph's transitions and edges are a from-scratch rebuild's, which a missed cluster would break |
 //! | `full`'s hosted core (seat 0's core is `b_00`, at its beacon row's position) | the gateway's per-seat beacon names (`crates/gateway/src/surface.rs`, "`b_00`, its core, first") | `the_end_to_end_figure_verifies_the_compact_text_through_the_gateway`: the target shape at that core qualifies through `verify_plan` |
 //! | `shapes::FIXTURE_EXTENT` | the committed rules' `map.size_x` and `map.size_y` | `the_fixture_extent_is_the_committed_map` |
 //! | `p3::check_hosted_graph`'s route-adapter half (its columns and cluster edge) | `crates/gateway/src/routes.rs`'s `RouteAdapter`, whose transitions and edges have no getter | the check itself refuses a mismatch; the adapter's transitions and edges are compared only through the world's graph it is built from, until a gateway lane adds a getter |
@@ -133,6 +132,9 @@ fn a_short_quick_measurement_covers_every_case() {
     assert_eq!(timing.cases, cases.len());
     assert_eq!(timing.pooled.samples, cases.len() * 2);
     assert_eq!(timing.budget.samples, 2);
+    let beside: Vec<&str> = timing.beside.iter().map(|at| at.name).collect();
+    assert_eq!(beside, quick::BESIDE_BUDGET_CASES);
+    assert!(timing.beside.iter().all(|at| at.summary.samples == 2));
     assert!(timing.pooled.p50_ns <= timing.pooled.p99_ns);
     assert!(cases.iter().any(|case| case.name == timing.slowest.0));
 }
@@ -263,7 +265,8 @@ fn every_shape_at_every_size_qualifies_on_its_budget() {
 }
 
 /// The budget line's measurement covers every shape at the committed budget
-/// and `budget_128`, and prints the line `cargo xtask p1-budget` reads.
+/// and every committed at-budget case, and prints the line `cargo xtask
+/// p1-budget` reads.
 #[test]
 fn the_p1_budget_line_covers_every_input() {
     let root = workspace_root();
@@ -299,7 +302,7 @@ fn the_p1_budget_line_covers_every_input() {
     // `a_cut_run_is_no_verdict`).
     assert!(
         line.contains(
-            " inputs=9 planned_inputs=9 e2e_inputs=6 planned_e2e_inputs=6 calls=1 \
+            " inputs=12 planned_inputs=12 e2e_inputs=6 planned_e2e_inputs=6 calls=1 \
              planned_calls=500 "
         ),
         "{line}"
@@ -337,11 +340,11 @@ fn the_decision_curve_seals_each_size_and_counts_its_work() {
     );
 }
 
-/// The alarm's load with Sentries standing (S4's plan, step 2; decisions-log
-/// item 257): 24 Sentries a seat stand round the cores with an eight-card rote
-/// at every core, and on the hosted segment their cards fire. Without this,
-/// a sim change that left them dark or unread would let the alarm measure
-/// S2's load again and stay green.
+/// The load with Sentries standing (S4's plan, step 2; decisions-log item
+/// 257), the alarm's from S4's slice 1 to M5's close: 24 Sentries a seat
+/// stand round the cores with an eight-card rote at every core, and on the
+/// hosted segment their cards fire. Without this, a sim change that left
+/// them dark or unread would let the runs on it measure S2's load again.
 #[test]
 fn the_alarms_sentries_stand_and_fire() {
     use pharmakos_bench::g3::layout::{Quarters, SENTRIES_PER_SEAT};
@@ -366,6 +369,7 @@ fn the_alarms_sentries_stand_and_fire() {
     let per_seat = usize::try_from(SENTRIES_PER_SEAT).expect("Sentries");
     assert_eq!(p.sentries, per_seat * seats, "{p:?}");
     assert_eq!(p.rotes, seats, "{p:?}");
+    assert_eq!(p.armed_cores, seats, "every core's gun is armed: {p:?}");
     assert_eq!(
         p.rote_cards,
         pharmakos_sim::rote::MAX_ROTE_CARDS * seats,
@@ -389,6 +393,52 @@ fn the_alarms_sentries_stand_and_fire() {
     let provenance = pharmakos_bench::g3::provenance_notice(&report, "linux");
     assert!(
         provenance.contains("72 Sentries stand round the cores (machines "),
+        "{provenance}"
+    );
+}
+
+/// The alarm's load from M5's close (decisions-log item 334): the raids with
+/// Sentries standing and every gun on algs. Every seat holds every alg, every
+/// core and Sentry runs the alg cards, and the verdict names the load. The
+/// alarm itself refuses a verdict unless alg shots opened on an enemy over
+/// its eight minutes, which a short segment here does not reach.
+#[test]
+fn the_alarms_load_holds_every_alg() {
+    use pharmakos_bench::g3::layout::{Quarters, SENTRIES_PER_SEAT};
+    use pharmakos_bench::g3::segment::{self, GateLoad, SegmentPlan};
+    let root = workspace_root();
+    let report = segment::measure(
+        &root,
+        SegmentPlan {
+            seed: BENCH_SEED,
+            segment_ms: 2_000,
+            craters_per_second: 20,
+            probe_sight: false,
+            share: Quarters::FULL,
+            load: GateLoad::RAIDS_SENTRIES_ALGS,
+        },
+        None,
+    )
+    .expect("a measurement");
+    let p = &report.provenance;
+    let seats = usize::try_from(BENCH_SEATS).expect("seats");
+    let per_seat = usize::try_from(SENTRIES_PER_SEAT).expect("Sentries");
+    assert_eq!(p.licences, 6 * seats, "every seat holds every alg: {p:?}");
+    assert_eq!(p.sentries, per_seat * seats, "{p:?}");
+    assert_eq!(p.armed_cores, seats, "every core's gun is armed: {p:?}");
+    assert_eq!(p.settings_rows, 6, "the raids are aimed: {p:?}");
+    assert_eq!(
+        report.cards_fired_on_own, 0,
+        "an alg shot never opens on the seat's own"
+    );
+    let verdict = pharmakos_bench::g3::tick_verdict(&report, u128::MAX, u128::MAX, "linux");
+    assert!(
+        verdict.contains(", the raids launching, Sentries standing, every gun on algs: tick p99 "),
+        "{verdict}"
+    );
+    let provenance = pharmakos_bench::g3::provenance_notice(&report, "linux");
+    assert!(
+        provenance.contains("every gun on algs: every seat holds every alg (18 licences in all)"),
         "{provenance}"
     );
 }
@@ -912,10 +962,11 @@ fn a_covering_resolve_serves_longer_walks_from_the_far_point() {
                 + scratch.abstract_expansions().expect("a count")
                 + scratch.visits().expect("a count")
         };
+        let ground = world.ground(seat).expect("seat 0 plays");
         let resolve = |scratch: &mut Scratch, from: [i32; 2]| {
             let before = walked(scratch);
             let resolved = cover_counted(
-                &world.ground(),
+                &ground,
                 scratch,
                 seat,
                 at(from),
@@ -930,8 +981,7 @@ fn a_covering_resolve_serves_longer_walks_from_the_far_point() {
             );
             walked(scratch) - before
         };
-        let fresh =
-            || Scratch::for_map(surface, world.clusters().size()).expect("a scratch for the map");
+        let fresh = || world.new_scratch().expect("a scratch for the map");
         let home = [core.at[0], core.at[1]];
         let near = resolve(&mut fresh(), home);
         let mut scratch = fresh();

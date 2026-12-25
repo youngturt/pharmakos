@@ -1242,8 +1242,9 @@ impl Runner {
     /// # Errors
     ///
     /// As [`Runner::seed_layout_with_settings`], and the world's refusals of a
-    /// machine or a rote ([`LayoutRefused::Structure`],
-    /// [`LayoutRefused::Rote`]), which leave the world as it was.
+    /// machine, a rote or a licence ([`LayoutRefused::Structure`],
+    /// [`LayoutRefused::Rote`], [`LayoutRefused::Licence`]), which leave the
+    /// world as it was.
     pub fn seed_layout_with_machines(
         &mut self,
         layout: &Layout,
@@ -1409,24 +1410,65 @@ pub struct LayoutSettings {
     pub settings: LayoutMandateSettings,
 }
 
-/// The finished machines a lobby layout raises beside its beacons, and the
+/// The finished machines a lobby layout raises beside its beacons, the
 /// rotes it installs at them (S4's plan, step 2: G3′-real's alarm "with
-/// Sentries standing"). Like [`LayoutSettings`], it sits beside a [`Layout`]
-/// rather than in it, so every layout already written places exactly the
-/// world it always did, and an empty one places nothing.
+/// Sentries standing"), and the licences its seats hold from the start
+/// (M5's close: the alarm "with every gun on algs", `study.md` section 7;
+/// decisions-log item 334). Like [`LayoutSettings`], it sits beside a
+/// [`Layout`] rather than in it, so every layout already written places
+/// exactly the world it always did, and an empty one places nothing.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct LayoutMachines {
     /// The structures, raised finished, in this order.
     pub structures: Vec<LayoutStructure>,
     /// The rotes, installed in this order.
     pub rotes: Vec<LayoutRote>,
+    /// The licences granted, in this order, each as held from round 1: the
+    /// layout is the match host's, so no Ledger is asked, as it is not of
+    /// the layout's machines.
+    pub licences: Vec<LayoutLicence>,
 }
 
 impl LayoutMachines {
-    /// Whether it raises and installs nothing.
+    /// Whether it raises, installs and grants nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.structures.is_empty() && self.rotes.is_empty()
+        self.structures.is_empty() && self.rotes.is_empty() && self.licences.is_empty()
+    }
+}
+
+/// One licence of a [`LayoutMachines`]: `licence`, held by `seat` from the
+/// match's first round.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LayoutLicence {
+    /// The seat that holds it.
+    pub seat: SeatId,
+    /// The licence: one this build awards ([`crate::licence::AWARDED`]).
+    pub licence: pharmakos_proto::gp::v1::Licence,
+}
+
+/// Why a world refused a [`LayoutLicence`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LayoutLicenceRefused {
+    /// It names a seat this match has not got.
+    NoSuchSeat,
+    /// It names a licence this build never awards: the unspecified zero, or
+    /// one past [`crate::licence::AWARDED`], which the licence table has no
+    /// room for.
+    NotAwarded,
+    /// An earlier row grants the seat the same licence.
+    Twice,
+}
+
+impl LayoutLicenceRefused {
+    /// The refusal in words.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            LayoutLicenceRefused::NoSuchSeat => "it names a seat this match has not got",
+            LayoutLicenceRefused::NotAwarded => "it names a licence this build never awards",
+            LayoutLicenceRefused::Twice => "an earlier row grants the seat the same licence",
+        }
     }
 }
 
@@ -1459,14 +1501,14 @@ pub struct LayoutStructure {
     pub facing: crate::tables::QuarterTurns,
 }
 
-/// One rote of a [`LayoutMachines`]: `cards`, installed at a beacon for every
-/// machine of `kind` homed to it, as an `install_rote` row would.
+/// One rote of a [`LayoutMachines`]: `cards`, installed at a beacon for
+/// `machine` homed to it, as an `install_rote` row would.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct LayoutRote {
     /// The beacon.
     pub at: LayoutHome,
-    /// The kind of machine that runs it.
-    pub kind: crate::tables::StructureKind,
+    /// The machine that runs it.
+    pub machine: crate::rote::Machine,
     /// Its cards, in the order they are read: one to [`crate::rote::MAX_ROTE_CARDS`].
     pub cards: Vec<crate::rote::Card>,
 }
@@ -1491,14 +1533,21 @@ pub enum LayoutMachine {
     /// A rote names a beacon the layout has not got, or the core of a seat
     /// this match has not got.
     NoSuchRoteBeacon,
-    /// A rote's kind runs no rote.
-    NoRoteRun,
     /// A rote has no card, or more than [`crate::rote::MAX_ROTE_CARDS`].
     CardCount,
-    /// Two rotes name one beacon and kind: neither is taken over the other.
+    /// Two rotes name one beacon and machine: neither is taken over the other.
     RoteTwice,
     /// The rote table has no room left for it.
     RoteRoom,
+    /// A card of the rote holds its shot to a check its machine's gun does
+    /// not fit (M5; `E0525`).
+    CheckOffTheGun,
+    /// A card of the rote marks what the network marked, or fires at an
+    /// unconfirmed contact (M6; `E0531`).
+    MisusesAMark,
+    /// A card of the rote does anything but mark an enemy structure in its
+    /// machine's sight (M7; `E0532`).
+    ActsOnAStructure,
 }
 
 impl LayoutMachine {
@@ -1513,10 +1562,18 @@ impl LayoutMachine {
             LayoutMachine::ColumnTaken => "a building already stands on its column",
             LayoutMachine::NoRoom => "its seat's share of the world's structures cannot hold it",
             LayoutMachine::NoSuchRoteBeacon => "it names a beacon this match has not got",
-            LayoutMachine::NoRoteRun => "its kind of machine runs no rote",
             LayoutMachine::CardCount => "it has no card, or more than a rote holds",
             LayoutMachine::RoteTwice => "another rote names the same beacon and kind",
             LayoutMachine::RoteRoom => "the rote table has no room left for it",
+            LayoutMachine::CheckOffTheGun => {
+                "a card holds its shot to a check its machine's gun does not fit"
+            }
+            LayoutMachine::MisusesAMark => {
+                "a card marks what the network marked, or fires at an unconfirmed contact"
+            }
+            LayoutMachine::ActsOnAStructure => {
+                "a card does more than mark an enemy structure in sight"
+            }
         }
     }
 }
@@ -1628,6 +1685,13 @@ pub enum LayoutRefused {
         /// Why.
         why: LayoutMachine,
     },
+    /// A licence of the layout's machines cannot be granted.
+    Licence {
+        /// Its index in [`LayoutMachines::licences`].
+        index: usize,
+        /// Why.
+        why: LayoutLicenceRefused,
+    },
     /// A cluster of the pathing graph is waiting for its repair, so the
     /// match's frozen snapshot cannot be taken (lane `settle`): no lobby
     /// holds one, since only a tick's terrain phase marks a cluster and it
@@ -1692,6 +1756,9 @@ impl core::fmt::Display for LayoutRefused {
             }
             LayoutRefused::Rote { index, why } => {
                 write!(f, "rote {index} cannot be installed: {}", why.words())
+            }
+            LayoutRefused::Licence { index, why } => {
+                write!(f, "licence {index} cannot be granted: {}", why.words())
             }
             LayoutRefused::Unsettled => write!(
                 f,

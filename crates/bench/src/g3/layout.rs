@@ -31,8 +31,11 @@
 //! **What the mandates make of it is the sim's.** On the finished S2 sim
 //! (`dfnd`, `atk`), each Defend beacon's guards go after the enemy Attack
 //! raiders standing three voxels from it (an unset `roe` reads `FREE_FIRE`,
-//! item 148 (2)), and each core's autocannon fires at the Attack raiders
-//! inside its range. `runner::LayoutBeacon` carries no mandate settings, and
+//! item 148 (2)), and each core's gun fires at the units moving inside its
+//! reach: from M3 a core's gun fires by its rote and starts stood down
+//! (decisions-log items 302 and 303), so every load installs at each core the
+//! basic rote that fires on motion in its reach ([`armed_cores`]), as a visit
+//! to the core would. `runner::LayoutBeacon` carries no mandate settings, and
 //! S2's load placed none, so there an Attack beacon has no target and its
 //! raiders gather at it and never launch, and a Build beacon has no blueprint.
 //! From S3 the layout's settings rows (`runner::LayoutSettings`, beside the
@@ -67,8 +70,8 @@ use pharmakos_sim::features::FeatureKind;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::rote::{Card, MAX_ROTE_CARDS, SENTRY_BASIC};
 use pharmakos_sim::runner::{
-    Layout, LayoutBeacon, LayoutHome, LayoutMachines, LayoutMandateSettings, LayoutRote,
-    LayoutSettings, LayoutStructure,
+    Layout, LayoutBeacon, LayoutHome, LayoutLicence, LayoutMachines, LayoutMandateSettings,
+    LayoutRote, LayoutSettings, LayoutStructure,
 };
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::tables::{BeaconId, QuarterTurns, SeatId, StructureKind, UnitKind};
@@ -553,7 +556,7 @@ pub fn sentry_machines(world: &World, layout: &Layout) -> Result<LayoutMachines,
                 .copied()
                 .ok_or(Error::Overflow("a ring index"))?;
             let column = offset(core, at[0], at[1])?;
-            let standing = world.ground().standing(column[0], column[1]).is_some();
+            let standing = world.land().standing(column[0], column[1]).is_some();
             let taken = layout.beacons.iter().any(|beacon| beacon.column == column)
                 || building_on(world, column);
             if !standing || taken {
@@ -576,11 +579,103 @@ pub fn sentry_machines(world: &World, layout: &Layout) -> Result<LayoutMachines,
         }
         machines.rotes.push(LayoutRote {
             at: LayoutHome::Core(seat),
-            kind: StructureKind::Sentry,
+            machine: pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
             cards: vec![card; MAX_ROTE_CARDS],
         });
     }
     Ok(machines)
+}
+
+/// Every core's gun armed (decisions-log items 302 and 303): the basic rote
+/// that fires on motion in its reach, installed at each seat's core, as a
+/// visit to the core would install it. Every load carries it, so the core's
+/// gun fires at the load's units as the core's autocannon did before M3.
+///
+/// # Errors
+///
+/// [`Error::Layout`] for a map whose cores are not the gate's three.
+pub fn armed_cores(world: &World) -> Result<Vec<LayoutRote>, Error> {
+    Ok(core_ids(world)?
+        .into_iter()
+        .map(|(seat, _, _)| LayoutRote {
+            at: LayoutHome::Core(SeatId::new(seat)),
+            machine: pharmakos_sim::rote::Machine::Core,
+            cards: pharmakos_sim::rote::REACH_BASIC.to_vec(),
+        })
+        .collect())
+}
+
+/// The cards every gun runs under a load on algs (decisions-log item 334),
+/// [`MAX_ROTE_CARDS`] of them: by turns `stranger_in_holding` (the arming
+/// alg's reading) and the unanswered reading of the gun's sensor (its arc's
+/// for a Sentry, its reach's for the core's gun), each firing a shot held to
+/// a clear line and taking the stranger furthest from the seat's own (the
+/// clear-line and target-choice algs). Every card names an alg and reads the
+/// costliest words a direct-fire gun has, so a gun whose first card passes
+/// every contact over reads on down its list.
+#[must_use]
+pub fn alg_cards(arc: bool) -> Vec<Card> {
+    use pharmakos_sim::rote::{Act, Check, Chooser, Reading, Shot};
+    let unanswered = if arc {
+        Reading::UnansweredInArc
+    } else {
+        Reading::UnansweredInReach
+    };
+    let shot = Act::Fire(Shot {
+        check: Check::ClearLine,
+        choose: Chooser::FurthestFromOwn,
+    });
+    [Reading::StrangerInHolding, unanswered]
+        .into_iter()
+        .cycle()
+        .take(MAX_ROTE_CARDS)
+        .map(|when| Card { when, act: shot })
+        .collect()
+}
+
+/// `machines` with every Sentry rote's cards [`alg_cards`] for an arc.
+#[must_use]
+pub fn on_algs(mut machines: LayoutMachines) -> LayoutMachines {
+    for rote in &mut machines.rotes {
+        rote.cards = alg_cards(true);
+    }
+    machines
+}
+
+/// [`armed_cores`] on algs: every core's gun runs [`alg_cards`] for a reach.
+///
+/// # Errors
+///
+/// As [`armed_cores`].
+pub fn cores_on_algs(world: &World) -> Result<Vec<LayoutRote>, Error> {
+    let mut rotes = armed_cores(world)?;
+    for rote in &mut rotes {
+        rote.cards = alg_cards(false);
+    }
+    Ok(rotes)
+}
+
+/// Every alg this build grants, held by every seat from the start: each
+/// licence the Ledger awards but the Resonance Spire's, which is no alg.
+///
+/// # Errors
+///
+/// [`Error::Layout`] for a map whose cores are not the gate's three.
+pub fn every_alg(world: &World) -> Result<Vec<LayoutLicence>, Error> {
+    use pharmakos_proto::gp::v1::Licence;
+    let seats = core_ids(world)?;
+    Ok(seats
+        .into_iter()
+        .flat_map(|(seat, _, _)| {
+            pharmakos_sim::licence::AWARDED
+                .into_iter()
+                .filter(|licence| *licence != Licence::ResonanceSpire)
+                .map(move |licence| LayoutLicence {
+                    seat: SeatId::new(seat),
+                    licence,
+                })
+        })
+        .collect())
 }
 
 /// The machines' fingerprint with the sim's own digest, as [`digest`] is the
@@ -615,11 +710,17 @@ pub fn machines_digest(machines: &LayoutMachines) -> Result<u64, Error> {
     }
     for rote in &machines.rotes {
         home(&mut bytes, rote.at)?;
-        bytes.push(rote.kind.id());
+        bytes.push(rote.machine.id());
         for card in &rote.cards {
             bytes.push(card.when.id());
             bytes.push(card.act.id());
         }
+    }
+    // The licences after the rotes, so a list with none keeps the digest
+    // every report before M5's close printed.
+    for grant in &machines.licences {
+        bytes.push(grant.seat.raw());
+        bytes.extend_from_slice(&i32::from(grant.licence).to_le_bytes());
     }
     Ok(pharmakos_sim::digest(&bytes))
 }

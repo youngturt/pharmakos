@@ -1503,6 +1503,21 @@ const CONVERSIONS: &[&str] = &[
 const CONVERSIONS_KEPT: &[(&str, &str, &str)] = &[
     (
         "editor.gd",
+        r#"var rendered := int(steward.get("rendering", -1))"#,
+        "the bridge's rendering id; the Steward's `rendering` is always put (editor_view.rs, own_steward_dictionary)",
+    ),
+    (
+        "rule_list.gd",
+        r#"var rendering := int(steward.get("rendering", -1))"#,
+        "the bridge's rendering id; the Steward's `rendering` is always put (editor_view.rs, own_steward_dictionary)",
+    ),
+    (
+        "editor.gd",
+        r#"bridge.editor_steward_choose(int(_choice_chip.get("index", -1)), int(_choice_chip.get("revision", -1)), String(_choice_chip.get("pointer", "")), which)"#,
+        "the editor's own record of the Steward chip it opened the menu on, written from the bridge's ids",
+    ),
+    (
+        "editor.gd",
         r#"var rendered := int(state.get("rules_rendering", -1))"#,
         "the bridge's rendering id; `rules_rendering` is always put (editor_view.rs, put_rule_list)",
     ),

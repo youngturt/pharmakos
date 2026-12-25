@@ -31,10 +31,13 @@
 //! Every buffer lives in [`Scratch`] and is reused across queries. The heaps
 //! are reserved at construction for the **bounded** searches the tick runs: an
 //! endpoint sweep, an intra-cluster edge and a leg refinement are each bounded
-//! to one cluster, so they can push at most eight entries per cluster cell. An
-//! unbounded search over the whole map is a test's ground truth and is never
-//! run inside a tick.
+//! to one cluster and a look round to nine ([`search_square`]), so they can push
+//! at most eight entries per column of nine clusters. An unbounded search over
+//! the whole map is a test's ground truth and is never run inside a tick.
 
+use crate::pathing::graph::Graph;
+use crate::pathing::look::Square;
+use crate::pathing::route::Terms;
 use crate::pathing::surface::{DEFAULT_ORDER, NEIGHBOURS, Node, Surface};
 use crate::reserved::Reserved;
 
@@ -138,6 +141,10 @@ impl Heap {
     }
 }
 
+/// The most clusters one search looks through, a look round's
+/// ([`search_square`]).
+const SQUARE_CLUSTERS: u32 = 9;
+
 /// Which nodes a search may touch.
 ///
 /// Bounded searches are what keeps an intra-cluster edge cheap and a repair
@@ -200,10 +207,9 @@ pub struct Scratch {
     pub(crate) leg: Reserved<u32>,
     pub(crate) line: Reserved<u32>,
     pub(crate) prefix: Reserved<i32>,
-    /// The route a served walk prices, for a clear estimate and for every
-    /// "nearest" ([`crate::pathing::estimate`]'s "A clear query"): the
-    /// router's own route,
-    /// written here rather than into a caller's buffer so that an estimate,
+    /// The route a served walk prices, for an estimate and for every
+    /// "nearest" ([`crate::pathing::estimate`]'s "The served walk"): the
+    /// router's own route, written here rather than into a caller's buffer so that an estimate,
     /// inside a tick or out of one, allocates nothing.
     pub(crate) served: Reserved<u32>,
     /// The grid optimum's search ([`crate::pathing::reach`]): what a `toward`
@@ -402,7 +408,8 @@ impl Scratch {
         let reach = crate::pathing::reach::Reach::new(nodes, max_step).ok()?;
         let n = crate::math::index::row(nodes);
         let a = crate::math::index::row(abstract_nodes).saturating_add(2);
-        let low_heap = crate::math::index::row(cluster_cells.saturating_mul(8));
+        let square_cells = crate::math::index::row(cluster_cells.saturating_mul(SQUARE_CLUSTERS));
+        let low_heap = square_cells.saturating_mul(8);
         Some(Scratch {
             cluster_cells,
             epoch: 0,
@@ -428,7 +435,7 @@ impl Scratch {
             // measured capacity and says so.
             abstract_path: Reserved::with_capacity(a.saturating_add(2)),
             raw: Reserved::with_capacity(crate::math::index::row(crate::pathing::MAX_ROUTE_NODES)),
-            leg: Reserved::with_capacity(crate::math::index::row(cluster_cells)),
+            leg: Reserved::with_capacity(square_cells),
             line: Reserved::with_capacity(crate::math::index::row(cluster_cells)),
             prefix: Reserved::with_capacity(
                 crate::math::index::row(crate::pathing::MAX_ROUTE_NODES).saturating_add(1),
@@ -1050,7 +1057,7 @@ pub fn astar_with_order(
         scratch,
         (start, goal),
         order,
-        crate::pathing::route::Surcharge::NONE,
+        Terms::PLAIN,
         out,
     ))
 }
@@ -1079,20 +1086,21 @@ pub fn astar_costed(
         bound,
         scratch,
         (start, goal),
-        surcharge,
+        Terms::charged(surcharge),
         out,
     ))
 }
 
-/// [`astar_costed`] in a scratch its caller has already held to
+/// [`astar_costed`] on `terms`, in a scratch its caller has already held to
 /// [`Scratch::serves`]: a route's leg refinement and an endpoint's direct
-/// cost, each inside a query whose own door refused a misfit scratch.
+/// cost, each inside a query whose own door refused a misfit scratch. It stays
+/// in one cluster, so it crosses no border and asks after none.
 pub(crate) fn astar_served(
     surface: &Surface,
     bound: Bound<'_>,
     scratch: &mut Scratch,
     (start, goal): (Node, Node),
-    surcharge: crate::pathing::route::Surcharge<'_>,
+    terms: Terms<'_>,
     out: &mut Vec<Node>,
 ) -> Option<i32> {
     astar_inner(
@@ -1101,9 +1109,70 @@ pub(crate) fn astar_served(
         scratch,
         (start, goal),
         DEFAULT_ORDER,
-        surcharge,
+        terms,
         out,
     )
+}
+
+/// The cheapest way on `terms` from `start` to a column `done` answers for,
+/// inside `square` and over no closed border (M7's `sense1c-walk`): written into
+/// `out`, and the column. `ahead` never says a way on costs more than it does.
+/// In a scratch its caller has already held to [`Scratch::serves`].
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one search and what tells its two uses apart: the ground, its bounds and terms, and where it goes"
+)]
+pub(crate) fn search_square(
+    graph: Graph<'_>,
+    scratch: &mut Scratch,
+    square: &Square,
+    terms: Terms<'_>,
+    start: Node,
+    ahead: impl Fn(Node) -> i32,
+    done: impl Fn(Node) -> bool,
+    out: &mut Vec<Node>,
+) -> Option<Node> {
+    let Graph {
+        surface, clusters, ..
+    } = graph;
+    out.clear();
+    if !surface.walkable(start) {
+        return None;
+    }
+    scratch.begin();
+    if !scratch.queue(start, 0, start, ahead(start)) {
+        return None;
+    }
+    while let Some(item) = scratch.pop_open() {
+        scratch.close(item.n);
+        scratch.expansions.bump();
+        if done(item.n) {
+            scratch.reconstruct(start, item.n, out);
+            scratch.visits.add(out.len());
+            return Some(item.n);
+        }
+        let here = scratch.cost_at(item.n);
+        scratch.visits.add(DEFAULT_ORDER.len());
+        for k in DEFAULT_ORDER {
+            let Some((next, step)) = surface.neighbour(item.n, usize::from(k)) else {
+                continue;
+            };
+            if scratch.is_closed(next)
+                || !square.holds(clusters.cluster_of(next))
+                || terms.bars(clusters, item.n, next)
+            {
+                continue;
+            }
+            let Some(cost) = here.checked_add(terms.step(surface, item.n, next, step)) else {
+                continue;
+            };
+            if scratch.seen(next) && scratch.cost_at(next) <= cost {
+                continue;
+            }
+            scratch.queue(next, cost, item.n, ahead(next));
+        }
+    }
+    None
 }
 
 fn astar_inner(
@@ -1112,7 +1181,7 @@ fn astar_inner(
     scratch: &mut Scratch,
     (start, goal): (Node, Node),
     order: [u8; 8],
-    surcharge: crate::pathing::route::Surcharge<'_>,
+    terms: Terms<'_>,
     out: &mut Vec<Node>,
 ) -> Option<i32> {
     out.clear();
@@ -1148,7 +1217,7 @@ fn astar_inner(
             if !bound.admits(next) || scratch.is_closed(next) {
                 continue;
             }
-            let Some(cost) = here.checked_add(surcharge.step(surface, next, step)) else {
+            let Some(cost) = here.checked_add(terms.step(surface, item.n, next, step)) else {
                 continue;
             };
             if scratch.seen(next) && scratch.cost_at(next) <= cost {

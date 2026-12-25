@@ -199,6 +199,128 @@ nightly result's with it. The slice moves every chain on its own account, since
 every match that reaches a settlement now enters its Stakes (holdfast.md,
 section 17).
 
+Revision 12 (S4's slice 3 rows; S4's plan, step 4; `docs/design/holdfast.md`,
+sections 6, 8 and 15; decisions-log item 266) adds five rows and moves no other
+value: `interface_times.press_commission_ms` and `press_strike_ms` 3000 each,
+the times of the roll's two presses; `structures.cable_cost_per_voxel` 1 and
+`cable_ms_per_voxel` 1000, a buried cable's price and time per voxel of its
+run, the time loaded only as a positive whole number of ticks; and
+`materials.cable_depth_voxels` 2, how deep a cable lies below the ground's top,
+0 refused. The rows move `rules_hash`, and every `report_hash` golden and the
+nightly result's with it; no chain moved, since nothing in a committed match
+lays cable or commissions (item 266).
+
+Revision 13 (S4's slice 3, Mark; decisions-log item 267) adds one row and moves
+no other value: `structures.mark_ms` 5000, how long a Sentry's mark lasts once
+its contact goes unmarked, loaded only as a positive whole number of ticks. The
+row moves `rules_hash`, and every `report_hash` golden and the nightly result's
+with it.
+
+Revision 14 (M3, every gun on cards; S4's plan, section 8.5, `gun1`;
+decisions-log items 299 (5) and 302) adds two rows and moves no other value:
+`structures.mortar.idle_draw_kw` 1 and `structures.sentry.idle_draw_kw` 1, what
+a charged gun draws while it is stood down, that is while the rote it runs
+holds no card that fires (`study.md` section 5); a gun its own beacon's breach
+asks to shell is working, and draws its `draw_kw`. The sim refuses an idle draw
+above the kind's `draw_kw`, on a kind with no gun, and on the autocannon, which
+runs off the core's bore and draws nothing either way. The rows move
+`rules_hash`; `gun1` moves every chain on its own account, since every gun now
+runs a rote.
+
+Revision 15 (M4, surety; S4's plan, section 8.6, `sur0`; `docs/design/holdfast.md`,
+section 7; decisions-log item 314) adds one row and moves no other value:
+`interface_times.press_underwrite_ms` 3000, the time of the underwrite press,
+priced as the vouch is. The row moves `rules_hash`, and every `report_hash`
+golden and the nightly result's with it.
+
+Revision 16 (M5, research; S4's plan, section 8.7, `study0`;
+`docs/design/study.md`, sections 3.2, 3.3, 3.8, 3.9 and 5; decisions-log item
+324) adds rows and moves no other value: `structures.proving_house` (300 `$`,
+400 HP, 2 kW, sight 8), the House that studies a line; the `study` block,
+`study.md` section 3.9's illustrative rows written in game milliseconds where
+that section counts ticks (the ramp's steps at 0, 60, 180 and 480 seconds of
+the run, paces 1 to 4; `witness_pace` 1 after `witness_after_ms` 30 000;
+`challenge_proof` 1 200, `countersign_proof` 600, `clean_book_proof` 1 200;
+the judgement line's four thresholds 4 800, 7 200, 14 400 and 21 600, and the
+kin line's one, 7 200, its second step added by revision 22); and
+`scan.base_ms` 3 000. Every time loads only as a whole number of ticks
+(`scan.base_ms` a positive one), the ramp only rising from 0 with a pace of
+at least 1, and each line only with its build's count of rising steps. Each
+is a PLACEHOLDER, the owner's at S4's stage demo. The rows move `rules_hash`;
+no chain moves until a seat raises a House or scans.
+
+Revision 17 (M5, the algs; S4's plan, section 8.7, `study1`;
+`docs/design/study.md`, section 3.1; decisions-log item 325) adds one row and
+moves no other value: `study.clear_line_voxels` 2, how near the line from a
+gun to its contact a unit of the seat's own may stand before a shot held to
+the clear-line alg passes the contact over (one beside or behind the gun is off
+the line). It loads only as a whole number of voxels of at least 1 and no more
+than the map's widest extent. A PLACEHOLDER, the owner's at S4's stage demo. The row
+moves `rules_hash`; no chain moves until a card names an alg.
+
+Revision 18 (M5, the kin tag; S4's plan, section 8.7, `study1k`;
+`docs/design/study.md`, sections 3.1 and 5; decisions-log item 326) adds two
+rows and moves no other value: `units.kin_tag_cost_dollars` 5, what each unit
+made at a beacon whose kin-tag setting is on pays for its tag on top of its
+kind's price, loaded only as a positive whole number of dollars (a free part
+would be a part fitted to every unit, which `study.md` section 5 rules out);
+and `interface_times.set_kin_tag_ms` 1 500, the `set_kin_tag` row's time,
+priced as the other one-setting rows. Each is a PLACEHOLDER, the owner's at
+S4's stage demo. The rows move `rules_hash`; no chain moves until a seat holds
+the kin tag and sets it on.
+
+Revision 19 (M6, tampering; S4's plan, section 8.8, `tamp0`;
+`docs/design/study.md`, sections 3.5 and 3.9; decisions-log item 339) adds the
+`tamper` block and moves no other value: `tamper.strip_machine_ms` 8 000, a
+commander's work to strip one enemy machine; and `tamper.strip_core_ms`,
+20 000 Unkeyed, 30 000 Vouched and 40 000 Commissioned, its work to strip a
+whole Stake by the grade in force there when the work starts. Each loads only
+as a positive whole number of ticks, and each is a PLACEHOLDER, the owner's at
+S4's stage demo. The `note` also gains the third grid rule no row holds
+(below; item 338). The rows move `rules_hash`; no chain moves until a
+commander tampers.
+
+Revision 20 (M6, doubt and the scan; S4's plan, section 8.8, `tamp1`;
+`docs/design/study.md`, sections 3.4 and 3.8; decisions-log item 341) adds one
+row and moves no other value: `scan.per_stripped_ms` 2 000, what each stripped
+machine a scan has to mend adds to `scan.base_ms`. It loads only as a positive
+whole number of ticks, and a table whose longest scan, every machine the world
+holds stripped, passes the sim's tick counter is refused. A PLACEHOLDER, the
+owner's at S4's stage demo. The `note` also says that a dark beacon's guns are
+counted as armed in a priority swap and in the revive margin (below; item
+340). The row moves `rules_hash`; no chain moves until a commander scans a
+Stake an enemy stripped.
+
+Revision 21 (M7, sensing; S4's plan, M7's `sense0`; `docs/design/sensing.md`,
+sections 2, 3, 5 and 7; decisions-log items 351 and 352) adds rows and moves no
+other value. Every unit kind, every structure kind and the commander gain
+`eye_height_voxels` and `top_height_voxels`, the heights a line of sight runs
+between, equal on every kind so that what sees is seen: 1 on every unit, the
+commander and every unarmed structure, and 3 on a Stake (`structures.beacon`,
+whose eye its sphere and its core's gun look from) and every gun structure
+(the autocannon, the mortar and the Sentry). Each loads
+only as at least 1 and at most `map.size_z`, and a gun's or a Stake's eye at
+or below `materials.wall_min_height_voxels` is refused, so a seat fires over
+its own lowest wall; over flat ground such a wall `k` columns from a gun still
+hides a unit standing `k + 1` to `2k` columns away. The new `sensing` block holds the rooms and times M7's
+`sense1` lanes read: `group_room_per_stake` 160, `unit_room` 32,
+`unit_strike_off_ms` 60 000 (the owner's answer, item 351),
+`ground_clusters_per_tick` 2, `surprise_searches_per_tick` 1,
+`shut_in_wait_ms` 10 000, `news_room` 8, `unit_ground_room` 64 and
+`group_ground_room` 256. Each room and count loads only as at least 1 and each time only
+as a positive whole number of ticks. Every row but `unit_strike_off_ms` is a
+PLACEHOLDER, the owner's at S4's stage demo. The rows move `rules_hash`; no
+chain moves until the `sense1` lanes read them.
+
+Revision 22 (M7, kin on the network; S4's plan, M7's `sense1b2-marks`;
+`docs/design/sensing.md`, section 4.1; decisions-log item 337 (3)) moves one
+row and no other value: `study.kin_thresholds` gains its second step, 14 400,
+the proof a seat enters for kin on the network after the 7 200 of the kin tag.
+The row loads only as two rising steps, the first at least 1, so a table with
+revision 21's single step is refused by this build. A PLACEHOLDER, the owner's
+at S4's stage demo. The row moves `rules_hash`; no chain moves by it until a
+House finishes the kin line.
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -251,7 +373,7 @@ authoritative one in each, because that is where the rule lives:
   `commander.cost_per_second` repeats the same unit because the commander is
   not a unit kind.
 
-**Two grid rules no row holds** are stated in the table's `note`, because
+**Three grid rules no row holds** are stated in the table's `note`, because
 `rules.v1.json` is the rules text every client pins:
 
 - **The commander walks through a blackout.** It keeps walking and draws
@@ -262,7 +384,14 @@ authoritative one in each, because that is where the rule lives:
   priority relights it at once when shedding lit beacons of lower rank covers
   it (draw no higher than supply after the swap), and the core outranks every
   priority, so a dark core may shed a lit HIGH expansion (item 127 (7) and
-  item 135 (2) (a), register S1-22).
+  item 135 (2) (a), register S1-22). The dark beacon's guns are counted as
+  armed (item 340; in the `note` from revision 20).
+
+- **A dark beacon that costs the grid nothing relights at once**, its guns
+  counted as armed, whatever `power.revive_margin_kw` says (decisions-log
+  items 335 (1) and 338; in the `note` from revision 19). Any other waits for
+  that margin, its guns counted as armed there too (item 340; in the `note`
+  from revision 20).
 
 Nothing in the schema makes a pair move together, and the two halves are often
 re-derived at different stages (item 90 moves the drone speed at S1 and the
@@ -337,12 +466,31 @@ so it is the first place the omission is visible.
 | `structures.resonance_spire_sphere_bonus_voxels` 12 | S3's plan decision 6, item 154 (4), spec §8 | **PLACEHOLDER** — tuning, owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22. Half the base sphere, rounded down, 24 to 36: `crates/proto/tests/proto.rs`' `the_spire_bonus_is_half_the_base_sphere` holds the two together. Nothing reads it until `lic` |
 | `licences.resonance_vents` 2 | spec §8, S3's plan decision 6, item 153 (3) | **PLACEHOLDER** — tuning, the spec's 2, owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22. Finished, powered Generators on this many different vents at a settlement earn the Spire's licence. Nothing reads it until `lic` |
 | `structures.resonance_spire_build_ms` 60000 | spec §8 ("A crystal lattice grows over about 60 s") | **PLACEHOLDER** — tuning, the spec's about 60 s, owner, at S3's demo, with `tune3`'s report. How long a Resonance Spire takes to go up while its beacon's fabricator works on it: the sim's `SPIRE_BUILD` given a row at its own value (revision 8), so no chain moves; the sim reads it at load (`RulesTable::spire_build_ticks`) and the constant is gone. The table loads only when it is a positive whole number of ticks, so it moves in steps of 50. The Spire's hit points are spread over the time by the tick, so the row prices time and `structures.resonance_spire`'s HP stays what the Spire withstands |
-| `interface_times.install_rote_ms` 4000 | `holdfast.md` §§12 and 15, S4's plan step 2 | **PLACEHOLDER** — tuning, owner, at the three towers' close. The time of `install_rote`, which installs a rote at a beacon or turns one of its standing Sentries; between adding a Build target (2.5 s) and queueing a structure (5 s). Nothing reads it until slice 1's sim lane |
-| `interface_times.press_vouch_ms` 3000 | `holdfast.md` §§6 and 15, S4's plan step 3 | **PLACEHOLDER** — tuning, owner, at the three towers' close. The time of a vouch press (`press` with `kind: VOUCH`): "a vouch press on site takes a few seconds" (revision 11) |
+| `interface_times.install_rote_ms` 4000 | `holdfast.md` §§12 and 15, S4's plan step 2 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of `install_rote`, which installs a rote at a beacon or turns one of its standing Sentries; between adding a Build target (2.5 s) and queueing a structure (5 s). Nothing reads it until slice 1's sim lane |
+| `interface_times.press_vouch_ms` 3000 | `holdfast.md` §§6 and 15, S4's plan step 3 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a vouch press (`press` with `kind: VOUCH`): "a vouch press on site takes a few seconds" (revision 11) |
+| `interface_times.press_commission_ms` 3000 | `holdfast.md` §§6 and 15, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a commission press (`press` with `kind: COMMISSION`), priced as the vouch is |
+| `interface_times.press_strike_ms` 3000 | `holdfast.md` §§8 and 15, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a strike press (`press` with `kind: STRIKE`) |
+| `interface_times.press_underwrite_ms` 3000 | `holdfast.md` §7, item 314 (revision 15) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of an underwrite press (`press` with `kind: UNDERWRITE`), priced as the vouch is |
+| `interface_times.set_kin_tag_ms` 1500 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a `set_kin_tag` row, which turns a beacon's kin-tag setting on or off, priced as the other one-setting rows |
+| `study.kin_thresholds` 7200, 14400 | `study.md` §3.1 and §3.9; item 337 (3) and `sensing.md` §4.1 for the second (revisions 16 and 22) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The kin line's two steps: the kin tag, then kin on the network, which passes a tagged unit's place to every gun whose Stake is cabled to one that sees it. Loaded only as two rising steps, the first at least 1 |
+| `scan.per_stripped_ms` 2000 | `study.md` §3.8 and §3.9, item 341 (revision 20) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each stripped machine a commander's scan has to mend adds to `scan.base_ms`, counted as the scan starts; loaded only as a positive whole number of ticks |
+| `tamper.strip_machine_ms` 8000 | `study.md` §3.5 and §3.9, item 339 (revision 19) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a commander works to strip one enemy machine to its basic rote |
+| `tamper.strip_core_ms` 20000 / 30000 / 40000 | `study.md` §3.5 and §3.9, item 339 (revision 19) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a commander works to strip a whole Stake, by the grade in force when the work starts: Unkeyed, Vouched, Commissioned |
+| `*.eye_height_voxels` / `*.top_height_voxels`: 1 on units, the commander and unarmed structures; 3 on `structures.beacon` and every gun structure | `sensing.md` §2, item 352 (revision 21) | **PLACEHOLDER** — eye and top heights, owner, at S4's stage demo. The heights a line of sight runs between; a gun's or a Stake's eye must stand above `materials.wall_min_height_voxels` |
+| `sensing.group_room_per_stake` 160, `sensing.unit_room` 32 | `sensing.md` §3, item 352 (revision 21) | **PLACEHOLDER** — owner, at S4's stage demo, measured again by `sense1b`. The rows a cabled group may hold for each Stake, and a unit away from its Stakes |
+| `sensing.unit_strike_off_ms` 60000 | item 351, the owner's answer to `sensing.md` §9's question 6 (revision 21) | Ruled, not a placeholder: a unit whose last look is a minute old is struck off by any machine that sees its place empty; a Stake or a building at once |
+| `sensing.ground_clusters_per_tick` 2, `sensing.surprise_searches_per_tick` 1, `sensing.shut_in_wait_ms` 10000 | `sensing.md` §5, item 352 (revision 21) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How fast a seat's ground is mended and how a unit that meets the unexpected looks again. `sense1c-walk` counted 7,303 refused steps over 318 matches and 14.8 million ticks (the nightly arms, the Sapper's hundred seeds and the other arena pairings), at most 3 in one tick; the longest wait for a search was 5 ticks, and no unit was shut in |
+| `sensing.news_room` 8, `sensing.unit_ground_room` 64, `sensing.group_ground_room` 256 | `sensing.md` §§5 and 7, item 352 (revision 21) | **PLACEHOLDER** — owner, at S4's stage demo, the group's measured again by `sense1c-raid`. The rooms for carried news and learnt ground. `sense1b3` found at most 3 pieces of news held at once over the committed scenarios and one match of each nightly arm and arena pairing; `sense1c-ground` found at most 38 columns carried by a unit and 43 kept by a cut-off group over the committed scenarios, one match of each nightly arm and one of seven arena pairings; under the tick budget's gate a unit carried at most 22, and one cut-off group filled its 256 and let go of 152,574 over the 9,600 ticks. Since units walk by their seat's ground (`sense1c-walk`), a unit carried at most 39 over 318 matches but for one, where it filled the 64 and did not learn 54 columns it saw |
+| `units.kin_tag_cost_dollars` 5 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each unit a beacon makes while its kin-tag setting is on pays for its tag, on top of its kind's price; loaded only as a positive whole number, since a free part would be a tag on every unit |
 | `interface_times.recycle_structure_ms` 2500 | decisions-log item 249, the owner's answer of 2026-11-29 | Ruled, not a placeholder: the owner's 2.5 s. The time of `recycle_structure`, which recycles one of the visited beacon's structures by its column, as long as removing a Build target |
-| `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at the three towers' close. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |
-| `structures.sentry_challenge_ms` 1000 | `holdfast.md` §§4, 6 and 15, S4's plan step 3 | **PLACEHOLDER** — tuning, owner, at the three towers' close. How long a Sentry's challenge runs before its answer, or its absence, is read: the time a fast mover has to cross the arc unread. Loaded only as a positive whole number of ticks (revision 11) |
-| `structures.sentry_fires_on_own_keybearer` false (omitted) | item 229 point 70, the owner's answer of 2026-11-28 | Ruled, not a placeholder: a Sentry's fire never lands on its own seat's Keybearer, because every deployment carries its birthright, the package of trust its Keybearer hard-codes into it as it deploys, which stops it turning on that Keybearer. A raw Sentry still fires on its seat's drones and units. A row so that the other answer is data. Nothing reads it until slice 1's sim lane |
+| `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at S4's stage demo. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |
+| `structures.sentry_challenge_ms` 1000 | `holdfast.md` §§4, 6 and 15, S4's plan step 3 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sentry's challenge runs before its answer, or its absence, is read: the time a fast mover has to cross the arc unread. Loaded only as a positive whole number of ticks (revision 11) |
+| `structures.cable_cost_per_voxel` 1 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. A `cable` target's price per voxel of its run, paid as each voxel is laid |
+| `structures.cable_ms_per_voxel` 1000 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. A `cable` target's time per voxel of its run, in which the drone digs the trench, lays the cable and covers it; loaded only as a positive whole number of ticks |
+| `structures.mark_ms` 5000 | `holdfast.md` §§4, 6, 12 and 15, S4's plan step 4, item 267 (revision 13) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sentry's mark lasts once its contact goes unmarked; loaded only as a positive whole number of ticks |
+| `materials.cable_depth_voxels` 2 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How deep a cable lies below the ground's top as it lies when the column is laid, so only removing the ground to that depth cuts it; 0 is refused at load |
+| `structures.mortar.idle_draw_kw` 1, `structures.sentry.idle_draw_kw` 1 | `study.md` §5, decisions-log items 299 (5) and 302 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What a charged gun draws while the rote it runs holds no card that fires: the recorders and the sensor stay warm and the gun does not. At most the kind's `draw_kw`; the autocannon and the core's gun run off the bore and hold none (revision 14) |
+| `structures.sentry_fires_on_own_keybearer` false (omitted) | item 229 point 70, the owner's answer of 2026-11-28; every gun and its blast from M3 (items 300 (1) and 301 (2)) | Ruled, not a placeholder: a Sentry's fire never lands on its own seat's Keybearer, because every deployment carries its birthright, the package of trust its Keybearer hard-codes into it as it deploys, which stops it turning on that Keybearer. A raw gun still fires on its seat's drones and units. From M3 it governs every gun and its blast: no gun fires on its own Keybearer, and no shell lands where its own Keybearer could walk into the blast before it lands (decisions-log item 304). A row so that the other answer is data |
 
 ## Editing it
 

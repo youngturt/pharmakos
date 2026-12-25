@@ -8,6 +8,5 @@
 26	0	step_started	0	-	1
 41	0	step_completed	0	-	1
 46	0	step_started	0	-	2
-121	0	unit_fabricated	0	12	4
 161	0	step_completed	0	-	2
 161	1	fallback_engaged	0	-	1

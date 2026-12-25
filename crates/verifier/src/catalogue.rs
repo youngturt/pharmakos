@@ -971,8 +971,8 @@ pub const CATALOGUE: &[Entry] = &[
         emitter: Emitter::Stage(Stage::Structure),
     },
     // S4's slice 1: a rote for a kind of machine that runs none
-    // (`PlanError::RoteMachine`). Only the Sentry runs a rote until every gun
-    // moves onto cards.
+    // (`PlanError::RoteMachine`). From M3 the four guns run one: the Sentry,
+    // the autocannon, the mortar and the core's gun (decisions-log item 302).
     Entry {
         code: "E0516",
         family: Family::SettingsAndRecycle,
@@ -1025,6 +1025,97 @@ pub const CATALOGUE: &[Entry] = &[
     // file alone.
     Entry {
         code: "E0522",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    // M4's `sur2`: an underwrite at a Stake where no hand vouch can come
+    // first, which the sim fails `not_vouched_by_hand`.
+    Entry {
+        code: "E0523",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M5's `study0`: a `line` on a target that is not a `proving_house`, a
+    // `proving_house` target with no line, or a reline that names none
+    // (`PlanError::HouseLine`). A question about the file alone.
+    Entry {
+        code: "E0524",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    // M5's `study1`: a fire card's check its gun does not fit, clear line on
+    // a gun whose shell bursts or clear blast on one whose shot does not
+    // (`PlanError::CheckOffTheGun`). A question about the file and the rules
+    // table's weapon rows.
+    Entry {
+        code: "E0525",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M5's `study1`: a card naming an alg its seat does not hold (`study.md`
+    // section 3.1, ruled: refused at the seal). A question about the seat's
+    // licences in the frozen view.
+    Entry {
+        code: "E0526",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M5's `study1k` (`study.md` sections 3.1 and 5): a beacon's kin-tag
+    // setting set on where the seat does not hold the kin tag, refused at the
+    // seal as an alg is (`E0526`). A question about the seat's licences in the
+    // frozen view.
+    Entry {
+        code: "E0527",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M6's `tamp0` (`study.md` section 3.5): a `tamper` row beside another
+    // row (`PlanError::TamperNotAlone`). The commander walks to the row's own
+    // target, so it is alone in its step. A question about the file alone.
+    Entry {
+        code: "E0528",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    // M6's `tamp0`: a `tamper` row at a beacon that is no enemy's, named by
+    // its handle (`PlanError::TamperNotEnemy`). A question about whose the
+    // beacon is, which the frozen view answers.
+    Entry {
+        code: "E0529",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M6's `tamp0`: a `tamper` row that strips the whole Stake and names one
+    // machine as well (`PlanError::TamperMachineUnread`). A question about
+    // the file alone.
+    Entry {
+        code: "E0530",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    // M6's `tamp1m` (`study.md` section 3.7): a card that marks what the
+    // network marked, or fires at an unconfirmed contact
+    // (`PlanError::MisusesAMark`). A question about the file alone.
+    Entry {
+        code: "E0531",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    // M7's `sense1b2-marks` (`sensing.md` section 4.1): a card that does
+    // anything but mark an enemy structure in sight
+    // (`PlanError::ActsOnAStructure`). A question about the file alone.
+    Entry {
+        code: "E0532",
         family: Family::SettingsAndRecycle,
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),
@@ -1083,6 +1174,56 @@ pub const CATALOGUE: &[Entry] = &[
         family: Family::SettingsAndRecycle,
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M4's `sur2`: an underwrite whose hand vouch may not come first.
+    Entry {
+        code: "W0507",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M4's `sur2`: a rote's cards at a ward whose Vouched rests on one
+    // guarantor.
+    Entry {
+        code: "W0508",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M4's `sur2`: a rote's cards whose Vouched rests on one underwrite this
+    // playbook presses.
+    Entry {
+        code: "W0509",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    Entry {
+        code: "W0510",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    Entry {
+        code: "W0511",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M6's `tamp2` (decisions-log item 343): a Stake of the seat's own in
+    // doubt that no row of the playbook scans, and one whose every gun holds
+    // its fire where no gun that fires covers its key-core.
+    Entry {
+        code: "W0512",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    Entry {
+        code: "W0513",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
     },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Entry {
@@ -1287,6 +1428,48 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Lint),
     },
+    // M6's `tamp2`: a `tamper` row whose work keeps the commander where an
+    // enemy gun the seat has seen may fire.
+    Entry {
+        code: "W0719",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    // M7's `reach1` (decisions-log item 355 (1)): an Attack target naming an
+    // enemy beacon, or the nearest known one, rests on a look older than the
+    // reach window. A Stake stands still, so the raid goes and decides on
+    // arrival; the semantics stage compares the age, as `E0418` does.
+    Entry {
+        code: "W0720",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M7's `sense2a` (`docs/design/sensing.md`, sections 2, 4 and 4.1): an
+    // Attack target the sim chooses at a Stake that does not report to the
+    // seat; a mortar that fires on marks over the seat's own raid; and a wall
+    // as high as a gun's eye. The first stands in for `W0709` and `W0720` and
+    // is raised where they are; the other two read the seat's guns, so the
+    // lint stage raises them.
+    Entry {
+        code: "W0721",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    Entry {
+        code: "W0722",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    Entry {
+        code: "W0723",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
     // --- I...: information ---------------------------------------------------
     Entry {
         code: "I0001",
@@ -1347,6 +1530,24 @@ pub const CATALOGUE: &[Entry] = &[
         family: Family::Information,
         severity: Severity::Info,
         emitter: Emitter::Report,
+    },
+    // M3's `gun2` (decisions-log item 301 (4)): a gun whose shell bursts,
+    // whose rote spares the seat's own units, with their ground within its
+    // reach and its blast. A note, a step below the arc warnings: its cards
+    // never aim at them (`crate::arc`).
+    Entry {
+        code: "I0008",
+        family: Family::Information,
+        severity: Severity::Info,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    // M6's `tamp2`: how long a whole Stake's strip is priced at, and by which
+    // grade, or that it is the longest of the three.
+    Entry {
+        code: "I0009",
+        family: Family::Information,
+        severity: Severity::Info,
+        emitter: Emitter::Stage(Stage::Lint),
     },
 ];
 

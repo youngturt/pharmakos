@@ -10,8 +10,8 @@ use, what spoils that record, and what an enemy commander's hand can do to a sea
 answers point 46's research question and the five rounds of questions that followed it, all
 recorded in `decisions-log.md` item 290. It is planned for S4's second half, as milestones M5
 (research) and M6 (tampering) of `s4-plan.md` section 8, on the card grammar of the point-46
-answer (item 290 (1)) and the holdfast design (`holdfast.md`). Building tampering as a milestone
-of its own, apart from the radio batch, is proposed and held for the owner (section 7).
+answer (item 290 (1)) and the holdfast design (`holdfast.md`). Tampering is built as a milestone
+of its own, apart from the radio batch, as the owner ruled (decisions-log item 309 (2); section 7).
 
 Every rule here carries one of four labels, as in `holdfast.md`:
 
@@ -23,7 +23,16 @@ Every rule here carries one of four labels, as in `holdfast.md`:
   answer to a question the owner asked. The owner can veto each one.
 - **Held**: not decided. Section 9 lists every held question.
 
-Nothing here is built. Every duration, price and pace is a rules-table row whose value is set by
+Research is partly built. M5's `study0` to `study4b` (decisions-log items 324 to 330) built the
+Proving House and the record, the algs as card words, the kin tag, what the Ledger, the editor
+and the briefing say of them, a Stake's study on the view feed and in the recap, the client's
+House panel, book badge and lock kinds, and Easy's House card, the ladder's study cards and the
+library's study rotes. M6's `tamp0` to `tamp4b` (items 339 and 341 to 346) built stripping, marks
+against a Stake, doubt and the scan's depth. Where a section says "as built", it records how. **Sleepers and seeding are S5's**, as the owner answered
+(decisions-log item 336): M6 builds no row, event, refusal, reading or line that names one, and
+what the sections below say of them, labelled or not, is S5's design, kept here until that stage
+is detailed. So is the double edge of an alg (an alg held opens the enemy's machines that run it):
+stripping needs no alg, so in S4 holding one exposes nothing. Every duration, price and pace is a rules-table row whose value is set by
 the lane that builds it, marked `PLACEHOLDER` for the owner, and recorded, not tuned, while
 balance is paused (item 227, point 35); section 3.9 gives illustrative values only. Words follow
 `terms.md`, whose rows for this design came with item 290. "Research" is the game's prose and
@@ -124,7 +133,8 @@ What a foreign hand can do, least to worst (ruled in kind, item 290 (10); the li
 
 - **Strip a machine** to its factory rote. Every machine leaves its fabricator with its kind's
   basic rote and takes its owner's cards only when a hand installs them; a foreign hand with time
-  can take them out again. What is left is raw, firing on motion, its own seat's drones included.
+  can take them out again. What is left is raw, firing on motion, its own seat's drones included;
+  the core's own gun, whose basic rote is to stand down (item 303), falls quiet instead.
 - **Plant a sleeper**: a card hidden below the owner's install that waits and then acts for the
   toucher. A hand can only plant one in a machine whose alg it understands, which means an alg its
   own seat holds (ruled: item 290 (12)).
@@ -202,9 +212,25 @@ only), in integers, in ascending seat then Stake id (AGENTS.md section 4.6).
   first).
 - **The kin line**: the kin tag (a part: units made after the award at a beacon whose kin-tag
   setting is on carry the seat's kin mark outward, section 5, and a machine at a Vouched Stake reads
-  a tagged unit as a friend with no challenge wait), then kin on the network (a Commissioned Stake
-  posts its tagged units' places as friendly contacts; with M7's sensing). The kin tag is a part,
-  not an alg. Untagged units still answer their seat's challenges (`holdfast.md` section 4).
+  a tagged unit as a friend with no challenge wait), then kin on the network (a gun spares the
+  seat's tagged units that any Stake cabled to its own on the roll sees now, by their places as they
+  stand; `sensing.md` section 4.1). Neither is an alg: the kin tag is a part, and kin on the network
+  is no word a card names, but what clear line, clear blast and "furthest from my own" know of
+  friends once the seat holds it. Untagged units still answer their seat's challenges
+  (`holdfast.md` section 4).
+  *As built by M5's `study1k` (decisions-log item 326; decided, the owner can veto):* the setting
+  is a visit row, `set_kin_tag` (on or off), and a new beacon's initial setting, `kin_tag`; setting
+  it on needs the kin tag held, refused at the seal (`E0527`) and, in a Push, failed with
+  `not_licensed`, while setting it off needs nothing. A unit carries the tag only if it is made
+  while the setting is on, and keeps it until it falls; a unit made before, a commander and a
+  structure never carry it. A machine at a Stake with Vouched in force puts a tagged unit of its
+  own seat no challenge and drops any challenge it holds on one; an `answered` reading takes it at
+  once. Below Vouched the tag means nothing.
+  *As built by M7's `sense1b2-marks` (decided, the owner can veto):* the line has two steps
+  (`study.kin_thresholds`), and the second is granted at the settlement that enters its proof, as
+  every step is. It sets nothing and costs nothing to use. It is read as a gun fires and kept nowhere,
+  and it adds only units: the seat's commander is spared by its true place with or without it, and so,
+  by clear blast alone, are the seat's buildings and Stakes.
 - **The alg lock** is the third arm of the lock function every card reads (level, grade, alg;
   item 290 (1)). M3's `gun1` writes the function with the alg arm answering "held" for every
   shipped word. A card may name an alg only if its seat holds it: that is the option the owner
@@ -213,10 +239,16 @@ only), in integers, in ascending seat then Stake id (AGENTS.md section 4.6).
   (ruled). Because a seat's algs are granted only at a settlement and never taken back during a
   match, a rote that passed the seal stays runnable for the rest of the match (decided). A rote
   saved in the player's library may name any alg; it seals in a match once that seat holds it.
-  The double edge stays (ruled, 3.5): holding an alg is also what lets the seat's commander plant
-  a sleeper in an enemy machine that runs it.
+  The double edge stays (ruled, 3.5), and first acts in S5 (item 336): holding an alg is also what
+  lets the seat's commander plant a sleeper in an enemy machine that runs it.
+- **On the wire** (decisions-log item 325; the main session's design, the owner can veto): arming
+  is the reading `stranger_in_holding` (a challenged contact, unanswered, inside the Stake's
+  holding, moving or not); clear line and clear blast are a fire card's `check`; target choice is
+  its `choose`. A check its gun does not fit is `E0525`, and a word naming an alg the seat does
+  not hold is `E0526`. Clear line's width is `study.clear_line_voxels`.
 - A card also needs the grade in force where it runs (holdfast's lock): an Unkeyed Stake runs raw
-  words only, whatever algs the seat holds. Two keys, never mixed: holdfast says where, algs say
+  words only, whatever algs the seat holds. A shot held to an alg needs Vouched, and the marked-first
+  chooser Commissioned, where a Stake acts on its network's marks (decisions-log item 325 (7)). Two keys, never mixed: holdfast says where, algs say
   what.
 
 ### 3.2 The Proving House and the four states of a Stake
@@ -288,6 +320,30 @@ bench's kept and loose on that line; while the entered proof meets the next step
 `study.lines.<line>.steps[].threshold`, the Ledger grants that step's alg (or part) and carries the
 surplus. A line whose last step the seat holds is complete and enters nothing more.
 
+**What the House's panel is told.** *As built by M5's `study4a` (decisions-log item 328; decided,
+the main session's, the owner can veto).* The view feed tells a Stake's own seat its study on the
+Stake's entry (`ViewEntity.study`), wherever the Stake has a bench or a finished House of its
+seat is homed there, as the world stood at the last tick's end. The sim reads it through the
+study pass's own tests (`World::stake_study`), never a second copy of them: the run
+in game milliseconds (left out while the Stake has not been online since its run last started), whether it is online and
+whether the network witnesses it, each its own fact; in a Push only, the commander's countersign
+this Push, the Ledger's book as it stands (not yet due, due, or marked, which is M6's; due only
+while a bench there is on a line its seat has still to complete, since the Ledger pays a clean
+book to no other) and the
+challenges its machines passed this Push; and the kept and loose proof on each of its benches. A
+Proving House is told its line. Another seat is told none of it, fog or no fog; a spectator with
+no fog is told all of it. The sim keeps no count of challenges passed, so the gateway counts them
+from `challenge_passed`, at the seat's Stake standing at each one's place, from the start of each
+Push; the count is not saved, since a sealed save's Push is played again from its start. *As
+drawn by M5's `study4b` (decisions-log item 329):* the editor's beacon panel draws a Stake's
+study under its heading and the gateway's sentence of it, one line a fact as sent: its time
+online (the run, as `m:ss`, or none yet), the log, the network, and in a Push the countersign, the
+Ledger's book and the challenges passed, then each bench's kept and loose proof; outside a Push
+it says those three are told in a Push. The panel is drawn again from the view each frame while
+it is open. The vista draws the book as a badge above the holdfast marks in a Push, hollow while
+no clean book is due, lit while one is due, red once there is a mark against it, and names a
+Proving House with its line.
+
 ### 3.4 Marks against a Stake
 
 *Ruled: a hand seen or a log anomaly puts a Stake in doubt, and nothing else does (item 290
@@ -296,20 +352,29 @@ surplus. A line whose last step the seat holds is complete and enters nothing mo
 | Mark against the Stake | Effect |
 |---|---|
 | **A hand seen**: an enemy commander seen by the seat's sensors at work on a tamper act (3.5) at the key-core or at a machine homed here, that is, within `commander.interface_range_voxels` (4 today, `rules/rules.v1.json`) of its target on at least the act's first tick. A commander seen passing by, however close, without starting an act, is not a mark against the Stake. | In doubt. |
-| **A log anomaly**: the House's log records a beat on which a machine homed here had, as its first true card, a card outside its effective rote (the Stake's install for its kind, or the basic rote), and that card's action differs from what the effective rote's first true card would have done; or a machine runs a rote other than its effective rote (stripped). Needs a finished House at the Stake. | In doubt. |
+| **A log anomaly**: the House's log finds a machine homed here that is **stripped** while the Stake holds an install for its kind that is not the basic rote: what it runs is not what was installed. It is one mark, made when the Stake is not already in doubt, and not one a tick. Needs a finished House at the Stake. (From S5, item 336, also: a beat on which a machine had, as its first true card, a card outside the rote it runs, whose action differs from what that rote's first true card would have done. Only a sleeper supplies such a card.) | In doubt. |
+
+*As built by `tamp1` (decisions-log item 341):* the hand is looked for on every tick of the act, and
+a Stake already in doubt is marked no more, so a mark is one line a doubt. The House keeps its log
+only while its Stake is lit, and finds a strip made in the dark when it is lit again. Until sight
+was blocked by ground and walls (M7's `sense1a`, items 337 (4) and 353) nearly every strip was
+seen, since a gun sees the hand at it; now a hand behind a wall or a ridge from every sensor of
+the seat's is not.
 
 Nothing else is a mark against a Stake: shelling, damage, strangers in the holding, a shelled wall,
 a planted charge, a cut cable, a dark key-core, a fallen guarantor and enemies nearby are attack or
 outage. **Own fire is not a mark against a Stake** (decided): a machine homed here that hits one of
 its seat's own did what its card told it, which is not the evidence the owner named (item 290 (7)).
-The House's log and the recap name the card that fired (`fired_on_card`, item 240), and the line has
-no effect on proof, the run or the clean book.
+The House's log and the recap name the card that fired (`fired_on_card`, item 240); a shell's blast
+is named by its machine and the count of the seat's own it caught, and a shell whose gun fell before
+it landed is told as the blast alone, since the House logs a machine at its Stake (decisions-log item
+325 (7)). The line has no effect on proof, the run or the clean book.
 
 A seat learns of a mark against its Stake only from its own sensors, its own machines and its own
 House: fog stays exact (decided, item 290 (8)). Own fire's House and recap line arrives with the
-House in M5; marks against a Stake, and with them doubt, arrive with tampering (M6, whose placement
-is held, section 7), since before it no hand can change anything at another seat's Stake (decided,
-item 290 (10)).
+House in M5; marks against a Stake, and with them doubt, arrive with tampering (M6,
+decisions-log item 309 (2); section 7), since before it no hand can change anything at another
+seat's Stake (decided, item 290 (10)).
 
 ### 3.5 Tampering
 
@@ -317,8 +382,8 @@ item 290 (10)).
 minimum and hidden cards beyond it (item 290 (10)); only commanders tamper (item 290 (10)); no
 act makes anything answer to the toucher's seat in S4 (item 290 (11)); holding an alg lets a
 commander plant sleepers against enemy machines running it (item 290 (12)). The acts, times and
-rows are decided; what a sleeper or a seed does, what wakes it and what each side is told of it
-are a working draft, held (3.6, section 9).*
+rows are decided; what a sleeper or a seed does, what wakes it and what each side is told of it,
+apart from the scan's report, are a working draft, held for S5 (3.6, section 9; item 336).*
 
 **The row.** `tamper` is a new interface row in the toucher's own sealed playbook, naming an enemy
 machine by its column (as the install row names a Sentry, item 250) or an enemy key-core, and an
@@ -328,8 +393,9 @@ act. The Ledger inspects it at the toucher's seal like any row.
 does (`InterfaceStep`, `proto/gp/v1/playbook.proto`), at the enemy Stake that the machine is homed
 to or whose key-core it names. The step's walk ends within `commander.interface_range_voxels` of
 the named column or key-core, not at the Stake's own interface point. A visit may name an enemy
-beacon only to carry `tamper` rows; the Ledger refuses any other row on a visit to a Stake not the
-seat's own (decided). `tamp0` writes this into the step's contract.
+beacon only to carry a `tamper` row, one a step and alone in it, so a second target is a second
+step; the Ledger refuses any other row on a visit to a Stake not the seat's own (decided; built by
+`tamp0`, decisions-log item 339).
 
 **Only a commander.** The row is performed by the toucher's commander within
 `commander.interface_range_voxels` of the target. No unit, drone or machine can carry or perform
@@ -340,24 +406,29 @@ batch (held, section 6.3): whether a Lapsed key-core shortens the work.
 | Act | Target | Needs | Time (row) | Effect |
 |---|---|---|---|---|
 | **Strip** | a machine | time | `tamper.strip_machine_ms` | the machine ignores its Stake's install and runs its kind's basic rote, raw, until mended (below) |
-| **Plant a sleeper** | a machine | the toucher's seat holds an alg the machine's effective rote names | `tamper.sleeper_ms` | one sleeper card in the machine (3.6, working draft, held) |
-| **Strip the Stake** | a key-core | time | `tamper.strip_core_ms` by the grade in force (Unkeyed, Vouched, Commissioned) at the act's first tick | every machine homed to the Stake stripped |
-| **Seed** | a key-core | the alg the seed names, held by the toucher's seat | `tamper.seed_ms` | working draft, held (3.6): the seed names its sleeper's kind, its parameters and an alg; every structure homed to the Stake and raised after the seed carries that sleeper, which acts only in a machine whose effective rote names the seed's alg |
+| **Plant a sleeper** (S5, item 336) | a machine | the toucher's seat holds an alg the machine's effective rote names | `tamper.sleeper_ms` | one sleeper card in the machine (3.6, working draft, held) |
+| **Strip the Stake** | a key-core | time | `tamper.strip_core_ms` by the grade in force (Unkeyed, Vouched, Commissioned) at the act's first tick | every machine homed to the Stake stripped, the core's own gun among them at a core, which then stands down, its basic rote (item 303) |
+| **Seed** (S5, item 336) | a key-core | the alg the seed names, held by the toucher's seat | `tamper.seed_ms` | working draft, held (3.6): the seed names its sleeper's kind, its parameters and an alg; every structure homed to the Stake and raised after the seed carries that sleeper, which acts only in a machine whose effective rote names the seed's alg |
 
 - **The work clock.** At the act's first tick its length in ticks is fixed from its row (and, for
   Strip the Stake, from the grade in force then) and stored with `spent`; each tick the commander
   stays in reach, `spent` counts up, and the act is applied once `spent >= length`. A change of
-  grade during the act never moves its end. The work is **broken**, with nothing
-  applied and the time lost, if the commander is hit, leaves reach, or the target falls. A broken
-  act is said in the toucher's recap.
+  grade during the act never moves its end. Built (item 339 (2)): the visit's own hashed end tick
+  holds it, so no column was added. The work is **broken**, with nothing
+  applied and the time lost, if the commander is hit, leaves reach, or the target falls. A hit the
+  commander's drones heal at once is a hit. A hit that makes it withdraw breaks the work too, and
+  the step starts again once it is home, as a visit does. A broken act is said in the toucher's
+  feed and in its recap (built).
 - **Mending a stripped machine** (decided, one rule): a scan of its Stake (3.8), or a new install
   row for its kind on a visit by the seat's own commander. Either re-installs the machine from the
   Stake's install and clears `stripped`.
-- **What the toucher learns.** Working draft, held (section 9): a finished sleeper or seed act
+- **What the toucher learns of a strip** (decided; built): the feed and the recap say the act was
+  finished, in one line that is the same whether or not a rote was installed, since "nothing to strip" would tell
+  the toucher something of another seat's sealed rote.
+- **What the toucher learns of a sleeper** (S5). Working draft, held (section 9): a finished sleeper or seed act
   against a machine that runs no alg the seat holds applies nothing, and the toucher's recap says
   so ("their Sentry 3 runs no clear line"). That line tells the toucher something of another
-  seat's sealed rote (AGENTS.md section 7), which is part of the held question on what each side is
-  told.
+  seat's sealed rote (AGENTS.md section 7), which is part of the question held for S5.
 - **The defender's orders are untouched.** Its sealed playbook runs as written and the Ledger's
   report on it stays true; tampering changes the world the orders act on, as a shell does. Nothing
   executes: a sleeper is a row of data read by the sim's card reader (AGENTS.md section 2).
@@ -370,10 +441,11 @@ batch (held, section 6.3): whether a Lapsed key-core shortens the work.
 ### 3.6 Sleepers (a closed list of data)
 
 *Ruled: a sleeper stays in its machine until a scan finds it or the machine is recycled (item 290
-(13)). The list below, what wakes each sleeper and what each side is told of it are the main
-session's working draft, held for the owner, who said they will revisit it in detail (item 290
-(13)); M6's contract lane brings them back before the sleeper vocabulary merges.* Everything in
-this subsection below this line is that working draft, held (section 9).
+(13)); sleepers and seeding are built in S5 (item 336); a scan that finds one names its kind and
+the seat that planted it (item 336). The list below, what wakes each sleeper and what each side
+is told of it, apart from that report, are the main session's working draft, held for the owner, who said they will revisit
+it in detail (item 290 (13)); it comes back when S5 is detailed.* Everything in this subsection
+below this line is that working draft, held (section 9).
 
 One sleeper per machine (a second replaces the first), stored as the machine's row: its kind, its
 bounded parameters and the toucher's seat. The sim reads it **before** the effective rote's
@@ -408,6 +480,18 @@ network's marked contacts and still fires on its own sensors' contacts. There is
 state. In M8, every contact that arrives by radio is unconfirmed by the same rule, so radio's
 "informs and never commands" and doubt share one mechanism.
 
+*As built by M6's `tamp1m` (decisions-log item 342; decided, the main session's, the owner can
+veto):* the reading is `unconfirmed_in_range` (`gp.v1.Reading`, 8): true while a contact that only
+Stakes in doubt marked lies in the machine's range, in any direction, and its seat sees it (from
+M7's `sense1a`, decisions-log item 354: the machine itself sees it, or for a mortar its seat); it
+needs Commissioned, as `marked_in_range` does. Such a card may only hold fire (`E0531`). A machine
+also marks only what its own sensor finds: a card that marks what the network marked, counted or
+not, is refused under the same code, since it would pass another Stake's word on as its own and keep
+the mark alive with nobody looking. Target choice's "marked first" counts the same marks as
+`marked_in_range`, and a Stake not in doubt that finds its seat's room of marks full takes the place
+of a doubtful mark of the same contact, or else of the oldest mark by a Stake in doubt. A Stake in
+doubt does not fire on its own marks either: they are a doubtful Stake's word like any other.
+
 ### 3.8 The scan
 
 *Ruled: the scan scales with depth, says what it found, leaves the grade and restores a clean
@@ -416,19 +500,19 @@ base of trust (item 290 (11) and (12)). Its form is decided.*
 `scan` is a new press kind, added at the end (`Press` in `crates/sim/src/holdfast.rs`, additive
 only), by the Stake's own seat's commander only, safe to repeat.
 
-- **Its time scales with what it finds**: `scan.base_ms`, plus `scan.per_sleeper_ms` for each
-  sleeper in a machine homed to the Stake, plus `scan.per_stripped_ms` for each stripped machine,
-  plus `scan.purge_ms` if the key-core is seeded; the total is fixed at the scan's first tick from
+- **Its time scales with what it finds**: `scan.base_ms`, plus `scan.per_stripped_ms` for each
+  stripped machine, and from S5 (item 336) plus `scan.per_sleeper_ms` for each sleeper in a machine
+  homed to the Stake and `scan.purge_ms` if the key-core is seeded; the total is fixed at the scan's first tick from
   the Stake's state, so the sim is deterministic and the commander's stand is as long as the
-  trouble.
-- **What it does**: removes every sleeper, re-installs every stripped machine from the Stake's
-  install (clearing `stripped`), clears a seed, clears doubt, and reports what it found ("Scan at
-  B2: Sentry 1 held a sleeper; Sentry 3 was stripped; the key-core was clean"). Whether the report
-  names the sleeper's kind and the seat that planted it is part of the held question on what each
-  side is told (working draft, held, section 9).
+  trouble. Built by `tamp1` (decisions-log item 341 (5)): the length is read from the world as the
+  row starts, and a gun stripped while the commander stands there is mended too, at no more time.
+- **What it does**: re-installs every stripped machine from the Stake's install (clearing
+  `stripped`), clears doubt, and reports what it found ("Scan at B2: Sentry 3 was stripped"). From
+  S5 it also removes every sleeper and clears a seed, and the report names the sleeper's kind and the seat that planted it (ruled, item 336).
 - **The run restarts only when the scan clears doubt or finds something.** A scan that finds
   nothing at a Stake not in doubt leaves the run as it was, so a countersign never costs the ramp.
-- **At a Stake not in doubt** it finds whatever is there (a sleeper no log has caught yet) and, if
+- **At a Stake not in doubt** it finds whatever is there (a stripped machine, where no House stands
+  to log it) and, if
   it finds nothing and the Stake is online, countersigns the book (3.3).
 - **The Ledger** prices a scan at `scan.base_ms` and says it may take longer, since it cannot see
   what the scan will find (AGENTS.md section 3, rule 2).
@@ -447,7 +531,8 @@ each Push tick, after the world settles and grades and joins are derived:
   scans, each commander at work on a scan at S: as any press, its length fixed at its first
       tick (3.8); on completion apply 3.8, and if it cleared doubt or found something: run(S) := 0
 
-  machines read their cards: a sleeper first, then the effective rote (basic if stripped)
+  machines read their cards: the Stake's install for their kind, or the basic rote where there is
+      none or the machine is stripped (from S5, a sleeper first)
 
   pass 1, each Stake S, ascending seat then Stake id:
       marks := marks against S this tick (3.4), in a fixed order of cause
@@ -485,15 +570,16 @@ each settlement, after income and before the Ledger's grant check (the code's li
 proof held at Stake S for line L while at least one finished House on L stands there (3.3).
 
 - **Types.** `run`, `length`, `spent`, `kept`, `loose`, `banked` and `entered` are `u64`; every add
-  is `checked_add` (and every subtract `checked_sub`) returning the sim's typed error, named for
-  the counter, and nothing saturates (AGENTS.md sections 4.1 and 12). The bound comes from
+  is `checked_add` (and every subtract `checked_sub`); an add that would overflow writes nothing
+  and is counted under its own reason, and nothing saturates (AGENTS.md sections 4.1 and 12;
+  decisions-log item 324 (9), which built the typed error as a counted reason). The bound comes from
   `MatchSettings::validate` (`crates/sim/src/runner.rs`): a match plays at most `round_limit`
   Pushes (a `u32`, at least one) of at most the longest validated segment length (an `i32` of
   milliseconds, so at most `i32::MAX / 50` ticks), so `run`, `length` and `spent` stay below
   `u32::MAX` times that, which fits a `u64`. Proof per tick is at most the largest ramp pace plus
   `study.witness_pace` plus, per event, `challenge_proof` or `countersign_proof`; at the validated
-  extremes that product could pass `u64::MAX`, and then the add returns the typed error rather than
-  a wrong number. A complete line enters nothing more, so `entered` stops growing at its last
+  extremes that product could pass `u64::MAX`, and then the add writes nothing and is counted
+  rather than storing a wrong number. A complete line enters nothing more, so `entered` stops growing at its last
   step. A test states the bound from the validated settings and the rules table's largest rows.
 - **Rules door.** The ramp must be ascending from zero, thresholds rising, and every `scan.*` and
   `tamper.*` time must load as a positive whole number of ticks, as `structures.mark_ms` is
@@ -502,12 +588,12 @@ proof held at Stake S for line L while at least one finished House on L stands t
   credited, so a challenge passed is credited once per machine per stranger per Push. Its room is
   stated in the source as the most machines times the most units the world's tables can hold alive
   at once, as the sighting table's room is (`sighting_room_of`, AGENTS.md section 4.8), and a pair
-  past the room is refused with the sim's typed error, never dropped. It is emptied at each
-  settlement.
+  past the room credits nothing and is counted under its reason (decisions-log item 324 (6)). It
+  is emptied at each settlement.
 - **Hashed state**, each as a block after its table's rows, so a match with no House and no tamper
   row keeps its chain (AGENTS.md section 4.8; item 136): per Stake of a seat with a finished House,
-  `run`, `book_clean`, `online_this_push` and `countersigned`; per Stake, `in_doubt` and `seed`;
-  per machine, `stripped` and `sleeper`; per bench, `kept` and `loose`; per seat and line,
+  `run`, `book_clean`, `online_this_push` and `countersigned`; per Stake, `in_doubt` (and `seed`, S5);
+  per machine, `stripped` (and `sleeper`, S5); per bench, `kept` and `loose`; per seat and line,
   `banked`, `entered` and the step; per commander at work, the act, its `length` and `spent`; the
   challenge-credit table; per unit, the kin tag. `online`, `witnessed`, `on_network` and whether a
   marked contact counts are derived each tick, like the grade in force, and never stored.
@@ -517,8 +603,9 @@ proof held at Stake S for line L while at least one finished House on L stands t
 1,200 (about a minute of base pace; the owner was not asked its weight, item 290 (9));
 `study.countersign_proof` 600; `study.clean_book_proof` 1,200; judgement line thresholds 4,800,
 7,200, 14,400, 21,600; kin line 7,200, 14,400; `tamper.strip_machine_ms` 8,000;
-`tamper.sleeper_ms` 12,000; `tamper.strip_core_ms` 20,000 / 30,000 / 40,000; `tamper.seed_ms`
-50,000; `scan.base_ms` 3,000, `per_stripped_ms` 2,000, `per_sleeper_ms` 6,000, `purge_ms` 20,000.
+`tamper.strip_core_ms` 20,000 / 30,000 / 40,000; `scan.base_ms` 3,000, `per_stripped_ms` 2,000.
+S5's (item 336): `tamper.sleeper_ms` 12,000; `tamper.seed_ms` 50,000; `per_sleeper_ms` 6,000;
+`purge_ms` 20,000.
 
 **A worked example.** A 5-minute Push (6,000 ticks). Seat 1's core B1 holds a House on the judgement
 line; B1 and B2 are Commissioned, joined by whole cable and on the network, and both are online from
@@ -526,14 +613,20 @@ line; B1 and B2 are Commissioned, joined by whole cable and on the network, and 
 on. At 2:00 a raider enters B1's holding (attack: no mark against B1); B1's Sentry challenges it, it
 does not answer, and the Sentry kills it with a drone in its arc untouched: a challenge passed. At
 3:30 seat 1's commander scans B1 on its way past and finds nothing: a countersign, which sweeps the
-600 loose proof of B1's first half-minute onto the kept side and leaves the run alone. With the
-illustrative rows the bench (B1, judgement) holds 21,600 kept proof: 13,200 from the ramp (1,200
-ticks at pace 1, 2,400 at pace 2, 2,400 at pace 3), 5,400 from the network (the 5,400 witnessed
-ticks from 0:30), 1,200 for the challenge, 600 for the countersign and 1,200 for the clean book. The
-settlement grants arming (4,800) and clear line (7,200) and carries 9,600 toward clear blast
-(14,400). Had an enemy commander been seen at work at B1's Sentry at 3:00, B1 would have been in
+599 loose proof of B1's first 599 ticks, before the network witnessed it, onto the kept side and
+leaves the run alone. With the illustrative rows the bench (B1, judgement) holds 21,603 kept proof:
+13,202 from the ramp (1,199 ticks at pace 1, 2,400 at pace 2, 2,401 at pace 3), 5,401 from the
+network (every tick from the 600th, the one on which B2's run reaches 600), 1,200 for the challenge,
+600 for the countersign and 1,200 for the clean book. The settlement grants arming (4,800) and clear
+line (7,200) and carries 9,603 toward clear blast (14,400). *Corrected by M5's `study2`
+(decisions-log item 327):* this example first counted 13,200 from the ramp, 5,400 from the network
+and 600 loose, but pass 1 counts each tick into the run before pass 2 reads the ramp and the
+witness, so the Push's first tick reads a run of 1 and each ramp step, and the network witness,
+begins on the tick the run reaches its row, which the sim's unit test holds
+(`StudyRows::log_proof(0, 6_000) == 13_202`, `crates/sim/src/study.rs`). Had an enemy commander
+been seen at work at B1's Sentry at 3:00, B1 would have been in
 doubt from that tick: its run waiting, its loose proof void, no clean book this Push, its marked
-contacts unconfirmed on the network; the 3:30 scan would have taken longer if it found a sleeper,
+contacts unconfirmed on the network; the 3:30 scan would have taken longer if it found a stripped machine,
 then reported it, ended the doubt and restarted the run.
 
 ## 4. Detection and mending
@@ -545,12 +638,12 @@ then reported it, ended the doubt and restarted the run.
 | Own fire (not a mark against the Stake) | always (its own machines) | the log names the card | nothing to mend: a House and recap line with no effect on proof; the remedy is siting, `stand_down`, or an alg |
 | An enemy commander at work at a machine or the key-core, seen | yes | its sensors | a scan (quick if nothing was done) |
 | The same, unseen, and it stripped a machine | the machine's own state: its rote is raw | the House's log at once (a machine running other than its effective rote); without a House, the player sees the raw rote on the map but the Stake is not in doubt | a scan, or a new install row for its kind on a visit; either re-installs it and clears `stripped` |
-| A sleeper planted, unseen | no, until it acts | the House's log on its first act that 3.4's test catches; without a House, the recap's line for what the machine did (working draft, held, section 9: "Sentry 4 saw a Raider and stayed quiet") | a scan (finds and removes it); recycling and remaking the machine also removes it unless the key-core is seeded |
-| A seeded key-core, unseen | no | the House's log when a machine raised after the seed acts on its sleeper | a scan (purges it; the longest stand) |
+| A sleeper planted, unseen (S5) | no, until it acts | the House's log on its first act that 3.4's test catches; without a House, the recap's line for what the machine did (working draft, held, section 9: "Sentry 4 saw a Raider and stayed quiet") | a scan (finds and removes it); recycling and remaking the machine also removes it unless the key-core is seeded |
+| A seeded key-core, unseen (S5) | no | the House's log when a machine raised after the seed acts on its sleeper | a scan (purges it; the longest stand) |
 | Attack: shells, a siege, a cut cable, a brownout | yes, as today | — | not a mark against the Stake: nothing to mend; an outage pauses the run |
 
-**What a House is for.** It earns proof, and it is the only instrument that turns a sleeper's act
-into a mark against the Stake. A seat that proves at a Stake also guards it.
+**What a House is for.** It earns proof, and it is the only instrument that turns an unseen hand's
+work into a mark against the Stake: a stripped machine in M6, a sleeper's act from S5. A seat that proves at a Stake also guards it.
 
 **The Ledger before the Push** (it warns, never predicts; AGENTS.md section 3, rule 2) warns of: a
 House at an Unkeyed Stake (with the vouch Fix); a Stake in doubt, with the Fix that adds a scan to
@@ -561,16 +654,151 @@ or danger area of any enemy gun the seat has seen ("your commander stands 12 s i
 Sentry at B2"), read from what the seat's own snapshot shows of that gun and never from the
 enemy's sealed rote (AGENTS.md section 7), as W0712 does for a Keybearer's legs under its own
 seat's arcs (item 280). It refuses: a card that names an alg the seat does not hold (3.1); a
-`tamper` row on the seat's own Stake, on anything but a commander, or with a sleeper or seed for
-an alg the seat does not hold; any row other than `tamper` on a visit to a Stake not the seat's
+`tamper` row on the seat's own Stake, on anything but a commander, or (from S5) with a sleeper or
+seed for an alg the seat does not hold; any row other than `tamper` on a visit to a Stake not the seat's
 (3.5); and a `scan` at a Stake not the seat's.
 
+*Drawn by M6's `tamp4b` (decisions-log item 346):* the map marks a Stake in doubt, a stripped gun
+and an unconfirmed contact, and shows a commander's work with its time left; the beacon panel says
+the first two. A click on an enemy's gun, in sight or remembered, or on its Stake in sight, writes
+the strip's visit, and Visit & change writes a scan.
+
+*As built by M5's `study2` (decisions-log item 327; each point decided, the main session's, the
+owner can veto).* What the Ledger, the editor and the briefing say of study before the Push:
+
+- **The House warnings.** `W0510`: a Build target that raises a Proving House at an existing
+  Stake whose record in the frozen snapshot holds no hand vouch and that is no ward, where no row
+  of the playbook vouches for that Stake, no vouch stands in a visit whose beacon the file does
+  not name (a selector, which may reach it), and no underwrite the playbook plans would make the
+  Stake a ward (an Unkeyed ward is Vouched in force; this counts only where the Ledger has entered
+  the Stake). The House's run would wait there, offline, and it would earn no proof. It reads an
+  added Build target at a Build Stake, a Build mandate's targets set by `set_mandate`, which
+  switches the Stake to Build, and a Build mandate's targets replaced by `set_mandate_settings` at
+  a Stake already on Build (settings edit a mandate without switching to it, so at any other
+  Stake that row raises nothing this Push). Its Fix adds the vouch first, in that visit, where a
+  vouch can hold (the Ledger has entered the Stake). `W0511`: a Proving House among a new Stake's
+  initial Build targets, which starts Unkeyed; it has no Fix. The Ledger reads the playbook's own
+  rows and the record, never the Push, so a vouch written anywhere in the playbook quiets `W0510`
+  for the Stake it names. A new Stake has no handle the file can name, so only a vouch at a
+  selector could reach it, and that quiets `W0511` only under Warm start, where the Ledger enters
+  a placed Stake at once: under Cold start and Home vouched a placed Stake is not entered until a
+  settlement, so no vouch for it holds this Push. Their words are in
+  `crates/verifier/src/strings.rs`; the verifier is `0.1.0-s4.13`.
+- **The refusal** of a card naming an alg the seat does not hold is `E0526`, built by `study1`
+  (decisions-log item 325).
+- **Locks on the editor's chips.** A chip shows locked what the Ledger would refuse at the seal
+  for want of something the seat does not hold, and nothing else. A card word that names an alg,
+  a fire card's check (`CLEAR_LINE`, `CLEAR_BLAST`) or chooser (`FURTHEST_FROM_OWN`,
+  `NEAREST_MY_STAKE`, `MARKED_FIRST`) or the reading `stranger_in_holding`, is still offered,
+  locked behind its alg, with a reason naming the alg and the judgement line, until the seat holds
+  it (`E0526`'s alg lock). The kin tag's `ON` is offered locked behind the kin tag for a seat
+  without it, with a reason naming the kin line (`E0527`'s licence lock). What the seat holds is
+  read from the frozen snapshot's licence table, its own rows only (plan-core's `Held`, its algs
+  and the kin tag), and each choice is built with its locks in one pass. A reading the machine's
+  level does not read stays hidden (decisions-log item 299), and the grade lock stays the rote's
+  per-grade prose (3.1; `holdfast.md` section 13). The gateway sends each locked value in
+  `EnumShape.locked`, and from `study4b` the client draws each locked value greyed, its reason
+  and its lock's kind its tooltip, never hidden, and composes no pick of one (decisions-log item
+  329).
+- **Lock kinds.** Every lock in the vocabulary says its kind beside its reason (`gp.api.v1.Lock`):
+  stage ("from S6"), not here (a slot that never takes the word, the verifier's own sentence),
+  licence (the Resonance Spire's, and on a chip the kin tag's) and alg.
+- **Rotes behind an alg.** `get_vocabulary` lists a library or player rote one of whose cards
+  names an alg the seat does not hold as locked (`lock: alg`, the first such alg in the line's
+  order), with its reason and an empty skeleton, since the Ledger would refuse the row (`E0526`).
+  A rote's algs are read word by word (`pharmakos_sim::rote::named_algs`), so a card the sim's
+  reading refuses for one word still locks the rote behind an alg another of its words names. It
+  opens for good at the settlement that grants the alg.
+- **The briefing's study** (`GetBriefingResponse.study`). For each line on which the seat holds a
+  step, carries or banks proof, or has a bench: the steps held and the line's length, the next
+  step's title (left out once the line is complete), the proof entered, the next threshold, the
+  proof banked, and each bench: its Stake, the Stake's run in game milliseconds, and its kept and
+  loose proof. A Stake that has not been online since its run last started (it never was, or a scan
+  restarted the run) has no run yet, so its bench leaves out the run and the estimate paces it from
+  run 0, as the sim would. A Stake in doubt is named, and its estimate is what it would add were the
+  scan done at once: the ramp from run 0 and no clean book (M6's `tamp1`). **In a Lull only**, the estimate: what a whole Push online adds at each bench,
+  alone and if the network witnesses it throughout, the line's totals on both, and the steps
+  each total would grant beyond those held. In a Push the coming Push is the one being played, so
+  the estimate is left out, as `get_map_summary` leaves out a walk's time (decisions-log item
+  170), and the sentence names the Stakes with no figure ("Its Proving Houses stand at b_00.").
+  The witnessed figure is a ceiling: being witnessed needs another online Stake of the seat's on
+  the network. A complete line is "complete: both of its steps are held" (the kin line) or "all N
+  of its steps are held". The estimate is arithmetic over the Ledger's own rows and the rules table,
+  through the sim's own functions (`StudyRows::log_proof`, `if_online` and `grant`; the
+  settlement's grant now goes through the same `grant`). It reads no ground, gun or enemy, counts
+  no challenge passed and no countersign, and steps nothing (AGENTS.md section 3, rule 2). A
+  settlement enters kept and loose proof alike; a bench that goes banks its kept proof and loses
+  its loose.
+- **M6's lanes:** the refusals of `tamper` and `scan` rows are `tamp0`'s, the warnings above
+  `tamp2`'s, and the recap's lines for marks, scans and tampering `tamp4a`'s (below).
+
+*As built by M6's `tamp2` (decisions-log item 343; each point decided, the main session's, the owner
+can veto).* The Ledger's warnings of tampering, each at a full check only:
+
+- **`W0512`, a Stake in doubt that no row scans.** One warning says both lines above: a House
+  there earns no proof until the scan, its run then starts again, and this Push's book there is not
+  clean either way; and, where Commissioned is in force, the unconfirmed contacts. A scan anywhere
+  in the playbook at its name, or at a visit whose beacon the file does not name, quiets it, and so
+  does its recycle in the route. Its Fix puts a scan first in the visit the route already makes
+  there.
+- **`W0513`, a Stake stood down.** Every gun homed there is left holding its fire, on the last rote
+  the route installs there or the one there now, and no gun of the seat's that fires covers the
+  key-core. The core's own gun is not counted among its guns.
+- **`W0719`, a strip in an enemy gun's fire.** Read from the guns the seat has seen: in sight now,
+  a Sentry with its facing; remembered, at its last place, a Sentry every way round. It names the
+  first in map order, counts the rest, gives the time the commander stands there, and says the
+  gun may hold its fire, and that the walk in is a risk too, since many rotes fire only on what
+  moves. The enemy's rote, a strip and a doubt are never told to the Ledger.
+- **`I0009`, what a whole Stake's strip is priced at,** and whether by the grade in the seat's
+  sight now or by the longest of the three.
+- **A gun of the seat's own that is stripped** is read by the arc warnings on its basic rote until
+  the first row of the route that mends it, and after it on what the mended gun may run.
+
 **The recap**, the defender's: "A mark against B2 at 3:40: an enemy commander at work at Sentry 3.
-B2 is in doubt; its marked contacts are unconfirmed." "Scan at B2: Sentry 1 held a sleeper." The
-toucher's: "Your commander's work at their B1 was broken at 2:10: hit." Working draft, held
-(section 9): whether the defender's scan line names the sleeper's kind and the seat that planted
-it ("Scan at B2: Sentry 1 held a 'spare' sleeper planted by seat 2"), and the toucher's line for a
-finished sleeper ("Your commander planted a 'spare' sleeper in their Sentry 1 at B2").
+B2 is in doubt; its marked contacts are unconfirmed." "Scan at B2: Sentry 3 was stripped." The
+toucher's: "Your commander's work at their B1 was broken at 2:10: hit." From S5 the defender's
+scan line names the sleeper's kind and the seat that planted it ("Scan at B2: Sentry 1 held a
+'spare' sleeper planted by seat 2"; ruled, item 336). Working draft, held (section 9): the toucher's
+line for a finished sleeper ("Your commander planted a 'spare' sleeper in their Sentry 1 at B2").
+
+*As built by M6's `tamp4a` (decisions-log item 345; each point decided, the main session's, the owner
+can veto).*
+
+- **The recap's lines,** each seat's own side alone, in the order the sim told them, at most a page
+  and then how many more there are. The toucher's: "At 2:10 your commander stripped the Sentry at
+  (120, 88, 1), of their Stake e_01." and "Your commander's work at their Stake e_01 was broken at
+  2:15, with 4 s of it left: it was hit." The defender's: "A mark against b_02 at 2:10: the commander
+  of seat 0 was seen at work at your Sentry at (120, 88, 1)."; what its Proving House logged; "Scan
+  at b_02 at 3:20: it found stripped, and mended, 1 Sentry and the core's own gun; its doubt
+  ended."; and last the Stakes still in doubt as the Push ended, with what a doubt costs. A machine
+  is named by its kind and place, since it has no number a player is shown. The record is kept in
+  the save from format version 15; a round read from an older save says "no record of tampering".
+- **Why work broke,** in the feed and the recap: the commander was hit, it left reach, what it was
+  working at was gone, or its orders there ended (the Push ended, or its seat left the match).
+- **The view** tells a Stake's own seat that it is in doubt and which of its machines are stripped, and
+  a commander's own seat what its commander is doing at an enemy's and how long is left. It marks a
+  contact unconfirmed where every Stake that marked it is in doubt. A spectator with no fog is told
+  all of it, and no other seat any of it.
+- **`compose_tamper`** writes the visit from a click on an enemy's gun or Stake the seat has seen, and
+  has one answer for every column where it has seen neither. It reads what the seat last saw on a
+  column, so a fallen Stake never stands in for the one raised there since. A gun's Stake is the
+  nearest its owner is known to hold, measured as a doctrine's strip measures it (6.4), and may be
+  the wrong one, since whose Stake a
+  gun answers to is not told; the row names the machine, which is what is stripped.
+
+*As built by M5's `study4a` (decisions-log item 328; decided, the main session's, the owner can
+veto):* the recap tells each seat its own study of the Push and its settlement, and never another
+seat's, one sentence a kind, in this order: the proof the Ledger entered on each line and the
+steps it granted ("not enough for a step yet" where none); the clean books, each Stake with the
+proof each of its benches gained, kept; the challenges passed at each Stake, with how many were kept
+("Challenges passed: 3 at b_02 (all kept) and 1 at a fallen Stake (loose)."); the commander's
+countersigns, each Stake with the proof kept there; and the benches that closed (their last House
+fell or was relined), each Stake and line once, with how many times and the loose proof lost. A
+Stake that no longer stood when the event was told is said as "a fallen Stake". Each sentence
+names at most a page of Stakes or benches and counts the rest, so one answer stays a page. The record behind it is kept in the save from format version
+13; a round read from an older save says "no record of your study". The recap's marks, scans and
+tampering lines are M6's `tamp4a`'s, above. The client draws the recap's prose whole, as sent, so the
+study lines need no piece of their own (`study4b`, decisions-log item 329).
 
 ## 5. Costs
 
@@ -586,7 +814,7 @@ vocabulary.
 | **Its heat** (running) | the recorders and bench run on heat under the Pall while the House stands; heat spent here is heat no unit can use (`power.kw_per_unit`); a dark Stake's House draws nothing and records nothing | `structures.proving_house.draw_kw` |
 | **The kin tag** (per unit) | a part stamped at the House's press, once the seat holds it, and fitted by choice: a beacon's setting says whether the units it makes carry the tag, and each unit made there while it is on pays for its tag (decided); nothing is fitted to every unit automatically | `units.kin_tag_cost_dollars` |
 | **The commander's time and life** | every scan and every tampering act is a stand on site at the end of a walk, under the guns of whoever owns the ground; a seat whose commander dies is defeated (item 235) | the scan's and the tamper acts' time rows (3.9) |
-| **Exposure** (risk, no row) | the House is visible and says the seat proves there; every alg held makes the seat's own machines that run it open to an enemy holding the same alg | — |
+| **Exposure** (risk, no row) | the House is visible and says the seat proves there; from S5 (item 336) every alg held makes the seat's own machines that run it open to an enemy holding the same alg | — |
 
 No examination fee, no per-machine heat and no Quartermaster band: heat over time is the running
 cost of progress, and the Ledger charges nothing for the Resonance Spire's licence either
@@ -611,7 +839,7 @@ off quiet machines.
 | Rises by | a press by hand (vouch, commission; oath in S5) | time online, challenges passed, witnesses |
 | Lowered by | a fall in force (a cut, a fallen guarantor); never the pressed record | a mark against the Stake puts it in doubt; own fire is not a mark against it |
 | Mended by | mending the cause (re-lay; a new guarantor) | a scan by hand |
-| Poison (rule 4) | a guarantor to kill, a cable to cut | a House to raid, a commander's walk to stop, algs that open your machines to the enemy |
+| Poison (rule 4) | a guarantor to kill, a cable to cut | a House to raid, a commander's walk to stop; from S5, algs that open your machines to the enemy |
 
 Proof never raises holdfast, and tampering never lowers it; the pressed record stands (3.5).
 Surety: a ward whose guarantor falls goes offline (below Vouched), never in doubt.
@@ -645,8 +873,8 @@ an attack, never an outage: the Stake is set apart, stays online, and loses its 
 New readings for doctrines (named as playbook predicates where the meaning matches): an alg held;
 a Stake of yours in doubt; a House stands; your units hit by your own fire last Push. New plays:
 raise a Proving House on a line at a chooser's Stake ("the quietest vouched Stake"); scan a Stake
-(added to a visit, as the vouch play is); tamper with an enemy machine (strip, or a named
-sleeper).
+(added to a visit, as the vouch play is); tamper with an enemy machine (strip; from
+S5, a named sleeper).
 
 - **Easy** raises a House after its own fire costs it units, scans a Stake in doubt when its route
   passes within reach, stands its home guns down until it holds arming, and never tampers: its
@@ -658,13 +886,39 @@ sleeper).
   match and leaves its own home unwatched; `first.watch` has no House card, so the player meets the
   House in their own draft only when they add it. (`bastion` is the rung the proposal called
   `turtle`, renamed because "Turtle" names a nightly challenge scenario: `s4-plan.md` section 8.)
+- **As built** (M5's `study3`, decisions-log item 330): the readings are `licence_held` (any
+  licence the Ledger grants), `house_stands` and `own_fire`, the last read from the briefing's
+  count of the seat's own fire last Push; the plays are `raise_house` (at the core or the quietest
+  vouched Stake, one a round, offered once the round's other last steps have sealed) and `scan`
+  (at the core or every Stake where a bench stands). Easy raises its House on the judgement line
+  after its own fire hits its own at least once (one gun opening on a unit of its own, or one
+  asset of its own in a blast, which is earlier than "costs it units" above), scans every
+  bench it has, and stands its guns down once vouched until it holds Arming, then arms them; it
+  scans no Stake in doubt and never tampers, both waiting on M6. `bastion` vouches for its core
+  and proves the kin line there; `network` proves the judgement line at its core and scans;
+  `raider` and `first.watch` have no House card; `sapper` waits on M6's tamper play.
+- **As built** (M6's `tamp3`, decisions-log item 344; decided, the main session's, the owner can
+  veto): the reading is `stake_in_doubt`, true while one of the seat's own Stakes is; the plays are
+  `scan` at a new site, the Stakes in doubt (`DOUBTED`), and `strip_sentry`. A scan of the Stakes in
+  doubt is written in front of the step whose leg passes one: a step that stands at the Stake, or a
+  straight line from where the commander stands to the first step, or from one step to the next,
+  that comes within the commander's reach of it. The memo names the Stakes it scans and the ones it
+  leaves in doubt; Easy makes no detour. `strip_sentry` takes, of the enemy Sentries the seat has
+  seen and could strip within the Push, an outpost's before a core's and then the one nearest its
+  own core, visits the nearest Stake that seat is known to hold, and goes before the route's first
+  step that needs a walk, since the walk takes most of a Push. `sapper` plays it in round 5 alone, so
+  once a match at most; where it has seen no Sentry by then it strips nothing. It strips a core's
+  Sentry where it knows of no outpost's, which the rung's line above does not say: Easy raises its
+  Sentries at home, so an outpost's alone left it nothing to do. No other rung tampers, and only
+  Easy scans a Stake in doubt.
 
 ### 6.5 Later stages
 
 *Direction only; held for S5's planning, and for each later stage's. A stage after S4 is detailed
 only when the one before it closes (item 227, point 37).*
 
-- **S5 "Commanders"**: several commanders per seat might make tampering a role; rank might gate
+- **S5 "Commanders"**: sleepers and seeding, with the questions held on them (item 336); several
+  commanders per seat might make tampering a role; rank might gate
   the deepest acts (a veteran seeds; any commander strips) and weight a countersign (the owner's
   veterancy, point 23); a Sworn commander in the holding might witness. Bound's form is the
   owner's open question for S5 (`holdfast.md` section 20, item 4); one more candidate for it, Bound
@@ -679,23 +933,24 @@ only when the one before it closes (item 227, point 37).*
 
 ## 7. Where it is built
 
-In `s4-plan.md` section 8: **M5, research** (lanes `study0` to `study4`) and **M6, tampering**
-(lanes `tamp0` to `tamp4`), after M3's guns on cards and M4's Steward, and before M7's sensing and
-M8's radio. Tampering as a milestone of its own is **proposed; held for the owner**: it changes
-point 37's placing (exploits and capture placed when S4 closes) and point 63's grouping (tamper
-designed with radio as one batch), both owner rulings (item 168 (12)). The main session proposes it
-because tampering needs M3's cards, M4's plays and M5's House and algs, and the attack side should
-be measured against a defence already built (item 290 (10), (11)); it is asked at the head of the
-owner's next batch, and where and when tampering is built is not decided until then. Every new
-column and table is hashed as a block after its rows, so a match with no House, no tamper row and no
-doubt keeps its chain; each pull request names every chain and golden it moves and the rule that
-moved it (AGENTS.md sections 4.8 and 5).
+In `s4-plan.md` section 8: **M5, research** (lanes `study0` to `study4`, with `study4` split
+into `study4a`, the wire and the gateway, and `study4b`, the client; decisions-log item 328) and
+**M6, tampering** (lanes `tamp0` to `tamp4`; stripping, marks against a Stake, doubt and the
+scan, with sleepers and seeding left to S5: item 336), after M3's guns on cards and M4's Steward, and before M7's sensing and
+M8's radio. Tampering as a milestone of its own is **ruled by the owner** (decisions-log item
+309 (2)): strip, plant and seed left the place point 37 left them (S4's close) and point 63's
+batch (radio), and plant and seed then moved to S5 (item 336), while beacon capture and turning stay placed at S4's close (item 290 (11)). The
+main session proposed it because tampering needs M3's cards, M4's plays and M5's House and algs,
+and the attack side should be measured against a defence already built (item 290 (10), (11)).
+Every new column and table is hashed as a block after its rows, so a match with no House, no
+tamper row and no doubt keeps its chain; each pull request names every chain and golden it moves
+and the rule that moved it (AGENTS.md sections 4.8 and 5).
 
 The play harness measures before each of the two milestones closes: time to the first alg under
 each first-round setting; how often own fire hits a seat's own, and how often a Stake falls in
 doubt, by cause; whether proving ever pays
 against a never-prove arm; whether one alg dominates; how often tampering pays and how often the
-commander dies doing it; whether a House catches sleepers soon enough; whether a raid's challenges
+commander dies doing it; from S5, whether a House catches sleepers soon enough; whether a raid's challenges
 make attacking pointless. G3′-real's alarm and the card-heavy P1 case must hold with every gun on
 algs. Each count is recorded, not tuned (item 227, point 35).
 
@@ -730,7 +985,8 @@ row is the owner's direction rather than a ruling, and says so.
 Also resting on rulings recorded elsewhere: holdfast's ladder, press model and network rules (item
 229, points 49, 53, 57, 65, 69); the birthright (item 237 (1)); the defeat rule (item 235); every
 gun on cards (item 229, point 51); balance paused (item 227, point 35); the card grammar at three
-clocks and the shipped ladder (item 290 (1)).
+clocks and the shipped ladder (item 290 (1)); tampering built as a milestone of its own, M6
+(item 309 (2); section 7).
 
 **The main session's decisions in this design** (the owner can veto each): its answer to the
 owner's question in (9), that an attack and an outage are never a mark against a Stake and an
@@ -739,21 +995,20 @@ build, keeping point 57's rule 2 against the owner's lean toward a wipe, the wip
 9); own fire as a House and recap line with no effect on proof (3.4); "set apart" kept for its
 built meaning (2); the Ledger's grant of an alg, with `Licence` only its code name (3.1);
 `stand_down` in place of `hold` (5); kept and loose proof, credited per Stake per line (3.2, 3.3);
-doubt arriving with tampering (3.4). Held, not decided: tampering as a milestone of its own (7).
+doubt arriving with tampering (3.4).
 
 ## 9. What stays held
 
-- **Tampering as a milestone of its own, apart from the radio batch** (section 7). It changes
-  point 37's placing (exploits and capture placed when S4 closes) and point 63's grouping (tamper
-  designed with radio as one batch); asked at the head of the owner's next batch.
-- **A sleeper's effects, what wakes it and what each side is told of it.** The owner was not sure
-  yet on any of the three and will revisit them in detail (item 290 (13)). The main session's
-  working draft is every line marked so: section 3.6's list, the seed's form and its "none aims a
-  machine at its own seat" (3.5, 3.6), 3.5's "what the toucher learns", the scan's report of a
-  sleeper's kind and planter (3.8), and the recap lines and the without-a-House line of section 4.
-  Part of the question on what each side is told: a line telling the toucher that a machine "runs
-  no clear line" reveals something of another seat's sealed rote (AGENTS.md section 7). M6's
-  contract lane brings the draft back to the owner before the sleeper vocabulary merges.
+- **A sleeper's effects, what wakes it and what each side is told of it, apart from the scan's
+  report: S5's** (item 336). Asked
+  before M6, the owner moved sleepers and seeding to S5, and answered one part: the scan names the
+  sleeper's kind and the seat that planted it. The rest comes back when S5 is detailed. The owner had said they
+  were not sure yet on any of the three and would revisit them in detail (item 290 (13)). The main
+  session's working draft is every line marked so: section 3.6's list, the seed's form and its "none
+  aims a machine at its own seat" (3.5, 3.6), 3.5's "what the toucher learns", and section 4's
+  recap line for the toucher and its without-a-House line. Part of the question on what the toucher
+  is told: a line saying that a machine "runs no clear line" reveals something of another seat's
+  sealed rote (AGENTS.md section 7).
 - **A pressed record wiped by an enemy hand.** The owner leans toward yes, and said that at a
   minimum a commander's scan must restore a clean base of trust (item 290 (11)). Built: the grade
   stays, keeping point 57's rule 2 (a pressed record is never lost while its Stake stands), against
@@ -781,11 +1036,13 @@ doubt arriving with tampering (3.4). Held, not decided: tampering as a milestone
   common, play becomes a round of walks. Measured as the share of route time spent scanning.
 - **Tampering is too strong or too weak.** One stand that strips a home Sentry beside traffic may
   decide a match; a stand that always dies to the guns is never ordered. The work times and the
-  Ledger's arc warning for the toucher are the levers; measured with the `sapper` rung.
-- **Algs open your own machines.** A seat that proves clear line exposes every clear-line gun to an
+  Ledger's arc warning for the toucher are the levers; measured with the `sapper` rung. First
+  measured on ten seeds, twice each (decisions-log item 344): 12 strips in 20 matches, every one
+  seen, scanned and ended, for about 78 s of Easy's commander's time in all.
+- **Algs open your own machines** (from S5, item 336). A seat that proves clear line exposes every clear-line gun to an
   enemy holding clear line. That is the pharmakon by design; the harness checks it does not make
   proving a trap.
-- **Without a House, sleepers go unseen.** A seat that never builds a House cannot catch a
+- **Without a House, sleepers go unseen** (from S5, item 336). A seat that never builds a House cannot catch a
   sleeper's act except by reading its recap; the ladder's named weaknesses and the Ledger's
   warnings teach it.
 - **Raids feed the defender.** Clean challenges are proof, so a failed raid strengthens its target;

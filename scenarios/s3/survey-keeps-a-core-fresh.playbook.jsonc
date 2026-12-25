@@ -5,7 +5,11 @@
 // one probe area over the enemy's corner of the map: sixty coarse cells, which
 // the scouts scan once in the first two Pushes and again as each falls due.
 // See survey-keeps-a-core-fresh.scenario.jsonc (S3's `tune3` drew the area in
-// from row 240 to row 304, and says why there).
+// from row 240 to row 304, and says why there). Since M7's `sense1b` a
+// scout's news reaches its seat only through a Stake cabled to the core
+// (decisions-log item 357), so the core lays a cable to the post: `b_01` is
+// the post, the first Stake this seat places. From round 2 the post stands
+// and the cable is laid, so the placing fails and is skipped.
 {
   "schema_version": {"major": 1, "minor": 0},
   "meta": {"title": "Keep watch", "author_kind": "HUMAN"},
@@ -17,7 +21,13 @@
           "initial": {"priority": "NORMAL", "mandate": {"survey": {
             "probe_areas": [{"min": {"x": 200, "y": 304, "z": 0}, "max": {"x": 383, "y": 383, "z": 63}}],
             "scout_count": 2}}}},
-        "on_fail": {"action": "ABORT_ROUTE"}}
+        "on_fail": {"action": "SKIP"}},
+      {"label": "wire_post", "timeout_ms": 30000,
+        "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"add_build_target": {"target": {"blueprint_id": "cable",
+            "anchor": {"beacon_anchor": {"beacon_id": "b_00"}},
+            "cable_to": {"beacon_id": "b_01"}}}}]},
+        "on_fail": {"action": "SKIP"}}
     ],
     "handlers": []
   },

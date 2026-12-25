@@ -26,7 +26,7 @@
 //! | [`Audience::Private`] to another seat | no | **no** | no | **no** |
 //! | [`Audience::Public`] | yes | yes | yes | yes |
 //! | [`Audience::World`] owned by `s` | yes | yes | no | no |
-//! | [`Audience::World`] elsewhere | only if seen | yes | no | no |
+//! | [`Audience::World`] elsewhere | only if seen, by a sensor that tells it | yes | no | no |
 //!
 //! The two bold columns are the ones worth arguing about, so here is the
 //! argument. A private event is a seat's own playbook, draft, notebook or
@@ -48,8 +48,30 @@
 //! arrives here through the [`Vision`] trait, which the host implements from the
 //! world (T10, T13). The gateway asks; it never computes a line of sight, and it
 //! certainly never steps the sim to find one (AGENTS.md section 3 rule 2).
+//!
+//! # Seen, and told
+//!
+//! What a seat's machines see is not yet what the seat knows: a scout's word
+//! waits for its report, and a cut-off Stake's for its cable
+//! (`docs/design/sensing.md`, sections 3 and 7). So "seen" in the table above
+//! is seen **by a sensor that tells the seat what it sees as it sees it**: one
+//! whose looks go to the seat's own picture, or the seat's own commander,
+//! wherever it stands (decisions-log items 337 (2), 351 (1) and 360 (4)). The
+//! rule is the sim's ([`pharmakos_sim::sight`], "The told rule"); both of the
+//! host's [`Vision`]s ask it, and nothing else in this crate tells a seat what
+//! one of its sensors sees. What the seat was told and no longer sees is its
+//! memory, read from the sim's sighting table and never from here.
+//!
+//! The table's owner row is about a thing of a seat's own that is **in touch**.
+//! Outside a Lull, one that is out of touch (a unit in the field, a Stake no
+//! cable joins to the group that speaks for the seat, what is homed to it) is
+//! no news its seat has had, so what reads the world for a seat asks this
+//! filter about it as a thing nobody owns, and falls back on its last report
+//! ([`crate::own`]; M7's `sense2-push`). The filter itself knows nothing of
+//! touch: it answers the audience it is given.
 
 use pharmakos_proto::gp::v1::Voxel;
+use pharmakos_sim::sight::rows::Height;
 use pharmakos_sim::tables::SeatId;
 use std::collections::BTreeSet;
 
@@ -84,6 +106,11 @@ pub enum Audience {
         owner: Option<SeatId>,
         /// Where it happened.
         at: Voxel,
+        /// How high what stands there is, which a line of sight is drawn to
+        /// (M7's `sense1a`): a thing's kind's `top_height_voxels`, or
+        /// [`Height::PLACE`] for what is told at its place alone (an event, a
+        /// shot, the ground).
+        top: Height,
     },
 }
 
@@ -190,14 +217,23 @@ impl FogPolicy {
     }
 }
 
-/// What a seat can see, as the host knows it.
+/// What a seat sees that it is told as it is seen, as the host knows it (the
+/// module docs, "Seen, and told").
 ///
-/// The gateway asks and never computes. The production implementation is
-/// [`crate::host::LiveVision`], the sim's own sensor interface; [`KnownVoxels`]
-/// and [`Blind`] are the tests'.
+/// The gateway asks and never computes. The production implementations are
+/// [`crate::host::LiveVision`] and [`crate::host::WorldSight`], the sim's own
+/// told rule; [`KnownVoxels`] and [`Blind`] are the tests'.
 pub trait Vision {
-    /// True when `seat` can see `at` right now.
-    fn sees(&self, seat: SeatId, at: &Voxel) -> bool;
+    /// True when `seat` can see something `top` high standing at `at` right
+    /// now, by a sensor that tells it so.
+    fn sees(&self, seat: SeatId, at: &Voxel, top: Height) -> bool;
+
+    /// The lowest voxel of the column at `(x, y)` that `seat` is shown right
+    /// now, or `None` when it does not see the column's ground: what a
+    /// changed column of the ground is shown by, from that voxel up (the
+    /// sim's `World::told_ground_shown_from`: a line to the column's top
+    /// surface, and the column's open face, `pharmakos_sim::sight::open_floor`).
+    fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32>;
 }
 
 /// A plain set of voxels per seat: the simplest thing that satisfies [`Vision`].
@@ -239,8 +275,17 @@ impl KnownVoxels {
 }
 
 impl Vision for KnownVoxels {
-    fn sees(&self, seat: SeatId, at: &Voxel) -> bool {
+    fn sees(&self, seat: SeatId, at: &Voxel, _top: Height) -> bool {
         self.seen.contains(&(seat.raw(), at.x, at.y, at.z))
+    }
+
+    /// A column is shown from the lowest of its voxels recorded, and not at
+    /// all when none is.
+    fn ground_shown_from(&self, seat: SeatId, x: i32, y: i32) -> Option<i32> {
+        self.seen
+            .range((seat.raw(), x, y, i32::MIN)..=(seat.raw(), x, y, i32::MAX))
+            .next()
+            .map(|(_, _, _, z)| *z)
     }
 }
 
@@ -250,8 +295,12 @@ impl Vision for KnownVoxels {
 pub struct Blind;
 
 impl Vision for Blind {
-    fn sees(&self, _seat: SeatId, _at: &Voxel) -> bool {
+    fn sees(&self, _seat: SeatId, _at: &Voxel, _top: Height) -> bool {
         false
+    }
+
+    fn ground_shown_from(&self, _seat: SeatId, _x: i32, _y: i32) -> Option<i32> {
+        None
     }
 }
 
@@ -288,8 +337,10 @@ impl<'a, V: Vision> FogFilter<'a, V> {
             // Announcements are for everyone.
             (_, Audience::Public) => true,
 
-            (Viewer::Seat(seat), Audience::World { owner, at }) => {
-                *owner == Some(seat) || self.policy.unfogged(seat) || self.vision.sees(seat, at)
+            (Viewer::Seat(seat), Audience::World { owner, at, top }) => {
+                *owner == Some(seat)
+                    || self.policy.unfogged(seat)
+                    || self.vision.sees(seat, at, *top)
             }
             (Viewer::Spectator { nofog }, Audience::World { .. }) => nofog,
 
@@ -298,6 +349,29 @@ impl<'a, V: Vision> FogFilter<'a, V> {
             // answers are both no, for the two different reasons the module
             // docs give.
             (_, Audience::Private(_) | Audience::World { .. }) => false,
+        }
+    }
+
+    /// Whether `viewer` is shown the voxel `at` of the ground, a voxel of a
+    /// wall `owner` raised among them: as [`FogFilter::visible`] answers a
+    /// thing in the world of `owner`'s, but by the column rule the view's
+    /// chunks are drawn by (M7's `sense1a`): seen when the column's ground is
+    /// and `at` lies no lower than the column's open face
+    /// ([`Vision::ground_shown_from`]), so a wall is listed exactly where its
+    /// voxels are drawn.
+    #[must_use]
+    pub fn ground_visible(&self, viewer: Viewer, owner: Option<SeatId>, at: &Voxel) -> bool {
+        match viewer {
+            Viewer::Seat(seat) => {
+                owner == Some(seat)
+                    || self.policy.unfogged(seat)
+                    || self
+                        .vision
+                        .ground_shown_from(seat, at.x, at.y)
+                        .is_some_and(|floor| at.z >= floor)
+            }
+            Viewer::Spectator { nofog } => nofog,
+            Viewer::Admin => false,
         }
     }
 }
@@ -323,6 +397,7 @@ mod tests {
         let elsewhere = Audience::World {
             owner: Some(seat(1)),
             at: voxel(200, 200, 40),
+            top: pharmakos_sim::sight::rows::Height::PLACE,
         };
         assert!(!filter.visible(Viewer::Seat(seat(0)), &elsewhere));
         assert!(
@@ -341,12 +416,17 @@ mod tests {
         let event = Audience::World {
             owner: Some(seat(1)),
             at: place,
+            top: pharmakos_sim::sight::rows::Height::PLACE,
         };
         assert!(filter.visible(Viewer::Seat(seat(0)), &event));
         assert!(!filter.visible(Viewer::Seat(seat(2)), &event));
         assert!(!vision.is_empty());
         assert_eq!(vision.len(), 1);
-        assert!(!vision.sees(seat(0), &voxel(10, 11, 13)));
+        assert!(!vision.sees(
+            seat(0),
+            &voxel(10, 11, 13),
+            pharmakos_sim::sight::rows::Height::PLACE
+        ));
     }
 
     #[test]
@@ -357,6 +437,7 @@ mod tests {
         let event = Audience::World {
             owner: Some(seat(1)),
             at: voxel(300, 1, 1),
+            top: pharmakos_sim::sight::rows::Height::PLACE,
         };
         assert!(filter.visible(Viewer::Seat(seat(0)), &event));
     }
@@ -369,6 +450,7 @@ mod tests {
         let event = Audience::World {
             owner: Some(seat(0)),
             at: voxel(5, 5, 5),
+            top: pharmakos_sim::sight::rows::Height::PLACE,
         };
         assert!(filter.visible(Viewer::Seat(seat(2)), &event));
         assert!(!filter.visible(Viewer::Seat(seat(1)), &event));
@@ -384,6 +466,7 @@ mod tests {
         let event = Audience::World {
             owner: Some(seat(0)),
             at: voxel(5, 5, 5),
+            top: pharmakos_sim::sight::rows::Height::PLACE,
         };
         for raw in 0..3 {
             assert!(filter.visible(Viewer::Seat(seat(raw)), &event));
@@ -418,6 +501,7 @@ mod tests {
             &Audience::World {
                 owner: None,
                 at: voxel(1, 2, 3),
+                top: pharmakos_sim::sight::rows::Height::PLACE,
             }
         ));
     }
@@ -429,6 +513,7 @@ mod tests {
         let world = Audience::World {
             owner: None,
             at: voxel(1, 2, 3),
+            top: pharmakos_sim::sight::rows::Height::PLACE,
         };
         assert!(!filter.visible(Viewer::Spectator { nofog: false }, &world));
         assert!(filter.visible(Viewer::Spectator { nofog: true }, &world));

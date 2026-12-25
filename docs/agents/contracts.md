@@ -26,10 +26,26 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
   the snapshot and replay formats, the tick loop, the `research` feature and the `fork`
   implementation
 - The formats a match leaves on a player's disk: the save container (`save.json`,
-  `crates/gateway/src/save.rs`), at format version 9, which records the doctrine of each built-in
-  seat the config line chose one for, its id, fingerprint and canonical text, and resumes it from
-  that text, never the library's (decisions-log item 294): a version-8 save still loads, every
-  built-in seat Easy's own, a
+  `crates/gateway/src/save.rs`), at format version 17, which records the doctrine of each seat
+  the config line chose one for, its id, fingerprint and canonical text, and resumes it from
+  that text, never the library's (decisions-log item 294): a built-in seat's Steward plays it, and
+  from M4's `draft0` the human seat's own Steward advises by it (decisions-log item 312), and
+  the last Push's record lists each ward that lost its cover (decisions-log item 321), and from
+  M5's `study4` each seat's study (decisions-log item 328), and from `darkfix` each dark
+  beacon row's headroom (decisions-log item 333), and from M6's `tamp4a` each seat's side of
+  tampering (decisions-log item 345), and from M7's `sense2-wire` when each line of the last
+  Push's feed was seen and the reports told late (decisions-log item 363), and from M7's
+  `sense1b3-news` the private lines a seat has not been told yet with who holds each, the credit it
+  was never told of, and the place each late line was told at (decisions-log item 375); a version-16
+  save still parses, with no line held; a version-15 save still
+  loads, each line read as told when it was seen and without the list of late reports; a
+  version-14 save still loads, without the tampering; a
+  version-13 save still loads, without the headroom;
+  a version-12 save still loads, without the study list; a version-11 save still loads, without the ward list; a version-10
+  save still loads, the human seat
+  advised by Easy's own; a version-9 save still loads,
+  each row of the last Push's gun fire a Sentry's and the own-blast count absent (decisions-log
+  items 299 and 301); a version-8 save still loads, every built-in seat Easy's own, a
   version-7 save still loads, each memo it
   holds without the round that issued it (decisions-log item 285), a version-6 save still loads,
   without the place told with each private line of the last Push's feed (decisions-log item 279), a version-5
@@ -39,7 +55,9 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
   Push's count of Sentry fire (`sentry_fire`, decisions-log item 240), a version-3 save without the last
   Push (`last_push`, decisions-log item 177 (5)), and its third boundary, `ended`, is written when a
   match ends and never resumed (item 202); the private replay's inputs — `match.json` (the seed, the settings,
-  the rules hash and, from S4's `seat1`, the doctrines the built-in seats play, written by
+  the rules hash and, from S4's `seat1`, the doctrines the seats' Stewards play, the human seat's
+  among them from M4's `draft0`, each as the match began it (the save records the human seat's
+  Steward as the player left it, decisions-log item 313), written by
   `crates/gateway/src/cache.rs`),
   `seats/<seat>/sealed/<round>.jsonc`, and `replay/<round>.hashes.txt` in the scenario hash-file
   format, which therefore lives on players' disks as well as under `tests/golden`; the audit log's
@@ -47,8 +65,10 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
   from T19 PR 2, the config line the lobby remembers in `user://last_match.txt`: the seven
   `serve::Config` fields that `serve::ConfigLine` reads (the seventh is the preset) and, from S4's
   slice 2, an optional eighth, the first round's match setting (decisions-log item 259), and, from
-  S4's `seat1`, an optional ninth, the built-in seats' shipped doctrines as `<seat>:<doctrine id>`
-  pairs (decisions-log item 294), without `resume`, and no token
+  S4's `seat1`, an optional ninth, the seats' shipped doctrines as `<seat>:<doctrine id>`
+  pairs (decisions-log item 294; a pair may name the human seat from M4's `draft0`, item 312,
+  and the human seat's may name one of the player's own doctrines from M4's `stew0`, item 313),
+  without `resume`, and no token
   (decisions-log items 113 and 114; the file is replaced atomically from a temporary file beside it,
   `.last_match.txt.<pid>.<count>.pharmakos-write`, while it is written, and its format is
   unchanged: item 197). The external seat's own three files in a match's folder

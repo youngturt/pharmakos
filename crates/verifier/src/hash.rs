@@ -87,8 +87,21 @@ use crate::scope::Scope;
 /// Stakes' holdfast (vouched by hand, entered) and whether the match enters
 /// a Stake the moment it is driven. `/6` from S4's slice 3 (decisions-log
 /// item 268): the view gained each own Stake's place on the roll and the
-/// seat's own cables, which `E0520` reads.
-pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/6";
+/// seat's own cables, which `E0520` reads. `/7` from M4's `sur0`
+/// (decisions-log item 314 (6)): each own Stake's holdfast gained whether it
+/// is a ward, which the grade in force reads. `/8` from M4's `sur2`
+/// (decisions-log item 317): the view gained each ward's guarantors, which
+/// the Ledger's surety warnings name. `/9` from M6's `tamp2` (decisions-log
+/// item 343): each own Stake's holdfast gained whether it is in doubt, and
+/// the view gained the enemy guns the seat has seen and the grades of the
+/// enemy Stakes in its live vision, which the Ledger's tampering warnings
+/// read. `/10` from M7's `sense2a`: the view gained how long ago the seat was
+/// told of each look it was told of later than the look was taken, which the
+/// words of the warnings on an old look say, and which of the seat's own names
+/// are of Stakes that are gone, which `W0721` reads. `/11` from M7's
+/// `sense2b`: the view gained the height the seat believes each feature stands
+/// at, which `W0723` reads for a gun raised `on` one.
+pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/11";
 
 /// The domain separator of the one report that is about no playbook bytes:
 /// `E0029`'s, for a player's text past

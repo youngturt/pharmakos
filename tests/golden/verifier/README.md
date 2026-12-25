@@ -89,7 +89,8 @@ the reports here. A case is named after the code it isolates,
 and a code that can be wrong in more than one shape gets more than one case —
 `E0111` has three, because an unset choice on `Fallback.posture`, on
 `Location.place` and on `BeaconRef.ref` are three different things for an author
-to have done. Three cases are meant to pass with no error:
+to have done. Seven cases are meant to pass with no error, and the last one
+listed here is meant to be refused:
 
 * `expand_east` — spec section 10's worked example, canonicalised. It must
   qualify and measure **6 size units** (decisions-log item 94's own worked
@@ -126,6 +127,33 @@ to have done. Three cases are meant to pass with no error:
   Sentries on the bench's anchor grid round the core, at every facing, with
   `allow_dormant_beacons` for the draw. The heaviest read of the arc warnings
   inside the budget, and against the map.
+* `budget_128_guns` — M3's many-guns case (S4's plan, section 8.5, P1 with
+  the card-heavy case extended to gun rotes): `budget_128_sentries`' visit on
+  the same anchor grid, with its 127 targets alternating autocannon and mortar
+  at rotation 0, so every gun's danger area (a reach circle, and the mortar's
+  reach widened by its blast) is read. Exactly on the size budget. Like the
+  Sentries case it carries one `E0422` warning (a target on the beacon's own
+  column waits) and `W0602`/`W0603` for the draw, and lists the first four of
+  `W0710`, `W0711` and `W0713`, the rest counted in `left_out`.
+* `budget_128_alg_cards` — M5's card-heavy case on the algs (decisions-log
+  item 334; `docs/design/study.md`, section 7's "P1 with every gun on algs"):
+  `budget_128_gun_cards`' fourteen visits on the size budget's 128 units, each
+  rote `<machine>.algs`, with every card on an alg: the cards alternate the
+  arming reading (`stranger_in_holding`) and an unanswered contact in the
+  gun's reach, and each fires held to a clear line (the autocannon's) or a
+  clear blast (the mortar's) at the contact furthest from the seat's own.
+  Verified with every alg held (`alg_scope` in `crates/verifier/tests/verifier.rs`),
+  so no card is refused for an alg the seat lacks. A card on an alg needs a
+  Vouched Stake and `b_01` is not vouched, so every install warns `W0504`.
+  Against the map: `W0710`, `W0711` and two `W0713`, and the `I0003` and
+  `W0504` lines past four counted in `left_out`.
+* `budget_128_gun_cards` — M3's card-heavy case for guns, the gun twin of
+  `budget_128_cards`: fourteen visits to `b_01`, all on the size budget's 128
+  units. The first adds an autocannon at 62, 1, 55 and a mortar at 64, 1, 55
+  and installs an eight-card autocannon rote; the next thirteen each install
+  an eight-card rote, alternating mortar and autocannon. Every card is
+  `motion_in_reach`, `fire`. Against the map: `W0710`, `W0711` and two `W0713`,
+  and the visits' `I0003` lines past four counted in `left_out`.
 * `e0110_rows_past_the_budget` — one visit of 128 `recycle_structure` rows,
   129 units: refused `E0110` (item 254). Before every row cost at least a unit,
   a row that carried no target, card or area cost nothing, and a step could
@@ -294,7 +322,7 @@ cargo xtask golden --bless              # accepts them
   S2's `atk` merged, so the Attack case carries no `E0013`.
 
 **The sightings, for the cases that read them (S2).** The cases named in
-`verifier.rs`'s `SIGHT_CASES` (`e0418_an_attack_target_seen_too_long_ago`,
+`verifier.rs`'s `SIGHT_CASES` (`w0720_a_raid_on_an_old_look_of_a_beacon`, `E0418` until M7's `reach1`,
 `w0703_a_reference_resting_on_an_old_sighting`) are checked against
 `sight_scope`, the plain fixture with the seat's sightings added and nothing
 else changed:
@@ -583,3 +611,89 @@ spend more than the seat has." in the seven cases that raise it (`budget_128_sen
 and the docs reference. The gateway's `demo_*_verify`, `sighting_verify` and `save_round_one`
 goldens and the wizard's five reports moved by the version and the hash alone. A save stamped by
 `0.1.0-s4.8` does not resume, its verifier stamp refused.
+
+**Every gun is read (`VERIFIER_VERSION` 0.1.0-s4.10; decisions-log item 305).** Every
+`report_hash` moved, by the verifier's version (input 4); `REPORT_HASH_DOMAIN` did not move, and
+the snapshot's encoding is unchanged. The danger warnings now read the autocannon's and the
+mortar's reach and the core's gun as well as the Sentry's arc, so the five cases that raise an
+autocannon beside a beacon of the seat's own gain a `W0710` on it
+(`a_recycle_of_a_structure_this_playbook_builds`, `e0422_a_target_on_an_earlier_sites_column`,
+`e0422_a_target_on_its_own_beacons_column`, `w0503_a_recycle_in_the_visit_that_writes_its_target`
+and `w0714_two_targets_one_step_writes_on_one_column`): until `gun3` ships the sparing rotes, a
+raw autocannon fires on the seat's own moving units (item 302 (12)). Every Sentry's message is
+unchanged. The beginner words of `W0710` to `W0713` and `W0715`, which now speak of any gun, moved
+in `w0710_a_sentrys_arc_over_a_beacon`, `w0711_a_sentrys_arc_over_a_haul`,
+`w0713_a_sentrys_arc_over_a_build_site`, `w0715_a_sentrys_arc_over_a_cable_run`,
+`budget_128_cards` and `budget_128_sentries`, and `W0504`'s ("where the gun reads it") in
+`w0504_a_rote_above_its_stakes_grade` and `e0522_a_sentry_reading_its_reach`. The input of
+`w0713_a_sentrys_arc_over_a_build_site` changed: its Build site is a generator, where it was an
+autocannon, so that it raises only the Sentry's warning. One case is new,
+`i0008_a_mortar_that_spares_its_own`, on its own snapshot (`STAKE_CASES`, `stake_snapshot`: one
+unkeyed Stake of the seat's own at a known place) and in the cable fixture's scope, where that
+Stake is entered, both of which `crates/bench/src/quick.rs` restates. Its visit vouches the Stake
+before it installs the kin rote, because `I0008` is said only of a gun whose rote may fire at its
+Stake's grade, and the kin rote's firing card waits for a vouch. The
+catalogue gains `I0008`, and the templates of the arc warnings, `W0504` and `W0505` gain their
+gun's words, as does the docs reference. The gateway's `demo_*_verify`, `sighting_verify` and
+`save_round_one` goldens and the wizard's five reports moved by the version and the hash alone,
+and `get_vocabulary` gains each library rote's `spares` and the autocannon's and the mortar's
+reach and blast. A save stamped by `0.1.0-s4.9` does not resume, its verifier stamp refused.
+
+**An enemy structure may be marked (`VERIFIER_VERSION` 0.1.0-s4.18, `SNAPSHOT_VERSION` 30; M7's
+`sense1b2-marks`).** Every `report_hash` moved, by three of its inputs: the version, the rules
+hash (revision 22, the kin line's second step) and the snapshot's encoding (the mark columns and
+the fallen Stakes' last reports). No other line of a report that was here moved. Two cases are new:
+`a_rote_that_marks_a_structure_in_sight`, a `structure_in_sight` card that marks, which qualifies,
+and `e0532_a_card_that_fires_on_a_structure_in_sight`, the same card with `fire`, refused. The
+catalogue gains `E0532`.
+
+**The Ledger reads the seat's picture as its machines will (`VERIFIER_VERSION` 0.1.0-s4.19,
+`REPORT_HASH_DOMAIN` `/10`; M7's `sense2a`).** Every `report_hash` moved, by the version (input 4)
+and by the domain, which went from `gp.api.v1/report/9` to `/10` because the seat's view gained when
+the seat was told of each look it holds, and which of its own names are of Stakes that are gone
+(`Scope::encode`; an empty list is bytes too). The snapshot's
+encoding and the rules hash are unchanged. Two reports moved in more than that:
+`w0708_a_seatless_hunt_with_no_sighting` gains a `W0721`, because the Stake that hunts is one its
+step places, which no cable joins to the seat; and
+`w0709_a_raid_on_the_nearest_known_beacon_with_no_sighting` has a new playbook, a visit to the core
+where it was a placed Stake, because at a placed Stake `W0721` now stands in for `W0709`. Three cases
+are new, one a code: `w0721_a_forward_stake_raids_the_nearest_it_knows` on the plain fixture,
+`w0722_a_mortar_on_marks_over_its_own_raid` on the tampering fixture and
+`w0723_a_wall_above_a_guns_eye` on `STAKE_CASES`' snapshot. The catalogue gains `W0721`, `W0722` and
+`W0723`, as does the docs reference. The gateway's `demo_*_verify`, `sighting_verify` and
+`save_round_one` goldens and the wizard's five reports moved by the version and the hash, and three
+of them in more: `demo_raid_an_enemy_beacon_verify` and the wizard's `raid_an_enemy_beacon`, whose
+template places an Attack Stake that raids the nearest beacon, say `W0721` where they said `W0709`,
+and `sighting_verify`'s `W0720` says when the seat was told of its old look too. A save stamped by
+`0.1.0-s4.18` does not resume, its verifier stamp refused.
+
+**News is carried home (`SNAPSHOT_VERSION` 31; M7's `sense1b3-news`).** Every `report_hash` moved, by
+the snapshot's encoding alone: the news tables, the last-scan column and the kind each look keeps. No
+other line of a report moved, and the verifier's version stands. The gateway's `demo_*_verify`,
+`sighting_verify` and `save_round_one` goldens and the wizard's five reports moved with it.
+
+**Each seat has a ground of its own (`SNAPSHOT_VERSION` 32; M7's `sense1c-ground`).** Every
+`report_hash` moved, by the snapshot's encoding alone: what each seat, unit and cut-off group knows of
+the ground. No other line of a report moved, and the verifier's version stands. The gateway's
+`demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved
+with it.
+
+**A unit's ways are kept (`SNAPSHOT_VERSION` 33; M7's `sense1c-walk`).** Every `report_hash` moved, by
+the snapshot's encoding alone: the borders a unit took for closed, the units shut in, their news and
+the seats' places in the turn. No other line of a report moved, and the verifier's version stands. The
+gateway's `demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five reports
+moved with it.
+
+**One list of the seat's guns, and a feature's height (`VERIFIER_VERSION` 0.1.0-s4.20,
+`REPORT_HASH_DOMAIN` `/11`; M7's `sense2b`).** Every `report_hash` moved, by the version (input 4)
+and by the domain, which went from `gp.api.v1/report/10` to `/11` because the seat's view gained the
+height the seat believes each feature stands at (`Scope::encode`; an empty list is bytes too). The
+snapshot's encoding and the rules hash are unchanged. One report moved by more:
+`a_recycle_of_a_structure_this_playbook_builds` lost its `W0710`, because a later step of its route
+recycles the autocannon the file raises, so the route leaves none to warn of. No case is new: the
+readings this version adds (a gun raised in place of a recycled one, or of one whose Build target
+the route drops, by every gun warning; `W0723` on a gun raised `on` a feature; and the map reference
+the arc warnings and `I0008` now give for such a gun) are held by `crates/verifier/tests/arc.rs`,
+`tampering.rs` and `sensing.rs`. The gateway's `demo_*_verify`, `sighting_verify` and
+`save_round_one` goldens and the wizard's five reports moved by the version and the hash alone. A
+save stamped by `0.1.0-s4.19` does not resume, its verifier stamp refused.

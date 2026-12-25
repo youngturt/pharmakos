@@ -32,12 +32,26 @@
           "z": 55
         }
       ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/add_build_target/target",
+      "message": "the autocannon this target raises, and your beacon b_01 and one more of your beacons may stand in its reach; an autocannon fires on whatever moves within its reach, your own units included, unless its rote spares them.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.",
+      "map_refs": [
+        {
+          "x": 84,
+          "y": 15,
+          "z": 55
+        }
+      ]
     }
   ],
-  "report_hash": "ReiEssWRaK8=",
-  "rules_hash": "pgbOx1hoFIE=",
+  "report_hash": "o2A7uhl+Nh4=",
+  "rules_hash": "ew5zBKM5nac=",
   "plan_fingerprint": "hFtOiaxd/DE=",
-  "verifier_version": "0.1.0-s4.9",
+  "verifier_version": "0.1.0-s4.20",
   "size_units": 3,
   "size_budget": 128
 }

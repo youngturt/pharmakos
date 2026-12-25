@@ -44,13 +44,19 @@
 //! Defend's and Attack's settings are checked for what they must write and
 //! the ranges of what they write (the structure stage), for the side of the
 //! beacons they name (`E0414`, `E0415`) and, for an Attack target, for its
-//! freshness: a target named by its handle, or one seat's commander, must
-//! rest on a sighting inside the reach window when the playbook is sealed
+//! freshness: a target named by its handle must rest on a sighting, warned
+//! when it is older than the reach window (`W0720`; M7's `reach1`,
+//! decisions-log item 355 (1): a Stake stands still), and one seat's
+//! commander on a sighting inside the window when the playbook is sealed
 //! (`E0418`; spec section 6). The enemy commander with no seat named
 //! qualifies without one, with `W0708`: the sim chooses it at launch and holds
 //! the force until a fresh sighting exists (S2's `vfy4`), and so does the
 //! nearest known enemy beacon, `nearest` with the filter `side: ENEMY_KNOWN`
-//! and nothing else, with `W0709` (S2's `atk2`). A `wall` target's
+//! and nothing else, with `W0709` (S2's `atk2`) while the seat remembers
+//! none, and `W0720` while its freshest look is older than the window. At a
+//! Stake that does not report to the seat the sim reads neither of those
+//! looks, so there `W0721` stands in for both, and beside `W0708` (M7's
+//! `sense2a`). A `wall` target's
 //! box is required, unturned, anchored inside itself, tall enough and inside
 //! its beacon's sphere
 //! (`E0101`, `E0511`, `E0417`, `E0512`, `E0416`). The sim's handler ceiling is
@@ -186,8 +192,10 @@ mod refusals;
 mod report;
 mod resolve;
 mod semantics;
+mod sensing;
 mod size;
 mod structure;
+mod tampering;
 mod walk;
 
 use pharmakos_proto::gp::api::v1::VerifyReport;
@@ -197,6 +205,7 @@ use pharmakos_proto::json;
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
 
+pub use arc::rote_spares;
 pub use blueprints::{Anchor, BLUEPRINT_SLOTS, BlueprintSlots, slots_for, slots_of};
 pub use hash::{HashError, REPORT_HASH_DOMAIN, TOO_LONG_REPORT_DOMAIN, too_long_report_hash};
 pub use interface::Rates;
@@ -243,8 +252,8 @@ pub use report::{
     ReportFault, argument_bytes_max, bounded, diagnostic_bytes, diagnostic_bytes_max, json_bytes,
 };
 pub use scope::{
-    FeatureKind, KnownBeacon, KnownCable, KnownFeature, Ownership, Roll, Scope, ScopeError,
-    Sighted, Sighting, StakeHoldfast,
+    Doubt, FeatureKind, KnownBeacon, KnownCable, KnownFeature, KnownGun, Ownership, Roll, Scope,
+    ScopeError, Sighted, Sighting, StakeHoldfast,
 };
 pub use size::size_units;
 pub use structure::omitted_roe;
@@ -471,7 +480,63 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// holders' cap, where `0.1.0-s4.8` charged item 270's bound a target, and
 /// `W0602` says "up to" (decisions-log item 291): a figure `0.1.0-s4.8` warned
 /// on may now pass. Its reports are not comparable with `0.1.0-s4.8`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.9";
+/// `0.1.0-s4.10` reads every gun for the danger warnings (M3's `gun2`;
+/// decisions-log items 299 and 301 (4)): the autocannon's and the mortar's
+/// reach and the core's gun are warned on as the Sentry's arc is, a spared
+/// mortar whose blast reaches the seat's own is noted (`I0008`), the Fix
+/// installs the gun's kin rote, and the arc warnings' and `W0504`/`W0505`'s
+/// words name the gun. Its reports are not comparable with `0.1.0-s4.9`'s.
+/// `0.1.0-s4.11` reads a Stake that is a ward as Vouched in force and prices
+/// the underwrite press (M4's `sur0`; decisions-log item 314 (6)): a card
+/// `0.1.0-s4.10` warned would be skipped at a ward now runs. Its reports are
+/// not comparable with `0.1.0-s4.10`'s. `0.1.0-s4.12` is surety's Ledger
+/// (M4's `sur2`; decisions-log item 317): an underwrite with no hand vouch
+/// before it is refused or warned as a commission is, a rote's cards at a
+/// ward are no longer warned skipped, and the warnings `W0508` and `W0509`
+/// name the one guarantor a ward's Vouched rests on. Its reports are not
+/// comparable with `0.1.0-s4.11`'s. `0.1.0-s4.13` reads study (M5's
+/// `study2`; decisions-log item 327): a Proving House planned at a Stake
+/// below Vouched, which no row of the playbook vouches for, is warned
+/// (`W0510`, with a Fix that vouches first, or `W0511` at a Stake the
+/// playbook places). Its reports are not comparable with `0.1.0-s4.12`'s.
+/// `0.1.0-s4.14` reads tampering (M6's `tamp0`; decisions-log item 339): a
+/// `tamper` row out of its place is refused (`E0528` to `E0530`), a visit to
+/// an enemy's beacon that holds one is no longer `E0405`, and that code's
+/// words name the row. Its reports are not comparable with `0.1.0-s4.13`'s.
+/// `0.1.0-s4.15` reads an unconfirmed contact (M6's `tamp1m`; decisions-log
+/// item 342): a card that fires at one, or marks what the network marked, is
+/// refused (`E0531`). Its reports are not comparable with `0.1.0-s4.14`'s.
+/// `0.1.0-s4.16` warns of tampering before the Push (M6's `tamp2`;
+/// decisions-log item 343): a Stake in doubt no row scans (`W0512`), a Stake
+/// stood down whose key-core no gun that fires covers (`W0513`), and a
+/// `tamper` row whose work keeps the commander where an enemy gun the seat
+/// has seen may fire (`W0719`); it says by which grade a whole Stake's strip
+/// is priced (`I0009`); and a gun the snapshot shows stripped is read on its
+/// basic rote by the arc warnings. Its reports are not comparable with
+/// `0.1.0-s4.15`'s. `0.1.0-s4.17` lets a raid go on an old look of a Stake
+/// (M7's `reach1`; decisions-log item 355 (1)): an Attack target naming an
+/// enemy beacon seen longer ago than the reach window, or the nearest known
+/// one when the freshest look is that old, qualifies with a warning
+/// (`W0720`), in place of `E0418` for a named one and of `W0709` for the
+/// nearest known one, and `W0709` and `E0418` say so in their words. Its reports are not comparable with `0.1.0-s4.16`'s.
+/// `0.1.0-s4.18` reads a structure in sight (M7's `sense1b2-marks`): a card
+/// that does anything but mark one is refused (`E0532`). Its reports are not
+/// comparable with `0.1.0-s4.17`'s. `0.1.0-s4.19` reads the seat's picture as
+/// its machines will (M7's `sense2a`): an Attack target the sim chooses at a
+/// Stake that does not report to the seat is warned of that (`W0721`), in
+/// place of `W0709` and `W0720`; a mortar left to fire on marks over the
+/// seat's own raid (`W0722`) and a wall as high as a gun's eye (`W0723`) are
+/// warned of; and the words on an old look say when the seat was told of it
+/// too, where that was later. Its reports are not comparable with
+/// `0.1.0-s4.18`'s. `0.1.0-s4.20` reads one list of the seat's guns (M7's
+/// `sense2b`): a gun raised in place of one the route recycles is read by
+/// every gun warning, where only `W0722` and `W0723` read it, and a gun that
+/// goes with a Stake the route recycles, or whose Build target the route
+/// drops, is read by none; and `W0723` reads a gun raised `on` a feature, at
+/// the height the seat believes the feature stands at, which the arc warnings
+/// on such a gun show on the map. Its reports are not comparable with
+/// `0.1.0-s4.19`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.20";
 
 /// Everything one verification is a function of, apart from the depth.
 ///
@@ -887,6 +952,15 @@ pub fn verify_counted_at_cap(
             arc::run(playbook, input.scope, &snapshot, limits, units, &mut out);
             network::run(playbook, input.scope, &snapshot, limits, units, &mut out);
             recycle::run(playbook, input.scope, &snapshot, limits, &mut out);
+            tampering::run(
+                playbook,
+                input.scope,
+                input.rates(),
+                input.walk().interface_range(),
+                limits,
+                units,
+                &mut out,
+            );
         }
     }
 

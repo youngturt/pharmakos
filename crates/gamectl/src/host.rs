@@ -52,8 +52,10 @@
 //! being read, every route estimate refused for another reason than
 //! `NOT_FOUND`, each of which dropped the goal it weighed, and why last
 //! round's failed stones were not all known when they were not
-//! (`Played::failed_stones`). One line a round,
-//! and none for a round with nothing refused ([`refusals_said`]). A line
+//! (`Played::failed_stones`), and what became of its guns at the core: what
+//! was refused or left out, each kind stood down over its own traffic and
+//! the Ledger's last word on the rest (M3's `gun3` and `site`). One line a
+//! round, and none for a round with nothing to say ([`refusals_said`]). A line
 //! standard error would not take is not dropped silently: it is counted by
 //! its reason ([`Unsaid`], with `checked_add`, a count past `u64::MAX` said
 //! as more than it), the next line that is written says how many went
@@ -91,7 +93,9 @@ use std::io::{IsTerminal as _, Write};
 use std::path::Path;
 
 use pharmakos_gateway::Code;
-use pharmakos_gateway::advice::{Advice, StartHere, SuggestedValue, Suggestion};
+use pharmakos_gateway::advice::{
+    Advice, Draft, DraftPart, Drafting, StartHere, SuggestedValue, Suggestion,
+};
 use pharmakos_gateway::rpc::Request;
 use pharmakos_gateway::serve::{self, Advisor, BuiltInSeat, Operators, Setup};
 use pharmakos_operator::{
@@ -386,7 +390,27 @@ impl Operators for EasyOperators {
     }
 
     fn advisor(&mut self, _seat: u8) -> Option<Box<dyn Advisor>> {
-        Some(Box::new(EasyAdvisor(self.easy.clone())))
+        Some(Box::new(EasyAdvisor {
+            easy: self.easy.clone(),
+            steward: false,
+            may_draft: true,
+        }))
+    }
+
+    // The lobby's choice of a shipped doctrine for the person's own Steward
+    // (M4's `draft0`), checked by the gateway from the library or the save:
+    // Easy's mind advising by it.
+    fn advisor_playing(
+        &mut self,
+        _seat: u8,
+        doctrine: &pharmakos_proto::doctrine::Checked,
+    ) -> Option<Box<dyn Advisor>> {
+        let steward = pharmakos_operator::doctrine::Steward::checked(doctrine.clone());
+        Some(Box::new(EasyAdvisor {
+            easy: self.easy.clone().playing(steward),
+            steward: true,
+            may_draft: true,
+        }))
     }
 }
 
@@ -434,7 +458,8 @@ impl EasySeat {
 /// What a built-in seat's round says on standard error (the module docs):
 /// the refusal that kept it from being read, the route estimates refused
 /// for another reason than `NOT_FOUND`, the refusal of its Sentry's target,
-/// and that of its kin-mark rote's read; `None` when nothing was refused.
+/// that of its kin-mark rote's read, and what became of its guns at the
+/// core ([`guns_said`]); `None` when there is nothing to say.
 #[must_use]
 pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
     let read = played.refused.as_ref().map(|refused| {
@@ -508,6 +533,8 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         | pharmakos_operator::NetworkRound::Withdrawn { .. }
         | pharmakos_operator::NetworkRound::Written { .. } => None,
     };
+    let guns = guns_said(played);
+    let study = study_said(played);
     let said: Vec<String> = read
         .into_iter()
         .chain(estimates)
@@ -517,8 +544,186 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         .chain(kin)
         .chain(rote)
         .chain(network)
+        .chain(guns)
+        .chain(study)
         .collect();
     (!said.is_empty()).then(|| strings::operator_round(seat, played.round, &said.join(" ")))
+}
+
+/// What became of the round's Proving House and scans, when it is worth
+/// saying: a refused call for either, and an own-fire card read false for
+/// want of the record (M5's `study3`).
+fn study_said(played: &Played) -> Vec<String> {
+    let house =
+        match &played.house {
+            pharmakos_operator::HouseRound::Refused(refused) => Some(
+                strings::operator_house_refused(&refused.method, &refused.code, &refused.message),
+            ),
+            pharmakos_operator::HouseRound::NotWanted
+            | pharmakos_operator::HouseRound::Stands { .. }
+            | pharmakos_operator::HouseRound::Waiting { .. }
+            | pharmakos_operator::HouseRound::LineHeld { .. }
+            | pharmakos_operator::HouseRound::NoStake { .. }
+            | pharmakos_operator::HouseRound::Poor { .. }
+            | pharmakos_operator::HouseRound::NoColumn { .. }
+            | pharmakos_operator::HouseRound::Unfunded { .. }
+            | pharmakos_operator::HouseRound::NotSealed
+            | pharmakos_operator::HouseRound::Withdrawn { .. }
+            | pharmakos_operator::HouseRound::NotOffered { .. }
+            | pharmakos_operator::HouseRound::NotComposed
+            | pharmakos_operator::HouseRound::LastWordFirst { .. }
+            | pharmakos_operator::HouseRound::Written { .. } => None,
+        };
+    let scan =
+        match &played.scan {
+            pharmakos_operator::ScanRound::Refused(refused) => Some(
+                strings::operator_scan_refused(&refused.method, &refused.code, &refused.message),
+            ),
+            pharmakos_operator::ScanRound::NotWanted
+            | pharmakos_operator::ScanRound::NoBench
+            | pharmakos_operator::ScanRound::NotSealed
+            | pharmakos_operator::ScanRound::Withdrawn { .. }
+            | pharmakos_operator::ScanRound::Written { .. } => None,
+        };
+    let doubt =
+        match &played.doubt {
+            pharmakos_operator::DoubtRound::Refused(refused) => Some(
+                strings::operator_doubt_refused(&refused.method, &refused.code, &refused.message),
+            ),
+            pharmakos_operator::DoubtRound::Unread => Some(strings::operator_doubt_unread()),
+            pharmakos_operator::DoubtRound::NotWanted
+            | pharmakos_operator::DoubtRound::NoneInDoubt
+            | pharmakos_operator::DoubtRound::Countersigned
+            | pharmakos_operator::DoubtRound::NotPassed { .. }
+            | pharmakos_operator::DoubtRound::NotSealed
+            | pharmakos_operator::DoubtRound::Withdrawn { .. }
+            | pharmakos_operator::DoubtRound::Written { .. } => None,
+        };
+    let strip =
+        match &played.strip {
+            pharmakos_operator::StripRound::Refused(refused) => Some(
+                strings::operator_strip_refused(&refused.method, &refused.code, &refused.message),
+            ),
+            pharmakos_operator::StripRound::Unread => Some(strings::operator_strip_unread()),
+            pharmakos_operator::StripRound::NotWanted
+            | pharmakos_operator::StripRound::NoneSeen
+            | pharmakos_operator::StripRound::TooFar
+            | pharmakos_operator::StripRound::NotSealed
+            | pharmakos_operator::StripRound::Withdrawn { .. }
+            | pharmakos_operator::StripRound::Written { .. } => None,
+        };
+    let own_fire = played
+        .own_fire_untold
+        .then(strings::operator_own_fire_untold);
+    house
+        .into_iter()
+        .chain(scan)
+        .chain(doubt)
+        .chain(strip)
+        .chain(own_fire)
+        .collect()
+}
+
+/// What became of the round's guns at the core, when it is worth saying: a
+/// refused call that armed none, each kind stood down over the seat's own
+/// traffic and the Ledger's last word on the guns left firing, then each gun
+/// left out with its reason (M3's `gun3` and `site`; decisions-log items 306
+/// and 308).
+fn guns_said(played: &Played) -> Vec<String> {
+    let mut said = Vec::new();
+    match &played.guns {
+        pharmakos_operator::GunsRound::Refused(refused) => said.push(
+            strings::operator_guns_refused(&refused.method, &refused.code, &refused.message),
+        ),
+        pharmakos_operator::GunsRound::Written {
+            stood_down,
+            last_word,
+            ..
+        } => {
+            said.extend(stood_down.iter().map(stood_down_said));
+            said.extend(last_word_said(last_word));
+        }
+        pharmakos_operator::GunsRound::NotWanted
+        | pharmakos_operator::GunsRound::Basic
+        | pharmakos_operator::GunsRound::NoneArmed
+        | pharmakos_operator::GunsRound::Withdrawn
+        | pharmakos_operator::GunsRound::NotSealed => {}
+    }
+    let unarmed = played.unarmed.iter().map(|unarmed| match unarmed {
+        pharmakos_operator::Unarmed::Missing(rote) => strings::operator_gun_rote_missing(rote),
+        pharmakos_operator::Unarmed::NoStandDown(gun) => {
+            strings::operator_gun_no_stand_down(gun_word(*gun))
+        }
+        pharmakos_operator::Unarmed::ListUnread(refused) => {
+            strings::operator_gun_list_unread(&refused.method, &refused.code, &refused.message)
+        }
+        pharmakos_operator::Unarmed::Locked(gun) => strings::operator_gun_locked(gun_word(*gun)),
+    });
+    said.extend(unarmed);
+    said
+}
+
+/// One gun of a kind, in the host's words.
+const fn gun_word(gun: pharmakos_proto::doctrine::Gun) -> &'static str {
+    match gun {
+        pharmakos_proto::doctrine::Gun::Core => "core gun",
+        pharmakos_proto::doctrine::Gun::Autocannon => "autocannon",
+        pharmakos_proto::doctrine::Gun::Mortar => "mortar",
+    }
+}
+
+/// Why a kind of gun at the core stood down (M3's `site`).
+fn stood_down_said(kind: &pharmakos_operator::StoodDown) -> String {
+    let gun = gun_word(kind.gun);
+    match kind.why {
+        pharmakos_operator::OverTraffic::Walked => strings::operator_gun_stood_down_walked(gun),
+        pharmakos_operator::OverTraffic::Untold => strings::operator_gun_stood_down_untold(gun),
+        pharmakos_operator::OverTraffic::Warned(pharmakos_operator::Warning {
+            code,
+            named: true,
+        }) => strings::operator_gun_stood_down_warned(gun, code),
+        pharmakos_operator::OverTraffic::Warned(pharmakos_operator::Warning {
+            code,
+            named: false,
+        }) => strings::operator_gun_stood_down_counted(gun, code),
+    }
+}
+
+/// What the Ledger's last word left as sealed over a gun it warned fires on
+/// the seat's own units (M3's `site`): each warned kind with no stand-down
+/// rote, and why a second seal did not take the first one's place. A second
+/// seal that did is said by its stood-down kinds.
+fn last_word_said(last_word: &pharmakos_operator::LastWord) -> Vec<String> {
+    let left = |guns: &[pharmakos_proto::doctrine::Gun]| -> Vec<String> {
+        guns.iter()
+            .map(|gun| strings::operator_gun_warned_no_stand_down(gun_word(*gun)))
+            .collect()
+    };
+    match last_word {
+        pharmakos_operator::LastWord::Clear => Vec::new(),
+        pharmakos_operator::LastWord::Resealed { no_stand_down }
+        | pharmakos_operator::LastWord::NoStandDown(no_stand_down) => left(no_stand_down),
+        pharmakos_operator::LastWord::Withdrawn => {
+            vec![strings::operator_gun_last_word(
+                strings::GUN_LAST_WORD_WITHDRAWN,
+            )]
+        }
+        pharmakos_operator::LastWord::NotSealed => {
+            vec![strings::operator_gun_last_word(
+                strings::GUN_LAST_WORD_NOT_SEALED,
+            )]
+        }
+        pharmakos_operator::LastWord::Refused(refused) => {
+            vec![strings::operator_gun_reseal_refused(
+                &refused.method,
+                &refused.code,
+                &refused.message,
+            )]
+        }
+        pharmakos_operator::LastWord::Unread(refused) => {
+            vec![strings::operator_gun_report_unread(&refused.message)]
+        }
+    }
 }
 
 /// Why the tap probe composed no tap, when it could not say (S3's `vcap`).
@@ -556,14 +761,41 @@ fn stones_unread(stones: &FailedStones) -> Option<String> {
     })
 }
 
-/// Easy advising a seat.
+/// Easy advising a seat. It drafts the seat's round only for a seat with a
+/// Steward of its own (M4's `draft1`), whose doctrine it plays, and only
+/// while its host files drafts (`stop_drafting`). A seat with none is
+/// advised by Easy's own doctrine and drafted nothing.
 #[derive(Debug)]
-struct EasyAdvisor(Easy);
+struct EasyAdvisor {
+    easy: Easy,
+    /// Whether the seat has a Steward of its own.
+    steward: bool,
+    /// Whether the host files drafts.
+    may_draft: bool,
+}
 
 impl Advisor for EasyAdvisor {
     fn advise(&mut self, seat: u8, call: &mut dyn FnMut(&Request) -> Json) -> Advice {
         let mut bridged = bridge(call);
-        advice_of(self.0.advise(seat, &mut bridged))
+        advice_of(if self.steward && self.may_draft {
+            self.easy.advise_drafting(seat, &mut bridged)
+        } else {
+            self.easy.advise(seat, &mut bridged)
+        })
+    }
+
+    // The person's own Steward as they left it in the rule list (M4's
+    // `stew0`): Easy's mind advising by it, and drafting its round, from the
+    // next Lull on.
+    fn advise_by(&mut self, doctrine: &pharmakos_proto::doctrine::Checked) -> bool {
+        let steward = pharmakos_operator::doctrine::Steward::checked(doctrine.clone());
+        self.easy = self.easy.clone().playing(steward);
+        self.steward = true;
+        true
+    }
+
+    fn stop_drafting(&mut self) {
+        self.may_draft = false;
     }
 }
 
@@ -605,6 +837,52 @@ fn advice_of(advice: pharmakos_operator::Advice) -> Advice {
             template_id: start.template_id,
             why: start.why,
         }),
+        // The round the seat's own Steward drafted (M4's `draft1`), which
+        // the gateway checks once more when it files it.
+        drafting: match advice.drafting {
+            pharmakos_operator::Drafting::Nothing => Drafting::Nothing,
+            pharmakos_operator::Drafting::Drafted(draft) => Drafting::Drafted(Draft {
+                playbook_jsonc: draft.playbook_jsonc,
+                parts: draft
+                    .parts
+                    .into_iter()
+                    .map(|part| DraftPart {
+                        pointer: part.pointer,
+                        card: part.card,
+                        line: part.line,
+                    })
+                    .collect(),
+                doctrine_id: draft.doctrine_id,
+            }),
+            pharmakos_operator::Drafting::Undrafted(undrafted) => {
+                Drafting::Undrafted(undrafted_sentence(undrafted))
+            }
+        },
+    }
+}
+
+/// Why the Steward's round could not be drafted, in one sentence of English
+/// on one line, as the gateway files it (M4's `draft1`).
+#[must_use]
+pub fn undrafted_sentence(undrafted: pharmakos_operator::Undrafted) -> String {
+    match undrafted {
+        pharmakos_operator::Undrafted::Unread => {
+            String::from("the drafted text does not read once its comments are gone")
+        }
+        pharmakos_operator::Undrafted::NoRoute => String::from("the drafted text carries no route"),
+        pharmakos_operator::Undrafted::NoParts => {
+            String::from("no step of the drafted route is one a card wrote")
+        }
+        pharmakos_operator::Undrafted::Unplaced => {
+            String::from("a part's step was not found to write its comment above")
+        }
+        pharmakos_operator::Undrafted::NoCard => {
+            String::from("a step's claim names no card of the doctrine")
+        }
+        pharmakos_operator::Undrafted::Refused(refused) => format!(
+            "a call the draft made, {}, was answered {}, which no round plans for",
+            refused.method, refused.code
+        ),
     }
 }
 
@@ -617,7 +895,10 @@ fn advice_of(advice: pharmakos_operator::Advice) -> Advice {
 /// golden pins the three templates' paths.
 pub const LIBRARY_PATH: &str = "library";
 
-/// Host one match until standard input closes.
+/// Host one match until standard input closes, with the Push view's test switch
+/// in it when `unreported_view` is set (`--unreported-view`;
+/// `serve::run_with_unreported_view`). The switch itself starts off, and only
+/// the game client's own calls turn it.
 ///
 /// # Errors
 ///
@@ -625,20 +906,21 @@ pub const LIBRARY_PATH: &str = "library";
 /// terminal on standard output, [`crate::exit::Exit::Input`] for an unreadable
 /// rules table or a refused config line, and [`crate::exit::Exit::Internal`]
 /// when the host could not start.
-pub fn run(root: &Path) -> Result<String, Failure> {
+pub fn run(root: &Path, unreported_view: bool) -> Result<String, Failure> {
     if std::io::stdout().is_terminal() {
         return Err(Failure::usage(strings::host_on_a_terminal()));
     }
     let (setup, unsaid) = setup(root)?;
     let announced = std::cell::Cell::new(false);
-    let served = serve::run(
-        setup,
-        std::io::stdin(),
-        Recorded {
-            inner: std::io::stdout().lock(),
-            wrote: &announced,
-        },
-    );
+    let announce = Recorded {
+        inner: std::io::stdout().lock(),
+        wrote: &announced,
+    };
+    let served = if unreported_view {
+        serve::run_with_unreported_view(setup, std::io::stdin(), announce)
+    } else {
+        serve::run(setup, std::io::stdin(), announce)
+    };
     // The host has ended: what its seats could not write is said once, in
     // the message of the failure it ended on or in a last line of its own. A
     // failure before the announce line is a match that could not be hosted;
@@ -797,6 +1079,185 @@ mod tests {
             kin_unread: None,
             rote_missing: None,
             network: pharmakos_operator::NetworkRound::NotWanted,
+            joins: pharmakos_operator::JoinRound::NotWanted,
+            surety: pharmakos_operator::SuretyRound::NotWanted,
+            guns: pharmakos_operator::GunsRound::NotWanted,
+            unarmed: Vec::new(),
+            house: pharmakos_operator::HouseRound::NotWanted,
+            scan: pharmakos_operator::ScanRound::NotWanted,
+            doubt: pharmakos_operator::DoubtRound::NotWanted,
+            strip: pharmakos_operator::StripRound::NotWanted,
+            own_fire_untold: false,
+        }
+    }
+
+    /// The House's and the scans' refusals are said, each by its code, and
+    /// an own-fire card read false for want of the record (M5's `study3`).
+    #[test]
+    fn a_refused_house_or_scan_and_an_untold_own_fire_are_said() {
+        let refused = Refused {
+            method: String::from("compose_build_target"),
+            code: String::from("NOT_FOUND"),
+            message: String::from("no such beacon"),
+        };
+        let mut round = played(None, Vec::new());
+        round.house = pharmakos_operator::HouseRound::Refused(refused.clone());
+        round.scan = pharmakos_operator::ScanRound::Refused(Refused {
+            method: String::from("patch_plan"),
+            ..refused
+        });
+        round.own_fire_untold = true;
+        let said = refusals_said(1, &round).expect("said");
+        assert!(
+            said.contains("compose_build_target with NOT_FOUND"),
+            "{said}"
+        );
+        assert!(said.contains("for the Proving House"), "{said}");
+        assert!(said.contains("patch_plan with NOT_FOUND"), "{said}");
+        assert!(said.contains("for the scans"), "{said}");
+        assert!(said.contains("the card that reads it read false"), "{said}");
+    }
+
+    /// The guns not armed are said: a refused call by its code, a rote the
+    /// library does not list by its name, an unread Build list by its code,
+    /// each gun left out whatever became of the step (M3's `gun3`).
+    #[test]
+    fn the_guns_not_armed_are_said() {
+        let mut round = played(None, Vec::new());
+        round.guns = pharmakos_operator::GunsRound::NoneArmed;
+        round.unarmed = vec![
+            pharmakos_operator::Unarmed::Missing(String::from("core.kin")),
+            pharmakos_operator::Unarmed::ListUnread(refused(
+                "get_beacon",
+                "RATE_LIMITED",
+                "too many calls",
+            )),
+        ];
+        let said = refusals_said(0, &round).expect("said");
+        assert!(
+            said.contains(
+                "The doctrine arms a gun with the rote core.kin, which the library does not \
+                 list, so that gun was not armed this round. The gateway refused get_beacon \
+                 with RATE_LIMITED (too many calls) for the core's Build list, so the guns it \
+                 raises were not armed this round."
+            ),
+            "{said}"
+        );
+        round.unarmed.clear();
+        round.guns = pharmakos_operator::GunsRound::Refused(refused(
+            "get_beacon",
+            "RATE_LIMITED",
+            "too many calls",
+        ));
+        let said = refusals_said(0, &round).expect("said");
+        assert!(
+            said.contains(
+                "The gateway refused get_beacon with RATE_LIMITED (too many calls) for the guns \
+                 at the core, so none was armed this round."
+            ),
+            "{said}"
+        );
+        round.guns = pharmakos_operator::GunsRound::Withdrawn;
+        assert_eq!(refusals_said(0, &round), None);
+    }
+
+    /// M3's `site`: each kind stood down over the seat's own traffic is
+    /// said with why, as is a kind with no stand-down rote and every way
+    /// the Ledger's last word leaves the first seal standing; a round that
+    /// stands nothing down and keeps its seal says nothing of its guns.
+    #[test]
+    fn the_guns_stood_down_and_the_ledgers_last_word_are_said() {
+        use pharmakos_operator::{GunsRound, LastWord, OverTraffic, StoodDown, Warning};
+        use pharmakos_proto::doctrine::Gun;
+        let written = |stood_down: Vec<StoodDown>, last_word: LastWord| GunsRound::Written {
+            rotes: vec![String::from("core.stand_down")],
+            vouched: false,
+            stood_down,
+            last_word,
+        };
+        let said = |guns: GunsRound, unarmed: Vec<pharmakos_operator::Unarmed>| {
+            let mut round = played(None, Vec::new());
+            round.guns = guns;
+            round.unarmed = unarmed;
+            refusals_said(0, &round)
+        };
+        assert_eq!(said(written(Vec::new(), LastWord::Clear), Vec::new()), None);
+        let warned = |named| {
+            OverTraffic::Warned(Warning {
+                code: "W0713",
+                named,
+            })
+        };
+        let kinds = vec![
+            StoodDown {
+                gun: Gun::Core,
+                why: OverTraffic::Walked,
+            },
+            StoodDown {
+                gun: Gun::Autocannon,
+                why: OverTraffic::Untold,
+            },
+            StoodDown {
+                gun: Gun::Mortar,
+                why: warned(true),
+            },
+            StoodDown {
+                gun: Gun::Autocannon,
+                why: warned(false),
+            },
+        ];
+        let line = said(
+            written(
+                kinds,
+                LastWord::Resealed {
+                    no_stand_down: vec![Gun::Mortar],
+                },
+            ),
+            vec![pharmakos_operator::Unarmed::NoStandDown(Gun::Autocannon)],
+        )
+        .expect("said");
+        for expected in [
+            strings::operator_gun_stood_down_walked("core gun"),
+            strings::operator_gun_stood_down_untold("autocannon"),
+            strings::operator_gun_stood_down_warned("mortar", "W0713"),
+            strings::operator_gun_stood_down_counted("autocannon", "W0713"),
+            strings::operator_gun_warned_no_stand_down("mortar"),
+            strings::operator_gun_no_stand_down("autocannon"),
+        ] {
+            assert!(line.contains(&expected), "{expected:?} in {line}");
+        }
+        assert!(
+            line.contains(
+                "A way the seat walks runs inside the danger area of a core gun at its core, \
+                 which may fire on the seat's own units, so every core gun there stands down \
+                 this round."
+            ),
+            "{line}"
+        );
+        for (last_word, expected) in [
+            (
+                LastWord::Withdrawn,
+                strings::operator_gun_last_word(strings::GUN_LAST_WORD_WITHDRAWN),
+            ),
+            (
+                LastWord::NotSealed,
+                strings::operator_gun_last_word(strings::GUN_LAST_WORD_NOT_SEALED),
+            ),
+            (
+                LastWord::Refused(Box::new(refused("submit_plan", "RATE_LIMITED", "too many"))),
+                strings::operator_gun_reseal_refused("submit_plan", "RATE_LIMITED", "too many"),
+            ),
+            (
+                LastWord::Unread(Box::new(refused("submit_plan", "MALFORMED", "no report"))),
+                strings::operator_gun_report_unread("no report"),
+            ),
+            (
+                LastWord::NoStandDown(vec![Gun::Core]),
+                strings::operator_gun_warned_no_stand_down("core gun"),
+            ),
+        ] {
+            let line = said(written(Vec::new(), last_word), Vec::new()).expect("said");
+            assert!(line.contains(&expected), "{expected:?} in {line}");
         }
     }
 

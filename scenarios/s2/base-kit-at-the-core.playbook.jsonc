@@ -6,6 +6,11 @@
 // a repair threshold of 50 and rebuild destroyed on. See
 // base-kit-at-the-core.scenario.jsonc for what is asserted, and why the duel
 // that exercises repair and salvage is a headless test.
+//
+// M3's `gun1`: the first row stands the autocannon down. A raw gun fires on
+// whatever moves, the seat's own drones among them (decisions-log items 290
+// (3) and 302 (12)), and this scenario is about something other than the
+// guns.
 {
   "schema_version": {"major": 1, "minor": 0},
   "meta": {"title": "Arm the core", "author_kind": "HUMAN"},
@@ -14,6 +19,8 @@
     "route": [
       {"label": "arm",
         "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"install_rote": {"rote": {"id": "autocannon.stand_down", "machine": "autocannon", "cards": [
+            {"label": "hold", "when": {"motion_in_reach": {}}, "act": {"hold_fire": {}}}]}}},
           {"set_mandate_settings": {"build": {
             "targets": [
               {"blueprint_id": "autocannon", "anchor": {"voxel": {"x": 362, "y": 30, "z": 36}}},

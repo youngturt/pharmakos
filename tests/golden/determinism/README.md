@@ -230,6 +230,14 @@ are history: each describes the chain as it stood when that lane moved it,
 and the ticks and harness steps they name are the old harness's. What the T14
 section says the encoding covers still holds.
 
+## What moved it (M7's `sense1c-walk`)
+
+**A unit walks by the ground its seat knows, and learns what it meets**
+(`docs/design/sensing.md`, section 5). The chain first differs at tick 203, on
+which a core's mining drone digs its first column and learns it: a drone's own
+word of the ground is hashed. The walks part from there, for a route is asked of
+the seat's ground at the fog price and not of the true ground.
+
 ## What a diff means
 
 **The sim's behaviour changed.** That is all it can mean: the chain is a pure

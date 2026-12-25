@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Seeded property tests over the two decoders of outside bytes in this
-//! crate: `chunk_rle::decode`, which a client runs on the gateway's view feed,
-//! and `base64::decode`, which the JSON codec runs on every `bytes` field and
-//! the gateway's handshake runs on a client's key.
+//! Seeded property tests over the decoders of outside input in this crate:
+//! `chunk_rle::decode`, which a client runs on the gateway's view feed,
+//! `base64::decode`, which the JSON codec runs on every `bytes` field and
+//! the gateway's handshake runs on a client's key, and `vocabulary::spares`,
+//! which the operator and the client run on a vocabulary entry's grades
+//! (M3's `gun2`; decisions-log item 305 (6)).
 //!
 //! The property is the one the global verification rule asks of a decoder of
 //! outside input: only the typed error escapes. `chunk_rle::decode` answers
@@ -20,7 +22,10 @@
 use std::num::NonZeroU16;
 
 use pharmakos_proto::chunk_rle::{self, CHUNK_VOXELS, ChunkError, RUN_BYTES};
+use pharmakos_proto::gp::api::v1::VocabularyEntry;
+use pharmakos_proto::gp::api::v1::view_entity::Grade;
 use pharmakos_proto::json::base64;
+use pharmakos_proto::vocabulary::{self, GRADES, SparesFault};
 
 /// Cases per property. Each is a few kilobytes at most, so the whole run
 /// stays well under a second.
@@ -203,5 +208,76 @@ fn base64_round_trips_random_bytes() {
             Some(bytes),
             "case {case}"
         );
+    }
+}
+
+/// One `spares` value, biased toward the grades and the values just past
+/// them: the unset grade, a negative, a number no grade names, and any `i32`.
+fn grade_value(rng: &mut Rng) -> i32 {
+    match rng.below(bound(10)) {
+        0 => 0,
+        1 => -1,
+        2 => 4,
+        3 => {
+            let [a, b, c, d, ..] = rng.next().to_le_bytes();
+            i32::from_le_bytes([a, b, c, d])
+        }
+        _ => i32::from(rng.below(bound(3))) + 1,
+    }
+}
+
+/// The reference the reader is held to, written plainly: the first value
+/// that names no grade, is unset, or does not rise above the one before it.
+fn first_fault(values: &[i32]) -> Option<SparesFault> {
+    let mut last: Option<i32> = None;
+    for (index, value) in values.iter().copied().enumerate() {
+        if !(0..=3).contains(&value) {
+            return Some(SparesFault::Unknown(index));
+        }
+        if value == 0 {
+            return Some(SparesFault::Unset(index));
+        }
+        match last {
+            Some(before) if before == value => return Some(SparesFault::Repeated(index)),
+            Some(before) if before > value => return Some(SparesFault::OutOfOrder(index)),
+            Some(_) | None => last = Some(value),
+        }
+    }
+    None
+}
+
+/// `vocabulary::spares` answers the grades, rising and at most three, or
+/// the fault at the first bad value, for any list; it never panics, sorts
+/// or drops a value.
+#[test]
+fn spares_answers_rising_grades_or_the_first_fault() {
+    for case in 0..CASES {
+        let mut rng = Rng::new(case);
+        let length = rng.length(bound(if case % 8 == 0 { 600 } else { 6 }));
+        let values: Vec<i32> = (0..length).map(|_| grade_value(&mut rng)).collect();
+        let entry = VocabularyEntry {
+            spares: values.clone(),
+            ..VocabularyEntry::default()
+        };
+        match (vocabulary::spares(&entry), first_fault(&values)) {
+            (Ok(grades), None) => {
+                assert!(grades.len() <= GRADES, "case {case}: {values:?}");
+                assert_eq!(grades.len(), values.len(), "case {case}: {values:?}");
+                for (grade, value) in grades.iter().zip(&values) {
+                    assert_eq!(i32::from(*grade), *value, "case {case}: {values:?}");
+                    assert_ne!(*grade, Grade::Unspecified, "case {case}: {values:?}");
+                }
+                assert!(
+                    grades.windows(2).all(|pair| pair.first() < pair.get(1)),
+                    "case {case}: {values:?}"
+                );
+            }
+            (Err(fault), Some(expected)) => {
+                assert_eq!(fault, expected, "case {case}: {values:?}");
+            }
+            (answer, expected) => {
+                panic!("case {case}: {values:?} read as {answer:?}, expected {expected:?}")
+            }
+        }
     }
 }

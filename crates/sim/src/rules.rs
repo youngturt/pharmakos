@@ -265,6 +265,12 @@ pub struct RulesTable {
     site: crate::site::SiteRows,
     /// The buried cable's rows (S4's slice 3; [`crate::cable::CableRows`]).
     cable: crate::cable::CableRows,
+    /// Research's rows and the scan's time (M5; [`crate::study::StudyRows`]).
+    study: crate::study::StudyRows,
+    /// What tampering takes (M6; [`crate::tamper::TamperRows`]).
+    tamper: crate::tamper::TamperRows,
+    /// The `sensing` block (M7's `sense0`; [`crate::sight::rows::SensingRows`]).
+    sensing: crate::sight::rows::SensingRows,
     /// The Attack mandate's rows, typed at load ([`crate::attack::AttackRows`];
     /// S2's `atk`).
     attack: crate::attack::AttackRows,
@@ -312,6 +318,11 @@ pub struct UnitRow {
     /// The build cost, `cost_dollars`. Zero for the commander, which is never
     /// bought: it has no `units` row and no price (spec section 4).
     pub cost: Money,
+    /// The build cost of one made with the kin tag: `cost` and
+    /// `units.kin_tag_cost_dollars` (M5's `study1k`), summed once at load and
+    /// refused there were it to overflow. Zero for the commander, which is
+    /// never bought and never tagged.
+    pub tagged_cost: Money,
     /// The hit points at full condition. Refused at load at zero, which would
     /// be a unit dead on the tick it was made.
     pub hp: Hp,
@@ -320,14 +331,18 @@ pub struct UnitRow {
     pub draw: Kw,
     /// Its walking speed in cost units per second (item 90).
     pub cost_per_second: i32,
-    /// How far it sees, in whole voxels: `vision_radius_voxels`, everything
-    /// within it and no line of sight (item 144 (4); S1-34). Read through the
-    /// one sensor interface ([`crate::sight::Sensor`]; S2's plan, E10).
+    /// How far it sees, in whole voxels: `vision_radius_voxels`, what stands
+    /// within it and in its line of sight (items 144 (4) and 351; S1-34).
+    /// Read through the one sensor interface ([`crate::sight::Sensor`]; S2's
+    /// plan, E10).
     pub vision_radius_voxels: i16,
     /// The kind's gun, `units.<kind>.weapon`, or `None` for an unarmed kind
     /// (S2's `fire`; the raider's in S2). The commander has none: its block
     /// carries no weapon.
     pub weapon: Option<crate::arms::WeaponRow>,
+    /// Its eye and top heights (M7's `sense0`), which a line of sight runs
+    /// between; read from `sense1a`.
+    pub heights: crate::sight::rows::Heights,
 }
 
 /// One structure kind's row as the tick reads it: `structures.<kind>`.
@@ -347,6 +362,22 @@ pub struct StructureRow {
     /// `beacon.core_weapon` ([`RulesTable::core_weapon`]), so
     /// `structures.beacon.weapon` is not read.
     pub weapon: Option<crate::arms::WeaponRow>,
+    /// Its eye and top heights (M7's `sense0`). A placed beacon's are its
+    /// sphere's and its core gun's, which look from the key-core.
+    pub heights: crate::sight::rows::Heights,
+}
+
+/// The kin tag's price, `units.kin_tag_cost_dollars`, refused at zero: a
+/// free part would put the tag on every unit with no choice to make, which
+/// `study.md` section 5 rules out (each part is paid for).
+fn kin_tag_cost(dollars: u32) -> Result<Money, RulesError> {
+    if dollars == 0 {
+        return Err(RulesError::OutOfRange {
+            field: "units.kin_tag_cost_dollars".to_owned(),
+            value: "0; the kin tag is a part, and each one is paid for".to_owned(),
+        });
+    }
+    Ok(Money::new(i64::from(dollars)))
 }
 
 /// Every kind row the tick reads, typed at load.
@@ -369,6 +400,8 @@ struct KindRows {
     /// `structures.sentry_fires_on_own_keybearer` (decisions-log item 229,
     /// point 70, ruled false by the owner; item 237).
     sentry_fires_on_own_keybearer: bool,
+    /// The Proving House's row, `structures.proving_house` (M5), unarmed.
+    proving_house: StructureRow,
     /// A placed beacon's row, `structures.beacon`.
     beacon: StructureRow,
     /// A seat's core's hit points, `beacon.core_hp`; its price is the placed
@@ -380,6 +413,9 @@ struct KindRows {
     /// One wall voxel's price, `structures.wall_cost_per_voxel`: a wall has no
     /// structure row by design (`rules.proto`), and is priced by the voxel.
     wall_cost_per_voxel: Money,
+    /// The kin tag's price per unit, `units.kin_tag_cost_dollars` (M5's
+    /// `study1k`): at least one dollar, refused at load otherwise.
+    kin_tag_cost: Money,
     /// Item 22's work items per drone, `economy.backlog_threshold_per_drone`.
     backlog_threshold_per_drone: u32,
     /// A mining drone's time per voxel, `economy.mining_ms_per_voxel`.
@@ -390,29 +426,113 @@ struct KindRows {
     decision_tick_ms: i32,
 }
 
+/// What a structure kind's row must and may hold of a gun (M3: every gun
+/// runs a rote; decisions-log item 299).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Gunnery {
+    /// No gun: a weapon or an idle draw would be read by nothing.
+    Unarmed,
+    /// A gun off the core's bore, never charged (the autocannon, spec section
+    /// 5): it needs its weapon, and an idle draw would be read by nothing.
+    OffTheBore {
+        /// The weapon's path, as a refusal names it.
+        weapon: &'static str,
+    },
+    /// A gun on its Stake's grid: it needs its weapon and its idle draw,
+    /// which [`crate::power::PowerRules::read`] reads.
+    OnTheGrid {
+        /// The weapon's path.
+        weapon: &'static str,
+        /// The idle draw's path.
+        idle: &'static str,
+    },
+}
+
 impl StructureRow {
     /// Read one structure kind's row, refusing a missing row, a value past
-    /// the sim's type for it, zero hit points and a field this build reads
-    /// nothing from.
+    /// the sim's type for it, zero hit points, a gun's missing field and a
+    /// field this build reads nothing from: only a kind that runs a rote is
+    /// armed, so the fire pass reads every armed structure as a machine.
     fn read(
         name: &'static str,
         row: Option<gp::v1::rules_table::StructureKind>,
+        gunnery: Gunnery,
+        map_height: i16,
     ) -> Result<StructureRow, RulesError> {
         let row = row.ok_or(RulesError::MissingBlock(name))?;
-        // A stood-down gun's draw is read from M3's sim lane; a value set
-        // before then would move the rules hash and be read by nothing
-        // (decisions-log item 299 (5)).
-        if row.idle_draw_kw.is_some() {
-            return Err(RulesError::Unread {
-                block: name,
-                field: "idle_draw_kw",
-            });
+        let weapon = crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?;
+        let unread = |field: &'static str| RulesError::Unread { block: name, field };
+        match gunnery {
+            Gunnery::Unarmed => {
+                if weapon.is_some() {
+                    return Err(unread("weapon"));
+                }
+                if row.idle_draw_kw.is_some() {
+                    return Err(unread("idle_draw_kw"));
+                }
+            }
+            Gunnery::OffTheBore { weapon: path } => {
+                if weapon.is_none() {
+                    return Err(RulesError::MissingBlock(path));
+                }
+                if row.idle_draw_kw.is_some() {
+                    return Err(unread("idle_draw_kw"));
+                }
+            }
+            Gunnery::OnTheGrid { weapon: path, idle } => {
+                if weapon.is_none() {
+                    return Err(RulesError::MissingBlock(path));
+                }
+                if row.idle_draw_kw.is_none() {
+                    return Err(RulesError::MissingBlock(idle));
+                }
+            }
         }
         Ok(StructureRow {
             cost: Money::new(i64::from(row.cost_dollars)),
             hp: hit_points(name, row.hp)?,
             vision_radius_voxels: voxel_length(name, row.vision_radius_voxels)?,
+            weapon,
+            heights: crate::sight::rows::Heights::read(
+                name,
+                row.eye_height_voxels,
+                row.top_height_voxels,
+                map_height,
+            )?,
+        })
+    }
+}
+
+impl UnitRow {
+    /// Read one unit kind's row, with its price when it is made with a kin tag
+    /// (`part` added), refusing a price the tag would take past `Money`'s type.
+    fn read(
+        name: &'static str,
+        row: Option<gp::v1::rules_table::UnitKind>,
+        part: Money,
+        map_height: i16,
+    ) -> Result<UnitRow, RulesError> {
+        let row = row.ok_or(RulesError::MissingBlock(name))?;
+        let cost = Money::new(i64::from(row.cost_dollars));
+        Ok(UnitRow {
+            cost,
+            tagged_cost: cost
+                .checked_add(part)
+                .ok_or_else(|| RulesError::OutOfRange {
+                    field: format!("{name}.cost_dollars"),
+                    value: "too large to add units.kin_tag_cost_dollars to".to_owned(),
+                })?,
+            hp: hit_points(name, row.hp)?,
+            draw: Kw::new(signed(name, row.draw_kw)?),
+            cost_per_second: signed(name, row.cost_per_second)?,
+            vision_radius_voxels: voxel_length(name, row.vision_radius_voxels)?,
             weapon: crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?,
+            heights: crate::sight::rows::Heights::read(
+                name,
+                row.eye_height_voxels,
+                row.top_height_voxels,
+                map_height,
+            )?,
         })
     }
 }
@@ -441,58 +561,41 @@ impl KindRows {
             .economy
             .as_ref()
             .ok_or(RulesError::MissingBlock("economy"))?;
-        let unit = |name: &'static str,
-                    row: Option<gp::v1::rules_table::UnitKind>|
-         -> Result<UnitRow, RulesError> {
-            let row = row.ok_or(RulesError::MissingBlock(name))?;
-            Ok(UnitRow {
-                cost: Money::new(i64::from(row.cost_dollars)),
-                hp: hit_points(name, row.hp)?,
-                draw: Kw::new(signed(name, row.draw_kw)?),
-                cost_per_second: signed(name, row.cost_per_second)?,
-                vision_radius_voxels: voxel_length(name, row.vision_radius_voxels)?,
-                weapon: crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?,
-            })
-        };
-        let structure = StructureRow::read;
-        let sentry = structure("structures.sentry", structures.sentry)?;
-        // A Sentry is a gun, and one that fires direct: a card's `fire` lands
-        // in the tick it is dealt, so a shell's flight and splash would be
-        // read by nothing.
-        match sentry.weapon.as_ref() {
-            None => return Err(RulesError::MissingBlock("structures.sentry.weapon")),
-            Some(weapon) if weapon.projectile.is_some() => {
-                return Err(RulesError::OutOfRange {
-                    field: String::from("structures.sentry.weapon.projectile"),
-                    value: String::from("a shell, and a Sentry fires direct"),
-                });
-            }
-            Some(_) => {}
-        }
-        Ok(KindRows {
-            commander: UnitRow {
-                cost: Money::ZERO,
-                hp: hit_points("commander.hp", commander.hp)?,
-                draw: Kw::ZERO,
-                cost_per_second: signed("commander.cost_per_second", commander.cost_per_second)?,
-                vision_radius_voxels: voxel_length(
-                    "commander.vision_radius_voxels",
-                    commander.vision_radius_voxels,
-                )?,
-                weapon: None,
-            },
+        let part = kin_tag_cost(units.kin_tag_cost_dollars)?;
+        let map_height = height_room_of(message)?;
+        let unit = |name, row| UnitRow::read(name, row, part, map_height);
+        let structure = |name, row| StructureRow::read(name, row, Gunnery::Unarmed, map_height);
+        let sentry = read_sentry(structures, map_height)?;
+        let kinds = KindRows {
+            commander: commander_row(commander, map_height)?,
             build_drone: unit("units.build_drone", units.build_drone)?,
             mining_drone: unit("units.mining_drone", units.mining_drone)?,
             repair_drone: unit("units.repair_drone", units.repair_drone)?,
             raider: unit("units.raider", units.raider)?,
             scout: unit("units.scout", units.scout)?,
             generator: structure("structures.generator", structures.generator)?,
-            autocannon: structure("structures.autocannon", structures.autocannon)?,
-            mortar: structure("structures.mortar", structures.mortar)?,
+            autocannon: StructureRow::read(
+                "structures.autocannon",
+                structures.autocannon,
+                Gunnery::OffTheBore {
+                    weapon: "structures.autocannon.weapon",
+                },
+                map_height,
+            )?,
+            mortar: StructureRow::read(
+                "structures.mortar",
+                structures.mortar,
+                Gunnery::OnTheGrid {
+                    weapon: "structures.mortar.weapon",
+                    idle: "structures.mortar.idle_draw_kw",
+                },
+                map_height,
+            )?,
             survey_post: structure("structures.survey_post", structures.survey_post)?,
             resonance_spire: structure("structures.resonance_spire", structures.resonance_spire)?,
             sentry,
             sentry_fires_on_own_keybearer: structures.sentry_fires_on_own_keybearer,
+            proving_house: structure("structures.proving_house", structures.proving_house)?,
             beacon: structure("structures.beacon", structures.beacon)?,
             core_hp: hit_points("beacon.core_hp", beacon.core_hp)?,
             core_weapon: crate::arms::WeaponRow::read(
@@ -503,6 +606,7 @@ impl KindRows {
                     .ok_or(RulesError::MissingBlock("beacon.core_weapon"))?,
             )?,
             wall_cost_per_voxel: Money::new(i64::from(structures.wall_cost_per_voxel)),
+            kin_tag_cost: part,
             backlog_threshold_per_drone: economy.backlog_threshold_per_drone,
             mining_ms_per_voxel: economy.mining_ms_per_voxel,
             recycle_refund_percent: economy.recycle_refund_percent,
@@ -511,8 +615,116 @@ impl KindRows {
                 .as_ref()
                 .ok_or(RulesError::MissingBlock("match"))?
                 .decision_tick_ms,
-        })
+        };
+        kinds.guns_see_over_the_lowest_wall(message)?;
+        Ok(kinds)
     }
+
+    /// Every gun's eye, and a Stake's, which its sphere and its core's gun
+    /// look from, stands above the lowest wall the game builds
+    /// (`materials.wall_min_height_voxels`), so a seat fires over its own
+    /// parapet (`sensing.md`, section 2; M7's `sense0`). A line is hidden
+    /// only where a column stands above it, so an eye level with the wall's
+    /// top is blinded by it toward anything lower: the eye must be higher.
+    ///
+    /// # Errors
+    ///
+    /// [`RulesError::MissingBlock`] with no `materials` block, and
+    /// [`RulesError::GunBelowWall`] naming the first gun that does not clear
+    /// it.
+    fn guns_see_over_the_lowest_wall(
+        &self,
+        message: &gp::v1::RulesTable,
+    ) -> Result<(), RulesError> {
+        let wall = message
+            .materials
+            .as_ref()
+            .ok_or(RulesError::MissingBlock("materials"))?
+            .wall_min_height_voxels;
+        for (gun, row) in [
+            ("structures.beacon", self.beacon),
+            ("structures.autocannon", self.autocannon),
+            ("structures.mortar", self.mortar),
+            ("structures.sentry", self.sentry),
+        ] {
+            let eye = row.heights.eye.voxels();
+            if u32::try_from(eye).is_ok_and(|eye| eye <= wall) {
+                return Err(RulesError::GunBelowWall { gun, eye, wall });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The tallest height a row may state (M7's `sense0`): the map's height,
+/// and no more than an end of a line of sight can hold over the map's tallest
+/// ground, whose surface is `map.size_z` ([`crate::sight::line::End`]'s
+/// height, an `i16`, is the surface plus the height), so `sense1a` builds
+/// every end without a failure path in the tick. `map.size_z` itself is read
+/// by the map's own check first, so a map axis out of range is refused naming
+/// it.
+fn height_room_of(message: &gp::v1::RulesTable) -> Result<i16, RulesError> {
+    let size_z = message
+        .map
+        .as_ref()
+        .ok_or(RulesError::MissingBlock("map"))?
+        .size_z;
+    let surface = last_voxel("map.size_z", size_z)?.saturating_add(1);
+    Ok(surface.min(i16::MAX.saturating_sub(surface)))
+}
+
+/// The commander's row, read as a unit kind's: it costs and draws nothing
+/// and carries no gun.
+fn commander_row(
+    commander: &gp::v1::rules_table::Commander,
+    map_height: i16,
+) -> Result<UnitRow, RulesError> {
+    Ok(UnitRow {
+        cost: Money::ZERO,
+        tagged_cost: Money::ZERO,
+        hp: hit_points("commander.hp", commander.hp)?,
+        draw: Kw::ZERO,
+        cost_per_second: signed("commander.cost_per_second", commander.cost_per_second)?,
+        vision_radius_voxels: voxel_length(
+            "commander.vision_radius_voxels",
+            commander.vision_radius_voxels,
+        )?,
+        weapon: None,
+        heights: crate::sight::rows::Heights::read(
+            "commander",
+            commander.eye_height_voxels,
+            commander.top_height_voxels,
+            map_height,
+        )?,
+    })
+}
+
+/// The Sentry's row: a gun on the grid that fires direct, since its arc is
+/// drawn as a gun's reach and its card fire lands in the tick it is dealt.
+fn read_sentry(
+    structures: &gp::v1::rules_table::Structures,
+    map_height: i16,
+) -> Result<StructureRow, RulesError> {
+    let sentry = StructureRow::read(
+        "structures.sentry",
+        structures.sentry,
+        Gunnery::OnTheGrid {
+            weapon: "structures.sentry.weapon",
+            idle: "structures.sentry.idle_draw_kw",
+        },
+        map_height,
+    )?;
+    if sentry
+        .weapon
+        .as_ref()
+        .is_some_and(|weapon| weapon.projectile.is_some())
+    {
+        return Err(RulesError::OutOfRange {
+            field: String::from("structures.sentry.weapon.projectile"),
+            value: String::from("a shell, and a Sentry fires direct"),
+        });
+    }
+    Ok(sentry)
 }
 
 /// A row's hit points as the tick reads them: a positive signed 32-bit count.
@@ -816,6 +1028,7 @@ impl RulesTable {
             StructureKind::SurveyPost => Some(self.kinds.survey_post),
             StructureKind::ResonanceSpire => Some(self.kinds.resonance_spire),
             StructureKind::Sentry => Some(self.kinds.sentry),
+            StructureKind::ProvingHouse => Some(self.kinds.proving_house),
             StructureKind::Wall | StructureKind::Cable => None,
         }
     }
@@ -867,6 +1080,24 @@ impl RulesTable {
     #[must_use]
     pub const fn cable(&self) -> crate::cable::CableRows {
         self.cable
+    }
+
+    /// Research's rows and the scan's time (M5; `study.*` and `scan.*`).
+    #[must_use]
+    pub const fn study(&self) -> &crate::study::StudyRows {
+        &self.study
+    }
+
+    /// The `sensing` block (M7's `sense0`; `sensing.*`), typed at load.
+    #[must_use]
+    pub const fn sensing(&self) -> &crate::sight::rows::SensingRows {
+        &self.sensing
+    }
+
+    /// What tampering takes (M6; `tamper.*`).
+    #[must_use]
+    pub const fn tamper(&self) -> &crate::tamper::TamperRows {
+        &self.tamper
     }
 
     /// The Attack mandate's rows: the route surcharge, the charge's cut,
@@ -943,6 +1174,14 @@ impl RulesTable {
     #[must_use]
     pub const fn wall_cost_per_voxel(&self) -> Money {
         self.kinds.wall_cost_per_voxel
+    }
+
+    /// The kin tag's price per unit, `units.kin_tag_cost_dollars` (M5's
+    /// `study1k`; `study.md` section 5): paid with each unit a beacon makes
+    /// while its kin-tag setting is on. At least one dollar.
+    #[must_use]
+    pub const fn kin_tag_cost(&self) -> Money {
+        self.kinds.kin_tag_cost
     }
 
     /// Item 22's threshold, `economy.backlog_threshold_per_drone`: work items
@@ -1061,6 +1300,9 @@ impl RulesTable {
         let combat = crate::arms::CombatRows::read(message)?;
         let site = crate::site::SiteRows::read(message)?;
         let cable = crate::cable::CableRows::read(message)?;
+        let study = crate::study::StudyRows::read(message)?;
+        let tamper = crate::tamper::TamperRows::read(message)?;
+        let sensing = crate::sight::rows::SensingRows::read(message)?;
         let attack = crate::attack::AttackRows::read(message)?;
         let grown_sphere_radius_voxels = grown_sphere_radius_of(message, sphere_radius_voxels)?;
         let picket_radius_voxels = picket_radius_of(message, grown_sphere_radius_voxels)?;
@@ -1152,6 +1394,9 @@ impl RulesTable {
             combat,
             site,
             cable,
+            study,
+            tamper,
+            sensing,
             attack,
             picket_radius_voxels,
             resonance_vents,
@@ -1739,6 +1984,17 @@ pub enum RulesError {
         /// `verifier.size_budget_units`.
         budget: u32,
     },
+    /// A gun's eye, or a Stake's, stands at or below the lowest wall the game
+    /// builds, so the seat's own parapet would blind it (M7's `sense0`;
+    /// `sensing.md`, section 2).
+    GunBelowWall {
+        /// The gun's row: `structures.sentry`.
+        gun: &'static str,
+        /// Its `eye_height_voxels`.
+        eye: i16,
+        /// `materials.wall_min_height_voxels`.
+        wall: u32,
+    },
 }
 
 impl fmt::Display for RulesError {
@@ -1781,6 +2037,12 @@ impl fmt::Display for RulesError {
                     i32::MAX
                 )
             }
+            RulesError::GunBelowWall { gun, eye, wall } => write!(
+                f,
+                "`{gun}.eye_height_voxels` is {eye}, at or below \
+                 `materials.wall_min_height_voxels` {wall}: a seat's own lowest wall would \
+                 blind the gun behind it"
+            ),
         }
     }
 }

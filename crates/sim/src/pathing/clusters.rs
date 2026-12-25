@@ -60,7 +60,7 @@
 //! a single border crossing whose transition lies off the straight line carried
 //! 90 % to 99 % of it. The corner entrance would have changed the abstract
 //! graph, and so every served route, for under 1 % of the error. What fixed
-//! the error is pricing a clear query at the walk the router serves, near or
+//! the error is pricing a query at the walk the router serves, near or
 //! far ([`crate::pathing::estimate`]): the walker's smoothed route already
 //! cuts the corner, so the corner costs the estimate nothing.
 //!
@@ -740,6 +740,51 @@ impl Clusters {
             return None;
         }
         usize::try_from(cy.checked_mul(self.nx)?.checked_add(cx)?).ok()
+    }
+
+    /// How many borders two clusters that share a side make on this map: the
+    /// vertical ones, numbered first, and the horizontal ones.
+    #[must_use]
+    pub fn border_count(&self) -> u32 {
+        let across = self.nx.saturating_sub(1).saturating_mul(self.ny);
+        let down = self.nx.saturating_mul(self.ny.saturating_sub(1));
+        // E7: cannot miss: a map has a cluster each way, so neither count is negative
+        u32::try_from(across.saturating_add(down)).unwrap_or(0)
+    }
+
+    /// The borders a step from a column of cluster `a` to one of cluster `b`
+    /// crosses, each by its number below [`Clusters::border_count`]: the one
+    /// between two that share a side, and for two that meet at a corner the four
+    /// that meet there, since the step touches each. None for one cluster, or for
+    /// two that do not meet.
+    #[must_use]
+    pub fn borders_between(&self, a: u16, b: u16) -> [Option<u32>; 4] {
+        if a == b {
+            return [None; 4];
+        }
+        let (ax, ay) = self.cluster_coord(usize::from(a));
+        let (bx, by) = self.cluster_coord(usize::from(b));
+        let (x, y) = (ax.min(bx), ay.min(by));
+        let vertical = |cx: i32, cy: i32| {
+            let index = self.vborder_index(cx, cy)?;
+            u32::try_from(index).ok()
+        };
+        let horizontal = |cx: i32, cy: i32| {
+            let first = self.nx.saturating_sub(1).checked_mul(self.ny)?;
+            let index = i32::try_from(self.hborder_index(cx, cy)?).ok()?;
+            u32::try_from(first.checked_add(index)?).ok()
+        };
+        match (ax.abs_diff(bx), ay.abs_diff(by)) {
+            (1, 0) => [vertical(x, y), None, None, None],
+            (0, 1) => [horizontal(x, y), None, None, None],
+            (1, 1) => [
+                vertical(x, y),
+                vertical(x, y.saturating_add(1)),
+                horizontal(x, y),
+                horizontal(x.saturating_add(1), y),
+            ],
+            _ => [None; 4],
+        }
     }
 
     /// The transitions on one vertical border.

@@ -29,31 +29,37 @@
 //!
 //! # The rules of engagement (decision 4)
 //!
-//! `HOLD_FIRE` never fires. `RETURN_FIRE` fires only at an enemy asset that
+//! The rules of engagement govern a beacon's armed units alone: every gun
+//! runs a rote and reads no `roe` (decisions-log item 299 (6)). `HOLD_FIRE`
+//! never fires. `RETURN_FIRE` fires only at an enemy asset that
 //! damaged one of the seat's own assets within the rules table's under-attack
 //! window, read from the attacker memory every applied order fills
 //! ([`crate::tables::Arms`]), and an asset in range of the firer. `FREE_FIRE`
 //! fires at any enemy in range, by the asset's targeting rule. An unset `roe`
 //! reads as `RETURN_FIRE`, except on a Defend or an Attack beacon, where it
-//! reads as `FREE_FIRE` (item 148 (2); S2's `dfnd` and `atk`). The core's
-//! autocannon, which has no mandate of its
-//! own, fires as `FREE_FIRE` (decision 8); every other armed asset follows its
-//! home beacon's Common settings. Return fire is announced
+//! reads as `FREE_FIRE` (item 148 (2); S2's `dfnd` and `atk`); a unit follows
+//! its home beacon's Common settings. Return fire is announced
 //! (`returned_fire`), once per engagement rather than once per shot: the shot
 //! that opens it, fired after the weapon stood ready for at least a tick. A
 //! Push opens every engagement anew, so return fire that runs on into the
 //! next Push is announced there again (decisions-log item 253).
 //!
-//! # Targeting (decisions 8, 21 and 41)
+//! # Targeting (decisions 8, 21 and 41; M3)
 //!
-//! * **The core's autocannon**: the nearest enemy unit, the commander
-//!   included. Never a structure or a beacon.
-//! * **The autocannon**: the nearest enemy unit, else the nearest enemy
-//!   structure or beacon.
-//! * **The mortar**: the enemy asset in range with the most enemy assets
-//!   inside its splash radius, ties nearest then lowest id, and **never** a
-//!   point whose splash holds an own unit, structure, beacon or own wall voxel
-//!   (spec section 9: "the built-in mandates aim to avoid your own assets").
+//! * **Every gun** (the Sentry, the autocannon, the mortar and the core's
+//!   gun) runs a rote ([`crate::rote`]; decisions-log item 299): its cards
+//!   say what it fires on, and a raw gun fires on motion, the seat's own
+//!   units included. No gun's card reads its own seat's Keybearer while
+//!   `structures.sentry_fires_on_own_keybearer` is false (the birthright,
+//!   decisions-log item 300 (1)).
+//! * **A gun whose shell has a blast** (the mortar) lands it where it aims,
+//!   and the blast hits everything in it, the seat's own included (spec
+//!   section 9's friendly fire). Two rules sit below every card, as the
+//!   birthright does (decisions-log item 301): no shell whose blast would
+//!   hold the seat's own Keybearer while the birthright stands, and none
+//!   whose blast would hold the gun itself. A contact either rule blocks is
+//!   passed over, and the card reads on to the next nearest. A blast that
+//!   hits the seat's own is told (`blast_hit_own`).
 //! * **The raider**: under `FREE_FIRE`, the nearest enemy structure or
 //!   beacon, then any enemy unit; under `RETURN_FIRE`, only the asset that hit
 //!   its seat, so it starts no fight (the owner's answer of 2026-10-20).
@@ -64,17 +70,25 @@
 //! * **A raider of an Attack beacon's force** (S2's `atk`): its hunted
 //!   commander, else its weak point (decision 14), when in range and seen,
 //!   then the raider's own rule.
-//! * **A breach** (S2's `atk`; decision 41): a mortar under `FREE_FIRE`
-//!   shells the top wall voxel of its seat's first breach in range and in
-//!   sight, before any clump, when its splash there holds nothing of its
-//!   seat's ([`crate::attack::breach_aim`]).
+//! * **A breach** (S2's `atk`; decision 41): the Attack writ's order, kept
+//!   through S4 as raiders keep their writ's targeting (decisions-log item
+//!   299 (13)). A mortar shells the top wall voxel of its seat's first breach
+//!   in range and in sight ([`crate::attack::breach_aim`]) before it reads
+//!   its rote, under the two blast rules.
 //!
-//! Every weapon chooses only a target its seat sees this tick
-//! (`World::seen_by`; the owner's answer of 2026-10-20).
+//! Every weapon chooses only a target its own eyes see this tick (M7's
+//! `sense1a`; `sensing.md`, section 4): its own sensor, by radius and line of
+//! sight ([`World::sensor_of`]), never its seat's whole picture. Two orders
+//! are the exception, both of them a shell's, which flies over what hides its
+//! target. A mortar told of a mark shells the **mark's place**, whatever
+//! stands there now and whether or not it sees it ([`crate::marks`]; ruled,
+//! `sensing.md`, section 4.1). A breach is the Attack writ's order, and is
+//! asked of the picture its Stake's group holds
+//! ([`crate::attack::breach_aim`]).
 //!
-//! Ties everywhere are the squared distance, then the lowest id (E12). Enemy
-//! wall voxels are no asset and no `FREE_FIRE` target: only a breach shells
-//! them (decision 41).
+//! Ties everywhere are the squared distance, then the lowest id (E12). Wall
+//! voxels are no asset and no target: only a breach shells them (decision
+//! 41).
 //!
 //! # Deaths (E2, E15, E16)
 //!
@@ -104,16 +118,17 @@ use core::num::NonZeroU8;
 
 use super::{DamageDrop, DamageOrder, DamageTarget, World};
 use crate::arms::{Threat, WeaponRow};
-use crate::events::{Emission, EventKind};
+use crate::events::{ContactKind, Emission, EventKind};
 use crate::ids::Row;
 use crate::knowledge::{AssetId, Position};
 use crate::math::fixed::{Fx, Sq};
-use crate::math::quantity::{Damage, Hp, Money};
+use crate::math::quantity::{Damage, Hp, Money, TICK_HZ};
 use crate::runner::MatchPhase;
+use crate::sight::Target;
 use crate::tables::{
     Armament, Arms, BeaconId, SeatId, StructureId, StructureKind, Tally, UnitId, UnitKind,
 };
-use crate::voxels::{Material, VoxelEdit};
+use crate::voxels::VoxelEdit;
 
 /// The rules of engagement as the combat phase reads them (decision 4).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -180,11 +195,17 @@ pub enum CombatDrop {
     /// A shot found the tick's shot list full ([`World::shots`]), so a host
     /// is not told it was fired. The shot stands; only its telling is lost.
     ShotUntold,
+    /// A rote's card was locked to its machine on a ready beat other than by
+    /// the grade ([`crate::rote::lock`]): its sensor does not read its
+    /// reading, which the Ledger refuses at the seal (`E0522`) and only a
+    /// fixture can install, or it names a word the seat does not hold. The
+    /// card is skipped and the machine reads on (decisions-log item 290 (1)).
+    CardLocked,
 }
 
 impl CombatDrop {
     /// Every reason.
-    pub const ALL: [CombatDrop; 9] = [
+    pub const ALL: [CombatDrop; 10] = [
         CombatDrop::DamageQueueFull,
         CombatDrop::ShellsFull,
         CombatDrop::EditQueueFull,
@@ -194,6 +215,7 @@ impl CombatDrop {
         CombatDrop::BlastOffTheMap,
         CombatDrop::KillingShotUntold,
         CombatDrop::ShotUntold,
+        CombatDrop::CardLocked,
     ];
 
     /// The reason's name.
@@ -209,6 +231,7 @@ impl CombatDrop {
             CombatDrop::BlastOffTheMap => "blast_off_the_map",
             CombatDrop::KillingShotUntold => "killing_shot_untold",
             CombatDrop::ShotUntold => "shot_untold",
+            CombatDrop::CardLocked => "card_locked",
         }
     }
 
@@ -223,6 +246,7 @@ impl CombatDrop {
             CombatDrop::BlastOffTheMap => 6,
             CombatDrop::KillingShotUntold => 7,
             CombatDrop::ShotUntold => 8,
+            CombatDrop::CardLocked => 9,
         }
     }
 }
@@ -236,7 +260,7 @@ pub struct CombatCounts {
     shots: u64,
     shells_fired: u64,
     shells_landed: u64,
-    drops: [u64; 9],
+    drops: [u64; 10],
 }
 
 /// One shot fired on the tick just run (decisions-log item 289): the asset
@@ -324,12 +348,34 @@ impl Mark {
     }
 }
 
+/// The one of two found contacts a gun takes: the lower rank
+/// ([`World::rank`]), then the nearer ([`Mark::key`]), and the one held where
+/// both are equal.
+fn first(held: Option<(i64, Found)>, found: (i64, Found)) -> (i64, Found) {
+    let key = |of: &(i64, Found)| (of.0, of.1.0.key());
+    match held {
+        Some(held) if key(&held) <= key(&found) => held,
+        _ => found,
+    }
+}
+
 /// The nearer of two marks by [`Mark::key`].
 fn nearer(held: Option<Mark>, found: Mark) -> Mark {
     match held {
         Some(held) if held.key() <= found.key() => held,
         _ => found,
     }
+}
+
+/// What an order names to hit `asset`, or `None` for a wreck, which nothing
+/// fires on.
+fn target_of(asset: AssetId) -> Option<DamageTarget> {
+    Some(match asset.tag() {
+        AssetId::TAG_UNIT => DamageTarget::Unit(UnitId::new(asset.index())),
+        AssetId::TAG_STRUCTURE => DamageTarget::Structure(StructureId::new(asset.index())),
+        AssetId::TAG_BEACON => DamageTarget::Beacon(BeaconId::new(asset.index())),
+        _ => return None,
+    })
 }
 
 /// What one firer is, read once.
@@ -347,30 +393,119 @@ struct Gun {
     /// The beacon it is homed to when that beacon is on the Attack writ: a
     /// raider of its force (S2's `atk`).
     raiding: Option<BeaconId>,
-    /// What a machine that runs a rote is (S4's slice 1): the beacon whose
-    /// rote it runs, its kind and the way it faces. `None` for every gun with
-    /// a rule of its own.
-    machine: Option<Machine>,
+    /// What a gun is as a machine that runs a rote (S4's slice 1; every gun
+    /// from M3): the beacon whose rote it runs, which machine it is and the
+    /// way its arc faces. `None` for a unit, which has a rule of its own.
+    machine: Option<Mount>,
+    /// Its own eyes: the sensor it chooses through ([`World::sensor_of`]), or
+    /// `None` when it has none, and then it sees nothing.
+    eyes: Option<crate::sight::Sensor>,
 }
 
-/// A machine that runs a rote ([`crate::rote`]).
+/// A gun as a machine that runs a rote ([`crate::rote`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Machine {
-    /// The beacon whose Build target raised it: its rote is installed there.
-    home: BeaconId,
-    /// Its kind.
-    kind: StructureKind,
-    /// The way it faces, quarter turns clockwise from north.
-    facing: crate::tables::QuarterTurns,
+pub(super) struct Mount {
+    /// The beacon whose rote it runs: the beacon whose Build target raised a
+    /// structure, and a core's own beacon.
+    pub(super) home: BeaconId,
+    /// Which machine it is.
+    pub(super) machine: crate::rote::Machine,
+    /// Which rote it runs: the installed one, or its basic one while it is
+    /// stripped (M6's `tamp0`).
+    pub(super) runs: crate::rote::Runs,
+    /// The way its arc faces, quarter turns clockwise from north, for a
+    /// machine with an arc; `None` for a gun that senses its whole reach.
+    pub(super) facing: Option<crate::tables::QuarterTurns>,
 }
 
-/// Which targets a gun's rule reaches.
+impl Mount {
+    /// Whether the machine's sensor covers `to` from `from`, the gun's range
+    /// apart: its arc's quarter, or every direction for a gun with no arc.
+    pub(super) fn covers(self, from: [Fx; 3], to: [Fx; 3]) -> bool {
+        self.facing
+            .is_none_or(|facing| crate::rote::in_quarter(facing, from, to))
+    }
+}
+
+/// A fire card's shot as the fire pass reads it: the shot, and the seat's own
+/// units its judgement or its chooser reads ([`World::own_units_near`]).
+#[derive(Clone, Copy, Debug)]
+struct Aim<'a> {
+    shot: crate::rote::Shot,
+    own: &'a [Row],
+}
+
+/// Which of a machine's challenges a card reads ([`World::nearest_challenged`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Challenged {
+    /// One that answered: `answered`.
+    Answered,
+    /// One that moved on this beat and did not answer: `unanswered_in_*`.
+    Unanswered,
+    /// One that did not answer, inside the holding of the machine's Stake,
+    /// moving or not: `stranger_in_holding` (M5, the arming alg).
+    Stranger,
+}
+
+/// A contact a card's reading found: the mark, what it is and its seat.
+type Found = (Mark, ContactKind, u8);
+
+/// What a seat's network says of a marked contact ([`World::word_of`]; M6,
+/// `study.md` section 3.7).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Word {
+    /// A Stake not in doubt marked it: `marked_in_range`, and the chooser
+    /// that puts a marked contact first.
+    Counts,
+    /// Only Stakes in doubt marked it: `unconfirmed_in_range`.
+    Unconfirmed,
+}
+
+/// Whether `point` lies within `width` of the segment from `from` to `to`
+/// and ahead of `from`, all in Q16.16 voxels (the clear line's test; M5,
+/// `study.md` section 3.1): a point behind or level with the gun is off the
+/// line of fire.
+/// No square root and no division: the squared distance to the segment is
+/// compared through its products. Each delta is first cut to Q8.8, so no
+/// product of two squared lengths can leave an `i128` whatever the
+/// coordinates (a delta of `2^32` raw is `2^24`, a squared length below
+/// `2^50`, a product below `2^101`); the 1/256 voxel it costs is far below
+/// any width the rules table can state.
+fn near_segment(from: [Fx; 3], to: [Fx; 3], point: [Fx; 3], width: Fx) -> bool {
+    let delta = |a: [Fx; 3], b: [Fx; 3]| -> [i128; 3] {
+        let mut out = [0_i128; 3];
+        for ((slot, a), b) in out.iter_mut().zip(a).zip(b) {
+            *slot = (i128::from(b.raw()) - i128::from(a.raw())) >> 8;
+        }
+        out
+    };
+    let dot = |a: [i128; 3], b: [i128; 3]| -> i128 { a.iter().zip(b).map(|(a, b)| a * b).sum() };
+    let line = delta(from, to);
+    let offset = delta(from, point);
+    let width = i128::from(width.raw()) >> 8;
+    let width2 = width * width;
+    let along = dot(offset, line);
+    let length2 = dot(line, line);
+    if length2 == 0 {
+        return dot(offset, offset) <= width2;
+    }
+    // Behind the muzzle, or level with it, is not on the line of fire: a
+    // friend beside or behind the gun never holds its shot.
+    if along <= 0 {
+        return false;
+    }
+    if along >= length2 {
+        let beyond = delta(to, point);
+        return dot(beyond, beyond) <= width2;
+    }
+    // Squared distance to the line is |offset|² - along²/|line|²; times
+    // |line|², which is positive here.
+    dot(offset, offset) * length2 - along * along <= width2 * length2
+}
+
+/// Which targets a unit's rule reaches.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Rule {
-    /// The core's autocannon: enemy units only.
-    UnitsOnly,
-    /// The autocannon: units first, then structures and beacons.
-    UnitsThenSites,
     /// The raider: structures and beacons, then attackers.
     SitesThenAttackers,
     /// A raider guarding under Defend (decision 21; S2's `dfnd`): its
@@ -381,8 +516,6 @@ enum Rule {
     /// hunted commander or its weak point in range, then the raider's own
     /// rule.
     Raid(BeaconId),
-    /// The mortar: the biggest clump, never over an own asset.
-    Clump,
 }
 
 /// The distance between two points, Q16.16: the integer square root of their
@@ -391,6 +524,83 @@ enum Rule {
 fn distance(a: [Fx; 3], b: [Fx; 3]) -> Option<Fx> {
     let squared = u64::try_from(Sq::between(a, b).raw()).ok()?;
     i32::try_from(squared.isqrt()).ok().map(Fx::from_raw)
+}
+
+/// The farthest a walker of `speed` (cost units a second) can be from where
+/// it stands after `ticks`, Q16.16, rounded up: the walk the Keybearer blast
+/// rule widens the splash by ([`World::blast_allowed`]; decisions-log item
+/// 304). It is an upper bound over the router's own walk
+/// ([`crate::pathing::Router::advance`]): a walker banks `speed` a tick and
+/// spends a step's cost times [`TICK_HZ`] to take it, and may hold up to one
+/// dearest step's price less one already banked, so it spends at most that
+/// plus `speed` times `ticks`. Each step moves it one column across or
+/// diagonally and at most one voxel up or down ([`crate::pathing::Surface`]'s
+/// step rule), so the most distance a cost unit buys is the greatest of the
+/// four steps' length over cost: level and climbing, square and diagonal.
+/// The bound is that ratio times what it can spend. A walk past an `Fx`
+/// saturates, which only widens the rule, so a gun holds rather than risk
+/// it. A walker that cannot move walks nowhere.
+fn walk_reach(costs: crate::pathing::StepCosts, speed: i32, ticks: u32) -> Fx {
+    let Ok(speed) = u128::try_from(speed) else {
+        return Fx::from_raw(0);
+    };
+    if speed == 0 {
+        return Fx::from_raw(0);
+    }
+    // E7: rule: a step cost below zero is refused at load (the loader holds
+    // every step cost to a positive cardinal and a diagonal at least as
+    // dear), so a negative one is never met; read as free, it is passed over.
+    let cost = |value: i32| u128::try_from(value).unwrap_or(0);
+    let cardinal = cost(costs.cardinal());
+    let diagonal = cost(costs.diagonal());
+    let climb = cost(costs.climb());
+    let hz = u128::from(TICK_HZ);
+    // The banked remainder: below the dearest step's price.
+    let banked = cost(costs.max_step()).saturating_mul(hz).saturating_sub(1);
+    let spent = banked.saturating_add(speed.saturating_mul(u128::from(ticks)));
+    // (squared length, cost) for each step; a free step is no step a
+    // loaded table holds (the cardinal step's cost is never zero, and the
+    // loader refuses a diagonal below it), so it is passed over.
+    let steps = [
+        (1_u128, cardinal),
+        (2, cardinal.saturating_add(climb)),
+        (2, diagonal),
+        (3, diagonal.saturating_add(climb)),
+    ];
+    // The step that buys most length a cost unit: the greatest m / c², by
+    // cross-multiplying.
+    let Some((squared, dearest)) =
+        steps
+            .into_iter()
+            .filter(|(_, step)| *step > 0)
+            .reduce(|best, step| {
+                if step.0.saturating_mul(best.1.saturating_mul(best.1))
+                    > best.0.saturating_mul(step.1.saturating_mul(step.1))
+                {
+                    step
+                } else {
+                    best
+                }
+            })
+    else {
+        return Fx::from_raw(i32::MAX);
+    };
+    // walk = sqrt(squared) * spent / (dearest * TICK_HZ), in raw Q16.16 and
+    // rounded up: the square root of squared * (spent << 16)², rounded up,
+    // then divided rounding up.
+    let scaled = spent.saturating_mul(1 << 16);
+    let radicand = squared.saturating_mul(scaled.saturating_mul(scaled));
+    let root = radicand.isqrt();
+    let root = if root.saturating_mul(root) < radicand {
+        root.saturating_add(1)
+    } else {
+        root
+    };
+    let divisor = dearest.saturating_mul(hz);
+    let walk = root.div_ceil(divisor);
+    // E7: rule: a walk past an `Fx` saturates to the widest radius, which
+    // only widens the Keybearer rule, so the gun holds its fire.
+    Fx::from_raw(i32::try_from(walk).unwrap_or(i32::MAX))
 }
 
 /// The voxel a point lies in.
@@ -407,7 +617,7 @@ impl World {
         if self.match_state.phase() == MatchPhase::Push {
             // S4's slice 2: every challenge is put or dropped before any gun
             // fires, so a card reads only challenges of earlier beats.
-            self.forget_fallen_sentries();
+            self.forget_fallen_machines();
             self.challenge_pass();
             // S4's slice 3: every mark is posted, refreshed or lapsed before
             // any gun fires, so a card reads only marks of earlier beats.
@@ -424,23 +634,20 @@ impl World {
         let mut order = core::mem::take(&mut self.fire_order);
         let mut attackers = core::mem::take(&mut self.attackers);
         let mut rows = core::mem::take(&mut self.fire_rows);
-        let mut splash = core::mem::take(&mut self.splash_rows);
         self.gather_firers(&mut order);
         // item 62: the key is (seat, tag, id, row), and an id is unique within
         // its tag, so the order is total.
         order.sort_unstable();
         self.gather_attackers(tick, &mut attackers);
         for firer in &order {
-            self.fire_one(*firer, &attackers, &mut rows, &mut splash);
+            self.fire_one(*firer, &attackers, &mut rows);
         }
         order.clear();
         attackers.clear();
         rows.clear();
-        splash.clear();
         self.fire_order = order;
         self.attackers = attackers;
         self.fire_rows = rows;
-        self.splash_rows = splash;
     }
 
     /// Every asset that carries a weapon and is still its seat's: units and
@@ -587,15 +794,23 @@ impl World {
             AssetId::TAG_STRUCTURE => {
                 let kind = StructureKind::from_id(*self.structures.kinds().get(index)?)?;
                 let home = self.structures.homes().get(index).copied()?;
-                if crate::rote::runs_a_rote(kind) {
-                    machine = Some(Machine {
-                        home,
-                        kind,
-                        facing: crate::tables::QuarterTurns::new(u32::from(
-                            *self.structures.rotations().get(index)?,
-                        ))?,
-                    });
-                }
+                // Cannot miss: the rules table arms only a kind that runs a
+                // rote (`RulesTable::from_message` refuses a weapon on any
+                // other), and only an armed structure is gathered to fire.
+                let rote_machine = crate::rote::Machine::of_kind(kind)?;
+                let facing = if rote_machine.has_arc() {
+                    Some(crate::tables::QuarterTurns::new(u32::from(
+                        *self.structures.rotations().get(index)?,
+                    ))?)
+                } else {
+                    None
+                };
+                machine = Some(Mount {
+                    home,
+                    machine: rote_machine,
+                    runs: self.structure_runs(index),
+                    facing,
+                });
                 (
                     *self.structures.arms().get(index)?,
                     *self.structures.positions().get(index)?,
@@ -604,13 +819,24 @@ impl World {
                     Some(home),
                 )
             }
-            _ => (
-                *self.beacons.arms().get(index)?,
-                *self.beacons.positions().get(index)?,
-                self.rules.core_weapon(),
-                Armament::Core,
-                None,
-            ),
+            _ => {
+                // A core's gun runs off the bore: it is never shed and reads
+                // no beacon's settings, and runs the rote installed at its
+                // own beacon (decisions-log item 299 (1)).
+                machine = Some(Mount {
+                    home: BeaconId::new(firer.id),
+                    machine: crate::rote::Machine::Core,
+                    runs: self.core_runs(index),
+                    facing: None,
+                });
+                (
+                    *self.beacons.arms().get(index)?,
+                    *self.beacons.positions().get(index)?,
+                    self.rules.core_weapon(),
+                    Armament::Core,
+                    None,
+                )
+            }
         };
         if ready && tick < arms.ready_at {
             return None;
@@ -659,26 +885,36 @@ impl World {
             guarding,
             raiding,
             machine,
+            eyes: self.sensor_of(asset),
         })
+    }
+
+    /// Whether `gun`'s own eyes see `target` (M7's `sense1a`).
+    fn gun_sees(&self, gun: &Gun, target: Target) -> bool {
+        gun.eyes.is_some_and(|eyes| self.sensor_sees(&eyes, target))
     }
 
     /// A machine reads its rote from the top and the first card whose reading
     /// is true acts (S4's slice 1; [`crate::rote`]). With no true card it
-    /// rests: a Sentry holds its fire, and forgets what it was firing on
+    /// rests: it holds its fire, and forgets what it was firing on
     /// ([`World::disengage`]), so the next shot it deals opens fire again and
     /// is announced. A machine whose Stake is dark or dormant on a ready beat
-    /// forgets it the same way ([`World::fire_one`]). It is reached only on a beat its gun stands ready
-    /// ([`World::gun_of`]), so a gun between two shots at one target has not
-    /// rested.
+    /// forgets it the same way ([`World::fire_one`]). It is reached only on a
+    /// beat its gun stands ready ([`World::gun_of`]), so a gun between two
+    /// shots at one target has not rested.
     ///
-    /// From S4's slice 2 a card that needs a grade above the one in force at
-    /// the machine's Stake is skipped, and the machine reads on down its list
+    /// Each card is read through the lock ([`crate::rote::lock`]). From S4's
+    /// slice 2 a card that needs a grade above the one in force at the
+    /// machine's Stake is skipped, and the machine reads on down its list
     /// (`holdfast.md`, section 3, rule 3). The first skipped card that would
     /// otherwise have acted (its machine's motion sensor reads a contact) is
-    /// told once when its skipping begins ([`World::tell_skip`]). A card whose
-    /// action is to hold fire rests the machine, as no true card does, and
-    /// reads nothing below it.
-    fn run_rote(&mut self, firer: Firer, gun: &Gun, machine: Machine, rows: &mut Vec<Row>) {
+    /// told once when its skipping begins ([`World::tell_skip`]). A card its
+    /// sensor does not read, which the Ledger refuses at the seal and only a
+    /// fixture can install, or one naming a word the seat does not hold, is
+    /// skipped and counted ([`CombatDrop::CardLocked`]). A card whose action
+    /// is to hold fire rests the machine, as no true card does, and reads
+    /// nothing below it.
+    fn run_rote(&mut self, firer: Firer, gun: &Gun, machine: Mount, rows: &mut Vec<Row>) {
         // Cannot miss: `gun_of` found the machine's home live before its gun
         // was handed here, and a live beacon has a row and a record. A home
         // with none rests the machine, as a dark one does.
@@ -686,23 +922,67 @@ impl World {
             self.disengage(firer);
             return;
         };
-        let mut skipped: Option<(u8, crate::holdfast::Grade, u8, u8)> = None;
+        let held = self.algs_of(gun.seat);
+        // The seat's own units a shot's judgement reads, gathered once a beat
+        // and only when a card that may act holds a shot that reads them.
+        let mut own = core::mem::take(&mut self.own_rows);
+        own.clear();
+        if self.rote_reads_own(machine, in_force, held) {
+            self.own_units_near(gun, machine.home, &mut own);
+        }
+        self.run_cards(firer, gun, machine, rows, (in_force, held), &own);
+        own.clear();
+        self.own_rows = own;
+    }
+
+    /// [`World::run_rote`]'s read down the list, for a seat holding `held`
+    /// at a Stake whose grade in force is `in_force`, with the seat's own
+    /// units near the gun in `own` (empty unless a shot reads them).
+    fn run_cards(
+        &mut self,
+        firer: Firer,
+        gun: &Gun,
+        machine: Mount,
+        rows: &mut Vec<Row>,
+        (in_force, held): (crate::holdfast::Grade, crate::rote::Algs),
+        own: &[Row],
+    ) {
+        let mut skipped: Option<(u8, crate::holdfast::Grade, ContactKind, u8)> = None;
         let mut any_skipped = false;
         // Each card with its place in the list, from 1, as the recap says it.
         for (index, place) in (0..crate::rote::MAX_ROTE_CARDS).zip(1_u8..) {
-            let Some(card) = self.rotes.card(machine.home, machine.kind, index) else {
+            let Some(card) = self
+                .rotes
+                .card(machine.home, machine.machine, machine.runs, index)
+            else {
                 break;
             };
+            let locked = crate::rote::lock(machine.machine, card, in_force, held);
+            if matches!(
+                locked,
+                Err(crate::rote::Locked::Level(_) | crate::rote::Locked::Alg(_))
+            ) {
+                self.combat.drop(CombatDrop::CardLocked);
+                continue;
+            }
+            let grade_locked = locked.is_err();
             // A skipped signal card decides nothing about the gun, so the
             // fire pass neither tells it nor counts it; the Ledger warns of it
             // before the Push (`W0505`).
-            if card.needs() > in_force && card.act.signals() {
+            if grade_locked && card.act.signals() {
                 continue;
             }
-            if card.needs() > in_force {
+            // Only a card that fires is held to the blast rules and its
+            // shot's judgement: a hold reads what is there, and a mark is no
+            // shot.
+            let aim = match card.act {
+                crate::rote::Act::Fire(shot) => Some(Aim { shot, own }),
+                crate::rote::Act::HoldFire | crate::rote::Act::Mark => None,
+            };
+            if grade_locked {
                 any_skipped = true;
                 if skipped.is_none()
-                    && let Some((_, kind, seat)) = self.nearest_mover(gun, machine, rows)
+                    && let Some((_, kind, seat)) = self.nearest_mover(gun, machine, rows, aim)
                 {
                     skipped = Some((place, card.needs(), kind, seat));
                 }
@@ -715,14 +995,25 @@ impl World {
                 continue;
             }
             let Some((mark, kind, seat)) =
-                self.read_card(firer, gun, machine, card.when, rows, in_force)
+                self.read_card(gun, machine, card.when, rows, in_force, aim)
             else {
                 continue;
             };
-            self.tell_skip(firer, gun, (skipped, any_skipped), in_force);
+            self.tell_skip(gun, (skipped, any_skipped), in_force);
             match card.act {
-                crate::rote::Act::Fire => {
-                    self.fire_on_card(firer, gun, mark, i64::from(place), (kind, seat), card.when);
+                crate::rote::Act::Fire(_) => {
+                    let reading = card.when;
+                    let card = (place, reading, machine.machine);
+                    if self.fire_on_card(firer, gun, mark, card, (kind, seat))
+                        && matches!(
+                            reading,
+                            crate::rote::Reading::UnansweredInArc
+                                | crate::rote::Reading::UnansweredInReach
+                                | crate::rote::Reading::StrangerInHolding
+                        )
+                    {
+                        self.note_challenge(gun, machine.home, mark.asset);
+                    }
                 }
                 crate::rote::Act::HoldFire => self.disengage(firer),
                 // Passed over above.
@@ -730,27 +1021,48 @@ impl World {
             }
             return;
         }
-        self.tell_skip(firer, gun, (skipped, any_skipped), in_force);
+        self.tell_skip(gun, (skipped, any_skipped), in_force);
         self.disengage(firer);
     }
 
-    /// What a card's reading finds for the machine on this beat: the nearest
-    /// contact it reads, with its kind and seat, or `None` when the reading
-    /// is false.
+    /// What a card's reading finds for the machine on this beat: the contact
+    /// it reads that the card takes, with its kind and seat, or `None` when
+    /// the reading is false. `aim`, for a card whose action is to fire: a
+    /// contact the blast rules or the shot's check pass over
+    /// ([`World::shot_allowed`]) is no contact, and the contact taken is the
+    /// one the shot's chooser ranks first ([`World::rank`]); any other card
+    /// reads the nearest of what is there.
     fn read_card(
         &self,
-        firer: Firer,
         gun: &Gun,
-        machine: Machine,
+        machine: Mount,
         when: crate::rote::Reading,
         rows: &mut Vec<Row>,
         in_force: crate::holdfast::Grade,
-    ) -> Option<(Mark, u8, u8)> {
+        aim: Option<Aim<'_>>,
+    ) -> Option<Found> {
         match when {
-            crate::rote::Reading::MotionInArc => self.nearest_mover(gun, machine, rows),
-            crate::rote::Reading::Answered => self.nearest_challenged(firer, gun, machine, true),
-            crate::rote::Reading::UnansweredInArc => {
-                self.nearest_challenged(firer, gun, machine, false)
+            crate::rote::Reading::MotionInArc | crate::rote::Reading::MotionInReach => {
+                self.nearest_mover(gun, machine, rows, aim)
+            }
+            crate::rote::Reading::Answered => {
+                // A friend is one that answered a challenge, or, at a Stake
+                // Vouched in force, one of the seat's units that carries the
+                // kin tag, read at once and never challenged (M5's
+                // `study1k`). The nearer of the two by every gun's ranking.
+                let challenged = self.nearest_challenged(gun, machine, Challenged::Answered, aim);
+                let kin = if in_force >= crate::holdfast::Grade::Vouched {
+                    self.nearest_kin(gun, machine, rows, aim)
+                } else {
+                    None
+                };
+                self.nearer(gun, machine, aim, challenged, kin)
+            }
+            crate::rote::Reading::UnansweredInArc | crate::rote::Reading::UnansweredInReach => {
+                self.nearest_challenged(gun, machine, Challenged::Unanswered, aim)
+            }
+            crate::rote::Reading::StrangerInHolding => {
+                self.nearest_challenged(gun, machine, Challenged::Stranger, aim)
             }
             crate::rote::Reading::MarkedInRange => {
                 // Commissioned is in force only at a joined Stake: the card
@@ -758,79 +1070,239 @@ impl World {
                 if in_force < crate::holdfast::Grade::Commissioned {
                     return None;
                 }
-                self.nearest_marked(gun, machine)
+                self.nearest_marked(gun, machine, aim, Word::Counts)
+            }
+            crate::rote::Reading::UnconfirmedInRange => {
+                if in_force < crate::holdfast::Grade::Commissioned {
+                    return None;
+                }
+                self.nearest_marked(gun, machine, aim, Word::Unconfirmed)
+            }
+            crate::rote::Reading::StructureInSight => {
+                if in_force < crate::holdfast::Grade::Commissioned {
+                    return None;
+                }
+                self.nearest_structure_in_sight(gun)
             }
         }
     }
 
-    /// The nearest contact a mark that reached the machine's Stake names,
-    /// inside its weapon's range in any direction and seen by its seat, with
-    /// its kind and seat (S4's slice 3; `gp.v1.MarkedInRange`). A mark
-    /// reaches the Stake while the network joined both it and the Stake that
-    /// posted it into one network at the last tick's end, and only from a
-    /// later beat than the one it was first posted on. The machine's own
-    /// seat's Keybearer is never one while the rules spare it.
-    fn nearest_marked(&self, gun: &Gun, machine: Machine) -> Option<(Mark, u8, u8)> {
-        let tick = self.tick.raw();
-        let home = self.beacons.row_of(machine.home).ok()?.index();
-        let network = self.network.component(home)?;
-        let spares_keybearer = !self.rules.sentry_fires_on_own_keybearer();
-        let reach = Sq::of_radius(gun.weapon.range());
-        let mut best: Option<(Mark, u8, u8)> = None;
-        for posted in self.marks.rows() {
-            if posted.seat != gun.seat || posted.posted >= tick {
-                continue;
-            }
-            let reached = self
+    /// Whether the mark `posted` reached a Stake of `seat`'s on the network
+    /// component `network` by `tick`: a mark of that seat, posted on an
+    /// earlier beat (a mark is read only from a later beat than the one it
+    /// was posted on), by a poster on the same component. The one test of
+    /// what reaches a Stake (`holdfast.md`, section 8); whether it counts is
+    /// its poster's doubt ([`World::word_of`]).
+    fn mark_reached(
+        &self,
+        posted: &crate::marks::MarkRow,
+        seat: u8,
+        network: u32,
+        tick: u32,
+    ) -> bool {
+        posted.seat == seat
+            && posted.posted < tick
+            && self
                 .beacons
                 .row_of(posted.poster)
                 .ok()
                 .and_then(|row| self.network.component(row.index()))
-                == Some(network);
-            if !reached {
+                == Some(network)
+    }
+
+    /// What the network says of `seat`'s contact `contact` at a Stake on the
+    /// network component `network`, by `tick` (M6, `study.md` section 3.7):
+    /// [`Word::Counts`] where a mark that reached it was posted by a Stake not
+    /// in doubt, [`Word::Unconfirmed`] where only Stakes in doubt posted one,
+    /// and `None` where no mark reached it. Derived from the marks and the
+    /// Stakes' doubt each time it is asked, and never stored: a doubt, or a
+    /// scan that ends one, changes it at once.
+    fn word_of(&self, contact: AssetId, seat: u8, network: u32, tick: u32) -> Option<Word> {
+        let mut word = None;
+        for posted in self.marks.rows() {
+            if posted.contact != contact.raw() || !self.mark_reached(posted, seat, network, tick) {
                 continue;
             }
-            let id = UnitId::new(posted.unit);
-            let Ok(row) = self.units.row_of(id) else {
-                continue;
-            };
-            let index = row.index();
-            let (Some(seat), Some(hp), Some(kind), Some(at)) = (
-                self.units.seats().get(index).copied(),
-                self.units.hit_points().get(index).copied(),
-                self.units.kinds().get(index).copied(),
-                self.units.positions().get(index).copied(),
-            ) else {
-                continue;
-            };
-            if !hp.is_alive()
-                || (spares_keybearer && seat == gun.seat && kind == UnitKind::Commander.id())
-                || Sq::between(gun.at, at) > reach
-                || !self.seen_by(gun.seat, at)
+            if !self.beacons.is_in_doubt(posted.poster) {
+                return Some(Word::Counts);
+            }
+            word = Some(Word::Unconfirmed);
+        }
+        word
+    }
+
+    /// The nearest contact a mark that reached the machine's Stake names and
+    /// whose `word` is the one asked for ([`World::word_of`]), inside its
+    /// weapon's range in any direction, with what it is and its seat (S4's
+    /// slice 3; `gp.v1.MarkedInRange`, and M6's `gp.v1.UnconfirmedInRange`).
+    /// A mark reaches the Stake while the network joined both it and the Stake
+    /// that posted it into one network at the last tick's end, and only from a
+    /// later beat than the one it was first posted on.
+    ///
+    /// Which mark a machine takes, and where it fires, is the machine's
+    /// ([`World::take_mark`]). Two marks of one contact at one distance are
+    /// told apart by the table's order, the earlier posted first. Nor, for a
+    /// card that fires, is one the blast rules or the shot's check pass over
+    /// ([`World::shot_allowed`]).
+    fn nearest_marked(
+        &self,
+        gun: &Gun,
+        machine: Mount,
+        aim: Option<Aim<'_>>,
+        word: Word,
+    ) -> Option<Found> {
+        let tick = self.tick.raw();
+        let home = self.beacons.row_of(machine.home).ok()?.index();
+        let network = self.network.component(home)?;
+        let reach = Sq::of_radius(gun.weapon.range());
+        let mut best: Option<(i64, Found)> = None;
+        for posted in self.marks.rows() {
+            // The word is the contact's, and the place is the mark's: one
+            // that counts is taken at a Stake's not in doubt, never at the
+            // place a Stake in doubt gives it.
+            let doubted = self.beacons.is_in_doubt(posted.poster);
+            if !self.mark_reached(posted, gun.seat, network, tick)
+                || doubted == (word == Word::Counts)
             {
                 continue;
             }
-            let Ok(asset) = AssetId::of_unit(id) else {
+            let Some(found) = self.take_mark(gun, machine, posted) else {
                 continue;
             };
-            let mark = Mark {
-                target: DamageTarget::Unit(id),
-                asset,
-                at,
-                d2: Sq::between(gun.at, at),
-            };
-            best = Some(match best {
-                Some((held, held_kind, held_seat)) if held.key() <= mark.key() => {
-                    (held, held_kind, held_seat)
-                }
-                _ => (mark, kind, seat),
-            });
+            let (mark, _, seat) = found;
+            if mark.d2 > reach
+                || !self.shot_allowed(gun, aim, mark.at, seat)
+                || self.word_of(mark.asset, gun.seat, network, tick) != Some(word)
+            {
+                continue;
+            }
+            let rank = self.rank(gun, machine, aim, &mark);
+            best = Some(first(best, (rank, found)));
         }
-        best
+        best.map(|(_, found)| found)
     }
 
-    /// The mark pass (S4's slice 3; [`crate::marks`]): first every mark that
-    /// has lapsed, or whose contact is gone, is dropped; then each machine
+    /// The nearest standing structure or Stake of another seat inside the
+    /// machine's own eyes, in any direction (M7's
+    /// [`crate::rote::Reading::StructureInSight`]; `sensing.md`, section 4.1):
+    /// one still going up among them, and a ruin, which is nobody's, not. Its
+    /// weapon's range bounds nothing here, since the one card that reads it
+    /// marks. Ties as every gun's ([`Mark::key`]): the lowest id.
+    fn nearest_structure_in_sight(&self, gun: &Gun) -> Option<Found> {
+        let mut best: Option<(i64, Found)> = None;
+        self.for_each_enemy_site(gun.seat, |target, (kind, owner), asset, seen| {
+            if self.gun_sees(gun, seen) {
+                let mark = Mark {
+                    target,
+                    asset,
+                    at: seen.at,
+                    d2: Sq::between(gun.at, seen.at),
+                };
+                best = Some(first(best, (0, (mark, kind, owner))));
+            }
+        });
+        best.map(|(_, found)| found)
+    }
+
+    /// What `gun` takes of the mark `posted` (`sensing.md`, section 4.1).
+    ///
+    /// * A **mortar** takes the mark as it is told it: the place the marking
+    ///   machine last saw its contact at, and never where the contact is, nor
+    ///   whether it still stands, which nobody told it.
+    /// * **Any other gun** takes a contact its own eyes see now, where it sees
+    ///   it. A structure or a Stake is the mortar's alone: no direct-fire card
+    ///   fires on one (M7's plan, `sense1b2-marks`).
+    fn take_mark(
+        &self,
+        gun: &Gun,
+        machine: Mount,
+        posted: &crate::marks::MarkRow,
+    ) -> Option<Found> {
+        let asset = AssetId::new(posted.contact);
+        let mortar = machine.machine == crate::rote::Machine::Structure(StructureKind::Mortar);
+        let at = if mortar {
+            posted.at
+        } else {
+            if asset.tag() != AssetId::TAG_UNIT {
+                return None;
+            }
+            self.marked_now(posted)
+                .filter(|target| self.gun_sees(gun, *target))?
+                .at
+        };
+        let mark = Mark {
+            target: target_of(asset)?,
+            asset,
+            at,
+            d2: Sq::between(gun.at, at),
+        };
+        Some((mark, posted.kind, posted.contact_seat))
+    }
+
+    /// Where the contact a mark names stands now and how high, or `None` once
+    /// it no longer stands as its seat's: it has fallen, or its Stake's fall
+    /// left it a ruin. Asked only by what then asks a pair of eyes about the
+    /// answer: a mark itself never says it.
+    fn marked_now(&self, posted: &crate::marks::MarkRow) -> Option<Target> {
+        let contact = self.contact_of(AssetId::new(posted.contact))?;
+        (contact.seat.raw() == posted.contact_seat)
+            .then(|| contact.kind.target(&self.rules, contact.at))
+    }
+
+    /// The unit, structure or Stake `asset` as it stands now, whoever sees it:
+    /// `None` for one that has fallen, and for one of no seat, a ruin among
+    /// them.
+    pub(super) fn contact_of(&self, asset: AssetId) -> Option<crate::marks::Contact> {
+        let id = asset.index();
+        let (index, seats, hps, places, kinds) = match asset.tag() {
+            AssetId::TAG_UNIT => (
+                self.units.row_of(UnitId::new(id)).ok()?.index(),
+                self.units.seats(),
+                self.units.hit_points(),
+                self.units.positions(),
+                Some(self.units.kinds()),
+            ),
+            AssetId::TAG_STRUCTURE => (
+                self.structures.row_of(StructureId::new(id)).ok()?.index(),
+                self.structures.seats(),
+                self.structures.hit_points(),
+                self.structures.positions(),
+                Some(self.structures.kinds()),
+            ),
+            AssetId::TAG_BEACON => (
+                self.beacons.row_of(BeaconId::new(id)).ok()?.index(),
+                self.beacons.seats(),
+                self.beacons.hit_points(),
+                self.beacons.positions(),
+                None,
+            ),
+            _ => return None,
+        };
+        let kind = match kinds {
+            Some(kinds) => *kinds.get(index)?,
+            // A Stake has one kind ([`ContactKind::id`]).
+            None => ContactKind::Stake.id(),
+        };
+        let seat = SeatId::new(*seats.get(index)?);
+        (seat.is_some() && hps.get(index)?.is_alive()).then_some(crate::marks::Contact {
+            asset,
+            seat,
+            kind: ContactKind::of_tag(asset.tag(), kind)?,
+            at: *places.get(index)?,
+        })
+    }
+
+    /// The kind of the unit in `row`, or `None` for a row the table does not
+    /// hold, or a kind this build does not name, which no run writes and no
+    /// restore lets in.
+    pub(super) fn unit_kind_at(&self, row: usize) -> Option<UnitKind> {
+        UnitKind::from_id(*self.units.kinds().get(row)?)
+    }
+
+    /// The mark pass (S4's slice 3; [`crate::marks`]): first every mark
+    /// follows its contact where the machine that marked it sees it now; then
+    /// every mark that has lapsed, or whose structure that machine sees gone,
+    /// is dropped; then each machine
     /// that runs a rote, standing, finished and of a seat, at a live Stake,
     /// reads its cards from the top on every beat, its gun ready or not, and
     /// the first true card whose action is a signal acts: `mark` posts the
@@ -841,16 +1313,24 @@ impl World {
         let tick = self.tick.raw();
         let lasts = self.rules.cable().mark_ticks.get();
         let mut marks = core::mem::replace(&mut self.marks, crate::marks::MarkTable::with_room(0));
+        let eyes = |row: &crate::marks::MarkRow| self.sensor_of(AssetId::new(row.marker));
+        marks.follow(|row| {
+            let now = self.marked_now(row)?;
+            let sees = self.sensor_sees(&eyes(row)?, now);
+            sees.then_some(now.at)
+        });
         marks.lapse(
             tick,
             lasts,
-            |unit| {
-                self.units.row_of(UnitId::new(unit)).is_ok_and(|row| {
-                    self.units
-                        .hit_points()
-                        .get(row.index())
-                        .is_some_and(|hp| hp.is_alive())
-                })
+            // A unit walks, so an empty place says nothing of one (item 351
+            // (6)); a structure or a Stake stands still, and one seen gone
+            // from its place is gone.
+            |row| {
+                row.kind.tag() != AssetId::TAG_UNIT
+                    && self.marked_now(row).is_none()
+                    && eyes(row).is_some_and(|eyes| {
+                        self.sensor_sees(&eyes, row.kind.target(&self.rules, row.at))
+                    })
             },
             |seat, poster| self.is_seats_beacon(SeatId::new(seat), poster),
         );
@@ -870,9 +1350,6 @@ impl World {
 
     /// One machine's signal on this beat ([`World::mark_pass`]).
     fn signal_one(&mut self, firer: Firer, rows: &mut Vec<Row>) {
-        if firer.tag != AssetId::TAG_STRUCTURE {
-            return;
-        }
         let Some(gun) = self.gun_of_on(firer, false) else {
             return;
         };
@@ -882,19 +1359,24 @@ impl World {
         let Some(in_force) = self.grade_in_force(machine.home) else {
             return;
         };
+        let held = self.algs_of(gun.seat);
         for index in 0..crate::rote::MAX_ROTE_CARDS {
-            let Some(card) = self.rotes.card(machine.home, machine.kind, index) else {
+            let Some(card) = self
+                .rotes
+                .card(machine.home, machine.machine, machine.runs, index)
+            else {
                 break;
             };
-            if !card.act.signals() || card.needs() > in_force {
+            if !card.act.signals()
+                || crate::rote::lock(machine.machine, card, in_force, held).is_err()
+            {
                 continue;
             }
+            // A mark is no shot: the blast rules, which govern where a shell
+            // lands, pass no contact over for it.
             let Some((found, kind, seat)) =
-                self.read_card(firer, &gun, machine, card.when, rows, in_force)
+                self.read_card(&gun, machine, card.when, rows, in_force, None)
             else {
-                continue;
-            };
-            let DamageTarget::Unit(unit) = found.target else {
                 continue;
             };
             // A mark names a contact that did not answer (`holdfast.md`,
@@ -903,17 +1385,29 @@ impl World {
             if seat == gun.seat {
                 continue;
             }
+            let beacons = &self.beacons;
             let posted = self.marks.post(
                 SeatId::new(gun.seat),
-                unit.raw(),
-                machine.home,
+                crate::marks::Contact {
+                    asset: found.asset,
+                    seat: SeatId::new(seat),
+                    kind,
+                    at: found.at,
+                },
+                crate::marks::Marker {
+                    machine: gun.asset,
+                    stake: machine.home,
+                },
                 self.tick.raw(),
+                |stake| beacons.is_in_doubt(stake),
             );
             if posted == crate::marks::Posted::New {
                 let value = crate::events::ChallengeRead {
-                    answered: seat == gun.seat,
-                    contact_kind: kind,
+                    // A contact of the gun's own seat is passed over above.
+                    answered: false,
+                    contact: kind,
                     contact_seat: SeatId::new(seat),
+                    machine: machine.machine,
                 }
                 .value();
                 let emission = Emission::of(EventKind::MarkPosted)
@@ -931,23 +1425,19 @@ impl World {
     /// skipping begins (`card_skipped`; S4's slice 2): `skipped` is the first
     /// such card of this beat, as its place, the grade it needs and the
     /// contact's kind and seat, or `None` when the beat skipped none. A
-    /// Sentry keeps what it told while it goes on skipping any card, a
+    /// machine keeps what it told while it goes on skipping any card, a
     /// contact in sight or not, so a walker that pauses a beat is not told
     /// twice; it forgets it on a ready beat that skips no card, and at each
     /// Push, whose skips are the round's own ([`World::open_push`]). A
     /// skipped card that would act, other than the one told, is told.
     fn tell_skip(
         &mut self,
-        firer: Firer,
         gun: &Gun,
-        (skipped, any_skipped): (Option<(u8, crate::holdfast::Grade, u8, u8)>, bool),
+        (skipped, any_skipped): (Option<(u8, crate::holdfast::Grade, ContactKind, u8)>, bool),
         in_force: crate::holdfast::Grade,
     ) {
-        if firer.tag != AssetId::TAG_STRUCTURE {
-            return;
-        }
-        let sentry = StructureId::new(firer.id);
-        let told = self.holdfast.told_skip(sentry);
+        let machine = gun.asset;
+        let told = self.holdfast.told_skip(machine);
         let place = match skipped {
             Some((place, ..)) => Some(place),
             // Still skipping, with nothing in sight to act on: what was told
@@ -958,16 +1448,17 @@ impl World {
         if told == place {
             return;
         }
-        if !self.holdfast.set_told_skip(sentry, place) {
+        if !self.holdfast.set_told_skip(machine, place) {
             return;
         }
-        if let Some((place, needs, kind, seat)) = skipped {
+        if let (Some((place, needs, kind, seat)), Some(mount)) = (skipped, gun.machine) {
             let value = crate::events::CardSkipped {
                 place,
                 needs,
                 in_force,
-                contact_kind: kind,
+                contact_kind: kind.id(),
                 contact_seat: SeatId::new(seat),
+                machine: mount.machine,
             }
             .value();
             self.emit(
@@ -986,28 +1477,33 @@ impl World {
     /// holds that have run the rules table's `structures.sentry_challenge_ms`
     /// since they were put, one whose contact answered (`answered`: a unit of
     /// the machine's own seat) or one whose contact did not and has moved on
-    /// this beat (another seat's), still inside the arc and reach and seen by
-    /// the machine's seat; ties as every gun's ([`Mark::key`]). The machine's
-    /// own seat's Keybearer answers, and is no contact while
+    /// this beat (another seat's), still inside the sensor's cover and reach
+    /// and seen by the machine itself (M7's `sense1a`); ties as every gun's
+    /// ([`Mark::key`]). The machine's own seat's Keybearer answers, and is no contact while
     /// `structures.sentry_fires_on_own_keybearer` is false, as for the motion
-    /// sensor. With the mark, the unit's kind id and its seat.
+    /// sensor; nor, for a card that fires a gun whose shell has a blast
+    /// (`fires`), is one the blast rules pass over. With the mark, the unit's
+    /// kind id and its seat.
     fn nearest_challenged(
         &self,
-        firer: Firer,
         gun: &Gun,
-        machine: Machine,
-        answered: bool,
-    ) -> Option<(Mark, u8, u8)> {
-        if firer.tag != AssetId::TAG_STRUCTURE {
-            return None;
-        }
-        let sentry = StructureId::new(firer.id);
+        machine: Mount,
+        read: Challenged,
+        aim: Option<Aim<'_>>,
+    ) -> Option<Found> {
+        let machine_id = gun.asset;
         let tick = self.tick.raw();
         let wait = self.rules.sentry_challenge_ticks().get();
         let spares_keybearer = !self.rules.sentry_fires_on_own_keybearer();
         let reach = Sq::of_radius(gun.weapon.range());
-        let mut best: Option<(Mark, u8, u8)> = None;
-        for challenge in self.holdfast.challenges_of(sentry) {
+        let answered = read == Challenged::Answered;
+        // A stranger is read inside the holding of the machine's Stake only.
+        let holding = match read {
+            Challenged::Stranger => Some(self.holding_of(machine.home)?),
+            Challenged::Answered | Challenged::Unanswered => None,
+        };
+        let mut best: Option<(i64, Found)> = None;
+        for challenge in self.holdfast.challenges_of(machine_id) {
             if challenge.since.saturating_add(wait) > tick {
                 continue;
             }
@@ -1019,7 +1515,7 @@ impl World {
             let (Some(seat), Some(hp), Some(kind), Some(at)) = (
                 self.units.seats().get(index).copied(),
                 self.units.hit_points().get(index).copied(),
-                self.units.kinds().get(index).copied(),
+                self.unit_kind_at(index),
                 self.units.positions().get(index).copied(),
             ) else {
                 continue;
@@ -1028,13 +1524,17 @@ impl World {
             if !hp.is_alive() || own != answered {
                 continue;
             }
-            if spares_keybearer && own && kind == UnitKind::Commander.id() {
+            if spares_keybearer && own && kind == UnitKind::Commander {
                 continue;
             }
-            if !crate::rote::in_quarter(machine.facing, gun.at, at)
+            if !machine.covers(gun.at, at)
                 || Sq::between(gun.at, at) > reach
-                || !self.seen_by(gun.seat, at)
-                || (!answered && !self.moved_this_beat(row))
+                || !self
+                    .unit_target(index)
+                    .is_some_and(|target| self.gun_sees(gun, target))
+                || (read == Challenged::Unanswered && !self.moved_this_beat(row))
+                || holding.is_some_and(|(centre, radius)| Sq::between(centre, at) > radius)
+                || !self.shot_allowed(gun, aim, at, seat)
             {
                 continue;
             }
@@ -1047,50 +1547,51 @@ impl World {
                 at,
                 d2: Sq::between(gun.at, at),
             };
-            best = match best {
-                Some((held, ..)) if held.key() <= mark.key() => best,
-                _ => Some((mark, kind, seat)),
-            };
+            let rank = self.rank(gun, machine, aim, &mark);
+            best = Some(first(best, (rank, (mark, ContactKind::Unit(kind), seat))));
         }
-        best
+        best.map(|(_, found)| found)
     }
 
-    /// The nearest contact a motion sensor reads (decisions-log item 237 (2)):
-    /// a live unit of any seat, the machine's own included, that is inside the
-    /// gun's range and the quarter the machine faces, has moved on this beat
-    /// and is seen by the machine's seat; ties as every gun's
-    /// ([`Mark::key`]). The machine's own seat's Keybearer is no contact while
-    /// `structures.sentry_fires_on_own_keybearer` is false: every deployment
-    /// carries its birthright and cannot turn on its Keybearer. With the
-    /// mark, the unit's kind id and its seat.
-    fn nearest_mover(
+    /// The nearest of the machine's own seat's units that carry the kin tag
+    /// (M5's `study1k`; `study.md` section 3.1: a machine at a Vouched Stake
+    /// reads a tagged unit as a friend with no challenge wait), alive, inside
+    /// the gun's range and its sensor's cover and seen by the machine itself, moving or
+    /// not, as an answered contact is; ties as every gun's ([`Mark::key`]).
+    /// The caller reads it only where Vouched is in force. A Keybearer
+    /// carries no tag, and none of the units read here holds a challenge
+    /// ([`World::challenge_pass`] puts none on them). With the mark, the
+    /// unit's kind id and its seat.
+    fn nearest_kin(
         &self,
         gun: &Gun,
-        machine: Machine,
+        machine: Mount,
         rows: &mut Vec<Row>,
-    ) -> Option<(Mark, u8, u8)> {
+        aim: Option<Aim<'_>>,
+    ) -> Option<Found> {
         self.units_within(gun.at, gun.weapon.range(), rows);
-        let spares_keybearer = !self.rules.sentry_fires_on_own_keybearer();
-        let mut best: Option<(Mark, u8, u8)> = None;
+        let reach = Sq::of_radius(gun.weapon.range());
+        let mut best: Option<(i64, Found)> = None;
         for row in rows.iter() {
             let index = row.index();
-            let (Some(seat), Some(hp), Some(kind), Some(at)) = (
+            let (Some(seat), Some(hp), Some(kind), Some(at), Some(tagged)) = (
                 self.units.seats().get(index).copied(),
                 self.units.hit_points().get(index).copied(),
-                self.units.kinds().get(index).copied(),
+                self.unit_kind_at(index),
                 self.units.positions().get(index).copied(),
+                self.units.kin_tags().get(index).copied(),
             ) else {
                 continue;
             };
-            if !hp.is_alive() || !SeatId::new(seat).is_some() {
+            if !tagged || seat != gun.seat || !hp.is_alive() {
                 continue;
             }
-            if spares_keybearer && seat == gun.seat && kind == UnitKind::Commander.id() {
-                continue;
-            }
-            if !crate::rote::in_quarter(machine.facing, gun.at, at)
-                || !self.moved_this_beat(*row)
-                || !self.seen_by(gun.seat, at)
+            if !machine.covers(gun.at, at)
+                || Sq::between(gun.at, at) > reach
+                || !self
+                    .unit_target(index)
+                    .is_some_and(|target| self.gun_sees(gun, target))
+                || !self.shot_allowed(gun, aim, at, seat)
             {
                 continue;
             }
@@ -1106,49 +1607,431 @@ impl World {
                 at,
                 d2: Sq::between(gun.at, at),
             };
-            best = match best {
-                Some((held, ..)) if held.key() <= mark.key() => best,
-                _ => Some((mark, kind, seat)),
-            };
+            let rank = self.rank(gun, machine, aim, &mark);
+            best = Some(first(best, (rank, (mark, ContactKind::Unit(kind), seat))));
         }
-        best
+        best.map(|(_, found)| found)
     }
 
-    /// A card's `fire`: one direct shot at `mark`, the weapon's cooldown, and
+    /// The nearer of two contacts by every gun's ranking (the chooser's rank,
+    /// then [`Mark::key`]), either of which may be absent.
+    fn nearer(
+        &self,
+        gun: &Gun,
+        machine: Mount,
+        aim: Option<Aim<'_>>,
+        first: Option<Found>,
+        second: Option<Found>,
+    ) -> Option<Found> {
+        let ranked = |found: &Found| (self.rank(gun, machine, aim, &found.0), found.0.key());
+        match (first, second) {
+            (Some(a), Some(b)) => Some(if ranked(&b) < ranked(&a) { b } else { a }),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// The nearest contact a motion sensor reads (decisions-log item 237 (2)):
+    /// a live unit of any seat, the machine's own included, that is inside the
+    /// gun's range and its sensor's cover (the quarter a Sentry faces, every
+    /// direction for a gun with no arc), has moved on this beat and is seen by
+    /// the machine itself; ties as every gun's ([`Mark::key`]). The machine's
+    /// own seat's Keybearer is no contact while
+    /// `structures.sentry_fires_on_own_keybearer` is false: every deployment
+    /// carries its birthright and cannot turn on its Keybearer. Nor, for a
+    /// card that fires a gun whose shell has a blast (`fires`), is a contact
+    /// the blast rules pass over ([`World::blast_allowed`]): the next nearest
+    /// is read. With the mark, the unit's kind id and its seat.
+    fn nearest_mover(
+        &self,
+        gun: &Gun,
+        machine: Mount,
+        rows: &mut Vec<Row>,
+        aim: Option<Aim<'_>>,
+    ) -> Option<Found> {
+        self.units_within(gun.at, gun.weapon.range(), rows);
+        let spares_keybearer = !self.rules.sentry_fires_on_own_keybearer();
+        let mut best: Option<(i64, Found)> = None;
+        for row in rows.iter() {
+            let index = row.index();
+            let (Some(seat), Some(hp), Some(kind), Some(at)) = (
+                self.units.seats().get(index).copied(),
+                self.units.hit_points().get(index).copied(),
+                self.unit_kind_at(index),
+                self.units.positions().get(index).copied(),
+            ) else {
+                continue;
+            };
+            if !hp.is_alive() || !SeatId::new(seat).is_some() {
+                continue;
+            }
+            if spares_keybearer && seat == gun.seat && kind == UnitKind::Commander {
+                continue;
+            }
+            if !machine.covers(gun.at, at)
+                || !self.moved_this_beat(*row)
+                || !self
+                    .unit_target(index)
+                    .is_some_and(|target| self.gun_sees(gun, target))
+                || !self.shot_allowed(gun, aim, at, seat)
+            {
+                continue;
+            }
+            let Some(id) = self.units.id_of(*row) else {
+                continue;
+            };
+            let Ok(asset) = AssetId::of_unit(id) else {
+                continue;
+            };
+            let mark = Mark {
+                target: DamageTarget::Unit(id),
+                asset,
+                at,
+                d2: Sq::between(gun.at, at),
+            };
+            let rank = self.rank(gun, machine, aim, &mark);
+            best = Some(first(best, (rank, (mark, ContactKind::Unit(kind), seat))));
+        }
+        best.map(|(_, found)| found)
+    }
+
+    /// Whether the structure in `row`, a gun homed to `home`, holds a
+    /// challenge that has run its time without an answer on a living contact
+    /// inside `home`'s holding: the stranger its arming card reads (M5;
+    /// [`crate::rote::Reading::StrangerInHolding`]), which arms a stood-down
+    /// gun's draw ([`crate::power`]). The challenge stands only while the
+    /// contact stays in the gun's cover and reach, as the reading asks.
+    pub(crate) fn holds_a_stranger(&self, row: usize, home: BeaconId) -> bool {
+        let Some(id) = self.structures.ids().get(row) else {
+            return false;
+        };
+        let Ok(machine) = AssetId::of_structure(StructureId::new(*id)) else {
+            return false;
+        };
+        let Some(seat) = self.structures.seats().get(row).copied() else {
+            return false;
+        };
+        let Some((centre, radius)) = self.holding_of(home) else {
+            return false;
+        };
+        let tick = self.tick.raw();
+        let wait = self.rules.sentry_challenge_ticks().get();
+        self.holdfast.challenges_of(machine).any(|challenge| {
+            challenge.since.saturating_add(wait) <= tick
+                && self
+                    .units
+                    .row_of(UnitId::new(challenge.unit))
+                    .is_ok_and(|unit| {
+                        let index = unit.index();
+                        self.units
+                            .seats()
+                            .get(index)
+                            .is_some_and(|own| *own != seat)
+                            && self
+                                .units
+                                .hit_points()
+                                .get(index)
+                                .is_some_and(|hp| hp.is_alive())
+                            && self
+                                .units
+                                .positions()
+                                .get(index)
+                                .is_some_and(|at| Sq::between(centre, *at) <= radius)
+                    })
+        })
+    }
+
+    /// The algs `seat` holds: the Ledger's grants, read as card words
+    /// ([`crate::rote::Algs::of_licences`]).
+    pub(crate) fn algs_of(&self, seat: u8) -> crate::rote::Algs {
+        crate::rote::Algs::of_licences(self.licences.held_by(SeatId::new(seat)))
+    }
+
+    /// The holding of `home`, its centre and its squared radius: the sphere
+    /// a stranger is read inside ([`crate::rote::Reading::StrangerInHolding`]).
+    /// `None` for a beacon the table no longer holds.
+    fn holding_of(&self, home: BeaconId) -> Option<([Fx; 3], Sq)> {
+        let row = self.beacons.row_of(home).ok()?;
+        let centre = self.beacons.positions().get(row.index()).copied()?;
+        Some((centre, Sq::of_radius(self.sphere_radius_of(home))))
+    }
+
+    /// Whether some card of `machine`'s rote that is read at `in_force` for a
+    /// seat holding `held`, acting or told skipped, fires a shot whose
+    /// judgement or chooser reads the seat's own units
+    /// ([`World::own_units_near`]).
+    fn rote_reads_own(
+        &self,
+        machine: Mount,
+        in_force: crate::holdfast::Grade,
+        held: crate::rote::Algs,
+    ) -> bool {
+        (0..crate::rote::MAX_ROTE_CARDS)
+            .map_while(|index| {
+                self.rotes
+                    .card(machine.home, machine.machine, machine.runs, index)
+            })
+            .any(|card| match card.act {
+                crate::rote::Act::Fire(shot) => {
+                    // A grade-locked card is still read, for the skip it
+                    // tells ([`World::tell_skip`]); a level- or alg-locked one
+                    // is not read at all.
+                    !matches!(
+                        crate::rote::lock(machine.machine, card, in_force, held),
+                        Err(crate::rote::Locked::Level(_) | crate::rote::Locked::Alg(_))
+                    ) && (shot.check != crate::rote::Check::None
+                        || shot.choose == crate::rote::Chooser::FurthestFromOwn)
+                }
+                crate::rote::Act::HoldFire | crate::rote::Act::Mark => false,
+            })
+    }
+
+    /// The living units of `gun`'s own seat that the gun knows of
+    /// ([`World::knows_a_friend`]) within its range, grown by the clear line's
+    /// width and its shell's blast, into `out`: every unit a shot's judgement
+    /// or the furthest-from-own chooser reads. Asked inside the shot and
+    /// stored nowhere.
+    fn own_units_near(&self, gun: &Gun, home: BeaconId, out: &mut Vec<Row>) {
+        let width = Fx::from_voxels(self.rules.study().clear_line_voxels());
+        let blast = match gun.weapon.projectile {
+            Some(shell) => shell.splash(),
+            None => Fx::from_raw(0),
+        };
+        let radius = Fx::from_raw(
+            gun.weapon
+                .range()
+                .raw()
+                .saturating_add(width.raw())
+                .saturating_add(blast.raw()),
+        );
+        // The network its Stake is joined into, once the seat holds the kin
+        // line's second step (M7).
+        let kin = self
+            .licences
+            .holds(
+                SeatId::new(gun.seat),
+                pharmakos_proto::gp::v1::Licence::KinNetwork,
+            )
+            .then(|| self.beacons.row_of(home).ok())
+            .flatten()
+            .and_then(|row| self.network.component(row.index()));
+        self.units_within(gun.at, radius, out);
+        out.retain(|row| {
+            let index = row.index();
+            self.units.seats().get(index) == Some(&gun.seat)
+                && self
+                    .units
+                    .hit_points()
+                    .get(index)
+                    .is_some_and(|hp| hp.is_alive())
+                && self.knows_a_friend(gun, index, kin)
+        });
+    }
+
+    /// Whether `gun` knows of the unit of its own seat in `row`, and so may
+    /// spare it (M7; `sensing.md`, section 4.1):
+    ///
+    /// * the seat's own Keybearer, always and where it truly stands, seen or
+    ///   not (items 300 and 301);
+    /// * a unit the gun's own eyes see now;
+    /// * with `kin`, the network the gun's Stake is joined into for a seat
+    ///   that holds kin on the network: a tagged unit that a sensor of any
+    ///   Stake on that network sees now. A Stake in doubt passes a place on as
+    ///   any other does, since its word here only ever holds a shot back.
+    fn knows_a_friend(&self, gun: &Gun, row: usize, kin: Option<u32>) -> bool {
+        if self.unit_kind_at(row) == Some(UnitKind::Commander) {
+            return true;
+        }
+        let Some(target) = self.unit_target(row) else {
+            return false;
+        };
+        self.gun_sees(gun, target)
+            || (self.units.kin_tags().get(row) == Some(&true)
+                && kin.is_some_and(|network| self.network_sees(network, target)))
+    }
+
+    /// Whether a sensor of a Stake joined into `network` sees `target` now:
+    /// the Stake's own sphere, a unit standing at it as the last tick left it,
+    /// or a finished structure homed to it. Only a Stake on the roll, Vouched
+    /// in force and joined by whole cable is of a network
+    /// ([`crate::cable::Network::component`]), and every Stake of one is one
+    /// seat's.
+    fn network_sees(&self, network: u32, target: Target) -> bool {
+        let mut at: usize = 0;
+        while let Some((sensor, next)) = self.sensor_at(at) {
+            let position = next.saturating_sub(1);
+            at = next;
+            let of_network = self
+                .stake_at_walk(position)
+                .and_then(|stake| self.network.component(stake))
+                == Some(network);
+            if of_network && self.sensor_sees(&sensor, target) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether a fire card's shot may take the contact at `at` of `seat`:
+    /// every shot keeps the blast rules ([`World::blast_allowed`]), and a
+    /// checked one its check (M5, `study.md` section 3.1): clear line, no
+    /// unit of the seat's own that the gun knows of
+    /// ([`World::knows_a_friend`]) within the rules table's width of the line
+    /// from the gun to the contact, the contact included; clear blast, no such
+    /// unit, and none of the seat's own structures or beacons, inside the
+    /// blast where it is aimed. A card that does not fire (`None`) takes what
+    /// is there.
+    fn shot_allowed(&self, gun: &Gun, aim: Option<Aim<'_>>, at: [Fx; 3], seat: u8) -> bool {
+        let Some(aim) = aim else {
+            return true;
+        };
+        if !self.blast_allowed(gun, at) {
+            return false;
+        }
+        match aim.shot.check {
+            crate::rote::Check::None => true,
+            crate::rote::Check::ClearLine => {
+                let width = Fx::from_voxels(self.rules.study().clear_line_voxels());
+                seat != gun.seat
+                    && !aim.own.iter().any(|row| {
+                        self.units
+                            .positions()
+                            .get(row.index())
+                            .is_some_and(|place| near_segment(gun.at, at, *place, width))
+                    })
+            }
+            crate::rote::Check::ClearBlast => {
+                let Some(shell) = gun.weapon.projectile else {
+                    // Clear blast on a gun whose shot does not burst is
+                    // refused at the seal (`E0525`): its blast holds nothing.
+                    return true;
+                };
+                !self.own_in_blast(gun.seat, aim.own, at, shell.splash())
+            }
+        }
+    }
+
+    /// Whether any of `seat`'s own, its units among `own` or its living
+    /// structures and beacons, stands within `splash` of `at`: the clear
+    /// blast's test. The units are those the gun knows of
+    /// ([`World::knows_a_friend`]), so the blast may still hold one it does
+    /// not; a seat always knows where its buildings and Stakes stand.
+    fn own_in_blast(&self, seat: u8, own: &[Row], at: [Fx; 3], splash: Fx) -> bool {
+        let limit = Sq::of_radius(splash);
+        let near = |place: Option<&[Fx; 3]>| place.is_some_and(|p| Sq::between(*p, at) <= limit);
+        if own
+            .iter()
+            .any(|row| near(self.units.positions().get(row.index())))
+        {
+            return true;
+        }
+        let structures = (0..crate::math::index::row(self.structures.len())).any(|index| {
+            self.structures.seats().get(index) == Some(&seat)
+                && self
+                    .structures
+                    .hit_points()
+                    .get(index)
+                    .is_some_and(|hp| hp.is_alive())
+                && near(self.structures.positions().get(index))
+        });
+        structures
+            || (0..crate::math::index::row(self.beacons.len())).any(|index| {
+                self.beacons.seats().get(index) == Some(&seat)
+                    && self
+                        .beacons
+                        .hit_points()
+                        .get(index)
+                        .is_some_and(|hp| hp.is_alive())
+                    && near(self.beacons.positions().get(index))
+            })
+    }
+
+    /// How a fire card's chooser ranks the contact `mark`, the lower first,
+    /// before the nearest to the gun (M5, `study.md` section 3.1): the
+    /// nearest, 0 for every contact; furthest from own, the distance to the
+    /// nearest unit of the seat's own inside the gun's range that the gun
+    /// knows of ([`World::knows_a_friend`]), counted down from the most, or 0
+    /// where none stands; nearest my Stake, the distance to the machine's
+    /// beacon; marked first, 0 for a contact a mark that counts names
+    /// ([`World::word_of`]) and 1 otherwise. A card that does not fire ranks
+    /// every contact alike.
+    fn rank(&self, gun: &Gun, machine: Mount, aim: Option<Aim<'_>>, mark: &Mark) -> i64 {
+        let at = mark.at;
+        let Some(aim) = aim else {
+            return 0;
+        };
+        match aim.shot.choose {
+            crate::rote::Chooser::Nearest => 0,
+            crate::rote::Chooser::FurthestFromOwn => {
+                let reach = Sq::of_radius(gun.weapon.range());
+                let nearest_own = aim
+                    .own
+                    .iter()
+                    .filter_map(|row| self.units.positions().get(row.index()))
+                    .filter(|place| Sq::between(gun.at, **place) <= reach)
+                    .map(|place| Sq::between(*place, at).raw())
+                    .min();
+                // A squared distance is never negative, so this cannot
+                // overflow: the further from its own, the lower the rank.
+                match nearest_own {
+                    Some(d2) => i64::MAX - d2,
+                    None => 0,
+                }
+            }
+            crate::rote::Chooser::NearestMyStake => match self.holding_of(machine.home) {
+                Some((centre, _)) => Sq::between(centre, at).raw(),
+                // A home the table no longer holds rests its machine before
+                // any card is read ([`World::run_rote`]).
+                None => 0,
+            },
+            crate::rote::Chooser::MarkedFirst => {
+                // Only a mark that reached the machine's Stake over its
+                // network, from an earlier beat, and that counts, as
+                // `marked_in_range` reads one ([`World::word_of`]).
+                let tick = self.tick.raw();
+                let network = self
+                    .beacons
+                    .row_of(machine.home)
+                    .ok()
+                    .and_then(|row| self.network.component(row.index()));
+                let marked = network.is_some_and(|network| {
+                    self.word_of(mark.asset, gun.seat, network, tick) == Some(Word::Counts)
+                });
+                i64::from(!marked)
+            }
+        }
+    }
+
+    /// A card's `fire`: one shot at `mark` (a direct shot, or a shell aimed at
+    /// its place, [`World::file_shell`]), the weapon's cooldown, and
     /// `fired_on_card` when the machine was not already firing on that
     /// target: its first shot at it since the machine last rested, since it
     /// fired on another, or since the Push opened ([`World::open_push`]). So
-    /// the event is the gun opening fire, once a burst, never once a shot. The damage is the machine's seat's, so a hit on its own seat's
-    /// unit is credited to nobody, as every own-seat hit is.
+    /// the event is the gun opening fire, once a burst, never once a shot.
+    /// The damage is the machine's seat's, so a hit on its own seat's unit is
+    /// credited to nobody, as every own-seat hit is. `card` is the card's
+    /// place from 1, its reading and the machine.
+    ///
+    /// Answers whether the shot went.
     fn fire_on_card(
         &mut self,
         firer: Firer,
         gun: &Gun,
         mark: Mark,
-        card: i64,
-        (kind, seat): (u8, u8),
-        reading: crate::rote::Reading,
-    ) {
-        let order = DamageOrder {
-            target: mark.target,
-            amount: gun.weapon.damage,
-            by: SeatId::new(gun.seat),
-            source: Some(gun.asset),
-        };
-        let room = self.rooms.damage.saturating_mul(2);
-        if self.push_damage(order, room).is_err() {
-            self.combat.drop(CombatDrop::DamageQueueFull);
-            return;
+        (place, reading, machine): (u8, crate::rote::Reading, crate::rote::Machine),
+        (kind, seat): (ContactKind, u8),
+    ) -> bool {
+        if !self.fire_at(firer, gun, mark) {
+            return false;
         }
-        self.combat.shots = self.combat.shots.saturating_add(1);
-        self.tell_shot(gun);
-        let ready_at = self.tick.raw().saturating_add(gun.weapon.cooldown_ticks());
-        self.set_ready_at(firer, ready_at);
         if self.set_engaged(firer, mark.asset) {
-            let value = card
-                | (i64::from(kind) << 8)
+            let value = i64::from(place)
+                | kind.bits(
+                    crate::events::FIRED_ON_CARD_KIND_SHIFT,
+                    crate::events::FIRED_ON_CARD_CLASS_SHIFT,
+                )
                 | (i64::from(seat) << 16)
-                | (i64::from(reading.id()) << 24);
+                | (i64::from(reading.id()) << 24)
+                | crate::events::machine_bits(machine, crate::events::FIRED_ON_CARD_MACHINE_SHIFT);
             self.emit(
                 self.tick,
                 Emission::of(EventKind::FiredOnCard)
@@ -1157,6 +2040,105 @@ impl World {
                     .at(Position::from_array(gun.at))
                     .value(value),
             );
+            // A direct shot hits only its target: one of the seat's own is
+            // own fire, which a House at the machine's Stake logs. A shell's
+            // is told where it lands ([`World::land_shells`]).
+            if seat == gun.seat
+                && gun.weapon.projectile.is_none()
+                && let Some(mount) = gun.machine
+            {
+                let own = crate::events::OwnFire {
+                    card: place,
+                    reading: Some(reading),
+                    target_kind: kind.id(),
+                    own: 1,
+                    machine,
+                };
+                self.tell_own_fire(mount.home, gun.seat, mark.at, own);
+            }
+        }
+        true
+    }
+
+    /// Tell own fire (`own_fire`; M5, `study.md` section 3.4) by a machine
+    /// of `seat` homed to `home`, when a finished House stands at that Stake
+    /// (it has a bench): the House's log line, which changes nothing of the
+    /// Stake's proof, its run or its clean book.
+    fn tell_own_fire(
+        &mut self,
+        home: BeaconId,
+        seat: u8,
+        at: [Fx; 3],
+        own: crate::events::OwnFire,
+    ) {
+        if !self.study.has_bench_at(seat, home.raw()) {
+            return;
+        }
+        let Ok(subject) = AssetId::of_beacon(home) else {
+            return;
+        };
+        self.emit(
+            self.tick,
+            Emission::of(EventKind::OwnFire)
+                .seat(SeatId::new(seat))
+                .subject(subject)
+                .at(Position::from_array(at))
+                .value(own.value()),
+        );
+    }
+
+    /// The Stake a machine is homed to and which machine it is, for the
+    /// asset that fired: a structure gun's home and kind, or a core's own
+    /// beacon. `None` for a unit, or a firer the tables no longer hold.
+    fn mount_of(&self, firer: AssetId) -> Option<(BeaconId, crate::rote::Machine)> {
+        match firer.tag() {
+            AssetId::TAG_STRUCTURE => {
+                let row = self
+                    .structures
+                    .row_of(StructureId::new(firer.index()))
+                    .ok()?;
+                let home = *self.structures.homes().get(row.index())?;
+                let kind = *self.structures.kinds().get(row.index())?;
+                let machine = crate::rote::Machine::of_kind(StructureKind::from_id(kind)?)?;
+                Some((home, machine))
+            }
+            AssetId::TAG_BEACON => Some((BeaconId::new(firer.index()), crate::rote::Machine::Core)),
+            _ => None,
+        }
+    }
+
+    /// A machine at `home` fired on `stranger`, which had not answered its
+    /// challenge (M5; `study.md` section 3.3): a challenge passed, if none of
+    /// its shots hit one of its seat's own. A direct shot hits only its
+    /// target, so it is filed for this tick's study pass at once; a shell is
+    /// held until it lands, where its blast is read
+    /// ([`World::land_shells`]). Only a machine whose Stake has a bench is
+    /// noted, so a match with no House writes nothing here.
+    fn note_challenge(&mut self, gun: &Gun, home: BeaconId, stranger: AssetId) {
+        if !self.study.has_bench_at(gun.seat, home.raw()) {
+            return;
+        }
+        if gun.weapon.projectile.is_none() {
+            self.study.file_challenge(
+                home.raw(),
+                crate::study::CreditRow {
+                    machine: gun.asset.raw(),
+                    stranger: stranger.raw(),
+                },
+            );
+            return;
+        }
+        // The shell this gun filed this tick: a gun fires once a tick, so its
+        // firer and fire tick name it.
+        let fired_at = self.tick.raw();
+        if let Some(lands_at) = self.shells.landing_of(gun.asset.raw(), fired_at) {
+            self.study.file_pending(crate::study::PendingRow {
+                lands_at,
+                firer: gun.asset.raw(),
+                fired_at,
+                stranger: stranger.raw(),
+                beacon: home.raw(),
+            });
         }
     }
 
@@ -1177,14 +2159,10 @@ impl World {
         });
     }
 
-    /// One firer's choice and shot.
-    fn fire_one(
-        &mut self,
-        firer: Firer,
-        attackers: &[(u8, u32)],
-        rows: &mut Vec<Row>,
-        splash: &mut Vec<Row>,
-    ) {
+    /// One firer's choice and shot. A gun runs its rote ([`World::run_rote`]),
+    /// a gun whose shell has a blast after its breach's order; a unit fires by
+    /// its writ's rule under its beacon's rules of engagement.
+    fn fire_one(&mut self, firer: Firer, attackers: &[(u8, u32)], rows: &mut Vec<Row>) {
         let Some(gun) = self.gun_of(firer) else {
             // A machine whose gun stands ready and cannot fire (its Stake is
             // dark or dormant) has stopped firing as surely as one that
@@ -1195,96 +2173,38 @@ impl World {
             return;
         };
         if let Some(machine) = gun.machine {
+            // A breach's wall first, for a gun whose shell has a blast (S2's
+            // `atk`; decision 41): the Attack writ's order, which stands
+            // beside the cards as a raider's writ does (decisions-log item
+            // 299 (13)), under the two blast rules. It is no card's: it tells
+            // no `fired_on_card`, and what the gun fires on next opens fire
+            // again.
+            if let Some(point) = self.breach_shell(&gun, machine) {
+                if self.file_shell(&gun, point) {
+                    self.count_shot(firer, &gun);
+                    self.disengage(firer);
+                }
+                return;
+            }
             self.run_rote(firer, &gun, machine, rows);
             return;
         }
-        let rule = match gun.armament {
-            Armament::Core => Rule::UnitsOnly,
-            Armament::Unit(_) => match (gun.guarding, gun.raiding) {
-                (Some(home), _) => Rule::Guard(home),
-                (None, Some(home)) => Rule::Raid(home),
-                (None, None) => Rule::SitesThenAttackers,
-            },
-            Armament::Structure(_) if gun.weapon.projectile.is_some() => Rule::Clump,
-            Armament::Structure(_) => Rule::UnitsThenSites,
+        let rule = match (gun.guarding, gun.raiding) {
+            (Some(home), _) => Rule::Guard(home),
+            (None, Some(home)) => Rule::Raid(home),
+            (None, None) => Rule::SitesThenAttackers,
         };
         let only = (gun.roe == Roe::Return).then_some(attackers);
-        // A breach's wall first, for a mortar under `FREE_FIRE` (S2's `atk`;
-        // decision 41): an enemy wall is a target for a breach only, and
-        // `RETURN_FIRE` is literal (item 148 (2)), so it never shells one.
-        let breach = if rule == Rule::Clump && gun.roe == Roe::Free {
-            self.breach_shell(&gun, splash)
-        } else {
-            None
-        };
-        let mark = if breach.is_some() {
-            None
-        } else {
-            let Some(mark) = self.choose(&gun, rule, only, rows, splash) else {
-                return;
-            };
-            Some(mark)
-        };
-        let Some(point) = breach.or_else(|| mark.map(|mark| mark.at)) else {
+        let Some(mark) = self.choose(&gun, rule, only, rows) else {
             return;
         };
-        let tick = self.tick.raw();
-        let shot_away = match gun.weapon.projectile {
-            None => {
-                let Some(mark) = mark else {
-                    return;
-                };
-                let order = DamageOrder {
-                    target: mark.target,
-                    amount: gun.weapon.damage,
-                    by: SeatId::new(gun.seat),
-                    source: Some(gun.asset),
-                };
-                let room = self.rooms.damage.saturating_mul(2);
-                if self.push_damage(order, room).is_ok() {
-                    true
-                } else {
-                    self.combat.drop(CombatDrop::DamageQueueFull);
-                    false
-                }
-            }
-            Some(shell) => {
-                let flight = distance(gun.at, point).and_then(|d| shell.flight_ticks(d));
-                let lands = flight.and_then(|flight| tick.checked_add(flight));
-                let filed = lands.is_some_and(|lands| {
-                    self.shells
-                        .push(
-                            point,
-                            lands,
-                            (gun.at, tick),
-                            SeatId::new(gun.seat),
-                            gun.asset.raw(),
-                            gun.armament,
-                        )
-                        .is_ok()
-                });
-                if filed {
-                    self.combat.shells_fired = self.combat.shells_fired.saturating_add(1);
-                } else {
-                    self.combat.drop(CombatDrop::ShellsFull);
-                }
-                filed
-            }
-        };
-        if !shot_away {
+        if !self.fire_at(firer, &gun, mark) {
             return;
         }
-        self.combat.shots = self.combat.shots.saturating_add(1);
-        self.tell_shot(&gun);
-        let ready_at = tick.saturating_add(gun.weapon.cooldown_ticks());
-        self.set_ready_at(firer, ready_at);
         // Return fire is announced, once per engagement: the shot that opens
         // it, after the weapon stood ready for a tick or more (spec section
         // 6's Common row).
-        if gun.roe == Roe::Return
-            && let Some(mark) = mark
-            && self.set_engaged(firer, mark.asset)
-        {
+        if gun.roe == Roe::Return && self.set_engaged(firer, mark.asset) {
             self.emit(
                 self.tick,
                 // Its target's place and id, as the event's vocabulary says
@@ -1296,6 +2216,126 @@ impl World {
                     .value(i64::from(mark.asset.raw())),
             );
         }
+    }
+
+    /// One shot at `mark`: a direct shot, or a shell aimed at its place. With
+    /// the shot away it is counted and told and the weapon cools down
+    /// ([`World::count_shot`]); `false` when it could not be filed, which is
+    /// counted under its reason.
+    fn fire_at(&mut self, firer: Firer, gun: &Gun, mark: Mark) -> bool {
+        let shot_away = match gun.weapon.projectile {
+            None => self.file_direct(gun, mark),
+            Some(_) => self.file_shell(gun, mark.at),
+        };
+        if shot_away {
+            self.count_shot(firer, gun);
+        }
+        shot_away
+    }
+
+    /// A direct shot's damage order: `false`, counted as
+    /// [`CombatDrop::DamageQueueFull`], when the queue is full.
+    fn file_direct(&mut self, gun: &Gun, mark: Mark) -> bool {
+        let order = DamageOrder {
+            target: mark.target,
+            amount: gun.weapon.damage,
+            by: SeatId::new(gun.seat),
+            source: Some(gun.asset),
+        };
+        let room = self.rooms.damage.saturating_mul(2);
+        if self.push_damage(order, room).is_ok() {
+            true
+        } else {
+            self.combat.drop(CombatDrop::DamageQueueFull);
+            false
+        }
+    }
+
+    /// A shell aimed at `point`, landing after its flight (E13): `false`,
+    /// counted as [`CombatDrop::ShellsFull`], when it could not be filed.
+    fn file_shell(&mut self, gun: &Gun, point: [Fx; 3]) -> bool {
+        let Some(shell) = gun.weapon.projectile else {
+            return false;
+        };
+        let tick = self.tick.raw();
+        let flight = distance(gun.at, point).and_then(|d| shell.flight_ticks(d));
+        let lands = flight.and_then(|flight| tick.checked_add(flight));
+        let filed = lands.is_some_and(|lands| {
+            self.shells
+                .push(
+                    point,
+                    lands,
+                    (gun.at, tick),
+                    SeatId::new(gun.seat),
+                    gun.asset.raw(),
+                    gun.armament,
+                )
+                .is_ok()
+        });
+        if filed {
+            self.combat.shells_fired = self.combat.shells_fired.saturating_add(1);
+        } else {
+            self.combat.drop(CombatDrop::ShellsFull);
+        }
+        filed
+    }
+
+    /// A shot that is away: counted, told ([`World::tell_shot`]), and the
+    /// weapon's cooldown set.
+    fn count_shot(&mut self, firer: Firer, gun: &Gun) {
+        self.combat.shots = self.combat.shots.saturating_add(1);
+        self.tell_shot(gun);
+        let ready_at = self.tick.raw().saturating_add(gun.weapon.cooldown_ticks());
+        self.set_ready_at(firer, ready_at);
+    }
+
+    /// The two blast rules below every card (decisions-log item 301): a gun
+    /// whose shell has a blast fires none whose blast at `at` would hold the
+    /// gun itself, nor, while `structures.sentry_fires_on_own_keybearer` is
+    /// false, its own seat's Keybearer when it lands. A gun that fires direct
+    /// has no blast, and every place is allowed. The blast is the splash the
+    /// shell lands with, measured from the gun's own place and the
+    /// Keybearer's as the landing measures what it hits
+    /// ([`World::splash_damage`]). The gun stands still, so its own place is
+    /// where it will be; the Keybearer walks, so the shell is held whenever
+    /// the Keybearer could reach the blast before it lands: the splash
+    /// widened by the most the Keybearer can walk in the shell's flight
+    /// ([`walk_reach`]; the owner's ruling of 2026-12-06, decisions-log item
+    /// 304). A shell whose flight cannot be measured cannot be filed either
+    /// ([`World::file_shell`]), and is not allowed.
+    fn blast_allowed(&self, gun: &Gun, at: [Fx; 3]) -> bool {
+        let Some(shell) = gun.weapon.projectile else {
+            return true;
+        };
+        let limit = Sq::of_radius(shell.splash());
+        if Sq::between(gun.at, at) <= limit {
+            return false;
+        }
+        if self.rules.sentry_fires_on_own_keybearer() {
+            return true;
+        }
+        let Some(flight) = distance(gun.at, at).and_then(|d| shell.flight_ticks(d)) else {
+            return false;
+        };
+        let walk = walk_reach(
+            crate::pathing::StepCosts::from_rules(&self.rules),
+            self.rules.commander_cost_per_second(),
+            flight,
+        );
+        let reach = Sq::of_radius(Fx::from_raw(
+            shell.splash().raw().saturating_add(walk.raw()),
+        ));
+        let keybearer = self
+            .commander_of(SeatId::new(gun.seat))
+            .and_then(|commander| self.units.row_of(commander).ok())
+            .filter(|row| {
+                self.units
+                    .hit_points()
+                    .get(row.index())
+                    .is_some_and(|hp| hp.is_alive())
+            })
+            .and_then(|row| self.units.positions().get(row.index()).copied());
+        keybearer.is_none_or(|place| Sq::between(place, at) > reach)
     }
 
     /// Record the target a return-fire shot answered ([`Arms::engaged`]):
@@ -1317,24 +2357,16 @@ impl World {
 
     /// Whether `firer` is a machine that runs a rote and whose gun stands
     /// ready on this tick: one that [`World::gun_of`] turned away for some
-    /// other cause than its cooldown.
+    /// other cause than its cooldown. Every gathered structure and core is a
+    /// gun ([`World::gather_firers`]); a unit is no machine.
     fn is_a_ready_machine(&self, firer: Firer) -> bool {
-        if firer.tag != AssetId::TAG_STRUCTURE {
-            return false;
-        }
         let index = firer.row.index();
-        let runs_a_rote = self
-            .structures
-            .kinds()
-            .get(index)
-            .and_then(|kind| StructureKind::from_id(*kind))
-            .is_some_and(crate::rote::runs_a_rote);
-        runs_a_rote
-            && self
-                .structures
-                .arms()
-                .get(index)
-                .is_some_and(|arms| self.tick.raw() >= arms.ready_at)
+        let arms = match firer.tag {
+            AssetId::TAG_UNIT => return false,
+            AssetId::TAG_STRUCTURE => self.structures.arms().get(index),
+            _ => self.beacons.arms().get(index),
+        };
+        arms.is_some_and(|arms| self.tick.raw() >= arms.ready_at)
     }
 
     /// Forget the target a firer was engaged with ([`Arms::engaged`]): what it
@@ -1364,7 +2396,7 @@ impl World {
         }
     }
 
-    /// The gun's target under its rule, or `None`. `only`, under
+    /// A unit's target under its rule, or `None`. `only`, under
     /// `RETURN_FIRE`, is the attacker set the target must be in.
     fn choose(
         &self,
@@ -1372,14 +2404,9 @@ impl World {
         rule: Rule,
         only: Option<&[(u8, u32)]>,
         rows: &mut Vec<Row>,
-        splash: &mut Vec<Row>,
     ) -> Option<Mark> {
         let range = gun.weapon.range();
         match rule {
-            Rule::UnitsOnly => self.nearest_unit(gun, range, only, rows),
-            Rule::UnitsThenSites => self
-                .nearest_unit(gun, range, only, rows)
-                .or_else(|| self.nearest_site(gun, range, only)),
             // The raider's job is its target structure or beacon (decision 21),
             // under `FREE_FIRE`, then any enemy unit it sees in reach. Under
             // `RETURN_FIRE` it is literal (the owner's answer of 2026-10-20):
@@ -1393,11 +2420,10 @@ impl World {
                     .nearest_site(gun, range, None)
                     .or_else(|| self.nearest_unit(gun, range, None, rows)),
             },
-            Rule::Clump => self.clump(gun, range, only, rows, splash),
             Rule::Guard(home) => self.guard_mark(gun, home, range, only, rows),
             Rule::Raid(home) => self
                 .raid_mark(gun, home, range, only)
-                .or_else(|| self.choose(gun, Rule::SitesThenAttackers, only, rows, splash)),
+                .or_else(|| self.choose(gun, Rule::SitesThenAttackers, only, rows)),
         }
     }
 
@@ -1410,32 +2436,30 @@ impl World {
         range: Fx,
         only: Option<&[(u8, u32)]>,
     ) -> Option<Mark> {
-        let (asset, at) = crate::attack::raid_target(self, home, gun.at, range)?;
+        let eyes = gun.eyes?;
+        let (asset, at) = crate::attack::raid_target(self, home, &eyes, range)?;
         if !Self::may_target(gun.seat, asset, only) {
             return None;
         }
-        let target = match asset.tag() {
-            AssetId::TAG_UNIT => DamageTarget::Unit(UnitId::new(asset.index())),
-            AssetId::TAG_STRUCTURE => DamageTarget::Structure(StructureId::new(asset.index())),
-            AssetId::TAG_BEACON => DamageTarget::Beacon(BeaconId::new(asset.index())),
-            _ => return None,
-        };
         Some(Mark {
-            target,
+            target: target_of(asset)?,
             asset,
             at,
             d2: Sq::between(gun.at, at),
         })
     }
 
-    /// The breach point a mortar is asked to shell (decision 41;
-    /// [`crate::attack::breach_aim`]), when its splash there holds nothing of
-    /// its seat's (spec section 9's friendly-fire avoidance).
-    fn breach_shell(&self, gun: &Gun, splash: &mut Vec<Row>) -> Option<[Fx; 3]> {
-        let shell = gun.weapon.projectile?;
-        let aim = crate::attack::breach_aim(self, gun.seat, gun.at, gun.weapon.range())?;
-        self.splash_is_clear(gun.seat, aim, shell.splash(), splash)
-            .then_some(aim)
+    /// The breach point a gun whose shell has a blast is asked to shell
+    /// (decision 41; decisions-log item 302 (3)): the breach of the Attack
+    /// writ its own beacon holds ([`crate::attack::breach_aim`]), when the two
+    /// blast rules allow it there ([`World::blast_allowed`]). A beacon holds
+    /// one breach at most, so a breach the rules block leaves the gun to its
+    /// cards; another beacon's breach is that beacon's guns' order, never
+    /// this one's.
+    fn breach_shell(&self, gun: &Gun, machine: Mount) -> Option<[Fx; 3]> {
+        gun.weapon.projectile?;
+        let aim = crate::attack::breach_aim(self, machine.home, gun.at, gun.weapon.range())?;
+        self.blast_allowed(gun, aim).then_some(aim)
     }
 
     /// A guard's target (decision 21; S2's `dfnd`): its beacon's quarry when
@@ -1450,7 +2474,8 @@ impl World {
         only: Option<&[(u8, u32)]>,
         rows: &mut Vec<Row>,
     ) -> Option<Mark> {
-        if let Some((unit, at)) = crate::defend::quarry_in_range(self, home, gun.at, range)
+        if let Some(eyes) = gun.eyes
+            && let Some((unit, at)) = crate::defend::quarry_in_range(self, home, &eyes, range)
             && let Ok(asset) = AssetId::of_unit(unit)
             && Self::may_target(gun.seat, asset, only)
         {
@@ -1472,7 +2497,9 @@ impl World {
                 continue;
             };
             if !Self::may_target(gun.seat, mark.asset, only)
-                || !self.seen_by(gun.seat, mark.at)
+                || !self
+                    .unit_target(row.index())
+                    .is_some_and(|target| self.gun_sees(gun, target))
                 || Sq::between(mark.at, centre) > Sq::of_radius(engage)
             {
                 continue;
@@ -1515,46 +2542,6 @@ impl World {
         only.is_none_or(|set| set.binary_search(&(seat, asset.raw())).is_ok())
     }
 
-    /// Whether `point` lies in `seat`'s live vision this tick: some sensor of
-    /// the seat ([`World::sensor_at`]) reaches it, under the radius-only
-    /// model ([`crate::sight::RadiusOnly`], item 144 (4)), which is the only
-    /// line-of-sight model today; a later model replaces the argument here.
-    /// A dormant beacon's dark units and structures are no sensors, and a
-    /// core's sphere still is (decisions-log item 146).
-    ///
-    /// It walks every sensor for each candidate target, so its cost is
-    /// targets times sensors per tick; G3'-real's tick-time gate measures it.
-    ///
-    /// **Every weapon chooses only what its seat sees** (the owner's answer
-    /// of 2026-10-20): vision gates the choice of target, range is still the
-    /// weapon's own squared-distance test, and an attacker the seat cannot
-    /// see is not answered. The mortar's friendly-fire test stays on ground
-    /// truth, since it is about the firer's own assets, and a shell already
-    /// in flight lands whatever is seen. Walked sensor by sensor, so nothing
-    /// allocates inside the tick.
-    pub(crate) fn seen_by(&self, seat: u8, point: [Fx; 3]) -> bool {
-        self.seen_by_metered(seat, point, &())
-    }
-
-    /// [`World::seen_by`], reporting the sensor positions its walk reads to
-    /// `meter` ([`crate::seams::Meter`]), up to the sensor that sees the point
-    /// or the end. What it answers is [`World::seen_by`]'s.
-    pub(crate) fn seen_by_metered<M: crate::seams::Meter + ?Sized>(
-        &self,
-        seat: u8,
-        point: [Fx; 3],
-        meter: &M,
-    ) -> bool {
-        let mut at: usize = 0;
-        while let Some((sensor, next)) = self.sensor_at_metered(at, meter) {
-            at = next;
-            if sensor.seat.raw() == seat && sensor.sees(&crate::sight::RadiusOnly, point) {
-                return true;
-            }
-        }
-        false
-    }
-
     /// The nearest enemy unit in range, alive, the commander included.
     fn nearest_unit(
         &self,
@@ -1569,7 +2556,11 @@ impl World {
             let Some(mark) = self.enemy_unit_mark(gun, *row) else {
                 continue;
             };
-            if Self::may_target(gun.seat, mark.asset, only) && self.seen_by(gun.seat, mark.at) {
+            if Self::may_target(gun.seat, mark.asset, only)
+                && self
+                    .unit_target(row.index())
+                    .is_some_and(|target| self.gun_sees(gun, target))
+            {
                 best = Some(nearer(best, mark));
             }
         }
@@ -1598,10 +2589,10 @@ impl World {
     fn nearest_site(&self, gun: &Gun, range: Fx, only: Option<&[(u8, u32)]>) -> Option<Mark> {
         let limit = Sq::of_radius(range);
         let mut best: Option<Mark> = None;
-        self.for_each_enemy_site(gun.seat, |mark_target, asset, at| {
+        self.for_each_enemy_site(gun.seat, |mark_target, _, asset, seen| {
+            let at = seen.at;
             let d2 = Sq::between(gun.at, at);
-            if d2 <= limit && Self::may_target(gun.seat, asset, only) && self.seen_by(gun.seat, at)
-            {
+            if d2 <= limit && Self::may_target(gun.seat, asset, only) && self.gun_sees(gun, seen) {
                 best = Some(nearer(
                     best,
                     Mark {
@@ -1617,8 +2608,13 @@ impl World {
     }
 
     /// Call `f` with every live enemy structure and beacon of `seat`'s, in
-    /// table and row order.
-    fn for_each_enemy_site(&self, seat: u8, mut f: impl FnMut(DamageTarget, AssetId, [Fx; 3])) {
+    /// table and row order, with what each is and its seat, and what a line of
+    /// sight is drawn to for each.
+    fn for_each_enemy_site(
+        &self,
+        seat: u8,
+        mut f: impl FnMut(DamageTarget, (ContactKind, u8), AssetId, Target),
+    ) {
         let structures = self
             .structures
             .ids()
@@ -1626,14 +2622,23 @@ impl World {
             .zip(self.structures.seats())
             .zip(self.structures.hit_points())
             .zip(self.structures.positions())
-            .zip(self.structures.frees());
-        for ((((id, owner), hp), at), free) in structures {
+            .zip(self.structures.frees())
+            .zip(self.structures.kinds());
+        for (((((id, owner), hp), at), free), kind) in structures {
             if *free || !hp.is_alive() || !SeatId::new(*owner).is_some() || *owner == seat {
                 continue;
             }
+            let Some(kind) = StructureKind::from_id(*kind) else {
+                continue;
+            };
             let id = StructureId::new(*id);
             if let Ok(asset) = AssetId::of_structure(id) {
-                f(DamageTarget::Structure(id), asset, *at);
+                f(
+                    DamageTarget::Structure(id),
+                    (ContactKind::Structure(kind), *owner),
+                    asset,
+                    Target::structure(&self.rules, kind, *at),
+                );
             }
         }
         let beacons = self
@@ -1650,198 +2655,14 @@ impl World {
             }
             let id = BeaconId::new(*id);
             if let Ok(asset) = AssetId::of_beacon(id) {
-                f(DamageTarget::Beacon(id), asset, *at);
-            }
-        }
-    }
-
-    /// The mortar's choice (decision 41): the enemy asset in range with the
-    /// most enemy assets inside its splash radius, ties nearest then lowest
-    /// id, never one whose splash holds an own asset or an own wall voxel.
-    fn clump(
-        &self,
-        gun: &Gun,
-        range: Fx,
-        only: Option<&[(u8, u32)]>,
-        rows: &mut Vec<Row>,
-        splash: &mut Vec<Row>,
-    ) -> Option<Mark> {
-        let shell = gun.weapon.projectile?;
-        let radius = shell.splash();
-        let mut best: Option<(u32, Mark)> = None;
-        let mut consider = |world: &World, mark: Mark, splash: &mut Vec<Row>| {
-            if !Self::may_target(gun.seat, mark.asset, only)
-                || !world.seen_by(gun.seat, mark.at)
-                || !world.splash_is_clear(gun.seat, mark.at, radius, splash)
-            {
-                return;
-            }
-            let count = world.enemies_in_splash(gun.seat, mark.at, radius, splash);
-            let better = best.is_none_or(|(held, held_mark)| {
-                count > held || (count == held && mark.key() < held_mark.key())
-            });
-            if better {
-                best = Some((count, mark));
-            }
-        };
-        self.units_within(gun.at, range, rows);
-        for row in rows.iter() {
-            if let Some(mark) = self.enemy_unit_mark(gun, *row) {
-                consider(self, mark, splash);
-            }
-        }
-        let limit = Sq::of_radius(range);
-        self.for_each_enemy_site(gun.seat, |target, asset, at| {
-            let d2 = Sq::between(gun.at, at);
-            if d2 <= limit {
-                consider(
-                    self,
-                    Mark {
-                        target,
-                        asset,
-                        at,
-                        d2,
-                    },
-                    splash,
+                f(
+                    DamageTarget::Beacon(id),
+                    (ContactKind::Stake, *owner),
+                    asset,
+                    Target::beacon(&self.rules, *at),
                 );
             }
-        });
-        best.map(|(_, mark)| mark)
-    }
-
-    /// Whether a splash of `radius` at `point` holds nothing of `seat`'s: no
-    /// own unit, structure or beacon alive, and no wall voxel that is `seat`'s
-    /// now ([`World::wall_owner`]).
-    fn splash_is_clear(&self, seat: u8, point: [Fx; 3], radius: Fx, rows: &mut Vec<Row>) -> bool {
-        let limit = Sq::of_radius(radius);
-        self.units_within(point, radius, rows);
-        for row in rows.iter() {
-            let index = row.index();
-            let own = self.units.seats().get(index) == Some(&seat)
-                && self
-                    .units
-                    .hit_points()
-                    .get(index)
-                    .is_some_and(|hp| hp.is_alive());
-            if own {
-                return false;
-            }
         }
-        let tables = [
-            (
-                self.structures.seats(),
-                self.structures.hit_points(),
-                self.structures.positions(),
-            ),
-            (
-                self.beacons.seats(),
-                self.beacons.hit_points(),
-                self.beacons.positions(),
-            ),
-        ];
-        for (seats, hps, positions) in tables {
-            for ((owner, hp), at) in seats.iter().zip(hps).zip(positions) {
-                if *owner == seat && hp.is_alive() && Sq::between(point, *at) <= limit {
-                    return false;
-                }
-            }
-        }
-        !self.own_wall_within(SeatId::new(seat), point, radius)
-    }
-
-    /// Whether a wall voxel `seat` owns now lies inside the ball of `radius`
-    /// around `point`, voxel centres tested against the squared radius.
-    fn own_wall_within(&self, seat: SeatId, point: [Fx; 3], radius: Fx) -> bool {
-        let reach = radius.floor_voxels().saturating_add(1);
-        let [cx, cy, cz] = voxel_of(point);
-        let limit = Sq::of_radius(radius);
-        let mut dz = -reach;
-        while dz <= reach {
-            let mut dy = -reach;
-            while dy <= reach {
-                let mut dx = -reach;
-                while dx <= reach {
-                    let at = [
-                        cx.saturating_add(dx),
-                        cy.saturating_add(dy),
-                        cz.saturating_add(dz),
-                    ];
-                    dx = dx.saturating_add(1);
-                    let built_by_seat = self
-                        .voxels
-                        .get(at)
-                        .and_then(Material::wall_of)
-                        .is_some_and(|(builder, _)| builder == seat);
-                    if !built_by_seat {
-                        continue;
-                    }
-                    let Some(centre) = voxel_point(at) else {
-                        continue;
-                    };
-                    if Sq::between(point, centre) <= limit && self.wall_owner(at) == Some(seat) {
-                        return true;
-                    }
-                }
-                dy = dy.saturating_add(1);
-            }
-            dz = dz.saturating_add(1);
-        }
-        false
-    }
-
-    /// How many live enemy assets of `seat`'s, each in the seat's sight, lie
-    /// inside a splash of `radius` at `point`: a clump is what the seat can
-    /// see of one.
-    fn enemies_in_splash(&self, seat: u8, point: [Fx; 3], radius: Fx, rows: &mut Vec<Row>) -> u32 {
-        let enemy = |owner: u8| SeatId::new(owner).is_some() && owner != seat;
-        let limit = Sq::of_radius(radius);
-        let mut count: u32 = 0;
-        self.units_within(point, radius, rows);
-        for row in rows.iter() {
-            let index = row.index();
-            let hostile = self
-                .units
-                .seats()
-                .get(index)
-                .is_some_and(|owner| enemy(*owner))
-                && self
-                    .units
-                    .hit_points()
-                    .get(index)
-                    .is_some_and(|hp| hp.is_alive())
-                && self
-                    .units
-                    .positions()
-                    .get(index)
-                    .is_some_and(|at| self.seen_by(seat, *at));
-            if hostile {
-                count = count.saturating_add(1);
-            }
-        }
-        let tables = [
-            (
-                self.structures.seats(),
-                self.structures.hit_points(),
-                self.structures.positions(),
-            ),
-            (
-                self.beacons.seats(),
-                self.beacons.hit_points(),
-                self.beacons.positions(),
-            ),
-        ];
-        for (seats, hps, positions) in tables {
-            for ((owner, hp), at) in seats.iter().zip(hps).zip(positions) {
-                if enemy(*owner)
-                    && hp.is_alive()
-                    && Sq::between(point, *at) <= limit
-                    && self.seen_by(seat, *at)
-                {
-                    count = count.saturating_add(1);
-                }
-            }
-        }
-        count
     }
 
     /// The weapon an armament fires, from the rules table.
@@ -1863,12 +2684,13 @@ impl World {
         let mut rows = core::mem::take(&mut self.splash_rows);
         let mut at: usize = 0;
         while at < self.shells.len() {
-            let (Some(aim), Some(lands), Some(seat), Some(firer), Some(weapon)) = (
+            let (Some(aim), Some(lands), Some(seat), Some(firer), Some(weapon), Some(fired_at)) = (
                 self.shells.aims().get(at).copied(),
                 self.shells.lands_at().get(at).copied(),
                 self.shells.seats().get(at).copied(),
                 self.shells.firers().get(at).copied(),
                 self.shells.weapons().get(at).copied(),
+                self.shells.fired_at().get(at).copied(),
             ) else {
                 break;
             };
@@ -1884,7 +2706,7 @@ impl World {
                 self.combat.drop(CombatDrop::UnknownWeapon);
                 continue;
             };
-            self.splash_damage(
+            let own = self.splash_damage(
                 aim,
                 shell.splash(),
                 damage,
@@ -1892,6 +2714,42 @@ impl World {
                 Some(AssetId::new(firer)),
                 &mut rows,
             );
+            // A shell fired on a challenge passes it only if its blast held
+            // none of its seat's own (M5; `study.md` section 3.3).
+            if let Some(pending) = self.study.take_pending(tick, firer, fired_at)
+                && own == 0
+            {
+                self.study.file_challenge(
+                    pending.beacon,
+                    crate::study::CreditRow {
+                        machine: pending.firer,
+                        stranger: pending.stranger,
+                    },
+                );
+            }
+            // A blast that holds its own seat's assets is told, once a shell
+            // (decisions-log item 301 (4)): the recap and the friendly-fire
+            // memo count it.
+            if own > 0 {
+                self.emit(
+                    self.tick,
+                    Emission::of(EventKind::BlastHitOwn)
+                        .seat(SeatId::new(seat))
+                        .subject(AssetId::new(firer))
+                        .at(Position::from_array(aim))
+                        .value(i64::from(own) | (i64::from(weapon) << 16)),
+                );
+                if let Some((home, machine)) = self.mount_of(AssetId::new(firer)) {
+                    let told = crate::events::OwnFire {
+                        card: 0,
+                        reading: None,
+                        target_kind: 0,
+                        own,
+                        machine,
+                    };
+                    self.tell_own_fire(home, seat, aim, told);
+                }
+            }
             let blast = VoxelEdit::Crater {
                 centre: voxel_of(aim),
                 radius: i32::from(shell.crater_radius_voxels),
@@ -1930,14 +2788,18 @@ impl World {
         source: Option<AssetId>,
     ) {
         let mut rows = core::mem::take(&mut self.splash_rows);
-        self.splash_damage(point, radius, amount, by, source, &mut rows);
+        // A charge's blast hitting its carrier's own seat is the charge's
+        // own word (`charge_blew`), not a gun's.
+        let _own = self.splash_damage(point, radius, amount, by, source, &mut rows);
         rows.clear();
         self.splash_rows = rows;
     }
 
     /// File one order for every live asset inside a splash: units, then
     /// structures (a ruin among them), then beacons, each in row order, the
-    /// firer's own seat included (spec section 9's friendly fire).
+    /// firer's own seat included (spec section 9's friendly fire). Answers how
+    /// many of the assets it filed an order for are `by`'s own, at most a
+    /// `u16`'s worth (every table's room is below it).
     fn splash_damage(
         &mut self,
         point: [Fx; 3],
@@ -1946,7 +2808,8 @@ impl World {
         by: SeatId,
         source: Option<AssetId>,
         rows: &mut Vec<Row>,
-    ) {
+    ) -> u16 {
+        let mut own: u16 = 0;
         let limit = Sq::of_radius(radius);
         let room = self.rooms.damage.saturating_mul(2);
         self.units_within(point, radius, rows);
@@ -1962,6 +2825,9 @@ impl World {
                 continue;
             };
             if alive {
+                if self.units.seats().get(row.index()) == Some(&by.raw()) {
+                    own = own.saturating_add(1);
+                }
                 self.splash_order(DamageTarget::Unit(id), amount, by, source, room);
             }
         }
@@ -1982,6 +2848,9 @@ impl World {
                     .get(row.index())
                     .is_some_and(|at| Sq::between(point, *at) <= limit);
             if let (true, Some(id)) = (hit, self.structures.id_of(row)) {
+                if self.structures.seats().get(row.index()) == Some(&by.raw()) {
+                    own = own.saturating_add(1);
+                }
                 self.splash_order(DamageTarget::Structure(id), amount, by, source, room);
             }
         }
@@ -2002,9 +2871,13 @@ impl World {
                     .get(row.index())
                     .is_some_and(|at| Sq::between(point, *at) <= limit);
             if let (true, Some(id)) = (hit, self.beacons.id_of(row)) {
+                if self.beacons.seats().get(row.index()) == Some(&by.raw()) {
+                    own = own.saturating_add(1);
+                }
                 self.splash_order(DamageTarget::Beacon(id), amount, by, source, room);
             }
         }
+        own
     }
 
     fn splash_order(
@@ -2700,6 +3573,13 @@ impl World {
             return;
         }
         self.count_loss(seat);
+        let holder = match target {
+            DamageTarget::Unit(_) => self.holder_of_unit_row(index),
+            DamageTarget::Structure(_) => self.holder_of_structure_row(index),
+            DamageTarget::Beacon(_) => None,
+        };
+        let in_touch = crate::sight::speaks_for(holder, seat);
+        self.note_fallen(seat, asset, kind_id, at, (holder, in_touch));
         let salvage = crate::economy::percent_of(cost, self.rules.combat().salvage_percent);
         if salvage.raw() > 0 {
             self.leave_wreck(at, salvage);
@@ -2815,9 +3695,17 @@ impl World {
     #[must_use]
     pub fn wall_owner(&self, at: [i32; 3]) -> Option<SeatId> {
         let (builder, _) = self.voxels.get(at)?.wall_of()?;
-        let point = voxel_point(at)?;
+        self.wall_is_held(builder, at).then_some(builder)
+    }
+
+    /// Whether a wall `builder` raised at `at` is still its own: inside the
+    /// sphere of one of its living beacons.
+    pub(crate) fn wall_is_held(&self, builder: SeatId, at: [i32; 3]) -> bool {
+        let Some(point) = voxel_point(at) else {
+            return false;
+        };
         let beacons = &self.beacons;
-        let owned = beacons
+        beacons
             .seats()
             .iter()
             .zip(beacons.hit_points())
@@ -2838,8 +3726,7 @@ impl World {
                         point,
                     )
                 }
-            });
-        owned.then_some(builder)
+            })
     }
 
     /// An asset's threat (decision 12): its weapon's damage per second from
@@ -3032,4 +3919,147 @@ fn voxel_point(at: [i32; 3]) -> Option<[Fx; 3]> {
         Fx::from_voxels(i16::try_from(y).ok()?),
         Fx::from_voxels(i16::try_from(z).ok()?),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{near_segment, walk_reach};
+    use crate::math::fixed::Fx;
+    use crate::pathing::StepCosts;
+
+    fn at(x: i16, y: i16) -> [Fx; 3] {
+        [Fx::from_voxels(x), Fx::from_voxels(y), Fx::ZERO]
+    }
+
+    /// The clear line's test against a second derivation, on a grid of
+    /// whole voxels: the distance to the segment's line through the 2D cross
+    /// product (|offset × line|² ≤ w²|line|²) between the ends, and the
+    /// distance to the nearer end past them.
+    #[test]
+    fn near_segment_agrees_with_the_cross_product_on_a_grid() {
+        let ends = [
+            ((0, 0), (8, 3)),
+            ((2, 5), (-6, -1)),
+            ((0, 0), (0, 0)),
+            ((3, -4), (3, 9)),
+        ];
+        for ((fx, fy), (tx, ty)) in ends {
+            for width in 1..=3_i16 {
+                for px in -8..=12_i16 {
+                    for py in -8..=12_i16 {
+                        let (lx, ly) = (i64::from(tx - fx), i64::from(ty - fy));
+                        let (ox, oy) = (i64::from(px - fx), i64::from(py - fy));
+                        let w2 = i64::from(width) * i64::from(width);
+                        let along = ox * lx + oy * ly;
+                        let length2 = lx * lx + ly * ly;
+                        let expected = if length2 == 0 {
+                            ox * ox + oy * oy <= w2
+                        } else if along <= 0 {
+                            false
+                        } else if along >= length2 {
+                            let (bx, by) = (i64::from(px - tx), i64::from(py - ty));
+                            bx * bx + by * by <= w2
+                        } else {
+                            let cross = ox * ly - oy * lx;
+                            cross * cross <= w2 * length2
+                        };
+                        assert_eq!(
+                            near_segment(
+                                at(fx, fy),
+                                at(tx, ty),
+                                at(px, py),
+                                Fx::from_voxels(width)
+                            ),
+                            expected,
+                            "from ({fx}, {fy}) to ({tx}, {ty}), point ({px}, {py}), width {width}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// The widest coordinates a place can hold neither overflow nor panic.
+    #[test]
+    fn near_segment_holds_at_the_extremes() {
+        let low = [Fx::from_raw(i32::MIN); 3];
+        let high = [Fx::from_raw(i32::MAX); 3];
+        assert!(!near_segment(low, high, low, Fx::from_voxels(1)));
+        assert!(!near_segment(low, low, high, Fx::from_raw(i32::MAX)));
+        assert!(near_segment(high, low, [Fx::ZERO; 3], Fx::from_voxels(1)));
+    }
+
+    /// The shipped step costs, 10 square, 14 diagonal and 4 a climb, or a
+    /// steeper climb.
+    fn costs(climb: i32) -> Option<StepCosts> {
+        Some(StepCosts::new(
+            core::num::NonZeroI32::new(10)?,
+            14,
+            climb,
+            2,
+        ))
+    }
+
+    /// A commander at 10 cost units a second over a mortar shell's longest
+    /// flight, 100 ticks: 5 voxels square at a voxel a second, the dearest
+    /// step's banked price less one (359 units, about 1.8 voxels), and the
+    /// diagonal's length over its cost: 6.864 voxels, rounded up in Q16.16.
+    #[test]
+    fn the_walk_over_a_full_flight_is_the_banked_step_and_five_seconds() {
+        let shipped = costs(4);
+        assert!(shipped.is_some());
+        assert_eq!(
+            shipped.map(|shipped| walk_reach(shipped, 10, 100)),
+            Some(Fx::from_raw(449_839))
+        );
+        // With no flight at all, what is banked is still walked.
+        assert_eq!(
+            shipped.map(|shipped| walk_reach(shipped, 10, 0)),
+            Some(Fx::from_raw(118_832))
+        );
+    }
+
+    /// The bound covers every step a walker can take: never less than the
+    /// square walk, and it grows with the flight.
+    #[test]
+    fn the_walk_covers_a_square_walk_and_grows_with_the_flight() {
+        let Some(shipped) = costs(4) else {
+            panic!("ten is no zero");
+        };
+        let mut last = walk_reach(shipped, 10, 0);
+        for ticks in 1..=200_u32 {
+            let walk = walk_reach(shipped, 10, ticks);
+            assert!(walk >= last, "never shorter for a longer flight");
+            // Square steps only: speed * ticks / (cost * TICK_HZ) voxels.
+            let square = (i64::from(ticks) * 10 * 65_536).checked_div(10 * 20);
+            assert!(
+                square.is_some_and(|square| i64::from(walk.raw()) >= square),
+                "at {ticks} ticks"
+            );
+            last = walk;
+        }
+    }
+
+    /// A walker that cannot move walks nowhere; a dear climb banks more and
+    /// buys less, and the level diagonal still sets the ratio.
+    #[test]
+    fn a_still_walker_walks_nowhere_and_the_dearest_climb_buys_least() {
+        let shipped = costs(4);
+        assert_eq!(
+            shipped.map(|shipped| walk_reach(shipped, 0, 100)),
+            Some(Fx::from_raw(0))
+        );
+        assert_eq!(
+            shipped.map(|shipped| walk_reach(shipped, -5, 100)),
+            Some(Fx::from_raw(0))
+        );
+        // The banked remainder grows with the dearest step (54 * 20 - 1).
+        let walk = costs(40).map(|steep| walk_reach(steep, 10, 100));
+        let spent: i64 = 54 * 20 - 1 + 1_000;
+        let at_least = (spent * 65_536).checked_div(10 * 20);
+        assert!(
+            walk.zip(at_least)
+                .is_some_and(|(walk, at_least)| i64::from(walk.raw()) >= at_least)
+        );
+    }
 }

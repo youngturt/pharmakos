@@ -95,6 +95,7 @@ use pharmakos_proto::gp::v1::mandate_settings::Roe;
 use pharmakos_proto::gp::v1::mine_settings::SeamChoice;
 use pharmakos_proto::gp::v1::move_step::Pace;
 use pharmakos_proto::gp::v1::on_fail::Action;
+use pharmakos_proto::gp::v1::tamper_row::Act;
 use pharmakos_proto::gp::v1::{
     Area, AttackSettings, BeaconFilter, BeaconRef, BuildTarget, Condition, DefendSettings,
     FeatureRef, Freshness, Handler, IntCompare, Location, MandateSettings, NearPlace, Playbook,
@@ -111,7 +112,7 @@ use crate::report::{
 };
 use crate::size;
 use crate::strings;
-use crate::walk::{self, AreaOf, Carrier, List, Slot, Visit};
+use crate::walk::{self, AreaOf, Carrier, Holder, List, Slot, Visit};
 use pharmakos_proto::json::grammar::Said;
 
 use std::collections::BTreeMap;
@@ -248,19 +249,36 @@ fn budget(playbook: &Playbook, limits: &Limits, out: &mut Builder) {
 /// sim compiles (`E0115`, the ceiling the sim's own `MAX_ROTE_CARDS`), a rote
 /// for a machine that runs none (`E0516`), a card that reads what its
 /// machine's sensor does not read (`E0522`, by the sim's own
-/// `rote::off_the_sensor`, as `PlanError::OffTheSensor`), and a turn that
-/// names no tower (`E0101`). The turn's rotation and its tower's place on the map are the
-/// semantic stage's (`E0505`, `E0402`).
+/// `rote::off_the_sensor`, as `PlanError::OffTheSensor`), a card that marks
+/// what the network marked or fires at an unconfirmed contact (`E0531`,
+/// [`misuses_a_mark`]), a card that does anything but mark an enemy structure
+/// in sight (`E0532`, [`acts_on_a_structure`]), and a turn that
+/// names no tower (`E0101`), and a reline that names no House (`E0101`) or
+/// no line (`E0524`; M5). The turn's rotation and its tower's place on the
+/// map, and the House's, are the semantic stage's (`E0505`, `E0402`).
 fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out: &mut Builder) {
-    if install.rote.is_none() && install.turn.is_none() {
-        out.emit(Diag::new("E0101", at).arg("what", "`rote` or `turn`"));
+    if install.rote.is_none() && install.turn.is_none() && install.reline.is_none() {
+        out.emit(Diag::new("E0101", at).arg("what", "`rote`, `turn` or `reline`"));
         return;
+    }
+    if let Some(reline) = install.reline.as_ref() {
+        let reline_at = pointer::child(at, "reline");
+        if reline.house.is_none() {
+            out.emit(
+                Diag::new("E0101", pointer::child(&reline_at, "house")).arg("what", "`house`"),
+            );
+        }
+        if reline.line == 0 {
+            out.emit(
+                Diag::new("E0524", pointer::child(&reline_at, "line"))
+                    .arg("why", "a reline names the line it sets"),
+            );
+        }
     }
     if let Some(rote) = install.rote.as_ref() {
         let rote_at = pointer::child(at, "rote");
-        let kind = pharmakos_sim::tables::StructureKind::from_blueprint_id(&rote.machine)
-            .filter(|&kind| pharmakos_sim::rote::runs_a_rote(kind));
-        if kind.is_none() {
+        let machine = pharmakos_sim::rote::Machine::from_wire(&rote.machine);
+        if machine.is_none() {
             out.emit(
                 Diag::new("E0516", pointer::child(&rote_at, "machine"))
                     .arg_text("id", &rote.machine),
@@ -287,8 +305,8 @@ fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out:
                     Diag::new("E0111", pointer::child(&here, "when")).arg("field", "reading"),
                 ),
                 Some(when) => {
-                    if let (Some(kind), Some(reading)) = (kind, when.reading)
-                        && let Some(unread) = pharmakos_sim::rote::off_the_sensor(kind, reading)
+                    if let (Some(machine), Some(reading)) = (machine, when.reading)
+                        && let Some(unread) = pharmakos_sim::rote::off_the_sensor(machine, reading)
                     {
                         let at = pointer::child(&here, "when");
                         // The twin says the same thing on the machine's own
@@ -314,7 +332,10 @@ fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out:
                 }
                 Some(act) if act.action.is_none() => out
                     .emit(Diag::new("E0111", pointer::child(&here, "act")).arg("field", "action")),
-                Some(_) => {}
+                Some(_) => {
+                    misuses_a_mark(&here, (machine, &rote.machine), card, out);
+                    acts_on_a_structure(&here, &rote.machine, card, out);
+                }
             }
         }
     }
@@ -329,6 +350,92 @@ fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out:
             .arg("what", "`tower`"),
         );
     }
+}
+
+/// `E0532`: a card that does anything but mark an enemy structure in its
+/// machine's sight (M7; `sensing.md`, section 4.1), by the sim's own
+/// `rote::Card::acts_on_a_structure`, as `PlanError::ActsOnAStructure`. A card
+/// the sim cannot map is another code's. The Fix keeps the reading the player
+/// picked and makes the card a mark card.
+fn acts_on_a_structure(
+    here: &str,
+    spelt: &str,
+    card: &pharmakos_proto::gp::v1::Card,
+    out: &mut Builder,
+) {
+    let Ok(card) = pharmakos_sim::rote::card_of(card) else {
+        return;
+    };
+    if !card.acts_on_a_structure() {
+        return;
+    }
+    let act_at = pointer::child(here, "act");
+    let mark = Json::Object(vec![(
+        pharmakos_sim::rote::Act::Mark.wire_name().to_owned(),
+        Json::Object(Vec::new()),
+    )]);
+    out.emit(
+        Diag::new("E0532", act_at.clone())
+            .arg_text("id", spelt)
+            .arg("act", card.act.wire_name())
+            .fix(
+                strings::FIX_MARK_THE_STRUCTURE,
+                patch_replace(&act_at, &mark),
+                Applicability::MaybeIncorrect,
+            ),
+    );
+}
+
+/// `E0531`: a card that marks what the network marked, or fires at an
+/// unconfirmed contact (M6; `study.md`, section 3.7), by the sim's own
+/// `rote::Card::misuses_a_mark`, as `PlanError::MisusesAMark`. A card the sim
+/// cannot map is another code's. The Fix keeps what the player picked: a mark
+/// card reads the stranger its own sensor finds, and a fire card keeps its
+/// reading and holds.
+fn misuses_a_mark(
+    here: &str,
+    (machine, spelt): (Option<pharmakos_sim::rote::Machine>, &str),
+    card: &pharmakos_proto::gp::v1::Card,
+    out: &mut Builder,
+) {
+    use pharmakos_sim::rote::{Act, Reading};
+    let Ok(card) = pharmakos_sim::rote::card_of(card) else {
+        return;
+    };
+    if !card.misuses_a_mark() {
+        return;
+    }
+    let arm = |name: &str| Json::Object(vec![(name.to_owned(), Json::Object(Vec::new()))]);
+    let act_at = pointer::child(here, "act");
+    let diag = Diag::new("E0531", act_at.clone())
+        .arg_text("id", spelt)
+        .arg("act", card.act.wire_name())
+        .arg("reading", card.when.wire_name());
+    let diag = if card.act == Act::Mark {
+        // A machine this build does not know has no sensor to read (`E0516`).
+        let own = machine.map(|machine| {
+            if machine.reads(Reading::UnansweredInArc) {
+                Reading::UnansweredInArc
+            } else {
+                Reading::UnansweredInReach
+            }
+        });
+        match own {
+            Some(own) => diag.fix(
+                strings::FIX_MARK_WHAT_ITS_SENSOR_FINDS,
+                patch_replace(&pointer::child(here, "when"), &arm(own.wire_name())),
+                Applicability::MaybeIncorrect,
+            ),
+            None => diag,
+        }
+    } else {
+        diag.fix(
+            strings::FIX_HOLD_FIRE_ON_IT,
+            patch_replace(&act_at, &arm(Act::HoldFire.wire_name())),
+            Applicability::MaybeIncorrect,
+        )
+    };
+    out.emit(diag);
 }
 
 /// `E0113`: more handlers than the sim compiles (decisions-log item 145 (5)).
@@ -388,6 +495,42 @@ fn walk_route_entry(entry: &Step, at: &str, out: &mut Builder) {
     walk_action(kind, at, out);
 }
 
+/// A Build target's removal names its anchor's place, and a cable's names
+/// two different Stakes of the seat's own (S4's slice 3).
+fn remove_build_target_row(
+    remove: &pharmakos_proto::gp::v1::RemoveBuildTargetRow,
+    row_at: &str,
+    out: &mut Builder,
+) {
+    let anchor_at = pointer::child(&pointer::child(row_at, "remove_build_target"), "anchor");
+    match remove.anchor.as_ref() {
+        None => out.emit(Diag::new("E0101", anchor_at).arg("what", "`anchor`")),
+        Some(anchor) if anchor.place.is_none() => {
+            out.emit(Diag::new("E0111", anchor_at).arg("field", "place"));
+        }
+        Some(_) => {}
+    }
+    // A cable to remove is named by its two Stakes (S4's slice 3).
+    if let (Some(far), Some(anchor)) = (remove.cable_to.as_ref(), remove.anchor.as_ref())
+        && anchor.place.is_some()
+    {
+        let near = match anchor.place.as_ref() {
+            Some(location::Place::BeaconAnchor(beacon)) => own_stake(beacon),
+            _ => Err(strings::CABLE_ANCHOR_NOT_A_STAKE),
+        };
+        let removal_at = pointer::child(row_at, "remove_build_target");
+        let why = match (near, own_stake(far)) {
+            (Err(why), _) => Some(("anchor", why)),
+            (_, Err(why)) => Some(("cable_to", why)),
+            (Ok(near), Ok(far)) if near == far => Some(("cable_to", strings::CABLE_ONE_STAKE)),
+            (Ok(_), Ok(_)) => None,
+        };
+        if let Some((field, why)) = why {
+            out.emit(Diag::new("E0519", pointer::child(&removal_at, field)).arg("why", why));
+        }
+    }
+}
+
 /// An interface step's shape: the beacon it visits and each row's required
 /// blocks ([`walk_action`]).
 fn check_interface(
@@ -431,39 +574,7 @@ fn check_interface(
                 }
             }
             Some(interface_row::Row::RemoveBuildTarget(remove)) => {
-                let anchor_at =
-                    pointer::child(&pointer::child(&row_at, "remove_build_target"), "anchor");
-                match remove.anchor.as_ref() {
-                    None => out.emit(Diag::new("E0101", anchor_at).arg("what", "`anchor`")),
-                    Some(anchor) if anchor.place.is_none() => {
-                        out.emit(Diag::new("E0111", anchor_at).arg("field", "place"));
-                    }
-                    Some(_) => {}
-                }
-                // A cable to remove is named by its two Stakes (S4's slice 3).
-                if let (Some(far), Some(anchor)) =
-                    (remove.cable_to.as_ref(), remove.anchor.as_ref())
-                    && anchor.place.is_some()
-                {
-                    let near = match anchor.place.as_ref() {
-                        Some(location::Place::BeaconAnchor(beacon)) => own_stake(beacon),
-                        _ => Err(strings::CABLE_ANCHOR_NOT_A_STAKE),
-                    };
-                    let removal_at = pointer::child(&row_at, "remove_build_target");
-                    let why = match (near, own_stake(far)) {
-                        (Err(why), _) => Some(("anchor", why)),
-                        (_, Err(why)) => Some(("cable_to", why)),
-                        (Ok(near), Ok(far)) if near == far => {
-                            Some(("cable_to", strings::CABLE_ONE_STAKE))
-                        }
-                        (Ok(_), Ok(_)) => None,
-                    };
-                    if let Some((field, why)) = why {
-                        out.emit(
-                            Diag::new("E0519", pointer::child(&removal_at, field)).arg("why", why),
-                        );
-                    }
-                }
+                remove_build_target_row(remove, &row_at, out);
             }
             Some(interface_row::Row::InstallRote(install)) => {
                 install_row(&pointer::child(&row_at, "install_rote"), install, out);
@@ -493,6 +604,20 @@ fn check_interface(
                     );
                 }
             }
+            // A kin-tag row says on or off; the sim's compile refuses one
+            // that says neither (M5's `study1k`).
+            Some(interface_row::Row::SetKinTag(kin_tag)) => {
+                if kin_tag.tagging == 0 {
+                    out.emit(
+                        Diag::new("E0111", pointer::child(&row_at, "set_kin_tag"))
+                            .arg("field", "tagging"),
+                    );
+                }
+            }
+            Some(interface_row::Row::Tamper(tamper)) => {
+                let alone = interface.rows.len() == 1;
+                tamper_row(&pointer::child(&row_at, "tamper"), tamper, alone, out);
+            }
             Some(
                 interface_row::Row::SetMandate(_)
                 | interface_row::Row::SetMandateSettings(_)
@@ -500,6 +625,37 @@ fn check_interface(
                 | interface_row::Row::Recycle(_),
             ) => {}
         }
+    }
+}
+
+/// A `tamper` row's shape (M6's `tamp0`; `gp.v1.TamperRow`), as the sim's
+/// compile refuses it: alone in its step (`E0528`), its act named (`E0111`),
+/// and the machine named where the act strips one (`E0101`) and not where it
+/// strips the whole Stake (`E0530`). An act this build does not name is the
+/// enum check's (`E0018`).
+fn tamper_row(
+    at: &str,
+    tamper: &pharmakos_proto::gp::v1::TamperRow,
+    alone: bool,
+    out: &mut Builder,
+) {
+    if !alone {
+        out.emit(Diag::new("E0528", at));
+    }
+    match Act::try_from(tamper.act) {
+        Ok(Act::Unspecified) => out.emit(Diag::new("E0111", at).arg("field", "act")),
+        Ok(Act::StripMachine) if tamper.machine.is_none() => {
+            out.emit(Diag::new("E0101", pointer::child(at, "machine")).arg("what", "`machine`"));
+        }
+        Ok(Act::StripStake) if tamper.machine.is_some() => {
+            let machine_at = pointer::child(at, "machine");
+            out.emit(Diag::new("E0530", machine_at.clone()).fix(
+                strings::FIX_DROP_THE_MACHINE,
+                patch_remove(&machine_at),
+                Applicability::MaybeIncorrect,
+            ));
+        }
+        Ok(Act::StripMachine | Act::StripStake) | Err(_) => {}
     }
 }
 
@@ -761,6 +917,21 @@ impl Visit for Sites<'_> {
                 .emit(Diag::new("E0111", anchor_at).arg("field", "place")),
             Some(_) => {}
         }
+        // M5: a line is a Proving House target's alone, and every one names
+        // its line (`PlanError::HouseLine`). An unknown line's number is the
+        // enum check's (`E0018`).
+        let house = target.blueprint_id == "proving_house";
+        if house && target.line == 0 {
+            self.out.emit(
+                Diag::new("E0524", pointer::child(at, "line"))
+                    .arg("why", "a `proving_house` target names its `line`"),
+            );
+        } else if !house && target.line != 0 && !target.blueprint_id.is_empty() {
+            self.out.emit(
+                Diag::new("E0524", pointer::child(at, "line"))
+                    .arg("why", "only a `proving_house` target names a `line`"),
+            );
+        }
         // The one blueprint laid between two Stakes (S4's slice 3).
         if crate::blueprints::joins_two_stakes(&target.blueprint_id) {
             self.cable_target(at, target);
@@ -796,7 +967,13 @@ impl Visit for Sites<'_> {
         );
     }
 
-    fn mandate(&mut self, at: &str, settings: &MandateSettings, carrier: Carrier) {
+    fn mandate(
+        &mut self,
+        at: &str,
+        settings: &MandateSettings,
+        carrier: Carrier,
+        _holder: Holder<'_>,
+    ) {
         // A `set_mandate_settings` row edits the current mandate: a field it
         // leaves out is one it does not write, not one it sets to the default,
         // and writing the default out would add a field the sim charges for.
@@ -1123,9 +1300,9 @@ impl Sites<'_> {
     /// alone can judge them. Requiredness follows the carrier, as
     /// [`Sites::defend`] says.
     ///
-    /// Whether a target named by its handle is the seat's own, and whether it
-    /// was seen recently enough, read the view, and are the semantics stage's
-    /// (`E0414`, `E0418`).
+    /// Whether a target named by its handle is the seat's own, and whether and
+    /// how long ago it was seen, read the view, and are the semantics stage's
+    /// (`E0414`, `E0418`, `W0720`).
     fn attack(&mut self, at: &str, attack: &AttackSettings, carrier: Carrier) {
         if *attack == AttackSettings::default() {
             return;

@@ -28,14 +28,21 @@ const SOURCES: &[&str] = &[
     "src/candidates.rs",
     "src/compose.rs",
     "src/doctrine.rs",
+    "src/draft.rs",
     "src/easy.rs",
+    "src/guns.rs",
+    "src/house.rs",
     "src/lib.rs",
     "src/network.rs",
     "src/playbook.rs",
     "src/price.rs",
+    "src/reads.rs",
     "src/safe.rs",
     "src/sentry.rs",
+    "src/site.rs",
     "src/situation.rs",
+    "src/surety.rs",
+    "src/tamper.rs",
     "src/tuning.rs",
     "src/wire.rs",
 ];
@@ -95,6 +102,31 @@ const SIM_FIXTURES: &[(&str, &str)] = &[
         "plant_charge_directly",
         "a charge is planted by its carrier",
     ),
+    (
+        "doubt_directly",
+        "a Stake falls in doubt by a mark against it",
+    ),
+    (
+        "strip_directly",
+        "a machine is stripped by a commander's work",
+    ),
+    (
+        "set_unit_hp_directly",
+        "hit points move by damage and repair alone",
+    ),
+    ("lay_cable_directly", "cable is laid by drones"),
+    (
+        "add_cable_target_directly",
+        "a cable target is written on site, by a visit",
+    ),
+    (
+        "add_house_target_directly",
+        "a Build target is written on site, by a visit",
+    ),
+    ("post_mark_directly", "a mark is passed over a live link"),
+    ("press_directly", "a Stake is pressed on site, by a visit"),
+    ("scan_directly", "a Stake is scanned on site, by a visit"),
+    ("set_kin_tag_directly", "a machine's mark is its beacon's"),
 ];
 
 fn crate_root() -> PathBuf {
@@ -298,6 +330,22 @@ const POLICY: &str = "a refused or unreadable answer is a plan, candidate or pro
 const KEPT_FALLBACKS: &[(&str, &str, usize, &str)] = &[
     (
         "src/easy.rs",
+        "Ok(_) | Err(_) => None,",
+        1,
+        "a network that writes no vouch for its partner, or has no step, vouches for no Stake \
+         this round, so the pledge counts every Stake it would cover: the network's `Err` says \
+         why there is none and `seal_with_the_rest` keeps it as the round's `NetworkRound` \
+         (M4's `sur3`)",
+    ),
+    (
+        "src/easy.rs",
+        "if let Ok(guns) = guns {",
+        1,
+        "the round's guns with no step add no operation: their `Err` says why there is none, and \
+         `seal_with_the_rest` keeps it as the round's `GunsRound` (M3's `site`)",
+    ),
+    (
+        "src/easy.rs",
         "why_card: offered.and_then(card).unwrap_or_default(),",
         1,
         "a suggestion no card of the doctrine gave names no card, which \
@@ -368,28 +416,25 @@ const KEPT_FALLBACKS: &[(&str, &str, usize, &str)] = &[
     ),
     (
         "src/easy.rs",
-        ".is_ok_and(|answer| bool_of(&answer, \"accepted\") == Ok(true))",
+        "offer(wire, door, text).is_ok_and(|offered| offered.taken)",
         1,
-        "only an answer that reads `accepted: true` is an acceptance",
+        "an offer refused or unread is not taken, and the round falls back as a refused seal \
+         always has; the wire keeps the first refusal no round plans for, which a draft says as \
+         `Undrafted::Refused` (M4's `draft1`)",
+    ),
+    (
+        "src/safe.rs",
+        "let qualifies = verified.is_ok_and(|answer| {",
+        1,
+        "only a verify that answers `qualifies: true` qualifies the filled safe playbook; any \
+         other answer files the template as written, the stated fallback",
     ),
     ("src/easy.rs", ".ok()?;", 2, POLICY),
-    (
-        "src/easy.rs",
-        "if bool_of(report, \"qualifies\").ok()? {",
-        1,
-        POLICY,
-    ),
     (
         "src/easy.rs",
         "if let Ok(situation) = read {",
         1,
         "the refusal is kept in `refused` one line before",
-    ),
-    (
-        "src/easy.rs",
-        "let next = if let Some(json_patch) = machine_fix(report).ok()? {",
-        1,
-        POLICY,
     ),
     (
         "src/easy.rs",
@@ -420,6 +465,20 @@ const KEPT_FALLBACKS: &[(&str, &str, usize, &str)] = &[
         "let index = token.parse::<usize>().ok()?;",
         1,
         "RFC 6901: an array token that is not an index names nothing",
+    ),
+    (
+        "src/easy.rs",
+        "(spire.as_ref(), sentry, house.as_ref().ok()),",
+        1,
+        "the House's reason not to build is the round's, kept beside it \
+         (`crate::house::funded`); composing funds only a House to build",
+    ),
+    (
+        "src/house.rs",
+        "if let Ok(stake) = stake_for(situation, tuning, card) {",
+        1,
+        "the round tells the first card's reason, in the doctrine's order; a later \
+         card is read only for a House the first did not place",
     ),
     (
         "src/safe.rs",
@@ -487,6 +546,7 @@ const NEEDLES: &[&str] = &[
     "let Ok(",
     "Err(_) =>",
     "== Ok(",
+    "is_ok_and(",
 ];
 
 /// Every needle's line in the crate's shipped code, as `(file, the line)`.

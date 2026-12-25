@@ -562,8 +562,20 @@
         },
         "cable_to": {
           "$ref": "#/$defs/BeaconRef"
+        },
+        "line": {
+          "$ref": "#/$defs/BuildTarget.Line"
         }
       }
+    },
+    "BuildTarget.Line": {
+      "type": "string",
+      "description": "`gp.v1.BuildTarget.Line`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "LINE_UNSPECIFIED",
+        "JUDGEMENT",
+        "KIN"
+      ]
     },
     "Card": {
       "type": "object",
@@ -2710,7 +2722,33 @@
       "type": "object",
       "description": "gp.v1.Fire",
       "additionalProperties": false,
-      "properties": {}
+      "properties": {
+        "check": {
+          "$ref": "#/$defs/Fire.Check"
+        },
+        "choose": {
+          "$ref": "#/$defs/Fire.Chooser"
+        }
+      }
+    },
+    "Fire.Check": {
+      "type": "string",
+      "description": "`gp.v1.Fire.Check`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "CHECK_UNSPECIFIED",
+        "CLEAR_LINE",
+        "CLEAR_BLAST"
+      ]
+    },
+    "Fire.Chooser": {
+      "type": "string",
+      "description": "`gp.v1.Fire.Chooser`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "CHOOSER_UNSPECIFIED",
+        "FURTHEST_FROM_OWN",
+        "NEAREST_MY_STAKE",
+        "MARKED_FIRST"
+      ]
     },
     "Freshness": {
       "type": "object",
@@ -2815,6 +2853,9 @@
         },
         "mandate": {
           "$ref": "#/$defs/MandateSettings"
+        },
+        "kin_tag": {
+          "$ref": "#/$defs/KinTagRow.Tagging"
         }
       }
     },
@@ -2828,6 +2869,22 @@
         },
         "turn": {
           "$ref": "#/$defs/InstallRoteRow.Turn"
+        },
+        "reline": {
+          "$ref": "#/$defs/InstallRoteRow.Reline"
+        }
+      }
+    },
+    "InstallRoteRow.Reline": {
+      "type": "object",
+      "description": "gp.v1.InstallRoteRow.Reline",
+      "additionalProperties": false,
+      "properties": {
+        "house": {
+          "$ref": "#/$defs/Voxel"
+        },
+        "line": {
+          "$ref": "#/$defs/BuildTarget.Line"
         }
       }
     },
@@ -2904,6 +2961,12 @@
         },
         "recycle_structure": {
           "$ref": "#/$defs/RecycleStructureRow"
+        },
+        "set_kin_tag": {
+          "$ref": "#/$defs/KinTagRow"
+        },
+        "tamper": {
+          "$ref": "#/$defs/TamperRow"
         }
       },
       "allOf": [
@@ -2982,6 +3045,22 @@
         {
           "not": {
             "required": [
+              "set_mandate",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "set_mandate",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_mandate_settings",
               "set_priority"
             ]
@@ -3046,6 +3125,22 @@
         {
           "not": {
             "required": [
+              "set_mandate_settings",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "set_mandate_settings",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_priority",
               "recycle"
             ]
@@ -3102,6 +3197,22 @@
         {
           "not": {
             "required": [
+              "set_priority",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "set_priority",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "recycle",
               "add_build_target"
             ]
@@ -3150,6 +3261,22 @@
         {
           "not": {
             "required": [
+              "recycle",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "recycle",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "add_build_target",
               "remove_build_target"
             ]
@@ -3190,6 +3317,22 @@
         {
           "not": {
             "required": [
+              "add_build_target",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "add_build_target",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "remove_build_target",
               "queue_structure"
             ]
@@ -3222,6 +3365,22 @@
         {
           "not": {
             "required": [
+              "remove_build_target",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "remove_build_target",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "queue_structure",
               "install_rote"
             ]
@@ -3246,6 +3405,22 @@
         {
           "not": {
             "required": [
+              "queue_structure",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "queue_structure",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "install_rote",
               "press"
             ]
@@ -3262,8 +3437,64 @@
         {
           "not": {
             "required": [
+              "install_rote",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "install_rote",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "press",
               "recycle_structure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "press",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "press",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "recycle_structure",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "recycle_structure",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "set_kin_tag",
+              "tamper"
             ]
           }
         }
@@ -3294,6 +3525,25 @@
           }
         }
       }
+    },
+    "KinTagRow": {
+      "type": "object",
+      "description": "gp.v1.KinTagRow",
+      "additionalProperties": false,
+      "properties": {
+        "tagging": {
+          "$ref": "#/$defs/KinTagRow.Tagging"
+        }
+      }
+    },
+    "KinTagRow.Tagging": {
+      "type": "string",
+      "description": "`gp.v1.KinTagRow.Tagging`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "TAGGING_UNSPECIFIED",
+        "ON",
+        "OFF"
+      ]
     },
     "KwDraw": {
       "type": "object",
@@ -3892,7 +4142,9 @@
         "KIND_UNSPECIFIED",
         "VOUCH",
         "COMMISSION",
-        "STRIKE"
+        "STRIKE",
+        "UNDERWRITE",
+        "SCAN"
       ]
     },
     "ProtectedAsset": {
@@ -3960,6 +4212,15 @@
         },
         "unanswered_in_reach": {
           "$ref": "#/$defs/UnansweredInReach"
+        },
+        "stranger_in_holding": {
+          "$ref": "#/$defs/StrangerInHolding"
+        },
+        "unconfirmed_in_range": {
+          "$ref": "#/$defs/UnconfirmedInRange"
+        },
+        "structure_in_sight": {
+          "$ref": "#/$defs/StructureInSight"
         }
       },
       "allOf": [
@@ -4006,6 +4267,30 @@
         {
           "not": {
             "required": [
+              "motion_in_arc",
+              "stranger_in_holding"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "motion_in_arc",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "motion_in_arc",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "answered",
               "unanswered_in_arc"
             ]
@@ -4038,6 +4323,30 @@
         {
           "not": {
             "required": [
+              "answered",
+              "stranger_in_holding"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "answered",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "answered",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "unanswered_in_arc",
               "marked_in_range"
             ]
@@ -4062,6 +4371,30 @@
         {
           "not": {
             "required": [
+              "unanswered_in_arc",
+              "stranger_in_holding"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "unanswered_in_arc",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "unanswered_in_arc",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "marked_in_range",
               "motion_in_reach"
             ]
@@ -4078,8 +4411,104 @@
         {
           "not": {
             "required": [
+              "marked_in_range",
+              "stranger_in_holding"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "marked_in_range",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "marked_in_range",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "motion_in_reach",
               "unanswered_in_reach"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "motion_in_reach",
+              "stranger_in_holding"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "motion_in_reach",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "motion_in_reach",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "unanswered_in_reach",
+              "stranger_in_holding"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "unanswered_in_reach",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "unanswered_in_reach",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "stranger_in_holding",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "stranger_in_holding",
+              "structure_in_sight"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "unconfirmed_in_range",
+              "structure_in_sight"
             ]
           }
         }
@@ -4357,6 +4786,18 @@
         }
       }
     },
+    "StrangerInHolding": {
+      "type": "object",
+      "description": "gp.v1.StrangerInHolding",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "StructureInSight": {
+      "type": "object",
+      "description": "gp.v1.StructureInSight",
+      "additionalProperties": false,
+      "properties": {}
+    },
     "SurveySettings": {
       "type": "object",
       "description": "gp.v1.SurveySettings",
@@ -4375,6 +4816,28 @@
           "type": "boolean"
         }
       }
+    },
+    "TamperRow": {
+      "type": "object",
+      "description": "gp.v1.TamperRow",
+      "additionalProperties": false,
+      "properties": {
+        "act": {
+          "$ref": "#/$defs/TamperRow.Act"
+        },
+        "machine": {
+          "$ref": "#/$defs/Voxel"
+        }
+      }
+    },
+    "TamperRow.Act": {
+      "type": "string",
+      "description": "`gp.v1.TamperRow.Act`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "ACT_UNSPECIFIED",
+        "STRIP_MACHINE",
+        "STRIP_STAKE"
+      ]
     },
     "TemplateParameter": {
       "type": "object",
@@ -4428,6 +4891,12 @@
     "UnansweredInReach": {
       "type": "object",
       "description": "gp.v1.UnansweredInReach",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "UnconfirmedInRange": {
+      "type": "object",
+      "description": "gp.v1.UnconfirmedInRange",
       "additionalProperties": false,
       "properties": {}
     },

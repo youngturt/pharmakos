@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// autocannon.basic.jsonc: the autocannon's basic rote (M3's `gun3`;
+// decisions-log items 290 (3), 299 and 306; holdfast.md, section 12).
+//
+// What the autocannon runs where nothing was installed: one card that fires
+// on whatever moves in its reach, in any direction, out to its gun's range. A
+// raw gun fires on motion, your own units included, though under the shipped
+// rules never your own Keybearer (decisions-log item 300 (1)). Install the
+// kin-mark rote, `autocannon.kin`, at a vouched Stake to spare your own, or
+// `autocannon.stand_down` to hold its fire.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "autocannon.basic",
+  "machine": "autocannon",
+  "cards": [
+    {"label": "anything that moves", "when": {"motion_in_reach": {}}, "act": {"fire": {}}}
+  ]
+}

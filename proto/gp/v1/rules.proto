@@ -118,6 +118,17 @@ message RulesTable {
   Pathing pathing = 27;
   Licences licences = 28;
 
+  // M5's blocks (research; docs/design/study.md, sections 3.3, 3.8 and 3.9;
+  // decisions-log item 324).
+  Study study = 29;
+  Scan scan = 30;
+
+  // M6's block (tampering; docs/design/study.md, sections 3.5 and 3.9).
+  Tamper tamper = 31;
+
+  // M7's block (sensing; docs/design/sensing.md; decisions-log item 352).
+  Sensing sensing = 32;
+
   // Match structure (spec section 3; item 68).
   message Match {
     // The per-round length list, in game milliseconds, in the order the
@@ -214,6 +225,8 @@ message RulesTable {
 
     // Fog multiplier on an abstract edge, as a fraction: an unseen edge costs
     // `cost * numerator / denominator`, rounded up (item 61: cost * 3 / 2).
+    // From M7's `sense1c` it is the fog price on columns the seat has never
+    // seen, in choosing a route and in the estimate (`sensing.md`, section 5).
     // A fraction rather than a percentage because the arithmetic is integer
     // and the rounding has to be stated.
     uint32 fog_cost_numerator = 6;
@@ -296,7 +309,7 @@ message RulesTable {
     // commander hands over a short list of cards. Nothing reads it until
     // S4's slice 1 builds the row.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     int32 install_rote_ms = 11;            // 4000
 
     // The `recycle_structure` row's time (decisions-log item 249): the
@@ -307,19 +320,32 @@ message RulesTable {
     // section 6: "a vouch press on site takes a few seconds"). The sim, the
     // verifier and the operator price the row by it.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     int32 press_vouch_ms = 13;             // 3000
 
     // A commission press (`kind: COMMISSION`; S4's slice 3, holdfast.md,
     // section 6), priced as the vouch is.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     int32 press_commission_ms = 14;        // 3000
 
     // A strike press (`kind: STRIKE`; holdfast.md, section 8).
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     int32 press_strike_ms = 15;            // 3000
+
+    // An underwrite press (`kind: UNDERWRITE`; M4, surety; holdfast.md,
+    // section 7), priced as the vouch is.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    int32 press_underwrite_ms = 16;        // 3000
+
+    // Setting a beacon's kin tag on or off (`InterfaceRow.set_kin_tag`; M5's
+    // `study1k`; docs/design/study.md, section 5): a setting of the beacon,
+    // like its Quartermaster priority, and priced as that row is.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    int32 set_kin_tag_ms = 17;             // 1500
   }
 
   // The mesher's per-frame drain budget and its drain order (item 54). Read
@@ -501,7 +527,9 @@ message RulesTable {
     uint32 map_ceiling_kw = 5;                     // item 91: 190
 
     // Headroom a dormant asset needs before it may revive, so a grid on the
-    // edge does not oscillate.
+    // edge does not oscillate, weighed with the beacon lit and its guns armed.
+    // A beacon whose relighting, its guns armed, would cost the grid nothing
+    // needs none (decisions-log items 335 (1), 338 and 340).
     //
     // PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     uint32 revive_margin_kw = 6;                   // item 90: 2
@@ -556,15 +584,22 @@ message RulesTable {
     // PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     uint32 interface_range_voxels = 7;             // item 90: 4
 
-    // How far the commander sees, in voxels: everything within this radius,
-    // with no line of sight (decisions-log item 144 (4); the register's
-    // S1-34). A row beside the per-kind `vision_radius_voxels` of `UnitKind`
+    // How far the commander sees, in voxels: what stands within this radius
+    // and in its line of sight over the ground (decisions-log items 144 (4)
+    // and 351; M7's `sense1a`; the register's S1-34). A row beside the per-kind `vision_radius_voxels` of `UnitKind`
     // and `StructureKind`, because the commander is not a unit kind. S2's
     // `ids` #123 reads the row through the one sensor interface (S2's plan,
     // E10), and revision 6 set it to decision 17's proposal.
     //
     // PLACEHOLDER: tuning, decision 17's proposal — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     uint32 vision_radius_voxels = 8;               // decision 17: 10
+
+    // The commander's eye and top heights, as `UnitKind`'s rows read, here
+    // because the commander is not a unit kind (M7's `sense0`).
+    //
+    // PLACEHOLDER: eye and top heights, 1 — owner, at S4's stage demo.
+    uint32 eye_height_voxels = 9;
+    uint32 top_height_voxels = 10;
   }
 
   // Beacons (spec section 5; items 11 and 90). A placed beacon's `$` cost, HP
@@ -698,8 +733,9 @@ message RulesTable {
     uint32 draw_kw = 3;
     uint32 cost_per_second = 4;
 
-    // How far the kind sees, in voxels: everything within this radius, with
-    // no line of sight (decisions-log item 144 (4); the register's S1-34).
+    // How far the kind sees, in voxels: what stands within this radius and in
+    // its line of sight over the ground (decisions-log items 144 (4) and 351;
+    // M7's `sense1a`; the register's S1-34).
     // S2's `ids` #123 reads the rows through the one sensor interface (S2's
     // plan, E10) and deleted the sim's old constant; revision 6 set them to
     // decision 17's proposal. The marker is on `Units`.
@@ -708,6 +744,17 @@ message RulesTable {
     // The kind's gun, on an armed kind only (the raider's, in S2). Absent on
     // an unarmed kind: a drone or a scout fires at nothing.
     Weapon weapon = 6;
+
+    // How high the kind's eye stands, and how high it stands to be seen, in
+    // whole voxels above the top surface of the column it stands on
+    // (`docs/design/sensing.md`, section 2; M7's `sense0`, decisions-log item
+    // 352): a line of sight runs between one's eye and the other's top, and
+    // ground or a wall above it hides the far end (`sight::line`). The two
+    // are equal on every kind, so what sees is seen on equal heights. Each at
+    // least 1 and no more than the map's height, refused at load otherwise.
+    // Read from M7's `sense1a`. The marker is on `Units`.
+    uint32 eye_height_voxels = 7;
+    uint32 top_height_voxels = 8;
   }
 
   // The five unit kinds, and the starting force.
@@ -728,6 +775,8 @@ message RulesTable {
   // Every kind's `vision_radius_voxels`: scout 28 (24 until revision 8, which
   // lets it sight a core from outside the core gun's range), raider 12 and
   // the three drones 8 (S1-34; S2's plan, decision 22).
+  //
+  // PLACEHOLDER: eye and top heights, 1 on every unit kind — owner, at S4's stage demo.
   message Units {
     // PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     UnitKind build_drone = 1;    // item 90: 20 / 100 / 1 / 10
@@ -756,6 +805,17 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     uint32 starting_mining_drones = 7;
+
+    // The kin tag's price per unit (M5's `study1k`; docs/design/study.md,
+    // section 5): a part stamped at the Proving House's press, paid with
+    // each unit a beacon makes while its kin-tag setting is on and its seat
+    // holds the kin tag (`Licence.KIN_TAG`). The unit's own row prices the
+    // unit; this prices the part, so a tagged unit costs both, and its value
+    // in the audit and the damage split stays its kind's build cost. At
+    // least 1: a free part would be a tag on every unit.
+    //
+    // PLACEHOLDER: tuning, 5 — owner, at S4's stage demo.
+    uint32 kin_tag_cost_dollars = 8;
   }
 
   // One structure kind's numbers (spec sections 7 and 9; item 90).
@@ -773,15 +833,30 @@ message RulesTable {
     // mortar and the Sentry). Absent on every other structure.
     Weapon weapon = 5;
 
-    // An armed kind's draw while its gun is stood down: while the rote it
-    // runs holds no card that fires (M3; decisions-log item 299; `study.md`
+    // A charged gun's draw while it is stood down: while the rote it runs
+    // holds no card that fires (M3; decisions-log item 299; `study.md`
     // section 5, "the stood-down gun"). The recorders and the sensor stay
-    // warm, the gun does not, so it is at most `draw_kw`. Unset on an
-    // unarmed kind. Read by the sim from M3's sim lane, which gives every
-    // armed kind its value; until then the sim refuses a table that sets it
-    // anywhere, since nothing would read it. The core's gun runs off the
-    // bore and draws nothing either way.
+    // warm, the gun does not, so it is at most `draw_kw`. Set on the mortar
+    // and the Sentry, and unset on every other kind: the autocannon and the
+    // core's gun run off the bore and draw nothing either way, so a value
+    // there would be read by nothing, and the sim refuses it.
+    //
+    // PLACEHOLDER: tuning, 1 on the mortar and the Sentry — owner, at S4's stage demo.
     optional uint32 idle_draw_kw = 6;
+
+    // How high the kind's eye stands, and how high it stands to be seen, as
+    // `UnitKind`'s rows read (M7's `sense0`). A Stake's sphere and its core's
+    // gun look from the key-core, at `structures.beacon`'s eye. A gun's eye
+    // stands above the lowest wall the game builds
+    // (`materials.wall_min_height_voxels`), so a seat can fire over its own
+    // parapet and a higher wall blinds the gun behind it (`sensing.md`,
+    // section 2): the sim refuses at load a gun's or a Stake's eye at or
+    // below it. Over flat ground a low wall still casts a shadow: with an eye
+    // of 3 and a top of 1, a wall `k` columns from the gun hides a thing
+    // standing `k + 1` to `2k` columns away, so a parapet beside the gun
+    // hides only what stands against it. The marker is on `Structures`.
+    uint32 eye_height_voxels = 7;
+    uint32 top_height_voxels = 8;
   }
 
   // One weapon (spec sections 4 and 9; S2's plan, decision 17, E2 and E13).
@@ -833,6 +908,8 @@ message RulesTable {
   // and survey post 8; decision 17 proposes none for a beacon, which sees by
   // its sphere, or for the resonance spire, and both keep 8. The Sentry's 16
   // is S4's and sits under its own marker, on its row.
+  //
+  // PLACEHOLDER: eye and top heights, 3 on a Stake and every gun structure and 1 on every other structure — owner, at S4's stage demo.
   message Structures {
     // A placed beacon. Its draw is `power.beacon_base_draw_kw` restated here
     // so the block reads as one structure; the two are the same number and
@@ -940,9 +1017,9 @@ message RulesTable {
     // at once and hits anything", so it is the cheap tower whose price is the
     // friends it shoots. Nothing reads the row until slice 1's sim lane.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     //
-    // PLACEHOLDER: the Sentry's gun — owner, at the three towers' close.
+    // PLACEHOLDER: the Sentry's gun — owner, at S4's stage demo.
     StructureKind sentry = 12;          // 50 / 400 / 2; sees 16; gun 16 / 12 / 250
 
     // Whether a Sentry's fire may land on its own seat's Keybearer. The owner
@@ -975,29 +1052,37 @@ message RulesTable {
     // item 299), since the challenge is the key's question and answer, not
     // the gun's.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 sentry_challenge_ms = 14;          // 1000
 
     // A `cable` target's price per voxel of its run (S4's slice 3;
     // holdfast.md, section 8: "at a price and a time per voxel of length"),
     // paid as each voxel is laid.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 cable_cost_per_voxel = 15;         // 1
 
     // A `cable` target's time per voxel of its run: the drone digs the
     // trench, lays the cable and covers it. The sim reads it at load,
     // refused unless it is a positive whole number of ticks.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 cable_ms_per_voxel = 16;           // 1000
 
     // How long a mark lasts once its contact goes unmarked, in game
     // milliseconds (S4's slice 3; `gp.v1.MarkedInRange`). The sim reads it
     // at load, refused unless it is a positive whole number of ticks.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 mark_ms = 17;                      // 5000
+
+    // The Proving House (M5; docs/design/study.md, sections 3.2 and 5): a
+    // bench, recorders and a tag press, studying one line. Paid when queued,
+    // as every structure is; its heat is its running cost, and a dark
+    // Stake's House draws nothing and records nothing. Unarmed.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    StructureKind proving_house = 18;         // 300 / 400 / 2; sees 8
   }
 
   // The verifier's and the interpreter's limits (spec sections 10 and 11;
@@ -1150,7 +1235,7 @@ message RulesTable {
     // depth cuts it (a charge, a deep enough crater, another seat's dig). 0 is refused at
     // load: a cable on the surface is not buried.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 cable_depth_voxels = 4;                 // 2
 
     // One terrain kind's blast levels each.
@@ -1197,5 +1282,200 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning, the spec's 2 — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22.
     uint32 resonance_vents = 1;                    // spec section 8: 2
+  }
+
+  // Proof (M5, research; docs/design/study.md, sections 3.3 and 3.9). Proof
+  // is a count, credited per Stake per line while a finished Proving House
+  // on the line stands at the Stake, and entered for the seat's line at each
+  // settlement. Times are game milliseconds, as everywhere in the table; the
+  // sim reads each at load, refused unless it is a whole number of ticks.
+  // The values are study.md section 3.9's illustrative rows.
+  message Study {
+    // The log's pace: proof a Stake's bench gains each tick it is online,
+    // by how long its run has lasted. Step i's pace, `ramp_pace[i]`, holds
+    // from `ramp_after_ms[i]` into the run until the next step's. The two
+    // lists are as long as each other; the first `ramp_after_ms` is 0 and
+    // they rise; every pace is at least 1. Refused at load otherwise.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    repeated uint32 ramp_after_ms = 1;        // 0, 60000, 180000, 480000
+    repeated uint32 ramp_pace = 2;            // 1, 2, 3, 4
+
+    // The network witness's pace: added each online tick while the Stake is
+    // on the network and another Stake joined to it by whole cable is online
+    // with a run of at least `witness_after_ms`.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 witness_pace = 3;                  // 1
+
+    // How long a Stake's run must last before it witnesses another.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 witness_after_ms = 4;              // 30000
+
+    // Proof for a challenge passed: once per machine per stranger per Push.
+    //
+    // PLACEHOLDER: tuning, about a minute of base pace — owner, at S4's stage demo.
+    uint32 challenge_proof = 5;               // 1200
+
+    // Proof for the commander's countersign: a scan of an online Stake, once
+    // per Stake per Push.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 countersign_proof = 6;             // 600
+
+    // Proof for the Ledger's clean book, at a settlement, for a Stake online
+    // at least one tick of the Push and never in doubt.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 clean_book_proof = 7;              // 1200
+
+    // The judgement line's thresholds, a step each, in the line's order:
+    // arming, clear line, clear blast, target choice. Entered proof meets a
+    // step's threshold and the surplus carries to the next. Exactly four,
+    // the first at least 1 and each above the one before; refused at load
+    // otherwise.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    repeated uint32 judgement_thresholds = 8; // 4800, 7200, 14400, 21600
+
+    // The kin line's thresholds, a step each, in the line's order: the kin
+    // tag, kin on the network (M7). Exactly two, the first at least 1 and the
+    // second above it; refused at load otherwise.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    repeated uint32 kin_thresholds = 9;       // 7200, 14400
+
+    // The clear-line alg's width: a unit of the seat's own within this many
+    // voxels of the line from a gun to its contact, the contact included,
+    // fails the check (gp.v1.Fire.Check.CLEAR_LINE); one beside or behind
+    // the gun is off the line. At least 1 and no more than the map's widest
+    // extent (`map.size_x`, `size_y`, `size_z`); refused at load otherwise.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 clear_line_voxels = 10;            // 2
+  }
+
+  // The commander's scan of its seat's own Stake (M5 and M6's `tamp1`;
+  // docs/design/study.md, section 3.8). Its length is fixed at its first tick:
+  // `base_ms`, and `per_stripped_ms` for each machine stripped there. The sim
+  // refuses at load a table whose longest scan passes its tick counter.
+  message Scan {
+    // A scan's time, the commander's stand at the key-core. The sim reads
+    // it at load, refused unless it is a positive whole number of ticks.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 base_ms = 1;                       // 3000
+
+    // What each stripped machine the scan finds adds to it (M6's `tamp1`).
+    // The sim reads it at load, refused unless it is a positive whole number
+    // of ticks.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 per_stripped_ms = 2;               // 2000
+  }
+
+  // The commander's work at another seat's machine or key-core (M6's `tamp0`;
+  // docs/design/study.md, section 3.5). The sim reads each time at load,
+  // refused unless it is a positive whole number of ticks.
+  message Tamper {
+    // Stripping one machine.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 strip_machine_ms = 1;              // 8000
+
+    // Stripping a whole Stake at its key-core, by the grade in force there
+    // when the work starts.
+    StripCore strip_core_ms = 2;
+
+    message StripCore {
+      // PLACEHOLDER: tuning — owner, at S4's stage demo.
+      uint32 unkeyed = 1;                     // 20000
+
+      // PLACEHOLDER: tuning — owner, at S4's stage demo.
+      uint32 vouched = 2;                     // 30000
+
+      // PLACEHOLDER: tuning — owner, at S4's stage demo.
+      uint32 commissioned = 3;                // 40000
+    }
+  }
+
+  // What a seat's machines know and how news moves (M7; docs/design/
+  // sensing.md, sections 3, 5 and 7; decisions-log items 351 and 352). Added by
+  // `sense0` with the shape the milestone's lanes read; each row is read
+  // from the lane its comment names. Every count is at least 1 and every
+  // time a positive whole number of ticks, refused at load otherwise.
+  message Sensing {
+    // The rows a group of Stakes joined by whole cable may hold, for each
+    // Stake in it, in every group but the core's. The core's group holds the
+    // full room, which is no row: every asset the world's tables can hold
+    // alive at once (`sensing.md`, section 3.3). Read from `sense1b`, which
+    // measures it again (item 348 (4)).
+    //
+    // PLACEHOLDER: a group's room a Stake, 160 — owner, at S4's stage demo, measured again by `sense1b`.
+    uint32 group_room_per_stake = 1;          // 160
+
+    // The rows a unit away from its seat's Stakes may hold of what it has
+    // seen (sections 3.2 and 3.3). Read from `sense1b`.
+    //
+    // PLACEHOLDER: a unit's room, 32 — owner, at S4's stage demo, measured again by `sense1b`.
+    uint32 unit_room = 2;                     // 32
+
+    // How old a look of a unit must be before a machine that sees its place
+    // empty strikes the unit off; a Stake or a building is struck off at
+    // once (the owner's answer to question 6, decisions-log item 351, which
+    // changes item 152 (1), point 6). Read from `sense1b3`.
+    uint32 unit_strike_off_ms = 3;            // 60000
+
+    // Clusters of ground that change a tick in the seats' own grounds, for all
+    // the seats together (section 5). These places are dealt in turn to the
+    // seats the match began with, whatever is waiting, and at its place a seat's
+    // oldest news is taken. The longest wait is a seat's that is told of all
+    // 144 clusters of today's map at once: at 2 a tick the last is taken within
+    // 216 ticks, 10.8 seconds, with three seats, and within 144, 7.2 seconds,
+    // with two. Read from `sense1c`.
+    //
+    // PLACEHOLDER: tuning, 2 — owner, at S4's stage demo.
+    uint32 ground_clusters_per_tick = 4;      // 2
+
+    // Searches for a way round what a unit did not expect, a tick, across all
+    // units, dealt in turn to the seats (section 5). Read from `sense1c-walk`,
+    // which counted 7,303 refused steps over 318 matches and 14.8 million
+    // ticks, at most 3 in one tick, and at most 5 ticks waited for a search.
+    //
+    // PLACEHOLDER: tuning, 1 — owner, at S4's stage demo.
+    uint32 surprise_searches_per_tick = 5;    // 1
+
+    // How long a unit shut in waits before its borders open and it forgets
+    // what it learnt and cannot now see (section 5). Read from `sense1c-walk`,
+    // which found no unit shut in over the same matches.
+    //
+    // PLACEHOLDER: the shut-in wait, 10 s — owner, at S4's stage demo.
+    uint32 shut_in_wait_ms = 6;               // 10000
+
+    // The lines of news (a hand seen, a cut, a thing lost) a unit or a group
+    // may carry untold (section 7). Read from `sense1b3`, which found at most
+    // 3 held at once over the committed scenarios and one match of each
+    // nightly arm and arena pairing.
+    //
+    // PLACEHOLDER: the news room, 8 — owner, at S4's stage demo.
+    uint32 news_room = 7;                     // 8
+
+    // The columns a unit may learn of the ground it meets or sees otherwise
+    // than its seat believes (section 5). Read from `sense1c`. `sense1c-walk`
+    // found at most 39 carried at once over the same matches but for one, where
+    // a unit filled the room and learnt 54 columns fewer than it saw.
+    //
+    // PLACEHOLDER: a unit's ground room, 64 — owner, at S4's stage demo.
+    uint32 unit_ground_room = 8;              // 64
+
+    // The columns a group cut off from the core keeps of what its own units
+    // told it of the ground (section 5). Read from `sense1c`, which found at
+    // most 43 kept at once over the same matches. Under the tick budget's
+    // gate, which craters the ground all segment long, one group filled the
+    // room and let go of 152,574 columns over the 9,600 ticks.
+    //
+    // PLACEHOLDER: a group's ground room, 256 — owner, at S4's stage demo, measured again by `sense1c-raid`.
+    uint32 group_ground_room = 9;             // 256
   }
 }

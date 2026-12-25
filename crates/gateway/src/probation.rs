@@ -212,11 +212,13 @@ impl Memo {
     /// brownout order shedding it) is the shortfall; a beacon reaching zero hit
     /// points (`beacon_destroyed`) is the dark Stake, a different event, so the
     /// two never fire on one; the commander's death (`commander_died`) is the
-    /// first death; a licence the Ledger awards (`licence_awarded`) is the
-    /// first licence; and a Sentry opening fire (`fired_on_card`) on a unit of
+    /// first death; the Resonance Spire's licence (`licence_awarded`, whose
+    /// value names it) is the first licence, since the memo tells how the
+    /// Spire's was earned, and a research licence (M5) sends none; and a gun opening fire (`fired_on_card`) on a unit of
     /// its own seat, which the event's value names
-    /// ([`crate::strings::CardFire`]), is the friendly fire. Each is the seat's
-    /// own event, by the event's `seat`.
+    /// ([`crate::strings::CardFire`]), or a shell's blast holding the seat's
+    /// own (`blast_hit_own`, M3; decisions-log item 301 (4)), is the friendly
+    /// fire. Each is the seat's own event, by the event's `seat`.
     #[must_use]
     pub fn triggered_by(event: &Event, seat: SeatId) -> Option<Memo> {
         if event.seat != Some(seat) {
@@ -226,13 +228,19 @@ impl Memo {
             EventKind::BeaconBrownedOut => Some(Memo::PowerShortfall),
             EventKind::BeaconDestroyed => Some(Memo::DarkStake),
             EventKind::CommanderDied => Some(Memo::FirstDeath),
-            EventKind::LicenceAwarded => Some(Memo::FirstLicence),
+            EventKind::LicenceAwarded
+                if event.value
+                    == i64::from(i32::from(pharmakos_proto::gp::v1::Licence::ResonanceSpire)) =>
+            {
+                Some(Memo::FirstLicence)
+            }
             EventKind::FiredOnCard
                 if crate::strings::CardFire::of(event.value).target_seat
                     == i64::from(seat.raw()) =>
             {
                 Some(Memo::FriendlyFire)
             }
+            EventKind::BlastHitOwn => Some(Memo::FriendlyFire),
             _ => None,
         }
     }
@@ -311,6 +319,45 @@ mod tests {
         }
     }
 
+    /// M5: only the Spire's licence sends the first-licence memo, whose words
+    /// are the Spire's; a research licence the Ledger grants sends none.
+    #[test]
+    fn only_the_spires_licence_is_the_first_licence() {
+        use pharmakos_proto::gp::v1::Licence;
+        use pharmakos_sim::events::{Event, EventKind};
+        use pharmakos_sim::math::quantity::Tick;
+        use pharmakos_sim::tables::SeatId;
+        let awarded = |licence: Licence| Event {
+            tick: Tick::new(4),
+            seq: 0,
+            kind: EventKind::LicenceAwarded,
+            seat: Some(SeatId::new(0)),
+            subject: None,
+            at: None,
+            value: i64::from(i32::from(licence)),
+            told_at: None,
+            knower: None,
+        };
+        assert_eq!(
+            Memo::triggered_by(&awarded(Licence::ResonanceSpire), SeatId::new(0)),
+            Some(Memo::FirstLicence)
+        );
+        for licence in [
+            Licence::Arming,
+            Licence::ClearLine,
+            Licence::ClearBlast,
+            Licence::TargetChoice,
+            Licence::KinTag,
+            Licence::KinNetwork,
+        ] {
+            assert_eq!(
+                Memo::triggered_by(&awarded(licence), SeatId::new(0)),
+                None,
+                "{licence:?}"
+            );
+        }
+    }
+
     /// S4's slice 1: a Sentry opening fire is the friendly fire only when the
     /// unit it opened on is of the Sentry's own seat, and only for that seat.
     #[test]
@@ -326,6 +373,8 @@ mod tests {
             subject: None,
             at: None,
             value: 1 | (6 << 8) | (target_seat << 16),
+            told_at: None,
+            knower: None,
         };
         let person = SeatId::new(0);
         assert_eq!(
@@ -346,6 +395,36 @@ mod tests {
             Memo::triggered_by(&fired(1, 0), person),
             None,
             "another seat's Sentry firing on the person's unit is enemy fire"
+        );
+    }
+
+    /// M3 (decisions-log item 301 (4)): a blast that hits the seat's own is
+    /// the friendly fire too, the seat's own line alone.
+    #[test]
+    fn a_blast_that_hits_its_own_is_the_friendly_fire() {
+        use pharmakos_sim::events::{Event, EventKind};
+        use pharmakos_sim::math::quantity::Tick;
+        use pharmakos_sim::tables::SeatId;
+        let blast = |seat: u8| Event {
+            tick: Tick::new(9),
+            seq: 0,
+            kind: EventKind::BlastHitOwn,
+            seat: Some(SeatId::new(seat)),
+            subject: None,
+            at: None,
+            value: 1,
+            told_at: None,
+            knower: None,
+        };
+        let person = SeatId::new(0);
+        assert_eq!(
+            Memo::triggered_by(&blast(0), person),
+            Some(Memo::FriendlyFire)
+        );
+        assert_eq!(
+            Memo::triggered_by(&blast(1), person),
+            None,
+            "another seat's blast on its own is not the person's"
         );
     }
 }

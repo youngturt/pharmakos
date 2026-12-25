@@ -307,9 +307,9 @@ fn an_install_row_says_its_rote_card_by_card_and_its_turn() {
     let prose = render_plan(&canonical.playbook, &context(), &rules())
         .expect("the committed rules table is complete");
     for said in [
-        "install the rote sentry.basic for the machine sentry: card 1, anything that moves: when something moves in its arc, fire, and turn the Sentry at voxel 20, 20, 12 to face east",
+        "install the rote sentry.basic for the machine sentry: card 1, anything that moves: when something moves in its arc, fire with no check at the nearest, and turn the Sentry at voxel 20, 20, 12 to face east",
         "turn the Sentry at voxel 22, 20, 12 to face west",
-        "install the rote twice for the machine sentry: card 1, no label: when something moves in its arc, fire; card 2, and again: when something moves in its arc, fire",
+        "install the rote twice for the machine sentry: card 1, no label: when something moves in its arc, fire with no check at the nearest; card 2, and again: when something moves in its arc, fire with no check at the nearest",
         "install the rote with no name for the machine autocannon with no cards",
         "card 1, says nothing: when nothing the file names happens, do nothing the file names, and turn the Sentry at nowhere the file names to face a way nothing faces: quarter turns 5",
         "install nothing, which is not a row the verifier accepts",

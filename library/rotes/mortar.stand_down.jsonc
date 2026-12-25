@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// mortar.stand_down.jsonc: the mortar's stand-down rote (M3's `gun3`;
+// decisions-log items 290 (3), 299 and 306; holdfast.md, section 12).
+//
+// One card that holds the fire on whatever moves in the reach, so the gun
+// stands down: it fires on nothing. A mortar stood down on the grid draws its
+// idle draw rather than its full one (decisions-log item 299 (5)). It changes
+// only at a visit: install another rote to arm it again.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "mortar.stand_down",
+  "machine": "mortar",
+  "cards": [
+    {"label": "hold", "when": {"motion_in_reach": {}}, "act": {"hold_fire": {}}}
+  ]
+}

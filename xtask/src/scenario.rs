@@ -127,6 +127,7 @@ const TOP_LEVEL_KEYS: &[&str] = &[
     "rules",
     "round_limit",
     "segment_lengths_ms",
+    "first_round",
     "seats",
     "segments",
     "assertions",
@@ -322,6 +323,7 @@ pub(crate) fn validate(root: &Path, path: &Path) -> Result<Scenario, String> {
         check_sealed_rounds(root, &json, segments, &mut problems);
         check_match_settings(&json, segments, &mut problems);
         check_ladder(&json, &mut problems);
+        check_first_round(&json, &mut problems);
         assertions = check_assertions(root, &json, home, &mut problems);
     } else {
         problems.push(Problem::new("", "a scenario file is a JSON object"));
@@ -723,6 +725,25 @@ fn check_match_settings(json: &Json, segments: usize, problems: &mut Vec<Problem
                  of {DEFAULT_ROUND_LIMIT})"
             ),
         ));
+    }
+}
+
+/// The first round's match settings, as `gamectl`'s reader spells them
+/// (`pharmakos_sim::holdfast::FirstRound::of_name`).
+const FIRST_ROUNDS: &[&str] = &["cold_start", "home_vouched", "warm_start"];
+
+/// The optional `first_round` key, the first round's match setting
+/// (decisions-log item 332): one of [`FIRST_ROUNDS`], and absent the rules
+/// table's own default.
+fn check_first_round(json: &Json, problems: &mut Vec<Problem>) {
+    match json.get("first_round") {
+        None => {}
+        Some(Json::Str(name)) if FIRST_ROUNDS.contains(&name.as_str()) => {}
+        Some(_) => problems.push(Problem::new(
+            "/first_round",
+            "optional, but when present it is the first round's match setting: \"cold_start\", \
+             \"home_vouched\" or \"warm_start\"",
+        )),
     }
 }
 
@@ -1241,12 +1262,8 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join("pharmakos-xtask-tests")
-            .join("scenario")
-            .join(name);
-        let _ = fs::remove_dir_all(&dir);
+    fn scratch(name: &str) -> crate::scratch::Scratch {
+        let dir = crate::scratch::Scratch::new("scenario", name);
         fs::create_dir_all(dir.join("scenarios")).expect("temp dir");
         fs::create_dir_all(dir.join("examples").join("playbooks")).expect("temp dir");
         fs::write(
@@ -1438,7 +1455,7 @@ mod tests {
     /// 264); another seat may not, and an arm nobody built is refused.
     #[test]
     fn only_a_builtin_seat_names_a_doctrine_and_only_a_file_that_is_there() {
-        let dir = scratch("arm");
+        let dir = scratch("doctrine");
         let seat = "{ \"seat\": 1, \"kind\": \"safe\" }";
         std::fs::write(dir.join("arm.jsonc"), "{}").expect("a doctrine file");
         let path = write(
@@ -1547,6 +1564,30 @@ mod tests {
             let path = write(&dir, &with_keys(keys));
             let report = validate(&dir, &path).expect_err(keys);
             assert!(report.contains(pointer), "{keys}: {report}");
+        }
+    }
+
+    /// The first round's match setting (decisions-log item 332): optional,
+    /// one of the three settings by name, and anything else refused with its
+    /// pointer, as `gamectl`'s reader refuses it.
+    #[test]
+    fn first_round_is_an_optional_match_setting_named_by_its_setting() {
+        let dir = scratch("first-round");
+        for name in FIRST_ROUNDS {
+            let path = write(
+                &dir,
+                &with_keys(&format!("  \"first_round\": \"{name}\",\n")),
+            );
+            validate(&dir, &path).expect(name);
+        }
+        for keys in [
+            "  \"first_round\": \"COLD_START\",\n",
+            "  \"first_round\": \"hot_start\",\n",
+            "  \"first_round\": 1,\n",
+        ] {
+            let path = write(&dir, &with_keys(keys));
+            let report = validate(&dir, &path).expect_err(keys);
+            assert!(report.contains("/first_round"), "{keys}: {report}");
         }
     }
 
@@ -1682,7 +1723,7 @@ mod tests {
 
     /// `GOOD` with seat 0 a `sealed` seat over `sealed/seat-0`, in a scratch
     /// tree whose folder holds the rounds listed.
-    fn sealed_case(name: &str, rounds: &[u32]) -> (PathBuf, String) {
+    fn sealed_case(name: &str, rounds: &[u32]) -> (crate::scratch::Scratch, String) {
         let dir = scratch(name);
         let folder = dir.join("sealed").join("seat-0");
         fs::create_dir_all(&folder).expect("sealed folder");

@@ -70,6 +70,7 @@ use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::Hp;
 use crate::math::quantity::{Ms, Tick};
 use crate::rules::RulesTable;
+use crate::sight::{Seer, Target};
 use crate::snapshot::Snapshot;
 use crate::tables::{BeaconId, SeatId, StructureKind, UnitKind};
 use crate::world::World;
@@ -401,7 +402,7 @@ fn within_radius(at: [Fx; 3], centre: [Fx; 3], radius: u32) -> bool {
     i128::from(Sq::between(at, centre).raw()) <= reach.saturating_mul(reach)
 }
 
-/// One row of the seat's own sighting table, as an enemy predicate reads it.
+/// One look of the commander's, as an enemy predicate reads it.
 #[derive(Clone, Copy, Debug)]
 struct Seen {
     kind: u8,
@@ -409,43 +410,35 @@ struct Seen {
     at: [Fx; 3],
 }
 
-/// How many of the seat's **own** sightings of an **enemy** asset pass
-/// `fresh` and `keep`: the enemy predicates' one read, of the seat's knowledge
-/// and never of the world (spec section 10, "Knowledge"). A sighting's kind,
-/// blueprint and place are what the seat saw, so nothing here can tell it
-/// whether the asset still stands where it was seen.
+/// How many of the commander's **own** looks of an **enemy** asset pass
+/// `fresh` and `keep`: the enemy predicates' one read, of the seat's
+/// knowledge and never of the world (spec section 10, "Knowledge"). The
+/// commander knows what its own list holds in the field, and what its
+/// Stake's group knows while it stands at one (M7's `sense1b`;
+/// [`World::commander_picture`]). A look's kind, blueprint and place are what
+/// was seen, so nothing here can tell it whether the asset still stands
+/// where it was seen.
+///
+/// [`World::commander_picture`]: crate::world::World::commander_picture
 fn count_sightings<F: Fn(Seen) -> bool>(view: &View<'_>, fresh: Freshness, keep: F) -> i64 {
-    let table = view.world.sightings();
     let now = view.world.tick().raw();
     let mut count: i64 = 0;
-    let rows = table
-        .seats()
-        .iter()
-        .zip(table.owners())
-        .zip(table.kinds())
-        .zip(table.blueprints())
-        .zip(table.places())
-        .zip(table.seen_at());
-    for (((((by, owner), kind), blueprint), at), seen) in rows {
-        // One unit a sighting row read, the seat's own or another's: the
-        // table is shared, so every row is read to find the seat's (dunit
-        // part 2).
+    let picture = view.world.commander_picture(view.seat);
+    view.world.for_each_look(picture, |look| {
+        // One unit a look read.
         view.meter.rows(1);
-        if *by != view.seat.raw() {
-            continue;
-        }
-        if crate::defend::enemy(view.seat, *owner)
-            && is_fresh(fresh, *seen, now)
+        if crate::defend::enemy(view.seat, look.owner)
+            && is_fresh(fresh, look.seen, now)
             && keep(Seen {
-                kind: *kind,
-                blueprint: *blueprint,
-                at: *at,
+                kind: look.kind,
+                blueprint: look.blueprint,
+                at: look.at,
             })
         {
-            // E7: rule: the count is at most the sighting table's capacity, a `u32`, far inside `i64`
+            // E7: rule: the count is at most a picture's room, a `u32`, far inside `i64`
             count = count.saturating_add(1);
         }
-    }
+    });
     count
 }
 
@@ -632,6 +625,9 @@ impl Board for View<'_> {
 struct SnapshotBoard<'a> {
     snapshot: &'a Snapshot,
     rules: &'a RulesTable,
+    /// What every seat sees at the snapshot's moment: the hosted world's
+    /// own, which a Lull does not move.
+    sight: &'a dyn Seer,
     seat: SeatId,
     /// Where a `nearest` ranks from, when not from the commander.
     from: Option<[Fx; 3]>,
@@ -693,10 +689,11 @@ impl Board for SnapshotBoard<'_> {
         point_at(&self.snapshot.unit_pos, row)
     }
     /// Decision 12's sphere threat over the frozen snapshot: every armed
-    /// enemy unit, finished structure and core inside the beacon's sphere.
-    /// Inside an own live beacon's sphere is inside one of the seat's sensors
-    /// (the sphere is one, [`crate::sight::SensorKind::Sphere`]), so under the
-    /// radius-only model this is what the live world's seen-by test answers;
+    /// enemy unit, finished structure and core inside the beacon's sphere
+    /// that the seat sees, asked of the hosted world's [`Sight`] at the
+    /// snapshot's moment (M7's `sense1a`: a sphere sees only along its lines,
+    /// so being inside it is no longer being seen). This is what the live
+    /// world's known-threat walk answers;
     /// `tests/defend.rs`' `the_frozen_snapshot_ranks_as_the_live_world_does`
     /// holds the two to each other. A core is the seat's beacon of ordinal 0
     /// (`b_00`, decisions-log item 127 (13)), the live world's
@@ -712,7 +709,10 @@ impl Board for SnapshotBoard<'_> {
             rules, snapshot, row,
         )));
         let enemy = |owner: u8| owner != seat && SeatId::new(owner).is_some();
-        let inside = |at: Option<[Fx; 3]>| at.is_some_and(|at| Sq::between(at, centre) <= limit);
+        let sight = self.sight;
+        let seen = |target: Target| {
+            Sq::between(target.at, centre) <= limit && sight.seat_sees(self.seat, target)
+        };
         let mut sum: u64 = 0;
         let mut add = |weapon: Option<crate::arms::WeaponRow>| {
             sum = sum.saturating_add(crate::arms::Threat::of(weapon).milli_hp_per_second());
@@ -724,9 +724,15 @@ impl Board for SnapshotBoard<'_> {
             .zip(&snapshot.unit_hp)
             .enumerate()
         {
-            if *hp > 0 && enemy(*owner) && inside(point_at(&snapshot.unit_pos, index)) {
-                add(crate::tables::UnitKind::from_id(*kind)
-                    .and_then(|kind| rules.unit(kind).weapon));
+            let Some(kind) = crate::tables::UnitKind::from_id(*kind) else {
+                continue;
+            };
+            if *hp > 0
+                && enemy(*owner)
+                && point_at(&snapshot.unit_pos, index)
+                    .is_some_and(|at| seen(Target::unit(rules, kind, at)))
+            {
+                add(rules.unit(kind).weapon);
             }
         }
         for (index, (((owner, kind), hp), building)) in snapshot
@@ -737,14 +743,16 @@ impl Board for SnapshotBoard<'_> {
             .zip(&snapshot.structure_building)
             .enumerate()
         {
+            let Some(kind) = crate::tables::StructureKind::from_id(*kind) else {
+                continue;
+            };
             if *hp > 0
                 && *building == 0
                 && enemy(*owner)
-                && inside(point_at(&snapshot.structure_pos, index))
+                && point_at(&snapshot.structure_pos, index)
+                    .is_some_and(|at| seen(Target::structure(rules, kind, at)))
             {
-                add(crate::tables::StructureKind::from_id(*kind)
-                    .and_then(|kind| rules.structure(kind))
-                    .and_then(|row| row.weapon));
+                add(rules.structure(kind).and_then(|row| row.weapon));
             }
         }
         for (index, ((owner, hp), ordinal)) in snapshot
@@ -757,7 +765,8 @@ impl Board for SnapshotBoard<'_> {
             if *hp > 0
                 && *ordinal == 0
                 && enemy(*owner)
-                && inside(point_at(&snapshot.beacon_pos, index))
+                && point_at(&snapshot.beacon_pos, index)
+                    .is_some_and(|at| seen(Target::beacon(rules, at)))
             {
                 add(Some(rules.core_weapon()));
             }
@@ -837,10 +846,16 @@ pub(crate) fn resolve_beacon(view: &View<'_>, spec: BeaconSpec) -> Option<Beacon
 /// which for any leg after the first is the end of the leg before it; so a
 /// caller estimating a later leg passes that point, and `None` ranks from
 /// where the snapshot's commander stands, as a route's first step does.
+///
+/// `sight` is what every seat sees at the snapshot's moment, the hosted
+/// world's own (a [`crate::world::World`] in a Lull, which does not move, or
+/// its [`crate::sight::Sight`]): a threat ranking counts what the seat sees,
+/// and the snapshot holds no ground to draw a line over.
 #[must_use]
 pub fn resolve_beacon_in(
     snapshot: &Snapshot,
     rules: &RulesTable,
+    sight: &dyn Seer,
     seat: SeatId,
     spec: BeaconSpec,
     from: Option<[Fx; 3]>,
@@ -849,6 +864,7 @@ pub fn resolve_beacon_in(
         &SnapshotBoard {
             snapshot,
             rules,
+            sight,
             seat,
             from,
         },
@@ -1007,7 +1023,7 @@ fn live_commander_wounded(world: &World, seat: SeatId) -> bool {
 }
 
 /// Decision 12's sphere threat for a live beacon row. The scan reports the
-/// rows it reads to `meter` ([`crate::defend::for_each_known_threat_metered`]):
+/// rows it reads to `meter` ([`crate::defend::sphere_threat`]):
 /// a decision's view passes the decision tally, a read outside a decision
 /// passes `()`.
 fn live_row_threat<M: crate::seams::Meter + ?Sized>(
@@ -1025,7 +1041,9 @@ fn live_row_threat<M: crate::seams::Meter + ?Sized>(
         .map_or(0, |centre| {
             crate::defend::sphere_threat(
                 world,
-                seat,
+                // What the commander sees (M7's `sense1b`; ruled, question
+                // 2, item 351).
+                world.commander_picture(seat),
                 centre,
                 Fx::from_voxels(crate::spire::metered::radius_at_row(
                     world.rules(),

@@ -207,6 +207,7 @@ pub struct AuditLog {
     library_over_the_count: u64,
     library_not_a_doctrine: u64,
     library_doctrine_named_otherwise: u64,
+    library_doctrine_id_taken: u64,
 }
 
 impl AuditLog {
@@ -227,6 +228,7 @@ impl AuditLog {
             library_over_the_count: 0,
             library_not_a_doctrine: 0,
             library_doctrine_named_otherwise: 0,
+            library_doctrine_id_taken: 0,
         }
     }
 
@@ -243,6 +245,7 @@ impl AuditLog {
             Refusal::OverTheCount => &mut self.library_over_the_count,
             Refusal::NotADoctrine => &mut self.library_not_a_doctrine,
             Refusal::DoctrineNamedOtherwise => &mut self.library_doctrine_named_otherwise,
+            Refusal::DoctrineIdTaken => &mut self.library_doctrine_id_taken,
         };
         *count = count.saturating_add(1);
     }
@@ -264,6 +267,7 @@ impl AuditLog {
             Refusal::OverTheCount => self.library_over_the_count,
             Refusal::NotADoctrine => self.library_not_a_doctrine,
             Refusal::DoctrineNamedOtherwise => self.library_doctrine_named_otherwise,
+            Refusal::DoctrineIdTaken => self.library_doctrine_id_taken,
         }
     }
 

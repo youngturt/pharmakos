@@ -68,7 +68,7 @@ use core::num::NonZeroU8;
 
 use crate::knowledge::{AssetId, Position};
 use crate::math::quantity::Tick;
-use crate::tables::SeatId;
+use crate::tables::{BeaconId, SeatId, UnitId};
 
 /// How many events one bus holds between drains.
 ///
@@ -76,10 +76,10 @@ use crate::tables::SeatId;
 /// per tick and paging at the gateway's ceiling never meets a full bus at the
 /// skeleton's event rate. The tick that produces the most events is a seat's
 /// elimination, which emits one line per beacon of that seat plus one per
-/// structure homed to it, unless many Sentries read their challenges at
-/// once: from S4's slice 2 each Sentry can tell up to
+/// structure homed to it, unless many guns read their challenges at once:
+/// from S4's slice 2 each Sentry, and from M3 each gun, can tell up to
 /// [`crate::holdfast::MAX_CHALLENGES`] `challenge_read` lines on one tick,
-/// so a world of Sentries facing a crowd can pass the bus's room on that
+/// so a world of guns facing a crowd can pass the bus's room on that
 /// tick (decisions-log item 264). The sim is unaffected; the lines past the
 /// room are dropped and counted, as every drop is.
 ///
@@ -120,7 +120,7 @@ pub enum EventKind {
     /// `seat_eliminated` line follows. `value` is 1 (it was the commander's
     /// death count for the Push while a commander came back).
     CommanderDied,
-    /// A unit was parked as sealed in: no route to its destination exists
+    /// A unit was parked as sealed in: it knows of no way to its destination
     /// (item 60, "park and report").
     UnitSealedIn,
     /// A seat sealed a playbook. `value` carries the route's length in steps.
@@ -168,7 +168,7 @@ pub enum EventKind {
     /// carries which exit it was: the commander reached the safest own beacon;
     /// there was no living own beacon to walk to (the line then lands on the
     /// same tick as its `reflex_fired`); the beacon it was walking to died on
-    /// the way; or no route to it exists and the walker was parked (item 60,
+    /// the way; or no way to it is known and the walker was parked (item 60,
     /// with its own `unit_sealed_in` beside this line). Splitting them is
     /// additive and costs a wire id, so it waits for a reader that needs it.
     ReflexCleared,
@@ -188,15 +188,20 @@ pub enum EventKind {
     /// The route ended and the fallback posture took over. `value` carries
     /// [`crate::interpreter::Posture::id`].
     FallbackEngaged,
-    /// A beacon went dormant: draw outran supply and the brownout order
-    /// reached it. Everything homed to it powers down and parks (item 10).
+    /// A beacon went dormant: the brownout order shed it, because draw outran
+    /// supply or to make room for a dark beacon of a higher rank, its guns
+    /// armed (item 340). Everything homed to it powers down and parks (item 10).
     /// `value` is unused.
     BeaconBrownedOut,
     /// A dormant beacon came back: supply exceeded draw by
-    /// `power.revive_margin_kw` with this beacon's own load added back.
+    /// `power.revive_margin_kw` with this beacon's own load added back, its
+    /// guns armed; or relighting it so cost the grid nothing; or shedding lit
+    /// beacons of a lower rank covered it (decisions-log items 127 (7), 335
+    /// (1), 338 (1) and 340).
     BeaconRevived,
     /// A beacon's fabricator produced a unit. `value` carries
-    /// [`crate::tables::UnitKind::id`].
+    /// [`crate::tables::UnitKind::id`] in bits 0-7 and, from M5's `study1k`,
+    /// whether the unit carries the kin tag in bit 8 ([`Fabricated`]).
     UnitFabricated,
     /// The Quartermaster paid for a Build target and the structure went into
     /// the ground at one hit point. `value` carries
@@ -309,12 +314,14 @@ pub enum EventKind {
     AreaSurveyed,
     /// A Survey scout saw an enemy beacon its seat had no sighting of (S2's
     /// `surv`). `subject` is the enemy beacon, `seat` the seeing seat, `at`
-    /// where it stands.
+    /// where it stands, and `value` a [`SightingLine`], whose replaced memory
+    /// is always 0.
     EnemyBeaconFound,
     /// A Survey scout renewed a sighting older than Survey's refresh
     /// interval (S2's `surv`; item 13). `subject` is the
-    /// asset seen, `seat` the seeing seat, `at` where it is now, `value` the
-    /// age in game milliseconds of the memory it replaced.
+    /// asset seen, `seat` the seeing seat, `at` where it was seen, `value` a
+    /// [`SightingLine`]: the age in game milliseconds of the memory it
+    /// replaced, and how long the look was carried before the seat was told.
     SightingRefreshed,
     /// An Attack beacon's force launched (S2's `atk`). `seat` is its owner,
     /// `subject` the beacon, `at` where the force is going, and `value` how
@@ -358,9 +365,11 @@ pub enum EventKind {
     /// A rote was installed at a beacon by hand (S4's slice 1;
     /// `docs/design/holdfast.md`, sections 12 and 15). `seat` is the beacon's
     /// seat, `subject` the beacon, and `value` the rote's card count in bits
-    /// 0-7 and the kind of machine it is for ([`crate::tables::StructureKind::id`])
-    /// in bits 8-15. Emitted when the install row commits, before its
-    /// `row_committed` line; a row that only turns a Sentry emits none.
+    /// 0-7 and the machine it is for ([`crate::rote::Machine::id`]: a
+    /// structure's kind id, or 0 for the core's gun, which no line written
+    /// before M3 holds) in bits 8-15. Emitted when the install row commits,
+    /// before its `row_committed` line; a row that only turns a Sentry emits
+    /// none.
     RoteInstalled,
     /// A standing Sentry was turned by an install row. `seat` is its seat,
     /// `subject` the Sentry, and `value` its new facing in quarter turns
@@ -377,7 +386,14 @@ pub enum EventKind {
     /// card's reading ([`crate::rote::Reading::id`], never 0) in bits 24-31,
     /// which no line written before slice 2 holds, since a line is not
     /// stored: a save keeps the recap's counts, by reading from its format
-    /// version 6.
+    /// version 6. From M3 (decisions-log item 299) every gun runs a rote,
+    /// and the machine is written at bit 32 ([`machine_bits`],
+    /// [`FIRED_ON_CARD_MACHINE_SHIFT`]): a value without it is a Sentry's,
+    /// as every line before M3 was. From M7 a mortar may fire on a marked
+    /// structure or Stake: bit 41 or 42 then says which
+    /// ([`FIRED_ON_CARD_CLASS_SHIFT`]), and the kind in bits 8-15 is read as
+    /// [`ContactKind::at`] reads it. A value with neither bit is a unit's, as
+    /// every line before M7 was.
     FiredOnCard,
     /// A Build target began to wait, or was not written, for a reason
     /// ([`crate::mandate::TargetBlocked`]; decisions-log item 246: nothing
@@ -437,14 +453,15 @@ pub enum EventKind {
     /// the machine has run a beat with no such skip, or skips another card
     /// first.
     CardSkipped,
-    /// A Sentry's challenge ran its time, so a card may read its answer from
+    /// A machine's challenge ran its time, so a card may read its answer from
     /// now on (S4's slice 2, the AI play harness's measures; decisions-log
-    /// item 264; `holdfast.md`, section 4). `seat` is the Sentry's seat,
-    /// `subject` the Sentry, `at` its place, and `value` a [`ChallengeRead`]:
+    /// item 264; `holdfast.md`, section 4; every gun from M3). `seat` is the
+    /// machine's seat, `subject` the machine, `at` its place, and `value` a
+    /// [`ChallengeRead`]:
     /// whether the contact answered, and its kind and seat. Told once a
     /// challenge, on the tick it has run the rules table's
     /// `structures.sentry_challenge_ms` and still stands, which is the first
-    /// beat any card can read it. A Sentry puts a challenge only while its
+    /// beat any card can read it. A machine puts a challenge only while its
     /// rote holds a card that reads one and Vouched is in force at its
     /// Stake, so this is how a Challenge card is seen to run, whether it then
     /// fires (`fired_on_card`) or stays quiet (which no other line tells).
@@ -477,11 +494,13 @@ pub enum EventKind {
     /// time a cut length is re-laid. `seat`, `subject` and `value` as
     /// `cable_cut`'s, and `at` the near end's place. Private to the seat.
     CableWhole,
-    /// A Sentry posted a new mark on its seat's network (S4's slice 3;
-    /// `holdfast.md`, sections 4 and 12): `seat` is the Sentry's seat,
-    /// `subject` the Sentry, `at` its place, and `value` a [`ChallengeRead`]:
-    /// the contact's kind and seat, its first bit set when the contact is of
-    /// the Sentry's own seat (a card that marks motion may mark one). Told once a
+    /// A gun posted a new mark on its seat's network (S4's slice 3, every gun
+    /// from M3; `holdfast.md`, sections 4 and 12): `seat` is the gun's seat,
+    /// `subject` the gun (a structure, or the core's beacon), `at` its place,
+    /// and `value` a [`ChallengeRead`]: the contact's kind and seat, and the
+    /// machine. From M7 the contact may be a structure or a Stake
+    /// ([`ContactKind`]). Its first bit is never set: no gun marks one of its
+    /// own seat's. Told once a
     /// mark, when the seat first marks the contact; marking it again while
     /// the mark stands tells nothing. Private to the seat.
     MarkPosted,
@@ -513,11 +532,348 @@ pub enum EventKind {
     /// grade in force has risen to Commissioned. `seat`, `subject`, `at` and
     /// `value` as `stake_set_apart`'s. Private to the seat.
     StakeJoined,
+    /// A gun's shell landed with its own seat's assets in its blast (M3;
+    /// decisions-log item 301: a blast hits everything in it, the seat's own
+    /// included, and is told when it does). `seat` is the gun's seat,
+    /// `subject` the gun, `at` where the shell landed, and `value` how many of
+    /// the seat's own units, structures and beacons the blast held, alive, in
+    /// bits 0-15, and the firing weapon ([`crate::tables::Armament::id`]) in
+    /// bits 16-23. Told once a shell, on the tick it lands, after its damage
+    /// is filed and before `shell_landed`. A demolition charge's blast is
+    /// told by its own line and not by this one. Private to the seat.
+    BlastHitOwn,
+    /// A Keybearer pledged a Stake as a guarantor by an underwrite press (M4,
+    /// surety; `holdfast.md`, section 7). `seat` is the beacon's seat,
+    /// `subject` the beacon, `at` its place; `value` is 0. Emitted when the
+    /// press row commits, before its `row_committed` line; an underwrite the
+    /// record already holds emits none. The wards it covers are told from
+    /// the tick's end, each by its own `ward_covered`. Private to the seat.
+    StakeUnderwritten,
+    /// A Stake became a ward (M4, surety): at this tick's end a guarantor's
+    /// holding covers it, while it is entered and holds no hand vouch, and
+    /// at the last tick's end none did. Its grade in force has risen from
+    /// Unkeyed to Vouched. `seat` is the beacon's seat, `subject` the
+    /// beacon, `at` its place, and `value` the raw asset id
+    /// ([`crate::knowledge::AssetId::raw`]) of the lowest-id guarantor that
+    /// covers it. Told in the tick's surety pass, after the cable pass's
+    /// lines. A ward that stays covered under another guarantor is told
+    /// nothing. Private to the seat.
+    WardCovered,
+    /// A ward lost its cover (M4, surety; `holdfast.md`, section 7): at the
+    /// last tick's end a guarantor's holding covered it, and at this tick's
+    /// end none does, while it stands with no hand vouch. Its grade in force
+    /// has fallen from Vouched to Unkeyed, so its Challenge cards are skipped
+    /// from this tick's end. `seat`, `subject` and `at` as `ward_covered`'s,
+    /// and `value` the raw asset id of the guarantor that covered it at the
+    /// last tick's end (the lowest-id one, where there were several). A ward
+    /// that fell is told by its own line, and one vouched by hand stops being
+    /// a ward by the `stake_vouched` line, and neither by this one. Private
+    /// to the seat.
+    WardDropped,
+    /// The Ledger's clean book (M5; `docs/design/study.md`, section 3.3): at
+    /// the settlement, a Stake that was online at least one tick of the Push
+    /// and never in doubt added `study.clean_book_proof` kept proof to each
+    /// of its benches. `seat` the Stake's seat, `subject` the beacon, `at`
+    /// its place, and `value` the proof each bench gained. A Stake with no
+    /// bench is told nothing. Emitted at the settlement, before the seat's
+    /// `proof_entered` lines. Private to the seat.
+    BookClean,
+    /// A challenge passed (M5; `study.md`, section 3.3): a machine homed to
+    /// an online Stake with a bench fired on a contact that had not
+    /// answered its challenge, on a beat when none of its shots hit one of
+    /// its seat's own; once per machine per stranger per Push. `seat` the
+    /// machine's seat, `subject` the machine, `at` the Stake's place, and
+    /// `value` the stranger's raw asset id ([`crate::knowledge::AssetId`]) in
+    /// bits 0-31, and in bit 32 whether the proof was kept (the Stake was
+    /// witnessed) rather than loose. Each of the Stake's benches gained
+    /// `study.challenge_proof`. Private to the seat.
+    ChallengePassed,
+    /// The commander's countersign (M5; `study.md`, sections 3.3 and 3.8):
+    /// a scan of an online Stake not yet countersigned this Push. Each
+    /// bench moved its loose proof to kept and gained
+    /// `study.countersign_proof` kept. `seat`, `subject` and `at` as
+    /// `book_clean`'s, and `value` the proof moved and gained over every
+    /// bench together, in bits 0-62. A Stake with no bench on an open line
+    /// is not countersigned, and nothing is told. Private to the seat.
+    StakeCountersigned,
+    /// The Ledger entered a seat's proof on a line at the settlement (M5;
+    /// `study.md`, section 3.3): its banked proof and every bench's kept and
+    /// loose. `seat` the seat; `value` the line's id
+    /// ([`crate::study::Line::id`]) in bits 0-7, how many steps the Ledger
+    /// granted by it in bits 8-15 (each also told by its own
+    /// `licence_awarded`), and the proof entered in bits 16-62. A line that
+    /// entered nothing is told nothing. Private to the seat.
+    ProofEntered,
+    /// A bench went (M5; `study.md`, section 3.3): the last finished House
+    /// on its line at its Stake fell, was recycled or was set to another
+    /// line. Its kept proof is banked for the seat's line until the
+    /// settlement and its loose proof is lost. `seat`, `subject` and `at` as
+    /// `book_clean`'s; `value` the line's id in bits 0-7 and the loose proof
+    /// lost in bits 8-62. Private to the seat.
+    BenchLost,
+    /// A machine homed to a Stake with a finished Proving House hit one of
+    /// its seat's own (M5; `study.md` sections 3.4 and 4): own fire, which
+    /// is no mark against the Stake and changes nothing of its proof, its run
+    /// or its clean book, logged by the House and told in the recap. Told
+    /// when a card opens fire on a unit of the machine's own seat (beside its
+    /// `fired_on_card`), and when a shell of the machine's lands with the
+    /// seat's own in its blast (beside its `blast_hit_own`). `seat` is the
+    /// machine's seat, `subject` the Stake's beacon, `at` the target's or the
+    /// blast's place, and `value` an [`OwnFire`]: the card's place from 1 in
+    /// bits 0-7 and its reading ([`crate::rote::Reading::id`]) in bits 8-15,
+    /// both 0 for a blast, whose shell does not carry its card; the unit kind
+    /// fired on in bits 16-23, 0 for a blast; how many of the seat's own the
+    /// hit held in bits 24-39, 1 for a shot; and the machine
+    /// ([`machine_bits`]) at bit 40 ([`OWN_FIRE_MACHINE_SHIFT`]). Private to
+    /// the seat.
+    OwnFire,
+    /// A commander finished its work at another seat's machine or key-core
+    /// (M6's `tamp0`; `study.md`, section 3.5; [`crate::tamper`]). `seat` is
+    /// the commander's, `subject` the machine or the Stake's beacon, `at` its
+    /// place and `value` a [`crate::tamper::Stripped`]. It says what was
+    /// stripped and never whether a rote was installed there. Private to the
+    /// commander's seat: the Stake's own seat learns of a hand by seeing it, or
+    /// from its House's log ([`EventKind::MarkedAgainst`]).
+    TamperDone,
+    /// A commander's work at another seat's machine or key-core broke before
+    /// it was done (M6's `tamp0`): it was hit, left reach, withdrew, or the
+    /// target fell, or the Push ended. Nothing is applied. `seat` is the
+    /// commander's, `subject` the Stake's beacon, `at` the target's place and
+    /// `value` a [`crate::tamper::Broken`]: how many ticks of the work were
+    /// left and, from `tamp4a`, what broke it. Private to the commander's
+    /// seat.
+    TamperBroken,
+    /// A mark was made against a Stake, which puts it in doubt (M6's `tamp1`;
+    /// `study.md`, section 3.4): an enemy commander seen by the seat's sensors
+    /// at work on a tampering act there, or its House's log finding a machine
+    /// that runs other than the rote installed for it. Made only against a
+    /// Stake not already in doubt, so this one line is also the line that says
+    /// it fell in doubt. `seat` is the Stake's, `subject` the Stake's beacon,
+    /// `at` the machine's or the key-core's place and `value` a
+    /// [`crate::tamper::Mark`]. Private to the Stake's seat.
+    MarkedAgainst,
+    /// A seat's commander scanned its own Stake (M6's `tamp1`; `study.md`,
+    /// section 3.8): what it found, which it mended, and whether it ended a
+    /// doubt. Told of every scan, one that found nothing among them. `seat` is
+    /// the Stake's, `subject` its beacon, `at` its place and `value` a
+    /// [`crate::tamper::ScanFound`]. Private to the seat.
+    StakeScanned,
+    /// News reached a seat of a hand at one of its Stakes (M7's `sense1b3`;
+    /// `docs/design/sensing.md`, section 6): an enemy commander at work on a
+    /// tampering act there, which a unit or a group out of touch saw and the
+    /// seat was told of only now, or which the seat saw at a Stake out of
+    /// touch. It is no mark against the Stake: [`EventKind::MarkedAgainst`] says
+    /// one was made, and where the news makes one it says it alone. `seat` is the
+    /// Stake's, `subject` the Stake's beacon, `at` the machine's or the
+    /// key-core's place and `value` a [`NewsLine`] whose detail is a
+    /// [`HandReport`]. Private to the seat.
+    HandReported,
+    /// A seat learned where a cable of its own is cut (M7's `sense1b3`), after
+    /// [`EventKind::CableCut`] told it at the cut that the link is down: a
+    /// machine of its own saw the bare ground, or brought word of it. `seat` is
+    /// the cable's, `subject` its near end, `at` the first column seen bare and
+    /// `value` a [`NewsLine`] whose detail is its far end's [`AssetId`], raw.
+    /// It says nothing of what cut it, which nobody saw. Private to the seat.
+    CutFound,
+    /// News reached a seat of a thing of its own that fell out of its sight (M7's
+    /// `sense1b3`): a unit or a group out of touch saw it lost. `seat` is
+    /// whose it was, `subject` the unit, the structure or the Stake's beacon,
+    /// `at` where it fell and `value` a [`NewsLine`] whose detail is its kind's
+    /// id in its own table, 0 for a Stake. Private to the seat.
+    LossReported,
+}
+
+/// Where an `own_fire` value writes its machine ([`machine_bits`]).
+pub const OWN_FIRE_MACHINE_SHIFT: u32 = 40;
+
+/// What an `own_fire` value holds ([`EventKind::OwnFire`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OwnFire {
+    /// The card's place from 1, or 0 for a blast.
+    pub card: u8,
+    /// The card's reading, or `None` for a blast.
+    pub reading: Option<crate::rote::Reading>,
+    /// The unit kind fired on, or 0 for a blast.
+    pub target_kind: u8,
+    /// How many of the seat's own the hit held: 1 for a shot.
+    pub own: u16,
+    /// The machine that fired.
+    pub machine: crate::rote::Machine,
+}
+
+impl OwnFire {
+    /// The event's value.
+    #[must_use]
+    pub fn value(self) -> i64 {
+        let reading = match self.reading {
+            Some(reading) => reading.id(),
+            None => 0,
+        };
+        i64::from(self.card)
+            | (i64::from(reading) << 8)
+            | (i64::from(self.target_kind) << 16)
+            | (i64::from(self.own) << 24)
+            | machine_bits(self.machine, OWN_FIRE_MACHINE_SHIFT)
+    }
+
+    /// The fields of `value`, or `None` for a value no `own_fire` writes.
+    #[must_use]
+    pub fn of(value: i64) -> Option<OwnFire> {
+        let byte = |shift: u32| u8::try_from((value >> shift) & 0xFF).ok();
+        let reading = match byte(8)? {
+            0 => None,
+            id => Some(crate::rote::Reading::from_id(id)?),
+        };
+        Some(OwnFire {
+            card: byte(0)?,
+            reading,
+            target_kind: byte(16)?,
+            own: u16::try_from((value >> 24) & 0xFFFF).ok()?,
+            machine: machine_at(value, OWN_FIRE_MACHINE_SHIFT)?,
+        })
+    }
+}
+
+/// Where a `fired_on_card` value writes its machine ([`machine_bits`]).
+pub const FIRED_ON_CARD_MACHINE_SHIFT: u32 = 32;
+
+/// Where a `fired_on_card` value writes its target's kind
+/// ([`ContactKind::at`]).
+pub const FIRED_ON_CARD_KIND_SHIFT: u32 = 8;
+
+/// Where a `fired_on_card` value writes which class its target is
+/// ([`ContactKind::at`]): above the machine and its written bit, in bits every
+/// line before M7 holds zero.
+pub const FIRED_ON_CARD_CLASS_SHIFT: u32 = 41;
+
+/// What a contact is (M7's `sense1b2`): a unit, a structure or a Stake. The
+/// three are told apart by type, so a structure's kind id is never read as a
+/// unit's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ContactKind {
+    /// A unit of this kind.
+    Unit(crate::tables::UnitKind),
+    /// A structure of this kind.
+    Structure(crate::tables::StructureKind),
+    /// A Stake: a beacon, which has one kind.
+    Stake,
+}
+
+impl ContactKind {
+    /// The kind's id in its own table: [`crate::tables::UnitKind::id`],
+    /// [`crate::tables::StructureKind::id`], and 0 for a Stake.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            ContactKind::Unit(kind) => kind.id(),
+            ContactKind::Structure(kind) => kind.id(),
+            ContactKind::Stake => 0,
+        }
+    }
+
+    /// The tag of an asset of this kind
+    /// ([`crate::knowledge::AssetId::tag`]).
+    #[must_use]
+    pub const fn tag(self) -> u8 {
+        use crate::knowledge::AssetId;
+        match self {
+            ContactKind::Unit(_) => AssetId::TAG_UNIT,
+            ContactKind::Structure(_) => AssetId::TAG_STRUCTURE,
+            ContactKind::Stake => AssetId::TAG_BEACON,
+        }
+    }
+
+    /// The kind an asset of `tag` and the kind id `id` are, or `None` for a
+    /// tag that is no contact's (a wreck's) or an id this build does not name.
+    #[must_use]
+    pub fn of_tag(tag: u8, id: u8) -> Option<ContactKind> {
+        use crate::knowledge::AssetId;
+        match tag {
+            AssetId::TAG_UNIT => crate::tables::UnitKind::from_id(id).map(ContactKind::Unit),
+            AssetId::TAG_STRUCTURE => {
+                crate::tables::StructureKind::from_id(id).map(ContactKind::Structure)
+            }
+            AssetId::TAG_BEACON => (id == 0).then_some(ContactKind::Stake),
+            _ => None,
+        }
+    }
+
+    /// What a line of sight to one standing at `at` is drawn to.
+    #[must_use]
+    pub const fn target(
+        self,
+        rules: &crate::rules::RulesTable,
+        at: [crate::math::fixed::Fx; 3],
+    ) -> crate::sight::Target {
+        match self {
+            ContactKind::Unit(kind) => crate::sight::Target::unit(rules, kind, at),
+            ContactKind::Structure(kind) => crate::sight::Target::structure(rules, kind, at),
+            ContactKind::Stake => crate::sight::Target::beacon(rules, at),
+        }
+    }
+
+    /// The kind as a line's value holds it: its id in the byte at `kind`, and
+    /// which of the three it is in the two bits at `class`. Neither bit is a
+    /// unit's, so a value written before M7, which holds both zero, still
+    /// reads as the unit's it was; the lower is a structure's and the higher a
+    /// Stake's.
+    #[must_use]
+    pub fn bits(self, kind: u32, class: u32) -> i64 {
+        let told = match self {
+            ContactKind::Unit(_) => 0,
+            ContactKind::Structure(_) => 1,
+            ContactKind::Stake => 2,
+        };
+        (i64::from(self.id()) << kind) | (told << class)
+    }
+
+    /// The kind a line's `value` holds at `kind` and `class`
+    /// ([`ContactKind::bits`]); `None` for both class bits at once, a Stake
+    /// with a kind id, or an id this build does not name.
+    #[must_use]
+    pub fn at(value: i64, kind: u32, class: u32) -> Option<ContactKind> {
+        use crate::knowledge::AssetId;
+        let id = u8::try_from((value >> kind) & 0xFF).ok()?;
+        let tag = match (value >> class) & 3 {
+            0 => AssetId::TAG_UNIT,
+            1 => AssetId::TAG_STRUCTURE,
+            2 => AssetId::TAG_BEACON,
+            _ => return None,
+        };
+        ContactKind::of_tag(tag, id)
+    }
+}
+
+/// A machine written into a line's value at `shift` (M3; decisions-log item
+/// 299): its id ([`crate::rote::Machine::id`], 0 for the core's gun) in the
+/// byte at `shift`, and the bit above that byte set to say it is written. A
+/// line written before M3 holds neither, and was a Sentry's
+/// ([`machine_at`]). `shift` is at most 54, so the value is never negative.
+#[must_use]
+pub const fn machine_bits(machine: crate::rote::Machine, shift: u32) -> i64 {
+    let [id] = machine.id().to_le_bytes();
+    let id = i64::from_le_bytes([id, 0, 0, 0, 0, 0, 0, 0]);
+    (id << shift) | (1 << (shift + 8))
+}
+
+/// The machine a line's value names at `shift` ([`machine_bits`]): a Sentry
+/// when the written bit and the byte are both clear, as on every line before
+/// M3, and `None` for a byte without its written bit or an id this build
+/// does not name.
+#[must_use]
+pub fn machine_at(value: i64, shift: u32) -> Option<crate::rote::Machine> {
+    let id = u8::try_from((value >> shift) & 0xFF).ok()?;
+    if (value >> (shift + 8)) & 1 == 0 {
+        return (id == 0).then_some(crate::rote::Machine::Structure(
+            crate::tables::StructureKind::Sentry,
+        ));
+    }
+    crate::rote::Machine::from_id(id)
 }
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 76] = [
+    pub const ALL: [EventKind; 93] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -594,6 +950,23 @@ impl EventKind {
         EventKind::CableLaid,
         EventKind::StakeSetApart,
         EventKind::StakeJoined,
+        EventKind::BlastHitOwn,
+        EventKind::StakeUnderwritten,
+        EventKind::WardCovered,
+        EventKind::WardDropped,
+        EventKind::BookClean,
+        EventKind::ChallengePassed,
+        EventKind::StakeCountersigned,
+        EventKind::ProofEntered,
+        EventKind::BenchLost,
+        EventKind::OwnFire,
+        EventKind::TamperDone,
+        EventKind::TamperBroken,
+        EventKind::MarkedAgainst,
+        EventKind::StakeScanned,
+        EventKind::HandReported,
+        EventKind::CutFound,
+        EventKind::LossReported,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -678,6 +1051,23 @@ impl EventKind {
             EventKind::CableLaid => 75,
             EventKind::StakeSetApart => 76,
             EventKind::StakeJoined => 77,
+            EventKind::BlastHitOwn => 78,
+            EventKind::StakeUnderwritten => 79,
+            EventKind::WardCovered => 80,
+            EventKind::WardDropped => 81,
+            EventKind::BookClean => 82,
+            EventKind::ChallengePassed => 83,
+            EventKind::StakeCountersigned => 84,
+            EventKind::ProofEntered => 85,
+            EventKind::BenchLost => 86,
+            EventKind::OwnFire => 87,
+            EventKind::TamperDone => 88,
+            EventKind::TamperBroken => 89,
+            EventKind::MarkedAgainst => 90,
+            EventKind::StakeScanned => 91,
+            EventKind::HandReported => 92,
+            EventKind::CutFound => 93,
+            EventKind::LossReported => 94,
         }
     }
 
@@ -761,6 +1151,23 @@ impl EventKind {
             75 => Some(EventKind::CableLaid),
             76 => Some(EventKind::StakeSetApart),
             77 => Some(EventKind::StakeJoined),
+            78 => Some(EventKind::BlastHitOwn),
+            79 => Some(EventKind::StakeUnderwritten),
+            80 => Some(EventKind::WardCovered),
+            81 => Some(EventKind::WardDropped),
+            82 => Some(EventKind::BookClean),
+            83 => Some(EventKind::ChallengePassed),
+            84 => Some(EventKind::StakeCountersigned),
+            85 => Some(EventKind::ProofEntered),
+            86 => Some(EventKind::BenchLost),
+            87 => Some(EventKind::OwnFire),
+            88 => Some(EventKind::TamperDone),
+            89 => Some(EventKind::TamperBroken),
+            90 => Some(EventKind::MarkedAgainst),
+            91 => Some(EventKind::StakeScanned),
+            92 => Some(EventKind::HandReported),
+            93 => Some(EventKind::CutFound),
+            94 => Some(EventKind::LossReported),
             _ => None,
         }
     }
@@ -847,6 +1254,23 @@ impl EventKind {
             EventKind::CableLaid => "cable_laid",
             EventKind::StakeSetApart => "stake_set_apart",
             EventKind::StakeJoined => "stake_joined",
+            EventKind::BlastHitOwn => "blast_hit_own",
+            EventKind::StakeUnderwritten => "stake_underwritten",
+            EventKind::WardCovered => "ward_covered",
+            EventKind::WardDropped => "ward_dropped",
+            EventKind::BookClean => "book_clean",
+            EventKind::ChallengePassed => "challenge_passed",
+            EventKind::StakeCountersigned => "stake_countersigned",
+            EventKind::ProofEntered => "proof_entered",
+            EventKind::BenchLost => "bench_lost",
+            EventKind::OwnFire => "own_fire",
+            EventKind::TamperDone => "tamper_done",
+            EventKind::TamperBroken => "tamper_broken",
+            EventKind::MarkedAgainst => "marked_against",
+            EventKind::StakeScanned => "stake_scanned",
+            EventKind::HandReported => "hand_reported",
+            EventKind::CutFound => "cable_cut_found",
+            EventKind::LossReported => "loss_reported",
         }
     }
 
@@ -948,6 +1372,162 @@ impl KillingShot {
     }
 }
 
+/// What an `enemy_beacon_found` or a `sighting_refreshed` line's value holds
+/// ([`EventKind::EnemyBeaconFound`], [`EventKind::SightingRefreshed`]; M7's
+/// `sense1b2`; `docs/design/sensing.md`, section 7: a line keeps when a thing
+/// was seen and when the seat was told).
+///
+/// The layout: the age of the memory the look replaced in bits 0-31, and the
+/// time from the look's seeing to its telling in bits 32-62, both in game
+/// milliseconds. A line written before this one holds the first alone, so it
+/// reads as told as it was seen. Bit 63 is zero, so the value is never
+/// negative.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct SightingLine {
+    /// How old the memory the look replaced was when the look was taken; 0
+    /// for an enemy beacon found, which replaced none.
+    pub replaced_ms: u32,
+    /// How long after the look was taken the seat was told it: 0 for a look a
+    /// sensor in touch took, and the walk home for one a unit carried.
+    pub carried_ms: u32,
+}
+
+impl SightingLine {
+    const CARRIED_SHIFT: u32 = 32;
+    /// The most a carried time writes: 31 bits, so the value is never
+    /// negative. No match lasts so long (`Ms` is an `i32`).
+    const CARRIED_MAX: i64 = 0x7fff_ffff;
+
+    /// The line of a look taken `replaced` ticks after the memory it replaced
+    /// and told `carried` ticks after it was taken.
+    #[must_use]
+    pub fn of_ticks(replaced: u32, carried: u32) -> SightingLine {
+        SightingLine {
+            replaced_ms: whole_ms(replaced),
+            carried_ms: whole_ms(carried),
+        }
+    }
+
+    /// The line's value.
+    #[must_use]
+    pub fn value(self) -> i64 {
+        // E7: rule: a carried time past 31 bits of milliseconds is written as the most the layout holds, longer than any match
+        let carried = i64::from(self.carried_ms).min(Self::CARRIED_MAX);
+        i64::from(self.replaced_ms) | (carried << Self::CARRIED_SHIFT)
+    }
+
+    /// The fields a line's value holds, or `None` for a negative value, which
+    /// no line writes.
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<SightingLine> {
+        if value < 0 {
+            return None;
+        }
+        Some(SightingLine {
+            replaced_ms: u32::try_from(value & 0xffff_ffff).ok()?,
+            carried_ms: u32::try_from(value >> Self::CARRIED_SHIFT).ok()?,
+        })
+    }
+}
+
+/// `ticks` of game time in whole milliseconds.
+fn whole_ms(ticks: u32) -> u32 {
+    let ms = crate::math::quantity::Ms::from_ticks(ticks).raw();
+    // E7: cannot miss: `Ms::from_ticks` is of a tick count, so it is never negative; past `i32::MAX` ms, longer than any match, it saturates
+    u32::try_from(ms).unwrap_or(0)
+}
+
+/// `ticks` of game time as a value's bits 32-62 carry it, in milliseconds: how
+/// long a line was carried before its seat was told.
+pub(crate) fn carried_bits(ticks: u32) -> i64 {
+    SightingLine::of_ticks(0, ticks).value()
+}
+
+/// What a line of news told holds ([`EventKind::HandReported`],
+/// [`EventKind::CutFound`], [`EventKind::LossReported`]; M7's `sense1b3`).
+///
+/// The layout is a [`SightingLine`]'s: the kind's own detail in bits 0-31, and
+/// the time from the news's seeing to its telling in bits 32-62, in game
+/// milliseconds. Bit 63 is zero, so the value is never negative.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct NewsLine {
+    /// The kind's own detail, as the kind documents it.
+    pub detail: u32,
+    /// How long after it was seen the seat was told: 0 for what a machine in
+    /// touch saw, and the walk home for what one out of touch carried.
+    pub carried_ms: u32,
+}
+
+impl NewsLine {
+    /// The line of news of `detail`, told `carried` ticks after it was seen.
+    #[must_use]
+    pub fn of_ticks(detail: u32, carried: u32) -> NewsLine {
+        NewsLine {
+            detail,
+            carried_ms: whole_ms(carried),
+        }
+    }
+
+    /// The line's value.
+    #[must_use]
+    pub fn value(self) -> i64 {
+        SightingLine {
+            replaced_ms: self.detail,
+            carried_ms: self.carried_ms,
+        }
+        .value()
+    }
+
+    /// The fields a line's value holds, or `None` for a negative value, which
+    /// no line writes.
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<NewsLine> {
+        let line = SightingLine::of_value(value)?;
+        Some(NewsLine {
+            detail: line.replaced_ms,
+            carried_ms: line.carried_ms,
+        })
+    }
+}
+
+/// Whose hand was seen, and at which machine: a `hand_reported` line's detail
+/// ([`EventKind::HandReported`]), the machine's kind id in bits 0-7, zero for the
+/// key-core, and the commander's seat plus one in bits 8-15. The rest is zero.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct HandReport {
+    /// Whose commander.
+    pub by: SeatId,
+    /// The machine it worked at, or `None` for the key-core.
+    pub machine: Option<crate::tables::StructureKind>,
+}
+
+impl HandReport {
+    /// The detail's bits.
+    #[must_use]
+    pub fn detail(self) -> u32 {
+        let machine = self.machine.map_or(0, |machine| u32::from(machine.id()));
+        machine | ((u32::from(self.by.raw()) + 1) << 8)
+    }
+
+    /// The detail read back; `None` when it names no seat, a kind that runs no
+    /// rote, or holds bits the layout does not use.
+    #[must_use]
+    pub fn of_detail(detail: u32) -> Option<HandReport> {
+        let [kind, seat, 0, 0] = detail.to_le_bytes() else {
+            return None;
+        };
+        let machine = match kind {
+            0 => None,
+            id => {
+                let kind = crate::tables::StructureKind::from_id(id)?;
+                Some(crate::rote::Machine::of_kind(kind).map(|_| kind)?)
+            }
+        };
+        let by = SeatId::new(seat.checked_sub(1)?);
+        by.is_some().then_some(HandReport { by, machine })
+    }
+}
+
 /// One thing that happened, at one tick.
 ///
 /// Ordered by `(tick, seq)`, which is a total order because `seq` is unique
@@ -972,6 +1552,18 @@ pub struct Event {
     /// A kind-specific number; each variant of [`EventKind`] documents its own.
     /// Zero when the kind carries none.
     pub value: i64,
+    /// The Stake a late line was told at (M7's `sense1b3`): the one a unit came
+    /// home to, or a commander stood by, with it. `None` for a line told as it
+    /// happened, by a cable that joined, or by a commander in the field.
+    /// Neither hashed nor saved, as nothing of an event is.
+    pub told_at: Option<BeaconId>,
+    /// The unit that knows of it, where that is not its subject (M7's
+    /// `sense1b3`): the scout that took an area's last cell, or that took or
+    /// carried a find; a living member of the force an attack was. `None` for
+    /// every other line, for one of those that no unit is left to bring, and for
+    /// a find of a cut-off group's, which any of its sensors may have made.
+    /// Neither hashed nor saved.
+    pub knower: Option<UnitId>,
 }
 
 /// One event under construction.
@@ -986,6 +1578,8 @@ pub(crate) struct Emission {
     subject: Option<AssetId>,
     at: Option<Position>,
     value: i64,
+    told_at: Option<BeaconId>,
+    knower: Option<UnitId>,
     /// Whether [`Emission::subject_of`] was handed an id that names nothing.
     subject_refused: bool,
 }
@@ -999,8 +1593,22 @@ impl Emission {
             subject: None,
             at: None,
             value: 0,
+            told_at: None,
+            knower: None,
             subject_refused: false,
         }
+    }
+
+    /// The Stake a late line was told at ([`Event::told_at`]).
+    pub(crate) const fn told_at(mut self, stake: Option<BeaconId>) -> Emission {
+        self.told_at = stake;
+        self
+    }
+
+    /// The unit that knows of it ([`Event::knower`]).
+    pub(crate) const fn knower(mut self, unit: Option<UnitId>) -> Emission {
+        self.knower = unit;
+        self
     }
 
     /// Whether the event was meant to name an asset and was handed an id that
@@ -1174,6 +1782,8 @@ impl EventBus {
             subject: emission.subject,
             at: emission.at,
             value: emission.value,
+            told_at: emission.told_at,
+            knower: emission.knower,
         });
         self.seq = self.seq.saturating_add(1);
         true
@@ -1186,9 +1796,10 @@ impl EventBus {
 /// The layout: the card's place in its rote from 1 in bits 0-7, the grade the
 /// card needs ([`crate::holdfast::Grade::id`]) in bits 8-15, the grade in
 /// force at the machine's Stake in bits 16-23, the kind of the contact the
-/// card would have acted on ([`crate::tables::UnitKind::id`]) in bits 24-31
-/// and that contact's seat in bits 32-39. Bits 40-63 are zero, so the value is
-/// never negative.
+/// card would have acted on ([`crate::tables::UnitKind::id`]) in bits 24-31,
+/// that contact's seat in bits 32-39 and, from M3, the machine in bits 40-48
+/// ([`machine_bits`]; a line without them is a Sentry's). Bits 49-63 are
+/// zero, so the value is never negative.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CardSkipped {
     /// The card's place in its rote, from 1.
@@ -1201,11 +1812,16 @@ pub struct CardSkipped {
     pub contact_kind: u8,
     /// That contact's seat.
     pub contact_seat: SeatId,
+    /// The machine that skipped it (M3).
+    pub machine: crate::rote::Machine,
 }
 
 impl CardSkipped {
+    /// Where the value writes its machine ([`machine_bits`]).
+    const MACHINE_SHIFT: u32 = 40;
+
     /// The bits a value may hold.
-    const USED: i64 = (1 << 40) - 1;
+    const USED: i64 = (1 << 49) - 1;
 
     /// The line's value.
     #[must_use]
@@ -1215,6 +1831,7 @@ impl CardSkipped {
             | (i64::from(self.in_force.id()) << 16)
             | (i64::from(self.contact_kind) << 24)
             | (i64::from(self.contact_seat.raw()) << 32)
+            | machine_bits(self.machine, Self::MACHINE_SHIFT)
     }
 
     /// The value a line carries, read back; `None` when it holds bits the
@@ -1232,41 +1849,98 @@ impl CardSkipped {
             in_force: crate::holdfast::Grade::from_id(byte(16)?)?,
             contact_kind: byte(24)?,
             contact_seat: SeatId::new(byte(32)?),
+            machine: machine_at(value, Self::MACHINE_SHIFT)?,
+        })
+    }
+}
+
+/// What a `unit_fabricated` line's value says (M5's `study1k`): the unit's
+/// kind ([`crate::tables::UnitKind::id`]) in bits 0-7, as every line before
+/// it, and whether it carries the kin tag in bit 8, which an older line
+/// holds zero, so a line written before the tag decodes as an untagged unit
+/// of its kind. Bits 9-63 are zero.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Fabricated {
+    /// The unit's kind.
+    pub kind: crate::tables::UnitKind,
+    /// Whether it carries its seat's kin tag.
+    pub tagged: bool,
+}
+
+impl Fabricated {
+    /// The bit that says the unit is tagged.
+    const TAGGED: i64 = 1 << 8;
+
+    /// The line's value.
+    #[must_use]
+    pub fn encode(self) -> i64 {
+        let tagged = if self.tagged { Self::TAGGED } else { 0 };
+        i64::from(self.kind.id()) | tagged
+    }
+
+    /// The value a line carries, read back; `None` when it holds bits the
+    /// layout does not use or names no kind.
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<Fabricated> {
+        if value & !(0xFF | Self::TAGGED) != 0 {
+            return None;
+        }
+        let kind = u8::try_from(value & 0xFF).ok()?;
+        Some(Fabricated {
+            kind: crate::tables::UnitKind::from_id(kind)?,
+            tagged: value & Self::TAGGED != 0,
         })
     }
 }
 
 /// What a `challenge_read` line's value holds ([`EventKind::ChallengeRead`];
-/// decisions-log item 264).
+/// decisions-log item 264), and a `mark_posted` line's
+/// ([`EventKind::MarkPosted`]).
 ///
-/// The layout: 1 in bit 0 when the contact answered (it is of the Sentry's
-/// own seat) and 0 when it did not, the contact's kind
-/// ([`crate::tables::UnitKind::id`]) in bits 8-15 and its seat in bits
-/// 16-23. Bits 1-7 and 24-63 are zero, so the value is never negative.
+/// The layout: 1 in bit 0 when the contact answered (it is of the machine's
+/// own seat) and 0 when it did not, the contact's kind in bits 8-15 with, from
+/// M7, which of a unit, a structure (bit 1) and a Stake (bit 2) it is
+/// ([`ContactKind::bits`]), its seat in bits 16-23 and, from M3, the machine
+/// in bits 24-32 ([`machine_bits`]; a line without them is a Sentry's). A line
+/// written before M7 holds bits 1 and 2 zero and is a unit's. Bits 3-7 and
+/// 33-63 are zero, so the value is never negative.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ChallengeRead {
     /// Whether the contact answered.
     pub answered: bool,
-    /// The contact's kind.
-    pub contact_kind: u8,
+    /// What the contact is: always a unit on a `challenge_read` line, since
+    /// only a unit is challenged.
+    pub contact: ContactKind,
     /// The contact's seat.
     pub contact_seat: SeatId,
+    /// The machine that read it (M3).
+    pub machine: crate::rote::Machine,
 }
 
 impl ChallengeRead {
+    /// Where the value writes its machine ([`machine_bits`]).
+    const MACHINE_SHIFT: u32 = 24;
+
+    /// Where the value writes the contact's kind and which class it is
+    /// ([`ContactKind::bits`]).
+    const KIND_SHIFT: u32 = 8;
+    /// See [`ChallengeRead::KIND_SHIFT`].
+    const CLASS_SHIFT: u32 = 1;
+
     /// The bits a value may hold.
-    const USED: i64 = 1 | (0xFFFF << 8);
+    const USED: i64 = 0b111 | (0xFFFF << 8) | (0x1FF << 24);
 
     /// The line's value.
     #[must_use]
     pub fn value(self) -> i64 {
         i64::from(self.answered)
-            | (i64::from(self.contact_kind) << 8)
+            | self.contact.bits(Self::KIND_SHIFT, Self::CLASS_SHIFT)
             | (i64::from(self.contact_seat.raw()) << 16)
+            | machine_bits(self.machine, Self::MACHINE_SHIFT)
     }
 
     /// The value a line carries, read back; `None` when it holds bits the
-    /// layout does not use.
+    /// layout does not use or a contact this build does not name.
     #[must_use]
     pub fn of_value(value: i64) -> Option<ChallengeRead> {
         if value & !Self::USED != 0 {
@@ -1275,8 +1949,9 @@ impl ChallengeRead {
         let byte = |shift: u32| u8::try_from((value >> shift) & 0xFF).ok();
         Some(ChallengeRead {
             answered: value & 1 == 1,
-            contact_kind: byte(8)?,
+            contact: ContactKind::at(value, Self::KIND_SHIFT, Self::CLASS_SHIFT)?,
             contact_seat: SeatId::new(byte(16)?),
+            machine: machine_at(value, Self::MACHINE_SHIFT)?,
         })
     }
 }
@@ -1493,19 +2168,44 @@ mod tests {
 
     #[test]
     fn a_challenge_read_value_reads_back_and_refuses_bits_it_does_not_use() {
+        use crate::tables::{StructureKind, UnitKind};
+        let contacts = [
+            super::ContactKind::Unit(UnitKind::MiningDrone),
+            super::ContactKind::Structure(StructureKind::Mortar),
+            super::ContactKind::Stake,
+        ];
         for answered in [false, true] {
-            let read = super::ChallengeRead {
-                answered,
-                contact_kind: 3,
-                contact_seat: crate::tables::SeatId::new(2),
-            };
-            assert_eq!(super::ChallengeRead::of_value(read.value()), Some(read));
-            assert_eq!(super::ChallengeRead::of_value(read.value() | 2), None);
+            for (machine, contact) in crate::rote::MACHINES
+                .into_iter()
+                .flat_map(|machine| contacts.map(|contact| (machine, contact)))
+            {
+                let read = super::ChallengeRead {
+                    answered,
+                    contact,
+                    contact_seat: crate::tables::SeatId::new(2),
+                    machine,
+                };
+                assert_eq!(super::ChallengeRead::of_value(read.value()), Some(read));
+                for unused in [1 << 3, 1 << 33] {
+                    assert_eq!(super::ChallengeRead::of_value(read.value() | unused), None);
+                }
+                assert!(read.value() >= 0);
+            }
+            // Both class bits name no contact, nor does a Stake with a kind.
+            let unit = i64::from(answered) | (3 << 8) | (2 << 16);
+            assert_eq!(super::ChallengeRead::of_value(unit | 0b110), None);
+            assert_eq!(super::ChallengeRead::of_value(unit | 0b100), None);
+            // A line written before M3 names no machine, and was a Sentry's;
+            // a machine byte without its written bit is no line this build
+            // or an older one wrote.
             assert_eq!(
-                super::ChallengeRead::of_value(read.value() | (1 << 24)),
-                None
+                super::ChallengeRead::of_value(unit).map(|read| (read.machine, read.contact)),
+                Some((
+                    crate::rote::Machine::Structure(StructureKind::Sentry),
+                    super::ContactKind::Unit(UnitKind::MiningDrone)
+                ))
             );
-            assert!(read.value() >= 0);
+            assert_eq!(super::ChallengeRead::of_value(unit | (3 << 24)), None);
         }
     }
 
@@ -1517,13 +2217,23 @@ mod tests {
             in_force: crate::holdfast::Grade::Unkeyed,
             contact_kind: 3,
             contact_seat: crate::tables::SeatId::new(1),
+            machine: crate::rote::Machine::Core,
         };
         assert_eq!(super::CardSkipped::of_value(skipped.value()), Some(skipped));
         assert!(skipped.value() > 0);
         assert_eq!(
-            super::CardSkipped::of_value(skipped.value() | (1 << 40)),
+            super::CardSkipped::of_value(skipped.value() | (1 << 49)),
             None
         );
+        // Bits 40-48 clear: a line written before M3, a Sentry's.
+        let old = skipped.value() & ((1 << 40) - 1);
+        assert_eq!(
+            super::CardSkipped::of_value(old).map(|line| line.machine),
+            Some(crate::rote::Machine::Structure(
+                crate::tables::StructureKind::Sentry
+            ))
+        );
+        assert_eq!(super::CardSkipped::of_value(old | (2 << 40)), None);
         assert_eq!(super::CardSkipped::of_value(skipped.value() & !0xFF), None);
         assert_eq!(
             super::CardSkipped::of_value(skipped.value() | (7 << 8)),

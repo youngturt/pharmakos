@@ -46,6 +46,11 @@ use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{DamageOrder, DamageTarget, room_per_seat};
 use pharmakos_sim::{RulesTable, World, WorldConfig};
 
+/// What a walk of seat 0's is asked of.
+fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
+    world.ground(SeatId::new(0)).expect("seat 0 plays")
+}
+
 /// The golden seed: every committed S1 scenario's map.
 const SEED: u64 = 0x0000_0000_ca5c_aded;
 
@@ -361,6 +366,7 @@ fn a_seats_core_is_b_00_and_ids_are_per_seat() {
         resolve_beacon_in(
             &snapshot,
             world.rules(),
+            &world,
             SeatId::new(SEAT),
             BeaconSpec::Own(1),
             None
@@ -371,6 +377,7 @@ fn a_seats_core_is_b_00_and_ids_are_per_seat() {
         resolve_beacon_in(
             &snapshot,
             world.rules(),
+            &world,
             SeatId::new(1),
             BeaconSpec::Own(1),
             None
@@ -381,6 +388,7 @@ fn a_seats_core_is_b_00_and_ids_are_per_seat() {
         resolve_beacon_in(
             &snapshot,
             world.rules(),
+            &world,
             SeatId::new(2),
             BeaconSpec::Own(1),
             None
@@ -392,6 +400,7 @@ fn a_seats_core_is_b_00_and_ids_are_per_seat() {
         resolve_beacon_in(
             &snapshot,
             world.rules(),
+            &world,
             SeatId::new(SEAT),
             BeaconSpec::Foreign(1),
             None
@@ -1061,7 +1070,7 @@ fn the_feature_table_is_regenerated_identically_on_restore() {
 /// position up to and including the first sensor of `seat`'s that sees it, or
 /// every position when none does. Counted from `World::sensor_at`'s own
 /// positions, not from the sim's walk.
-fn seen_rows(world: &World, seat: SeatId, point: [Fx; 3]) -> u64 {
+fn seen_rows(world: &World, seat: SeatId, target: pharmakos_sim::sight::Target) -> u64 {
     let beacons = world.beacons().seats().len();
     let total = beacons + world.units().seats().len() + world.structures().seats().len();
     // Each beacon sensor the walk meets sizes its sphere: the Spire test's
@@ -1073,26 +1082,48 @@ fn seen_rows(world: &World, seat: SeatId, point: [Fx; 3]) -> u64 {
     );
     let sphere = u64::try_from(kinds.len()).unwrap();
     let mut spheres = 0_u64;
+    // And each column a line of the seat's sensors in reach asks the ground
+    // about (M7's `sense1a`).
+    let lines = Columns::default();
     let mut at = 0_usize;
     while let Some((sensor, next)) = world.sensor_at(at) {
         at = next;
         if at <= beacons {
             spheres += sphere;
         }
-        if sensor.seat == seat && sensor.sees(&pharmakos_sim::sight::RadiusOnly, point) {
-            return u64::try_from(at).unwrap() + spheres;
+        if sensor.seat == seat && sensor.sees_metered(world.surface(), target, &lines) {
+            return u64::try_from(at).unwrap() + spheres + lines.0.get();
         }
     }
-    u64::try_from(total).unwrap() + spheres
+    u64::try_from(total).unwrap() + spheres + lines.0.get()
+}
+
+/// A meter that counts the rows it is told of.
+#[derive(Debug, Default)]
+struct Columns(std::cell::Cell<u64>);
+
+impl pharmakos_sim::seams::Meter for Columns {
+    fn rows(&self, rows: usize) {
+        self.0.set(self.0.get() + u64::try_from(rows).unwrap());
+    }
+
+    fn measured(&self, _units: Result<u64, pharmakos_sim::seams::Unmeasured>) {}
 }
 
 /// The rows one known-threat scan for `seat` reads, counted from the tables:
 /// every unit, structure and beacon row; for each armed living enemy unit,
 /// finished structure and core, the sensor walk asking whether `seat` sees
 /// it ([`seen_rows`]); and for each living enemy beacon, every beacon row
-/// (the search for its seat's core).
-fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
+/// (the search for its seat's core). Held to a sphere by `near`, its centre and
+/// radius, an asset outside it asks no sensor walk and no core search.
+fn threat_scan_rows(world: &World, seat: SeatId, near: Option<([Fx; 3], Fx)>) -> u64 {
     let rules = world.rules();
+    let inside = |at: [Fx; 3]| {
+        near.is_none_or(|(centre, radius)| {
+            pharmakos_sim::math::fixed::Sq::between(at, centre)
+                <= pharmakos_sim::math::fixed::Sq::of_radius(radius)
+        })
+    };
     let enemy = |owner: u8| SeatId::new(owner).is_some() && owner != seat.raw();
     let beacon_rows = u64::try_from(world.beacons().seats().len()).unwrap();
     let mut rows = u64::try_from(
@@ -1112,8 +1143,16 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
         let armed = pharmakos_sim::tables::UnitKind::from_id(*kind)
             .and_then(|kind| rules.unit(kind).weapon)
             .is_some();
-        if hp.is_alive() && enemy(*owner) && armed {
-            rows += seen_rows(world, seat, *at);
+        if hp.is_alive() && enemy(*owner) && armed && inside(*at) {
+            rows += seen_rows(
+                world,
+                seat,
+                pharmakos_sim::sight::Target::unit(
+                    rules,
+                    pharmakos_sim::tables::UnitKind::from_id(*kind).unwrap(),
+                    *at,
+                ),
+            );
         }
     }
     let structures = world.structures();
@@ -1129,8 +1168,16 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .and_then(|kind| rules.structure(kind))
             .and_then(|row| row.weapon)
             .is_some();
-        if hp.is_alive() && !*building && enemy(*owner) && armed {
-            rows += seen_rows(world, seat, *at);
+        if hp.is_alive() && !*building && enemy(*owner) && armed && inside(*at) {
+            rows += seen_rows(
+                world,
+                seat,
+                pharmakos_sim::sight::Target::structure(
+                    rules,
+                    StructureKind::from_id(*kind).unwrap(),
+                    *at,
+                ),
+            );
         }
     }
     let beacons = world.beacons();
@@ -1141,7 +1188,7 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
         .zip(beacons.positions())
         .zip(beacons.ids())
     {
-        if !hp.is_alive() || !enemy(*owner) {
+        if !hp.is_alive() || !enemy(*owner) || !inside(*at) {
             continue;
         }
         rows += beacon_rows;
@@ -1154,10 +1201,25 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .map(|(_, id)| *id)
             .min();
         if core == Some(*id) {
-            rows += seen_rows(world, seat, *at);
+            rows += seen_rows(
+                world,
+                seat,
+                pharmakos_sim::sight::Target::beacon(rules, *at),
+            );
         }
     }
     rows
+}
+
+/// The rows the threat scans of a ranking of `seat`'s beacons read: one scan a
+/// beacon, held to that beacon's sphere.
+fn ranking_scan_rows(world: &World, seat: SeatId) -> u64 {
+    own_beacons(world)
+        .iter()
+        .map(|(id, centre)| {
+            threat_scan_rows(world, seat, Some((*centre, world.sphere_radius_of(*id))))
+        })
+        .sum()
 }
 
 /// The unit rows a repair-drone search for `seat` round `centre` reads: each
@@ -1432,7 +1494,8 @@ fn safest_decision(world: World, wound: bool) -> Runner {
 /// of every unit, structure and beacon row for the armed enemies the seat
 /// sees, with the sensor walk each armed enemy asks and the core search each
 /// enemy beacon asks: one unit a row each reads (lane `dunit`), beside the
-/// selector's one unit a candidate. Here seat 0 sees an armed enemy beside
+/// selector's one unit a candidate. An armed enemy outside the candidate's sphere
+/// asks no walk and no search. Here seat 0 sees an armed enemy beside
 /// its core. Before the lane the scan was charged nothing; before its fix
 /// pass 1 the sensor walks and core searches were charged nothing.
 #[test]
@@ -1443,7 +1506,7 @@ fn a_safest_selector_counts_the_threat_scan_it_reads() {
     let units = world.decision_work(0).expect("seat 0").expect("measured");
     let beacon_rows = u64::try_from(world.beacons().seats().len()).unwrap();
     let own = own_beacons(world);
-    let scan = threat_scan_rows(world, seat);
+    let scans = ranking_scan_rows(world, seat);
     let outer = u64::try_from(
         world.units().seats().len()
             + world.structures().seats().len()
@@ -1451,19 +1514,24 @@ fn a_safest_selector_counts_the_threat_scan_it_reads() {
     )
     .unwrap();
     println!(
-        "safest: {units} units; {beacon_rows} beacon rows, {} own, {scan} rows a scan ({outer} outer)",
+        "safest: {units} units; {beacon_rows} beacon rows, {} own, {scans} rows of scans ({outer} outer a scan)",
         own.len()
     );
     assert!(!own.is_empty(), "the selector weighs a beacon");
+    let beacons = u64::try_from(own.len()).unwrap();
     assert!(
-        scan > outer,
-        "the scan asks sensor walks and core searches beside its own rows"
+        scans > beacons * outer,
+        "a scan asks sensor walks and core searches beside its own rows"
+    );
+    // Seat 1's core stands armed and far off: weighing a beacon asks no line of
+    // sight to what is outside its sphere, and no core search for it.
+    assert!(
+        scans < beacons * threat_scan_rows(world, seat, None),
+        "a scan passes over what stands outside the sphere before it asks who sees it"
     );
     assert_eq!(
         units,
-        3 + beacon_rows
-            + u64::try_from(own.len()).unwrap() * (radius_rows(world) + scan)
-            + upkeep_rows(world),
+        3 + beacon_rows + beacons * radius_rows(world) + scans + upkeep_rows(world),
         "the handler, its node, the wait's node, the candidates, each candidate's sphere and \
          threat scan, and the seam upkeep"
     );
@@ -1480,7 +1548,7 @@ fn a_wounded_safest_selector_counts_the_repair_search_it_reads() {
     let units = world.decision_work(0).expect("seat 0").expect("measured");
     let beacon_rows = u64::try_from(world.beacons().seats().len()).unwrap();
     let own = own_beacons(world);
-    let scan = threat_scan_rows(world, seat);
+    let scans = ranking_scan_rows(world, seat);
     let repairs: u64 = own
         .iter()
         .map(|(id, centre)| repair_rows(world, seat, *centre, world.sphere_radius_of(*id)))
@@ -1494,7 +1562,8 @@ fn a_wounded_safest_selector_counts_the_repair_search_it_reads() {
     assert_eq!(
         units,
         3 + beacon_rows
-            + u64::try_from(own.len()).unwrap() * (2 * radius_rows(world) + scan)
+            + u64::try_from(own.len()).unwrap() * 2 * radius_rows(world)
+            + scans
             + repairs
             + upkeep_rows(world),
         "the handler, its node, the wait's node, the candidates, each candidate's two spheres, \
@@ -1502,11 +1571,11 @@ fn a_wounded_safest_selector_counts_the_repair_search_it_reads() {
     );
 }
 
-/// An enemy predicate reads the sighting table, which every seat shares: one
-/// unit a sighting row it reads, the seat's own and every other seat's (dunit
-/// part 2; before it, the other seats' rows it skipped were charged nothing).
-/// Here seat 0 sees seat 1's outpost and raider, and seat 1 sees seat 0's,
-/// so the table holds rows of both.
+/// An enemy predicate reads its commander's picture (M7's `sense1b`; ruled,
+/// question 2, item 351): one unit a look it reads. Here the commander stands
+/// at its core, whose picture is the seat's, and seat 0 sees seat 1's
+/// outpost and raider. Before `sense1b` the predicate read the whole shared
+/// table, every other seat's rows charged too (dunit part 2).
 #[test]
 fn an_enemy_predicate_counts_every_sighting_row_it_reads() {
     let wait = concat!(
@@ -1531,17 +1600,18 @@ fn an_enemy_predicate_counts_every_sighting_row_it_reads() {
     let world = runner.world();
     let units = world.decision_work(0).expect("seat 0").expect("measured");
     let sightings = world.sightings().seats();
-    let others = sightings.iter().filter(|by| **by != SEAT).count();
+    let own = world
+        .sightings()
+        .len_of(pharmakos_sim::tables::SeatId::new(SEAT));
     println!(
-        "enemy predicate: {units} units; {} sighting rows, {others} of other seats",
+        "enemy predicate: {units} units; {} sighting rows, {own} of seat 0's",
         sightings.len()
     );
-    assert!(others > 0, "the table holds another seat's rows");
-    assert!(sightings.contains(&SEAT), "and seat 0's own");
+    assert!(own > 0, "the seat's picture holds seat 1's outpost");
     assert_eq!(
         units,
-        4 + u64::try_from(sightings.len()).unwrap() + upkeep_rows(world),
-        "the handler, its `not`, the predicate, every sighting row, the wait's node and the seam upkeep"
+        4 + u64::from(own) + upkeep_rows(world),
+        "the handler, its `not`, the predicate, every look of the commander's picture, the wait's node and the seam upkeep"
     );
 }
 
@@ -1670,7 +1740,7 @@ fn a_committed_protect_list_counts_the_ranking_it_reads() {
         let beacon_rows = u64::try_from(world.beacons().seats().len()).unwrap();
         let own = u64::try_from(own_beacons(world).len()).unwrap();
         let pick =
-            beacon_rows + own * (radius_rows(world) + threat_scan_rows(world, SeatId::new(SEAT)));
+            beacon_rows + own * radius_rows(world) + ranking_scan_rows(world, SeatId::new(SEAT));
         if seen.last().map(|(units, _)| *units) != Some(value) {
             seen.push((value, pick));
         }
@@ -1781,12 +1851,14 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
             .get(row.index())
             .copied()
             .expect("the commander's row");
+        // The ground as seat 0 knows it on its first decision, before its first
+        // look: a tick played with nothing sealed.
+        let mut runner = Runner::new(fixture.clone()).unwrap_or_else(|error| panic!("{error}"));
+        assert!(runner.begin_push().unwrap());
+        let _ = play(&mut runner, 1, |_, _| {});
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = pharmakos_sim::targeting::Ground {
-            work: &tally,
-            ..fixture.ground()
-        };
-        let mut scratch = Scratch::for_map(fixture.surface(), fixture.clusters().size()).unwrap();
+        let ground = walk_ground(runner.world()).with_meter(&tally);
+        let mut scratch = fixture.new_scratch().unwrap();
         let cover = pharmakos_sim::targeting::cover_counted(
             &ground,
             &mut scratch,
@@ -1807,13 +1879,10 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
     let (resolve, cover) = resolve;
     let bind = {
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = pharmakos_sim::targeting::Ground {
-            work: &tally,
-            ..fixture.ground()
-        };
-        let mut scratch = Scratch::for_map(fixture.surface(), fixture.clusters().size()).unwrap();
+        let ground = walk_ground(&fixture).with_meter(&tally);
+        let mut scratch = fixture.new_scratch().unwrap();
         let [x, y] = cover.site;
-        let centre = fixture.ground().standing(x, y).expect("the site's column");
+        let centre = fixture.land().standing(x, y).expect("the site's column");
         on_vent_counted(
             &ground,
             &mut scratch,
@@ -1843,7 +1912,7 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
     // settings row with its one target, one unit each.
     let start = {
         let [x, y] = cover.site;
-        let site = fixture.ground().standing(x, y).expect("the site's column");
+        let site = fixture.land().standing(x, y).expect("the site's column");
         legal_site_rows(&fixture, SeatId::new(SEAT), site) + 2
     };
     // Then the step's look at its bindings, in the same decision: the bound
@@ -1868,12 +1937,14 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
     // transition fields instead (6,831 without them), and whose second
     // commit counts the 1,924 visits of the searches' loops that pop nothing.
     // Item 246 adds 4: the `on` column's "free" test reads the beacon rows
-    // once its column holds no structure (one building per column).
+    // once its column holds no structure (one building per column). M7's
+    // `sense1c-walk` adds 62: the walks are asked of seat 0's own graph, at the
+    // fog price.
     println!(
         "covering: {covering} = {resolve} for the resolve + {start} for the start + {bind} for the binding + {look} for the look + {seam} for the seam choice"
     );
     assert_eq!(
-        covering, 8_759,
+        covering, 8_821,
         "a covering resolution ranks every feature, walks and searches a spiral: {covering}"
     );
 }
@@ -1973,7 +2044,7 @@ fn on_read(
     let mut scratch = Scratch::for_map(world.surface(), world.rules().hpa_cluster_voxels())
         .expect("a scratch for the map");
     on_vent_counted(
-        &world.ground(),
+        &walk_ground(world),
         &mut scratch,
         SeatId::new(SEAT),
         centre,
@@ -2053,7 +2124,7 @@ fn a_named_vent_outside_the_sphere_is_no_target_whatever_stands_on_it() {
         }
         let centre = core_point(&world);
         assert!(
-            !anchor_in_sphere(&world.ground(), centre, vent),
+            !anchor_in_sphere(&world.land(), centre, vent),
             "the fixture's vent lies outside the core's sphere"
         );
         assert_eq!(
@@ -2100,7 +2171,7 @@ fn a_named_vent_inside_the_sphere_with_a_generator_is_still_illegal_site() {
     let mut world = world_at(SEED, 2, &[180_000]);
     let (vent, spec) = start_vent(&world);
     let centre = point([335, 18, world.voxels().standing_z(335, 18)]);
-    assert!(anchor_in_sphere(&world.ground(), centre, vent));
+    assert!(anchor_in_sphere(&world.land(), centre, vent));
     let free = on_read(&world, centre, None, spec).expect("a free vent inside binds");
     assert_eq!(free.feature, vent);
     generator_on_vent(&mut world, vent);
@@ -2129,7 +2200,7 @@ fn a_named_vent_whose_free_on_column_is_outside_the_sphere_is_illegal_site() {
             point([x, y, world.voxels().standing_z(x, y)]),
         )
         .expect("room");
-    let ground = world.ground();
+    let ground = walk_ground(&world);
     let anchor = ground.anchor_point(vent).expect("the anchor stands");
     let [ox, oy] = ground
         .on_column(vent, zero, None)
@@ -2188,7 +2259,7 @@ fn a_covering_site_holds_the_anchor_point_its_covered_on_tests_first() {
         world
             .place_beacon_directly(zero, centre, MandateKind::Build, PRIORITY_NORMAL)
             .expect("room for a beacon");
-        let ground = world.ground();
+        let ground = walk_ground(&world);
         let on = ground.on_column(vent, zero, None).expect("a free column");
         assert_ne!(on, [ax, ay], "the anchor column is taken");
         let Some([sx, sy]) = covering_site(&ground, zero, centre, vent) else {
@@ -2223,7 +2294,7 @@ fn a_description_counts_what_it_matched_before_reachability() {
     // asked before reachability. From an origin off the map nothing is
     // reachable, so every live vent is matched and none is ranked.
     let world = world_at(SEED, 2, &[180_000]);
-    let ground = world.ground();
+    let ground = walk_ground(&world);
     let seat = SeatId::new(SEAT);
     let pick = |index: usize| {
         pharmakos_sim::targeting::matches_pick(&ground, seat, index, FeatureKind::Vent, false)

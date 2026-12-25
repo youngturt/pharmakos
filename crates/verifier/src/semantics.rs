@@ -107,20 +107,21 @@ use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::v1::beacon_filter::{MandateKind, Side};
 use pharmakos_proto::gp::v1::feature_ref;
 use pharmakos_proto::gp::v1::handler::Resume;
+use pharmakos_proto::gp::v1::mandate_settings::Mandate as MandateArm;
 use pharmakos_proto::gp::v1::move_step::Pace;
 use pharmakos_proto::gp::v1::on_fail::Action;
 use pharmakos_proto::gp::v1::{
     Area, AttackSettings, BeaconFilter, BeaconRef, BuildTarget, DefendSettings, FeatureRef,
     InterfaceStep, Licence, Location, MandateSettings, Playbook, Step, Voxel, attack_target,
-    beacon_ref, interface_row, location, mandate_settings, protected_asset, step,
+    beacon_ref, interface_row, kin_tag_row, location, mandate_settings, protected_asset, step,
 };
 use std::collections::BTreeMap;
 
 use crate::limits::Limits;
 use crate::pointer;
-use crate::report::{Builder, Diag, number, patch_add, patch_replace};
+use crate::report::{Builder, Diag, number, patch_add, patch_remove, patch_replace};
 use crate::resolve::Symbols;
-use crate::scope::{FeatureKind, KnownBeacon, Ownership, Scope, Sighted};
+use crate::scope::{FeatureKind, KnownBeacon, Ownership, Scope, Sighted, Sighting};
 use crate::strings;
 use crate::structure::arm_name;
 use crate::walk::{self, AreaOf, BeaconSlot, Carrier, Holder, List, Slot, Visit};
@@ -142,6 +143,7 @@ pub(crate) fn run(
         found: Vec::new(),
         vouches: std::collections::BTreeSet::new(),
         vouch_unnamed: false,
+        underwrites: std::collections::BTreeSet::new(),
         cable_holders: BTreeMap::new(),
         queues_spire: false,
     };
@@ -156,6 +158,7 @@ pub(crate) fn run(
         recycles: recycles.found,
         vouches: recycles.vouches,
         vouch_unnamed: recycles.vouch_unnamed,
+        underwrites: recycles.underwrites,
         cable_holders: recycles.cable_holders,
         queues_spire: recycles.queues_spire,
         cables_told: std::collections::BTreeSet::new(),
@@ -163,6 +166,8 @@ pub(crate) fn run(
         sites: Vec::new(),
         route_vouches: Vec::new(),
         visit_vouched: std::collections::BTreeSet::new(),
+        route_underwrites: Vec::new(),
+        heard: None,
     };
     walk::walk(playbook, &mut visitor);
 
@@ -190,6 +195,12 @@ impl Semantics<'_> {
     /// the Push until the Stake is Vouched. The Fix adds a vouch before the
     /// row, where the Ledger has entered the Stake; where it has not, no vouch
     /// can come in this Push, and the warning stands alone.
+    ///
+    /// A ward (M4's `sur2`) has Vouched in force with no hand vouch, so it
+    /// raises no `W0504`: where its Vouched rests on one guarantor, `W0508`
+    /// says so ([`Semantics::rests_on_guarantors`]). A Stake one underwrite of
+    /// the playbook would make a ward raises `W0509` in `W0504`'s place
+    /// ([`Semantics::rests_on_a_planned_underwrite`]).
     fn rote_above_its_grade(
         &mut self,
         id: &str,
@@ -199,6 +210,13 @@ impl Semantics<'_> {
         at: &str,
     ) {
         let Some(rote) = install.rote.as_ref() else {
+            return;
+        };
+        // A rote for a machine the build does not name is `E0516`'s, and
+        // names no gun whose cards are skipped.
+        let Some(gun) = pharmakos_sim::rote::Machine::from_wire(&rote.machine)
+            .and_then(crate::arc::Gun::of_machine)
+        else {
             return;
         };
         let facts = self.scope.holdfast(id);
@@ -217,8 +235,25 @@ impl Semantics<'_> {
             return;
         };
         let row_at = pointer::at(rows_base, index);
+        let skipped = Skipped {
+            id,
+            install_at: pointer::child(&row_at, "install_rote"),
+            beacon_at: pointer::child(&pointer::child(at, "beacon"), "beacon_id"),
+            machines: strings::gun_crew(gun),
+            first,
+            count: above.len(),
+            row_at: row_at.clone(),
+        };
+        if facts.warded {
+            self.rests_on_guarantors(&skipped);
+            return;
+        }
+        if self.rests_on_a_planned_underwrite(&skipped) {
+            return;
+        }
         let mut diag = Diag::new("W0504", pointer::child(&row_at, "install_rote"))
             .arg_text("id", id)
+            .arg_word("machines", strings::gun_crew(gun))
             .arg("first", first)
             .arg("count", above.len())
             .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id"));
@@ -226,6 +261,85 @@ impl Semantics<'_> {
             diag = diag.fix(
                 "Vouch for the Stake first, in this visit",
                 patch_add(&row_at, &vouch_row()),
+                Applicability::MaybeIncorrect,
+            );
+        }
+        self.out.emit(diag);
+    }
+
+    /// Each Proving House a row of a visit to `id` plans, warned where the
+    /// Stake is below Vouched (`W0510`, through [`Self::house_below_vouched`]):
+    /// an added Build target at a Build Stake (any other mandate is `E0503`'s),
+    /// a Build mandate's targets set (`set_mandate`, which switches the Stake
+    /// to Build), and a Build mandate's targets replaced at a Stake already on
+    /// Build (`set_mandate_settings` edits a mandate's settings without
+    /// switching to it, so at any other Stake it raises nothing this Push).
+    fn houses_in_row(
+        &mut self,
+        id: &str,
+        row: &pharmakos_proto::gp::v1::InterfaceRow,
+        row_at: &str,
+        at: &str,
+        mandate: MandateKind,
+    ) {
+        let (arm, settings) = match row.row.as_ref() {
+            Some(interface_row::Row::AddBuildTarget(add)) => {
+                if mandate == MandateKind::Build
+                    && let Some(target) = add.target.as_ref()
+                    && is_house(target)
+                {
+                    let blueprint =
+                        pointer::join(row_at, &["add_build_target", "target", "blueprint_id"]);
+                    self.house_below_vouched(id, blueprint, row_at, at);
+                }
+                return;
+            }
+            Some(interface_row::Row::SetMandate(settings)) => ("set_mandate", settings),
+            Some(interface_row::Row::SetMandateSettings(settings))
+                if mandate == MandateKind::Build =>
+            {
+                ("set_mandate_settings", settings)
+            }
+            _ => return,
+        };
+        let Some(MandateArm::Build(build)) = settings.mandate.as_ref() else {
+            return;
+        };
+        let targets = pointer::join(row_at, &[arm, "build", "targets"]);
+        for index in houses(&build.targets) {
+            let blueprint = pointer::child(&pointer::at(&targets, index), "blueprint_id");
+            self.house_below_vouched(id, blueprint, row_at, at);
+        }
+    }
+
+    /// `W0510` (M5's `study2`; `study.md` sections 3.2 and 4): a Build target
+    /// of a visit to `id` that raises a Proving House at a Stake that will be
+    /// below Vouched: the frozen snapshot's record holds no hand vouch there,
+    /// the Stake is no ward, no row of the playbook vouches for it, nor any
+    /// vouch at a beacon the file does not name (a selector), which may be
+    /// this one, and no underwrite the playbook plans would make it a ward
+    /// (an Unkeyed ward is Vouched in force, `holdfast::grade_in_force`). A Stake below Vouched is offline (section 3.2), so the
+    /// House's run waits there and it earns no proof. The Ledger reads the
+    /// visit's own rows and the record, never the Push, so a vouch written
+    /// anywhere in the playbook quiets it: the House is finished long after
+    /// the visit's rows commit. The Fix vouches first, in this visit, where a
+    /// vouch can hold (the Ledger has entered the Stake).
+    fn house_below_vouched(&mut self, id: &str, blueprint: String, row_at: &str, at: &str) {
+        let facts = self.scope.holdfast(id);
+        if facts.vouched || facts.warded || self.vouches.contains(id) || self.vouch_unnamed {
+            return;
+        }
+        if (facts.entered || self.scope.enters_at_once()) && !self.planned_guarantors(id).is_empty()
+        {
+            return;
+        }
+        let mut diag = Diag::new("W0510", blueprint)
+            .arg_text("id", id)
+            .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id"));
+        if facts.entered || self.scope.enters_at_once() {
+            diag = diag.fix(
+                "Vouch for the Stake first, in this visit",
+                patch_add(row_at, &vouch_row()),
                 Applicability::MaybeIncorrect,
             );
         }
@@ -252,7 +366,10 @@ impl Semantics<'_> {
 
     /// `E0521` and `W0506` (S4's slice 3; `holdfast.md`, section 13): a
     /// commission at a Stake where no hand vouch can come first fails in the
-    /// Push (`not_vouched_by_hand`), since inherited trust never admits.
+    /// Push (`not_vouched_by_hand`), since inherited trust never admits; and
+    /// `E0523` and `W0507` (M4's `sur2`; section 7) the same of an
+    /// underwrite, since a ward, which holds no hand vouch, is never
+    /// underwritten.
     /// Refused when the record holds no vouch and either no vouch can hold
     /// there this round (the Ledger has not entered the Stake) or no row of
     /// this playbook vouches there; warned ("may") when a vouch row is
@@ -260,25 +377,33 @@ impl Semantics<'_> {
     /// rule's response, or later), or one stands at a beacon the file does
     /// not name (a selector), which may be this Stake. Either carries a Fix
     /// that vouches first, in this visit, where a vouch can hold.
-    fn commission(&mut self, id: &str, rows_base: &str, index: usize, at: &str) {
+    fn needs_a_hand_vouch(
+        &mut self,
+        id: &str,
+        rows_base: &str,
+        index: usize,
+        at: &str,
+        kind: HandPress,
+    ) {
         if self.vouched_first(id) {
             return;
         }
         let vouchable = self.scope.holdfast(id).entered || self.scope.enters_at_once();
         let written = self.vouches.contains(id) || self.vouch_unnamed;
+        let (refused, warned) = match kind {
+            HandPress::Commission => ("E0521", "W0506"),
+            HandPress::Underwrite => ("E0523", "W0507"),
+        };
         let (code, why) = match (vouchable, written) {
-            (true, true) => ("W0506", ""),
-            (true, false) => ("E0521", "no row of this playbook vouches for it"),
-            (false, _) => (
-                "E0521",
-                "no vouch can hold there this round, since the Ledger has not entered it",
-            ),
+            (true, true) => (warned, ""),
+            (true, false) => (refused, strings::NO_VOUCH_ROW),
+            (false, _) => (refused, strings::NO_VOUCH_CAN_HOLD),
         };
         let row_at = pointer::at(rows_base, index);
         let mut diag = Diag::new(code, pointer::child(&row_at, "press"))
             .arg_text("id", id)
             .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id"));
-        if code == "E0521" {
+        if code == refused {
             diag = diag.arg_word("why", why);
         }
         if vouchable {
@@ -311,6 +436,12 @@ impl Semantics<'_> {
         if facts.grade() >= pharmakos_sim::holdfast::Grade::Commissioned {
             return;
         }
+        // As for `W0504`: a rote for no machine is `E0516`'s.
+        let Some(gun) = pharmakos_sim::rote::Machine::from_wire(&rote.machine)
+            .and_then(crate::arc::Gun::of_machine)
+        else {
+            return;
+        };
         let above: Vec<u32> = rote
             .cards
             .iter()
@@ -325,10 +456,160 @@ impl Semantics<'_> {
         self.out.emit(
             Diag::new("W0505", pointer::child(&row_at, "install_rote"))
                 .arg_text("id", id)
+                .arg_word("machines", strings::gun_crew(gun))
                 .arg("first", first)
                 .arg("count", above.len())
                 .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id")),
         );
+    }
+
+    /// `W0508` (M4's `sur2`; `holdfast.md`, section 7): a rote's cards that
+    /// need Vouched at a ward, whose Vouched rests on one guarantor. They run
+    /// while it stands; if it falls, its wards drop to Unkeyed on the next
+    /// tick and the guns there skip them. The view names the ward's
+    /// guarantors ([`Scope::guarantors_of`]); under two or more it falls only
+    /// when the last is gone, so the Ledger warns of one alone. The warning
+    /// names the guarantor's Resonance Spire when the ward stands in its
+    /// holding only by the ground the Spire grows. A second guarantor this
+    /// playbook pledges silences it only where the pledge is sure to have
+    /// run before the row: an earlier route step with nothing stepping over
+    /// it on the way ([`Semantics::pledged_first`]), at a Stake
+    /// [`Semantics::planned_guarantors`] counts. No Fix: a vouch by hand or a
+    /// second guarantor is the player's choice of walk.
+    fn rests_on_guarantors(&mut self, skipped: &Skipped<'_>) {
+        let [guarantor] = self.scope.guarantors_of(skipped.id) else {
+            return;
+        };
+        if self
+            .planned_guarantors(skipped.id)
+            .iter()
+            .any(|planned| planned.as_str() != guarantor.as_str() && self.pledged_first(planned))
+        {
+            return;
+        }
+        let (spire, lost) = if self.held_only_by_a_spire(guarantor, skipped.id) {
+            (strings::WARD_BY_SPIRE, strings::WARD_LOST_EITHER)
+        } else {
+            ("", strings::WARD_LOST_IT)
+        };
+        self.out.emit(
+            Diag::new("W0508", skipped.install_at.clone())
+                .arg_text("id", skipped.id)
+                .arg_text("guarantor", guarantor)
+                .arg_word("spire", spire)
+                .arg_word("lost", lost)
+                .arg_word("machines", skipped.machines)
+                .arg("first", skipped.first)
+                .arg("count", skipped.count)
+                .related(skipped.beacon_at.clone()),
+        );
+    }
+
+    /// `W0509` (M4's `sur2`; `holdfast.md`, section 7): a rote's cards that
+    /// need Vouched at a Stake no hand vouch is sure to reach first, which
+    /// one underwrite this playbook presses makes a ward. The Stake may be a
+    /// ward (the Ledger has entered it, or the match enters at once), and
+    /// one Stake [`Semantics::planned_guarantors`] counts covers it.
+    /// [`Semantics::planned_guarantors`] reads the view's places and radii,
+    /// the test `E0403` reads. A ward is worked out at a tick's end, so the
+    /// cards are skipped until the tick after the pledge, and again if the
+    /// guarantor falls. The warning stands in `W0504`'s place, and only where
+    /// the pledge is one: under two, `W0504` still says the cards may be
+    /// skipped when the row runs. Whether a row runs is the Push's, so the
+    /// Ledger says "may".
+    fn rests_on_a_planned_underwrite(&mut self, skipped: &Skipped<'_>) -> bool {
+        let facts = self.scope.holdfast(skipped.id);
+        if !(facts.entered || self.scope.enters_at_once()) {
+            return false;
+        }
+        let planned = self.planned_guarantors(skipped.id);
+        let [guarantor] = planned.as_slice() else {
+            return false;
+        };
+        // The same Fix `W0504` carries: a vouch before the row makes the
+        // cards the Stake's own, whatever becomes of the guarantor.
+        let diag = Diag::new("W0509", skipped.install_at.clone())
+            .arg_text("id", skipped.id)
+            .arg_text("guarantor", guarantor.as_str())
+            .arg_word("machines", skipped.machines)
+            .arg("first", skipped.first)
+            .arg("count", skipped.count)
+            .related(skipped.beacon_at.clone())
+            .fix(
+                "Vouch for the Stake first, in this visit",
+                patch_add(&skipped.row_at, &vouch_row()),
+                Applicability::MaybeIncorrect,
+            );
+        self.out.emit(diag);
+        true
+    }
+
+    /// The Stakes an underwrite of this playbook, named by its handle, would
+    /// make guarantors of `id`: each one the press can work at (its record
+    /// holds a hand vouch, or a row of the playbook vouches it where the
+    /// Ledger has entered it, so a gone beacon's name, which holds no facts,
+    /// is never one) whose holding takes `id`'s place by the view's places
+    /// and radii. An underwrite at a selector names no guarantor and is not
+    /// read.
+    fn planned_guarantors(&self, id: &str) -> Vec<&String> {
+        self.underwrites
+            .iter()
+            .filter(|guarantor| {
+                let facts = self.scope.holdfast(guarantor);
+                let known = self.scope.beacon(guarantor).is_some();
+                guarantor.as_str() != id
+                    && known
+                    && (facts.vouched
+                        || ((facts.entered || self.scope.enters_at_once())
+                            && (self.vouches.contains(guarantor.as_str()) || self.vouch_unnamed)))
+                    && self.holds(guarantor, id, Reach::AsTheViewHolds)
+            })
+            .collect()
+    }
+
+    /// Whether an underwrite at `id` is sure to have run before the row
+    /// being walked: a press row of an earlier route step with no `skip_if`
+    /// whose `on_fail` ends the route, with nothing stepping over it on the
+    /// way (`Flow::bypassed`), as [`Semantics::vouched_first`] reads a vouch.
+    /// A ward is worked out at the end of the tick its pledge commits in, so
+    /// a pledge in the visit being walked is not yet one.
+    fn pledged_first(&self, id: &str) -> bool {
+        self.step.is_some_and(|here| {
+            here.list == List::Route
+                && self.route_underwrites.iter().any(|(stake, step)| {
+                    stake == id
+                        && *step < here.index
+                        && !self.flow.bypassed(List::Route, *step, here.index)
+                })
+        })
+    }
+
+    /// Whether `holder`'s holding takes `stake`'s place, both of the seat's
+    /// own beacons in the view: the squared distance between them within the
+    /// holder's radius squared, at the radius the view holds for it or at the
+    /// rules table's base.
+    fn holds(&self, holder: &str, stake: &str, reach: Reach) -> bool {
+        let (Some(holder), Some(stake)) = (self.scope.beacon(holder), self.scope.beacon(stake))
+        else {
+            return false;
+        };
+        if holder.side != Ownership::Own || stake.side != Ownership::Own {
+            return false;
+        }
+        let radius = match reach {
+            Reach::AsTheViewHolds => self.radius_of(Some(holder)),
+            Reach::Base => self.radius_of(None),
+        };
+        squared_distance(&holder.at, &stake.at) <= squared(radius)
+    }
+
+    /// Whether `ward` stands in `guarantor`'s holding only by the ground a
+    /// Resonance Spire grows it by: inside the radius the view holds, and
+    /// outside the base.
+    fn held_only_by_a_spire(&self, guarantor: &str, ward: &str) -> bool {
+        self.scope.sphere_radius(guarantor).is_some()
+            && self.holds(guarantor, ward, Reach::AsTheViewHolds)
+            && !self.holds(guarantor, ward, Reach::Base)
     }
 
     /// `I0005` (S2's plan, decision 12): a move paced `AVOID_KNOWN_THREATS`
@@ -412,6 +693,15 @@ mod wire_card {
 enum PressKind {
     Vouch,
     Commission,
+    Underwrite,
+}
+
+/// The presses that need a hand vouch at their Stake, each with its own
+/// refusal and warning ([`Semantics::needs_a_hand_vouch`]).
+#[derive(Clone, Copy)]
+enum HandPress {
+    Commission,
+    Underwrite,
 }
 
 /// Whether `press` is a row of `kind`.
@@ -419,8 +709,55 @@ fn is_press(press: pharmakos_proto::gp::v1::PressRow, kind: PressKind) -> bool {
     let wanted = match kind {
         PressKind::Vouch => pharmakos_proto::gp::v1::press_row::Kind::Vouch,
         PressKind::Commission => pharmakos_proto::gp::v1::press_row::Kind::Commission,
+        PressKind::Underwrite => pharmakos_proto::gp::v1::press_row::Kind::Underwrite,
     };
     press.kind == i32::from(wanted)
+}
+
+/// Which radius [`Semantics::holds`] reads.
+#[derive(Clone, Copy)]
+enum Reach {
+    /// The one the view holds for the beacon, grown by a Spire, or the base.
+    AsTheViewHolds,
+    /// The rules table's base.
+    Base,
+}
+
+/// A rote's cards that need Vouched at a Stake with no hand vouch sure to
+/// come first, for the warnings that say what they rest on (`W0504`,
+/// `W0508`, `W0509`).
+struct Skipped<'a> {
+    /// The Stake.
+    id: &'a str,
+    /// The install row.
+    install_at: String,
+    /// The visit's beacon.
+    beacon_at: String,
+    /// The guns at the Stake that run the rote, in the string table's words.
+    machines: &'static str,
+    /// The first such card's place, from 1.
+    first: u32,
+    /// How many there are.
+    count: usize,
+    /// The install row's own pointer, where a Fix's vouch goes before it.
+    row_at: String,
+}
+
+/// The blueprint of a Proving House (M5's `study0`).
+const PROVING_HOUSE: &str = "proving_house";
+
+/// Whether a Build target raises a Proving House.
+fn is_house(target: &pharmakos_proto::gp::v1::BuildTarget) -> bool {
+    target.blueprint_id == PROVING_HOUSE
+}
+
+/// The indices of the Build targets in `targets` that raise a Proving House.
+fn houses(targets: &[pharmakos_proto::gp::v1::BuildTarget]) -> impl Iterator<Item = usize> + '_ {
+    targets
+        .iter()
+        .enumerate()
+        .filter(|(_, target)| is_house(target))
+        .map(|(index, _)| index)
 }
 
 /// The press row a Fix adds: a vouch.
@@ -477,6 +814,9 @@ struct Recycles<'a> {
     /// Whether a vouch row stands in a visit whose beacon the file does not
     /// name (a selector), which may vouch for any Stake.
     vouch_unnamed: bool,
+    /// Every Stake an underwrite row of the playbook names by its handle, in
+    /// any list, for `W0509` (M4's `sur2`).
+    underwrites: std::collections::BTreeSet<String>,
     /// The holding of each Build target the playbook writes for a cable, by
     /// the cable's two ends' handles in ascending order, for `E0520`;
     /// `None` for one whose holder the view does not place.
@@ -533,6 +873,13 @@ impl Visit for Recycles<'_> {
                         }
                         None => self.vouch_unnamed = true,
                     }
+                }
+                // An underwrite at a selector names no guarantor the Ledger
+                // can place, so `W0509` reads only the named ones.
+                (Some(interface_row::Row::Press(press)), Some(id), _)
+                    if is_press(*press, PressKind::Underwrite) =>
+                {
+                    self.underwrites.insert(id.clone());
                 }
                 _ => {}
             }
@@ -661,6 +1008,9 @@ struct Semantics<'a> {
     /// Whether a vouch row stands at a beacon the file does not name
     /// ([`Recycles::vouch_unnamed`]).
     vouch_unnamed: bool,
+    /// Every Stake an underwrite row of the playbook names, from the
+    /// pre-walk.
+    underwrites: std::collections::BTreeSet<String>,
     /// The holdings of the playbook's cable targets, from the pre-walk.
     cable_holders: BTreeMap<[String; 2], Vec<Option<Holding>>>,
     /// Whether the playbook queues a Resonance Spire, from the pre-walk.
@@ -682,6 +1032,67 @@ struct Semantics<'a> {
     /// `W0504`: rows commit in order and a failed row fails the step, so an
     /// install row after one runs only once the vouch has.
     visit_vouched: std::collections::BTreeSet<String>,
+    /// Each underwrite of the route sure to have committed once its step is
+    /// passed, for `W0508`, as [`Semantics::route_vouches`] holds vouches.
+    route_underwrites: Vec<(String, usize)>,
+    /// The seat's Stakes that report to it, or may once a cable being laid is
+    /// whole, for `W0721`; worked out at the first target that asks.
+    heard: Option<std::collections::BTreeSet<String>>,
+}
+
+/// The Stake that speaks for the seat, as the sim chooses it: its own standing
+/// Stake with the lowest number, which is its core while that stands. The view
+/// also lists the names of Stakes that are gone, `b_00` among them once the
+/// core has fallen, and none of those speaks ([`Scope::gone`]). A handle is
+/// `b_` and the number, two digits or more, so the shorter handle is the lower
+/// number and handles of one length compare as they are written.
+fn speaker(scope: &Scope) -> Option<&str> {
+    scope
+        .own_beacons()
+        .filter(|known| !scope.gone(&known.beacon_id))
+        .map(|known| known.beacon_id.as_str())
+        .min_by_key(|id| (id.len(), *id))
+}
+
+/// Every one of the seat's own standing Stakes joined to `speaker` by cable:
+/// one the view was told is whole, or one a Build target of the view's or of
+/// the file (`written`, by its two ends) lays.
+fn joined_to(
+    speaker: &str,
+    scope: &Scope,
+    written: &BTreeMap<[String; 2], Vec<Option<Holding>>>,
+) -> std::collections::BTreeSet<String> {
+    let mut joins: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let mut join = |one, other| {
+        joins.entry(one).or_default().push(other);
+        joins.entry(other).or_default().push(one);
+    };
+    for cable in scope.cables() {
+        if cable.whole || !cable.laid_by.is_empty() {
+            join(cable.from.as_str(), cable.to.as_str());
+        }
+    }
+    for [one, other] in written.keys() {
+        join(one.as_str(), other.as_str());
+    }
+    let own = |id: &str| {
+        scope
+            .beacon(id)
+            .is_some_and(|known| known.side == Ownership::Own)
+            && !scope.gone(id)
+    };
+    let mut heard = std::collections::BTreeSet::from([speaker.to_owned()]);
+    let mut next = vec![speaker];
+    // Each Stake is taken up once, so the walk is bounded by the seat's Stakes
+    // and the cables it reads.
+    while let Some(stake) = next.pop() {
+        for other in joins.get(stake).into_iter().flatten() {
+            if own(other) && heard.insert((*other).to_owned()) {
+                next.push(other);
+            }
+        }
+    }
+    heard
 }
 
 impl Visit for Semantics<'_> {
@@ -723,19 +1134,54 @@ impl Visit for Semantics<'_> {
         self.jump(at, entry, list, index);
         self.waits(at, entry);
         self.pace(at, entry);
+        if let Some(step::Kind::PlaceBeacon(place)) = entry.kind.as_ref()
+            && let Some(initial) = place.initial.as_ref()
+            && initial.kin_tag == i32::from(kin_tag_row::Tagging::On)
+        {
+            let tag_at = pointer::join(at, &["place_beacon", "initial", "kin_tag"]);
+            self.kin_tag_held(tag_at.clone(), patch_remove(&tag_at));
+        }
+        if let Some(step::Kind::PlaceBeacon(place)) = entry.kind.as_ref()
+            && let Some(MandateArm::Build(build)) = place
+                .initial
+                .as_ref()
+                .and_then(|initial| initial.mandate.as_ref())
+                .and_then(|mandate| mandate.mandate.as_ref())
+            // A vouch at a selector may name the new Stake, but holds this
+            // Push only where the Ledger enters a placed Stake at once.
+            && !(self.scope.enters_at_once() && self.vouch_unnamed)
+        {
+            let targets = pointer::join(
+                at,
+                &["place_beacon", "initial", "mandate", "build", "targets"],
+            );
+            for index in houses(&build.targets) {
+                self.out.emit(Diag::new(
+                    "W0511",
+                    pointer::child(&pointer::at(&targets, index), "blueprint_id"),
+                ));
+            }
+        }
     }
 
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
         self.visit_vouched.clear();
         self.licences(at, interface);
+        self.algs(at, interface);
+        self.kin_tags(at, interface);
         self.turns(at, interface);
         self.recycles(at, interface);
+        self.tampered_machines(at, interface);
         let Some(target) = interface.beacon.as_ref() else {
             return;
         };
         let Some(beacon_ref::Ref::BeaconId(id)) = target.r#ref.as_ref() else {
             // A selector is late-bound: what it picks is not known until the
-            // step starts, so nothing here can judge it (spec section 10).
+            // step starts, so nothing here can judge it (spec section 10),
+            // but that it picks one of the seat's own.
+            if target.r#ref.is_some() {
+                self.tampers_at_its_own(at, interface, strings::TAMPER_AT_A_SELECTOR);
+            }
             return;
         };
         let Some(known) = self.scope.beacon(id) else {
@@ -744,15 +1190,10 @@ impl Visit for Semantics<'_> {
             return;
         };
         if known.side == Ownership::EnemyKnown {
-            self.out.emit(
-                Diag::new(
-                    "E0405",
-                    pointer::child(&pointer::child(at, "beacon"), "beacon_id"),
-                )
-                .arg_text("id", id),
-            );
+            self.visits_an_enemy(at, interface, id);
             return;
         }
+        self.tampers_at_its_own(at, interface, strings::TAMPER_AT_YOUR_OWN);
         self.one_spire(at, interface, known);
         let rows_base = pointer::child(at, "rows");
         for (index, row) in interface.rows.iter().enumerate() {
@@ -786,7 +1227,19 @@ impl Visit for Semantics<'_> {
                 Some(interface_row::Row::Press(press))
                     if is_press(*press, PressKind::Commission) =>
                 {
-                    self.commission(id, &rows_base, index, at);
+                    self.needs_a_hand_vouch(id, &rows_base, index, at, HandPress::Commission);
+                }
+                Some(interface_row::Row::Press(press))
+                    if is_press(*press, PressKind::Underwrite) =>
+                {
+                    self.needs_a_hand_vouch(id, &rows_base, index, at, HandPress::Underwrite);
+                    if let Some(here) = self.step
+                        && here.list == List::Route
+                        && !here.guarded
+                        && here.aborts
+                    {
+                        self.route_underwrites.push((id.clone(), here.index));
+                    }
                 }
                 Some(interface_row::Row::Press(press)) if is_press(*press, PressKind::Vouch) => {
                     // Entered, so the vouch holds once the row commits.
@@ -814,6 +1267,7 @@ impl Visit for Semantics<'_> {
                 }
                 _ => {}
             }
+            self.houses_in_row(id, row, &row_at, at, known.mandate);
         }
     }
 
@@ -876,7 +1330,7 @@ impl Visit for Semantics<'_> {
                     .related(pointer::child(at, "tags"))
                     .fix(
                         "Drop the tag filter",
-                        crate::report::patch_remove(&pointer::child(at, "tags")),
+                        patch_remove(&pointer::child(at, "tags")),
                         Applicability::MaybeIncorrect,
                     ),
             );
@@ -940,7 +1394,13 @@ impl Visit for Semantics<'_> {
         );
     }
 
-    fn mandate(&mut self, at: &str, settings: &MandateSettings, _carrier: Carrier) {
+    fn mandate(
+        &mut self,
+        at: &str,
+        settings: &MandateSettings,
+        carrier: Carrier,
+        holder: Holder<'_>,
+    ) {
         if settings.mandate.is_none() {
             self.out.emit(Diag::new("E0502", at));
         }
@@ -956,7 +1416,7 @@ impl Visit for Semantics<'_> {
                 self.defend(&pointer::child(at, "defend"), defend);
             }
             Some(mandate_settings::Mandate::Attack(attack)) => {
-                self.attack(&pointer::child(at, "attack"), attack);
+                self.attack(&pointer::child(at, "attack"), attack, carrier, holder);
             }
             _ => {}
         }
@@ -1076,14 +1536,23 @@ impl Semantics<'_> {
     }
 
     /// S2's Attack target against the seat's view: a handle names an enemy
-    /// beacon (`E0414`), and a target named by its handle, or one seat's
-    /// commander, rests on a sighting inside the reach window (`E0418`); the
-    /// enemy commander with no seat named qualifies without one, with a
+    /// beacon (`E0414`); a target named by its handle rests on a sighting
+    /// (`E0418`), warned when it is older than the reach window (`W0720`,
+    /// decisions-log item 355 (1): a Stake stands still, so a raid goes on an
+    /// old look of one and decides on arrival); one seat's commander rests on
+    /// a sighting inside the reach window (`E0418`), since a commander moves;
+    /// the enemy commander with no seat named qualifies without one, with a
     /// warning (`W0708`), because the sim chooses it at launch and holds the
     /// force until a fresh sighting exists. The nearest known enemy beacon
-    /// (S2's `atk2`) is the same: chosen at launch, so it qualifies with or
-    /// without a fresh sighting of an enemy beacon, and is warned without one
-    /// (`W0709`).
+    /// (S2's `atk2`) is chosen at launch from every enemy beacon the seat
+    /// remembers, whatever the look's age, so it qualifies with or without
+    /// one, and is warned without one (`W0709`) or when the freshest is older
+    /// than the window (`W0720`). A target the sim chooses at a Stake that
+    /// does not report to the seat is chosen from what that Stake's own group
+    /// knows, so it is warned of that instead (`W0721`;
+    /// [`Semantics::hears_alone`]). Where the seat was told of a look later
+    /// than it was taken, the words give both times, and only the look's own
+    /// is compared (`docs/design/sensing.md`, section 7).
     ///
     /// **Freshness is a plan-time test** (spec section 6: "Freshness is a
     /// qualification test at plan time only; the target is pinned at the
@@ -1091,10 +1560,11 @@ impl Semantics<'_> {
     /// The check reads the sightings' ages and compares them with the window:
     /// it never ranks a sighting, never guesses where an asset went since, and
     /// never models an enemy (AGENTS.md section 3 rule 2). A selector target
-    /// takes its freshness from the same window when its step starts, in the
-    /// sim, so nothing is judged here for one; a voxel target rests on no
+    /// is chosen in the sim when its force launches, from the seat's looks
+    /// then (a commander's inside the window, a beacon's of any age since M7's
+    /// `reach1`), so here it is only warned of; a voxel target rests on no
     /// sighting.
-    fn attack(&mut self, at: &str, attack: &AttackSettings) {
+    fn attack(&mut self, at: &str, attack: &AttackSettings, carrier: Carrier, holder: Holder<'_>) {
         let Some(target) = attack.target.as_ref() else {
             return;
         };
@@ -1103,7 +1573,7 @@ impl Semantics<'_> {
         match target.target.as_ref() {
             Some(attack_target::Target::Beacon(beacon)) => {
                 let Some(beacon_ref::Ref::BeaconId(id)) = beacon.r#ref.as_ref() else {
-                    self.nearest_known_beacon(beacon, &target_at, window);
+                    self.nearest_known_beacon(beacon, &target_at, window, carrier, holder);
                     return;
                 };
                 let here = pointer::child(&pointer::child(&target_at, "beacon"), "beacon_id");
@@ -1128,9 +1598,12 @@ impl Semantics<'_> {
                             .arg("max", window)
                             .map_ref(known.at),
                     ),
+                    // A Stake stands still: a raid may go on any remembered
+                    // look of one, warned of its age (item 355 (1)); it goes
+                    // where the Stake was seen and decides there.
                     Some(sighting) if i64::from(sighting.age_ms) > window => self.out.emit(
-                        Diag::new("E0418", here)
-                            .arg("what", strings::id_sighted_ago(id, sighting.age_ms))
+                        Diag::new("W0720", here)
+                            .arg("what", strings::id_sighted_ago(id, self.ages(sighting)))
                             .arg("max", window)
                             .map_ref(sighting.at),
                     ),
@@ -1197,39 +1670,124 @@ impl Semantics<'_> {
                         .emit(Diag::new(code, here).arg("what", never).arg("max", window)),
                     Some(sighting) if i64::from(sighting.age_ms) > window => self.out.emit(
                         Diag::new(code, here)
-                            .arg("what", strings::sighted_ago(subject, sighting.age_ms))
+                            .arg("what", strings::sighted_ago(subject, self.ages(sighting)))
                             .arg("max", window)
                             .map_ref(sighting.at),
                     ),
                     Some(_) => {}
+                }
+                if named.is_none() {
+                    self.commander_unheard(&target_at, carrier, holder);
                 }
             }
             Some(attack_target::Target::Voxel(_)) | None => {}
         }
     }
 
-    /// The nearest known enemy beacon as an Attack target (S2's `atk2`):
-    /// `W0709` when no enemy beacon is sighted inside the reach window. Any
-    /// other selector says nothing here.
+    /// `W0721` on the nearest enemy commander, beside `W0708`: that is about
+    /// the seat's own looks, and the sim reads the group's.
+    fn commander_unheard(&mut self, target_at: &str, carrier: Carrier, holder: Holder<'_>) {
+        if let Some(stake) = self.hears_alone(carrier, holder) {
+            self.out.emit(
+                Diag::new("W0721", pointer::child(target_at, "enemy_commander"))
+                    .arg("stake", stake)
+                    .arg("target", strings::THE_NEAREST_ENEMY_COMMANDER)
+                    .arg("known", strings::KNOWS_A_COMMANDER_SEEN_RECENTLY),
+            );
+        }
+    }
+
+    /// How long ago the seat's look `sighting` was taken, and how long ago the
+    /// seat was told of it where that is later.
+    fn ages(&self, sighting: &Sighting) -> strings::Ages {
+        strings::Ages {
+            seen_ms: sighting.age_ms,
+            told_ms: self.scope.told_age_ms(sighting),
+        }
+    }
+
+    /// The Stake a settings block is set at, for `W0721`, when it does not
+    /// report to the seat, so the sim chooses its Attack target from what its
+    /// own group of Stakes knows (M7's `sense2a`; `docs/design/sensing.md`,
+    /// sections 3.1 and 4): `None` for one that does, or that the file does
+    /// not name, and for the name of a Stake that is gone, where no raid is
+    /// set and no cable would change anything.
     ///
-    /// Advice, and an approximation of the sim's choice on one side only:
-    /// the view carries no "seen gone" mark, so a fresh sighting of a beacon
-    /// the seat has since seen destroyed silences the warning although the
-    /// sim, which skips such a beacon, holds the force. The verdict is the
-    /// same either way: the file qualifies.
-    fn nearest_known_beacon(&mut self, beacon: &BeaconRef, target_at: &str, window: i64) {
+    /// The groups are read from the view as the sim makes them
+    /// (`World::regroup`): standing Stakes joined by whole cable are one, and
+    /// the seat's is the one its lowest-numbered of them is in. A cable not whole
+    /// that a Build target of the view's or of this file lays may be whole
+    /// before the raid launches, so it joins too and the check stays silent,
+    /// as `network.rs` reads a cable. The view tells the seat its own Stakes
+    /// and whether its own cables are whole, and nothing more is read, so
+    /// neither the warning nor its words tell what a group cut off from the
+    /// seat knows.
+    ///
+    /// A Stake the file places is joined to nothing, since no cable target can
+    /// name it, so it is always a group of its own.
+    fn hears_alone(&mut self, carrier: Carrier, holder: Holder<'_>) -> Option<Said> {
+        let speaker = speaker(self.scope)?;
+        if carrier == Carrier::Initial {
+            return Some(Said::from(strings::THE_STAKE_PLACED));
+        }
+        let Holder::Visited(reference) = holder else {
+            return None;
+        };
+        let Some(beacon_ref::Ref::BeaconId(id)) = reference.r#ref.as_ref() else {
+            return None;
+        };
+        if self.scope.beacon(id)?.side != Ownership::Own || self.scope.gone(id) {
+            return None;
+        }
+        let heard = self
+            .heard
+            .get_or_insert_with(|| joined_to(speaker, self.scope, &self.cable_holders));
+        (!heard.contains(id)).then(|| strings::stake_named(id))
+    }
+
+    /// The nearest known enemy beacon as an Attack target (S2's `atk2`):
+    /// `W0709` when the seat remembers no enemy beacon, and `W0720` when its
+    /// freshest look of one is older than the reach window (M7's `reach1`);
+    /// and `W0721` in place of both at a Stake that does not report to the
+    /// seat (M7's `sense2a`). Any other selector says nothing here.
+    ///
+    /// Advice, on the looks the sim chooses from. A machine that sees a
+    /// beacon's place empty strikes its look off on the next decision tick
+    /// (decisions-log item 371), so the snapshot holds none of a beacon seen
+    /// gone. One that fell where the seat saw nothing is still held, and the
+    /// sim sends the force to it as to any other.
+    fn nearest_known_beacon(
+        &mut self,
+        beacon: &BeaconRef,
+        target_at: &str,
+        window: i64,
+        carrier: Carrier,
+        holder: Holder<'_>,
+    ) {
         if !crate::refusals::is_nearest_known_enemy_beacon(beacon) {
             return;
         }
         let here = pointer::child(&pointer::child(target_at, "beacon"), "nearest");
+        // The seat's own looks are not the ones the sim reads there, so
+        // neither warning about them stands.
+        if let Some(stake) = self.hears_alone(carrier, holder) {
+            self.out.emit(
+                Diag::new("W0721", here)
+                    .arg("stake", stake)
+                    .arg("target", strings::THE_NEAREST_ENEMY_BEACON)
+                    .arg("known", strings::KNOWS_A_BEACON),
+            );
+            return;
+        }
         // Decisions-log item 150 (2), S2's `atk2`: the sim chooses
         // the beacon at launch, nearest the staging point, and holds
         // the force, counted, until the seat knows one, so the file
-        // qualifies; with no enemy beacon seen inside the window it
-        // says so. An age is compared and nothing is ranked: the
-        // freshest sighting is read only to say how old it is, and
-        // which beacon is nearest is the sim's (AGENTS.md section 3
-        // rule 2).
+        // qualifies; with no enemy beacon remembered it says so, and
+        // with only looks older than the window it says the raid goes
+        // on an old look (item 355 (1)). An age is compared and nothing
+        // is ranked: the freshest sighting is read only to say how old
+        // it is, and which beacon is nearest is the sim's (AGENTS.md
+        // section 3 rule 2).
         let freshest = self
             .scope
             .sightings()
@@ -1247,19 +1805,17 @@ impl Semantics<'_> {
             })
             .min_by_key(|(_, seen)| seen.age_ms);
         match freshest {
-            None => self.out.emit(
-                Diag::new("W0709", here)
-                    .arg("what", strings::NO_BEACON_SIGHTED)
-                    .arg("max", window),
-            ),
+            None => self
+                .out
+                .emit(Diag::new("W0709", here).arg("what", strings::NO_BEACON_SIGHTED)),
             Some((id, sighting)) if i64::from(sighting.age_ms) > window => {
                 self.out.emit(
-                    Diag::new("W0709", here)
+                    Diag::new("W0720", here)
                         .arg(
                             "what",
                             strings::sighted_ago(
                                 strings::freshest_enemy_beacon(id),
-                                sighting.age_ms,
+                                self.ages(sighting),
                             ),
                         )
                         .arg("max", window)
@@ -1506,6 +2062,145 @@ impl Semantics<'_> {
         }
     }
 
+    /// The judgement line's words on an install row's cards (M5, `study.md`
+    /// section 3.1): `E0525`, a shot held to a check its gun does not fit
+    /// (clear line on a gun whose shell bursts, clear blast on one whose shot
+    /// does not; `PlanError::CheckOffTheGun`), by the rules table's weapon
+    /// rows; and `E0526`, a word naming an alg the seat does not hold, one
+    /// diagnostic per alg at the word that names it. The algs are the seat's
+    /// licences in the frozen view, and a seat never loses one in a match, so
+    /// a rote that passes here stays runnable (decided, `study.md` section
+    /// 3.1). A machine the build does not name, or a card the structure stage
+    /// refuses, is not read here.
+    fn algs(&mut self, at: &str, interface: &InterfaceStep) {
+        use pharmakos_sim::rote::{Act, Alg, Algs, Check};
+        let held = Algs::of_licences(self.scope.licences().iter().copied());
+        let rows_base = pointer::child(at, "rows");
+        for (index, row) in interface.rows.iter().enumerate() {
+            let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref() else {
+                continue;
+            };
+            let Some(rote) = install.rote.as_ref() else {
+                continue;
+            };
+            let Some(machine) = pharmakos_sim::rote::Machine::from_wire(&rote.machine) else {
+                continue;
+            };
+            let Some(gun) = crate::arc::Gun::of_machine(machine) else {
+                continue;
+            };
+            let bursts = gun.splashes(self.limits);
+            let cards_at = pointer::child(
+                &pointer::child(
+                    &pointer::child(&pointer::at(&rows_base, index), "install_rote"),
+                    "rote",
+                ),
+                "cards",
+            );
+            for (place, card) in rote.cards.iter().enumerate() {
+                let Some(sim) = sim_card(card) else {
+                    continue;
+                };
+                let here = pointer::at(&cards_at, place);
+                let fire_at = pointer::child(&pointer::child(&here, "act"), "fire");
+                if let Act::Fire(shot) = sim.act
+                    && !shot.check.fits(bursts)
+                    && let Some(check) = shot.check.wire_name()
+                {
+                    let fits = if bursts {
+                        Check::ClearBlast
+                    } else {
+                        Check::ClearLine
+                    };
+                    let check_at = pointer::child(&fire_at, "check");
+                    let mut diag = Diag::new("E0525", check_at.clone())
+                        .arg_text("id", &rote.machine)
+                        .arg("check", check)
+                        .arg(
+                            "why",
+                            if bursts {
+                                strings::CHECK_FITS_A_SHELL
+                            } else {
+                                strings::CHECK_FITS_A_SHOT
+                            },
+                        );
+                    // The check the gun fits, where the seat holds its alg;
+                    // otherwise the raw shot, which seals wherever the card
+                    // does, so the Fix never trades one refusal for another.
+                    diag = match fits
+                        .alg()
+                        .filter(|alg| held.holds(*alg))
+                        .and(fits.wire_name())
+                    {
+                        Some(name) => diag.fix(
+                            strings::FIX_THE_CHECK_ITS_GUN_FITS,
+                            patch_replace(
+                                &check_at,
+                                &pharmakos_proto::json::Json::String(name.to_owned()),
+                            ),
+                            Applicability::MaybeIncorrect,
+                        ),
+                        None => diag.fix(
+                            strings::FIX_DROP_THE_CHECK,
+                            patch_remove(&check_at),
+                            Applicability::MaybeIncorrect,
+                        ),
+                    };
+                    self.out.emit(diag);
+                }
+                for alg in sim.algs().iter() {
+                    if held.holds(alg) {
+                        continue;
+                    }
+                    let word_at = match alg {
+                        Alg::Arming => pointer::child(&here, "when"),
+                        Alg::ClearLine | Alg::ClearBlast => pointer::child(&fire_at, "check"),
+                        Alg::TargetChoice => pointer::child(&fire_at, "choose"),
+                    };
+                    let diag = Diag::new("E0526", word_at.clone())
+                        .arg_text("id", &rote.machine)
+                        .arg("alg", strings::alg_name(alg));
+                    let diag = raw_word_fix(diag, alg, machine, &word_at);
+                    self.out.emit(diag);
+                }
+            }
+        }
+    }
+
+    /// `E0527`: a visit's `set_kin_tag` row that sets the tag on where the
+    /// seat does not hold the kin tag (M5's `study1k`; `study.md` sections
+    /// 3.1 and 5). The part is the seat's, so the visit's beacon is not read;
+    /// a seat never loses it in a match, so a row that passes here commits.
+    /// Setting it off needs nothing.
+    fn kin_tags(&mut self, at: &str, interface: &InterfaceStep) {
+        let rows_base = pointer::child(at, "rows");
+        for (index, row) in interface.rows.iter().enumerate() {
+            let Some(interface_row::Row::SetKinTag(kin_tag)) = row.row.as_ref() else {
+                continue;
+            };
+            if kin_tag.tagging != i32::from(kin_tag_row::Tagging::On) {
+                continue;
+            }
+            let row_at = pointer::at(&rows_base, index);
+            let tag_at = pointer::join(&row_at, &["set_kin_tag", "tagging"]);
+            self.kin_tag_held(tag_at, patch_remove(&row_at));
+        }
+    }
+
+    /// `E0527` at `at` unless the seat holds the kin tag, with `fix` (the
+    /// row's removal, or the initial setting's) as its Fix: the beacon then
+    /// makes its units untagged, which seals wherever the seat stands.
+    fn kin_tag_held(&mut self, at: String, fix: String) {
+        if self.scope.holds(Licence::KinTag) {
+            return;
+        }
+        self.out.emit(Diag::new("E0527", at).fix(
+            strings::FIX_LEAVE_THE_KIN_TAG_OFF,
+            fix,
+            Applicability::MaybeIncorrect,
+        ));
+    }
+
     /// `E0513`: one Spire per beacon, for a beacon of the seat's own the visit
     /// names by its handle. A second queue there in the same list, and a
     /// route's queue there while the frozen view holds a Spire standing; see
@@ -1704,13 +2399,22 @@ impl Semantics<'_> {
             let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref() else {
                 continue;
             };
+            let install_at = pointer::child(&pointer::at(&rows_base, index), "install_rote");
+            // M5: a reline's House is named by a voxel, as a turn's tower.
+            if let Some(house) = install
+                .reline
+                .as_ref()
+                .and_then(|reline| reline.house.as_ref())
+            {
+                self.voxel(
+                    &pointer::child(&pointer::child(&install_at, "reline"), "house"),
+                    house,
+                );
+            }
             let Some(turn) = install.turn.as_ref() else {
                 continue;
             };
-            let turn_at = pointer::child(
-                &pointer::child(&pointer::at(&rows_base, index), "install_rote"),
-                "turn",
-            );
+            let turn_at = pointer::child(&install_at, "turn");
             if turn.rotation_quarter_turns > 3 {
                 let at_field = pointer::child(&turn_at, "rotation_quarter_turns");
                 self.out.emit(
@@ -1751,12 +2455,68 @@ impl Semantics<'_> {
         }
     }
 
+    /// `E0405`: a visit to an enemy's beacon `id`, which takes no row but a
+    /// `tamper` row (M6's `tamp0`); one beside another row is `E0528`'s.
+    fn visits_an_enemy(&mut self, at: &str, interface: &InterfaceStep, id: &str) {
+        if tamper_rows(interface).next().is_some() {
+            return;
+        }
+        self.out.emit(
+            Diag::new(
+                "E0405",
+                pointer::child(&pointer::child(at, "beacon"), "beacon_id"),
+            )
+            .arg_text("id", id),
+        );
+    }
+
+    /// `E0529` on each `tamper` row of a visit to one of the seat's own
+    /// beacons, `why` saying how the visit names one (M6's `tamp0`).
+    fn tampers_at_its_own(&mut self, at: &str, interface: &InterfaceStep, why: &'static str) {
+        let rows_base = pointer::child(at, "rows");
+        for (index, _) in tamper_rows(interface) {
+            let row_at = pointer::at(&rows_base, index);
+            self.out.emit(
+                Diag::new("E0529", pointer::child(&row_at, "tamper"))
+                    .arg_word("why", why)
+                    .related(pointer::child(at, "beacon")),
+            );
+        }
+    }
+
+    /// A `tamper` row's machine off the map is `E0402`, as the sim's compile
+    /// refuses it (M6's `tamp0`). Whether a machine stands there is the
+    /// Push's to say (`no_such_machine`), read when the commander arrives.
+    fn tampered_machines(&mut self, at: &str, interface: &InterfaceStep) {
+        let rows_base = pointer::child(at, "rows");
+        for (index, tamper) in tamper_rows(interface) {
+            if let Some(machine) = tamper.machine.as_ref() {
+                let row_at = pointer::at(&rows_base, index);
+                self.voxel(&pointer::join(&row_at, &["tamper", "machine"]), machine);
+            }
+        }
+    }
+
     /// Whether a voxel is a place on this map at all.
     fn in_bounds(&self, voxel: &Voxel) -> bool {
         let [sx, sy, sz] = self.limits.map_size();
         let within = |value: i32, extent: i32| value >= 0 && value < extent;
         within(voxel.x, sx) && within(voxel.y, sy) && within(voxel.z, sz)
     }
+}
+
+/// A visit's `tamper` rows, each with its place in the rows.
+fn tamper_rows(
+    interface: &InterfaceStep,
+) -> impl Iterator<Item = (usize, &pharmakos_proto::gp::v1::TamperRow)> {
+    interface
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| match row.row.as_ref() {
+            Some(interface_row::Row::Tamper(tamper)) => Some((index, tamper)),
+            _ => None,
+        })
 }
 
 /// The pointer to the step at `index` of the list `list` names.
@@ -1810,6 +2570,17 @@ fn radius_for(scope: &Scope, limits: &Limits, beacon: Option<&KnownBeacon>) -> R
         Some(grown) => Radius::Grown(grown.get()),
         None => Radius::Base(limits.beacon_sphere_radius_voxels()),
     }
+}
+
+/// Whether `holder`'s holding takes `stake`'s place, at the radius the view
+/// holds for it: what makes one a guarantor of the other.
+pub(crate) fn holding_takes(
+    scope: &Scope,
+    limits: &Limits,
+    holder: &KnownBeacon,
+    stake: &KnownBeacon,
+) -> bool {
+    squared_distance(&holder.at, &stake.at) <= squared(radius_for(scope, limits, Some(holder)))
 }
 
 /// The holding of a beacon that holds a Build target, as the view knows it:
@@ -1884,6 +2655,45 @@ fn squared_distance(a: &Voxel, b: &Voxel) -> i128 {
     axis(a.x, b.x)
         .wrapping_add(axis(a.y, b.y))
         .wrapping_add(axis(a.z, b.z))
+}
+
+/// `E0526`'s Fix: the raw word in the alg's place, a check or a chooser left
+/// out, and arming's reading the unanswered one `machine`'s sensor reads.
+fn raw_word_fix(
+    diag: Diag,
+    alg: pharmakos_sim::rote::Alg,
+    machine: pharmakos_sim::rote::Machine,
+    word_at: &str,
+) -> Diag {
+    use pharmakos_sim::rote::{Alg, Reading};
+    match alg {
+        Alg::Arming => {
+            let raw = if machine.reads(Reading::UnansweredInArc) {
+                Reading::UnansweredInArc
+            } else {
+                Reading::UnansweredInReach
+            };
+            let reading = pharmakos_proto::json::Json::Object(vec![(
+                raw.wire_name().to_owned(),
+                pharmakos_proto::json::Json::Object(Vec::new()),
+            )]);
+            diag.fix(
+                strings::FIX_THE_RAW_READING,
+                patch_replace(word_at, &reading),
+                Applicability::MaybeIncorrect,
+            )
+        }
+        Alg::ClearLine | Alg::ClearBlast => diag.fix(
+            strings::FIX_DROP_THE_CHECK,
+            patch_remove(word_at),
+            Applicability::MaybeIncorrect,
+        ),
+        Alg::TargetChoice => diag.fix(
+            strings::FIX_DROP_THE_CHOOSER,
+            patch_remove(word_at),
+            Applicability::MaybeIncorrect,
+        ),
+    }
 }
 
 #[cfg(test)]

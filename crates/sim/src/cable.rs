@@ -37,7 +37,7 @@ use std::num::NonZeroU32;
 /// tick allocates nothing; a seat's room is its beacon share times this
 /// ([`seat_cable_room_of`]).
 ///
-/// PLACEHOLDER: cables a Stake, 4 — owner, at the three towers' close.
+/// PLACEHOLDER: cables a Stake, 4 — owner, at S4's stage demo.
 pub const CABLES_PER_BEACON: u32 = 4;
 
 /// How many cables one seat may have named in all in a match whose seats
@@ -365,7 +365,7 @@ pub fn column_holds(voxels: &VoxelStore, seat: SeatId, column: [i32; 2]) -> bool
 /// column between its two Stakes. A Stake's own column is its footing,
 /// which no edit reaches, and the cable meets the key-core there, so a run
 /// is whole when every column between the two holds the seat's cable.
-pub fn laid_columns(from: [i32; 2], to: [i32; 2]) -> impl Iterator<Item = [i32; 2]> {
+pub fn laid_columns(from: [i32; 2], to: [i32; 2]) -> impl Iterator<Item = [i32; 2]> + Clone {
     Run::new(from, to).filter(move |column| *column != from && *column != to)
 }
 

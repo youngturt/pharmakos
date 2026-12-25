@@ -50,6 +50,7 @@ use std::sync::OnceLock;
 
 use pharmakos_gamectl::host::{EasyOperators, LIBRARY_PATH};
 use pharmakos_gateway::audit::Entry;
+use pharmakos_gateway::doctrine::SeatDoctrine;
 use pharmakos_gateway::fog::FogPolicy;
 use pharmakos_gateway::host::{Host, Settings, SphereVision};
 use pharmakos_gateway::limit::IN_PROCESS_LIMITS;
@@ -59,7 +60,8 @@ use pharmakos_gateway::serve::InProcessSeats;
 use pharmakos_gateway::surface::{InProcess, Surface};
 use pharmakos_gateway::token::{Subject, Token};
 use pharmakos_operator::easy::{
-    EASY_ADVISOR_CALL_BUDGET, EASY_CALL_BUDGET, SAFE_MAX_RAISED, SAFE_REACH_MS,
+    EASY_ADVISOR_CALL_BUDGET, EASY_CALL_BUDGET, EASY_STEWARD_ADVISOR_CALL_BUDGET, SAFE_MAX_RAISED,
+    SAFE_REACH_MS,
 };
 use pharmakos_operator::{Easy, FailedStones, PushUnread, StonesUnread, Submitted};
 use pharmakos_proto::json::Json;
@@ -538,14 +540,16 @@ fn visit(
                     .map(|line| line.trim().to_owned())
             })
             .unwrap_or_default();
-        // Easy's network (decisions-log item 271) patches its steps onto the
-        // qualifying plan and lets the seal verify them: a round that sealed
-        // them, or whose own plan was sealed by a second submission after the
-        // seal refused it with them, made one `patch_plan` no `verify_plan`
+        // Easy's last steps, the guns' (decisions-log item 306) and the
+        // network's (item 271), are patched onto the qualifying plan in one
+        // `patch_plan` and verified by the seal: a round that sealed them,
+        // or whose own plan was sealed by a second submission after the seal
+        // refused it with them, made one `patch_plan` no `verify_plan`
         // follows.
         let networked = sealed.is_some_and(|held| {
             held.playbook_jsonc().contains("\"commission_core\"")
                 || held.playbook_jsonc().contains("\"commission_stake\"")
+                || held.playbook_jsonc().contains("\"arm_guns\"")
         });
 
         let token = in_process_token(surface, seat.raw());
@@ -589,10 +593,10 @@ fn visit(
             .unwrap_or_default();
         let methods = methods.as_slice();
         let own = sealed_by_easy && note.contains("Easy, seat");
-        // The network's patch is made whenever its seal is offered: sealed
+        // The last steps' patch is made whenever their seal is offered: sealed
         // (`networked`); or withdrawn, a second offer then sealing Easy's own
         // plan; or withdrawn with Easy's own refused too, a third sealing the
-        // safe playbook. Two offers without the network are Easy's own and
+        // safe playbook. Two offers without them are Easy's own and
         // the safe playbook's.
         let offers = count(methods, "submit_plan");
         let network_patch = u32::from(networked || (own && offers >= 2) || offers >= 3);
@@ -605,10 +609,10 @@ fn visit(
                 (true, false) => Seal::Safe,
             },
             composed: count(methods, "patch_plan") > 0,
-            // The composition's and the repairs', less the network's.
+            // The composition's and the repairs', less the last steps'.
             patches: count(methods, "patch_plan")
                 .checked_sub(network_patch)
-                .expect("a networked round patched its steps"),
+                .expect("a round that offered its last steps patched them"),
             // The tap probe's QUICK `verify_plan` rides its `resolve_refs`
             // (`crates/operator/src/candidates.rs`' `probe`); every other one
             // is the composition's FULL verify or a repair's.
@@ -771,18 +775,31 @@ fn easy_passes_the_verifier_on_every_snapshot_of_the_corpus() {
         assert!(row.advisor_calls <= EASY_ADVISOR_CALL_BUDGET, "{row:#?}");
     }
     // What it chose, said so a reader of a red build can see it: on the
-    // determinism seed each seat's round one places a Build beacon on its
-    // start vent with a Generator on it, by the vent's name, ranked above a
-    // Survey post, which is worth the raid it buys (S3's `opr3`, fix pass 2,
-    // item 2).
-    assert!(
-        rows.iter()
-            .filter(|row| row.snapshot == "three-rounds/round-1")
-            .all(|row| row
-                .note
-                .contains("A Build beacon covering the lean heat vent vent_")),
-        "{rows:#?}"
-    );
+    // determinism seed each seat's round one places a Survey post beside its
+    // core, and round two the Build beacon on its start vent with a Generator
+    // on it, by the vent's name. Until M7's `sense3-scouts` the vent came
+    // first and the post after it: the starting treasury carries one of the
+    // two, and the scouts' card stands before the pool that holds the vents.
+    // Since M7's `sense1c-graph` seat 1's way to its vent, over ground it has
+    // not seen, is quoted at more than its share of round 2: it walks a stone
+    // then, and builds on the vent in round 3.
+    let survey = "A Survey beacon beside the core";
+    let build = "A Build beacon covering the lean heat vent vent_";
+    for (snapshot, seat, chose) in [
+        ("three-rounds/round-1", 0, survey),
+        ("three-rounds/round-1", 1, survey),
+        ("three-rounds/round-1", 2, survey),
+        ("three-rounds/round-2", 0, build),
+        ("three-rounds/round-2", 1, "A stepping-stone beacon toward"),
+        ("three-rounds/round-2", 2, build),
+        ("three-rounds/round-3", 1, build),
+    ] {
+        let row = rows
+            .iter()
+            .find(|row| row.snapshot == snapshot && row.seat == seat)
+            .unwrap_or_else(|| panic!("{snapshot} seat {seat}: no row"));
+        assert!(row.note.contains(chose), "{snapshot}: {row:#?}");
+    }
 }
 
 /// Spec section 14: the safe playbook "always qualifies". On every fixture
@@ -944,21 +961,14 @@ fn the_safe_playbook_raises_only_what_is_at_risk_unforced() {
 }
 
 /// The corpus rows on the committed rules whose seat's supply shows a
-/// Generator: every seat of the three-round match from round 2 on, each the
-/// Generator its round-1 seal put on its lean start vent (S3's `opr3`, fix
-/// pass 2, item 2: one ranking, a stone discounted by the stones and rounds
-/// its chain still needs and a Survey post worth the raid it buys, so the
-/// seat's first Generator ranks first, as it did before the stones). The
+/// Generator: seats 0 and 2 of the three-round match in round 3, each the
+/// Generator its round-2 seal put on its lean start vent. Seat 1's was a third
+/// until M7's `sense1c-graph`; it now seals its own in round 3. From round 2 until
+/// M7's `sense3-scouts`, when the Generator was round 1's: the Survey post
+/// now goes first, and the starting treasury does not carry both. The
 /// scenario's own Generator is
 /// `the_scenario_generator_raises_supply_by_exactly_the_lean_vent`'s.
-const GENERATOR_ROWS: &[(&str, u8)] = &[
-    ("three-rounds/round-2", 0),
-    ("three-rounds/round-2", 1),
-    ("three-rounds/round-2", 2),
-    ("three-rounds/round-3", 0),
-    ("three-rounds/round-3", 1),
-    ("three-rounds/round-3", 2),
-];
+const GENERATOR_ROWS: &[(&str, u8)] = &[("three-rounds/round-3", 0), ("three-rounds/round-3", 2)];
 
 /// The rules text's `power.core_surplus_kw` and the lean vent's
 /// `power.generator_output_kw`, kW.
@@ -1258,9 +1268,24 @@ fn easy_fits_the_in_process_limits() {
         // slice 3 adds the network's 3, the core's list read, the steps'
         // patch and the seal of the plan with them, which the seal verifies
         // (decisions-log item 271), which met the 128 a tick the limit then
-        // was; the owner raised it to 256 (item 272 (3)).
+        // was; the owner raised it to 256 (item 272 (3)). M3's `gun3` reads
+        // the core's list once a round for the Sentry, the guns and the
+        // network, 1 call fewer, and its guns ride the network's patch and
+        // seal, none more (item 306). M4's `draft1` adds the Steward's
+        // draft to the advice of a seat with a Steward of its own: a built-in
+        // seat's round over the advice's reads, 99 calls (the 127 less the 16
+        // fixed reads, the 4 of the feed, the last seal's 1, the safe
+        // playbook's 6 and `set_ready`'s 1), 169 in all, within the 256 a
+        // tick. M4's `sur3`'s pledge rides the last steps' patch and seal,
+        // none more (decisions-log item 319). M5's `study3` adds the House's
+        // 1, its target's `compose_build_target` (one House a round), to the
+        // built-in seat's round and to the draft; its step and the scans ride
+        // the last steps' patch and seal, and a rote's alg lock is read with
+        // the library's rotes, none more (decisions-log item 330).
         assert!(EASY_CALL_BUDGET == 128);
         assert!(EASY_ADVISOR_CALL_BUDGET == 70);
+        assert!(EASY_STEWARD_ADVISOR_CALL_BUDGET == 170);
+        assert!(EASY_STEWARD_ADVISOR_CALL_BUDGET <= IN_PROCESS_LIMITS.per_tick);
     }
 }
 
@@ -1555,19 +1580,20 @@ fn a_suggested_raid_qualifies_through_the_real_verifier() {
     }
 }
 
-/// Decisions-log item 297 (2): the gateway answers a `beacon_anchor` only for
-/// the seat's own beacons, so a raid's estimate that walked to an enemy
-/// beacon by its `e_NN` was `NOT_FOUND`, and every raid on a beacon was
-/// dropped before it was weighed. Easy walks its estimate to the place it
-/// knows the beacon at, a `voxel`, which the real gateway answers; the
-/// operator's scripted gateway (`crates/operator/tests/scripted.rs`) refuses
-/// an enemy beacon by name the same way, and this pins the real one to it.
+/// Decisions-log item 297 (2): Easy walks its estimate to the place it knows an
+/// enemy beacon at, a `voxel`, and never to the beacon by its `e_NN`, which the
+/// gateway then answered `NOT_FOUND`, so that every raid on a beacon was
+/// dropped before it was weighed. From M6's `tamp0` (item 339 (1)) the gateway
+/// answers an `e_NN` too, since a visit that tampers walks to one, with the
+/// same walk as to the beacon's place, which this holds; the operator's
+/// scripted gateway (`crates/operator/tests/scripted.rs`) still refuses one, so
+/// that an Easy that names one fails there.
 /// Then Easy itself, advising seat 0 through the real gateway, prices a raid
 /// on that beacon by walking to its place, and the gateway answers: before
 /// the fix the advisor named the beacon by its id, and the estimate was
 /// refused before the raid was weighed.
 #[test]
-fn an_enemy_beacon_is_walked_to_by_its_place_and_never_by_its_name() {
+fn easy_walks_to_an_enemy_beacon_by_its_place_and_never_by_its_name() {
     let rules = rules_json();
     let mut surface = open_under(
         &match_id("raid-place"),
@@ -1621,15 +1647,6 @@ fn an_enemy_beacon_is_walked_to_by_its_place_and_never_by_its_name() {
         )
     };
     let by_name = estimate(&mut surface, anchor(&id));
-    let code = by_name
-        .get("error")
-        .and_then(|error| error.get("data"))
-        .and_then(|data| data.get("code"));
-    assert_eq!(
-        code,
-        Some(&Json::String(String::from("NOT_FOUND"))),
-        "an enemy beacon by name is no waypoint: {by_name:?}"
-    );
     let by_place = estimate(
         &mut surface,
         Json::Object(vec![(String::from("voxel"), at.clone())]),
@@ -1639,6 +1656,11 @@ fn an_enemy_beacon_is_walked_to_by_its_place_and_never_by_its_name() {
         answered.get("reachable"),
         Some(&Json::Bool(true)),
         "{answered:?}"
+    );
+    assert_eq!(
+        result(&by_name, "an estimate to the enemy beacon by name").get("legs"),
+        answered.get("legs"),
+        "one walk, by name or by place"
     );
     let (by_name_calls, answered_at_place) =
         easys_estimates_to(&mut surface, &token, &rules, &id, &at);
@@ -1776,16 +1798,21 @@ fn easy_reaches_past_its_first_sphere_with_a_stone_on_probations_seed() {
     eprintln!("Probation's seed, the stones (round, seat, toward): {stones:?}");
     // A named expectation, each round of each seat's stone chain (fix pass
     // 3, items 1 and 2: a stone charged its own price, rates compared
-    // exactly). Both seats place the Generator on their start vent in round
-    // 1. Seat 0 walks one stone toward the rich seam `seam_190_124` in round
-    // 2, and in round 3 the stone's sphere brings two vents into reach, which
-    // it covers, the standard `vent_212_109` and one more; the seam is not yet
-    // in reach. Seat 1, which sealed its safe playbook here before item 1,
-    // walks stones toward the rich seam `seam_163_202` in rounds 2 and 3.
+    // exactly). Moved by M7's `sense3-scouts`: both seats sent their scouts
+    // and walked a stone in round 1, where until then they placed the
+    // Generator on their start vent and walked the first stone in round 2.
+    // Seat 0 walks a stone toward the rich seam `seam_190_124` in round 1 and,
+    // since M7's `sense1c-graph`, one toward the standard vent `vent_212_109` in
+    // round 2 (a second toward the seam until then), and in round 3 places a
+    // Mine on the seam itself, which one stone had not reached. Seat 1 walks
+    // one toward the rich seam `seam_163_202`, turns back in round 2 for its
+    // start vent's Generator, and in round 3 walks toward the standard vent
+    // `vent_135_217`.
     let wanted: Vec<(String, u8, String)> = [
-        ("probation/round-2", 0, "seam_190_124"),
-        ("probation/round-2", 1, "seam_163_202"),
-        ("probation/round-3", 1, "seam_163_202"),
+        ("probation/round-1", 0, "seam_190_124"),
+        ("probation/round-1", 1, "seam_163_202"),
+        ("probation/round-2", 0, ROUND_2_STONE),
+        ("probation/round-3", 1, "vent_135_217"),
     ]
     .into_iter()
     .map(|(round, seat, feature)| (round.to_owned(), seat, feature.to_owned()))
@@ -1796,8 +1823,8 @@ fn easy_reaches_past_its_first_sphere_with_a_stone_on_probations_seed() {
             && row.seat == 0
             && row
                 .note
-                .contains("A Build beacon covering the standard heat vent vent_212_109")),
-        "seat 0's stone opens the ground its round 3 builds on: {rows:#?}"
+                .contains("A Mine beacon covering the rich scrap seam seam_190_124")),
+        "seat 0's stones open the ground its round 3 builds on: {rows:#?}"
     );
     assert!(
         rows.iter().all(|row| row.seal != Seal::NotEasy),
@@ -1924,29 +1951,54 @@ const SURVEY_MATCHES: [(u64, u32); 5] = [
 /// item 261) eleven of the twelve do: Easy's Sentry step at the core from
 /// round 2 vouches for it and installs `sentry.kin`, which spends the
 /// round's hold differently and moves the scouts' Pushes with it.
-const SURVEY_POSTS: (usize, usize) = (12, 11);
+///
+/// Moved from `(12, 11)` by M7's `sense1b`, where a scout's news reaches
+/// the seat only when the scout walks home with it to a Stake cabled to the
+/// core, and `enemy_beacon_found` is said when that report reaches the seat.
+/// The posts are unchanged, still every seat in round 2. A post placed in
+/// round 2 is cabled to the core in round 3 (Easy cables every Stake beside
+/// its core a round after it stands, [`pharmakos_operator::JoinRound`]), and
+/// a scout that sees a far core in round 2 or 3 is not home with it before
+/// that round's Lull: the seats first hear of an enemy beacon in rounds 3 to
+/// 5, two of the twelve by the round after their post. Merged with M7's
+/// `reach1` (decisions-log item 356), the one sim change that merge brings,
+/// five of the twelve do: a raid now launches on an old look of a Stake, so
+/// raids that did not launch before walk out, and what they see comes home
+/// with them as a scout's news does.
+///
+/// Moved from `(12, 5)` by M7's `sense3-scouts`, which gives the post a card
+/// of its own before the pool. Every seat posts in round 1, a round sooner,
+/// and none has found an enemy beacon by the end of round 2's Push: the walk
+/// is what the news waits for, and eleven of the twelve are told in round 3
+/// (ten) or 4 (one), where before five were told in round 3. The twelfth,
+/// seed `0xca5caded`'s seat 0 at two seats, is not told in the five.
+///
+/// Moved from `(12, 0)` by M7's `sense1c-graph`, which quotes a way over unseen
+/// ground at the fog price and so moves what Easy fits into a round: on seed
+/// `0xca5caded` seat 1, at two seats and at three, is told by the end of round
+/// 2's Push.
+const SURVEY_POSTS: (usize, usize) = (12, 2);
 
 /// Spec section 14's Survey post through the real gateway (S3's plan,
 /// decision 3), looking over the half of the ground away from the seat's core
-/// and **ranked** with every other candidate, worth the raid it buys (fix pass
-/// 2, item 2): so it goes up once the seat's first Generator is placed and the
-/// treasury carries it, not ahead of it, and since fix pass 3 a stone charged
-/// its own price outranks it while far features are left to reach; since
-/// item 252 the stones the walk would refuse no longer crowd it out, so the
-/// posts go up beside the first stone, in round 2, 12 of 12 seats. On the
-/// committed seeds, every seat Easy, over five rounds: how many seats seal a
-/// post in rounds 1 to 4, and how many of those have their scouts find an
-/// enemy beacon by the end of the next round's Push. A named expectation with
-/// its counts; a change says which seat and seed moved.
+/// and funded ahead of the pool by a card of its own (M7's `sense3-scouts`;
+/// it was ranked with every other candidate until then, and went up in round
+/// 2 beside the first stone): so it goes up in round 1, 12 of 12 seats, before
+/// the seat's first Generator. On the committed seeds, every seat Easy, over
+/// five rounds: how many seats seal a post in rounds 1 to 4, and how many of
+/// those have their scouts find an enemy beacon by the end of the next round's
+/// Push. A named expectation with its counts; a change says which seat and
+/// seed moved.
 ///
 /// The owner's reading of the spec's "refresh those sightings before the next
 /// Lull" (2026-11-22, "Refresh only (Recommended)"): it covers sightings
 /// already held, and a first discovery may take longer, so this test pins
 /// what a first discovery takes and does not require it inside one Push.
 #[test]
-fn survey_posts_go_up_once_the_first_generator_stands() {
+fn survey_posts_go_up_in_the_first_round() {
     let mut posted = 0_usize;
     let mut found = 0_usize;
+    let mut late: Vec<(u64, u8, u32)> = Vec::new();
     for (seed, seats) in SURVEY_MATCHES {
         let surveyed = survey_match(seed, seats, 5);
         eprintln!(
@@ -1954,6 +2006,9 @@ fn survey_posts_go_up_once_the_first_generator_stands() {
             surveyed.posts, surveyed.first_found
         );
         for &(round, seat) in surveyed.posts.iter().filter(|(round, _)| *round <= 4) {
+            if round != 1 {
+                late.push((seed, seat, round));
+            }
             posted = posted.checked_add(1).expect("a count");
             if surveyed
                 .first_found
@@ -1967,6 +2022,7 @@ fn survey_posts_go_up_once_the_first_generator_stands() {
     eprintln!(
         "Survey posts in rounds 1 to 4: {posted}, finding the enemy by the next round: {found}"
     );
+    assert!(late.is_empty(), "every post is round 1's: {late:?}");
     assert_eq!((posted, found), SURVEY_POSTS, "the named expectation moved");
 }
 
@@ -2343,9 +2399,12 @@ fn stones_timed_to(text: &str, ms: i64) -> String {
     out
 }
 
+/// What seat 0's stone of round 2 on Probation's seed walks toward.
+const ROUND_2_STONE: &str = "vent_212_109";
+
 /// One Probation match in which Easy itself seals a stone and that stone
 /// fails (fix pass 4, item 1): Easy plays seat 0 in rounds 1 to 3 through the
-/// seat's own token. Round 2's seal places a stone toward `seam_190_124` (the
+/// seat's own token. Round 2's seal places a stone toward [`ROUND_2_STONE`] (the
 /// Probation table's stones); with `stone_ms` set, its timeout is cut to that
 /// on the way to `submit_plan`, so it fails `timeout` in round 2's Push. No
 /// test writes a draft: what round 3 reads back is the gateway's carried
@@ -2359,12 +2418,12 @@ fn easy_seals_a_stone(stone_ms: Option<i64>) -> (String, Vec<String>, pharmakos_
     let (mut surface, mut seats) = failed_stone_surface(&name, &rules);
     let mut easy = Easy::new(&rules).expect("the rules text");
     let as_composed = |text: &str| text.to_owned();
-    // Round 1: the start vent's Generator.
+    // Round 1: the Survey post, and the first stone toward the seam.
     seats.plan(&mut surface);
     let (_, first) = easy_plays_seat_zero(&mut surface, &mut easy, &as_composed);
     assert_eq!(first.submitted, Submitted::Own, "{}", first.why);
     play_to_next_lull(&mut surface);
-    // Round 2: the stone, its timeout cut when asked.
+    // Round 2: the second stone, its timeout cut when asked.
     seats.plan(&mut surface);
     let cut = |text: &str| stone_ms.map_or_else(|| text.to_owned(), |ms| stones_timed_to(text, ms));
     let (_, second) = easy_plays_seat_zero(&mut surface, &mut easy, &cut);
@@ -2377,7 +2436,9 @@ fn easy_seals_a_stone(stone_ms: Option<i64>) -> (String, Vec<String>, pharmakos_
         .playbook_jsonc()
         .to_owned();
     assert!(
-        sealed.contains("\"toward\":{\"feature\":{\"feature_id\":\"seam_190_124\"}}"),
+        sealed.contains(&format!(
+            "\"toward\":{{\"feature\":{{\"feature_id\":\"{ROUND_2_STONE}\"}}}}"
+        )),
         "{sealed}"
     );
     play_to_next_lull(&mut surface);
@@ -2402,8 +2463,9 @@ fn easy_seals_a_stone(stone_ms: Option<i64>) -> (String, Vec<String>, pharmakos_
 /// A stone Easy itself sealed, which failed, is not weighed again unchanged
 /// (fix pass 4, item 1): round 3 reads the failed step from its feed and the
 /// stone from the gateway's carried draft, and makes no `toward` estimate for
-/// `seam_190_124`. Its control, with the timeout Easy composed, places the
-/// stone, and round 3 says no stone failed and weighs the seam's chain.
+/// [`ROUND_2_STONE`]. Its control, with the timeout Easy composed, places the
+/// stone, and round 3 says no stone failed and places a Mine on the rich seam
+/// the stone brought into reach.
 #[test]
 fn a_stone_easy_sealed_that_failed_is_not_weighed_again() {
     let (sealed, toward, played) = easy_seals_a_stone(Some(1_000));
@@ -2411,19 +2473,22 @@ fn a_stone_easy_sealed_that_failed_is_not_weighed_again() {
     assert!(sealed.contains("\"timeout_ms\":1000"), "{sealed}");
     assert_eq!(
         played.failed_stones,
-        FailedStones::Known(vec![String::from("seam_190_124")]),
+        FailedStones::Known(vec![String::from(ROUND_2_STONE)]),
         "{}",
         played.why
     );
     assert!(
-        !toward.iter().any(|feature| feature == "seam_190_124"),
+        !toward.iter().any(|feature| feature == ROUND_2_STONE),
         "{toward:?}"
     );
     let (_, toward, played) = easy_seals_a_stone(None);
     eprintln!("placed: toward {toward:?}; {}", played.why);
     assert!(
-        toward.iter().any(|feature| feature == "seam_190_124"),
-        "{toward:?}"
+        played
+            .why
+            .contains("A Mine beacon covering the rich scrap seam seam_190_124"),
+        "{}",
+        played.why
     );
     assert!(
         played.failed_stones.known().is_empty()
@@ -3119,4 +3184,570 @@ fn sealed_sentry_anchor(seal: &str) -> [i32; 3] {
         None => 0,
         other => panic!("`{axis}` is {other:?}"),
     })
+}
+
+// ---------------------------------------------------------------------------
+// The Steward's draft (M4's `draft1`)
+// ---------------------------------------------------------------------------
+
+/// One planned round of a two-seat match, seat 0 human and advised, seat 1
+/// Easy's: seat 1's seal as text, the calls each seat's token made, and the
+/// surface after it.
+struct Stewarded {
+    sealed: Option<String>,
+    calls: Vec<(u8, Vec<String>)>,
+    surface: Surface,
+}
+
+/// [`Stewarded`] with seat 0 given `steward` as its own Steward, or none.
+fn stewarded_round(rules: &str, steward: Option<&SeatDoctrine>) -> Stewarded {
+    let label = format!("draft1-{}", steward.is_some());
+    let mut surface = open(&match_id(&label), SEED, 2, rules, 3);
+    let doctrines: Vec<SeatDoctrine> = steward.into_iter().cloned().collect();
+    for doctrine in &doctrines {
+        surface.seat_steward(doctrine.clone());
+    }
+    let mut factory = EasyOperators::new(rules).expect("the operator reads the rules text");
+    let mut seats = InProcessSeats::open_playing(
+        &mut surface,
+        &seat_ids(2),
+        Some(0),
+        &mut factory,
+        &doctrines,
+    )
+    .expect("in-process seats");
+    seats.plan(&mut surface);
+    let calls = calls_by_seat(surface.audit().entries());
+    let sealed = surface
+        .seat_state(Subject::Seat(SeatId::new(1)), SeatId::new(1))
+        .expect("its own")
+        .sealed()
+        .map(|sealed| format!("{sealed:?}"));
+    Stewarded {
+        sealed,
+        calls,
+        surface,
+    }
+}
+
+/// The human seat's own Steward drafts its round through the host's own seam
+/// (M4's `draft1`): `get_steward_draft` answers a playbook the verifier
+/// qualifies at FULL depth, each part named by a card of the Steward's
+/// doctrine (`first.watch`, the lobby's default) with its reason written as a
+/// comment above it; the advisor that drafted it submitted nothing, said no
+/// ready and read none of the seat's drafts; and the built-in seat played
+/// exactly as it does beside a seat with no Steward.
+#[test]
+fn the_human_seats_steward_drafts_a_round_that_qualifies() {
+    let rules = rules_json();
+    let library = root().join(LIBRARY_PATH);
+    let steward = SeatDoctrine::from_library(&library, 0, "first.watch").expect("shipped");
+    let doctrine_text =
+        std::fs::read_to_string(library.join("doctrines").join("first.watch.jsonc"))
+            .expect("the doctrine's file");
+    let labels: Vec<String> = doctrine_text
+        .split("\"label\": \"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .map(|label| format!("\"{label}\""))
+        .collect();
+    assert!(!labels.is_empty());
+
+    let plain = stewarded_round(&rules, None);
+    let Stewarded {
+        sealed,
+        calls,
+        mut surface,
+    } = stewarded_round(&rules, Some(&steward));
+    assert_eq!(
+        sealed, plain.sealed,
+        "the built-in seat plays as it does beside no Steward"
+    );
+    let advisor: Vec<String> = calls
+        .iter()
+        .find(|(seat, _)| *seat == 0)
+        .map(|(_, methods)| methods.clone())
+        .expect("the advisor called");
+    for written in [
+        "submit_plan",
+        "set_ready",
+        "get_draft",
+        "save_draft",
+        "list_drafts",
+    ] {
+        assert!(
+            !advisor.iter().any(|method| method == written),
+            "the advisor called {written}: {advisor:?}"
+        );
+    }
+    // Every call is on the advisor's allow-list, which the operator's own
+    // scripted tests cannot read (`DRAFT_READS`).
+    let allowed: Vec<String> = pharmakos_gateway::serve::ADVISOR_METHODS
+        .iter()
+        .map(|method| pharmakos_gateway::scopes::method_wire_name(*method))
+        .collect();
+    let off_list: Vec<&String> = advisor
+        .iter()
+        .filter(|method| !allowed.contains(method))
+        .collect();
+    assert!(off_list.is_empty(), "off the allow-list: {off_list:?}");
+    assert!(
+        advisor.len() <= usize::try_from(EASY_STEWARD_ADVISOR_CALL_BUDGET).expect("fits"),
+        "{} calls",
+        advisor.len()
+    );
+
+    let human = in_process_token(&mut surface, 0);
+    let draft = result(
+        &call(
+            &mut surface,
+            &human,
+            "get_steward_draft",
+            Json::Object(Vec::new()),
+        ),
+        "get_steward_draft",
+    );
+    let text = match draft.get("playbook_jsonc") {
+        Some(Json::String(text)) => text.clone(),
+        other => panic!("a playbook: {other:?}"),
+    };
+    assert_eq!(
+        draft.get("doctrine_id"),
+        Some(&Json::String(String::from("first.watch")))
+    );
+    let Some(Json::Array(parts)) = draft.get("parts") else {
+        panic!("parts: {draft:?}");
+    };
+    assert!(!parts.is_empty(), "the round drafted a part of its own");
+    for part in parts {
+        assert_part_named(part, &labels, &text);
+    }
+    let verified = call(
+        &mut surface,
+        &human,
+        "verify_plan",
+        Json::Object(vec![
+            (String::from("playbook_jsonc"), Json::String(text)),
+            (String::from("depth"), Json::String(String::from("full"))),
+        ]),
+    );
+    assert_eq!(
+        result(&verified, "verify_plan")
+            .get("report")
+            .and_then(|report| report.get("qualifies")),
+        Some(&Json::Bool(true)),
+        "the draft qualifies as it stands"
+    );
+}
+
+/// One part of a Steward's draft names a card of the doctrine as
+/// `<place>, "<label>"` (its place a card's number from 1, or a pool's and
+/// its member's, `2.4`), and its reason is written directly above its step.
+fn assert_part_named(part: &Json, labels: &[String], text: &str) {
+    let field = |key: &str| match part.get(key) {
+        Some(Json::String(value)) => value.clone(),
+        other => panic!("{key}: {other:?}"),
+    };
+    let (card, line) = (field("card"), field("line"));
+    let (place, label) = card
+        .split_once(", ")
+        .unwrap_or_else(|| panic!("{card} is a numbered card"));
+    assert!(
+        place
+            .split('.')
+            .all(|number| number.parse::<u32>().is_ok_and(|number| number >= 1)),
+        "{card} is numbered from 1"
+    );
+    assert!(
+        labels.iter().any(|known| known == label),
+        "{card} names a card of first.watch"
+    );
+    let lines: Vec<&str> = text.lines().collect();
+    let comment = format!("// {card}: {line}");
+    let at = lines
+        .iter()
+        .position(|written| written.trim_start() == comment)
+        .unwrap_or_else(|| panic!("the part's reason is written: {comment}"));
+    assert!(
+        lines
+            .get(at + 1)
+            .is_some_and(|next| next.trim_start().starts_with('{')),
+        "the part's reason stands directly above its step: {comment}"
+    );
+}
+
+/// Each sentence the host files for a round its Steward could not draft
+/// (M4's `draft1`) is one the gateway tells the seat whole: one line within
+/// `MAX_DRAFT_LINE_CHARS`, holding no character the quoting rule escapes,
+/// the longest method and code included.
+#[test]
+fn every_undrafted_sentence_is_told_whole() {
+    use pharmakos_operator::{Refused, Undrafted};
+    for undrafted in [
+        Undrafted::Unread,
+        Undrafted::NoRoute,
+        Undrafted::NoParts,
+        Undrafted::Unplaced,
+        Undrafted::NoCard,
+        Undrafted::Refused(Refused {
+            method: String::from("compose_build_target"),
+            code: String::from("RESPONSE_TOO_LARGE"),
+            message: String::from("a message the sentence leaves out"),
+        }),
+    ] {
+        let sentence = pharmakos_gamectl::host::undrafted_sentence(undrafted.clone());
+        assert!(!sentence.trim().is_empty(), "{undrafted:?}");
+        assert!(
+            sentence.chars().count() <= pharmakos_gateway::advice::MAX_DRAFT_LINE_CHARS,
+            "{undrafted:?}"
+        );
+        assert!(
+            !sentence
+                .chars()
+                .any(|c| c.is_control() || pharmakos_proto::json::grammar::hidden(c)),
+            "{undrafted:?}: {sentence}"
+        );
+    }
+}
+
+/// The seat's own Stakes `get_view` tells as wards, every page read.
+fn wards_told(surface: &mut Surface, token: &Token) -> std::collections::BTreeSet<String> {
+    let mut wards = std::collections::BTreeSet::new();
+    let mut cursor = String::new();
+    loop {
+        let page = result(
+            &call(
+                surface,
+                token,
+                "get_view",
+                Json::Object(vec![(String::from("cursor"), Json::String(cursor.clone()))]),
+            ),
+            "get_view",
+        );
+        let Some(Json::Array(entities)) = page.get("entities") else {
+            panic!("a page of entities: {page:?}");
+        };
+        for entity in entities {
+            if let (Some(Json::String(id)), Some(Json::Array(guarantors))) =
+                (entity.get("id"), entity.get("guarantors"))
+                && !guarantors.is_empty()
+            {
+                wards.insert(id.clone());
+            }
+        }
+        // The view's last page says it is complete; a cursor past it
+        // reads the first page again.
+        if page.get("complete") == Some(&Json::Bool(true)) {
+            break;
+        }
+        cursor = match page.get("next_cursor") {
+            Some(Json::String(next)) if !next.is_empty() => next.clone(),
+            _ => panic!("an incomplete view with no page after it: {page:?}"),
+        };
+    }
+    wards
+}
+
+/// What a surety match answers: each round's underwrite as Easy's round said
+/// it, the kinds of seat 0's own feed's events per Push, and the wards the
+/// view tells as each Lull after a Push opens.
+type SuretyPlayed = (
+    Vec<pharmakos_operator::SuretyRound>,
+    Vec<Vec<String>>,
+    Vec<std::collections::BTreeSet<String>>,
+);
+
+/// A match in which seat 0 plays `steward` on its own token, against a second
+/// seat played by the host's own Easy, through the real gateway, verifier and
+/// sim ([`SuretyPlayed`]).
+fn surety_match(
+    seed: u64,
+    rounds: u32,
+    steward: pharmakos_operator::doctrine::Steward,
+) -> SuretyPlayed {
+    let rules = rules_json();
+    let host = Host::open_from(
+        &rules,
+        seed,
+        2,
+        &Settings {
+            segment_lengths_ms: Vec::new(),
+            round_limit: rounds,
+            first_round: None,
+        },
+        Some(root().join(LIBRARY_PATH)),
+    )
+    .expect("a match");
+    let table = RulesTable::from_canonical_json(&rules).expect("a rules table");
+    let mut surface = Surface::new(
+        &match_id("hosted-surety"),
+        seed,
+        table,
+        FogPolicy::fogged(),
+        &seat_ids(2),
+    )
+    .expect("a surface");
+    surface.attach(host).expect("attached");
+    surface.open_lull().expect("the opening Lull");
+    let mut factory = EasyOperators::new(&rules).expect("the operator reads the rules text");
+    let mut seats = InProcessSeats::open(&mut surface, &seat_ids(2), Some(0), &mut factory)
+        .expect("in-process seats");
+    let token = in_process_token(&mut surface, 0);
+    // The test's own reads of the view, on a token of their own, so they
+    // never spend the round's calls (`IN_PROCESS_LIMITS`).
+    let looking = in_process_token(&mut surface, 0);
+    let mut easy = Easy::new(&rules).expect("the rules text").playing(steward);
+    let mut sureties = Vec::new();
+    let mut kinds = Vec::new();
+    let mut wards = Vec::new();
+    for round in 1..=rounds {
+        seats.plan(&mut surface);
+        let this = {
+            let mut bridged =
+                |method: &str, params: Json| call(&mut surface, &token, method, params);
+            easy.play(0, &mut bridged)
+        };
+        assert_eq!(
+            this.submitted,
+            pharmakos_operator::Submitted::Own,
+            "seed {seed:#x} round {round}: {}",
+            this.why
+        );
+        eprintln!(
+            "seed {seed:#x} round {round}: surety {:?}, network {:?}",
+            this.surety, this.network
+        );
+        sureties.push(this.surety.clone());
+        assert!(surface.begin_push().expect("the Push opens"));
+        while let Some(report) = surface.step().expect("a tick") {
+            if report.segment_ended {
+                break;
+            }
+        }
+        let (_, pushed) = own_feed(&mut surface, &token);
+        kinds.push(pushed);
+        surface.end_recap().expect("the recap closes");
+        if round < rounds {
+            surface.open_lull().expect("the next Lull");
+            wards.push(wards_told(&mut surface, &looking));
+        }
+    }
+    (sureties, kinds, wards)
+}
+
+/// **The underwrite play through the real gateway, Ledger and sim** (M4's
+/// `sur3`; `holdfast.md`, section 7): on Probation's seed, Easy with an
+/// `underwrite` card pledges at its core in the first round whose view shows
+/// the core vouched by hand and an entered Stake in its holding; the seal
+/// takes it, and that Push the sim tells the seat its core was underwritten
+/// and a Stake became a ward. Every round after says the core is pledged
+/// already, and none writes a second pledge.
+#[test]
+fn an_underwrite_card_pledges_once_and_the_sim_makes_wards() {
+    let (sureties, kinds, wards) = surety_match(
+        PROBATION_SEED,
+        6,
+        pharmakos_operator::doctrine::Steward::easy(),
+    );
+    let written: Vec<usize> = sureties
+        .iter()
+        .enumerate()
+        .filter(|(_, round)| matches!(round, pharmakos_operator::SuretyRound::Written { .. }))
+        .map(|(index, _)| index)
+        .collect();
+    let [pledged_in] = written.as_slice() else {
+        panic!("one round pledges: {sureties:?}");
+    };
+    // Each Stake the round named is a ward as the next Lull opens: the
+    // operator's holding is the sim's.
+    let pharmakos_operator::SuretyRound::Written { wards: named } =
+        sureties.get(*pledged_in).expect("its round")
+    else {
+        unreachable!("filtered above");
+    };
+    let told = wards.get(*pledged_in).expect("a Lull after the pledge");
+    for ward in named {
+        assert!(
+            told.contains(ward),
+            "{ward} named, the view's wards {told:?}"
+        );
+    }
+    let pushed = kinds.get(*pledged_in).expect("its Push");
+    assert!(
+        pushed.iter().any(|kind| kind == "stake_underwritten")
+            && pushed.iter().any(|kind| kind == "ward_covered"),
+        "the pledge's Push: {pushed:?}"
+    );
+    for round in sureties.iter().skip(pledged_in + 1) {
+        assert_eq!(*round, pharmakos_operator::SuretyRound::Pledged);
+    }
+    for (index, pushed) in kinds.iter().enumerate().take(*pledged_in) {
+        assert!(
+            !pushed.iter().any(|kind| kind == "stake_underwritten"),
+            "round {} pledged nothing",
+            index + 1
+        );
+    }
+}
+
+/// Easy's doctrine with its House card read always rather than after its own
+/// fire, so the House's play is reached on a seed whatever the guns hit.
+fn easy_raising_a_house_always() -> pharmakos_operator::doctrine::Steward {
+    let text = std::fs::read_to_string(root().join("library/doctrines/easy.jsonc"))
+        .expect("Easy's doctrine reads");
+    let after_own_fire = r#"{"own_fire": {"count": {"op": "GE", "value": 1}}}"#;
+    assert_eq!(text.matches(after_own_fire).count(), 1, "Easy's House card");
+    let text: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let text = text.join("\n").replace(after_own_fire, r#"{"always": {}}"#);
+    let doctrine: pharmakos_proto::gp::v1::Doctrine =
+        pharmakos_proto::json::decode(&text).expect("a doctrine");
+    pharmakos_operator::doctrine::Steward::of(&doctrine).expect("checked")
+}
+
+/// A match in which seat 0 plays `steward` on its own token, against a second
+/// seat played by the host's own Easy, through the real gateway, verifier and
+/// sim: each round as Easy's round said it.
+fn steward_match(
+    seed: u64,
+    rounds: u32,
+    steward: pharmakos_operator::doctrine::Steward,
+) -> Vec<pharmakos_operator::Played> {
+    let rules = rules_json();
+    let host = Host::open_from(
+        &rules,
+        seed,
+        2,
+        &Settings {
+            segment_lengths_ms: Vec::new(),
+            round_limit: rounds,
+            first_round: None,
+        },
+        Some(root().join(LIBRARY_PATH)),
+    )
+    .expect("a match");
+    let table = RulesTable::from_canonical_json(&rules).expect("a rules table");
+    let mut surface = Surface::new(
+        &match_id("hosted-house"),
+        seed,
+        table,
+        FogPolicy::fogged(),
+        &seat_ids(2),
+    )
+    .expect("a surface");
+    surface.attach(host).expect("attached");
+    surface.open_lull().expect("the opening Lull");
+    let mut factory = EasyOperators::new(&rules).expect("the operator reads the rules text");
+    let mut seats = InProcessSeats::open(&mut surface, &seat_ids(2), Some(0), &mut factory)
+        .expect("in-process seats");
+    let token = in_process_token(&mut surface, 0);
+    let mut easy = Easy::new(&rules).expect("the rules text").playing(steward);
+    let mut played = Vec::new();
+    for round in 1..=rounds {
+        seats.plan(&mut surface);
+        let this = {
+            let mut bridged =
+                |method: &str, params: Json| call(&mut surface, &token, method, params);
+            easy.play(0, &mut bridged)
+        };
+        eprintln!(
+            "seed {seed:#x} round {round}: {:?}, house {:?}, scan {:?}",
+            this.submitted, this.house, this.scan
+        );
+        played.push(this);
+        assert!(surface.begin_push().expect("the Push opens"));
+        while let Some(report) = surface.step().expect("a tick") {
+            if report.segment_ended {
+                break;
+            }
+        }
+        surface.end_recap().expect("the recap closes");
+        if round < rounds {
+            surface.open_lull().expect("the next Lull");
+        }
+    }
+    played
+}
+
+/// **The House play through the real gateway, Ledger and sim** (M5's
+/// `study3`): on Probation's seed, Easy with a House card read always writes
+/// one Proving House on the judgement line, at its vouched core, the
+/// quietest Stake, its target carrying the line; the seal takes it at the
+/// round's second seal; no later round writes a second, each saying the
+/// House stands or waits on a Stake's Build list, and the House is seen
+/// standing before the match ends. Scans are written once a bench stands,
+/// each only at a Stake the round's plan names.
+#[test]
+fn a_house_card_raises_one_house_and_never_a_second() {
+    let rounds = 6;
+    let played = steward_match(PROBATION_SEED, rounds, easy_raising_a_house_always());
+    let written: Vec<usize> = played
+        .iter()
+        .enumerate()
+        .filter(|(_, round)| matches!(round.house, pharmakos_operator::HouseRound::Written { .. }))
+        .map(|(index, _)| index)
+        .collect();
+    let [raised_in] = written.as_slice() else {
+        panic!(
+            "one round raises a House: {:?}",
+            played.iter().map(|round| &round.house).collect::<Vec<_>>()
+        );
+    };
+    let raised = played.get(*raised_in).expect("its round");
+    let pharmakos_operator::HouseRound::Written { stake, line } = &raised.house else {
+        unreachable!("filtered above");
+    };
+    assert_eq!(*line, pharmakos_proto::doctrine::Line::Judgement);
+    assert_eq!(stake, "b_00", "the quietest Stake is the vouched core");
+    // The sealed text with its whitespace taken out, so a step reads the
+    // same however the patch that added it was laid out.
+    let compact = |text: &str| text.split_whitespace().collect::<String>();
+    let sealed = compact(raised.playbook_jsonc.as_deref().expect("a sealed plan"));
+    assert!(
+        sealed.contains(&format!(
+            r#""label":"raise_house","interface":{{"beacon":{{"beacon_id":"{stake}"}}"#
+        )) && sealed.contains(r#""blueprint_id":"proving_house""#)
+            && sealed.contains(r#""line":"JUDGEMENT""#),
+        "{sealed}"
+    );
+    assert!(raised.why.contains("Proving House"), "{}", raised.why);
+    for round in played.iter().skip(raised_in + 1) {
+        assert!(
+            matches!(
+                round.house,
+                pharmakos_operator::HouseRound::Stands { .. }
+                    | pharmakos_operator::HouseRound::Waiting { .. }
+            ),
+            "{:?}",
+            round.house
+        );
+    }
+    assert!(
+        played
+            .iter()
+            .skip(raised_in + 1)
+            .any(|round| matches!(round.house, pharmakos_operator::HouseRound::Stands { .. })),
+        "the House stands before the match ends: {:?}",
+        played.iter().map(|round| &round.house).collect::<Vec<_>>()
+    );
+    assert!(
+        played
+            .iter()
+            .any(|round| matches!(round.scan, pharmakos_operator::ScanRound::Written { .. })),
+        "a round scans once a bench stands: {:?}",
+        played.iter().map(|round| &round.scan).collect::<Vec<_>>()
+    );
+    for round in &played {
+        if let pharmakos_operator::ScanRound::Written { stakes } = &round.scan {
+            let sealed = compact(round.playbook_jsonc.as_deref().expect("a sealed plan"));
+            for stake in stakes {
+                assert!(
+                    sealed.contains(&format!(r#""label":"scan_{stake}""#)),
+                    "{sealed}"
+                );
+            }
+        }
+    }
 }

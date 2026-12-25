@@ -265,6 +265,18 @@ fn the_most_threatened_beacon_holds_the_most_threat() {
     let threatened = beacon(&mut world, seat(0), east, MandateKind::Build, 0);
     let spot_3 = ground(&world, here, 6 * r, 0);
     let enemy_home = beacon(&mut world, seat(1), spot_3, MandateKind::Build, HOLD_FIRE);
+    // The two cabled to the core, so the commander there sees what they see
+    // (M7's `sense1b`: a playbook's ranking reads the commander's eyes); the
+    // cables land on the next tick, and the groups form at its end.
+    let home = core(&world, seat(0));
+    assert!(world.lay_cable_directly(seat(0), home, quiet), "a cable");
+    assert!(
+        world.lay_cable_directly(seat(0), quiet, threatened),
+        "a cable"
+    );
+    let mut runner = pushing(world);
+    play(&mut runner, 2);
+    let mut world = runner.into_world();
     let spec = BeaconSpec::MostThreatened(Filter::default());
     // No threat anywhere: every sum is zero, and the tie goes to the lowest id.
     let lowest = resolve_beacon_now(&world, seat(0), spec);
@@ -281,7 +293,7 @@ fn the_most_threatened_beacon_holds_the_most_threat() {
     // The frozen snapshot answers as the live world does.
     let snapshot = Snapshot::capture(&world).expect("a world between ticks");
     assert_eq!(
-        resolve_beacon_in(&snapshot, world.rules(), seat(0), spec, None),
+        resolve_beacon_in(&snapshot, world.rules(), &world, seat(0), spec, None),
         Some(quiet)
     );
     // And `safest` ranks the threatened beacons behind every quiet one.
@@ -289,7 +301,14 @@ fn the_most_threatened_beacon_holds_the_most_threat() {
     assert_ne!(safest, Some(quiet));
     assert_ne!(safest, Some(threatened));
     assert_eq!(
-        resolve_beacon_in(&snapshot, world.rules(), seat(0), BeaconSpec::Safest, None),
+        resolve_beacon_in(
+            &snapshot,
+            world.rules(),
+            &world.sight(),
+            seat(0),
+            BeaconSpec::Safest,
+            None
+        ),
         safest
     );
 }
@@ -484,7 +503,9 @@ fn a_picket_sees_past_the_sphere() {
         lurker_at[2].floor_voxels(),
     ];
     assert!(
-        !fixture.sight().sees(seat(0), voxel),
+        !fixture
+            .sight()
+            .sees_at(seat(0), voxel, pharmakos_sim::sight::rows::Height::PLACE),
         "the sphere does not reach it"
     );
     unit(&mut fixture, seat(0), post, UnitKind::Scout, here);
@@ -492,7 +513,11 @@ fn a_picket_sees_past_the_sphere() {
     let mut seen = false;
     for _ in 0..800 {
         play(&mut runner, 1);
-        seen |= runner.world().sight().sees(seat(0), voxel);
+        seen |= runner.world().sight().sees_at(
+            seat(0),
+            voxel,
+            pharmakos_sim::sight::rows::Height::PLACE,
+        );
     }
     assert!(seen, "the picket saw past the sphere");
 }
@@ -540,6 +565,7 @@ fn a_wounded_commander_is_walked_to_a_repair_drone() {
         resolve_beacon_in(
             &snapshot,
             runner.world().rules(),
+            runner.world(),
             seat(0),
             BeaconSpec::Safest,
             None
@@ -595,7 +621,13 @@ fn a_threat_in_the_sphere_fields_a_guard_and_pickets_fill_their_count() {
     // Quiet: the pickets, counted as Survey's scouts, in the units band.
     let request = defend.request(&world, post).expect("a picket is wanted");
     assert_eq!(request.urgency, pharmakos_sim::Urgency::Units);
-    assert_eq!(request.buys, pharmakos_sim::Purchase::Unit(UnitKind::Scout));
+    assert_eq!(
+        request.buys,
+        pharmakos_sim::Purchase::Unit {
+            kind: UnitKind::Scout,
+            tagged: false
+        }
+    );
     unit(&mut world, seat(0), post, UnitKind::Scout, here);
     unit(&mut world, seat(0), post, UnitKind::Scout, here);
     assert_eq!(
@@ -613,7 +645,10 @@ fn a_threat_in_the_sphere_fields_a_guard_and_pickets_fill_their_count() {
     assert_eq!(request.urgency, pharmakos_sim::Urgency::DefendUnderAttack);
     assert_eq!(
         request.buys,
-        pharmakos_sim::Purchase::Unit(UnitKind::Raider)
+        pharmakos_sim::Purchase::Unit {
+            kind: UnitKind::Raider,
+            tagged: false
+        }
     );
     // One guard for one threat: no more.
     unit(&mut world, seat(0), post, UnitKind::Raider, here);
@@ -708,8 +743,50 @@ fn the_frozen_snapshot_ranks_as_the_live_world_does() {
     ] {
         assert_eq!(
             resolve_beacon_now(world, seat(0), spec),
-            resolve_beacon_in(&snapshot, world.rules(), seat(0), spec, None),
+            resolve_beacon_in(&snapshot, world.rules(), world, seat(0), spec, None),
             "{spec:?}"
+        );
+    }
+}
+
+/// A threat ranking counts the threat a beacon's sphere holds, its edge with it:
+/// an enemy exactly the radius away counts and one a raw step further does not,
+/// though the seat sees both, and each beacon is weighed by its own sphere. The
+/// frozen snapshot agrees.
+#[test]
+fn a_ranking_counts_a_threat_on_the_spheres_edge_and_none_past_it() {
+    for (past, counted) in [(0, true), (1, false)] {
+        let mut world = world();
+        // The core, whose picture is its commander's, and an outpost far off.
+        let core = core(&world, seat(0));
+        let here = beacon_at(&world, core);
+        let field = field(&world);
+        let outpost = beacon(&mut world, seat(0), field, MandateKind::Build, 0);
+        let away = ground(&world, field, 3 * sphere(), 0);
+        let enemy_home = beacon(&mut world, seat(1), away, MandateKind::Build, HOLD_FIRE);
+        let [x, y, z] = here;
+        let radius = world.sphere_radius_of(core);
+        let at = [Fx::from_raw(x.raw() + radius.raw() + past), y, z];
+        // The scout that sees the place, one of the core's eyes once a tick has
+        // ended.
+        let beside = ground(&world, here, radius.floor_voxels() - 2, 1);
+        unit(&mut world, seat(0), core, UnitKind::Scout, beside);
+        let mut runner = pushing(world);
+        play(&mut runner, 2);
+        let mut world = runner.into_world();
+        unit(&mut world, seat(1), enemy_home, UnitKind::Raider, at);
+        let raider = pharmakos_sim::sight::Target::unit(world.rules(), UnitKind::Raider, at);
+        assert!(world.seen_by(seat(0), raider), "{past} past: in sight");
+        let snapshot = Snapshot::capture(&world).expect("a world between ticks");
+        // Of two whole beacons with no threat, the core is the lower id.
+        let want = if counted { outpost } else { core };
+        let live = resolve_beacon_now(&world, seat(0), BeaconSpec::Safest);
+        assert_eq!(live, Some(want), "{past} past the edge");
+        let spec = BeaconSpec::Safest;
+        assert_eq!(
+            resolve_beacon_in(&snapshot, world.rules(), &world, seat(0), spec, None),
+            live,
+            "{past} past: the frozen snapshot's"
         );
     }
 }
@@ -844,4 +921,140 @@ fn the_explored_table_survives_save_and_restore() {
     assert_eq!(restored.state_hash(), hash);
     assert_eq!(restored.explored().rows(), &[(0, 40), (1, 9)]);
     assert_eq!(restored.defend(), world.defend());
+}
+
+/// Under `WHILE_IN_REACH` the guards follow their quarry by their own eyes
+/// (M7's `sense1a`; `sensing.md`, section 4, "once out, the party's eyes"):
+/// a quarry seen only by another of the seat's sensors, past the engagement
+/// radius, is let go.
+#[test]
+fn a_quarry_no_guard_sees_is_let_go_while_in_reach() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let post = defend(
+        &mut fixture,
+        seat(0),
+        here,
+        DefendSettings {
+            engagement_pct: 50,
+            pursue: Pursue::WhileInReach,
+            pickets: 0,
+            escort: false,
+        },
+    );
+    let guard = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let away = ground(&fixture, here, sphere() * 2, 0);
+    let enemy_home = beacon(&mut fixture, seat(1), away, MandateKind::Build, HOLD_FIRE);
+    let start = ground(&fixture, here, 4, 0);
+    let drone = unit(
+        &mut fixture,
+        seat(1),
+        enemy_home,
+        UnitKind::MiningDrone,
+        start,
+    );
+    let mut runner = pushing(fixture);
+    play(&mut runner, 20);
+    let chosen = AssetId::of_unit(drone).expect("an asset").raw();
+    assert_eq!(
+        quarry(runner.world(), post),
+        chosen,
+        "the drone is the quarry"
+    );
+    // Far past the sphere, where only another sensor of the seat sees it.
+    let far = ground(runner.world(), here, sphere() + 20, 0);
+    let watch_at = ground(runner.world(), far, 0, 4);
+    let scout_at = ground(runner.world(), far, 2, 0);
+    let watch = beacon(
+        runner.world_mut(),
+        seat(0),
+        watch_at,
+        MandateKind::Build,
+        HOLD_FIRE,
+    );
+    unit(
+        runner.world_mut(),
+        seat(0),
+        watch,
+        UnitKind::Scout,
+        scout_at,
+    );
+    assert!(runner.world_mut().place_unit_directly(drone, far));
+    let world = runner.world();
+    let row = world.units().row_of(drone).expect("the drone").index();
+    let seen = world.unit_target(row).expect("a target");
+    assert!(world.seen_by(seat(0), seen), "the seat sees it");
+    let eyes = world
+        .sensor_of(AssetId::of_unit(guard).expect("an asset"))
+        .expect("the guard's eyes");
+    assert!(!world.sensor_sees(&eyes, seen), "the guard does not");
+    play(&mut runner, 2);
+    assert_eq!(
+        quarry(runner.world(), post),
+        NO_QUARRY,
+        "no guard sees it, so the guards let it go"
+    );
+}
+
+/// A quarry past the sphere is chosen only where a guard or picket sees it
+/// (M7's `sense1a`; decisions-log item 354 (4)): seat 0's commander, escorted
+/// inside the sphere near its edge, sees a drone just past it, in the
+/// commander's tier but out of the guard's sight, and the guards choose
+/// nothing; with the guard put where it sees the drone, they choose it.
+#[test]
+fn a_quarry_past_the_sphere_is_chosen_only_where_a_guard_sees_it() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let post = defend(
+        &mut fixture,
+        seat(0),
+        here,
+        holding(Pursue::WhileInReach, true),
+    );
+    let guard = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let commander = fixture.commander_of(seat(0)).expect("a commander");
+    let escorted = ground(&fixture, here, sphere() - 2, 0);
+    assert!(fixture.place_unit_directly(commander, escorted));
+    let away = ground(&fixture, here, -3 * sphere(), 0);
+    let enemy_home = beacon(&mut fixture, seat(1), away, MandateKind::Build, HOLD_FIRE);
+    let drone_at = ground(&fixture, here, sphere() + 3, 0);
+    let drone = unit(
+        &mut fixture,
+        seat(1),
+        enemy_home,
+        UnitKind::MiningDrone,
+        drone_at,
+    );
+    let row = fixture.units().row_of(drone).expect("the drone").index();
+    let seen = fixture.unit_target(row).expect("a target");
+    assert!(fixture.seen_by(seat(0), seen), "the commander sees it");
+    let eyes = fixture
+        .sensor_of(AssetId::of_unit(guard).expect("an asset"))
+        .expect("the guard's eyes");
+    assert!(!fixture.sensor_sees(&eyes, seen), "the guard does not");
+    let mut runner = pushing(fixture);
+    let hold = |runner: &mut Runner, guard_at: [Fx; 3]| {
+        let world = runner.world_mut();
+        assert!(world.place_unit_directly(guard, guard_at));
+        assert!(world.place_unit_directly(commander, escorted));
+        assert!(world.place_unit_directly(drone, drone_at));
+        play(runner, 1);
+    };
+    for _ in 0..30 {
+        hold(&mut runner, here);
+        assert_eq!(
+            quarry(runner.world(), post),
+            NO_QUARRY,
+            "no guard sees it, so the guards choose nothing"
+        );
+    }
+    let near = ground(runner.world(), drone_at, -6, 0);
+    for _ in 0..30 {
+        hold(&mut runner, near);
+    }
+    assert_eq!(
+        quarry(runner.world(), post),
+        AssetId::of_unit(drone).expect("an asset").raw(),
+        "a guard sees it, so the guards choose it"
+    );
 }

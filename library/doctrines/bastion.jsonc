@@ -7,33 +7,44 @@
 // scenario.
 //
 // Card 1 raises a Sentry beside the core before anything else is funded, on
-// the basic rote alone. Card 2 funds a guard post beside the core when a
-// threat inside the core's sphere makes one worth its price, as every guard
-// post is weighed. Card 3 queues the Resonance Spire once the licence is held.
-// Card 4 is the pool of what it builds with what is left: the seams and vents
-// it does not cover, the vents it can tap, and a stepping stone, ranked by
-// worth over time.
+// the basic rote, and on the kin-mark rote once the core is vouched. Card 2
+// vouches for the core by hand, at the Sentry's visit. Card 3 raises a
+// Proving House on the kin line at the core (M5's `study3`): it proves the
+// kin line at home. Card 4 funds a guard post beside the core when a threat
+// inside the core's sphere makes one worth its price, as every guard post is
+// weighed. Card 5 queues the Resonance Spire once the licence is held. Card 6
+// sends scouts out: a Survey post beside the core while it knows of no enemy
+// beacon seen lately and no Survey post of its own stands there; a round that
+// funds the guard post sends none, since a round raises one post beside the
+// core. Card 7 is the pool of what it builds with what is left: the seams and
+// vents it does not cover, the vents it can tap, and a stepping stone, ranked
+// by worth over time.
 //
-// It raids nobody, never vouches and lays no network. Its Sentry lists no
-// kin-mark rote, so it never learns which units are its own: the basic rote
-// fires on whatever moves in its arc. Its weakness, said in its note, is that
-// fire where its own units walk into the arc; the mind faces the Sentry away
-// from the ways its own units walk, which keeps them out of the arc as long
-// as their ways stay where they were.
+// It raids nobody, pledges nothing and lays no network. Its weakness, said
+// in its note, is its outposts (`docs/design/study.md`, section 6.4): it
+// vouches for its core alone, so a Stake it raises beside the core stays
+// Unkeyed, earns no proof and runs its machines' raw words.
 {
   "schema_version": {"major": 1},
   "id": "bastion",
   "title": "Bastion",
-  "note": "Raises its Sentry first, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: its Sentry never takes the kin-mark rote, so it fires on anything that moves in its arc, its own units included, wherever its facing does not keep them out.",
+  "note": "Raises its Sentry first, vouches for its core and proves the kin line there, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: it vouches for its core alone, so its outposts stay raw: Unkeyed, proving nothing, their machines firing on whatever moves.",
   "cards": [
     {"label": "the Sentry first", "when": {"always": {}}, "play": {"raise_sentry": {
       "site": {"kind": "CORE"},
       "rotes": [
-        {"grade": "UNKEYED", "rote": "sentry.basic"}
+        {"grade": "UNKEYED", "rote": "sentry.basic"},
+        {"grade": "VOUCHED", "rote": "sentry.kin"}
       ]
+    }}},
+    {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
+    {"label": "prove kin at home", "when": {"always": {}}, "play": {"raise_house": {
+      "site": {"kind": "CORE"},
+      "line": "KIN"
     }}},
     {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
     {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "send scouts", "when": {"always": {}}, "play": {"survey_post": {}}},
     {"label": "build with the rest", "when": {"always": {}}, "pool": {
       "order": "BEST_WORTH_FOR_TIME",
       "cards": [

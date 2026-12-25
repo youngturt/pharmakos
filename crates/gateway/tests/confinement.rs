@@ -194,6 +194,31 @@ const SIM_FIXTURES: &[(&str, &str)] = &[
         "plant_charge_directly",
         "a charge is planted by its carrier",
     ),
+    (
+        "strip_directly",
+        "a machine is stripped by a commander's work",
+    ),
+    (
+        "set_unit_hp_directly",
+        "hit points move by damage and repair alone",
+    ),
+    ("lay_cable_directly", "cable is laid by drones"),
+    (
+        "add_cable_target_directly",
+        "a cable target is written on site, by a visit",
+    ),
+    (
+        "add_house_target_directly",
+        "a Build target is written on site, by a visit",
+    ),
+    ("post_mark_directly", "a mark is passed over a live link"),
+    ("press_directly", "a Stake is pressed on site, by a visit"),
+    (
+        "doubt_directly",
+        "a Stake falls in doubt by a mark against it",
+    ),
+    ("scan_directly", "a Stake is scanned on site, by a visit"),
+    ("set_kin_tag_directly", "a machine's mark is its beacon's"),
 ];
 
 /// Wildcard addresses: the half of "localhost only" a type cannot enforce.
@@ -1448,8 +1473,8 @@ fn a_plan_error_reaches_a_seat_only_through_the_gateways_own_sentence() {
 /// `estimate_route` several times over P3's bar (`src/routes.rs`, "One
 /// scratch"), so shipped code makes exactly one, the hosted match's, in
 /// `PlanningScratch::lend`. The same goes for the graph the scratch searches:
-/// the gateway reads the hosted world's own and builds no second
-/// decomposition (`graph_for` was the copy `routes.rs` built before S1's
+/// the gateway reads the one the world keeps for the asking seat and builds no
+/// second decomposition (`graph_for` was the copy `routes.rs` built before S1's
 /// `oper`).
 const OWN_SCRATCH: &[(&str, &str)] = &[
     (
@@ -1467,11 +1492,11 @@ const OWN_SCRATCH: &[(&str, &str)] = &[
     ),
     (
         "graph_for",
-        "the gateway searches the hosted world's own graph and builds no copy of it",
+        "the gateway searches the graph the world keeps for the asking seat and builds no copy of it",
     ),
     (
         "Clusters::new",
-        "the gateway searches the hosted world's own graph and builds no copy of it",
+        "the gateway searches the graph the world keeps for the asking seat and builds no copy of it",
     ),
 ];
 
@@ -1625,7 +1650,7 @@ fn every_planning_read_searches_in_the_matchs_one_scratch() {
             uses_in("src/routes.rs", "Clusters::new"),
         ),
         (0, 0),
-        "`routes.rs` reads the hosted world's graph and builds none"
+        "`routes.rs` reads the asking seat's graph and builds none"
     );
 }
 
@@ -2228,6 +2253,86 @@ fn no_handler_can_file_advice() {
     }
 }
 
+/// Every line of `text`, the crate's file at `path`, that reaches one of the
+/// test switch's two sensitive seams from outside the places they belong to
+/// (M7's `sense2-push`; `docs/design/sensing.md`, section 7).
+///
+/// * `EverySensor` answers what a seat was **not** told. Only the file that
+///   defines it, the view the switch changes and the shots of that view may ask
+///   it.
+/// * `offer_unreported_view` gives one token the switch. Only the host, as it
+///   mints its own client's token, may call it.
+fn switch_strays(path: &str, text: &str) -> Vec<String> {
+    let lines = code_lines(text);
+    let mut strays = Vec::new();
+    for (index, (number, line)) in lines.iter().enumerate() {
+        let within = || enclosing_fn(&lines, index);
+        let sensors = uses(line, "EverySensor")
+            && !match path {
+                "src/host.rs" | "src/surface/watch.rs" => true,
+                "src/surface.rs" => line.starts_with("use ") || within() == "note_shots",
+                _ => false,
+            };
+        let offered = uses(line, "offer_unreported_view")
+            && !match path {
+                "src/surface.rs" => line.trim_start().starts_with("pub fn "),
+                "src/serve.rs" => within() == "mint_tokens",
+                _ => false,
+            };
+        if sensors || offered {
+            strays.push(format!("{path}:{number}: {}", line.trim()));
+        }
+    }
+    strays
+}
+
+/// What a seat was not told is read for the test switch's view and for nothing
+/// else, and only the host offers the switch ([`switch_strays`]): no handler
+/// and no in-process seat can reach either.
+#[test]
+fn only_the_test_switch_reads_what_a_seat_was_not_told() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut strays = Vec::new();
+    for path in sources() {
+        let name = path
+            .strip_prefix(&root)
+            .expect("a source of this crate")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let text = std::fs::read_to_string(&path).expect("a source file reads");
+        strays.extend(switch_strays(&name, &text));
+    }
+    assert!(
+        strays.is_empty(),
+        "the test switch's seams are reached from elsewhere:\n{}",
+        strays.join("\n")
+    );
+    // The guard is about names that are there: the one caller calls.
+    let serve = std::fs::read_to_string(root.join("src/serve.rs")).expect("the host loop");
+    assert!(serve.contains("surface.offer_unreported_view("));
+
+    // A positive control: a use planted in each place it may not be is found,
+    // and one where it belongs is not.
+    let asks = "impl Surface {\n    fn get_briefing(&self) {\n        let every = EverySensor::of(world);\n    }\n}\n";
+    let offers = "impl Surface {\n    fn get_briefing(&self) {\n        self.offer_unreported_view(handle);\n    }\n}\n";
+    for path in [
+        "src/surface.rs",
+        "src/surface/knowledge.rs",
+        "src/feed.rs",
+        "src/serve.rs",
+    ] {
+        assert_eq!(switch_strays(path, asks).len(), 1, "{path}");
+        assert_eq!(switch_strays(path, offers).len(), 1, "{path}");
+    }
+    assert_eq!(switch_strays("src/surface/watch.rs", offers).len(), 1);
+    assert!(switch_strays("src/surface/watch.rs", asks).is_empty());
+    let shots = asks.replace("get_briefing", "note_shots");
+    assert!(switch_strays("src/surface.rs", &shots).is_empty());
+    let mint = "fn mint_tokens() {\n    surface.offer_unreported_view(handle);\n}\n";
+    assert!(switch_strays("src/serve.rs", mint).is_empty());
+    assert_eq!(switch_strays("src/headless.rs", mint).len(), 1);
+}
+
 /// A handler may **compile** a playbook and may not **seal** or step one.
 ///
 /// The two halves of T13b's door. `Plan::compile` is a pure function of the
@@ -2777,6 +2882,31 @@ fn surface_calls_no_save_seam(surface_text: &str, needles: &[(&str, &str)]) {
 /// answer -- proto3's default for an absent parameter, the log formats' `-`
 /// for "none", nothing to see where no match is hosted -- and says so here.
 const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
+    (
+        "own.rs",
+        ".ok()?",
+        "a structure the table holds no row of was never raised, so there is no loss of it to tell (M7's `sense1b3`)",
+    ),
+    (
+        "strings.rs",
+        "_ => u8::try_from(event.value).ok()?,",
+        "a value past a kind's byte names no kind, and the line of the loss says that this build does not name it (M7's `sense1b3`)",
+    ),
+    (
+        "own.rs",
+        "let Ok(row) = beacons.row_of(kept.by) else {",
+        "a Stake whose row is freed has fallen, and its lists went with it, so no row kept for one of them is left to tell (M7's `sense1b2-marks`)",
+    ),
+    (
+        "knowledge.rs",
+        "let (step, entered, banked) = row.map_or((0, 0, 0), |r| (r.step, r.entered, r.banked));",
+        "a seat with no row for a line of study has held, entered and banked nothing on it: the sim writes the row with the line's first proof and reads a missing one as nothing (`enter_line`; M5's `study2`)",
+    ),
+    (
+        "knowledge.rs",
+        "rows.if_online(run.unwrap_or(0), ticks)",
+        "a Stake told no run has not been online since its run last started, and the sim counts it from 0 the first tick it is (`count_runs`), so the estimate paces it from 0 as the sim would (M5's `study2`)",
+    ),
     (
         "save.rs",
         "self.config.first_round.map_or(Json::Null, |setting| {",
@@ -3559,6 +3689,60 @@ fn compose_turn_sentry_reads_the_frozen_world_and_steps_nothing() {
             .any(|line| line.contains("site::own_structure_on_column(")),
         "compose_turn_sentry reads through the sim's `site::own_structure_on_column`"
     );
+}
+
+/// `compose_tamper` reads the frozen world in a Lull and steps nothing (M6's
+/// `tamp4a`), and what it answers of an enemy's is what the seat has seen:
+/// it names no table of the sim's, only the two readers of the seat's own
+/// knowledge.
+#[test]
+fn compose_tamper_reads_what_the_seat_has_seen_and_steps_nothing() {
+    let text = std::fs::read_to_string("src/surface/planning.rs").expect("planning.rs");
+    let mut body: Vec<String> = Vec::new();
+    for (opening, closing) in [
+        ("pub(super) fn compose_tamper(", "\n    }\n"),
+        ("\nfn tamper_act_of(", "\n}\n"),
+        ("\nfn strip_stake_json(", "\n}\n"),
+        ("\nfn strip_gun_json(", "\n}\n"),
+        ("\nfn tamper_visit_json(", "\n}\n"),
+    ] {
+        let start = text.find(opening).expect("the function is in planning.rs");
+        let rest = &text[start..];
+        let end = rest.find(closing).expect("its body ends");
+        body.extend(code_lines(&rest[..end]).into_iter().map(|(_, line)| line));
+    }
+    assert!(body.len() > 40, "the scan reads the handler: {body:?}");
+    for banned in [
+        "host_mut",
+        "runner(",
+        "Runner",
+        "_mut(",
+        "seal",
+        "phased",
+        ".tick(",
+        "crater",
+        ".set(",
+        "restore",
+        "snapshot(",
+        "structures(",
+        "beacons(",
+        "units(",
+        "site::",
+        "homes(",
+        "stripped(",
+        "in_doubt(",
+    ] {
+        assert!(
+            !body.iter().any(|line| line.contains(banned)),
+            "compose_tamper or its helpers name `{banned}`"
+        );
+    }
+    for reader in ["self.known_guns(", "self.known_stakes("] {
+        assert!(
+            body.iter().any(|line| line.contains(reader)),
+            "compose_tamper reads through `{reader}`"
+        );
+    }
 }
 
 /// S3's `fixq`: `compose_wall_box` reads the frozen world in a Lull and steps

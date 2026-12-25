@@ -889,10 +889,51 @@ mod tick {
         harness_runner, warm_up,
     };
 
+    /// What a walk of seat 0's is asked of.
+    fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
+        world
+            .ground(pharmakos_sim::tables::SeatId::new(0))
+            .expect("seat 0 plays")
+    }
+
     use pharmakos_sim::encoding::Enc;
     use pharmakos_sim::runner::{DEFAULT_ROUND_LIMIT, Runner};
     use pharmakos_sim::voxels::VoxelEdit;
     use pharmakos_sim::{MatchSettings, RulesTable, World, WorldConfig};
+
+    /// A seat's graph is mended in the tick its turn comes, in the world's own
+    /// scratch and its own repair's rooms: craters all over the map, told to a
+    /// seat between counts and taken in the counted ticks, allocate nothing, on
+    /// the runner that made them and on one resumed from its save.
+    #[test]
+    fn a_seats_turn_mends_its_graph_and_allocates_nothing() {
+        use pharmakos_sim::tables::SeatId;
+        let mut enc = Enc::with_capacity(64 * 1024);
+        let (straight, restored) = super::warmed_and_restored(&mut enc);
+        let mend = |whose: &str, mut runner: Runner| {
+            let mut taken = 0;
+            for step in 0..60 {
+                crater_at(runner.world_mut(), step + WARM_UP_TICKS);
+                if step % 4 == 0 {
+                    runner.world_mut().tell_ground_directly(SeatId::new(0));
+                }
+                let waiting = runner.world().grounds().waiting(SeatId::new(0)).len();
+                let before = allocations();
+                runner
+                    .step()
+                    .unwrap()
+                    .expect("the segment outlasts this test");
+                let allocated = allocations() - before;
+                runner.clear_events();
+                assert_eq!(allocated, 0, "{whose}: tick {step} allocated");
+                let left = runner.world().grounds().waiting(SeatId::new(0)).len();
+                taken += usize::from(left < waiting);
+            }
+            assert!(taken >= 10, "{whose}: {taken} ticks took a turn");
+        };
+        mend("the match", straight);
+        mend("a resumed one", restored);
+    }
 
     /// Counts the allocations of a tick. The optimiser deletes an allocation whose
     /// value is never read (a `Vec::with_capacity` dropped at once, a `Box` freed
@@ -950,7 +991,16 @@ mod tick {
          there is"
         );
 
-        let capacity_after_warmup = enc.encoded_len();
+        // The seats' ground is hashed by the clusters it was told of and what
+        // still waits, and the units' ways by who has news, which every crater in
+        // sight changes, so their blocks are measured apart.
+        let ground = |world: &World| {
+            let mut enc = Enc::with_capacity(0);
+            world.grounds().encode(&mut enc);
+            world.ways().encode(&mut enc);
+            enc.encoded_len()
+        };
+        let capacity_after_warmup = enc.encoded_len() - ground(runner.world());
 
         let regions_before = runner.world().collapse_counts().regions;
         let before = allocations();
@@ -986,7 +1036,7 @@ mod tick {
          construction, reuse the caller's buffer, or hand the scratch space in."
         );
         assert_eq!(
-            enc.encoded_len(),
+            enc.encoded_len() - ground(runner.world()),
             capacity_after_warmup,
             "the canonical encoding changed length between ticks, which means the encoder is not \
          fixed-stride after all"
@@ -1928,6 +1978,14 @@ mod tick {
             reads > 0,
             "the Sentry read challenges inside the counted window"
         );
+        assert!(
+            runner
+                .world()
+                .study()
+                .stake(0, sentry_home.raw())
+                .is_some_and(|stake| stake.run > 0),
+            "the House's Stake ran inside the counted window"
+        );
         let launched = lanes.iter().all(|beacon| {
             runner
                 .world()
@@ -1948,7 +2006,8 @@ mod tick {
 
     /// A Sentry of `home`'s seat raised eight columns east and six south of
     /// it, facing north across the crowds' lane, running `sentry.kin` at a
-    /// vouched Stake: laid out between ticks, where a placement may allocate.
+    /// vouched and underwritten Stake: laid out between ticks, where a
+    /// placement may allocate.
     fn kin_sentry_beside(world: &mut World, home: pharmakos_sim::tables::BeaconId) {
         use pharmakos_sim::holdfast::Press;
         use pharmakos_sim::rote::{Act, Card, Reading};
@@ -1963,7 +2022,7 @@ mod tick {
         let kin = [
             Card {
                 when: Reading::UnansweredInArc,
-                act: Act::Fire,
+                act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
             },
             Card {
                 when: Reading::Answered,
@@ -1971,12 +2030,36 @@ mod tick {
             },
         ];
         world
-            .install_rote(home, StructureKind::Sentry, &kin)
+            .install_rote(
+                home,
+                pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+                &kin,
+            )
             .expect("the kin rote installs");
         assert!(
             world.press_directly(home, Press::Vouch),
             "the Stake is vouched"
         );
+        // M4's surety: the Stake is a guarantor too, so every counted tick's
+        // end runs the surety pass over a standing guarantor, its holding
+        // and every row that might be its ward.
+        assert!(
+            world.press_directly(home, Press::Underwrite),
+            "the Stake is underwritten"
+        );
+        assert!(world.is_guarantor(home));
+        // M5's research: a Proving House on the judgement line beside it, so
+        // every counted tick runs the study pass (the run, the bench's pace,
+        // the witnesses) and the Sentry's challenges are credited.
+        let house = world.standing_point([mid_x - 8, mid_y - 6, 0]);
+        world
+            .raise_house(
+                SeatId::new(0),
+                home,
+                house,
+                pharmakos_sim::study::Line::Judgement,
+            )
+            .expect("a House");
     }
 
     /// The served walk "nearest" ranks by, and the estimator's clear queries
@@ -2000,8 +2083,8 @@ mod tick {
         // The graph, copied out before counting so that the world's scratch can
         // be borrowed beside it; the copy is the only allocation and it is not
         // counted.
-        let surface = world.surface().clone();
-        let clusters = world.clusters().clone();
+        let surface = walk_ground(world).graph.surface.clone();
+        let clusters = walk_ground(world).graph.clusters.clone();
         let speed = Speed::commander(world.rules());
         // The pairs, drawn before counting: a column every 37 cells along the
         // diagonal, each paired with the column 20 cells east and 9 north.
@@ -2141,12 +2224,14 @@ mod tick {
             }
         }
         world.step(&mut Enc::default()).expect("the walls settle");
+        world.know_ground_directly(SeatId::new(0));
         let surface = world.surface();
         let (from, to) = (
             surface.node_of(start[0], start[1]).expect("a column"),
             surface.node_of(goal[0], goal[1]).expect("a column"),
         );
-        let way = SealedWay::of(&world, from, to).expect("the seat's own ring seals the goal");
+        let way = SealedWay::of(&world, SeatId::new(0), from, to)
+            .expect("the seat's own ring seals the goal");
         let mut scratch = BreachScratch::new(surface.node_count());
         let before = allocations();
         let found = breach_search(&world, &mut scratch, SeatId::new(0), way);
@@ -2209,8 +2294,9 @@ mod tick {
         let (ax, ay) = world.surface().coord_of(a);
         let (cx, cy) = (ax + 6, ay);
         wall_in(&mut world, cx, cy);
+        world.know_ground_directly(pharmakos_sim::tables::SeatId::new(0));
         let surface = world.surface().clone();
-        let clusters = world.clusters().clone();
+        let clusters = walk_ground(&world).graph.clusters.clone();
         let speed = Speed::commander(world.rules());
         let (c, d) = (a, surface.node_of(cx, cy).expect("the walled column"));
         assert!(
@@ -2248,7 +2334,7 @@ mod tick {
     fn long_near_pair(world: &World) -> (u32, u32) {
         use pharmakos_sim::pathing::route::route;
         let surface = world.surface();
-        let clusters = world.clusters();
+        let clusters = walk_ground(world).graph.clusters;
         let [sx, sy, _] = surface.size();
         let mut buffer = Vec::with_capacity(4096);
         let mut scratch =
@@ -3901,6 +3987,7 @@ const PLAIN_VECTORS: &[(&str, &str, &str, &str)] = &[
         "built once in World::new by `targeting::spiral_offsets` of the sphere radius",
     ),
     ("src/world.rs", "World", "decision_work", PER_SEAT),
+    ("src/world.rs", "World", "seat_graphs", PER_SEAT),
     ("src/world.rs", "SightingDrops", "forgotten", PER_SEAT),
     (
         "src/world.rs",

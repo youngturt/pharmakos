@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// mortar.basic.jsonc: the mortar's basic rote (M3's `gun3`;
+// decisions-log items 290 (3), 299 and 306; holdfast.md, section 12).
+//
+// What the mortar runs where nothing was installed: one card that fires on
+// whatever moves in its reach, in any direction, out to its gun's range. A
+// raw gun fires on motion, your own units included, though under the shipped
+// rules never your own Keybearer (decisions-log item 300 (1)). Install the
+// kin-mark rote, `mortar.kin`, at a vouched Stake to spare your own, or
+// `mortar.stand_down` to hold its fire.
+//
+// A mortar's shell bursts where it lands, and its blast strikes whatever
+// stands there. Under the shipped rules no shell lands with the mortar itself
+// in its blast, or where your Keybearer could walk into the blast before it
+// lands.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "mortar.basic",
+  "machine": "mortar",
+  "cards": [
+    {"label": "anything that moves", "when": {"motion_in_reach": {}}, "act": {"fire": {}}}
+  ]
+}

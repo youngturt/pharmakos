@@ -41,7 +41,8 @@
 // signal. A pool is a run of cards whose plays compete for the room by the
 // pool's order (Easy's "best worth for time", spec section 14); the winners
 // take the pool's place in the list. A list with no pool is a strict
-// priority list, the teaching form.
+// priority list, the teaching form. A card may be switched off (`off`, M4's
+// `stew0`): the Steward passes it by, and it keeps its place and its number.
 //
 // A PLAY KNOWS WHEN IT HAS NOTHING TO DO. Each play is one engine word,
 // written once in Rust in the operator, with the preconditions of its own
@@ -54,18 +55,19 @@
 // level (may a doctrine use it at all) is this schema's: a reading or play
 // that is not here is refused at load. A play whose machine needs a grade of
 // holdfast the Stake has not reached writes nothing there, as a rote's card
-// above the grade is skipped. A word the seat has not earned (research, M5)
-// arrives with M5, additively.
+// above the grade is skipped. A rote that names an alg the seat does not
+// hold yet is passed over where a play installs rotes (M5's `study3`; see
+// `GradeRote`): the next row down is installed in its place.
 //
-// THE BOUNDS. At most 16 cards, every card counted, a pool's own card and
+// THE BOUNDS. At most 32 cards, every card counted, a pool's own card and
 // each card in it; a label of at most 120 characters and a title of at most
 // 64, each one line; a note of at most 2,000 characters. A line holds no
 // character a quote of a player's text escapes (the control characters, the
 // line and paragraph separators, the marks that reorder text and the
 // characters that hide it: `pharmakos_proto::json::grammar::HIDDEN`), and a
 // note holds none but the line break.
-// The card bound, 16, was settled by the owner at M2's close (decisions-log
-// item 297 (3)).
+// The card bound was settled at 16 by the owner at M2's close (decisions-log
+// item 297 (3)), and raised to 32 by the owner on 2026-12-12 (item 330 (11)).
 //
 // Fields are added, never renumbered or reused (AGENTS.md section 5). A new
 // reading or play takes the next number in its oneof.
@@ -121,6 +123,18 @@ message StewardCard {
     // order. A pool holds no pool: one inside another is refused at load.
     StewardPool pool = 4;
   }
+
+  // Switched off (M4's `stew0`, the rule list's switch): the Steward passes
+  // the card by, as if the list did not hold it. A switched-off card's own
+  // shape is still checked whole; it keeps its place, so "card 4" names the
+  // same card either way; and it joins none of the rules across cards (one
+  // of each engine play at the core, a vouch carried by a Sentry), so a
+  // doctrine may hold a second Sentry card switched off. Switching a card on
+  // again is checked as every change is, across cards too: the second Sentry
+  // card stays off while the first plays. A pool whose every card is switched
+  // off plays nothing, as if it were switched off itself. A doctrine plays at
+  // least one card: one whose every card is switched off is refused.
+  bool off = 5;
 }
 
 // A run of cards ranked together (spec section 14's candidates). Only the
@@ -167,7 +181,10 @@ message SituationReading {
     // knows of where its enemy stands has gone stale.
     SightingsStale sightings_stale = 3;
 
-    // The seat holds this licence (the Ledger's grant at a settlement).
+    // The seat holds this licence (the Ledger's grant at a settlement): the
+    // Resonance Spire's, or from M5's `study3` an alg or a part of a line
+    // of study, which the Ledger grants as a step of that line
+    // (`docs/design/study.md`, section 3.1: "an alg held").
     LicenceHeld licence_held = 4;
 
     // The seat's treasury, in whole $, as the playbook predicate reads it.
@@ -178,6 +195,28 @@ message SituationReading {
 
     // The round about to be played, from 1.
     RoundNumber round = 7;
+
+    // A Proving House of the seat's own on this line stands or is going up,
+    // as its view shows (M5's `study3`; `docs/design/study.md`, section
+    // 6.4: "a House stands").
+    HouseStands house_stands = 8;
+
+    // How many times the seat's own fire hit its own in the last Push, as
+    // its briefing tells it (`gp.api.v1.GetBriefingResponse.own_fire`):
+    // every time one of its guns opened fire on a unit of its own, and every
+    // asset of its own a blast of its shells held (M5's `study3`;
+    // `docs/design/study.md`, section 6.4: "your units hit by your own
+    // fire last Push"). In the first round, before any Push, it reads 0.
+    // Where the briefing does not tell it (the last Push's record holds no
+    // count, or lost events), the card does not play, and the round says
+    // why.
+    OwnFire own_fire = 9;
+
+    // A Stake of the seat's own is in doubt (M6's `tamp3`; `study.md`,
+    // section 3.4), as its beacon list tells it
+    // (`gp.api.v1.BeaconSummary.in_doubt`): something marked it, and no scan
+    // of its own commander's has cleared it since.
+    StakeInDoubt stake_in_doubt = 10;
   }
 
   // Always true.
@@ -201,6 +240,23 @@ message SituationReading {
     // Required.
     IntCompare round = 1;
   }
+
+  // True while a Proving House of the seat's on `line` stands or is going
+  // up.
+  message HouseStands {
+    // Required.
+    BuildTarget.Line line = 1;
+  }
+
+  // The last Push's own fire, compared with a whole number.
+  message OwnFire {
+    // Required: the count, the times the seat's guns opened fire on its own
+    // units and the assets of its own its blasts held, added.
+    IntCompare count = 1;
+  }
+
+  // True while any Stake of the seat's own is in doubt.
+  message StakeInDoubt {}
 }
 
 // One play: an engine word that adds steps to the round's route. One oneof,
@@ -261,6 +317,55 @@ message StewardPlay {
     // cable: commission both, and lay the cable from the core. At most one
     // card of a doctrine networks.
     Network network = 11;
+
+    // Install on the seat's guns at a site the rote each kind runs at each
+    // grade of holdfast the site's Stake may hold (M3; decisions-log item
+    // 299): the core's gun, and the autocannons and mortars of the Stakes
+    // there. At most one card of a doctrine arms guns. The built-in operator
+    // plays it from M3's operator lane (S4's plan, section 8.5, `gun3`).
+    ArmGuns arm_guns = 12;
+
+    // Underwrite a Stake the seat's own hand has vouched, so every entered
+    // Stake of the seat inside its holding with no hand vouch of its own has
+    // Vouched in force (M4, surety; holdfast.md, section 7). At most one card
+    // of a doctrine underwrites; see `Underwrite` for when it is written.
+    Underwrite underwrite = 13;
+
+    // Raise a Proving House on `line` at a site's Stake (M5's `study3`;
+    // `docs/design/study.md`, sections 3.2 and 6.4): only while no House of
+    // the seat's on that line stands or is going up, the line is still open
+    // (the seat does not hold its last step), and the Stake is the seat's
+    // own, standing, lit, Vouched or better in force and on the Build
+    // mandate, whose drones raise it. Funded in its card's place, as every
+    // play is. Nor while a Stake of the seat's on the Build mandate holds a
+    // House target on that line on its Build list, written and not yet
+    // raised, or fallen and to be raised again by its drones
+    // (`gp.api.v1.BeaconSummary.house_lines`), so a round never writes a
+    // second. At most one card of a doctrine raises a House on each line.
+    RaiseHouse raise_house = 14;
+
+    // Scan a Stake of the seat's own at a visit (M5's `study3`; `study.md`,
+    // section 3.8): at an online Stake whose book is not yet countersigned
+    // this Push, the commander's countersign, which sweeps the bench's
+    // proof up as kept and adds the countersign's proof. Written only at a
+    // Stake where a bench of the seat's stands, since a countersign adds
+    // proof only there, or, at the DOUBTED site (M6's `tamp3`), at a Stake
+    // in doubt, which the scan clears. At most one card of a doctrine scans
+    // at CORE or BENCHES, and at most one at DOUBTED.
+    Scan scan = 15;
+
+    // Strip one enemy Sentry (M6's `tamp3`; `study.md`, section 3.5): the
+    // commander walks to it before the route's first step that takes it out of
+    // reach of where it stands, an enemy's home being most of a Push's walk
+    // away, and writes one `tamper` row, which returns it to its basic rote.
+    // Of the enemy Sentries the seat knows (`GetBriefingResponse.known_guns`)
+    // and could reach and strip within the Push, it is an outpost's before a
+    // core's, then the one nearest the seat's own core. A seat is never told
+    // which Stake a Sentry answers to, so the visit is to the nearest Stake of
+    // that enemy's the seat lists; a seat that knows of none writes nothing.
+    // Nothing is kept between rounds, so a card that means one strip a match
+    // reads one round (`round`). At most one card of a doctrine strips.
+    StripSentry strip_sentry = 16;
   }
 
   // A choice among a play's candidates, for a card outside a pool. Inside a
@@ -297,11 +402,51 @@ message StewardPlay {
       // added as values when the operator places machines away from its
       // core.
       CORE = 1;
+
+      // The seat's quietest Stake of those a Proving House may be raised at
+      // (`RaiseHouse`): the one with the least threat from enemies the seat
+      // sees near it, the operator's `core_threat` measured at that Stake;
+      // ties to the core, then to the lowest handle. `raise_house` only
+      // (M5's `study3`; `docs/design/study.md`, section 6.4: "the quietest
+      // vouched Stake").
+      QUIETEST_VOUCHED = 2;
+
+      // Every Stake of the seat's own where a bench stands, in ascending
+      // handle. `scan` only (M5's `study3`).
+      BENCHES = 3;
+
+      // Every Stake of the seat's own in doubt that the round's route
+      // passes: one a step of it visits, or one within the commander's reach
+      // (`commander.interface_range_voxels`) of the straight line from where
+      // the commander stands to the first step, or from one step to the next,
+      // between places the file names. A Stake the route does not pass is left
+      // in doubt, since the walk there is the round's to weigh. `scan` only
+      // (M6's `tamp3`).
+      DOUBTED = 4;
     }
   }
 
   // Queue the Spire at the core.
   message RaiseSpire {}
+
+  // Raise a Proving House.
+  message RaiseHouse {
+    // Where: CORE or QUIETEST_VOUCHED. Required.
+    Site site = 1;
+
+    // The line it studies. Required.
+    BuildTarget.Line line = 2;
+  }
+
+  // Scan Stakes.
+  message Scan {
+    // Where: CORE (the core, while a bench stands there), BENCHES or
+    // DOUBTED. Required.
+    Site site = 1;
+  }
+
+  // Strip an enemy's Sentry.
+  message StripSentry {}
 
   // A Defend post beside the core.
   message GuardCore {}
@@ -356,11 +501,14 @@ message StewardPlay {
     Site site = 1;
 
     // The rote the Sentry runs at each grade of holdfast its Stake may hold,
-    // by the library's rote id: at least one, the grades set and rising, the
-    // first at the lowest grade listed. A Sentry at a Stake whose grade in
-    // force has a rote here is installed with it, the highest grade at or
-    // below the grade in force; a Sentry whose grade names none keeps the
-    // rote it runs. `sentry.basic` is never installed: every Sentry runs it
+    // by the library's rote id: at least one, the grades set and never
+    // falling, the first at the lowest grade listed, no rote twice. A
+    // Sentry at a Stake whose grade in force has a rote here is installed
+    // with the last one listed at or below that grade that the seat may
+    // install: a rote naming an alg the seat does not hold yet is passed
+    // over, so a grade listed twice runs its first rote until the seat
+    // holds the alg its second names (M5's `study3`). A Sentry whose grade
+    // names none it may install keeps the rote it runs. `sentry.basic` is never installed: every Sentry runs it
     // until another is, so it is listed, if at all, only first; listed above
     // another it could never be, and is refused at load. Each id is a name
     // the library may hold, and where a
@@ -369,13 +517,38 @@ message StewardPlay {
     repeated GradeRote rotes = 2;
   }
 
+  // The rotes a site's guns run, by kind of gun.
+  message ArmGuns {
+    // Where. Required.
+    Site site = 1;
+
+    // At least one, each kind of gun at most once.
+    repeated GunRotes guns = 2;
+  }
+
+  // One kind of gun's rotes.
+  message GunRotes {
+    // The machine, as `gp.v1.Rote.machine` spells it: `autocannon`,
+    // `mortar` or `core`. The Sentry's rotes are `raise_sentry`'s. Required.
+    string machine = 1;
+
+    // The rote the gun runs at each grade, read as `RaiseSentry.rotes` is:
+    // at least one, the grades never falling and no rote twice, the last
+    // listed at or below the grade in force that the seat may install
+    // installed, the kind's basic rote (`<machine>.basic`) listed, if
+    // at all, only first. Each id is a name the library may hold, and where
+    // a doctrine is read beside the library, a rote it ships for this
+    // machine.
+    repeated GradeRote rotes = 2;
+  }
+
   // One grade's rote.
   message GradeRote {
     // The grade, as the holdfast record reads it. Required.
     Grade grade = 1;
 
-    // The library rote's id: `sentry.basic`, `sentry.kin`, `sentry.mark`.
-    // Required.
+    // The library rote's id: `sentry.basic`, `sentry.kin`, `sentry.mark`,
+    // and from M3 each gun's, `core.kin` say. Required.
     string rote = 2;
 
     enum Grade {
@@ -409,4 +582,16 @@ message StewardPlay {
   // item 271): the partner is the seat's own Stake nearest the core within
   // its sphere whose record holds a vouch or which the Ledger has entered.
   message Network {}
+
+  // The pledge at a site whose record holds a hand vouch, written once it
+  // would cover a Stake: when some entered Stake of the seat inside the
+  // site's holding has no hand vouch and no guarantor, other than the Stake
+  // the round's network vouches for by hand, and the site carries no
+  // underwrite yet. The vouch it needs is the `vouch` card's, or any
+  // hand's; until the record holds one, nothing is written (the Ledger's
+  // `E0523`).
+  message Underwrite {
+    // Where. Required.
+    Site site = 1;
+  }
 }

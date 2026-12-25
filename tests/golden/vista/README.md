@@ -9,7 +9,7 @@ SPDX-License-Identifier: GPL-3.0-or-later AND (MIT OR Apache-2.0)
 the wizard's first page (T19's shots) were committed and compared by T20, when
 the `screenshot` step became required.
 
-Eleven files, and none of them is compared by the `golden` step
+Sixteen files, and none of them is compared by the `golden` step
 (`xtask/src/golden.rs` lists `vista/` in `SELF_COMPARED_AREAS`):
 
 | File | Compared by | Re-baselined with |
@@ -18,6 +18,7 @@ Eleven files, and none of them is compared by the `golden` step
 | `expected.rows.png` | the same | the same |
 | `expected.wizard.png` | the same | the same |
 | `expected.ring.png`, `expected.lobby.png`, `expected.templates.png`, `expected.playtest.png`, `expected.rule_list.png`, `expected.picker.png` | the same | the same |
+| `expected.out_of_touch.png`, `expected.test_view.png`, `expected.last_sightings.png`, `expected.unconfirmed.png`, `expected.veil.png` | the same | the same |
 | `expected.geometry.txt` | `crates/client-gdext/tests/vista_fixture.rs`, byte for byte, on every leg | `PHARMAKOS_BLESS_VISTA=1 cargo test -p pharmakos-client-gdext` |
 | `expected.events.txt` | `crates/client-gdext/tests/event_list.rs`, byte for byte, on every leg | the same |
 
@@ -104,7 +105,7 @@ north coordinates is nearest the camera).
 
 Decisions-log item 105 (5): every PNG golden here is rendered by CI's Linux
 run, never on a developer's machine. `cargo xtask screenshot` stages the
-extension, renders every shot (nine, from S3's `cert3`) and only then checks them, so a shot whose
+extension, renders every shot (fourteen, from M7's `sense4-ground`) and only then checks them, so a shot whose
 golden is missing is still rendered, its `actual.*.png` is uploaded in the
 `vista screenshot (linux)` job's `vista-screenshot` artefact, and the step fails
 naming it. Each shot's size and red-channel variance goes out first, as a
@@ -145,6 +146,20 @@ was committed and again by the main session before the merge.
 beacon's ring: taken from the `vista-screenshot` artefact (`actual.vista.png`) of workflow run
 45137461179 at `9746210d`, and compared by eye by the main session with the golden it replaced:
 identical but for the new ring round seat 0's core.
+
+**Re-rendered by M3's `gun4`** (pull request #346) when the vista began drawing every gun's
+danger area (decisions-log item 307): taken from the `vista-screenshot` artefact
+(`actual.vista.png`) of workflow run 47987008169 at `6a8c2314` (red-channel variance **2506**),
+and compared by eye by the main session with the golden it replaced: identical but for the
+see-through red sphere round seat 0's core, the core gun's reach of 24 voxels that the
+fixture now carries, which the higher ground hides in part.
+
+**Re-rendered by M7's `sense4-ground`** (pull request #438) when the ground of every cell the
+seat has never seen went under the veil: taken from the `vista-screenshot` artefact of workflow
+run 51657421965 at `82987d64` (red-channel variance **501**, since most of the map is now one
+drained tone). The fixture says seven cells of 576 are seen, those round seat 0's core: they keep
+their colour, with a soft edge, and the rest of the map is a darker, greyer version of itself, its
+contour lines, seams and vents still there. The mesher's goldens did not move.
 
 It shows **the whole generated map of the golden seed** (`0x00000000ca5caded`,
 384 x 384 x 64 voxels, 12 x 2 x 12 chunks) from above its north-east corner, as
@@ -233,7 +248,22 @@ in `xtask/src/png.rs` apply to them as to the other three.
 
 * `expected.ring.png`: `ring_shot.tscn`, with no host, feeding the opening
   view and then the view once the Resonance Spire stands through the bridge and
-  the vista. The camera is close over seat 0's core near the map's corner: the
+  the vista. **Re-rendered by M3's `gun4`** (pull request #346) from the same run's
+  artefact at `6a8c2314` (variance **4277**), when both fixtures began to carry every gun's
+  danger area (decisions-log item 307): the core's see-through red sphere (24 voxels) in
+  the first view, and in the second the core's, the autocannon's (20) and the mortar's
+  going up (40), with the mortar's fainter blast shell (43) round it; the spheres tint the
+  ground and the markers they cover, and the ring still shows through. Compared by eye by
+  the main session with the golden it replaced: identical outside the spheres. The
+  danger area's look is an art PLACEHOLDER for S6, as the ring's is.
+  **Re-rendered by M7's `sense2-ground`** (pull request #436) from workflow run 51594485478's
+  artefact at `88e9ae4a`, when `view_built.jsonl` began to draw ground out of sight as the
+  seat was last told of it: one mined voxel at the scrap seam's edge now shows dug out.
+  Compared with the golden it replaced: 38 pixels differ, all round that voxel.
+  **Re-rendered by M7's `sense4-ground`** (pull request #438) from workflow run 51676982834's
+  artefact at `e7989bde` (variance **3288**): the ground away from the core lies under the veil, with a few ash motes
+  over the nearest of it, and the pillar, the ring, the spheres and the units are as they were.
+  The camera is close over seat 0's core near the map's corner: the
   beacon's glowing yellow pillar with the seat's units beside it, a scrap seam
   and a heat vent near it, and the core's sphere drawn as a thin flat orange
   ring at the grown radius the second view sends (36 voxels; the base is 24,
@@ -277,6 +307,65 @@ in `xtask/src/png.rs` apply to them as to the other three.
 
 All but the ring are flat UI panels on the placeholder theme, so a font, theme
 or layout change in Godot moves them as surely as a change to their input does.
+
+### What M7's five goldens show
+
+`expected.out_of_touch.png` and `expected.test_view.png` are the shots M7's `sense4-own`
+(pull request #429) added, committed from the `vista screenshot (linux)` job (xvfb + lavapipe,
+Godot 4.7.2): the first from workflow run 51372219468 at `5dfe69aa`, the second from run
+51396633514 at `674c6e1a`, each taken from its `vista-screenshot` artefact and looked at before it
+was committed. The runs' notices gave their red-channel variance: **2004** and **2108**. Each draws a page written by hand,
+`godot/fixtures/view_out_of_touch.jsonl` and `view_test_switch.jsonl`, over the opening
+keyframe's ground, on a flat stretch near the map's west edge. Every colour in them is an art
+PLACEHOLDER for S6.
+
+* `expected.out_of_touch.png`: at the top a Stake in touch, a tall glowing yellow post with its
+  orange ring, and by it the commander, a build drone and a Sentry in the seat's teal, each with
+  its green bar. A dashed light-blue cable runs from it to the cut, a small red cross, and on to
+  the cut-off Stake: "b_02: no word for 3:40", its top still glowing, its post dark ash three
+  quarters of the way up, and no ring. Its Sentry says "last report 3:40 ago". Down the right
+  four drones stand at the four steps, "last report 0:20 ago", "1:20", "3:40" and "6:40", each
+  greyer than the one before and edged in teal. Nothing at a last report has a bar.
+* `expected.test_view.png`: the lobby in a Push. A white banner across the top reads "Test view:
+  what your machines see, not yet told", and under it is the watch strip with its Test view
+  button down. A Stake, the cut in its cable, an own drone, an enemy drone and an enemy Sentry
+  each have an "unreported" tag and a white dashed outline (dashes along the cable, whose cut and
+  tag are three quarters of the way to the cut-off Stake); the other Stake, the commander, a
+  drone, a Sentry and a second enemy drone have neither.
+
+`expected.last_sightings.png` and `expected.unconfirmed.png` are the shots M7's `sense4-seen`
+(pull request #432) added, both from workflow run 51497205399 at `6cebc736`, taken and looked at the
+same way; red-channel variance **1739** and **1784**. They draw what the seat remembers of the others,
+`godot/fixtures/view_last_sightings.jsonl` and `view_unconfirmed.jsonl`, over the same ground, with
+one script, which holds the mark lines' running dashes still. In both a tall glowing yellow Stake
+with its orange ring and the commander in the seat's teal are the seat's own, in sight.
+
+* `expected.last_sightings.png`: a page of a Push. Down the right four raiders stand at the four
+  steps, "Raider, seen 0:20 ago", "seen 1:20 ago", "seen 3:40 ago, told 1:00 ago" and "seen 6:40
+  ago", each greyer than the one before and edged in the enemy's red. "Commander, seen 2:10
+  ago" is a larger body among them; "Mortar, seen 4:00 ago, told 1:00 ago" is a round one at the bottom
+  left; "Stake, seen 6:20 ago", which no Lull has named yet, is a tall post of dark ash edged in red,
+  and does not glow.
+* `expected.unconfirmed.png`: a page of a Lull. A tall Stake ("Stake e_03, last seen 4:00 ago, told
+  1:00 ago"), a raider with both ages, a mortar and a raider in sight with its green bar are hollow,
+  thin red edges with the ground showing through, each under an amber "unconfirmed" clear of the words below it. The raider that
+  is not, "last seen 0:45 ago", is solid under its ash. Pink dashes run from the seat's Stake to the
+  red Generator in sight and to the ashen one, "Generator, last seen 3:20 ago", and a fainter line to
+  the hollow raider in sight.
+
+`expected.veil.png` is the shot M7's `sense4-ground` (pull request #438) added, from workflow run
+51676982834 at `e7989bde`, taken and looked at the same way; red-channel variance **1887**. It draws
+`godot/fixtures/view_half_seen.jsonl`, a page of a Lull that says half the map is seen, over the same
+ground from half as far again. The ground at the top and the right, round the seat's glowing Stake and its
+commander, is in its own colour; the near half is darker and drained towards ash, the edge between them soft
+and a cell wide, and small pale motes hang over it. The things over veiled ground are as bright as
+those over seen ground: the raider "last seen 1:20 ago", the mortar "last seen 1:40 ago" with the pink
+dashes to it, their words, and the Stake's orange ring.
+
+The same lane re-rendered the four above from the same run, because their fixtures now say which cells
+are seen, those round what each page shows: the ground in the top right corner and along the frame's
+edges is veiled, with motes, and everything else is as described. Red-channel variance: out of
+touch **2112**, test view **2235**, last sightings **1856**, unconfirmed **1907**.
 
 ### What a diff in the PNG means
 

@@ -511,6 +511,40 @@ impl ::prost::Name for SaveRoteResponse {
 const NAME: &'static str = "SaveRoteResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SaveRoteResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SaveRoteResponse".into() }}
+/// The calling seat's own Steward, saved to the player's library (M4's
+/// `stew0`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SaveDoctrineRequest {
+    /// The name it is saved under, which becomes its `id` and its file's name,
+    /// on `SaveRoteRequest.rote_id`'s grammar. A name off that grammar, a name a
+    /// shipped doctrine or a saved one already holds, and a library already
+    /// holding as many doctrines as `get_vocabulary` lists are each
+    /// INVALID_ARGUMENT, with words that say which.
+    #[prost(string, tag="1")]
+    pub doctrine_id: ::prost::alloc::string::String,
+    /// Its title, as the lobby's chooser will show it: one line of at most 64
+    /// characters, not blank, on `gp.v1.Doctrine.title`'s rule. Off it is
+    /// INVALID_ARGUMENT.
+    #[prost(string, tag="2")]
+    pub title: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SaveDoctrineRequest {
+const NAME: &'static str = "SaveDoctrineRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SaveDoctrineRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SaveDoctrineRequest".into() }}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SaveDoctrineResponse {
+    /// The name it was saved under, as the request gave it.
+    #[prost(string, tag="1")]
+    pub doctrine_id: ::prost::alloc::string::String,
+    /// The doctrine as `get_vocabulary`'s `doctrines` will list it.
+    #[prost(message, optional, tag="2")]
+    pub doctrine: ::core::option::Option<DoctrineSummary>,
+}
+impl ::prost::Name for SaveDoctrineResponse {
+const NAME: &'static str = "SaveDoctrineResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SaveDoctrineResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SaveDoctrineResponse".into() }}
 // =============================================================================
 // Knowledge
 // =============================================================================
@@ -526,7 +560,7 @@ impl ::prost::Name for GetBriefingRequest {
 const NAME: &'static str = "GetBriefingRequest";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetBriefingRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetBriefingRequest".into() }}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetBriefingResponse {
     /// The notebook, at the top, as spec section 12 asks.
     #[prost(string, tag="1")]
@@ -546,11 +580,438 @@ pub struct GetBriefingResponse {
     /// Empty until a licence is earned. Filled from S3's `gwr`.
     #[prost(enumeration="super::super::v1::Licence", repeated, tag="5")]
     pub licences_held: ::prost::alloc::vec::Vec<i32>,
+    /// The seat's lines of study, judgement then kin, each with its proof and
+    /// its benches (M5's `study2`; `study.md` sections 3.3 and 3.9). The seat's
+    /// OWN: no seat reads another seat's proof here. Left out while the seat
+    /// has never raised a Proving House, entered proof or held a step. Outside a
+    /// Lull, a bench at a Stake told at its last report
+    /// (`BeaconSummary.last_report_age_ms`) is left out, its proof with it.
+    #[prost(message, repeated, tag="16")]
+    pub study: ::prost::alloc::vec::Vec<StudyLine>,
+    /// What the seat's own fire hit of its own in the last Push (M5's
+    /// `study3`; `docs/design/study.md`, section 6.4), from the record the
+    /// recap reads: the seat's OWN, as every number here. Left out before the
+    /// first Push has ended, where the last Push's record holds no count (a
+    /// match resumed from a save of format version 9 or earlier), and where
+    /// the sim's event bus dropped events in that Push, since the counts would
+    /// then be short.
+    #[prost(message, optional, tag="17")]
+    pub own_fire: ::core::option::Option<OwnFire>,
+    /// In a Lull only: every enemy gun the seat knows of, the freshest first
+    /// (M6's `tamp3`; `study.md`, section 4). It is the list the Ledger warns a
+    /// commander's work by, from the seat's OWN live vision and its OWN memory,
+    /// so a remembered gun may have moved hands or be gone. It never says what
+    /// rote a gun runs, whether it is stripped or whether its Stake is in
+    /// doubt: those are its own seat's. Left out while the seat knows of none.
+    #[prost(message, repeated, tag="18")]
+    pub known_guns: ::prost::alloc::vec::Vec<KnownGun>,
+    /// In a Lull only: every enemy Stake the seat knows of but a core, the
+    /// freshest first (`known2`; decisions-log item 350). A core is told by its
+    /// gun in `known_guns` (machine "core"), at the core's place, and is
+    /// stripped with its Stake. From the seat's OWN live vision and its OWN
+    /// memory, under the rule `list_beacons` reads (decisions-log item 349): not
+    /// a Stake remembered where the seat sees its place now, or has since seen
+    /// something else on its column, nor one of a seat that has left the match;
+    /// so a remembered Stake may have fallen out of sight. It never says a
+    /// Stake's grade, doubt or rotes. Left out while the seat knows of none.
+    #[prost(message, repeated, tag="19")]
+    pub known_stakes: ::prost::alloc::vec::Vec<KnownStake>,
+    /// In a Lull only: how many of the seat's OWN units are out, and since when
+    /// (M7's `sense2`; docs/design/sensing.md, sections 3.2 and 7): one row for
+    /// each home Stake and kind of unit, by the Stake's name and then the kind.
+    /// A unit is out from the tick it last stood at a Stake that speaks for its
+    /// seat, whatever list or orders it was given since, and across rounds until
+    /// it is back at one. The seat's commander is in no row: what it has seen is
+    /// known in a Lull. It counts the units that stand, as every number of the
+    /// seat's own in a Lull does (decisions-log item 351 (4)), and never says
+    /// what one of them has seen. Left out while none is out, and before the
+    /// first Push.
+    #[prost(message, repeated, tag="20")]
+    pub units_out: ::prost::alloc::vec::Vec<UnitsOut>,
 }
 impl ::prost::Name for GetBriefingResponse {
 const NAME: &'static str = "GetBriefingResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetBriefingResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetBriefingResponse".into() }}
+/// The calling seat's units of one kind, homed at one Stake, that are out
+/// (`GetBriefingResponse.units_out`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UnitsOut {
+    /// The Stake they are homed to, by the seat's own name for it: "b_02".
+    #[prost(string, tag="1")]
+    pub beacon_id: ::prost::alloc::string::String,
+    /// Their kind, spelt as ViewEntity.subtype spells a unit's: "scout".
+    #[prost(string, tag="2")]
+    pub subtype: ::prost::alloc::string::String,
+    /// How many of them are out, at least one.
+    #[prost(uint32, tag="3")]
+    pub count: u32,
+    /// Game milliseconds since the first of them left, on match game time across
+    /// Pushes, always above 0.
+    #[prost(int32, tag="4")]
+    pub longest_out_ms: i32,
+}
+impl ::prost::Name for UnitsOut {
+const NAME: &'static str = "UnitsOut";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.UnitsOut".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.UnitsOut".into() }}
+/// An enemy gun as the calling seat last saw it
+/// (`GetBriefingResponse.known_guns`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct KnownGun {
+    /// Whose it was when it was seen: "seat.1".
+    #[prost(string, tag="1")]
+    pub owner: ::prost::alloc::string::String,
+    /// What it is, as `gp.v1.Rote.machine` names one: "sentry", "autocannon",
+    /// "mortar", or "core" for the gun of that seat's core, whose place is the
+    /// core's.
+    #[prost(string, tag="2")]
+    pub machine: ::prost::alloc::string::String,
+    /// Where it stands, or stood when it was last seen.
+    #[prost(message, optional, tag="3")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// Game milliseconds since the seat last saw it; 0 while it is in live
+    /// vision, and for one last seen on the tick the Lull began, which may be
+    /// out of sight now: `in_sight` says which.
+    #[prost(int32, tag="4")]
+    pub sighting_age_ms: i32,
+    /// Whether the seat sees it now, so the view feed tells it too (decisions-log
+    /// item 350). False for one told from memory, whatever its age.
+    #[prost(bool, tag="5")]
+    pub in_sight: bool,
+    /// Game milliseconds since the seat was told the look `sighting_age_ms` dates
+    /// (docs/design/sensing.md, section 7), always the smaller of the two: what a
+    /// scout or a cut-off group saw is told when its report is. Unset while the
+    /// two are the same, so also for one in sight now.
+    #[prost(int32, optional, tag="6")]
+    pub told_age_ms: ::core::option::Option<i32>,
+    /// True while the look told here is unconfirmed: only a Stake below Vouched,
+    /// or one in doubt, had it (docs/design/sensing.md, section 3.3). An older
+    /// look the seat trusts may be kept beside it, of the same place, since this
+    /// stands still: this row is the newer look, and says nothing of the older.
+    #[prost(bool, tag="7")]
+    pub unconfirmed: bool,
+    /// How old `sighting_age_ms` is, as a client draws it: always set, and FRESH
+    /// for one in sight now (M7's `sense2-seen`).
+    #[prost(enumeration="remembered_contact::AgeStep", tag="8")]
+    pub age_step: i32,
+}
+impl ::prost::Name for KnownGun {
+const NAME: &'static str = "KnownGun";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.KnownGun".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.KnownGun".into() }}
+/// An enemy Stake as the calling seat last saw it
+/// (`GetBriefingResponse.known_stakes`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct KnownStake {
+    /// Whose it was when it was seen: "seat.1".
+    #[prost(string, tag="1")]
+    pub owner: ::prost::alloc::string::String,
+    /// The seat's own handle for it, as a playbook names it: "e_03".
+    #[prost(string, tag="2")]
+    pub name: ::prost::alloc::string::String,
+    /// Where it stands, or stood when it was last seen.
+    #[prost(message, optional, tag="3")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// Game milliseconds since the seat last saw it; 0 while it is in live
+    /// vision, and for one last seen on the tick the Lull began, which may be
+    /// out of sight now: `in_sight` says which.
+    #[prost(int32, tag="4")]
+    pub sighting_age_ms: i32,
+    /// Whether the seat sees it now, so the view feed tells it too (decisions-log
+    /// item 350). False for one told from memory, whatever its age.
+    #[prost(bool, tag="5")]
+    pub in_sight: bool,
+    /// Game milliseconds since the seat was told the look `sighting_age_ms` dates
+    /// (docs/design/sensing.md, section 7), always the smaller of the two: what a
+    /// scout or a cut-off group saw is told when its report is. Unset while the
+    /// two are the same, so also for one in sight now.
+    #[prost(int32, optional, tag="6")]
+    pub told_age_ms: ::core::option::Option<i32>,
+    /// True while the look told here is unconfirmed: only a Stake below Vouched,
+    /// or one in doubt, had it (docs/design/sensing.md, section 3.3). An older
+    /// look the seat trusts may be kept beside it, of the same place, since this
+    /// stands still: this row is the newer look, and says nothing of the older.
+    #[prost(bool, tag="7")]
+    pub unconfirmed: bool,
+    /// How old `sighting_age_ms` is, as a client draws it: always set, and FRESH
+    /// for one in sight now (M7's `sense2-seen`).
+    #[prost(enumeration="remembered_contact::AgeStep", tag="8")]
+    pub age_step: i32,
+}
+impl ::prost::Name for KnownStake {
+const NAME: &'static str = "KnownStake";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.KnownStake".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.KnownStake".into() }}
+/// The last Push's own fire (`GetBriefingResponse.own_fire`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OwnFire {
+    /// How many times one of the seat's guns opened fire on a unit of its own
+    /// seat: the gun turning to a new target, as the recap counts it, never
+    /// each shot.
+    #[prost(uint32, tag="1")]
+    pub fire_opened: u32,
+    /// How many of the seat's own units, structures and beacons the blasts of
+    /// its shells held, an asset counted once a blast.
+    #[prost(uint32, tag="2")]
+    pub blast_hits: u32,
+}
+impl ::prost::Name for OwnFire {
+const NAME: &'static str = "OwnFire";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.OwnFire".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.OwnFire".into() }}
+/// One line of study, as the Ledger holds it for the calling seat between
+/// settlements (M5's `study2`). Proof is in the Ledger's units, which the
+/// line's thresholds are written in. A STRING on the wire, as proto3's JSON
+/// writes a uint64.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StudyLine {
+    /// Which line. On the JSON-RPC wire lower case: "judgement", "kin".
+    #[prost(enumeration="super::super::v1::build_target::Line", tag="1")]
+    pub line: i32,
+    /// Its name in the player's words: "the judgement line".
+    #[prost(string, tag="2")]
+    pub title: ::prost::alloc::string::String,
+    /// The steps the Ledger has granted, and the line's length: 2 of 4.
+    #[prost(uint32, tag="3")]
+    pub steps_held: u32,
+    #[prost(uint32, tag="4")]
+    pub steps: u32,
+    /// The next step's title in the player's words, "Arming", "Clear blast"
+    /// or "Kin tag"; left out once the line is complete.
+    #[prost(string, tag="5")]
+    pub next: ::prost::alloc::string::String,
+    /// Proof the Ledger carries toward the next step from earlier
+    /// settlements, and the next step's threshold. Both 0 once the line is
+    /// complete.
+    #[prost(uint64, tag="6")]
+    pub entered: u64,
+    #[prost(uint64, tag="7")]
+    pub threshold: u64,
+    /// Proof banked for this line from benches that fell, entered at the next
+    /// settlement.
+    #[prost(uint64, tag="8")]
+    pub banked: u64,
+    /// Each of the seat's Stakes with a bench on this line, ascending by
+    /// beacon id: proof held there now, and the coming Push's estimate.
+    #[prost(message, repeated, tag="9")]
+    pub benches: ::prost::alloc::vec::Vec<StudyBench>,
+    /// In a Lull only, left out in a Push (as `MapSummary`'s `travel_ms`;
+    /// decisions-log item 170), and 0 on a complete line: what the next
+    /// settlement enters if every bench below is online for the whole coming
+    /// Push, unwitnessed by the network, and nothing marks it:
+    /// `entered` plus `banked` plus each bench's `kept`, `loose` and
+    /// `if_online`. And the same with each bench witnessed for the whole Push.
+    /// Ramp arithmetic over the Ledger's own rows and the rules table, never
+    /// a prediction (AGENTS.md section 3 rule 2): it reads no ground, no gun
+    /// and no enemy, and counts no challenge passed and no countersign, which
+    /// only a Push can earn. The witnessed figure is a ceiling: being witnessed
+    /// needs another online Stake of the seat's on the network.
+    #[prost(uint64, tag="10")]
+    pub if_online: u64,
+    #[prost(uint64, tag="11")]
+    pub if_witnessed: u64,
+    /// The steps the Ledger would grant at the next settlement on
+    /// `if_online`'s and on `if_witnessed`'s figure, beyond `steps_held`: each
+    /// step whose threshold the figure meets, in order, the surplus carried. In
+    /// a Lull only, as `if_online`.
+    #[prost(uint32, tag="12")]
+    pub steps_if_online: u32,
+    #[prost(uint32, tag="13")]
+    pub steps_if_witnessed: u32,
+    /// The line in one sentence, the gateway's, in this shape: "The judgement
+    /// line: 1 of 4 steps held; P of T proof toward Clear line. A whole Push
+    /// online at b_01 would bring it to N (enough for one step); if the network
+    /// witnesses it throughout, W (enough for one step)." In a Push it names
+    /// the Stakes and gives no estimate.
+    #[prost(string, tag="14")]
+    pub prose: ::prost::alloc::string::String,
+}
+impl ::prost::Name for StudyLine {
+const NAME: &'static str = "StudyLine";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StudyLine".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StudyLine".into() }}
+/// A commander's work by hand at another seat's gun or key-core, as the view
+/// tells it to the commander's own seat (M6's `tamp4a`; `study.md`, section
+/// 3.5; `ViewEntity.hand_work`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HandWork {
+    /// The enemy Stake, by this viewer's name for it.
+    #[prost(string, tag="1")]
+    pub beacon_id: ::prost::alloc::string::String,
+    /// Where the work is: the gun's voxel, or the key-core's.
+    #[prost(message, optional, tag="2")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// Which act.
+    #[prost(enumeration="super::super::v1::tamper_row::Act", tag="3")]
+    pub act: i32,
+    /// False while the commander spends the visit handshake, before the work
+    /// starts; true from the work's first tick.
+    #[prost(bool, tag="4")]
+    pub working: bool,
+    /// Game milliseconds left of the handshake, or of the work while `working`,
+    /// as the world stood at this view's tick. The work's end is fixed as it
+    /// starts (`study.md`, section 3.5), so it only counts down.
+    #[prost(int32, tag="5")]
+    pub left_ms: i32,
+    /// What the commander is doing, in the gateway's words: "Stripping a
+    /// Sentry", "Stripping a Stake", and while the handshake runs "About to
+    /// strip a Sentry".
+    #[prost(string, tag="6")]
+    pub title: ::prost::alloc::string::String,
+}
+impl ::prost::Name for HandWork {
+const NAME: &'static str = "HandWork";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.HandWork".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.HandWork".into() }}
+/// A Stake's study as the view tells it to its own seat (M5's `study4`;
+/// `study.md` section 3.3; `ViewEntity.study`): the four witnesses of its time
+/// online, each its own fact, the challenges its machines passed, and the proof
+/// on each of its benches. Read through the sim's own study pass
+/// (`World::stake_study`), never worked out by the gateway.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StakeStudy {
+    /// The Stake's run, in game milliseconds: its time online (the log's
+    /// witness; `study.md` section 3.2). An outage and a doubt pause it, and a
+    /// scan that found something or ended a doubt restarts it. Left out where
+    /// the Stake has not been online since its run last started. An int32, as
+    /// every duration on the wire is, and as the briefing's run is
+    /// (`StudyBench.run_ms`).
+    #[prost(int32, optional, tag="1")]
+    pub run_ms: ::core::option::Option<i32>,
+    /// Online now: its seat holds a finished House, it stands, it is lit, it
+    /// is not in doubt and Vouched or better is in force (`study.md` section
+    /// 3.2).
+    #[prost(bool, tag="2")]
+    pub online: bool,
+    /// Witnessed by the network now: online, and another Stake its network
+    /// joins to it by whole cable is online with a run of at least
+    /// `study.witness_after_ms` (the network's witness), read with the runs the
+    /// last tick's study pass left and the joins the next tick's reads. False
+    /// where it is not online.
+    #[prost(bool, tag="3")]
+    pub witnessed: bool,
+    /// Its commander's countersign this Push (the commander's witness): a scan
+    /// that found nothing, once per Stake per Push. Told in a Push only, and
+    /// left out in every other phase, since the Ledger clears it at the
+    /// settlement.
+    #[prost(bool, optional, tag="4")]
+    pub countersigned: ::core::option::Option<bool>,
+    /// The Ledger's clean book (the Ledger's witness), as it stands this Push.
+    /// Told in a Push only; BOOK_UNSPECIFIED in every other phase.
+    #[prost(enumeration="stake_study::Book", tag="5")]
+    pub book: i32,
+    /// The challenges its machines passed this Push (`study.md` section 3.3):
+    /// each machine homed here, each stranger, once a Push, counted as the
+    /// sim's `challenge_passed` events arrived. Told in a Push only, and left
+    /// out in every other phase. A Push whose events the gateway's bus dropped
+    /// (its recap says so) counts only those it took.
+    #[prost(uint32, optional, tag="6")]
+    pub challenges_passed: ::core::option::Option<u32>,
+    /// The proof on each of the Stake's benches, one a line, in the line's
+    /// order (judgement, then kin).
+    #[prost(message, repeated, tag="7")]
+    pub proof: ::prost::alloc::vec::Vec<LineProof>,
+}
+/// Nested message and enum types in `StakeStudy`.
+pub mod stake_study {
+    /// The Ledger's clean book for one Push (`study.md` section 3.3).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Book {
+        Unspecified = 0,
+        /// No clean book is due: not online yet this Push, or no bench here is on
+        /// a line its seat has still to complete.
+        NotYet = 1,
+        /// Online this Push, a bench here on an open line, and never in doubt:
+        /// the clean book is due at the settlement.
+        Due = 2,
+        /// In doubt on at least one tick of this Push: no clean book (M6,
+        /// tampering).
+        Marked = 3,
+    }
+    impl Book {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "BOOK_UNSPECIFIED",
+                Self::NotYet => "NOT_YET",
+                Self::Due => "DUE",
+                Self::Marked => "MARKED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "BOOK_UNSPECIFIED" => Some(Self::Unspecified),
+                "NOT_YET" => Some(Self::NotYet),
+                "DUE" => Some(Self::Due),
+                "MARKED" => Some(Self::Marked),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for StakeStudy {
+const NAME: &'static str = "StakeStudy";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StakeStudy".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StakeStudy".into() }}
+/// The proof on one of a Stake's benches (`StakeStudy.proof`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LineProof {
+    #[prost(enumeration="super::super::v1::build_target::Line", tag="1")]
+    pub line: i32,
+    /// Kept (witnessed by the network or swept up by a countersign) and loose
+    /// (unwitnessed) proof. A settlement enters both; a bench that goes banks
+    /// its kept proof and loses its loose.
+    #[prost(uint64, tag="2")]
+    pub kept: u64,
+    #[prost(uint64, tag="3")]
+    pub loose: u64,
+}
+impl ::prost::Name for LineProof {
+const NAME: &'static str = "LineProof";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.LineProof".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.LineProof".into() }}
+/// One Stake's bench on a line (M5's `study2`; `study.md` section 3.3): the
+/// proof held there while a finished Proving House on the line stands.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StudyBench {
+    #[prost(string, tag="1")]
+    pub beacon_id: ::prost::alloc::string::String,
+    /// The Stake's run, in game milliseconds: its time online, as
+    /// `StakeStudy.run_ms`. Left out where the Stake has not been online since
+    /// its run last started: the Ledger counts it from 0 the first tick it is,
+    /// and the estimate paces it from there.
+    #[prost(int32, optional, tag="2")]
+    pub run_ms: ::core::option::Option<i32>,
+    /// Proof kept (witnessed by the network or swept up by a countersign) and
+    /// loose (unwitnessed). A settlement enters both; a bench that goes banks
+    /// its kept proof and loses its loose (`study.md` section 3.2), and a mark
+    /// against the Stake voids its loose (section 3.4).
+    #[prost(uint64, tag="3")]
+    pub kept: u64,
+    #[prost(uint64, tag="4")]
+    pub loose: u64,
+    /// In a Lull only, as `StudyLine.if_online`: what the coming Push adds
+    /// here if the Stake is online for the whole of
+    /// it: the log's ramp from `run_ms` over the Push's length, and the clean
+    /// book at its settlement; and the same plus the network's pace over every
+    /// tick, as when the Stake is witnessed from the first. A Stake in doubt is
+    /// told what it would add were its commander's scan done at once: the ramp
+    /// from 0, and no clean book.
+    #[prost(uint64, tag="5")]
+    pub if_online: u64,
+    #[prost(uint64, tag="6")]
+    pub if_witnessed: u64,
+}
+impl ::prost::Name for StudyBench {
+const NAME: &'static str = "StudyBench";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StudyBench".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StudyBench".into() }}
 /// The seat's own place on the displayed standing (the full audit score of
 /// spec section 3), not the BMI band.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -581,6 +1042,18 @@ pub struct GetRecapResponse {
     /// opened fire in the segment, where it stands, the card that fired, the
     /// card's reading and how often it opened on the seat's own units and on
     /// other seats'. The seat's OWN Sentries, like every line of a seat's recap.
+    /// From M5's `study4` it groups the seat's own study of the segment (`study.md`
+    /// section 4): the proof the Ledger entered on each line and the steps it
+    /// granted, the clean books, the challenges passed and the countersigns at
+    /// each Stake, and each bench that went. From M6's `tamp4a` it tells the
+    /// seat's own side of tampering (`study.md` section 4): its commander's work
+    /// at an enemy's, done or broken and why; each mark against its own Stakes
+    /// and each scan, with what it found; and its Stakes still in doubt. From
+    /// M7's `sense2` it lists, in the order the seat was told them, the reports
+    /// it was told later than they were seen (the lines `Event.seen_ms` is set
+    /// on; docs/design/sensing.md, section 7), each with when it was told and,
+    /// where the two read apart in whole seconds, when it was seen. What the seat
+    /// was never told is not here, and nothing says that something is missing.
     #[prost(string, tag="1")]
     pub prose: ::prost::alloc::string::String,
     /// The Ledger's settlement for the calling seat at this recap (spec section
@@ -588,7 +1061,12 @@ pub struct GetRecapResponse {
     /// on this surface: another seat's income is on no wire.
     #[prost(message, optional, tag="2")]
     pub settlement: ::core::option::Option<Settlement>,
-    /// The grid's shortfall at segment end. Unset when supply covered draw.
+    /// The grid's shortfall at segment end. Unset when none of the seat's beacons
+    /// was dark, or when supply would cover draw with every beacon lit, so that
+    /// what keeps them dark is the revive margin, or that no settle has run
+    /// since their load left (decisions-log items 333 and 338). A recap of a
+    /// save from before format version 14 tells it wherever the dark beacons shed
+    /// draw, as the build that wrote it did.
     #[prost(message, optional, tag="3")]
     pub shortfall: ::core::option::Option<Shortfall>,
     /// The calling seat's kills and losses, S2's (spec section 3: "The recap
@@ -749,6 +1227,9 @@ pub struct Tally {
     #[prost(uint32, tag="2")]
     pub shared_kills: u32,
     /// This seat's own assets destroyed, whatever destroyed them.
+    /// While a recap is open, GetRecapResponse.tally leaves out those the seat
+    /// was not told of (M7's `sense2-push`; docs/design/sensing.md, section 7);
+    /// the next Lull counts them.
     #[prost(uint32, tag="3")]
     pub losses: u32,
     /// The enemy value this seat destroyed, whole $: its settled shares of the
@@ -788,10 +1269,15 @@ impl ::prost::Name for Settlement {
 const NAME: &'static str = "Settlement";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.Settlement".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.Settlement".into() }}
-/// A grid short of power at segment end (spec section 7, the brownout order).
+/// A grid short of power at segment end, its draw outrunning its supply with
+/// every beacon lit (spec section 7, the brownout order; decisions-log item
+/// 333).
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Shortfall {
-    /// The draw the brownout order shed to bring draw within supply, whole kW.
+    /// The draw the seat's dark beacons hold off the grid, less the supply that
+    /// went dark with them, whole kW: what the brownout order shed to bring draw
+    /// within supply. Zero or less when relighting them would draw nothing, which
+    /// a grid short of power can still be.
     #[prost(int32, tag="1")]
     pub kw: i32,
     /// The seat's own beacons that were dark at segment end, as `b_NN`, in
@@ -835,7 +1321,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ListBeaconsRespons
 /// stands — the frozen snapshot's in a Lull or a recap, the live world's in a
 /// Push.
 ///
-/// A seat's OWN beacon carries all four. ANOTHER seat's beacon carries `owner`
+/// A seat's OWN beacon carries all four, unless it is told at its last report
+/// (`last_report_age_ms`). ANOTHER seat's beacon carries `owner`
 /// and, of the fields from 7 up, what S2's decision 5 shows (below), and
 /// nothing more: its core flag, priority and power state are that seat's
 /// business (spec section 3 names only a seat's own), and are left unset rather
@@ -862,7 +1349,8 @@ pub struct BeaconSummary {
     /// this surface answers with is (decisions-log item 80): "normal".
     #[prost(enumeration="super::super::v1::interface_row::QuartermasterPriority", tag="5")]
     pub priority: i32,
-    /// OWN beacons only: false while the beacon is browned out (dormant).
+    /// OWN beacons only: false while the beacon is browned out (dormant). It
+    /// says nothing while `last_report_age_ms` is set.
     #[prost(bool, tag="6")]
     pub powered: bool,
     // Fields 7 to 9 are S2's (the register's S2-11), and what they show of
@@ -872,9 +1360,10 @@ pub struct BeaconSummary {
     // power state, units by role and build progress are never shown for
     // another seat's beacon, and this message has no field for them.
 
-    /// Hit points now, whole HP. A seat's OWN beacons always carry it; another
-    /// seat's beacon carries it only while it is in the seat's live vision, and
-    /// is left unset when the seat knows it from memory.
+    /// Hit points now, whole HP. A seat's OWN beacons carry it unless
+    /// `last_report_age_ms` is set; another seat's beacon carries it only while
+    /// it is in the seat's live vision, and is left unset when the seat knows it
+    /// from memory.
     #[prost(uint32, optional, tag="7")]
     pub hp: ::core::option::Option<u32>,
     /// The beacon's maximum hit points, whole HP, present exactly when `hp` is,
@@ -896,6 +1385,52 @@ pub struct BeaconSummary {
     /// S3's `gwr`.
     #[prost(uint32, optional, tag="10")]
     pub sphere_radius_voxels: ::core::option::Option<u32>,
+    /// OWN beacons only: the writ it is on (M5's `study3`), so a seat that
+    /// lists its beacons knows which of them raise Build targets without
+    /// asking each. Unset on a beacon on no writ, and on another seat's
+    /// beacon, whose mandate S2's plan's decision 5 never shows. On the
+    /// JSON-RPC wire lower case: "build".
+    #[prost(enumeration="super::super::v1::beacon_filter::MandateKind", tag="16")]
+    pub mandate: i32,
+    /// OWN beacons only: each line a Proving House Build target on its Build
+    /// list studies, ascending and each once (M5's `study3`), so a seat knows
+    /// a House it has written and not yet raised, or one fallen that its
+    /// drones will raise again, without asking each beacon for its list. Read
+    /// from the list whatever writ the beacon is on. Empty on another seat's
+    /// beacon. On the JSON-RPC wire lower case: "judgement", "kin".
+    #[prost(enumeration="super::super::v1::build_target::Line", repeated, tag="17")]
+    pub house_lines: ::prost::alloc::vec::Vec<i32>,
+    /// OWN beacons only: true while the Stake is in doubt (M6's `tamp3`;
+    /// docs/design/study.md, section 3.4): something marked it, and no scan of
+    /// its own commander's has cleared it since. False on another seat's beacon
+    /// whatever the truth there: a seat is never told another's doubt.
+    #[prost(bool, tag="18")]
+    pub in_doubt: bool,
+    /// ANOTHER seat's beacon only: game milliseconds since the seat was told the
+    /// look `sighting_age_ms` dates (docs/design/sensing.md, section 7), always
+    /// the smaller of the two: what a scout or a cut-off group saw is told when
+    /// its report is. Unset while the two are the same, so also in live vision,
+    /// and on the seat's own beacons.
+    #[prost(int32, optional, tag="19")]
+    pub told_age_ms: ::core::option::Option<i32>,
+    /// ANOTHER seat's beacon only: true while the look told here is unconfirmed:
+    /// only a Stake below Vouched, or one in doubt, had it
+    /// (docs/design/sensing.md, section 3.3). False while the seat's commander
+    /// has it in sight: what a unit saw itself is confirmed, and the commander's
+    /// sight is the seat's as it happens. An older look the seat trusts may be
+    /// kept beside an unconfirmed one, of the same place: this is the newer look,
+    /// and says nothing of the older.
+    #[prost(bool, tag="20")]
+    pub unconfirmed: bool,
+    /// OWN beacons only, outside a Lull: game milliseconds since the last report
+    /// of a Stake whose group does not speak for the seat, while no sensor that
+    /// tells the seat sees it (M7's `sense2-push`; docs/design/sensing.md,
+    /// section 7), always above 0. Such a row carries its id, its place, its
+    /// owner, `core` and this, and nothing of how the Stake is now, nor does
+    /// `get_beacon` beside it. Unset on every other beacon, and in a Lull, where
+    /// a seat knows all its own.
+    #[prost(int32, optional, tag="21")]
+    pub last_report_age_ms: ::core::option::Option<i32>,
 }
 impl ::prost::Name for BeaconSummary {
 const NAME: &'static str = "BeaconSummary";
@@ -1015,7 +1550,7 @@ const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.BeaconListRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.BeaconListRow".into() }}
 /// One setting of a beacon's mandate, as sent to be drawn and edited: the client
 /// composes a `set_mandate_settings` row from it and decides nothing.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct BeaconSettingRow {
     /// RFC 6901 JSON Pointer of the setting inside gp.v1.MandateSettings:
     /// "/build/rebuild_destroyed".
@@ -1461,6 +1996,11 @@ pub mod refused_templates {
         NotADoctrine = 8,
         /// A doctrine whose `id` is not its file's name.
         DoctrineNamedOtherwise = 9,
+        /// A doctrine of the player's own library whose `id` a shipped doctrine
+        /// already holds: the shipped one is listed and this one is not, so a
+        /// name never means two doctrines (M4's `stew0`, as ROTE_ID_TAKEN for a
+        /// rote).
+        DoctrineIdTaken = 10,
     }
     impl Reason {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -1479,6 +2019,7 @@ pub mod refused_templates {
                 Self::OverTheCount => "OVER_THE_COUNT",
                 Self::NotADoctrine => "NOT_A_DOCTRINE",
                 Self::DoctrineNamedOtherwise => "DOCTRINE_NAMED_OTHERWISE",
+                Self::DoctrineIdTaken => "DOCTRINE_ID_TAKEN",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1494,6 +2035,7 @@ pub mod refused_templates {
                 "OVER_THE_COUNT" => Some(Self::OverTheCount),
                 "NOT_A_DOCTRINE" => Some(Self::NotADoctrine),
                 "DOCTRINE_NAMED_OTHERWISE" => Some(Self::DoctrineNamedOtherwise),
+                "DOCTRINE_ID_TAKEN" => Some(Self::DoctrineIdTaken),
                 _ => None,
             }
         }
@@ -1594,8 +2136,12 @@ pub struct GetVocabularyResponse {
     /// Static, the same for every seat: a shipped doctrine is no seat's
     /// secret. At most a bounded count is listed, as rotes are, so the answer
     /// stays within its bound: the files past it are OVER_THE_COUNT in
-    /// `doctrines_refused`. Only the shipped library's: a player's own library
-    /// holds no doctrine.
+    /// `doctrines_refused`. Then, for the seat played at this machine only, the
+    /// doctrines of the player's own library (`save_doctrine`, M4's `stew0`),
+    /// in file-name order, each marked `own`: a seat may name one for its own
+    /// Steward, never a built-in seat's (AGENTS.md section 11: a player's own
+    /// doctrine at a built-in seat waits for S5). The count is the shipped
+    /// library's and the player's together, the shipped first.
     #[prost(message, repeated, tag="9")]
     pub doctrines: ::prost::alloc::vec::Vec<DoctrineSummary>,
     /// The doctrine files `doctrines` left out, by reason and count, as
@@ -1622,9 +2168,15 @@ pub struct DoctrineSummary {
     pub note: ::prost::alloc::string::String,
     /// Its cards in the player's words, one sentence a card in list order, a
     /// pool's cards after the pool's own sentence, each led by the card's
-    /// place ("2.3"). A card's label is quoted in it, never laid bare.
+    /// place ("2.3"). A card's label is quoted in it, never laid bare. A
+    /// switched-off card's sentence says so.
     #[prost(string, repeated, tag="4")]
     pub cards: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// From the player's own library (`save_doctrine`, M4's `stew0`), not the
+    /// shipped one: only the seat played at this machine may play it, and only
+    /// as its own Steward.
+    #[prost(bool, tag="5")]
+    pub own: bool,
 }
 impl ::prost::Name for DoctrineSummary {
 const NAME: &'static str = "DoctrineSummary";
@@ -1644,6 +2196,10 @@ pub struct VocabularyFamily {
     /// the schema still reserves. Unset when it can be picked.
     #[prost(string, optional, tag="4")]
     pub locked: ::core::option::Option<::prost::alloc::string::String>,
+    /// Which lock `locked` names (M5's `study2`): set exactly when `locked` is,
+    /// LOCK_UNSPECIFIED, left out, when the family can be picked.
+    #[prost(enumeration="Lock", tag="5")]
+    pub lock: i32,
 }
 impl ::prost::Name for VocabularyFamily {
 const NAME: &'static str = "VocabularyFamily";
@@ -1664,8 +2220,9 @@ pub struct VocabularyEntry {
     /// starting value. Empty on a locked entry.
     #[prost(string, tag="4")]
     pub skeleton_json: ::prost::alloc::string::String,
-    /// Why this seat cannot use the entry yet: a licence it does not hold, or
-    /// "from S6". Unset when it can.
+    /// Why this seat cannot use the entry yet: a licence it does not hold, an
+    /// alg it does not hold, a slot that never takes it, or "from S6". Unset
+    /// when it can.
     #[prost(string, optional, tag="5")]
     pub locked: ::core::option::Option<::prost::alloc::string::String>,
     /// On an entry of GetVocabularyResponse.blueprints, how a Build target of that
@@ -1708,6 +2265,16 @@ pub struct VocabularyEntry {
     /// basic rote). Unset on every other entry.
     #[prost(enumeration="view_entity::Grade", repeated, tag="10")]
     pub spares: ::prost::alloc::vec::Vec<i32>,
+    /// Which lock `locked` names (M5's `study2`; `study.md` section 3.1): set
+    /// exactly when `locked` is, LOCK_UNSPECIFIED, left out, when the entry is
+    /// open. A library rote one of whose cards names an alg the calling seat
+    /// does not hold is LOCK_ALG, its `locked` naming the first such alg in the
+    /// line's order, and its `skeleton_json` empty, as every locked entry's is:
+    /// the Ledger refuses the rote at the seal (`E0526`) until the seat holds
+    /// it, and a seat never loses an alg in a match, so the entry opens for good
+    /// at the settlement that grants it.
+    #[prost(enumeration="Lock", tag="11")]
+    pub lock: i32,
 }
 /// Nested message and enum types in `VocabularyEntry`.
 pub mod vocabulary_entry {
@@ -1751,7 +2318,7 @@ impl ::prost::Name for VocabularyEntry {
 const NAME: &'static str = "VocabularyEntry";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.VocabularyEntry".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.VocabularyEntry".into() }}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct VocabularyParameter {
     /// RFC 6901 JSON Pointer of the parameter inside the entry's own object:
     /// "/freshness/known_within_ms".
@@ -1770,14 +2337,14 @@ const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.VocabularyParameter".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.VocabularyParameter".into() }}
 /// What an editable value may hold: the one description a chip, a picker's
 /// parameter and a beacon's setting share, so a client has one editor per shape.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ValueShape {
     #[prost(oneof="value_shape::Shape", tags="1, 2, 3, 4")]
     pub shape: ::core::option::Option<value_shape::Shape>,
 }
 /// Nested message and enum types in `ValueShape`.
 pub mod value_shape {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Shape {
         #[prost(message, tag="1")]
         Integer(super::IntegerShape),
@@ -1850,7 +2417,7 @@ const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.IntegerShape".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.IntegerShape".into() }}
 /// A closed list. Each value is the JSON text to write: `"LE"` with its quotes,
 /// `true` without, so a client composes the patch without knowing the type.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EnumShape {
     #[prost(string, repeated, tag="1")]
     pub values: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
@@ -1861,11 +2428,45 @@ pub struct EnumShape {
     /// table, the same for every seat.
     #[prost(string, repeated, tag="2")]
     pub titles: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The values of `values` the calling seat cannot pick here yet, each with
+    /// the lock that holds it and why, in `values`' order (M5's `study2`;
+    /// `study.md` section 3.1). Every value is still listed in `values` and
+    /// `titles`, so a menu draws a locked one greyed with its reason and never
+    /// hides it; a value not named here is open. Two locks reach a choice
+    /// today: the alg lock, on a fire card's check and chooser and a card's
+    /// reading, each where the word names an alg the seat does not hold; and
+    /// the licence lock, on the kin tag's `ON` for a seat without the kin tag.
+    /// Each is what the Ledger would refuse at the seal. A reading the
+    /// machine's sensor does not read (the level) is not offered at all, as
+    /// decisions-log item 299 decided; the grade lock is the Stake's, which a
+    /// rote's words say per grade, not a value's. The calling seat's own
+    /// licences only, read from the frozen snapshot.
+    #[prost(message, repeated, tag="3")]
+    pub locked: ::prost::alloc::vec::Vec<LockedValue>,
 }
 impl ::prost::Name for EnumShape {
 const NAME: &'static str = "EnumShape";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.EnumShape".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.EnumShape".into() }}
+/// One value of a choice the calling seat cannot pick yet (M5's `study2`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LockedValue {
+    /// The value, as `EnumShape.values` spells it.
+    #[prost(string, tag="1")]
+    pub value: ::prost::alloc::string::String,
+    /// Which lock holds it.
+    #[prost(enumeration="Lock", tag="2")]
+    pub lock: i32,
+    /// Why, in the player's words, naming what is missing: "needs the alg
+    /// Clear blast, which the Ledger grants on the judgement line at a
+    /// settlement, from the proof your Proving Houses earn".
+    #[prost(string, tag="3")]
+    pub reason: ::prost::alloc::string::String,
+}
+impl ::prost::Name for LockedValue {
+const NAME: &'static str = "LockedValue";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.LockedValue".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.LockedValue".into() }}
 /// A value picked from the world or the playbook rather than typed.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ReferenceShape {
@@ -2529,7 +3130,7 @@ const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ConditionSlot".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ConditionSlot".into() }}
 /// One editable value in a rendered sentence. The gateway places it, so a client
 /// draws the span and parses no sentence.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Chip {
     /// RFC 6901 JSON Pointer of the value in the playbook: the path of the patch
     /// operation `pick_op` names.
@@ -3037,6 +3638,52 @@ impl ::prost::Name for ComposeTurnSentryResponse {
 const NAME: &'static str = "ComposeTurnSentryResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeTurnSentryResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeTurnSentryResponse".into() }}
+/// An enemy gun or Stake the calling seat has seen, from one map click on it,
+/// and what its commander is to do there (M6's `tamp4a`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComposeTamperRequest {
+    /// A voxel of the clicked gun's or Stake's column. Only its column is read.
+    #[prost(message, optional, tag="1")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// STRIP_MACHINE, on a gun's column: strip that gun. STRIP_STAKE, on a
+    /// gun's or a Stake's column: strip the whole Stake. Required.
+    #[prost(enumeration="super::super::v1::tamper_row::Act", tag="2")]
+    pub act: i32,
+}
+impl ::prost::Name for ComposeTamperRequest {
+const NAME: &'static str = "ComposeTamperRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeTamperRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeTamperRequest".into() }}
+/// The visit that strips it, as a route step writes it: `beacon_id` is the
+/// calling seat's handle for the enemy Stake, `e_NN`, and `row` the `tamper`
+/// row, which stands alone in its step.
+///
+/// WHICH STAKE A GUN ANSWERS TO is its own seat's to know and is never told.
+/// From a gun's column `beacon_id` is the Stake nearest to it, by the straight
+/// line, of those the calling seat knows the gun's owner to hold. The step
+/// fails `no_such_machine` once the commander is there where that guess is
+/// wrong, where a gun the seat remembers has gone since, and where the gun is
+/// still going up, which is its own seat's to know. NOT_FOUND, one answer for all, in the gateway's words "no enemy gun
+/// or Stake you have seen stands on this column", where the seat has seen
+/// neither there, so it never says that something unseen stands there; and
+/// NOT_FOUND too where it knows of no Stake of the gun's owner.
+/// INVALID_ARGUMENT for STRIP_MACHINE on a Stake's own column: a core's gun
+/// is stripped with its Stake.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComposeTamperResponse {
+    #[prost(string, tag="1")]
+    pub beacon_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag="2")]
+    pub row: ::core::option::Option<super::super::v1::TamperRow>,
+    /// What is stripped, in the gateway's words, for a client's button and its
+    /// step's label: "Strip the Sentry at (120, 88)", "Strip the Stake e_01".
+    #[prost(string, tag="3")]
+    pub title: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ComposeTamperResponse {
+const NAME: &'static str = "ComposeTamperResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeTamperResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeTamperResponse".into() }}
 /// What the operator would file on a timeout, so a seat can see the cost of one
 /// (spec section 14). Always qualifies.
 ///
@@ -3061,6 +3708,193 @@ impl ::prost::Name for GetSafePlanResponse {
 const NAME: &'static str = "GetSafePlanResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetSafePlanResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetSafePlanResponse".into() }}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GetStewardDraftRequest {
+}
+impl ::prost::Name for GetStewardDraftRequest {
+const NAME: &'static str = "GetStewardDraftRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetStewardDraftRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetStewardDraftRequest".into() }}
+/// The round a seat's own Steward drafted for it (M4; s4-plan.md section 8.6).
+/// What the editor opens on in a Lull; the player reads why, edits and seals.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GetStewardDraftResponse {
+    /// The whole drafted playbook, JSONC. The gateway files a draft only when
+    /// this text is a playbook it reads (within the playbook's size bound, with
+    /// a canonical form), so the seat can verify and submit it as it stands.
+    #[prost(string, tag="1")]
+    pub playbook_jsonc: ::prost::alloc::string::String,
+    /// One entry per part the Steward wrote (a route step, a handler, a
+    /// beacon's settings, a rote it installs), in the order the Steward gave
+    /// them. The gateway files a draft only when it has at least one part, every
+    /// part names its card and its reason, and every pointer names a part of
+    /// `playbook_jsonc` as written (RFC 6901, read literally), no two parts the
+    /// same.
+    #[prost(message, repeated, tag="2")]
+    pub parts: ::prost::alloc::vec::Vec<StewardDraftPart>,
+    /// The id of the doctrine the Steward played (a library file's stem: the
+    /// shipped library's, or the player's own, `save_doctrine`), as
+    /// `DoctrineSummary.id` names it.
+    #[prost(string, tag="3")]
+    pub doctrine_id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for GetStewardDraftResponse {
+const NAME: &'static str = "GetStewardDraftResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetStewardDraftResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetStewardDraftResponse".into() }}
+/// One part of a Steward's draft, and the card that wrote it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StewardDraftPart {
+    /// The part's JSON Pointer in the draft's playbook.
+    #[prost(string, tag="1")]
+    pub pointer: ::prost::alloc::string::String,
+    /// The card that wrote it, named as `InstantiateTemplateResponse.why_card`
+    /// names one: its place in the doctrine from 1, a pool's card as the pool's
+    /// place and the card's own ("2.3"), then its label quoted when it has one
+    /// (`4, "raid"`, `2.3, "cover seams"`).
+    #[prost(string, tag="2")]
+    pub card: ::prost::alloc::string::String,
+    /// Why, in one sentence of English, as the editor draws it beside the part.
+    ///
+    /// PLACEHOLDER: the wording — owner, S6, the operator's, from the one string
+    /// table.
+    #[prost(string, tag="3")]
+    pub line: ::prost::alloc::string::String,
+}
+impl ::prost::Name for StewardDraftPart {
+const NAME: &'static str = "StewardDraftPart";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StewardDraftPart".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StewardDraftPart".into() }}
+/// The calling seat's own Steward (M4's `stew0`). Takes nothing.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GetStewardRequest {
+}
+impl ::prost::Name for GetStewardRequest {
+const NAME: &'static str = "GetStewardRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetStewardRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetStewardRequest".into() }}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GetStewardResponse {
+    #[prost(message, optional, tag="1")]
+    pub steward: ::core::option::Option<StewardDoctrine>,
+}
+impl ::prost::Name for GetStewardResponse {
+const NAME: &'static str = "GetStewardResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetStewardResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetStewardResponse".into() }}
+/// One JSON Patch to the calling seat's own Steward's doctrine (M4's `stew0`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PatchDoctrineRequest {
+    /// A JSON Patch, as text, in `PatchPlanRequest.json_patch`'s dialect and
+    /// bounds: a forward patch at `StewardDoctrine.doctrine_jsonc`'s pointers
+    /// (a row's `member`, `off_chip` and `chips` name them), or the
+    /// `inverse_json_patch` an earlier answer handed back, sent unchanged.
+    #[prost(string, tag="1")]
+    pub json_patch: ::prost::alloc::string::String,
+    /// The `StewardDoctrine.fingerprint` the patch was made against. Required.
+    /// The gateway holds the doctrine, so a patch made against any other is
+    /// refused `STALE_SNAPSHOT` and changes nothing: a patch sent twice is
+    /// applied once, and an undo never lands on a doctrine it was not made for.
+    /// The client's answer is to read the Steward again (`get_steward`).
+    #[prost(string, tag="2")]
+    pub fingerprint: ::prost::alloc::string::String,
+}
+impl ::prost::Name for PatchDoctrineRequest {
+const NAME: &'static str = "PatchDoctrineRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.PatchDoctrineRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.PatchDoctrineRequest".into() }}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PatchDoctrineResponse {
+    /// The Steward as the patch left it.
+    #[prost(message, optional, tag="1")]
+    pub steward: ::core::option::Option<StewardDoctrine>,
+    /// The patch that undoes this one, as `PatchPlanResponse.inverse_json_patch`
+    /// is: valid only against `steward.doctrine_jsonc`, and sent back as it was
+    /// received, with `steward.fingerprint`.
+    #[prost(string, tag="2")]
+    pub inverse_json_patch: ::prost::alloc::string::String,
+}
+impl ::prost::Name for PatchDoctrineResponse {
+const NAME: &'static str = "PatchDoctrineResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.PatchDoctrineResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.PatchDoctrineResponse".into() }}
+/// A seat's own Steward as the rule list draws it (M4's `stew0`): the doctrine
+/// it advises by now, and each card as a row the player reorders, copies,
+/// removes, switches off and on, and chooses for, one JSON Patch a click.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StewardDoctrine {
+    /// The doctrine's text, JSONC, as the last patch left it (comments and
+    /// formatting kept), or as the match recorded it: what a patch's pointers
+    /// name.
+    #[prost(string, tag="1")]
+    pub doctrine_jsonc: ::prost::alloc::string::String,
+    /// Its id, the name the match recorded it under, which no patch changes.
+    #[prost(string, tag="2")]
+    pub doctrine_id: ::prost::alloc::string::String,
+    /// Its title.
+    #[prost(string, tag="3")]
+    pub title: ::prost::alloc::string::String,
+    /// Its cards in the player's words, one line a card in list order, a pool's
+    /// cards after the pool's own line: `DoctrineSummary.cards`' sentences, a
+    /// switched-off card's included.
+    #[prost(string, repeated, tag="4")]
+    pub prose: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// One row a line of `prose`, in its order.
+    #[prost(message, repeated, tag="5")]
+    pub cards: ::prost::alloc::vec::Vec<StewardCardRow>,
+    /// The doctrine's fingerprint, sixteen lower-case hex digits, as
+    /// `match.json` and the save write it: what `PatchDoctrineRequest` names.
+    /// Every patch that changes what the doctrine says changes it; comments and
+    /// spacing, which no pointer names, do not enter it.
+    #[prost(string, tag="6")]
+    pub fingerprint: ::prost::alloc::string::String,
+}
+impl ::prost::Name for StewardDoctrine {
+const NAME: &'static str = "StewardDoctrine";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StewardDoctrine".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StewardDoctrine".into() }}
+/// One card of a seat's own Steward, as the rule list draws it.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StewardCardRow {
+    /// RFC 6901 JSON Pointer of the card in `StewardDoctrine.doctrine_jsonc`:
+    /// "/cards/3", or a pool's card, "/cards/1/pool/cards/0".
+    #[prost(string, tag="1")]
+    pub pointer: ::prost::alloc::string::String,
+    /// Its place as the player reads it: "4", or a pool's card "2.1".
+    #[prost(string, tag="2")]
+    pub place: ::prost::alloc::string::String,
+    /// The zero-based line of `StewardDoctrine.prose` that is its sentence.
+    #[prost(uint32, tag="3")]
+    pub line: u32,
+    /// The card as a member of its list, the doctrine's cards or its pool's,
+    /// for a `move` from its `pointer` to its `before` or its `after`, a `copy`
+    /// to `list` + "/-", or a `remove` at its `pointer`, composed from a click as
+    /// a rote card's is (`RenderedRule.members`). Its `line` is this row's line
+    /// of `StewardDoctrine.prose`, and its title names the card ("card 4 of your
+    /// Steward"). The check after the patch says whether the doctrine may be
+    /// left that way.
+    #[prost(message, optional, tag="4")]
+    pub member: ::core::option::Option<ListMember>,
+    /// Whether the card is switched off now.
+    #[prost(bool, tag="5")]
+    pub off: bool,
+    /// The switch: a choice chip at the card's `off` member, `false` and `true`
+    /// ("plays", "switched off"), whose `pick_op` the client sends with the
+    /// other value. Its span is the card's name at the start of its line, and
+    /// its `line` this row's, as every chip's of the row is.
+    #[prost(message, optional, tag="6")]
+    pub off_chip: ::core::option::Option<Chip>,
+    /// The card's other closed choices, each a choice chip on its line at the
+    /// span of the words it chooses: a lone card's chooser
+    /// (`.../choose/kind`: nearest, richest, best worth for time). Empty for a
+    /// card with none.
+    #[prost(message, repeated, tag="7")]
+    pub chips: ::prost::alloc::vec::Vec<Chip>,
+}
+impl ::prost::Name for StewardCardRow {
+const NAME: &'static str = "StewardCardRow";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StewardCardRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StewardCardRow".into() }}
 // =============================================================================
 // Commit
 // =============================================================================
@@ -3169,6 +4003,24 @@ pub struct Event {
     /// restored. `text` stays as it is.
     #[prost(string, optional, tag="16")]
     pub caption: ::core::option::Option<::prost::alloc::string::String>,
+    /// When it was seen, on `at_ms`'s clock, on a line the seat was told later
+    /// than it was seen (docs/design/sensing.md, section 7): `at_ms` is then the
+    /// telling, and this is always before it. Negative for a look taken before
+    /// this segment began, by a scout that was out across rounds or by a Stake
+    /// that was cut off. On a line that stands for several looks, the first of
+    /// them. `text` says it too, in whole seconds, where the two read apart there.
+    /// Unset where the two are one time, and on a line restored from a save that
+    /// did not keep it.
+    #[prost(int32, optional, tag="17")]
+    pub seen_ms: ::core::option::Option<i32>,
+    /// Where the Stake stands that a line told late was brought to
+    /// (docs/design/sensing.md, section 7): the one a unit came home to, or the one
+    /// the seat's commander stood by as it told the seat what that Stake's group
+    /// knew. A place of the seat's own. Unset on a line told as it happened, on one
+    /// a mended cable brought, which came to no one Stake, on one the Lull told, and
+    /// on a line restored from a save that did not keep it.
+    #[prost(message, optional, tag="18")]
+    pub told_at: ::core::option::Option<super::super::v1::Voxel>,
     /// The one payload an event of a kind that has one carries. A oneof, so that
     /// the types refuse an event with two; each later kind joins it with a number
     /// from the range held below.
@@ -3270,6 +4122,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetViewRequest".in
 /// What an entity does carry, and to whom, is ViewEntity's: from S2 its hit
 /// points and heading in live vision, and from S3 its name and look, and a
 /// beacon's sphere and a structure going up on the viewer's own assets only.
+/// What a seat remembers of what it does not see now is `remembered`'s, apart
+/// from `entities`, so that no reader takes an old look for a live one.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetViewResponse {
     /// Game milliseconds since the start of the current segment — the same epoch
@@ -3308,11 +4162,186 @@ pub struct GetViewResponse {
     /// False while more pages of this view are waiting.
     #[prost(bool, tag="5")]
     pub complete: bool,
+    /// True where this match has the Push view's test switch
+    /// (`set_unreported_view`) and this view is one it changes: only for the
+    /// seat token the host minted for its own client, in a match whose host was
+    /// started with it (M7's `sense2-push`; docs/design/sensing.md, section 7).
+    /// A client draws the switch only while this says so. False to every other
+    /// reader, whatever the match has.
+    #[prost(bool, tag="6")]
+    pub unreported_view_available: bool,
+    /// True while that switch is on, in every phase, so a client that connects
+    /// again draws its banner right. It changes a Push's view and no other. Only
+    /// ever true where `unreported_view_available` is.
+    #[prost(bool, tag="7")]
+    pub unreported_view_on: bool,
+    /// What the calling seat was told of other seats' units, Stakes and
+    /// structures and does not see now, each once, where and when it was last
+    /// seen (M7's `sense2-seen`; docs/design/sensing.md, section 7). In every
+    /// phase. A contact `entities` lists is not here, so a client draws each once,
+    /// and what only a unit out of touch saw is not here until its report is. The
+    /// freshest first, then by owner and place, which says nothing the rows do
+    /// not.
+    ///
+    /// After the entities, and paged with them: from the page the last entity is
+    /// on to the page where `complete` is true, under the same byte cap, each row
+    /// once, from the one list the listing took when its chunks ended. A client
+    /// joins the rows of a listing's pages as it joins the entities.
+    ///
+    /// Empty for a spectator, for the lobby, and for a seat whose fog is lifted,
+    /// to which `entities` shows everything there is.
+    #[prost(message, repeated, tag="8")]
+    pub remembered: ::prost::alloc::vec::Vec<RememberedContact>,
+    /// Which of the map's cells the viewer has seen (M7's `sense2-ground`;
+    /// docs/design/sensing.md, section 5). On every page where `complete` is true
+    /// and on no other, the whole map each time, so a client takes the last one it
+    /// was sent. Absent where the view shows nothing: for the lobby, and for a
+    /// spectator with fog.
+    #[prost(message, optional, tag="9")]
+    pub seen_cells: ::core::option::Option<SeenCells>,
 }
 impl ::prost::Name for GetViewResponse {
 const NAME: &'static str = "GetViewResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetViewResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetViewResponse".into() }}
+/// Which of the map's cells a viewer has seen.
+///
+/// A cell is 16 columns square. A seat has seen one where it was told that a
+/// sensor of its own saw the ground of its middle column, and it stays seen; one
+/// its commander alone has in sight is seen while it is, as the ground there is
+/// drawn. What a unit in the field or a Stake out of touch saw is not here until
+/// it is reported. Every cell is seen to a spectator with no fog and to a seat
+/// whose fog is lifted.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SeenCells {
+    /// The cells in one row, along x: the map's width in columns over 16, rounded
+    /// up.
+    #[prost(uint32, tag="1")]
+    pub width: u32,
+    /// One byte a cell, 1 for seen and 0 for not, row by row from the lowest y,
+    /// each row from the lowest x. Its length is `width` times the rows.
+    /// A DECODER REFUSES any other length, and any other byte.
+    #[prost(bytes="vec", tag="2")]
+    pub cells: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for SeenCells {
+const NAME: &'static str = "SeenCells";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SeenCells".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SeenCells".into() }}
+/// Another seat's unit, Stake or structure as the calling seat last saw it
+/// (`GetViewResponse.remembered`): what it is, whose, where, when, and how sure
+/// the seat is of it. NOTHING OF HOW IT IS NOW, and nothing that says whether it
+/// still stands: no hit points, heading, grade, reach or work, since none was
+/// kept.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RememberedContact {
+    /// This viewer's handle for it, the one ViewEntity.id gives the same thing
+    /// while it is seen: `u_N`, `s_N`, and `e_NN` or `v_N` for a Stake.
+    #[prost(string, tag="1")]
+    pub id: ::prost::alloc::string::String,
+    /// UNIT, BEACON or STRUCTURE.
+    #[prost(enumeration="view_entity::Kind", tag="2")]
+    pub kind: i32,
+    /// What kind of thing within its Kind, as ViewEntity.subtype spells it. Empty
+    /// for a Stake, and for a unit whose kind neither the seat's look at it nor a
+    /// mark of it holds.
+    #[prost(string, tag="3")]
+    pub subtype: ::prost::alloc::string::String,
+    /// The seat that owned it when it was seen: "seat.1".
+    #[prost(string, tag="4")]
+    pub owner: ::prost::alloc::string::String,
+    /// Where it stood when it was last seen. A mark is a report of a place as a
+    /// look is: where `marked_by` names a Stake, this row is the fresher of the
+    /// seat's own look and that mark, by when each was seen, and of two as fresh
+    /// the trusted one, then the mark. So `at`, the two ages and `unconfirmed` are
+    /// always one report's. While it is the mark's, this is where the machine that
+    /// marked it last saw it, which is what a mortar fires on.
+    #[prost(message, optional, tag="5")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// Its name in the player's words, as ViewEntity.title: "Commander",
+    /// "Mortar", "Beacon", and "Unit" where `subtype` is empty for one.
+    #[prost(string, tag="6")]
+    pub title: ::prost::alloc::string::String,
+    /// How a structure is drawn, as ViewEntity.look. Set on every structure, and
+    /// on nothing else.
+    #[prost(message, optional, tag="7")]
+    pub look: ::core::option::Option<view_entity::Look>,
+    /// Game milliseconds since it was last seen there, on match game time across
+    /// Pushes, so a Lull and a recap add nothing to it. Where the row is a mark's,
+    /// the last beat it was marked on: a mark that followed its contact after that
+    /// beat may be a little newer than this says, never older.
+    #[prost(int32, tag="8")]
+    pub seen_age_ms: i32,
+    /// Game milliseconds since the seat was told the look `seen_age_ms` dates,
+    /// always the smaller of the two. Unset while the two are the same, and where
+    /// the row is a mark's.
+    #[prost(int32, optional, tag="9")]
+    pub told_age_ms: ::core::option::Option<i32>,
+    /// How old `seen_age_ms` is, as a client draws it: always set.
+    #[prost(enumeration="remembered_contact::AgeStep", tag="10")]
+    pub age_step: i32,
+    /// True while the report this row tells is not trusted: only a Stake below
+    /// Vouched, or one in doubt, had the look, or every Stake `marked_by` names is
+    /// in doubt where the row is the mark's (docs/design/sensing.md, section 3.3).
+    /// As KnownGun.unconfirmed, it says nothing of an older report the seat
+    /// trusts. So it is not ViewEntity.unconfirmed, which is of the marks alone.
+    #[prost(bool, tag="11")]
+    pub unconfirmed: bool,
+    /// The Stakes, by this viewer's names, whose machines hold a mark of it now,
+    /// as ViewEntity.marked_by names them on one in sight; never one that is
+    /// itself out of touch, whose marks are no news its seat has had. Empty on one
+    /// no mark names.
+    #[prost(string, repeated, tag="12")]
+    pub marked_by: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+/// Nested message and enum types in `RememberedContact`.
+pub mod remembered_contact {
+    /// How old a look is, in the steps a client draws age by. The gateway turns
+    /// them, so no client compares times. Values are added at the end.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum AgeStep {
+        Unspecified = 0,
+        /// Seen now, or less than a minute ago.
+        Fresh = 1,
+        /// A minute old or more.
+        AMinute = 2,
+        /// Three minutes old or more.
+        ThreeMinutes = 3,
+        /// Older than the step before it lasts.
+        Older = 4,
+    }
+    impl AgeStep {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "AGE_STEP_UNSPECIFIED",
+                Self::Fresh => "FRESH",
+                Self::AMinute => "A_MINUTE",
+                Self::ThreeMinutes => "THREE_MINUTES",
+                Self::Older => "OLDER",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "AGE_STEP_UNSPECIFIED" => Some(Self::Unspecified),
+                "FRESH" => Some(Self::Fresh),
+                "A_MINUTE" => Some(Self::AMinute),
+                "THREE_MINUTES" => Some(Self::ThreeMinutes),
+                "OLDER" => Some(Self::Older),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for RememberedContact {
+const NAME: &'static str = "RememberedContact";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.RememberedContact".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.RememberedContact".into() }}
 /// One 32x32x32 chunk of terrain, as materials.
 ///
 /// THE PAYLOAD FREEZES TWO FACTS OF THE SIM, so both are written out here and a
@@ -3373,7 +4402,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetViewResponse".i
 ///      33  bedrock
 ///
 ///     And a buried cable (S4's slice 3), by the seat that laid it. A seat is
-///     sent only its own: another seat's is drawn as the map made that voxel,
+///     sent only its own: another seat's is drawn as the ground it lies in,
 ///     which the gateway's fog does wherever the seat looks:
 ///
 ///      34  cable, seat 0                     36  cable, seat 2
@@ -3384,6 +4413,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetViewResponse".i
 ///     which is what lets a material be added without breaking a client built
 ///     against this list, and what leaves room for a future "not seen" value if
 ///     the owner ever fogs generated terrain.
+///
+/// 3. AS THE VIEWER KNOWS IT. A seat is sent a column it sees now as it stands,
+///     from its open face up, and any other as it was last told the column stood:
+///     its height, what its top is made of and, for a wall, what it stands on
+///     (M7's `sense2-ground`; docs/design/sensing.md, section 5). A column it was
+///     told nothing of is as the map made it. Its own walls and cables are drawn
+///     as they stand, wherever they are.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ViewChunk {
     /// The chunk's lowest voxel on each axis. This is the chunk's key: a client
@@ -3410,7 +4446,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ViewChunk".into() 
 /// decisions-log item 144 (11) (the register's S2-11): in live vision, its
 /// kind, position, heading and exact HP. This list is live vision only (an id
 /// absent from it is gone or no longer visible), so a remembered asset is not
-/// here: its age is BeaconSummary.sighting_age_ms. Power state, build progress
+/// here: it is in GetViewResponse.remembered. Power state, build progress
 /// and a sphere's radius are never shown for another seat's asset (the owner's
 /// "Own seat only", decisions-log item 168 (11)); a spectator holding
 /// `spectate.nofog` is shown them on every asset.
@@ -3428,7 +4464,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ViewChunk".into() 
 /// when that seat's settings do and the voxels seen do not; what a viewer can
 /// still infer is what it sees: a wall crumble, grow or split, and how many
 /// separate walls it sees.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ViewEntity {
     /// OPAQUE, and scoped to the viewer this answer was built for. A seat's own
     /// beacon is `b_NN`, which is already public through list_beacons and is what
@@ -3579,25 +4615,30 @@ pub struct ViewEntity {
     /// its link down (decisions-log item 288).
     #[prost(message, optional, tag="25")]
     pub cut_at: ::core::option::Option<super::super::v1::Voxel>,
-    /// On a unit: the Stakes, by this viewer's names, whose machines hold a mark
-    /// of it now (S4's slice 3; holdfast.md, section 4): a mark is a report the
-    /// seat's network carries, which the client draws as a line from each Stake
-    /// to the unit. Told only to the seat whose marks they are, and to a
-    /// spectator with no fog. Empty on a unit nobody's marks name, and on
-    /// everything else.
+    /// On a unit, a structure or a beacon: the Stakes, by this viewer's names,
+    /// whose machines hold a mark of it now (S4's slice 3; holdfast.md, section
+    /// 4; the last two from M7's `sense2-seen`, as docs/design/sensing.md,
+    /// section 4.1, lets one be marked): a mark is a report the seat's network
+    /// carries, which the client draws as a line from each Stake to the contact.
+    /// Told only to the seat whose marks they are, and to a spectator with no
+    /// fog; and to a seat never of a Stake that is itself out of touch, in a Push
+    /// or a Lull, since that is no news it has had, but in the test switch's view.
+    /// Empty on one nobody's marks name, a ruin included, and on everything
+    /// else. A marked contact out of sight is in GetViewResponse.remembered.
     #[prost(string, repeated, tag="26")]
     pub marked_by: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// On an armed unit, structure or core this viewer is sent, in a Push: true
     /// when its weapon fired since this viewer's last complete listing of
     /// entities, at a tick when its sensors covered the gun's place as the tick
-    /// settled (the test a world event's witnesses are stamped by), or to a
-    /// viewer that owns the gun or whose fog is lifted when it is told, as a
-    /// world line is read (decisions-log item 289, which replaced item 283's
-    /// window). A spectator with no fog is told every shot; a spectator with fog
-    /// and the admin, none. So a client hears each shot of a gun it saw fire,
-    /// however it timed its listings. A viewer's first listing carries none. Several shots between two listings are one. Absent
-    /// in every phase but a Push, on an asset with no weapon, and on everything
-    /// else; the gateway never writes it false.
+    /// settled (the test a world event's witnesses are stamped by) or when the gun
+    /// was its own and in touch (M7's `sense2-push`), or to a viewer whose fog is
+    /// lifted when it is told, as a world line is read (decisions-log item 289,
+    /// which replaced item 283's window). A spectator with no fog is told every
+    /// shot; a spectator with fog and the admin, none. So a client hears each shot
+    /// of a gun it saw fire, however it timed its listings. A viewer's first
+    /// listing carries none. Several shots between two listings are one. Absent in
+    /// every phase but a Push, on an asset with no weapon, and on everything else;
+    /// the gateway never writes it false.
     #[prost(bool, optional, tag="27")]
     pub fired: ::core::option::Option<bool>,
     /// A gun with no arc, its reach in whole voxels: its weapon's range from
@@ -3617,6 +4658,109 @@ pub struct ViewEntity {
     /// Set exactly where `reach_voxels` is set on such a gun; unset elsewhere.
     #[prost(uint32, optional, tag="29")]
     pub blast_voxels: ::core::option::Option<u32>,
+    /// On a beacon whose record holds an underwrite: it is a guarantor (M4,
+    /// surety; holdfast.md, section 7), so every entered Stake of its seat
+    /// inside its holding with no hand vouch of its own has Vouched in force.
+    /// Told only to the beacon's own seat, and to a spectator with no fog, as
+    /// `pressed` is: an enemy is told the grade in force and nothing else of a
+    /// Stake's trust. Unset on everything else; the gateway never writes it
+    /// false.
+    #[prost(bool, optional, tag="30")]
+    pub underwritten: ::core::option::Option<bool>,
+    /// On a ward (M4, surety): the guarantors, by this viewer's names, whose
+    /// holdings cover the beacon as the sim worked them out at the last tick's
+    /// end, so a client draws the ward's badge and a line to each, which it
+    /// never computes. The ward's `grade` is VOUCHED through them, and falls on
+    /// the tick after the last of them is gone. Told only to the beacon's own
+    /// seat, and to a spectator with no fog. Empty on a Stake vouched by hand,
+    /// on one no guarantor covers, and on everything else.
+    #[prost(string, repeated, tag="31")]
+    pub guarantors: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// On a Stake of the viewer's own seat that studies (M5's `study4`;
+    /// `study.md` section 3.3): one that holds a bench, or at which a finished
+    /// House of its seat's stands whose bench the next tick's study pass opens.
+    /// Its study as the world stood at the last tick's end, the facts the
+    /// House's panel draws, each witness on its own line, which a client never
+    /// computes. Told only to the beacon's own seat, and to a spectator with no
+    /// fog, as `underwritten` is. Unset on a Stake that studies nothing, and on
+    /// everything else.
+    #[prost(message, optional, tag="32")]
+    pub study: ::core::option::Option<StakeStudy>,
+    /// On a Proving House: the line it studies. Told only to the House's own
+    /// seat, and to a spectator with no fog, as a Stake's `study` is. Unset on
+    /// everything else.
+    #[prost(enumeration="super::super::v1::build_target::Line", tag="33")]
+    pub line: i32,
+    /// On a beacon: true while the Stake is in doubt (M6's `tamp4a`;
+    /// `study.md`, section 3.4): something marked it, and its own commander has
+    /// not scanned it since. Told only to the beacon's own seat, and to a
+    /// spectator with no fog, as `BeaconSummary.in_doubt` is told to its own
+    /// seat: an enemy is never told. Unset on everything else; the gateway never
+    /// writes it false.
+    #[prost(bool, optional, tag="34")]
+    pub in_doubt: ::core::option::Option<bool>,
+    /// On a gun, and on a core for its own gun: true while a commander's work
+    /// has left it stripped (M6's `tamp4a`; `study.md`, section 3.5), so it runs
+    /// its kind's basic rote and not the one its Stake installed, until its own
+    /// commander installs a rote for its kind there or scans the Stake. Told
+    /// only to its own seat, and to a spectator with no fog: the toucher learns
+    /// of its own work from the feed and the recap. Unset on everything else;
+    /// the gateway never writes it false.
+    #[prost(bool, optional, tag="35")]
+    pub stripped: ::core::option::Option<bool>,
+    /// On an entity `marked_by` names a Stake for: true while every Stake it names
+    /// is in doubt (M6's `tamp4a`; `study.md`, section 3.7), so the marked
+    /// contact is unconfirmed and no card fires on the mark; a gun still fires on
+    /// what its own sensor finds. Told where `marked_by` is told. Unset on
+    /// everything else; the gateway never writes it false.
+    #[prost(bool, optional, tag="36")]
+    pub unconfirmed: ::core::option::Option<bool>,
+    /// On a commander at work on another seat's gun or key-core (M6's `tamp4a`;
+    /// `study.md`, section 3.5): where it stands to it, and how long is left.
+    /// Told only to the commander's own seat, and to a spectator with no fog. A
+    /// seat whose sensors see a hand at a Stake of its own not already in doubt
+    /// is told by `marked_against` on its feed, with the place and whose
+    /// commander it was, and never how much of the work is left. Unset on
+    /// everything else.
+    #[prost(message, optional, tag="37")]
+    pub hand_work: ::core::option::Option<HandWork>,
+    /// True on a thing this view shows and the seat has not been told: only in a
+    /// Push, only while the test switch `set_unreported_view` is on, and only in
+    /// the view that switch changes (M7's `sense2-push`; docs/design/sensing.md,
+    /// section 7). On a thing of the seat's own, it is out of touch and drawn as
+    /// it stands; on any other, only a sensor out of touch sees it; on a cable,
+    /// only such a sensor sees where it is cut; on a wall, one of its voxels.
+    /// The gateway never writes it false.
+    #[prost(bool, optional, tag="38")]
+    pub unreported: ::core::option::Option<bool>,
+    /// On a unit, a structure or a Stake of the viewer's own seat that is out of
+    /// touch, while no sensor that tells the seat sees it: how long ago its last
+    /// report was, in game milliseconds, always above 0 (M7's `sense2-push`;
+    /// docs/design/sensing.md, section 7). Only outside a Lull, where a seat
+    /// knows all its own. The entity stands where it was reported, as the kind of
+    /// thing it is, and carries nothing of how it is now: `hp`, a unit's
+    /// `heading`, a Stake's sphere, study and surety, `building`, `stripped`,
+    /// `in_doubt` and `fired` are all unset; a Stake's `grade` is the one its
+    /// pressed record holds, which only the seat's own commander writes, as is a
+    /// Sentry's `heading`; and a structure's age is its Stake's, or the time since
+    /// it was raised where that is less. One that has fallen where its seat
+    /// cannot know is still listed so, and nothing here says that it fell. The
+    /// seat's commander never carries it. Unset on everything else.
+    #[prost(int32, optional, tag="39")]
+    pub last_report_age_ms: ::core::option::Option<i32>,
+    /// How old `last_report_age_ms` is, as a client draws it: set exactly where
+    /// that is (M7's `sense2-seen`).
+    #[prost(enumeration="remembered_contact::AgeStep", tag="40")]
+    pub age_step: i32,
+    /// On a unit of the viewer's own seat, in a Lull, that is out and has not
+    /// reported: how long ago it last stood at a Stake that speaks for its seat,
+    /// in game milliseconds, always above 0 (M7's `sense2-seen`). These are the
+    /// units `GetBriefingResponse.units_out` counts, timed as it times them. It is
+    /// drawn as it stands, since in a Lull a seat knows its own; what it has seen
+    /// is not known until it is back. Unset on a unit at such a Stake, on the
+    /// seat's commander, in every other phase, and on everything else.
+    #[prost(int32, optional, tag="41")]
+    pub out_ms: ::core::option::Option<i32>,
 }
 /// Nested message and enum types in `ViewEntity`.
 pub mod view_entity {
@@ -3899,6 +5043,39 @@ impl ::prost::Name for ReportHostClockResponse {
 const NAME: &'static str = "ReportHostClockResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ReportHostClockResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ReportHostClockResponse".into() }}
+/// Turn the Push view's test switch on or off (M7's `sense2-push`;
+/// docs/design/sensing.md, section 7).
+///
+/// While it is on, the view a Push sends under the seat token the host minted
+/// for its own client also carries what every sensor of that seat's sees as it
+/// happens, each thing the seat was not told marked `ViewEntity.unreported`,
+/// and draws the seat's own things as they stand. It changes no other answer to
+/// anybody, nothing a machine knows, and nothing that is hashed or saved. Each
+/// call is audited with what it set. It reads nothing of any seat.
+///
+/// NOT_FOUND where the host was not started with the switch. It may be set in
+/// any phase, and shows only in a Push.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetUnreportedViewRequest {
+    /// Whether it is to be on. INVALID_ARGUMENT when it is left out, so that a
+    /// call that forgot it turns nothing off.
+    #[prost(bool, optional, tag="1")]
+    pub on: ::core::option::Option<bool>,
+}
+impl ::prost::Name for SetUnreportedViewRequest {
+const NAME: &'static str = "SetUnreportedViewRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SetUnreportedViewRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SetUnreportedViewRequest".into() }}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetUnreportedViewResponse {
+    /// Whether it is on now.
+    #[prost(bool, tag="1")]
+    pub on: bool,
+}
+impl ::prost::Name for SetUnreportedViewResponse {
+const NAME: &'static str = "SetUnreportedViewResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SetUnreportedViewResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SetUnreportedViewResponse".into() }}
 // =============================================================================
 // Scopes
 // =============================================================================
@@ -4005,6 +5182,18 @@ pub enum Method {
     /// a file that exists. Like `save_notes`, it changes nothing in the match.
     /// PHASE_CLOSED outside a Lull, as the planning methods are.
     SaveRote = 11,
+    /// "save_doctrine" — the calling seat's own Steward, the doctrine it advises
+    /// by now, written to the player's own library under a new name and title
+    /// the player gives, for a later match's lobby to offer as that seat's
+    /// Steward (M4, "your own Steward"; docs/design/s4-plan.md section 8.6). As
+    /// `save_rote`: the player's library is a folder beside the private match
+    /// cache, never the shipped `library/`, and only the lobby's host keeps one;
+    /// there, only the seat played at this machine may save to it; written as
+    /// one `gp.v1.Doctrine`, never over a file that exists. It changes nothing in
+    /// the match: the Steward advises on under the name the match recorded.
+    /// PHASE_CLOSED outside a Lull, as the planning methods are. The seat's own
+    /// only: no advisor's token calls it.
+    SaveDoctrine = 12,
     // --- Knowledge -----------------------------------------------------------
 
     /// "get_briefing" — the main one. Carries the notebook, the seat's displayed
@@ -4133,6 +5322,43 @@ pub enum Method {
     /// world and steps nothing (AGENTS.md section 3 rule 2). The calling seat's
     /// own Sentries only.
     ComposeTurnSentry = 66,
+    /// "compose_tamper" — the visit that strips an enemy's gun or its whole
+    /// Stake, from one map click on it (M6's `tamp4a`; docs/design/study.md,
+    /// section 3.5): the enemy Stake the visit names and the `tamper` row. It
+    /// answers from what the calling seat itself has seen, in sight now or
+    /// remembered, and from nothing else. PHASE_CLOSED outside a Lull; it reads
+    /// the frozen planning world and steps nothing (AGENTS.md section 3 rule 2).
+    ComposeTamper = 72,
+    /// "get_steward_draft" — the round the calling seat's own Steward drafted
+    /// for it this Lull: a whole playbook, and for each part of it the JSON
+    /// Pointer of the part, the doctrine card that wrote it and one sentence of
+    /// why (M4, "your own Steward"; docs/design/s4-plan.md section 8.6). Advice
+    /// and never an order: nothing seals a draft, and a seat seals what it
+    /// submits. NOT_FOUND when its Steward drafted nothing this Lull. Not
+    /// "get_draft", which is one of the seat's own saved drafts. PHASE_CLOSED
+    /// outside a Lull, as the planning methods are. The seat's own only: no
+    /// advisor's token reads it.
+    GetStewardDraft = 67,
+    /// "get_steward" — the calling seat's own Steward: the doctrine it advises by
+    /// now, as text, and its cards as the rule list draws them, each with the
+    /// pointers a click's JSON Patch names (M4, "your own Steward"; s4-plan.md
+    /// section 8.6). NOT_FOUND for a seat no Steward advises by a doctrine.
+    /// PHASE_CLOSED outside a Lull, as the planning methods are. The seat's own
+    /// only: no advisor's token reads it.
+    GetSteward = 68,
+    /// "patch_doctrine" — one JSON Patch to the calling seat's own Steward's
+    /// doctrine, as `patch_plan` takes one for a playbook: the Steward advises by
+    /// the patched doctrine from its next draft on, the match's save records it
+    /// at the next boundary, and the answer is `get_steward`'s with the patch
+    /// that undoes this one. Unlike `patch_plan`, the gateway holds the text:
+    /// the Steward is the seat's, as its notebook is. A patch the doctrine's
+    /// check refuses (`pharmakos_proto::doctrine::check`), or one that changes
+    /// the doctrine's `id` (the name the match recorded it under;
+    /// `save_doctrine` gives a new one), changes nothing and is
+    /// INVALID_ARGUMENT, with words that name the card. NOT_FOUND and
+    /// PHASE_CLOSED as `get_steward`. The seat's own only: no advisor's token
+    /// calls it.
+    PatchDoctrine = 69,
     // --- Commit --------------------------------------------------------------
 
     /// "submit_plan" — always runs FULL. The latest verified submission replaces
@@ -4154,11 +5380,11 @@ pub enum Method {
     GetView = 71,
     // --- Match control -------------------------------------------------------
     //
-    // The four methods the local lobby drives the match with. `admin` covers
-    // lobby and match control (spec section 12) and can never read another
-    // seat's playbooks, drafts or knowledge, so none of these four reports
-    // anything about a seat beyond the one aggregate bit `report_host_clock`
-    // answers.
+    // The four methods the local lobby drives the match with, and the test
+    // switch of `get_view`. `admin` covers lobby and match control (spec section
+    // 12) and can never read another seat's playbooks, drafts or knowledge, so
+    // none of these five reports anything about a seat beyond the one aggregate
+    // bit `report_host_clock` answers.
     //
     // GAME MILLISECONDS ONLY. No tick and no state hash reaches the wire, here
     // or anywhere else: this file's transport note has said "times are game
@@ -4177,6 +5403,11 @@ pub enum Method {
     /// "report_host_clock" — the host's own clock, reported to a gateway that
     /// has none. Valid in every phase that consumes no sim tick.
     ReportHostClock = 93,
+    /// "set_unreported_view" — turn the Push view's test switch on or off (M7's
+    /// `sense2-push`; docs/design/sensing.md, section 7). NOT_FOUND in a match
+    /// whose host was not started with the switch, which every match the lobby
+    /// starts is.
+    SetUnreportedView = 94,
 }
 impl Method {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4190,6 +5421,7 @@ impl Method {
             Self::WaitFor => "METHOD_WAIT_FOR",
             Self::SaveNotes => "METHOD_SAVE_NOTES",
             Self::SaveRote => "METHOD_SAVE_ROTE",
+            Self::SaveDoctrine => "METHOD_SAVE_DOCTRINE",
             Self::GetBriefing => "METHOD_GET_BRIEFING",
             Self::GetRecap => "METHOD_GET_RECAP",
             Self::ListBeacons => "METHOD_LIST_BEACONS",
@@ -4219,6 +5451,10 @@ impl Method {
             Self::ComposeBuildTarget => "METHOD_COMPOSE_BUILD_TARGET",
             Self::ComposeRecycleStructure => "METHOD_COMPOSE_RECYCLE_STRUCTURE",
             Self::ComposeTurnSentry => "METHOD_COMPOSE_TURN_SENTRY",
+            Self::ComposeTamper => "METHOD_COMPOSE_TAMPER",
+            Self::GetStewardDraft => "METHOD_GET_STEWARD_DRAFT",
+            Self::GetSteward => "METHOD_GET_STEWARD",
+            Self::PatchDoctrine => "METHOD_PATCH_DOCTRINE",
             Self::SubmitPlan => "METHOD_SUBMIT_PLAN",
             Self::SetReady => "METHOD_SET_READY",
             Self::GetSegmentFeed => "METHOD_GET_SEGMENT_FEED",
@@ -4227,6 +5463,7 @@ impl Method {
             Self::AdvancePush => "METHOD_ADVANCE_PUSH",
             Self::EndRecap => "METHOD_END_RECAP",
             Self::ReportHostClock => "METHOD_REPORT_HOST_CLOCK",
+            Self::SetUnreportedView => "METHOD_SET_UNREPORTED_VIEW",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4237,6 +5474,7 @@ impl Method {
             "METHOD_WAIT_FOR" => Some(Self::WaitFor),
             "METHOD_SAVE_NOTES" => Some(Self::SaveNotes),
             "METHOD_SAVE_ROTE" => Some(Self::SaveRote),
+            "METHOD_SAVE_DOCTRINE" => Some(Self::SaveDoctrine),
             "METHOD_GET_BRIEFING" => Some(Self::GetBriefing),
             "METHOD_GET_RECAP" => Some(Self::GetRecap),
             "METHOD_LIST_BEACONS" => Some(Self::ListBeacons),
@@ -4266,6 +5504,10 @@ impl Method {
             "METHOD_COMPOSE_BUILD_TARGET" => Some(Self::ComposeBuildTarget),
             "METHOD_COMPOSE_RECYCLE_STRUCTURE" => Some(Self::ComposeRecycleStructure),
             "METHOD_COMPOSE_TURN_SENTRY" => Some(Self::ComposeTurnSentry),
+            "METHOD_COMPOSE_TAMPER" => Some(Self::ComposeTamper),
+            "METHOD_GET_STEWARD_DRAFT" => Some(Self::GetStewardDraft),
+            "METHOD_GET_STEWARD" => Some(Self::GetSteward),
+            "METHOD_PATCH_DOCTRINE" => Some(Self::PatchDoctrine),
             "METHOD_SUBMIT_PLAN" => Some(Self::SubmitPlan),
             "METHOD_SET_READY" => Some(Self::SetReady),
             "METHOD_GET_SEGMENT_FEED" => Some(Self::GetSegmentFeed),
@@ -4274,6 +5516,7 @@ impl Method {
             "METHOD_ADVANCE_PUSH" => Some(Self::AdvancePush),
             "METHOD_END_RECAP" => Some(Self::EndRecap),
             "METHOD_REPORT_HOST_CLOCK" => Some(Self::ReportHostClock),
+            "METHOD_SET_UNREPORTED_VIEW" => Some(Self::SetUnreportedView),
             _ => None,
         }
     }
@@ -4309,6 +5552,55 @@ impl Preset {
             "PRESET_UNSPECIFIED" => Some(Self::Unspecified),
             "CUSTOM" => Some(Self::Custom),
             "PROBATION" => Some(Self::Probation),
+            _ => None,
+        }
+    }
+}
+/// What holds a word back from the calling seat (M5's `study2`; decisions-log
+/// item 290 (1): every card word sits behind three locks, the level, the
+/// grade in force and whether the seat holds it; `study.md` section 3.1):
+/// the kind beside every `locked` sentence, so a client greys an entry or a
+/// value with its reason and tells the locks apart without reading the
+/// sentence. On the JSON-RPC wire lower case (decisions-log item 80):
+/// "stage", "not_here", "licence", "alg".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum Lock {
+    /// Open: left out.
+    Unspecified = 0,
+    /// The schema does not hold the word yet: "from S6".
+    Stage = 1,
+    /// The slot never takes the word: the verifier's own sentence for the code
+    /// that refuses it there (`E0009`, `E0010`, `E0028`).
+    NotHere = 2,
+    /// A Ledger licence the seat does not hold: the Resonance Spire's.
+    Licence = 3,
+    /// An alg the seat does not hold: the Ledger grants it on a line of study,
+    /// at a settlement, and never takes it back in a match.
+    Alg = 4,
+}
+impl Lock {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "LOCK_UNSPECIFIED",
+            Self::Stage => "LOCK_STAGE",
+            Self::NotHere => "LOCK_NOT_HERE",
+            Self::Licence => "LOCK_LICENCE",
+            Self::Alg => "LOCK_ALG",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "LOCK_UNSPECIFIED" => Some(Self::Unspecified),
+            "LOCK_STAGE" => Some(Self::Stage),
+            "LOCK_NOT_HERE" => Some(Self::NotHere),
+            "LOCK_LICENCE" => Some(Self::Licence),
+            "LOCK_ALG" => Some(Self::Alg),
             _ => None,
         }
     }

@@ -54,7 +54,7 @@ const OTHER_MEANINGS: &[(&str, &str, usize, &str)] = &[
     (
         "vista.gd",
         "cable",
-        11,
+        17,
         "the view's CABLE entity kind and the line it carries (`cable_ends`, `whole`, `cut_at`), drawn as sent (decisions-log item 269), not the blueprint pick",
     ),
     (

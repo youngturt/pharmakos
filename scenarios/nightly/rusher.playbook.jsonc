@@ -18,7 +18,7 @@
 // core. Since S2's `atk2` (decisions-log item 150 (2)) an Attack target may
 // be `nearest` with the filter `side: ENEMY_KNOWN`: the sim chooses the
 // beacon when the force is ready to launch, the nearest enemy beacon the
-// seat has seen inside `verifier.reach_memory_ms`, nearest the staging point,
+// seat knows of (of any age since M7's `reach1`), nearest the staging point,
 // ties to the lowest id, and holds the force, counted, while the seat knows
 // none (the verifier says so with W0709 and still qualifies the file). When
 // that beacon falls, `retarget: NEAREST_KNOWN` takes the next nearest one
@@ -30,7 +30,12 @@
 //
 // The seat comes to know an enemy beacon through a Survey beacon placed
 // first, whose two scouts visit the eight columns from which a scout sees
-// any core the map generator can place (S2's `rush`). Measured over all twenty seeds of seeds.txt, from the
+// any core the map generator can place (S2's `rush`). Since M7's `sense1b`
+// a Stake's raiders launch on what their own Stake's group knows, so the
+// commander carries the scouts' news from the Survey post to the rush post
+// (`fetch` and `deliver`), and on the file's own seed the raid launches in
+// round 3 from seat 0 and round 2 from seat 1; the twenty-seed figures that
+// follow were measured before it. Measured over all twenty seeds of seeds.txt, from the
 // seat each seed gives the arm: the raid launches in round 2 on every seed,
 // between ticks 4 768 and 5 792 (round 2 opens at tick 3 600). Without the
 // scouts it launched on none; with one scout, in round 3 on four seeds.
@@ -70,6 +75,14 @@
             ],
             "scout_count": 2}}}},
         "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},
+      // The commander carries the scouts' news (M7's `sense1b`): a Stake's
+      // raiders launch on what its own group knows, and a post the seat
+      // never cables keeps its scouts' reports to itself. So the commander
+      // walks to the Survey post, is handed what its group knows as it
+      // leaves, and tells it at the rush post below. Skipped while the seat
+      // has no Survey beacon.
+      {"label": "fetch", "move": {"to": {"beacon_anchor": {"nearest": {"filter": {"mandate": "SURVEY"}}}}},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},
       // The rush post, at HIGH priority, beside the core. Two raiders launch
       // together and fight on until the attack is over (no retreat is
       // written). Skipped once the seat has an Attack beacon.
@@ -84,6 +97,11 @@
             "after_action": "REGROUP_AT_STAGING",
             "breach_allowed": true,
             "waves": 1}}}},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},
+      // The news delivered: in the round the rush post is placed the
+      // commander is there already, and every round after, this walk takes
+      // it there. Skipped while the seat has no Attack beacon.
+      {"label": "deliver", "move": {"to": {"beacon_anchor": {"nearest": {"filter": {"mandate": "ATTACK"}}}}},
         "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},
       // Only as much economy as the raiders need: a generator on the nearest
       // free vent while the grid has under 4 kW to spare.

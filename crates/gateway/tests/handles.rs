@@ -51,9 +51,11 @@ use support::{
     workspace_root,
 };
 
-/// Five minutes a round: long enough for a Survey beacon to be placed, field
-/// its scout, and for the scout to walk the length of the map and look.
-const SEGMENT_MS: i32 = 300_000;
+/// Eight minutes a round, the longest a Push runs: long enough for a Survey
+/// beacon to be placed, field its scout, and for the scout to walk the length
+/// of the map, look, and walk home with what it saw, which since M7's
+/// `sense1b` is how the seat learns it. Five minutes served until then.
+const SEGMENT_MS: i32 = 480_000;
 
 /// Three rounds; the save is taken at round 3's Lull.
 const ROUNDS: u32 = 3;
@@ -67,7 +69,10 @@ const MOST_HANDLES: u32 = 32;
 /// Round 1, seat 0: a Survey beacon whose probe area sits west of seat 1's
 /// outpost (at x 337, y 350), within a scout's sight of it and out of its
 /// sight of seat 1's core (near x 357, y 357): 20 voxels from the one and
-/// over 40 from the other.
+/// over 40 from the other. The commander holds at the post: the post is not
+/// cabled to the core, so since M7's `sense1b` the scout's news, told to the
+/// post's group, reaches the seat through the commander standing by it as
+/// the Push closes. Round 2's post the same.
 ///
 /// `survey-finds-the-enemy`'s own playbook served here until rules revision
 /// 8: its strip, at x 337, is 24 voxels from the core, out of a scout's
@@ -86,7 +91,7 @@ const ROUND_1_SEAT_0: &str = r#"// Watch the outpost from the west.
         "scout_count": 1}}}},
     "on_fail": {"action": "ABORT_ROUTE"}}
  ], "handlers": []},
- "fallback": {"hold": {"at": {"safest": {}}}}}
+ "fallback": {"hold": {"at": {"voxel": {"x": 360, "y": 30, "z": 36}}}}}
 "#;
 
 /// Round 1, seat 1: an outpost beacon inside its core's sphere.
@@ -106,7 +111,7 @@ const ROUND_2_SEAT_0: &str = r#"// Look at the enemy core.
         "scout_count": 1}}}},
     "on_fail": {"action": "ABORT_ROUTE"}}
  ], "handlers": []},
- "fallback": {"hold": {"at": {"safest": {}}}}}
+ "fallback": {"hold": {"at": {"voxel": {"x": 350, "y": 30, "z": 36}}}}}
 "#;
 
 /// Round 2, seat 0: an Attack aimed at the beacon the seat calls `e_01`,

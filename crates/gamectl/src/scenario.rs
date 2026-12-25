@@ -144,6 +144,7 @@ const TOP_LEVEL_KEYS: &[&str] = &[
     "rules",
     "round_limit",
     "segment_lengths_ms",
+    "first_round",
     "seats",
     "segments",
     "assertions",
@@ -286,6 +287,12 @@ pub struct Scenario {
     /// Every segment's length is its round's in this list: its own entry, and
     /// past the end the last one.
     pub segment_lengths_ms: Vec<i32>,
+    /// The first round's match setting, the lobby's third
+    /// (`MatchSettings::first_round`): the `first_round` key, one of
+    /// `cold_start`, `home_vouched` and `warm_start`, or `None` for the rules
+    /// table's default (`match.first_round`), which every chain committed
+    /// before the key existed was produced with.
+    pub first_round: Option<pharmakos_sim::holdfast::FirstRound>,
     /// One to three seats, in seat order.
     pub seats: Vec<Seat>,
     /// One or more segments, in order.
@@ -514,6 +521,7 @@ fn read(
     check_sealed_rounds(root, &seats, segments.len(), problems);
     let round_limit = read_match_settings(json, segments.len(), problems);
     let segment_lengths_ms = read_ladder(json, &segments, problems);
+    let first_round = read_first_round(json, problems);
     let assertions = read_assertions(root, json, home, problems);
 
     Some(Scenario {
@@ -525,6 +533,7 @@ fn read(
         rules,
         round_limit,
         segment_lengths_ms: segment_lengths_ms?,
+        first_round,
         seats,
         segments,
         assertions,
@@ -926,9 +935,10 @@ fn seat_doctrine(
                 | Refusal::NotAPlaybook
                 | Refusal::NotARote
                 | Refusal::RoteNamedOtherwise => "is not one doctrine this build reads",
-                Refusal::Unreadable | Refusal::RoteIdTaken | Refusal::OverTheCount => {
-                    "could not be read"
-                }
+                Refusal::Unreadable
+                | Refusal::RoteIdTaken
+                | Refusal::DoctrineIdTaken
+                | Refusal::OverTheCount => "could not be read",
             };
             problems.at(pointer, format!("`{named}` {why}"));
             return None;
@@ -938,21 +948,21 @@ fn seat_doctrine(
     let Ok((shipped, _refused)) = pharmakos_plan_core::library::rotes(&root.join("library")) else {
         problems.at(
             pointer,
-            format!("the library's rotes could not be read to check `{named}`'s Sentry"),
+            format!("the library's rotes could not be read to check `{named}`'s rotes"),
         );
         return None;
     };
     let mut unlisted = false;
-    for rote in steward.sentry_rotes() {
+    for (machine, rote) in steward.rotes() {
         if !shipped
             .iter()
-            .any(|listed| listed.id == rote && listed.machine == "sentry")
+            .any(|listed| listed.id == rote && listed.machine == machine)
         {
             problems.at(
                 pointer,
                 format!(
-                    "`{named}`'s Sentry names the rote `{}`, which the library does not ship \
-                     for the Sentry",
+                    "`{named}` names the rote `{}` for the machine `{machine}`, which the \
+                     library does not ship for it",
                     pharmakos_proto::json::grammar::escaped(rote)
                 ),
             );
@@ -1074,6 +1084,30 @@ fn read_match_settings(json: &Json, segments: usize, problems: &mut Problems) ->
         );
     }
     round_limit.unwrap_or(default_limit)
+}
+
+/// `first_round`, the match setting a scenario may name beside `round_limit`
+/// and `segment_lengths_ms` (decisions-log item 332): optional, and absent
+/// the rules table's own default, so adding the key moved no chain. The play
+/// harness measures the time to the first alg under each setting with it
+/// (`study.md`, section 7).
+fn read_first_round(
+    json: &Json,
+    problems: &mut Problems,
+) -> Option<pharmakos_sim::holdfast::FirstRound> {
+    let value = json.get("first_round")?;
+    let named = match value {
+        Json::String(name) => pharmakos_sim::holdfast::FirstRound::of_name(name),
+        _ => None,
+    };
+    if named.is_none() {
+        problems.at(
+            "/first_round",
+            "optional, but when present it is the first round's match setting: \"cold_start\", \
+             \"home_vouched\" or \"warm_start\"",
+        );
+    }
+    named
 }
 
 fn read_assertions(
@@ -1436,7 +1470,8 @@ fn check_folder(root: &Path, pointer: &str, relative: &str, problems: &mut Probl
 mod tests {
     use super::{
         ASSERTIONS, Json, MAX_SEGMENT_MS, Problems, RESERVED_ASSERTIONS, TOP_LEVEL_KEYS,
-        leaves_the_repository, parse_seed, read_match_settings, read_segments, ticks_of,
+        leaves_the_repository, parse_seed, read_first_round, read_match_settings, read_segments,
+        ticks_of,
     };
 
     /// The path rule's shared cases: `xtask`'s reader runs the same file
@@ -1545,6 +1580,37 @@ mod tests {
             let mut problems = Problems(Vec::new());
             let _ = read_match_settings(&object(text), 3, &mut problems);
             assert_eq!(pointers(&problems), vec![pointer], "{text}");
+        }
+    }
+
+    /// The first round's match setting (decisions-log item 332): absent, the
+    /// rules table's own; named, the setting; anything else refused with its
+    /// pointer, as xtask's reader refuses it.
+    #[test]
+    fn first_round_is_read_by_its_setting_name() {
+        use pharmakos_sim::holdfast::FirstRound;
+        let mut problems = Problems(Vec::new());
+        assert_eq!(read_first_round(&object("{}"), &mut problems), None);
+        for (name, setting) in [
+            ("cold_start", FirstRound::ColdStart),
+            ("home_vouched", FirstRound::HomeVouched),
+            ("warm_start", FirstRound::WarmStart),
+        ] {
+            let text = format!(r#"{{"first_round": "{name}"}}"#);
+            assert_eq!(
+                read_first_round(&object(&text), &mut problems),
+                Some(setting)
+            );
+        }
+        assert!(problems.0.is_empty());
+        for text in [
+            r#"{"first_round": "COLD_START"}"#,
+            r#"{"first_round": 1}"#,
+            r#"{"first_round": "hot_start"}"#,
+        ] {
+            let mut problems = Problems(Vec::new());
+            assert_eq!(read_first_round(&object(text), &mut problems), None);
+            assert_eq!(pointers(&problems), vec!["/first_round"], "{text}");
         }
     }
 

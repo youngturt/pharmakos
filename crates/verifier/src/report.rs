@@ -1409,9 +1409,10 @@ mod tests {
         // The argument was cut, not the message: the template's own words after
         // the argument are whole.
         assert!(
-            second
-                .message
-                .ends_with("…` is a beacon this seat does not own."),
+            second.message.ends_with(
+                "…` is a beacon this seat does not own, and the one row that works there is \
+                     `tamper`."
+            ),
             "{}",
             second.message
         );

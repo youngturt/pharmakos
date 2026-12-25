@@ -55,7 +55,7 @@ impl<'w> Placement<'w> {
 
     /// The point a walker stands at on column `(x, y)`.
     pub(crate) fn standing(&self, x: i32, y: i32) -> Option<[Fx; 3]> {
-        self.world.ground().standing(x, y)
+        self.world.land().standing(x, y)
     }
 
     /// The units `seat` holds.
@@ -96,7 +96,7 @@ impl<'w> Placement<'w> {
     /// Whether a building stands on the column `(x, y)`, whoever's it is: the
     /// sim's own rule, one building to a column (decisions-log item 246).
     pub(crate) fn building_on(&self, x: i32, y: i32) -> bool {
-        self.world.ground().building_on(x, y)
+        self.world.land().building_on(x, y)
     }
 
     /// The seat's core, as the grid names it.
@@ -114,9 +114,9 @@ impl<'w> Placement<'w> {
         self.world.rotes().rows().len()
     }
 
-    /// The cards installed at `beacon` for `kind`.
-    pub(crate) fn rote_cards_at(&self, beacon: BeaconId, kind: StructureKind) -> usize {
-        self.world.rotes().installed(beacon, kind).count()
+    /// The cards installed at `beacon` for `machine`.
+    pub(crate) fn rote_cards_at(&self, beacon: BeaconId, machine: crate::rote::Machine) -> usize {
+        self.world.rotes().installed(beacon, machine).count()
     }
 
     /// The most cards the rote table holds.
@@ -142,10 +142,20 @@ impl<'w> Placement<'w> {
     pub(crate) fn install_rote(
         &mut self,
         beacon: BeaconId,
-        kind: StructureKind,
+        machine: crate::rote::Machine,
         cards: &[crate::rote::Card],
     ) -> Result<(), crate::rote::RoteRefusal> {
-        self.world.install_rote(beacon, kind, cards)
+        self.world.install_rote(beacon, machine, cards)
+    }
+
+    /// Grant `seat` `licence` as held from round 1, the lobby's round: `false`
+    /// when the seat holds it already or the table names no such licence.
+    pub(crate) fn grant_licence(
+        &mut self,
+        seat: SeatId,
+        licence: pharmakos_proto::gp::v1::Licence,
+    ) -> bool {
+        self.world.licences_mut().award(seat, licence, 1)
     }
 
     /// Fabricate a unit at a beacon, as a factory does.
@@ -155,6 +165,6 @@ impl<'w> Placement<'w> {
         beacon: BeaconId,
         kind: UnitKind,
     ) -> Option<UnitId> {
-        self.world.fabricate(seat, beacon, kind)
+        self.world.fabricate(seat, beacon, kind, false)
     }
 }

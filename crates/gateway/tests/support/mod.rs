@@ -480,12 +480,18 @@ pub fn sphere_radius(surface: &Surface) -> i32 {
     i32::try_from(raw).expect("a sphere radius that fits")
 }
 
-/// A solid voxel of `seat`'s core chunk **inside** its sphere, and one
-/// **outside** it -- so that one chunk is half seen, which is the case the fog
-/// rule is actually about.
+/// A solid voxel of `seat`'s core chunk the seat is **shown**, and one it is
+/// **not** -- so that one chunk is half seen, which is the case the fog rule
+/// is actually about.
 ///
 /// Both are chosen by walking the chunk the core stands in, so the pair is a
-/// fact of the generated map rather than an arithmetic guess about it.
+/// fact of the generated map rather than an arithmetic guess about it. Since
+/// lines of sight (M7's `sense1a`), a changed column is shown from its open
+/// face up when the seat is told of its ground (the sim's
+/// `World::told_ground_shown_from`): the shown voxel is the top solid voxel of a
+/// column inside the core's sphere whose ground the seat sees, the nearest
+/// the core but its own, and the unshown one lies under that face, ground
+/// nobody opened.
 #[must_use]
 pub fn seen_and_unseen_in_one_chunk(surface: &Surface, seat: u8) -> ([i32; 3], [i32; 3]) {
     let (_, centre) = core_beacon(surface, seat);
@@ -499,7 +505,7 @@ pub fn seen_and_unseen_in_one_chunk(surface: &Surface, seat: u8) -> ([i32; 3], [
         centre[2].div_euclid(edge).saturating_mul(edge),
     ];
 
-    let mut seen: Option<[i32; 3]> = None;
+    let mut seen: Option<([i32; 3], i32)> = None;
     let mut unseen: Option<[i32; 3]> = None;
     for dz in 0..edge {
         for dy in 0..edge {
@@ -521,17 +527,34 @@ pub fn seen_and_unseen_in_one_chunk(surface: &Surface, seat: u8) -> ([i32; 3], [
                     })
                     .sum::<i64>();
                 let r2 = i64::from(radius).saturating_mul(i64::from(radius));
-                if d2 <= r2 {
-                    seen = seen.or(Some(at));
-                } else {
+                let Some(floor) =
+                    host.world()
+                        .told_ground_shown_from(SeatId::new(seat), at[0], at[1])
+                else {
+                    continue;
+                };
+                let top = voxels.top_solid_z(at[0], at[1]);
+                // The shown one is the nearest the core, which sees it
+                // steeply, so it stays in sight when the voxel goes; a column
+                // seen at a grazing angle may drop out of the line as its top
+                // voxel goes, and is no fixture for "seen".
+                let flat = (at[0] - centre[0]).pow(2) + (at[1] - centre[1]).pow(2);
+                if d2 <= r2
+                    && top == Some(at[2])
+                    && (at[0], at[1]) != (centre[0], centre[1])
+                    && seen.is_none_or(|(_, nearest)| flat < nearest)
+                {
+                    seen = Some((at, flat));
+                } else if at[2] < floor {
                     unseen = unseen.or(Some(at));
                 }
             }
         }
     }
     (
-        seen.expect("a solid voxel inside the core's own sphere"),
-        unseen.expect("a solid voxel of the core's chunk outside its sphere"),
+        seen.map(|(at, _)| at)
+            .expect("a top solid voxel inside the core's own sphere, its ground seen"),
+        unseen.expect("a solid voxel of the core's chunk under a seen column's open face"),
     )
 }
 
@@ -729,10 +752,19 @@ pub fn edited(
     segment_ms: i32,
     edit: impl FnOnce(&mut pharmakos_sim::world::World),
 ) -> pharmakos_gateway::surface::Surface {
+    edited_from(&hosted(2, segment_ms, 3), segment_ms, edit)
+}
+
+/// [`edited`], from the world of a match a test has played, `from`, in its Lull, its Pushes of
+/// `segment_ms` too: a surface of its own, which holds nothing the other's seats were handed.
+pub fn edited_from(
+    from: &pharmakos_gateway::surface::Surface,
+    segment_ms: i32,
+    edit: impl FnOnce(&mut pharmakos_sim::world::World),
+) -> pharmakos_gateway::surface::Surface {
     use pharmakos_sim::runner::MatchSettings;
     use pharmakos_sim::tables::SeatId;
-    let opening = hosted(2, segment_ms, 3);
-    let mut world = opening.host().expect("hosted").world().clone();
+    let mut world = from.host().expect("hosted").world().clone();
     edit(&mut world);
     let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
         .expect("a world between ticks")

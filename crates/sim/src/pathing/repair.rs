@@ -48,7 +48,7 @@ pub struct RepairReport {
     pub dirty: u32,
     /// Clusters whose transition set was recomputed.
     pub transitions_rebuilt: u32,
-    /// Clusters whose intra edges were recomputed.
+    /// Clusters whose intra edges were searched for again.
     pub intra_rebuilt: u32,
     /// Clusters whose border edges were recomputed.
     pub inter_rebuilt: u32,
@@ -64,36 +64,6 @@ pub struct Repairer {
     transitions_flag: Vec<bool>,
     inter: Reserved<u16>,
     inter_flag: Vec<bool>,
-    repaired: Reserved<u16>,
-    /// How many times [`repair`] has run since [`Repairer::start_tick`]:
-    /// diagnostic, never hashed. The world settles its graph in one place a
-    /// tick (lane `settle`), and this is how a test holds it to that.
-    calls: Repairs,
-}
-
-/// How many times [`repair`] ran since [`Repairer::start_tick`], to the one
-/// distinction a test needs: none, once, or more than once. A state, not a
-/// count, so there is nothing to overflow.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Repairs {
-    /// Not since the tick opened.
-    #[default]
-    None,
-    /// Once: the world's one settle in the Voxels phase.
-    Once,
-    /// More than once: a tick loop that settles in a second place.
-    More,
-}
-
-impl Repairs {
-    /// The state after one more call.
-    #[must_use]
-    pub const fn and_one(self) -> Repairs {
-        match self {
-            Repairs::None => Repairs::Once,
-            Repairs::Once | Repairs::More => Repairs::More,
-        }
-    }
 }
 
 impl Repairer {
@@ -107,8 +77,6 @@ impl Repairer {
             transitions_flag: vec![false; clusters],
             inter: Reserved::with_capacity(clusters),
             inter_flag: vec![false; clusters],
-            repaired: Reserved::with_capacity(clusters),
-            calls: Repairs::None,
         }
     }
 
@@ -131,30 +99,6 @@ impl Repairer {
     pub fn is_dirty(&self) -> bool {
         !self.dirty.is_empty()
     }
-
-    /// The clusters the last repair rebuilt, ascending.
-    ///
-    /// The router reads it to re-arm the units it parked as sealed in: a walker
-    /// that could not reach its destination tries again exactly when the graph
-    /// it was refused by has changed, which is what keeps "sealed in" a state
-    /// rather than a repath loop (item 60).
-    #[must_use]
-    pub fn repaired(&self) -> &[u16] {
-        &self.repaired
-    }
-
-    /// How many times [`repair`] has run since the last
-    /// [`Repairer::start_tick`].
-    #[must_use]
-    pub const fn calls(&self) -> Repairs {
-        self.calls
-    }
-
-    /// Start counting [`repair`]'s calls afresh: the world calls it as each
-    /// tick opens.
-    pub const fn start_tick(&mut self) {
-        self.calls = Repairs::None;
-    }
 }
 
 /// Repair the graph for everything marked since the last call.
@@ -167,11 +111,11 @@ impl Repairer {
 /// # Errors
 ///
 /// [`Misfit`] for a scratch that does not serve `surface` and `clusters`
-/// ([`Scratch::serves`]), before anything is repaired: the marks stay, the
-/// graph is as it was, and the call is not counted, so the same repair in a
-/// scratch that serves does what this one would have. Repaired in a misfit
-/// scratch, a cluster would be left with no inner edges and empty fields
-/// marked whole, a graph that answers "no route" for ground that has one.
+/// ([`Scratch::serves`]), before anything is repaired: the marks stay and the
+/// graph is as it was, so the same repair in a scratch that serves does what
+/// this one would have. Repaired in a misfit scratch, a cluster would be left
+/// with no inner edges and empty fields marked whole, a graph that answers "no
+/// route" for ground that has one.
 pub fn repair(
     surface: &Surface,
     clusters: &mut Clusters,
@@ -184,29 +128,23 @@ pub fn repair(
     Ok(repair_served(surface, clusters, scratch, repairer))
 }
 
-/// [`repair`] in a scratch made with the graph it repairs: the world's own
-/// (`crate::pathing::graph_for` makes the two together, and a restore
-/// rebuilds the graph in the same scratch), which is why a tick's one settle
-/// has no refusal to carry.
+/// [`repair`] in a scratch the caller has held to the graph it repairs, as the
+/// world does each tick and each restore.
 pub(crate) fn repair_served(
     surface: &Surface,
     clusters: &mut Clusters,
     scratch: &mut Scratch,
     repairer: &mut Repairer,
 ) -> RepairReport {
-    repairer.calls = repairer.calls.and_one();
     let mut dirty = core::mem::take(&mut repairer.dirty);
     let mut transitions = core::mem::take(&mut repairer.transitions);
     let mut inter = core::mem::take(&mut repairer.inter);
-    let mut rebuilt = core::mem::take(&mut repairer.repaired);
     transitions.clear();
     inter.clear();
-    rebuilt.clear();
     if dirty.is_empty() {
         repairer.dirty = dirty;
         repairer.transitions = transitions;
         repairer.inter = inter;
-        repairer.repaired = rebuilt;
         return RepairReport::default();
     }
     // The key IS the cluster index, unique by the flag guard in `mark`, so the
@@ -270,7 +208,6 @@ pub(crate) fn repair_served(
     }
     clusters.rebuild_components();
 
-    rebuilt.extend_from_slice(&inter);
     let report = RepairReport {
         // E7: rule: a diagnostic count, never hashed, saturates rather than fail a tick
         dirty: u32::try_from(dirty.len()).unwrap_or(u32::MAX),
@@ -282,27 +219,45 @@ pub(crate) fn repair_served(
         inter_rebuilt: u32::try_from(inter.len()).unwrap_or(u32::MAX),
     };
 
-    for cluster in &dirty {
-        if let Some(flag) = repairer.dirty_flag.get_mut(usize::from(*cluster)) {
-            *flag = false;
-        }
-    }
-    for cluster in &transitions {
-        if let Some(flag) = repairer.transitions_flag.get_mut(usize::from(*cluster)) {
-            *flag = false;
-        }
-    }
-    for cluster in &inter {
-        if let Some(flag) = repairer.inter_flag.get_mut(usize::from(*cluster)) {
-            *flag = false;
-        }
-    }
+    clear_flags(&dirty, &mut repairer.dirty_flag);
+    clear_flags(&transitions, &mut repairer.transitions_flag);
+    clear_flags(&inter, &mut repairer.inter_flag);
     dirty.clear();
     repairer.dirty = dirty;
     repairer.transitions = transitions;
     repairer.inter = inter;
-    repairer.repaired = rebuilt;
     report
+}
+
+/// Rebuild what [`Clusters::connected`] reads, and nothing a route does, for the
+/// clusters marked since the last repair: their parts, their borders and the one
+/// rebuild of what joins them. Run again once the surface is as it was, it
+/// leaves the graph as it was.
+pub(crate) fn rejoin(surface: &Surface, clusters: &mut Clusters, repairer: &mut Repairer) {
+    if repairer.dirty.is_empty() {
+        return;
+    }
+    for cluster in &repairer.dirty {
+        let index = usize::from(*cluster);
+        clusters.rebuild_local_comp(surface, index);
+        let (cx, cy) = clusters.cluster_coord(index);
+        clusters.rebuild_vborder(surface, cx, cy);
+        clusters.rebuild_vborder(surface, cx.saturating_sub(1), cy);
+        clusters.rebuild_hborder(surface, cx, cy);
+        clusters.rebuild_hborder(surface, cx, cy.saturating_sub(1));
+    }
+    clusters.rebuild_components();
+    clear_flags(&repairer.dirty, &mut repairer.dirty_flag);
+    repairer.dirty.clear();
+}
+
+/// Take back the flags [`mark_in`] set for `list`.
+fn clear_flags(list: &[u16], flags: &mut [bool]) {
+    for cluster in list {
+        if let Some(flag) = flags.get_mut(usize::from(*cluster)) {
+            *flag = false;
+        }
+    }
 }
 
 fn mark_in(list: &mut Vec<u16>, flags: &mut [bool], cluster: u16) {

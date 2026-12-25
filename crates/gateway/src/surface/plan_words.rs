@@ -155,7 +155,16 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
             "a `{}` target carries a `cable_to`; only a `cable` target has a far end",
             quoted(blueprint)
         ),
-        E::CableEnds(why) => said!("{}", *why),
+        E::CableEnds(why) | E::HouseLine(why) => said!("{}", *why),
+        E::TamperNotAlone => {
+            "a `tamper` row stands beside another row; it is alone in its step".into()
+        }
+        E::TamperNotEnemy => {
+            "a `tamper` row works at an enemy's beacon, named by its `e_NN` handle".into()
+        }
+        E::TamperMachineUnread => {
+            "a `tamper` row strips the whole Stake and names one machine as well".into()
+        }
         E::AreaInsideOut => "an area's `min` exceeds its `max` in x or y".into(),
         E::RepairThresholdOutOfRange { found } => said!(
             "a `repair_threshold_pct` of {} is past 100 percent of a structure's hit points",
@@ -201,7 +210,7 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
             *limit
         ),
         E::RoteMachine(machine) => said!(
-            "a rote names the machine `{}`, which runs no rote; only `sentry` does",
+            "a rote names the machine `{}`, which runs no rote; `sentry`, `autocannon`, `mortar` and `core` do",
             quoted(machine)
         ),
         E::OffTheSensor { machine, reading } => said!(
@@ -209,6 +218,30 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
              reads its arc, and a gun with no arc its whole reach",
             quoted(machine),
             *reading
+        ),
+        E::CheckOffTheGun { machine, check } => said!(
+            "a card of a rote for `{}` holds its shot to `{}`, which its gun does not fit: \
+             clear line is for a gun whose shot does not burst, clear blast for one whose \
+             shell does",
+            quoted(machine),
+            *check
+        ),
+        E::MisusesAMark {
+            machine,
+            act,
+            reading,
+        } => said!(
+            "a card of a rote for `{}` acts with `{}` on `{}`: a machine marks only what its own \
+             sensor finds, and fires at nothing that only Stakes in doubt marked",
+            quoted(machine),
+            *act,
+            *reading
+        ),
+        E::ActsOnAStructure { machine, act } => said!(
+            "a card of a rote for `{}` acts with `{}` on `structure_in_sight`: an enemy structure \
+             in sight may only be marked",
+            quoted(machine),
+            *act
         ),
         E::TooManyCards { found, limit } => {
             said!("a rote holds {} cards; the ceiling is {}", *found, *limit)

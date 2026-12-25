@@ -1729,7 +1729,26 @@ fn collapse_credits_the_blast() {
     // run did not (with the block written out, the old values hold).
     // Re-blessed by S4's slice 2 (decisions-log item 259): the match's
     // first-round setting is hashed with the match state; the hash moved and
-    // the run did not.
+    // the run did not. Re-blessed by M7's `sense1b` (decisions-log item
+    // 357): the groups and the holders a founding world forms, each
+    // sighting's told tick and the pictures are hashed; the hash moved and
+    // the run did not. Again by its review's fix pass: a freed unit row now
+    // forgets its Stake as it is freed, and the drone's row is freed at the
+    // cut; the hash moved and the run did not.
+    // Re-blessed by M7's `sense1b2`: the units' and the Stakes' last reports
+    // are hashed; the hash moved and the run did not (with their blocks
+    // written out, the old values hold). And by its `sense1b2-marks`: the
+    // ruin's Stake fell cut off, and its last report is kept and hashed; the
+    // hash moved and the run did not, shown the same way.
+    // Re-blessed by M7's `sense1b3`: any machine that sees a contact's place
+    // empty strikes it off, so seat 0's post strikes the ruined structure on
+    // the first decision after its Stake falls; the hash moved and the run
+    // did not (with the strike left out, the old values hold, and the events
+    // are the same).
+    // Re-blessed by M7's `sense1b3-news`: a look keeps its unit's kind, and a
+    // unit out of touch that sees a thing of its seat's fall keeps news of it,
+    // both hashed; the hash moved and the run did not (with both left out, the
+    // old values hold).
     let pinned: Vec<(u32, u64)> = first
         .iter()
         .copied()
@@ -1738,9 +1757,9 @@ fn collapse_credits_the_blast() {
     assert_eq!(
         pinned,
         vec![
-            (CUT_TICK - 1, 0xab8f_e020_968d_11f1),
-            (CUT_TICK, 0x3880_8ea8_5b10_081d),
-            (CUT_TICK + 1, 0x75bf_7a6e_2e9a_c214),
+            (CUT_TICK - 1, 0x7872_7ce8_6fe0_7810),
+            (CUT_TICK, 0x4017_2091_24cd_45d2),
+            (CUT_TICK + 1, 0x93b3_feeb_6ee3_896b),
         ],
         "the staged blast's chain at the cut"
     );

@@ -1096,6 +1096,7 @@ fn an_unknown_byte_in_a_coded_column_is_refused_by_name() {
         .push(pharmakos_sim::tables::NO_BLUEPRINT);
     good.sighting_at.extend([0, 0, 0]);
     good.sighting_seen_at.push(0);
+    good.sighting_told.push(0);
     // A finished Generator homed to seat 0's core, so the structure column
     // has a byte to spoil (the skeleton's map places no structures).
     let at = *fixture
@@ -1115,6 +1116,7 @@ fn an_unknown_byte_in_a_coded_column_is_refused_by_name() {
     good.structure_ruined_at
         .push(pharmakos_sim::tables::NOT_RUINED);
     good.structure_free.push(0);
+    good.structure_stripped.push(0);
     good.structure_ready_at.push(0);
     good.structure_attacker
         .push(pharmakos_sim::tables::NO_ATTACKER);
@@ -1136,9 +1138,17 @@ fn an_unknown_byte_in_a_coded_column_is_refused_by_name() {
         .expect("the control restores: every column names a defined value");
     assert!(!good.unit_kind.is_empty(), "the fixture has a unit row");
 
-    let spoils: [Spoil; 22] = [
+    let spoils: [Spoil; 25] = [
         ("credit_seat", |s| {
             *s.credit_seat.first_mut().expect("a credit row") = 3;
+        }),
+        // M6's `tamp0`: a Generator runs no rote to be stripped of, and no
+        // bit but nought or one is a strip.
+        ("structure_stripped", |s| {
+            *s.structure_stripped.first_mut().expect("a structure") = 1;
+        }),
+        ("structure_stripped", |s| {
+            *s.structure_stripped.first_mut().expect("a structure") = 2;
         }),
         ("plan_reflex_armed", |s| {
             *s.plan_reflex_armed.first_mut().expect("a seat") = 2;
@@ -1203,6 +1213,11 @@ fn an_unknown_byte_in_a_coded_column_is_refused_by_name() {
         // already played, as an explore tick is.
         ("sighting_seen_at", |s| {
             *s.sighting_seen_at.first_mut().expect("a sighting") = s.tick + 1;
+        }),
+        // M7's `sense1b`: a sighting is told on a tick already played, and
+        // never before it was seen.
+        ("sighting_told", |s| {
+            *s.sighting_told.first_mut().expect("a sighting") = s.tick + 1;
         }),
         // S3's `pred`: only a structure's sighting names a blueprint.
         ("sighting_blueprint", |s| {

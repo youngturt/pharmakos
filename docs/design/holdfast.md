@@ -166,8 +166,10 @@ passes; "challenge, then fire" is right where friends work.
 
 **Commissioned.** The Stake is on the seat's network. A machine there may post a contact it has
 challenged without an answer as a mark, and may act on other Stakes' marks: a Sentry may fire on
-a marked contact inside its gun's range and outside its own arc. *Earned* by a commission press on
-a Stake vouched by hand, which puts the Stake on the seat's roll (section 8). *In force* while
+a marked contact inside its gun's range and outside its own arc, one it sees itself (from M7's
+`sense1a`, decisions-log item 354; a mortar fires on a mark it cannot see). A machine marks only
+what its own sensor finds, and a contact only Stakes in doubt marked does not count (section 21). *Earned* by a commission
+press on a Stake vouched by hand, which puts the Stake on the seat's roll (section 8). *In force* while
 Vouched is in force there and whole cable joins the Stake to at least one other Stake where
 Commissioned is in force. A Commissioned Stake joined to nobody works as Vouched until it is
 joined, and the Ledger warns of it before the Push. *The decision:* which Stakes are worth a
@@ -189,8 +191,8 @@ traffic an enemy has turned against it, so both arrive with radio (section 11).
 ## 7. Surety: one press that covers neighbours (after the three towers)
 
 *Surety is ruled, with its price, and is built after the three towers (item 229, point 57); its
-price on the cable network was settled for its wards by the speaking rules (point 69). Its
-mechanics are decided.*
+price on the cable network was settled for its wards by the speaking rules (point 69), and for
+the guarantor by decisions-log item 309 (3). Its mechanics are decided.*
 
 A Keybearer may **underwrite** a Stake it has vouched by hand: one more press there. The pledge
 is a **surety**; the Stake that carries it is a **guarantor**; a Stake it covers is its **ward**.
@@ -211,7 +213,38 @@ pressed a pledge at the guarantor that covers its holding, and the Ledger accept
 - **The price.** Surety never admits a Stake to the network (ruled: point 69): a ward cannot be
   commissioned until a hand vouches for it, and a ward later vouched by hand stops being a ward.
   Surety buys Challenge for a whole cluster with one walk; the network is only for Stakes a hand
-  has vouched one by one. Whether the guarantor itself may be commissioned is open (section 20).
+  has vouched one by one. The guarantor itself may be commissioned, since a hand vouched it
+  (decisions-log item 309 (3)).
+- **As built** (`sur0`, decisions-log item 314). The pledge is the press row's `underwrite`
+  kind, priced by its own rules row; a pledge at a Stake no hand has vouched fails
+  `not_vouched_by_hand`. A ward is worked out at each tick's end, after the cable pass, from the
+  guarantors that stand: a guarantor that is dark still covers, as "standing" says. The feed
+  tells a seat, at the Stake's place, when it becomes a ward (`ward_covered`) and when it loses
+  its last cover (`ward_dropped`); the view tells the seat its guarantors and each ward's
+  guarantors by name. An enemy is told only the grade in force (section 13). The recap names
+  each of the seat's guarantors that fell and the wards it dropped, at the time on the Push's
+  clock ("Guarantor b_01 fell at 4:12: b_03 and b_04 dropped to Unkeyed."), and in a sentence
+  of its own a ward a standing guarantor's holding stopped covering (`sur4r`, decisions-log
+  item 321).
+- **The Ledger** (`sur2`, decisions-log item 317). An underwrite needs a hand vouch first, as a
+  commission does: refused (`E0523`) or warned (`W0507`) by the commission's rule. A ward has
+  Vouched in force, so its rote's cards are not warned skipped; where one guarantor alone
+  covers it, the warning names that guarantor, and its Resonance Spire where the ward stands in
+  the holding only by the ground the Spire grows (`W0508`). A Stake one underwrite of the same
+  playbook will make a ward is warned as resting on that pledge, which covers it from the
+  tick's end after it (`W0509`). The view tells the Ledger each ward's guarantors, the sim's own
+  list; a planned pledge's holding is read from the view's places and radii, as a site's sphere
+  is.
+- **The play** (`sur3`, decisions-log item 319). A doctrine's `underwrite` card pledges at the
+  core once its record holds a hand vouch, it carries no underwrite yet, and the pledge would
+  cover an entered Stake of the seat's in its holding that no hand has vouched, no guarantor
+  covers and the round's network does not vouch for. Easy, First Watch and Network play it
+  from `ladder2` (decisions-log item 322).
+- **The client** (`sur4`, decisions-log item 320). The map draws a guarantor's badge lit and a
+  ward's hollow beside the grade's mark, and a dashed line from each guarantor to its ward, all
+  as the view sends them; the map's menu names a ward's guarantors, offers Underwrite where the
+  record holds a hand vouch and no pledge is told or written, and no longer offers Commission
+  on a ward, which has no hand vouch.
 - **The price on radio.** Point 57's price as put, that "that Stake and the ones it covers can
   then never join the radio network", stands for radio until the radio batch says otherwise (the
   main session's reading; section 20).
@@ -278,7 +311,9 @@ continuous check that sets a failing Stake apart automatically; inherited trust 
 named lists in cards; a stricter, separate admission for radio when it is designed.*
 
 - **The network is silent to a Stake not on the roll.** Being cabled is not enough, and laying cable admits
-  nobody: a cable to a Stake that is not on the roll carries nothing.
+  nobody: a cable to a Stake that is not on the roll carries nothing. From M7 that is true of marked
+  contacts and trust; what its seat is told is another matter, and any Stake cabled to the core
+  reports what it sees, unconfirmed while it is below Vouched (item 337).
 - **Admission is by hand, Stake by Stake.** The commission press is the admission: the Keybearer,
   on site, at a Stake it has vouched by hand, has the Ledger put that Stake on the seat's
   **roll**. Inherited trust never admits: a ward, vouched only on a neighbour's surety, cannot be
@@ -368,8 +403,8 @@ owner as its own batch:
   site. A Stake may listen without broadcasting, which cannot be overheard.
 - *Changed by decisions-log item 290 (10):* tampering needs no Lapsed key-core. Only a commander
   tampers, by hand, at any enemy machine or key-core it reaches (section 21; `study.md` section
-  3.5). Building it as a milestone of its own (M6), apart from this batch, is proposed and held for
-  the owner: it changes point 37's placing and point 63's grouping (`s4-plan.md` section 8.8).
+  3.5). It is built as a milestone of its own (M6), apart from this batch, as the owner ruled
+  (decisions-log item 309 (2); `s4-plan.md` section 8.8).
   Proposed for this batch (held): whether, with radio, a Lapsed key-core takes tampering acts at
   half time. Whether a finished act also makes the Ledger cast a Stake out, **Outcast**, back to
   raw cards until its own Keybearer purges it, stays the radio batch's (section 20, item 3).
@@ -400,7 +435,8 @@ owner as its own batch:
   at once and hits anything; a challenging Sentry is safe for friends and slower. Neither is
   simply better.
 - **Its marking rote**, `sentry.mark`, needs Commissioned: it posts unanswered contacts as marks,
-  and may fire on a marked contact inside its gun's range but outside its own arc. Two or more
+  and may fire on a marked contact inside its gun's range but outside its own arc, while the
+  Sentry itself sees it (from M7's `sense1a`, decisions-log item 354). Two or more
   cards may then act on the same beat (mark it and shoot it), so the rule "the first true card
   wins each of fire and signal" arrives with Mark, not before. As built (decisions-log item 267):
   its cards are "mark a stranger", "a stranger moves: fire", "a marked stranger: fire" and "a
@@ -433,7 +469,30 @@ owner as its own batch:
   It does not see cables, sureties or holdfast events: those are private to their owner.
 - **In the editor,** a rote is shown as it runs at each grade: "At Vouched: cards 1, 2, 3. At
   Unkeyed: card 3 only." A card above the Stake's grade is marked, with a Fix that adds the vouch
-  to a visit the route already makes.
+  to a visit the route already makes. *As built by M5's `study2` (decisions-log item 327; decided,
+  the main session's, the owner can veto):* the grade lock stays that per-grade prose, since it
+  is the Stake's and not the word's. A chip shows locked what the Ledger would refuse at the seal
+  for want of something the seat does not hold: a card word that names an alg the seat lacks (a
+  fire card's check or chooser, or the reading `stranger_in_holding`) is offered locked behind the
+  alg, and the kin tag's `ON` behind the kin tag, each with a reason naming it, until the seat
+  holds it, read from the frozen snapshot; a reading the machine's level does not read is not
+  offered at all (decisions-log item 299). Every lock in the vocabulary names its kind beside its
+  reason (stage, not here, licence or alg), and a library or player rote whose cards name an alg
+  the seat does not hold is listed locked, with no skeleton (`study.md` section 4). The client
+  draws the new lock fields from `study4b`.
+- **In the briefing** (M5's `study2`, decisions-log item 327): each of the seat's lines of study,
+  with its proof, its benches and their Stakes' runs, and, in a Lull only, what a whole Push online
+  would enter, alone and if the network witnesses it throughout (a ceiling), with the steps each
+  figure would grant. It is the Ledger's arithmetic, never a prediction; in a Push it names the
+  Stakes with no figure (`study.md` section 4).
+- **A Stake's study** (M5's `study4a`, decisions-log item 328; decided, the main session's, the
+  owner can veto): the view feed tells a Stake's own seat its run, whether it is online and
+  whether the network witnesses it, each its own fact, and in a Push its countersign, its book and
+  the challenges its machines passed, with the kept and loose proof on each bench (the book due
+  only while a bench there is on an open line); a Proving House
+  is told its line. Another seat is told none of it, as with sureties. The recap tells each seat
+  its own study, a sentence a kind (`study.md` sections 3.3 and 4). The client draws the House
+  panel from `study4b`.
 - **Before the Push,** the Ledger *refuses* only what it is certain can never work: a vouch on a
   Stake it has not entered; a commission on a Stake where no hand vouch can come first; a cable
   whose ends are not both the seat's Stakes, or whose run on the map leaves the holding of the
@@ -447,7 +506,15 @@ owner as its own batch:
   These are map geometry: the Ledger never works out a real path, reads the ground, steps the sim
   or predicts what will walk where (AGENTS.md section 3, rule 2). What it cannot know (a visit
   aimed by a description such as "the nearest"; a run that dips out of the holding where the
-  ground falls away) succeeds or fails in the Push with a recorded reason.
+  ground falls away) succeeds or fails in the Push with a recorded reason. From M5's `study2`
+  (decisions-log item 327) it also warns of a Proving House planned at a Stake with no hand vouch
+  and no surety that no row vouches for and no planned underwrite would cover (`W0510`, with the
+  vouch Fix where a vouch can hold) or at a new Stake (`W0511`, which only a vouch at a selector
+  under Warm start quiets), since a Stake below Vouched is offline and its House earns no proof.
+  From M6's `tamp2` (decisions-log item 343) it also warns of a Stake in doubt no row scans
+  (`W0512`, with the scan Fix), a Stake whose guns all hold fire where no other gun covers its
+  key-core (`W0513`), and a strip where an enemy gun the seat has seen may fire (`W0719`); and it
+  reads a stripped gun's arc on its basic rote until it is mended.
 - **During the Push and in the recap:** "B1 was vouched by hand." "Guarantor B1 fell at 4:12: B3
   and B4 dropped to Unkeyed." "The cable B1 to B3 was cut at 4:12: B3 is off the network." And
   for the tower that did nothing, on the tower and in the recap: "Sentry 4 at B3 saw a Raider at
@@ -468,7 +535,7 @@ owner as its own batch:
 | What rote does a new machine run? | The one last installed at its Stake for its kind; otherwise its kind's basic rote. |
 | A Stake under two guarantors loses one. | Nothing changes until the last is gone. |
 | The guarantor's Spire is lost and its holding shrinks. | Wards left outside drop to Unkeyed on the next tick. |
-| Can a ward join the network? | Not until a hand vouches for it (item 229, point 69). Whether a guarantor can is open. |
+| Can a ward join the network? | Not until a hand vouches for it (item 229, point 69). A guarantor can (item 309 (3)). |
 | A ward is later vouched by hand. | It stops being a ward. It keeps Vouched if its guarantor falls, and may be commissioned. |
 | A cable is cut. | The Stakes beyond the cut leave that part of the network on the next tick. A Stake with no join left works as Vouched. Build drones re-lay the length if the writ is set to rebuild. |
 | Can a cable be seen, tapped or cut by accident? | No. It is buried: an enemy cannot see it, nothing taps it, and only removing the ground to its depth cuts it: a blast, a charge or an enemy's dig. A seat's own mining and terraforming leave it alone. |
@@ -536,7 +603,7 @@ owner as its own batch:
 **S4's second half.** Planned in `s4-plan.md` section 8 (decisions-log item 290): Easy as a
 doctrine and the shipped ladder; every gun onto cards (item 229, point 51); the player's own
 Steward, with surety (section 7); research; tampering (section 21; as a milestone of its own,
-proposed and held for the owner); each machine sensing for itself; then radio with the Signal
+M6, decisions-log item 309 (2)); each machine sensing for itself; then radio with the Signal
 spar, and the trust phase of section 11.
 
 **S5 "Commanders".** A commander holds rank, not holdfast. Rank decides what a commander may
@@ -578,18 +645,28 @@ the AI play harness and the defeat rule (`s4-plan.md`):
 
 ## 18. What is true only later, said plainly
 
-- **Until every gun runs cards (S4's second half), holdfast governs only the Sentry.** The
-  autocannon still identifies friends perfectly and for free, so a player can win without
-  vouching anything, and often should. The owner accepted this (item 229, point 51). The three
-  towers proves the mechanics (cards, friendly fire, press, Challenge, cable, Mark, the recap's
-  trace) on one tower; it does not yet make trust decide matches. What a Sentry buys in the
-  milestone is its price (a cheaper tower, a rules row) and the player's own cards.
+- **From M3, every gun runs cards** (decisions-log items 299 and 302 to 307). Until then holdfast
+  governed only the Sentry, and the autocannon identified friends perfectly and for free, so a
+  player could win without vouching anything (the owner accepted this for the three towers, item
+  229, point 51). Now the autocannon, the mortar and the core's gun fire through rotes as the
+  Sentry does: a gun runs its basic rote until a visit installs another, and at an Unkeyed Stake
+  only raw cards run, which fire on the seat's own as readily as on a stranger (its Keybearer
+  apart, item 300 (1)). The core's gun
+  starts stood down (item 303). In M3's re-run of the "never vouch" arena, Easy won 29 of 40
+  matches against an arm that never vouches, where at M1 each won 20; the arm's core gun, given a
+  raw rote, stood down every round, because Easy's traffic rule found the seat's own traffic in
+  its reach (decisions-log items 264 (4) and 310).
+  That is one arena's development evidence, not tuned on.
 - **Until surety and radio, a higher grade is an upgrade, not a trade.** In the three towers
   Vouched costs seconds and exposes nothing, so a player vouches every Stake the route passes. The
   decisions are in facing, in the cards (fire at once, or challenge and wait) and in where cable is
   worth laying.
-- **Mark shares nothing new until each machine senses for itself.** Today a seat's units already
-  share one map. In the three towers Mark's one use is firing outside a Sentry's own arc.
+- **Mark shares nothing new until each machine senses for itself.** In the three towers a seat's
+  units shared one map, and Mark's one use was firing outside a Sentry's own arc. From M7's
+  `sense1a` each machine fires only on what it sees itself (decisions-log item 354), so a mark
+  lets a gun take a stranger it never challenged, where it sees it, and lets a mortar shell what it
+  cannot see. From `sense1b2-marks` a mark names the place its contact was last seen, and a machine
+  may mark an enemy structure or Stake, which a mortar alone fires on (`sensing.md`, section 4.1).
 - **Buried cable has almost no counterplay.** That is the owner's default safe option (item 229,
   point 65 accepted it). The risk side of the network arrives with radio.
 
@@ -625,9 +702,12 @@ apart ("The senses of 'mark'").
 **Known weak points.** Each is measured by the AI play harness before its slice closes
 (`s4-plan.md`, section 7).
 
-1. **A Sentry stands beside guns that still identify perfectly** (section 18), so a player may
-   never build one, and "never vouch" may be the best line in the milestone. The cure is that
-   every gun runs a rote, which is S4's second half.
+1. **A Sentry stood beside guns that identified perfectly** (section 18), so in the three towers
+   a player might never build one, and "never vouch" might be the best line. Met at M3: every gun
+   runs a rote, and a seat that never vouches can arm its core gun only with a raw rote, which
+   fires on its own traffic (Easy's traffic rule stood it down every round); the
+   "never vouch" arm, even with Easy at M1 (20 wins each), won 11 of 40 at M3's close
+   (decisions-log item 310). Development evidence, not tuned on.
 2. **Round 1 could be nothing but friendly fire.** Only a seat's own drones move in round 1. The
    arc drawing, the Ledger's warning with its Fix, and the memo are there for this.
 3. **One rote may dominate.** If "challenge, then fire" is always right once unlocked, the cards
@@ -649,13 +729,13 @@ lists calls the main session has decided, which the owner can veto.
 1. **Whether a raw Sentry fires on its own seat's Keybearer** (item 229, point 70). Answered by
    the owner on 2026-11-28: it does not (decisions-log item 237 (1)). It is one rules-table
    value, false. The number stays so the list keeps its order.
-2. **Whether a guarantor may be commissioned.** The ruling (point 69) bars only the wards; point
-   57's price as put covered the guarantor too, and the design's earlier wording ("a guarantor and
-   its wards cannot be commissioned") is wider. It matters only once surety is built, in S4's
-   second half.
-3. **The radio batch:** Lapsed, Outcast, forged marks (whether tampering leaves the batch for a
-   milestone of its own is proposed and held, decisions-log item 290 (10) and (16)), the two
-   proposals of `study.md` section 6.3, whether a seat may cast out its own Stake, what radio is
+2. **Whether a guarantor may be commissioned.** Answered by the owner on 2026-12-08: it may
+   (decisions-log item 309 (3)). The ruling (point 69) bars only the wards. The number stays so
+   the list keeps its order.
+3. **The radio batch** (the owner's direction, not yet a ruling, in decisions-log item 359 (2)):
+   Lapsed, Outcast, forged marks (tampering has left the batch for a
+   milestone of its own, M6, decisions-log item 309 (2)), the two proposals of `study.md`
+   section 6.3, whether a seat may cast out its own Stake, what radio is
    for when cable reaches everywhere a seat holds, and whether point 57's price as put still binds
    radio (until that batch says otherwise it stands, on the main session's reading; section 7).
 4. **Bound's form** (section 16), for S5.
@@ -675,14 +755,16 @@ lists calls the main session has decided, which the owner can veto.
 
 *Ruled and decided in decisions-log item 290; the design is `study.md`, and it is planned for
 milestones M5 and M6 of S4's second half (`s4-plan.md` sections 8.7 and 8.8). Tampering's own
-milestone, M6, is proposed and held for the owner.*
+milestone, M6, is the owner's ruling (decisions-log item 309 (2)).*
 
 - **The record beside holdfast.** Holdfast says where a word may run; research says which words a
   seat holds at all. A seat earns **algs** (arming, clear line, clear blast, target choice) and
   the kin tag at a **Proving House** on a vouched Stake, by **proof**: time online, witnessed, and
   challenges passed. Two keys, never mixed: a card needs both the grade in force and the alg, and
   a card naming an alg its seat does not hold is refused at the seal (decisions-log item 290
-  (12)).
+  (12)). As built (decisions-log items 324 to 327), the editor offers such a word locked behind
+  its alg, and the briefing tells each line's proof and, in a Lull, what a whole Push online would
+  enter (section 13).
 - **In doubt.** An enemy commander's hand seen at a Stake, or its House's log catching a machine
   acting against its installed rote, is an unexplained **mark against** the Stake, and leaves it
   **in doubt**: its marked contacts become **unconfirmed** (shown, never fired on alone), as
@@ -695,11 +777,11 @@ milestone, M6, is proposed and held for the owner.*
 - **Tampering, by commanders only.** An enemy commander standing in reach can strip a machine to
   its factory rote, plant a hidden card (**a sleeper**) in a machine running an alg its own seat
   holds, or **seed** a key-core, so that machines raised at the Stake afterwards carry a sleeper
-  (the sleepers are a working draft, held). No unit, drone or machine can, and no Lapsed
+  (sleepers and seeding are S5's, item 336). No unit, drone or machine can, and no Lapsed
   key-core is needed (section 11, changed there). No act makes a machine or a Stake answer to
   the toucher's seat in S4; that waits for beacon capture's placing at S4's close (item 227, point
   37). The birthright still holds below every card (section 9).
-- **Held** (`study.md` section 9): tampering as a milestone of its own, apart from radio; a
-  sleeper's effects, what wakes it and what each side is told of it; whether an enemy hand should
-  ever wipe a pressed grade (built: the grade stays, keeping point 57's rule 2); the radio batch's
-  proposals; turning and capture; carry-over between matches.
+- **Held** (`study.md` section 9): a sleeper's effects, what wakes it and what each side is
+  told of it apart from the scan's report, all S5's (item 336); whether an enemy hand should ever wipe a pressed grade (built: the grade stays,
+  keeping point 57's rule 2); the radio batch's proposals; turning and capture; carry-over between
+  matches.

@@ -49,7 +49,12 @@
 //! ([`network`]: cable laid with its price and drone time, cuts by cause and
 //! the time to re-lay them, the time Stakes on the roll stood out of the
 //! network, Stakes never joined, machines quiet on an enemy after a fall,
-//! friendly kills after one, and the share of Stakes commissioned), and
+//! friendly kills after one, and the share of Stakes commissioned), `study`,
+//! what M5 asks it to measure ([`study`]: the Proving Houses stood, the algs
+//! granted and the round of the first, proof and steps by line, clean books,
+//! countersigns, benches lost, challenges passed and own fire), `tampering`,
+//! what M6 asks it to measure ([`tampering`]: strips done and broken, marks by
+//! cause, and scans with what they mended and the doubts they ended), and
 //! `counts`, one line for each round, seat and kind that occurred, with how
 //! often.
 //!
@@ -110,10 +115,13 @@ use crate::strings;
 pub mod holdfast;
 pub mod network;
 pub mod shots;
+pub mod study;
+pub mod tampering;
 
 /// The tally's format name: v3 added `holdfast` (decisions-log item 264), v4
-/// adds `network` (item 274).
-pub const TALLY_FORMAT: &str = "pharmakos.match-tally.v4";
+/// `network` (item 274), v5 `study` (item 332), and v6 adds `tampering` (item
+/// 344).
+pub const TALLY_FORMAT: &str = "pharmakos.match-tally.v6";
 
 /// The folder of a match's cache that holds its rounds' chains, and a
 /// chain's file name after its round: the gateway's own layout
@@ -131,7 +139,8 @@ const HEADER_FILE: &str = "match.json";
 const HEADER_RULES_HASH: &str = "rules_hash";
 
 /// The most of [`HEADER_FILE`] that is read: its fixed fields, a few hundred
-/// bytes, and from S4's `seat1` each built-in seat's recorded doctrine
+/// bytes, and from S4's `seat1` each seat's recorded doctrine (the human
+/// seat's from M4's `draft0`)
 /// (`pharmakos_gateway::save::DOCTRINE_RECORD_BYTES`) for as many seats as a
 /// match may hold; a longer file is not one.
 const HEADER_CAP: usize = 64 * 1024 + pharmakos_gateway::save::DOCTRINE_RECORD_BYTES * HEADER_SEATS;
@@ -187,6 +196,10 @@ pub struct Tally {
     pub holdfast: holdfast::Holdfast,
     /// What S4's slice 3 measures ([`network`]).
     pub network: network::Network,
+    /// What M5 measures ([`study`]).
+    pub study: study::Study,
+    /// What M6 measures ([`tampering`]).
+    pub tampering: tampering::Tampering,
     /// The counts, by round, then seat (everybody's last), then kind.
     pub counts: Vec<Count>,
 }
@@ -249,6 +262,8 @@ pub fn tally(root: &Path, dir: &Path) -> Result<Tally, Failure> {
         // The match's own list, as its config line holds it: empty is the
         // rules table's ladder, which is what the match took.
         segment_lengths_ms: config.segment_lengths_ms.clone(),
+        // The match's own first-round setting, as its config line holds it.
+        first_round: config.first_round_in_play(),
         seats,
         // Not read by a replay either: every round runs the length the
         // match's settings give it.
@@ -283,6 +298,8 @@ pub fn tally(root: &Path, dir: &Path) -> Result<Tally, Failure> {
             cable,
             ticks_played(&played.segments)?,
         )?,
+        study: study::study_of(&played.kept, config.seats, played.dropped)?,
+        tampering: tampering::tampering_of(&played.kept, config.seats, played.dropped)?,
         counts: counts_of(&played.events)?,
     })
 }
@@ -545,21 +562,15 @@ pub fn render(tally: &Tally) -> String {
     ] {
         let _ = writeln!(out, "  {}: {},", compact(&text(key)), compact(&value));
     }
-    let _ = writeln!(
-        out,
-        "  \"shots\": {},",
-        compact(&shots::render(&tally.shots))
-    );
-    let _ = writeln!(
-        out,
-        "  \"holdfast\": {},",
-        compact(&holdfast::render(&tally.holdfast))
-    );
-    let _ = writeln!(
-        out,
-        "  \"network\": {},",
-        compact(&network::render(&tally.network))
-    );
+    for (key, value) in [
+        ("shots", shots::render(&tally.shots)),
+        ("holdfast", holdfast::render(&tally.holdfast)),
+        ("network", network::render(&tally.network)),
+        ("study", study::render(&tally.study)),
+        ("tampering", tampering::render(&tally.tampering)),
+    ] {
+        let _ = writeln!(out, "  {}: {},", compact(&text(key)), compact(&value));
+    }
     let lines: Vec<String> = tally
         .counts
         .iter()
@@ -655,6 +666,14 @@ mod tests {
                 stakes: Vec::new(),
             },
             network: super::network::Network {
+                complete: true,
+                seats: Vec::new(),
+            },
+            study: super::study::Study {
+                complete: true,
+                seats: Vec::new(),
+            },
+            tampering: super::tampering::Tampering {
                 complete: true,
                 seats: Vec::new(),
             },

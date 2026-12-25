@@ -30,8 +30,8 @@ use pharmakos_proto::gp::v1::Licence;
 use pharmakos_sim::tables::StructureKind;
 
 use crate::shape::{
-    BEACON_ARMS, NEAR_ARMS, ReferenceKind, Shape, UNIT_COUNT, UNIT_DOLLARS, UNIT_KW, UNIT_MS,
-    UNIT_VOXELS, UnknownEnum,
+    BEACON_ARMS, Lock, Locked, NEAR_ARMS, ReferenceKind, Shape, UNIT_COUNT, UNIT_DOLLARS, UNIT_KW,
+    UNIT_MS, UNIT_VOXELS, UnknownEnum,
 };
 use crate::strings as s;
 
@@ -105,8 +105,9 @@ pub struct Family {
     pub title: &'static str,
     /// Its predicates, in the schema's order.
     pub predicates: Vec<Entry>,
-    /// Why the whole family cannot be used, when it cannot.
-    pub locked: Option<String>,
+    /// Why the whole family cannot be used, when it cannot, and which lock
+    /// holds it.
+    pub locked: Option<Locked>,
 }
 
 /// One entry (`gp.api.v1.VocabularyEntry`).
@@ -121,8 +122,8 @@ pub struct Entry {
     pub parameters: Vec<Parameter>,
     /// What a picker inserts, as JSON text; empty on a locked entry.
     pub skeleton_json: String,
-    /// Why this seat cannot use it yet.
-    pub locked: Option<String>,
+    /// Why this seat cannot use it yet, and which lock holds it.
+    pub locked: Option<Locked>,
     /// For a Build target's blueprint entry, how a target of it is anchored;
     /// `None` on every other entry.
     pub anchor_shape: Option<AnchorShape>,
@@ -256,6 +257,23 @@ pub const fn blueprint_title(kind: StructureKind) -> &'static str {
         StructureKind::Wall => s::BLUEPRINT_WALL,
         StructureKind::Sentry => s::BLUEPRINT_SENTRY,
         StructureKind::Cable => s::BLUEPRINT_CABLE,
+        StructureKind::ProvingHouse => s::BLUEPRINT_PROVING_HOUSE,
+    }
+}
+
+/// A licence research grants (M5; `study.md`, section 3.3), in the player's
+/// words: the algs and the kin line's parts, which no blueprint names. `None` for any
+/// other licence, which a blueprint's title names.
+#[must_use]
+pub const fn studied_licence_title(licence: Licence) -> Option<&'static str> {
+    match licence {
+        Licence::Arming => Some(s::LICENCE_ARMING),
+        Licence::ClearLine => Some(s::LICENCE_CLEAR_LINE),
+        Licence::ClearBlast => Some(s::LICENCE_CLEAR_BLAST),
+        Licence::TargetChoice => Some(s::LICENCE_TARGET_CHOICE),
+        Licence::KinTag => Some(s::LICENCE_KIN_TAG),
+        Licence::KinNetwork => Some(s::LICENCE_KIN_NETWORK),
+        Licence::Unspecified | Licence::ResonanceSpire => None,
     }
 }
 
@@ -270,7 +288,8 @@ const fn licence_for(kind: StructureKind) -> Option<Licence> {
         | StructureKind::SurveyPost
         | StructureKind::Wall
         | StructureKind::Sentry
-        | StructureKind::Cable => None,
+        | StructureKind::Cable
+        | StructureKind::ProvingHouse => None,
     }
 }
 
@@ -332,7 +351,10 @@ fn reserved(title: &'static str, stage: &str) -> Entry {
         title,
         parameters: Vec::new(),
         skeleton_json: String::new(),
-        locked: Some(format!("{} {stage}", s::VOCABULARY_FROM)),
+        locked: Some(Locked::new(
+            Lock::Stage,
+            format!("{} {stage}", s::VOCABULARY_FROM),
+        )),
         anchor_shape: None,
     }
 }
@@ -346,7 +368,7 @@ fn unless_refused(mut entry: Entry, construct: &str) -> Result<Entry, Vocabulary
     if let Some(code) = pharmakos_verifier::code_for_construct(construct) {
         let text =
             pharmakos_verifier::strings::text(code).ok_or(VocabularyError::NoRefusalText(code))?;
-        entry.locked = Some(String::from(text.beginner));
+        entry.locked = Some(Locked::new(Lock::NotHere, text.beginner));
         entry.skeleton_json = String::new();
     }
     Ok(entry)
@@ -471,7 +493,10 @@ fn closed_family(id: &'static str, title: &'static str, stage: &str) -> Family {
         id,
         title,
         predicates: Vec::new(),
-        locked: Some(format!("{} {stage}", s::VOCABULARY_FROM)),
+        locked: Some(Locked::new(
+            Lock::Stage,
+            format!("{} {stage}", s::VOCABULARY_FROM),
+        )),
     }
 }
 
@@ -1002,7 +1027,10 @@ fn steps() -> Result<Vec<Entry>, VocabularyError> {
             r#"{"ms":5000}"#,
         ),
         Entry {
-            locked: Some(format!("{} S4", s::VOCABULARY_FROM)),
+            locked: Some(Locked::new(
+                Lock::Stage,
+                format!("{} S4", s::VOCABULARY_FROM),
+            )),
             ..entry("broadcast", s::STEP_TITLE_BROADCAST, Vec::new(), "")
         },
     ])
@@ -1026,7 +1054,7 @@ fn blueprints(kinds: &[Blueprint]) -> Result<Vec<Entry>, VocabularyError> {
             if kind.build_target {
                 found.skeleton_json = kind.json();
             } else {
-                found.locked = Some(refusal("E0010")?);
+                found.locked = Some(Locked::new(Lock::NotHere, refusal("E0010")?));
             }
             Ok(found)
         })
@@ -1049,9 +1077,12 @@ fn queue_blueprints(held: &[Licence], kinds: &[Blueprint]) -> Result<Vec<Entry>,
         .map(|kind| {
             let mut found = entry(kind.id, kind.title, Vec::new(), "");
             if !kind.queued {
-                found.locked = Some(refusal("E0009")?);
+                found.locked = Some(Locked::new(Lock::NotHere, refusal("E0009")?));
             } else if kind.licence.is_some_and(|licence| !held.contains(&licence)) {
-                found.locked = Some(String::from(s::VOCABULARY_NEEDS_SPIRE_LICENCE));
+                found.locked = Some(Locked::new(
+                    Lock::Licence,
+                    s::VOCABULARY_NEEDS_SPIRE_LICENCE,
+                ));
             } else {
                 found.skeleton_json = kind.json();
             }

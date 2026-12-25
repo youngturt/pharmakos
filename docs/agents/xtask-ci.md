@@ -28,8 +28,11 @@ shards stop testing. The leg's own job, `cargo xtask ci (<os>)`, is the required
 name it always had, needing only its own operating system's shards: it fails unless every shard of
 its leg reported running and passing its suite, merges their fresh outputs (a file two shards wrote
 must be byte-identical), runs `cargo xtask golden` over them and uploads the `cross-os-<os>`
-artefact the cross-OS guard compares. A leg's time, for the budget, is its slowest shard plus its
-leg job (decisions-log item 148). `--shard` goes with `ci` alone and refuses `--quick`, `--package`,
+artefact the cross-OS guard compares. Each artefact's name ends with its attempt, and the leg job
+and the guard take the highest, so what a failed attempt left is never read in place of a re-run's.
+The macOS leg's job runs on a Linux runner, since it only reads, merges and compares the files its
+shards wrote on macOS (decisions-log item 365). A leg's time, for the budget, is its slowest shard
+plus its leg job (decisions-log item 148). `--shard` goes with `ci` alone and refuses `--quick`, `--package`,
 `--fix` and `--bless`; without it, `cargo xtask ci` runs every step, as it does locally and in the
 merge train's local check.
 
@@ -246,10 +249,11 @@ passing its suite, merges their outputs (a file two shards wrote must be byte-id
    `PLACEHOLDER` marker off the register's grammar (below; decisions-log item 137).
 10. **Scenarios** — the `scenario` step validates every committed scenario file and plays each with
     `gamectl scenario run` (map seed + playbooks + assertions on events and hashes). The
-    `screenshot` step renders nine shots (`SHOTS` in `xtask/src/main.rs`), the vista, the diagnostic
-    rows, the wizard's first page, the ring, the lobby, the template list, Playtest mode, the rule list
-    and the condition picker, the last six drawn from committed fixtures with no host (decisions-log
-    item 218), windowed under xvfb with lavapipe, on Linux only (in CI, the `vista screenshot (linux)` job), and
+    `screenshot` step renders fourteen shots (`SHOTS` in `xtask/src/main.rs`), the vista, the diagnostic
+    rows, the wizard's first page, the ring, the lobby, the template list, Playtest mode, the rule list,
+    the condition picker, a seat's own things out of touch, the test view, what a seat remembers of
+    the others, unconfirmed contacts and marked buildings, and a map half seen, the last eleven drawn
+    from committed fixtures with no host (decisions-log items 218, 374, 376 and 382), windowed under xvfb with lavapipe, on Linux only (in CI, the `vista screenshot (linux)` job), and
     compares each with its PNG golden (skeleton-plan decision 22; decisions-log item 116 (6)(a) and
     (h)); `--headless` selects Godot's dummy renderer, which cannot take a screenshot, so the step uses
     it only for the import. The headless watch check (`godot/scripts/watch_check.gd`, run against a real

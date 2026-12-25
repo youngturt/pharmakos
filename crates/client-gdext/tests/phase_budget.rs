@@ -66,13 +66,19 @@ fn recap_then_burst(continue_after: usize, latency: usize, seat_first: bool) -> 
         heading: None,
         ring: None,
         arc: None,
+        danger: None,
         look: None,
         title: String::new(),
         building: false,
         holdfast: None,
         cable: None,
         marked_by: Vec::new(),
+        guarantors: Vec::new(),
+        study: None,
+        line: None,
+        tampering: pharmakos_client_gdext::view::Tampering::default(),
         fired: false,
+        news: pharmakos_client_gdext::view::News::default(),
     }]);
 
     let mut in_transit: Vec<(usize, usize, String)> = Vec::new();

@@ -16,7 +16,8 @@ S3's `gwu` what the editor's picker and Visit & change rows read.
 Produced by `crates/gateway/tests/goldens.rs`,
 `crates/gateway/tests/methods.rs`, `crates/gateway/tests/view.rs`,
 `crates/gateway/tests/advice.rs`, `crates/gateway/tests/demo_playbooks.rs`,
-`crates/gateway/tests/targeting.rs` and `crates/gateway/tests/economy.rs`;
+`crates/gateway/tests/targeting.rs`, `crates/gateway/tests/economy.rs`,
+`crates/gateway/tests/save.rs` and `crates/gateway/tests/told.rs`;
 compared by `cargo xtask ci`'s `golden` step;
 re-blessed with `cargo xtask golden --bless`, which a pull request then has to
 explain (AGENTS.md §5).
@@ -36,11 +37,11 @@ picker and Visit & change fixtures are byte copies of. The next six are S3's
 item 178 (5)). The last five are S3's `fixq`'s: the editor's planning edits
 `set_value_text`, `new_rule` and `compose_wall_box`, `compose_build_target` is S4's
 slice 1's (decisions-log item 243), `compose_recycle_structure` the map menu's Recycle
-(decisions-log item 251), and `compose_turn_sentry` its Turn (decisions-log item 256). The last, `save_round_one`, is S3's
+(decisions-log item 251), `compose_turn_sentry` its Turn (decisions-log item 256), and `compose_tamper` the strip of an enemy's machine (decisions-log item 345). The last, `save_round_one`, is S3's
 `fpstream`'s: a save's bytes, the format a match leaves on a player's disk (AGENTS.md
 section 5), produced by `crates/gateway/tests/save.rs`.
 
-## The forty-six cases
+## The cases
 
 | Case | File | What it pins |
 | --- | --- | --- |
@@ -72,6 +73,7 @@ section 5), produced by `crates/gateway/tests/save.rs`.
 | `briefing/` | `expected.response.json` | Seat 0's `get_briefing` in the opening Lull on the golden seed: its own standing (score and displayed rank on the final audit's terms) and the prose |
 | `economy_forecast/` | `expected.response.json` | Seat 0's `get_economy_forecast` in the same Lull once it has sealed `scenarios/s1/cover-nearest-vent.playbook.jsonc`: the four present-state figures and the committed spend |
 | `recap/` | `expected.response.json` | Seat 0's `get_recap` in round 1's recap of the same match: the round's tick count and the seat's own settlement line |
+| `recap_late_report/` | `expected.response.json` | Seat 0's `get_recap` in round 1's recap of a match resumed from an edited world (`tests/told.rs`), whose Survey scout carried an enemy beacon's sighting home: the round's prose with that one report, told later than it was seen, by both its times (M7's `sense2-wire`) |
 | `sighting_verify/` | `expected.response.json` | Seat 0's `verify_plan{depth: "full"}` in round 2's Lull of `tests/handles.rs`' match, its scout having sighted seat 1's outpost (`e_01`): a playbook naming `e_01` three ways (a `move` to its anchor, an interface step, an Attack target), its verdicts as they stand in S3's `gwr` (the register's S3-04), the walk refused since S3's `vfy6` (`E0421`) -- its `report_hash` moves with the scope's content |
 | `get_vocabulary/` | `expected.response.json` | Seat 0's `get_vocabulary` as its first call in the opening Lull of `tests/methods.rs`' golden match: every family, predicate, step, mandate and blueprint with its locks, the Resonance Spire locked — **the fixture `ed3b` part 2's picker copies** |
 | `get_beacon_core/` | `expected.response.json` | Seat 0's `get_beacon` of its opening core, `b_00`, in the same Lull: its summary, prose, writ and settings rows |
@@ -82,7 +84,8 @@ section 5), produced by `crates/gateway/tests/save.rs`.
 | `recap_probation_round/` | `expected.response.json` | Seat 0's `get_recap` in that match's round 1 recap: its settlement line, its licence line and its prose |
 | `recap_probation_ended/` | `expected.response.json` | Each seat's `get_recap` at the match's end, round 3 of 3: the recap's sentence naming every award that stands, with the seat and the round |
 | `get_status_probation/` | `expected.response.json` | A seat's `get_status` in a Probation Lull it has sealed: the footer untimed by rule, the preset and the seal (`sealed_this_round`) |
-| `view_built/` | `expected.keyframe.jsonl` | Seat 0's keyframe on `tests/view.rs`' built scene, one served `GetViewResponse` a line as `view_keyframe` is: a grown ring, a standing Resonance Spire and autocannon, a mortar going up, an own wall with voxels standing, and a Survey post of seat 1's in live vision: every `ViewEntity` field `probw` added |
+| `view_built/` | `expected.keyframe.jsonl` | Seat 0's keyframe on `tests/view.rs`' built scene, one served `GetViewResponse` a line as `view_keyframe` is: a grown ring, a standing Resonance Spire and autocannon, a mortar going up, an own wall with voxels standing, and a Survey post of seat 1's in live vision: every `ViewEntity` field `probw` added; and the ground a drone mined and left, drawn as the seat last knew it (M7's `sense2-ground`) |
+| `view_study/` | `expected.keyframe.jsonl` | Seat 0's keyframe in `tests/study_view.rs`' housed match, in the opening Lull and five ticks into the Push: each page that lists entities, as served with its chunks left out, one a line: the core's study (online, not witnessed, and in the Push its run, its book due, no countersign, no challenge and its bench's kept and loose proof) and the Proving House's line, in the wire's own spelling. Its byte copy `godot/fixtures/view_study.jsonl` pins the client's decoder (M5's `study4b`) |
 | `set_value_text/` | `expected.response.json` | Seat 0's `set_value_text` of "1.5" at a hold's `ms` chip, in `tests/editor_wire.rs`' opening Lull: the file with 1500 written and its undo (S3's `fixq`) |
 | `set_value_text_refused/` | `expected.response.json` | The same call with "abc": its refusal in the gateway's words, the typed text quoted |
 | `set_value_text_past_bound/` | `expected.response.json` | The same call with "140" at a percentage chip: its refusal, naming the most it takes in its display unit |
@@ -91,6 +94,7 @@ section 5), produced by `crates/gateway/tests/save.rs`.
 | `compose_build_target/` | `expected.response.json` | Seat 0's `compose_build_target` six columns east of its core in `tests/editor_wire.rs`' opening Lull: a Sentry's Build target, its anchor the voxel over that column's ground, facing west |
 | `compose_recycle_structure/` | `expected.response.json` | Seat 0's `compose_recycle_structure` on the column of its Autocannon homed to its second beacon, in `tests/editor_wire.rs`' edited opening Lull: the beacon's handle, `b_01`, the `recycle_structure` row naming the voxel the Autocannon stands in, and what it is |
 | `compose_turn_sentry/` | `expected.response.json` | Seat 0's `compose_turn_sentry` on the column of its Sentry homed to its core, facing south, in `tests/editor_wire.rs`' edited opening Lull: the core's handle, `b_00`, and the `install_rote` row whose turn names the voxel the Sentry stands in and the facing, with no rote (decisions-log item 256) |
+| `compose_tamper/` | `expected.response.json` | Seat 0's `compose_tamper` on the column of seat 1's Sentry, its commander two columns from it, in `tests/editor_wire.rs`' edited opening Lull: the caller's handle for the Sentry's nearest Stake, `e_01`, the `tamper` row that strips the machine, naming the voxel it stands in, and its title (decisions-log item 345) |
 | `save_round_one/` | `expected.lull.json`, `expected.sealed.json` | Round 1 of `tests/save.rs`' two-seat match, both seats sealed through `submit_plan`: the `lull` save taken before the Push and the `sealed` save its Push begins with, as `Save::render` writes them; the test also resumes each committed file and saves the Lull again, byte for byte |
 
 ## What a diff means, case by case
@@ -275,9 +279,9 @@ decide every cell in the table:
 
 * the **generated map is served whole** to every viewer that gets a view at all
   (decisions-log item 107 (1)), so the chunk count is the whole map or zero;
-* an **edit** is fogged voxel by voxel: the current byte where the viewer is
-  unfogged or its `Vision` reaches that voxel, and the generated byte everywhere
-  else;
+* a **changed column** in the viewer's sight is drawn as it stands, from its open
+  face up; any other as the seat was last told it stood, and as the map made it
+  where the seat was told nothing. An unfogged viewer sees every column;
 * `admin` and a spectator **without** `spectate.nofog` get an empty view — no
   terrain, no entities — which is `fog_one_tick`'s own table said once more;
 * an entity id is a **handle this viewer was given**, in the order it first saw
@@ -314,11 +318,17 @@ A diff here means one of six things, and the first is the only cheap one:
 * **what seat 0 is entitled to moved.** At the opening Lull nothing has been
   written yet, so every chunk here is the generated one; a diff that is *only* in
   some chunks means the fog rule changed under a keyframe.
+  `seen_cells`, on the last line, is the map's cells seat 0 has seen (M7's
+  `sense2-ground`): here those its core sees.
 * **only `next_cursor` moved.** Then what changed is what the view's id is
   minted from (`ViewFeed::attach`), and nothing a client draws moved at all.
   The id is a digest of the match id, the match seed, the chunk count and how
   many times the feed has been attached — deterministic on purpose, which is
   what lets a rendered cursor sit in a golden.
+  A cursor also carries the view's stamp, which goes up when the sensors that
+  tell the viewer change. M7's `sense2-told` moved `view_study`'s second line
+  that way, its cursor alone: the core's drones speak for the seat from the
+  Push's first decision, not in the opening Lull.
 * **only the `_status` footer's `phase_remaining_ms` moved.** The footer is the
   opening Lull's, with the whole first Lull, 600 000 ms
   (`match.first_lull_ms`), reported left. Its history: S1's first contract pull
@@ -428,7 +438,8 @@ suggested, as `templates.rs` asks), and the two scenario playbooks under
 that answer has no report or prose golden, because the real operator is
 reachable only from `crates/gamectl/tests` (`instantiate_suggested` pins the
 page's shape with a scripted advisor). `demo_against_easy_*` is Hold & Build
-as Easy fills it. The same test asserts each text's byte
+as Easy fills it; M7's `sense1c-walk` derived it again, and its hold went from
+13.1 to 12.6 s. The same test asserts each text's byte
 round trip through plan-core (`Document::parse(text).to_text() == text`) and
 that each FULL report qualifies; neither has a file here.
 
@@ -503,9 +514,12 @@ S1's targeting surfaces (`docs/design/targeting.md`, "Surfaces"; S1's plan, task
 two-seat match with a 60-second segment. Every number in them is the sim's: the
 features are the map generator's table, a feature's liveness is the sim's
 footprint scan, its coverage is the seat's own living beacons' spheres, and every
-travel time is the cost of the walk the router serves from the commander's
-column (`pharmakos_sim::pathing::estimate::walk_cost`), ranked by the sim's own
-`Ranker` and turned into game milliseconds the way `estimate_route`'s legs are. The pick in `resolve_refs` is the sim's own
+travel time is the walk the router would serve from the commander's column over
+the ground seat 0 knows, with the fog price (`locomotion.fog_cost_*`) on each step
+on a column it has never seen (`pharmakos_sim::pathing::estimate`), turned into
+game milliseconds the way `estimate_route`'s legs are. A time with such a step in it
+is a bound, and its text reads "at most". The order is the sim's own `Ranker`'s, by
+the cost without the fog price. The pick in `resolve_refs` is the sim's own
 `cover` and `on_vent`, and `targeting.rs`'s
 `resolve_refs_answers_as_the_sim_would_at_step_start` holds it to what the sim
 then binds when the step starts. The travel members are a Lull's answer only:
@@ -522,6 +536,9 @@ What a diff means:
   reorder, so do the candidates and possibly the pick. A pick that changes is a
   change in which vent a carried "cover the nearest vent" covers, and the
   `cover-nearest-vent` scenario's chain moves with it.
+* **What the seat has seen moved** (a sensor's range or place as the match opens,
+  or `locomotion.fog_cost_*`): the `travel_ms` figures move and a text gains or
+  loses "at most", with no candidate reordered and no pick changed.
 * **The resolver moved** (`crates/sim/src/targeting.rs`): the pick, the
   `on` column it implies or `matched` move with nothing else. That is
   determinism code, and its pull request explains it.
@@ -548,6 +565,17 @@ estimate, which charges the refinement before it is smoothed
 which `main` had priced at the abstract estimate too, moved by the lane's first
 part (a pair whose clusters touch is priced at the served route):
 `vent_324_16` 45 800 to 39 200 ms and `seam_348_31` 15 400 to 13 600 ms.
+
+M7's `sense1c-graph` moved `travel_ms` on every feature but `seam_348_31`, which
+stands on ground seat 0's core sees, and the texts of `resolve_refs` with it, and
+nothing else: no candidate reordered and no pick changed. The rule: a seat is quoted
+a way over the ground it knows, at the fog price where it has never seen it, and in
+the opening Lull it has seen what its sensors stand in sight of. `vent_324_16` went
+from 39 200 to 46 600 ms, told as "at most 47 s".
+
+M7's `sense1c-walk` moved one far vent's `travel_ms` in both, 451 700 to
+451 500 ms, and nothing else. The rule: the fog price steers the walk quoted, as
+it steers the unit's, where before it only priced a walk found without it.
 
 ### `briefing/`, `economy_forecast/` and `recap/`
 
@@ -597,6 +625,16 @@ after the client frames the test reported before each call, counted from the
 first Lull's 600 000 ms (`rules.match.first_lull_ms`); the recap's carries
 `"untimed": true`, which a recap always does, since it has no countdown.
 
+### `recap_late_report/`
+
+M7's `sense2-wire`, produced by `crates/gateway/tests/told.rs` on the golden seed: a two-seat
+match resumed from an edited world, seat 0's core given a Survey writ and a scout out by a
+Stake of seat 1's, then one Push of 60 s played with nothing sealed. The last sentence is the
+report: when the seat was told, when it was seen and the Stake's place. A moved time or place
+is the scout's walk, what it sees or the map moving, as for the chains; a moved word is
+`crates/gateway/src/strings.rs`'s (`reported_times`, `recap_found_late`), which the feed's
+line shares. The rest is `recap/`'s.
+
 ### `get_vocabulary/`, `get_beacon_core/` and `get_beacon_build/`
 
 S3's `gwu`, produced by `crates/gateway/tests/methods.rs` on its own golden
@@ -631,7 +669,7 @@ its own): the lane that moves one of them re-copies its fixture.
 
 ### `save_round_one/`
 
-Re-blessed three times: lane `retreat` (#230) moved `VERIFIER_VERSION` from `0.1.0-s3.5`
+Re-blessed by these lanes: lane `retreat` (#230) moved `VERIFIER_VERSION` from `0.1.0-s3.5`
 to `0.1.0-s3.6`, and lane `vcap` from `0.1.0-s3.6` to `0.1.0-s3.7`, each moving the stamp's
 `verifier_version` and both seals' `report_hash` (the report hash takes the verifier
 version as an input); and lane `opsave` (#227) made the save format version 4, moving the
@@ -644,7 +682,28 @@ recap's count of Sentry fire, and round 1's files hold no recap. S4's slice 2
 each saved feed line's `place`, `null` on every line of round 1's `lull` file, which are
 all public. Lane `memos` (decisions-log item 285) made it version 8, moving the stamp's
 `format_version` and nothing else: the new shape is each memo's round, and this match issues
-no memo.
+no memo. Lane `seat1` (decisions-log item 294) made it version 9, adding `doctrines`, empty
+here because no seat of this match plays a chosen doctrine. M3's `gun1` (decisions-log items
+299 and 301) made it version 10, moving the stamp's `format_version` and nothing else: its new
+shapes are in the last Push's gun fire, and round 1's files hold no recap. M4's `draft0`
+(decisions-log item 312) made it version 11, moving the stamp's `format_version` and nothing
+else: `doctrines` may now hold the human seat's, and this match names none. M4's `sur4r`
+(decisions-log item 321) made it version 12, moving the stamp's `format_version` and nothing
+else: the new member is the recap's list of dropped wards, and round 1's files hold no recap.
+M5's `study4a` (decisions-log item 328) made it version 13, moving the stamp's
+`format_version` and nothing else: the new member is the recap's list of each seat's study,
+and round 1's files hold no recap. The lane `darkfix` (decisions-log item 333) made it version
+14, moving the stamp's `format_version` and nothing else: the new member is each dark beacon
+row's headroom in the recap's record, and round 1's files hold no recap. M6's `tamp4a`
+(decisions-log item 345) made it version 15, moving the stamp's `format_version` and nothing
+else: the new member is the recap's record of tampering, and round 1's files hold no recap.
+M7's `sense2-wire` made it version 16, moving the stamp's `format_version` and adding each
+saved feed line's `seen_ms`, `null` on every line of round 1's `lull` file, which are all
+public. M7's `sense1b3-news` made it version 17, moving the stamp's `format_version` and
+`snapshot_version`, the `snapshot` line and the reports' hashes, and adding each saved feed
+line's `told_at`, `null` in round 1, and the lines held for a seat (`held`), none in round 1.
+M7's `sense1c-walk` moved the stamp's `snapshot_version` to 33, the `snapshot` line and the
+reports' hashes, and no format version.
 
 A save file, whole: the stamp, the config line, the boundary, the snapshot and
 each seat's seal with the `plan_fingerprint` stamped beside it. A save is a format

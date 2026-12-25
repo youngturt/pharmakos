@@ -1,0 +1,1341 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "the gun card-heavy size-budget fixture",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "s01",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "autocannon",
+                  "anchor": {
+                    "voxel": {
+                      "x": 62,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 64,
+                      "y": 1,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 0
+                }
+              }
+            },
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.basic",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s02",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.basic",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s03",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.basic",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s04",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.basic",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s05",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.basic",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s06",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.basic",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s07",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.basic",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s08",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.basic",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s09",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.basic",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s10",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.basic",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s11",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.basic",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s12",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.basic",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s13",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "autocannon.basic",
+                  "machine": "autocannon",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s14",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.basic",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

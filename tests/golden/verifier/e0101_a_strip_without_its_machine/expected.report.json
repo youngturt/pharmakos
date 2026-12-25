@@ -1,0 +1,33 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0101",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/tamper/machine",
+      "message": "`machine` is required and is missing.",
+      "beginner": "A part that every playbook must have is not here."
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    }
+  ],
+  "report_hash": "j/3LrMu7nkM=",
+  "rules_hash": "ew5zBKM5nac=",
+  "plan_fingerprint": "x4qVHRUtCM8=",
+  "verifier_version": "0.1.0-s4.20",
+  "size_units": 2,
+  "size_budget": 128
+}
+

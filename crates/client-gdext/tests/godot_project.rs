@@ -300,9 +300,11 @@ const SCRIPTS: &[&str] = &[
     "editor.gd",
     "host_link.gd",
     "instance_log.gd",
+    "last_sightings_shot.gd",
     "lobby.gd",
     "lobby_shot.gd",
     "mesher_rules.gd",
+    "out_of_touch_shot.gd",
     "picker_shot.gd",
     "playtest.gd",
     "playtest_shot.gd",
@@ -315,8 +317,10 @@ const SCRIPTS: &[&str] = &[
     "sound.gd",
     "strings.gd",
     "templates_shot.gd",
+    "test_view_shot.gd",
     "value_field.gd",
     "values.gd",
+    "veil.gd",
     "vista.gd",
     "vista_shot.gd",
     "watch_check.gd",
@@ -1639,6 +1643,7 @@ fn the_first_click_on_the_panel_reaches_its_handler() {
     let click = gd_code(&editor, "map_click");
     for handler in [
         "_on_beacon_clicked(",
+        "_on_enemy_gun_clicked(",
         "_on_vent_clicked(",
         "_on_ground_clicked(",
     ] {
@@ -1954,6 +1959,51 @@ fn the_panel_draws_the_this_round_sentence_the_bridge_holds() {
         draw.contains(&"_this_round.text = sentence")
             && draw.contains(&"_this_round_box.visible = sentence != \"\""),
         "{draw:?}"
+    );
+}
+
+/// The units still out (M7's `sense4-own`): the panel draws whatever sentence the bridge holds,
+/// and hides the heading only when there is none.
+#[test]
+fn the_panel_draws_the_sentence_of_the_units_still_out() {
+    let editor = read("scripts/editor.gd");
+    let state = gd_code(&editor, "_draw_state");
+    assert!(
+        state.contains(&"_draw_units_out(String(state.get(\"units_out\", \"\")))"),
+        "every redraw draws the bridge's sentence: {state:?}"
+    );
+    let draw = gd_code(&editor, "_draw_units_out");
+    assert!(
+        draw.contains(&"_units_out.text = sentence")
+            && draw.contains(&"_units_out_box.visible = sentence != \"\""),
+        "{draw:?}"
+    );
+}
+
+/// The Test view button and its banner follow the view and never the press (M7's `sense4-own`):
+/// the view's word is written in one place, from a view, and cleared in one, when a match is let
+/// go; and a press only asks.
+#[test]
+fn the_test_views_button_and_banner_follow_the_view() {
+    let lobby = read("scripts/lobby.gd");
+    let writes: Vec<&str> = lobby
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("_test_view = "))
+        .collect();
+    assert_eq!(
+        writes,
+        [
+            "_test_view = null",
+            "_test_view = view.get(\"test_view\", null)"
+        ]
+    );
+    assert_eq!(
+        gd_code(&lobby, "_on_test_view_pressed"),
+        [
+            "vista.bridge.watch_command(\"test_view\", 0 if _test_view == true else 1)",
+            "_draw_test_view()"
+        ]
     );
 }
 
@@ -3312,10 +3362,17 @@ fn the_probation_fixtures_are_the_gateways_goldens() {
             "recap_probation_ended/expected.response.json",
         ),
         ("view_built.jsonl", "view_built/expected.keyframe.jsonl"),
+        // M5's `study4b`: a Stake's study and a House's line as served (`tests/study_view.rs`).
+        ("view_study.jsonl", "view_study/expected.keyframe.jsonl"),
+        // M6's `tamp4b`: tampering as served (`tests/study_view.rs`).
+        ("view_tamper.jsonl", "view_tamper/expected.keyframe.jsonl"),
         (
             "list_templates_guided.json",
             "list_templates_guided/expected.response.json",
         ),
+        // M4's `stew1`: the Steward the rule list draws, written by the gateway's own test
+        // (`crates/gateway/tests/steward.rs`).
+        ("own_steward.json", "get_steward/expected.response.json"),
     ] {
         let ours = fs::read(godot_dir().join("fixtures").join(copy)).expect("the copy");
         let theirs = fs::read(
@@ -3348,6 +3405,26 @@ fn the_probation_fixtures_are_the_gateways_goldens() {
         ),
         ("scripts/ring_shot.gd", "res://fixtures/view_built.jsonl"),
         ("scripts/ring_shot.gd", "res://fixtures/view_keyframe.jsonl"),
+        (
+            "scripts/out_of_touch_shot.gd",
+            "res://fixtures/view_out_of_touch.jsonl",
+        ),
+        (
+            "scripts/test_view_shot.gd",
+            "res://fixtures/view_test_switch.jsonl",
+        ),
+        (
+            "scenes/last_sightings_shot.tscn",
+            "res://fixtures/view_last_sightings.jsonl",
+        ),
+        (
+            "scenes/unconfirmed_shot.tscn",
+            "res://fixtures/view_unconfirmed.jsonl",
+        ),
+        (
+            "scenes/veil_shot.tscn",
+            "res://fixtures/view_half_seen.jsonl",
+        ),
         (
             "scripts/templates_shot.gd",
             "res://fixtures/list_templates_guided.json",

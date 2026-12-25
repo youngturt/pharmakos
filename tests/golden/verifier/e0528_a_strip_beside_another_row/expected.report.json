@@ -1,0 +1,47 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0528",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/tamper",
+      "message": "a `tamper` row stands beside another row; it is alone in its step, because the commander walks to that row's own target.",
+      "beginner": "Tampering is a trip of its own: your commander walks up to one machine, or one Stake's key-core, and works there. Give each its own step."
+    },
+    {
+      "code": "E0528",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/1/tamper",
+      "message": "a `tamper` row stands beside another row; it is alone in its step, because the commander walks to that row's own target.",
+      "beginner": "Tampering is a trip of its own: your commander walks up to one machine, or one Stake's key-core, and works there. Give each its own step."
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0009",
+      "severity": "INFO",
+      "path": "/declarative/route/0/interface/rows/1/tamper/act",
+      "message": "stripping `e_01` is priced at 40000 ms of work: your side does not see it now, so this is the longest of the three grades' times.",
+      "beginner": "The more an enemy trusts its Stake, the longer it takes to strip. The grade in force when the work starts sets the time."
+    }
+  ],
+  "report_hash": "O4GtFsm7eIg=",
+  "rules_hash": "ew5zBKM5nac=",
+  "plan_fingerprint": "qam8Rpfai4Q=",
+  "verifier_version": "0.1.0-s4.20",
+  "size_units": 3,
+  "size_budget": 128
+}
+

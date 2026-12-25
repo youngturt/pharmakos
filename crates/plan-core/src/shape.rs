@@ -30,6 +30,7 @@
 use pharmakos_proto::descriptor::schema;
 
 use crate::strings as s;
+use pharmakos_sim::rote::Algs;
 
 /// A duration in game milliseconds.
 pub const UNIT_MS: &str = "ms";
@@ -124,16 +125,148 @@ pub struct Choice {
     /// The value in the player's words ([`crate::strings`]), which a menu
     /// draws in place of the JSON text.
     pub title: &'static str,
+    /// What holds the value back from the seat, when something does
+    /// (`gp.api.v1.EnumShape.locked`; M5's `study2`): offered and drawn
+    /// greyed with its reason, never left out.
+    pub locked: Option<Locked>,
 }
 
 impl Choice {
-    /// A value and its words.
+    /// A value and its words, open.
     #[must_use]
     pub fn new(json: impl Into<String>, title: &'static str) -> Choice {
         Choice {
             json: json.into(),
             title,
+            locked: None,
         }
+    }
+
+    /// The value `name` of `full_name`, locked where the seat's `held`
+    /// lacks what it needs ([`word_lock`]), open otherwise.
+    fn held_locked(mut self, full_name: &str, name: &str, held: Held) -> Choice {
+        self.locked = word_lock(full_name, name, held);
+        self
+    }
+}
+
+/// What a seat holds that a card or row word may need (M5's `study2`): its
+/// algs, and whether it holds the kin tag's licence, read from the frozen
+/// snapshot's licence table ([`crate::PlanContext::held`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Held {
+    /// The algs the seat holds.
+    pub algs: Algs,
+    /// Whether the seat holds the kin tag (`Licence::KinTag`).
+    pub kin_tag: bool,
+}
+
+impl Held {
+    /// What a seat holding `licences` holds.
+    #[must_use]
+    pub fn of_licences(
+        licences: impl IntoIterator<Item = pharmakos_proto::gp::v1::Licence> + Clone,
+    ) -> Held {
+        Held {
+            algs: Algs::of_licences(licences.clone()),
+            kin_tag: licences
+                .into_iter()
+                .any(|licence| licence == pharmakos_proto::gp::v1::Licence::KinTag),
+        }
+    }
+}
+
+/// The lock on the value `name` of `full_name` for a seat holding `held`
+/// (M5's `study2`): the alg lock on a card word that names an alg the seat
+/// lacks ([`pharmakos_sim::rote::word_alg`]; the Ledger's `E0526`), and the
+/// licence lock on the kin tag's `ON` for a seat without the kin tag (the
+/// Ledger's `E0527`). Each is what the Ledger would refuse at the seal for
+/// want of something the seat does not hold.
+#[must_use]
+pub fn word_lock(full_name: &str, name: &str, held: Held) -> Option<Locked> {
+    if full_name == "gp.v1.KinTagRow.Tagging" && name == "ON" && !held.kin_tag {
+        return Some(Locked::new(Lock::Licence, s::KIN_TAG_LOCKED));
+    }
+    pharmakos_sim::rote::word_alg(full_name, name)
+        .filter(|alg| !held.algs.holds(*alg))
+        .map(Locked::alg)
+}
+
+/// What holds a word back from a seat (`gp.api.v1.Lock`; M5's `study2`;
+/// decisions-log item 290 (1)): the kind beside every lock's sentence, so a
+/// client tells the locks apart without reading the sentence.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lock {
+    /// The schema does not hold the word yet: "from S6".
+    Stage,
+    /// The slot never takes the word: the verifier's own sentence for the
+    /// code that refuses it there.
+    NotHere,
+    /// A Ledger licence the seat does not hold: the Resonance Spire's.
+    Licence,
+    /// An alg the seat does not hold.
+    Alg,
+}
+
+impl Lock {
+    /// The value's name in `gp.api.v1.Lock`, which the wire lowers.
+    #[must_use]
+    pub const fn proto_name(self) -> &'static str {
+        match self {
+            Lock::Stage => "LOCK_STAGE",
+            Lock::NotHere => "LOCK_NOT_HERE",
+            Lock::Licence => "LOCK_LICENCE",
+            Lock::Alg => "LOCK_ALG",
+        }
+    }
+}
+
+/// A lock and its reason, in the player's words, naming the lock.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Locked {
+    /// Which lock.
+    pub lock: Lock,
+    /// Why.
+    pub reason: String,
+}
+
+impl Locked {
+    /// A lock of kind `lock` for `reason`.
+    #[must_use]
+    pub fn new(lock: Lock, reason: impl Into<String>) -> Locked {
+        Locked {
+            lock,
+            reason: reason.into(),
+        }
+    }
+
+    /// The alg lock on `alg`: "needs the alg Clear blast, which the Ledger
+    /// grants on the judgement line at a settlement, from the proof your
+    /// Proving Houses earn".
+    #[must_use]
+    pub fn alg(alg: pharmakos_sim::rote::Alg) -> Locked {
+        Locked::new(
+            Lock::Alg,
+            format!(
+                "{} {}, {}",
+                s::VOCABULARY_NEEDS_ALG,
+                alg_title(alg),
+                s::VOCABULARY_ALG_GRANTED
+            ),
+        )
+    }
+}
+
+/// An alg in the player's words, the title of the licence the Ledger grants
+/// for it.
+#[must_use]
+pub const fn alg_title(alg: pharmakos_sim::rote::Alg) -> &'static str {
+    use pharmakos_sim::rote::Alg;
+    match alg {
+        Alg::Arming => s::LICENCE_ARMING,
+        Alg::ClearLine => s::LICENCE_CLEAR_LINE,
+        Alg::ClearBlast => s::LICENCE_CLEAR_BLAST,
+        Alg::TargetChoice => s::LICENCE_TARGET_CHOICE,
     }
 }
 
@@ -378,6 +511,35 @@ impl Shape {
         Shape::arms_except(full_name, oneof, &[])
     }
 
+    /// [`Shape::arms_except`] for a seat that holds the algs `held`: an arm
+    /// that names an alg the seat lacks (`stranger_in_holding`, arming) is
+    /// offered locked behind it (M5's `study2`;
+    /// [`pharmakos_sim::rote::word_alg`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Shape::arms_except`].
+    pub fn arms_except_held(
+        full_name: &'static str,
+        oneof: &'static str,
+        except: &[&str],
+        held: Held,
+    ) -> Result<Shape, UnknownEnum> {
+        arm_choices(full_name, oneof, except, Some(held))
+    }
+
+    /// [`Shape::choice`] for a seat that holds the algs `held`: a value that
+    /// names an alg the seat lacks (a fire card's check or chooser) is
+    /// offered locked behind it (M5's `study2`;
+    /// [`pharmakos_sim::rote::word_alg`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Shape::choice`].
+    pub fn choice_held(full_name: &'static str, held: Held) -> Result<Shape, UnknownEnum> {
+        enum_choices(full_name, Some(held))
+    }
+
     /// [`Shape::arms`] less the arms named in `except`: a rote card's
     /// readings, less those its machine's sensor does not read
     /// (`pharmakos_sim::rote::unread_readings`; decisions-log item 299).
@@ -390,40 +552,111 @@ impl Shape {
         oneof: &'static str,
         except: &[&str],
     ) -> Result<Shape, UnknownEnum> {
-        let message = schema()
-            .message(full_name)
-            .ok_or(UnknownEnum::Enum(full_name))?;
-        let position = message
-            .oneofs
-            .iter()
-            .position(|name| name == oneof)
-            .ok_or(UnknownEnum::Enum(oneof))?;
-        let index = i32::try_from(position).map_err(|_| UnknownEnum::Enum(oneof))?;
-        if let Some(missing) = except.iter().find(|name| {
-            !message.fields.iter().any(|field| {
-                field.is_arm() && field.oneof_index == Some(index) && field.name == **name
-            })
-        }) {
-            return Err(UnknownEnum::NoSuchArm(oneof, (*missing).to_owned()));
-        }
-        Ok(Shape::Choice {
-            options: message
-                .fields
-                .iter()
-                .filter(|field| {
-                    field.is_arm()
-                        && field.oneof_index == Some(index)
-                        && !except.contains(&field.name.as_str())
-                })
-                .map(|field| {
-                    arm_title(full_name, &field.name)
-                        .map(|title| Choice::new(format!("{{\"{}\":{{}}}}", field.name), title))
-                        .ok_or_else(|| UnknownEnum::Untitled(full_name, field.name.clone()))
-                })
-                .collect::<Result<Vec<Choice>, UnknownEnum>>()?,
-        })
+        arm_choices(full_name, oneof, except, None)
     }
+}
 
+/// The choice of `full_name`'s oneof `oneof`, less the arms in `except`, each
+/// arm built with its lock in one pass: locked behind the alg it names where
+/// `held` is the seat's algs and lacks it (M5's `study2`), unlocked where
+/// `held` is `None` (no seat's algs are read).
+///
+/// # Errors
+///
+/// As [`Shape::arms_except`].
+fn arm_choices(
+    full_name: &'static str,
+    oneof: &'static str,
+    except: &[&str],
+    held: Option<Held>,
+) -> Result<Shape, UnknownEnum> {
+    let names = arm_names(full_name, oneof, except)?;
+    Ok(Shape::Choice {
+        options: names
+            .into_iter()
+            .map(|name| {
+                let title = arm_title(full_name, &name)
+                    .ok_or(UnknownEnum::Untitled(full_name, name.clone()))?;
+                let option = Choice::new(format!("{{\"{name}\":{{}}}}"), title);
+                Ok(match held {
+                    Some(held) => option.held_locked(full_name, &name, held),
+                    None => option,
+                })
+            })
+            .collect::<Result<Vec<Choice>, UnknownEnum>>()?,
+    })
+}
+
+/// The choice of the enum `full_name`'s values (its unspecified zero only
+/// where it is a word), each value built with its lock in one pass, as
+/// [`arm_choices`] builds an arm.
+///
+/// # Errors
+///
+/// As [`Shape::choice`].
+fn enum_choices(full_name: &'static str, held: Option<Held>) -> Result<Shape, UnknownEnum> {
+    let declared = schema()
+        .enumeration(full_name)
+        .ok_or(UnknownEnum::Enum(full_name))?;
+    Ok(Shape::Choice {
+        options: declared
+            .values
+            .iter()
+            .filter(|value| value.number != 0 || zero_is_a_word(full_name))
+            .map(|value| {
+                let title = choice_title(full_name, &value.name)
+                    .ok_or_else(|| UnknownEnum::Untitled(full_name, value.name.clone()))?;
+                let option = Choice::new(format!("\"{}\"", value.name), title);
+                Ok(match held {
+                    Some(held) => option.held_locked(full_name, &value.name, held),
+                    None => option,
+                })
+            })
+            .collect::<Result<Vec<Choice>, UnknownEnum>>()?,
+    })
+}
+
+/// The arms of the schema's oneof `oneof` of message `full_name`, less those
+/// named in `except`, in declaration order: [`Shape::arms_except`]'s list.
+///
+/// # Errors
+///
+/// As [`Shape::arms_except`].
+fn arm_names(
+    full_name: &'static str,
+    oneof: &'static str,
+    except: &[&str],
+) -> Result<Vec<String>, UnknownEnum> {
+    let message = schema()
+        .message(full_name)
+        .ok_or(UnknownEnum::Enum(full_name))?;
+    let position = message
+        .oneofs
+        .iter()
+        .position(|name| name == oneof)
+        .ok_or(UnknownEnum::Enum(oneof))?;
+    let index = i32::try_from(position).map_err(|_| UnknownEnum::Enum(oneof))?;
+    if let Some(missing) = except.iter().find(|name| {
+        !message
+            .fields
+            .iter()
+            .any(|field| field.is_arm() && field.oneof_index == Some(index) && field.name == **name)
+    }) {
+        return Err(UnknownEnum::NoSuchArm(oneof, (*missing).to_owned()));
+    }
+    Ok(message
+        .fields
+        .iter()
+        .filter(|field| {
+            field.is_arm()
+                && field.oneof_index == Some(index)
+                && !except.contains(&field.name.as_str())
+        })
+        .map(|field| field.name.clone())
+        .collect())
+}
+
+impl Shape {
     /// Every value of the schema's enum `full_name` but its unspecified zero,
     /// in declaration order, as the playbook's canonical JSON spells it, each
     /// with its words ([`choice_title`]).
@@ -433,21 +666,7 @@ impl Shape {
     /// [`UnknownEnum`] when the schema declares no such enum, or a value this
     /// module has no words for.
     pub fn choice(full_name: &'static str) -> Result<Shape, UnknownEnum> {
-        let declared = schema()
-            .enumeration(full_name)
-            .ok_or(UnknownEnum::Enum(full_name))?;
-        Ok(Shape::Choice {
-            options: declared
-                .values
-                .iter()
-                .filter(|value| value.number != 0)
-                .map(|value| {
-                    choice_title(full_name, &value.name)
-                        .map(|title| Choice::new(format!("\"{}\"", value.name), title))
-                        .ok_or_else(|| UnknownEnum::Untitled(full_name, value.name.clone()))
-                })
-                .collect::<Result<Vec<Choice>, UnknownEnum>>()?,
-        })
+        enum_choices(full_name, None)
     }
 
     /// The unit the value is shown and typed in: [`UNIT_SECONDS`] for a
@@ -623,11 +842,22 @@ pub fn arm_title(full_name: &str, arm: &str) -> Option<&'static str> {
         ("gp.v1.Reading", "marked_in_range") => Some(s::READING_MARKED_IN_RANGE),
         ("gp.v1.Reading", "motion_in_reach") => Some(s::READING_MOTION_IN_REACH),
         ("gp.v1.Reading", "unanswered_in_reach") => Some(s::READING_UNANSWERED_IN_REACH),
+        ("gp.v1.Reading", "stranger_in_holding") => Some(s::READING_STRANGER_IN_HOLDING),
+        ("gp.v1.Reading", "unconfirmed_in_range") => Some(s::READING_UNCONFIRMED_IN_RANGE),
+        ("gp.v1.Reading", "structure_in_sight") => Some(s::READING_STRUCTURE_IN_SIGHT),
         ("gp.v1.CardAction", "fire") => Some(s::ACT_FIRE),
         ("gp.v1.CardAction", "hold_fire") => Some(s::ACT_HOLD_FIRE),
         ("gp.v1.CardAction", "mark") => Some(s::ACT_MARK),
         _ => None,
     }
+}
+
+/// Whether an enumeration's zero is a word a player picks rather than an
+/// unset value the verifier refuses: a fire card's check and chooser (M5),
+/// whose zero is the raw shot ("with no check", "at the nearest"), so a
+/// chip that holds an alg can be taken back to the raw word.
+fn zero_is_a_word(full_name: &str) -> bool {
+    matches!(full_name, "gp.v1.Fire.Check" | "gp.v1.Fire.Chooser")
 }
 
 /// The words for value `value` (its schema name, `"LE"` unquoted) of the
@@ -664,11 +894,37 @@ pub fn choice_title(full_name: &str, value: &str) -> Option<&'static str> {
             "MINE" => Some(s::MANDATE_MINE),
             _ => None,
         },
+        "gp.v1.Fire.Check" => match value {
+            "CHECK_UNSPECIFIED" => Some(s::CHECK_NONE),
+            "CLEAR_LINE" => Some(s::CHECK_CLEAR_LINE),
+            "CLEAR_BLAST" => Some(s::CHECK_CLEAR_BLAST),
+            _ => None,
+        },
+        "gp.v1.Fire.Chooser" => match value {
+            "CHOOSER_UNSPECIFIED" => Some(s::CHOOSE_NEAREST),
+            "FURTHEST_FROM_OWN" => Some(s::CHOOSE_FURTHEST_FROM_OWN),
+            "NEAREST_MY_STAKE" => Some(s::CHOOSE_NEAREST_MY_STAKE),
+            "MARKED_FIRST" => Some(s::CHOOSE_MARKED_FIRST),
+            _ => None,
+        },
+        "gp.v1.BuildTarget.Line" => match value {
+            "JUDGEMENT" => Some(s::LINE_JUDGEMENT),
+            "KIN" => Some(s::LINE_KIN),
+            _ => None,
+        },
         "gp.v1.Freshness.Kind" => match value {
             "VISIBLE_NOW" => Some(s::FRESH_NOW),
             "KNOWN_WITHIN" => Some(s::CHOICE_KNOWN_WITHIN),
             _ => None,
         },
+        _ => setting_title(full_name, value),
+    }
+}
+
+/// [`choice_title`] for the enums of a mandate's settings and of a visit's
+/// rows.
+fn setting_title(full_name: &str, value: &str) -> Option<&'static str> {
+    match full_name {
         "gp.v1.MandateSettings.Roe" => match value {
             "HOLD_FIRE" => Some(s::CHOICE_HOLD_FIRE),
             "RETURN_FIRE" => Some(s::CHOICE_RETURN_FIRE),
@@ -715,13 +971,18 @@ pub fn choice_title(full_name: &str, value: &str) -> Option<&'static str> {
             "HIGH" => Some(s::PRIORITY_HIGH),
             _ => None,
         },
+        "gp.v1.KinTagRow.Tagging" => match value {
+            "ON" => Some(s::KIN_TAG_ON),
+            "OFF" => Some(s::KIN_TAG_OFF),
+            _ => None,
+        },
         _ => None,
     }
 }
 
 /// Every enum a chip or a vocabulary parameter offers as a choice: the ones
 /// [`choice_title`] has words for, which `tests` hold to the schema.
-pub const CHOICE_ENUMS: [&str; 13] = [
+pub const CHOICE_ENUMS: [&str; 14] = [
     "gp.v1.IntCompare.Op",
     "gp.v1.CmdrHpPct.Cmp",
     "gp.v1.BeaconUnitsByRole.Role",
@@ -735,6 +996,7 @@ pub const CHOICE_ENUMS: [&str; 13] = [
     "gp.v1.MineSettings.SeamChoice",
     "gp.v1.MoveStep.Pace",
     "gp.v1.InterfaceRow.QuartermasterPriority",
+    "gp.v1.KinTagRow.Tagging",
 ];
 
 /// The arms of a `gp.v1.BeaconRef`.
@@ -863,7 +1125,8 @@ mod tests {
     #[test]
     fn a_reading_chip_offers_what_the_machines_sensor_reads() {
         use pharmakos_sim::tables::StructureKind;
-        let unread = pharmakos_sim::rote::unread_readings(StructureKind::Autocannon);
+        let unread =
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Autocannon).unread_readings();
         let Ok(Shape::Choice { options }) = Shape::arms_except("gp.v1.Reading", "reading", &unread)
         else {
             panic!("a choice");
@@ -877,7 +1140,10 @@ mod tests {
                 "{\"answered\":{}}",
                 "{\"marked_in_range\":{}}",
                 "{\"motion_in_reach\":{}}",
-                "{\"unanswered_in_reach\":{}}"
+                "{\"unanswered_in_reach\":{}}",
+                "{\"stranger_in_holding\":{}}",
+                "{\"unconfirmed_in_range\":{}}",
+                "{\"structure_in_sight\":{}}"
             ]
         );
         assert_eq!(
