@@ -11,8 +11,15 @@
 //! towards the other. The searches meet, or the smaller side runs out, which is
 //! soon where a wall or a pit shuts it in. A search that leaves the square of
 //! [`SIDE`] columns about the two stops at its edge.
+//!
+//! What the searches found is kept while the ground stays laid ([`Joins`]), so
+//! ground that is shut in is gone over once, however many places beyond it are
+//! asked of.
 
+use crate::math::index;
 use crate::pathing::surface::{NEIGHBOURS, Node, Surface};
+use crate::reserved::Reserved;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 /// How wide the square about the two columns is, in columns: nearly three
 /// clusters, as the look round's ([`crate::pathing::look`]), and no wider than
@@ -36,13 +43,170 @@ pub(crate) enum Meeting {
     Out(Node, Node),
 }
 
-/// How `a` and `b` stand to each other over `surface`'s heights.
-pub(crate) fn meeting(surface: &Surface, a: Node, b: Node) -> Meeting {
-    if !surface.walkable(a) || !surface.walkable(b) {
-        return Meeting::Apart;
+/// No column.
+const NONE: u32 = u32::MAX;
+
+/// In [`Joins::past`]: the part has no way out of it.
+const SHUT: u32 = u32::MAX - 1;
+
+/// A word written through a shared borrow: a question is asked of a world that
+/// is only read.
+#[derive(Debug)]
+struct Word(AtomicU32);
+
+impl Word {
+    const fn new(value: u32) -> Word {
+        Word(AtomicU32::new(value))
     }
-    if a == b {
-        return Meeting::Joined;
+
+    fn get(&self) -> u32 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    fn set(&self, value: u32) {
+        self.0.store(value, Ordering::Relaxed);
+    }
+}
+
+impl Clone for Word {
+    fn clone(&self) -> Word {
+        Word::new(self.get())
+    }
+}
+
+impl PartialEq for Word {
+    fn eq(&self, other: &Word) -> bool {
+        self.get() == other.get()
+    }
+}
+
+impl Eq for Word {}
+
+/// What the searches over one laid ground have found: parts of it, each a set of
+/// columns joined to each other, and how far each was searched. Derived from the
+/// ground laid, and empty when none is.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Joins {
+    /// By column, one nearer the column that names its part, that one itself,
+    /// or [`NONE`] where no search has been.
+    up: Reserved<Word>,
+    /// By the column that names a part: a column past a square's edge that it
+    /// has a way to, [`SHUT`], or [`NONE`] where neither is known.
+    past: Reserved<Word>,
+    /// The columns searches have been to, the first `count` of them.
+    been: Reserved<Word>,
+    count: Word,
+}
+
+impl Default for Joins {
+    /// With room for a map of no columns.
+    fn default() -> Joins {
+        Joins::new(0)
+    }
+}
+
+impl Joins {
+    /// Room for every one of a map's `columns`.
+    pub(crate) fn new(columns: u32) -> Joins {
+        let room = index::row(columns);
+        Joins {
+            up: vec![Word::new(NONE); room].into(),
+            past: vec![Word::new(NONE); room].into(),
+            been: vec![Word::new(NONE); room].into(),
+            count: Word::new(0),
+        }
+    }
+
+    /// Forget all of it: the ground is laid otherwise.
+    pub(crate) fn clear(&mut self) {
+        for been in self.been.iter().take(index::row(self.count.get())) {
+            let column = index::row(been.get());
+            for words in [&self.up, &self.past] {
+                if let Some(word) = words.get(column) {
+                    word.set(NONE);
+                }
+            }
+            been.set(NONE);
+        }
+        self.count.set(0);
+    }
+
+    /// The column that names the part `node` is in, or `None` where no search
+    /// has been.
+    fn part_of(&self, node: Node) -> Option<Node> {
+        let up = |node: Node| self.up.get(index::row(node)).map(Word::get);
+        let mut at = node;
+        loop {
+            let next = up(at).filter(|next| *next != NONE)?;
+            if next == at {
+                return Some(at);
+            }
+            // The next question's way there is half as long.
+            let beyond = up(next)?;
+            if let Some(word) = self.up.get(index::row(at)) {
+                word.set(beyond);
+            }
+            at = next;
+        }
+    }
+
+    /// Put `node`, where no search has been, in the part `part` names; its own
+    /// where that is `node`.
+    fn put(&self, node: Node, part: Node) {
+        if let Some(word) = self.up.get(index::row(node)) {
+            word.set(part);
+        }
+        let count = self.count.get();
+        if let Some(slot) = self.been.get(index::row(count)) {
+            slot.set(node);
+            self.count.set(count.saturating_add(1));
+        }
+    }
+
+    /// The part of `node`, begun if no search has been there.
+    fn begin(&self, node: Node) -> Node {
+        self.part_of(node).unwrap_or_else(|| {
+            self.put(node, node);
+            node
+        })
+    }
+
+    /// How far the part `part` names was searched.
+    fn past(&self, part: Node) -> u32 {
+        // E7: rule: a column off the map names no part, so nothing is known of it
+        self.past.get(index::row(part)).map_or(NONE, Word::get)
+    }
+
+    fn set_past(&self, part: Node, to: u32) {
+        if let Some(word) = self.past.get(index::row(part)) {
+            word.set(to);
+        }
+    }
+
+    /// The parts `one` and `other` name are one, which `one` names.
+    fn unite(&self, one: Node, other: Node) {
+        if let Some(word) = self.up.get(index::row(other)) {
+            word.set(one);
+        }
+        if self.past(one) == NONE {
+            self.set_past(one, self.past(other));
+        }
+    }
+}
+
+/// How `a` and `b` stand to each other over `surface`'s heights, and the
+/// columns searched to find out. `joins` holds what earlier questions over the
+/// same heights found, has room for the map, and learns what this one does.
+pub(crate) fn meeting(surface: &Surface, joins: &Joins, a: Node, b: Node) -> (Meeting, usize) {
+    if !surface.walkable(a) || !surface.walkable(b) {
+        return (Meeting::Apart, 0);
+    }
+    let (ours, theirs) = (joins.begin(a), joins.begin(b));
+    if ours == theirs {
+        return (Meeting::Joined, 0);
+    }
+    if joins.past(ours) == SHUT || joins.past(theirs) == SHUT {
+        return (Meeting::Apart, 0);
     }
     let ((ax, ay), (bx, by)) = (surface.coord_of(a), surface.coord_of(b));
     let low = |a: i32, b: i32| {
@@ -51,31 +215,30 @@ pub(crate) fn meeting(surface: &Surface, a: Node, b: Node) -> Meeting {
             .saturating_sub(SIDE.div_euclid(2))
     };
     let square = [low(ax, bx), low(ay, by)];
-    let (mut ours, mut theirs) = (Search::new(b), Search::new(a));
-    if !ours.reach(surface, square, a) || !theirs.reach(surface, square, b) {
+    let (Some(from_a), Some(from_b)) = (cell_of(surface, square, a), cell_of(surface, square, b))
+    else {
         // Too far from each other for one square.
-        return Meeting::Out(a, b);
-    }
-    let (mut left, mut right) = (None, None);
+        return (Meeting::Out(a, b), 0);
+    };
+    let known = |part: Node| Some(joins.past(part)).filter(|past| *past != NONE);
+    let (mut left, mut right) = (known(ours), known(theirs));
+    let (mut ours, mut theirs) = (Search::new(a, b, from_a), Search::new(b, a, from_b));
+    let mut searched: usize = 0;
     loop {
-        if left.is_none() {
-            match ours.step(surface, square, &theirs) {
-                Step::On => {}
-                Step::Past(column) => left = Some(column),
-                Step::Met => return Meeting::Joined,
-                Step::Ended => return Meeting::Apart,
+        for (search, out) in [(&mut ours, &mut left), (&mut theirs, &mut right)] {
+            if out.is_some() {
+                continue;
             }
-        }
-        if right.is_none() {
-            match theirs.step(surface, square, &ours) {
+            searched = searched.saturating_add(1);
+            match search.step(surface, joins, square) {
                 Step::On => {}
-                Step::Past(column) => right = Some(column),
-                Step::Met => return Meeting::Joined,
-                Step::Ended => return Meeting::Apart,
+                Step::Past(column) => *out = Some(column),
+                Step::Met => return (Meeting::Joined, searched),
+                Step::Ended => return (Meeting::Apart, searched),
             }
         }
         if let (Some(left), Some(right)) = (left, right) {
-            return Meeting::Out(left, right);
+            return (Meeting::Out(left, right), searched);
         }
     }
 }
@@ -86,7 +249,7 @@ enum Step {
     On,
     /// It left the square, to this column.
     Past(Node),
-    /// It reached a column the other search has been to.
+    /// It reached the part the other column is in.
     Met,
     /// It had none left to take.
     Ended,
@@ -94,6 +257,7 @@ enum Step {
 
 /// The search from one of the two columns, towards the other.
 struct Search {
+    from: Node,
     /// Where the other one stands.
     towards: Node,
     /// The columns reached and not taken yet, by their number in the square.
@@ -105,21 +269,21 @@ struct Search {
 }
 
 impl Search {
-    fn new(towards: Node) -> Search {
-        Search {
+    /// The search from the column `from`, `cell` of the square.
+    fn new(from: Node, towards: Node, cell: u16) -> Search {
+        let mut search = Search {
+            from,
             towards,
             waiting: [0; CELLS],
             count: 0,
             reached: [0; WORDS],
-        }
+        };
+        search.reach(cell);
+        search
     }
 
-    /// Put `node` with the columns that wait, unless it was reached before.
-    /// `false` where it is not in the square.
-    fn reach(&mut self, surface: &Surface, square: [i32; 2], node: Node) -> bool {
-        let Some(cell) = cell_of(surface, square, node) else {
-            return false;
-        };
+    /// Put `cell` with the columns that wait, unless it was reached before.
+    fn reach(&mut self, cell: u16) {
         let (word, bit) = place(cell);
         if let Some(held) = self.reached.get_mut(word)
             && *held & bit == 0
@@ -130,43 +294,54 @@ impl Search {
                 self.count = self.count.saturating_add(1);
             }
         }
-        true
-    }
-
-    fn has_reached(&self, cell: u16) -> bool {
-        let (word, bit) = place(cell);
-        self.reached.get(word).is_some_and(|held| held & bit != 0)
     }
 
     /// Take the column reached last, and reach the columns beside it, the
-    /// nearest to the other side last.
-    fn step(&mut self, surface: &Surface, square: [i32; 2], other: &Search) -> Step {
+    /// nearest to the other side last. Each is in this side's part from then on,
+    /// with the part it was in, and that part's way out is this one's.
+    fn step(&mut self, surface: &Surface, joins: &Joins, square: [i32; 2]) -> Step {
+        let ours = joins.begin(self.from);
         let last = self.count.checked_sub(1);
         let Some((last, cell)) = last.zip(last.and_then(|last| self.waiting.get(last).copied()))
         else {
+            joins.set_past(ours, SHUT);
             return Step::Ended;
         };
         self.count = last;
         let Some(node) = node_of(surface, square, cell) else {
             return Step::On;
         };
-        let mut beside = [(i32::MIN, node); NEIGHBOURS.len()];
+        let theirs = joins.begin(self.towards);
+        let mut beside = [(i32::MIN, 0); NEIGHBOURS.len()];
         for (k, slot) in beside.iter_mut().enumerate() {
-            if let Some((next, _)) = surface.neighbour(node, k) {
-                let Some(cell) = cell_of(surface, square, next) else {
-                    return Step::Past(next);
-                };
-                if other.has_reached(cell) {
-                    return Step::Met;
+            let Some((next, _)) = surface.neighbour(node, k) else {
+                continue;
+            };
+            let Some(cell) = cell_of(surface, square, next) else {
+                joins.set_past(ours, next);
+                return Step::Past(next);
+            };
+            match joins.part_of(next) {
+                None => joins.put(next, ours),
+                Some(part) if part == ours => {}
+                Some(part) => {
+                    joins.unite(ours, part);
+                    if part == theirs {
+                        return Step::Met;
+                    }
+                    let known = joins.past(ours);
+                    if known != NONE {
+                        return Step::Past(known);
+                    }
                 }
-                *slot = (surface.heuristic(next, self.towards), next);
             }
+            *slot = (surface.heuristic(next, self.towards), cell);
         }
         // item 62: the key ends in the column, so two that tie are one.
-        beside.sort_unstable_by_key(|(far, next)| (core::cmp::Reverse(*far), *next));
-        for (far, next) in beside {
+        beside.sort_unstable_by_key(|(far, cell)| (core::cmp::Reverse(*far), *cell));
+        for (far, cell) in beside {
             if far != i32::MIN {
-                self.reach(surface, square, next);
+                self.reach(cell);
             }
         }
         Step::On
@@ -199,11 +374,12 @@ fn place(cell: u16) -> (usize, u64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Meeting, meeting};
+    use super::{Joins, Meeting, meeting};
     use crate::pathing::graph_for;
 
     /// Columns pulled up and pushed down all over a map, a search of any two of
-    /// them answers as the graph of the same ground does.
+    /// them answers as the graph of the same ground does, the first that is asked
+    /// and with all the earlier ones' findings kept.
     #[test]
     fn two_columns_meet_where_the_graph_joins_them() {
         let path = crate::default_rules_path().unwrap_or_else(|| panic!("the rules table"));
@@ -236,26 +412,35 @@ mod tests {
         }
         let (clusters, _) = graph_for(&surface, shape).unwrap_or_else(|| panic!("a graph"));
         let mut counts = [0; 3];
-        for _ in 0..20_000 {
+        let columns = surface.node_count();
+        let (mut fresh, kept) = (Joins::new(columns), Joins::new(columns));
+        let mut work = [0; 2];
+        for n in 0..20_000 {
             let [x, y] = [below(384), below(384)];
-            let [dx, dy] = [below(61) - 30, below(61) - 30];
+            // Near each other, and near two edges of the square.
+            let far = if n % 2 == 0 { 30 } else { 88 };
+            let [dx, dy] = [far, far].map(|far| below(2 * far + 1) - far);
             let ends = surface.node_of(x, y).zip(surface.node_of(x + dx, y + dy));
             let Some((a, b)) = ends else { continue };
             let joined = clusters.connected(&surface, a, b);
-            let met = meeting(&surface, a, b);
-            let (at, said) = match met {
-                Meeting::Joined => (0, true),
-                Meeting::Apart => (1, false),
-                Meeting::Out(a, b) => (2, clusters.connected(&surface, a, b)),
-            };
-            if let Some(count) = counts.get_mut(at) {
-                *count += 1;
+            fresh.clear();
+            for (joins, work) in [&fresh, &kept].into_iter().zip(&mut work) {
+                let (met, searched) = meeting(&surface, joins, a, b);
+                *work += searched;
+                let (at, said) = match met {
+                    Meeting::Joined => (0, true),
+                    Meeting::Apart => (1, false),
+                    Meeting::Out(a, b) => (2, clusters.connected(&surface, a, b)),
+                };
+                if let Some(count) = counts.get_mut(at) {
+                    *count += 1;
+                }
+                assert_eq!(said, joined, "{met:?} from {x}, {y} by {dx}, {dy}");
             }
-            assert_eq!(said, joined, "{met:?} from {x}, {y} by {dx}, {dy}");
         }
-        assert!(
-            counts.iter().take(2).all(|count| *count > 500),
-            "{counts:?}"
-        );
+        println!("{counts:?} answers, {work:?} columns searched");
+        fresh.clear();
+        assert_eq!(fresh, Joins::new(columns), "nothing is left of a question");
+        assert!(counts.iter().all(|count| *count > 500), "{counts:?}");
     }
 }

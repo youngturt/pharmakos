@@ -2296,7 +2296,7 @@ fn reachable(world: &World, here: Walker, x: i32, y: i32) -> bool {
     let node = |[x, y]: [i32; 2]| world.surface().node_of(x, y);
     node(crate::targeting::column_of(here.at))
         .zip(node([x, y]))
-        .is_some_and(|(a, b)| world.a_way_joins(here.seat, a, b))
+        .is_some_and(|(a, b)| world.a_way_joins(here.seat, (a, b), &()))
 }
 
 /// Whether `here` stands beside the column `(x, y)`: within the arrival

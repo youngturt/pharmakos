@@ -392,7 +392,7 @@ pub fn remaining_yield<M: Meter + ?Sized>(
 /// structure test reads ([`blocked`]), a cell of the box the grid is read
 /// from and a footprint column it marks ([`Grid::of`]), each flood's cells
 /// and steps ([`Grid::flood`]), a candidate tried, a column its stand search
-/// tries ([`stand_for`]), a voxel its dug top search reads ([`top_below`]),
+/// tries ([`stand_for`]) and one searched for a way to it, a voxel its dug top search reads ([`top_below`]),
 /// and a cell the strand test compares ([`Grid::strands_nothing`]). The sort
 /// of the candidates, at most [`MAX_FOOTPRINT_COLUMNS`] of them, is the
 /// standard library's and is not counted. A drone's own dig, in the Programs
@@ -509,7 +509,8 @@ fn dig_in<M: Meter + ?Sized>(
 /// it, in [`AROUND`]'s order, that is walkable, has its top level with the ore
 /// or one voxel below it, walks out of the seam's box (`before`) and is
 /// joined to the home beacon's column over the ground it knows
-/// ([`World::a_way_joins`]). One unit to `meter` a column it tries.
+/// ([`World::a_way_joins`]). One unit to `meter` a column it tries, and what the
+/// question of a way costs.
 fn stand_for<M: Meter + ?Sized>(
     world: &World,
     grid: &Grid,
@@ -536,7 +537,7 @@ fn stand_for<M: Meter + ?Sized>(
         if !grid.index(nx, ny).is_some_and(|cell| before.reached(cell)) {
             continue;
         }
-        if !world.a_way_joins(owner, node, home) {
+        if !world.a_way_joins(owner, (node, home), meter) {
             continue;
         }
         return Some(world.standing_point([nx, ny, top]));
@@ -1323,6 +1324,91 @@ mod visits {
     fn a_dig_search_charges_what_it_visits() {
         dig_searches_charge_what_they_visit(&world());
         dig_searches_charge_what_they_visit(&with_structures());
+    }
+
+    /// A mining drone of a Stake out of touch, shut off from its seam by a ring its
+    /// seat was not told of, asks of every stand there is and searches the
+    /// ground once: a column of the far side for each the ring shuts in, and one
+    /// more of each to find none left.
+    #[test]
+    fn a_shut_in_drones_dig_searches_the_ground_once() {
+        const HALF: i32 = 6;
+        let mut runner = crate::runner::Runner::new(world())
+            .unwrap_or_else(|error| panic!("a runner: {error:?}"));
+        let begun = runner.begin_push();
+        assert!(begun.is_ok(), "{begun:?}");
+        let ours = SeatId::new(0);
+        let mut asked = 0;
+        let seams: Vec<[i32; 2]> = runner
+            .world()
+            .features()
+            .features()
+            .iter()
+            .filter(|feature| feature.kind == FeatureKind::Seam)
+            .map(|feature| feature.anchor)
+            .collect();
+        for [x, y] in seams.into_iter().map(|[x, y]| [x - 18, y]) {
+            let world = runner.world_mut();
+            let place = world.standing_point([x, y, 0]);
+            let mine = crate::seams::MandateKind::Mine;
+            let normal = crate::tables::PRIORITY_NORMAL;
+            let Some(post) = world.place_beacon_directly(ours, place, mine, normal) else {
+                continue;
+            };
+            let kind = crate::tables::UnitKind::MiningDrone;
+            let drone = world
+                .field_unit(ours, post, kind, place)
+                .unwrap_or_else(|| panic!("a drone"));
+            for (dx, dy) in (-HALF..=HALF).flat_map(|dx| (-HALF..=HALF).map(move |dy| (dx, dy))) {
+                let Some(node) = world.surface().node_of(x + dx, y + dy) else {
+                    continue;
+                };
+                let top = world.surface().top(node);
+                for z in 1..=6 {
+                    let edit = crate::voxels::VoxelEdit::Set {
+                        at: [x + dx, y + dy, top + z],
+                        material: Material::STONE,
+                        by: None,
+                    };
+                    if dx.abs().max(dy.abs()) == HALF {
+                        let filed = world.request_voxel_edit(edit);
+                        assert!(filed.is_ok(), "{filed:?}");
+                    }
+                }
+            }
+            for _ in 0..24 {
+                let _ = runner.world_mut().place_unit_directly(drone, place);
+                let played = runner.step();
+                assert!(played.is_ok(), "{played:?}");
+                runner.clear_events();
+            }
+            let world = runner.world_mut();
+            let row = |found: Result<crate::ids::Row, _>| {
+                found.map_or(usize::MAX, crate::ids::Row::index)
+            };
+            let (post, drone) = (
+                row(world.beacons().row_of(post)),
+                row(world.units().row_of(drone)),
+            );
+            let seam = world.beacons().seams().get(post).copied();
+            let Some(seam) = seam.filter(|seam| *seam != super::NO_FEATURE) else {
+                continue;
+            };
+            let seam = usize::try_from(seam).unwrap_or(usize::MAX);
+            let settings = super::settings_at(world, post).unwrap_or_else(|| panic!("settings"));
+            world.lay_the_drones(drone);
+            let dig =
+                || charged(|meter| assert_eq!(dig_in(world, post, seam, settings, meter), None));
+            let (first, again) = (dig(), dig());
+            // The second finds every answer kept, so what is left is the searching.
+            let searched = first - again;
+            let shut_in = u64::try_from((2 * HALF - 1).pow(2)).unwrap_or(0);
+            println!("{searched} columns searched of {shut_in} shut in, {again} visits beside");
+            assert!((1..=2 * (shut_in + 1)).contains(&searched), "{searched}");
+            asked += 1;
+            world.take_up_the_drones();
+        }
+        assert!(asked > 0, "a Stake with a seam in reach");
     }
 
     /// The fixture with structure rows for [`super::blocked`] to read: two

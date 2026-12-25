@@ -20,9 +20,10 @@
 use super::World;
 use crate::ground::{Column, GroundBlocks, GroundTables, Learnt};
 use crate::pathing::graph::Graph;
-use crate::pathing::meet::{Meeting, meeting};
+use crate::pathing::meet::{Joins, Meeting, meeting};
 use crate::pathing::surface::Node;
 use crate::reserved::Reserved;
+use crate::seams::Meter;
 use crate::tables::{BeaconId, SeatId, UnitKind};
 
 /// What a force or a drone has learnt, gathered for its questions; empty
@@ -40,6 +41,8 @@ pub(super) struct ForceGround {
     drone: Option<DroneWord>,
     /// Whether it holds a column otherwise than the drone's seat does.
     otherwise: bool,
+    /// What was found over the drone's ground while it is laid.
+    joins: Joins,
 }
 
 /// Whose words a drone goes by: its seat, and the blocks of its group and its
@@ -48,10 +51,11 @@ type DroneWord = (SeatId, Option<usize>, Option<usize>);
 
 impl ForceGround {
     /// Room for the lists of `units` units of `unit_room` columns and of
-    /// `beacons` groups of `group_room`.
+    /// `beacons` groups of `group_room`, on a map of `columns`.
     pub(super) fn new(
         (units, unit_room): (u32, u32),
         (beacons, group_room): (u32, u32),
+        columns: u32,
     ) -> ForceGround {
         let rows = units
             .saturating_mul(unit_room)
@@ -62,6 +66,7 @@ impl ForceGround {
             queue: false,
             drone: None,
             otherwise: false,
+            joins: Joins::new(columns),
         }
     }
 
@@ -71,6 +76,7 @@ impl ForceGround {
         self.queue = false;
         self.drone = None;
         self.otherwise = false;
+        self.joins.clear();
     }
 
     /// Keep one word of each column, the one seen last, ascending by column.
@@ -204,8 +210,14 @@ impl World {
 
     /// Whether a way joins the columns `a` and `b` over the ground `seat` knows,
     /// or over the ground of its drone while that is laid. Past the square about
-    /// the two ([`crate::pathing::meet`]) a drone goes by its seat's.
-    pub(crate) fn a_way_joins(&self, seat: SeatId, a: Node, b: Node) -> bool {
+    /// the two ([`crate::pathing::meet`]) a drone goes by its seat's. One unit to
+    /// `meter` a column searched.
+    pub(crate) fn a_way_joins<M: Meter + ?Sized>(
+        &self,
+        seat: SeatId,
+        (a, b): (Node, Node),
+        meter: &M,
+    ) -> bool {
         let Some(graph) = self.graph(seat) else {
             return false;
         };
@@ -213,7 +225,9 @@ impl World {
         if !force.otherwise || force.drone.is_none_or(|(whose, ..)| whose != seat) {
             return graph.connected(a, b);
         }
-        match meeting(graph.surface, a, b) {
+        let (met, searched) = meeting(graph.surface, &force.joins, a, b);
+        meter.rows(searched);
+        match met {
             Meeting::Joined => true,
             Meeting::Apart => false,
             Meeting::Out(a, b) => graph.connected(a, b),

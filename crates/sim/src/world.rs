@@ -126,8 +126,8 @@ pub enum Phase {
     /// settled.
     Pathing,
     /// Apply this tick's voxel edits, refresh the chunks they touched (T5), and
-    /// settle the pathing graphs: repair the clusters they marked, and those a
-    /// seat's turn takes (lane `settle`; M7's `sense1c-graph`).
+    /// settle the pathing graphs: mend each seat's in the clusters its turns
+    /// took (lane `settle`; M7's `sense1c-graph`).
     Voxels,
     /// Settle the match: local elimination, seat elimination and defeat, the
     /// one-tick match-end rule and the segment's end (T10).
@@ -1819,6 +1819,7 @@ impl World {
             force_ground: ForceGround::new(
                 (unit_ceiling, config.rules.sensing().unit_ground_room.get()),
                 (beacon_limit, config.rules.sensing().group_ground_room.get()),
+                grid.columns(),
             ),
             protect_scratch: Reserved::with_capacity(crate::math::index::row(
                 seat_beacon_limit_of(config.seats),
