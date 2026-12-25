@@ -85,6 +85,11 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **A Survey scout brings its scan home** (decisions-log item 377). You learn that a place was
   scanned when the scout is back in touch, not as it scans, and a scout that falls on the way takes
   what it scanned with it.
+- **A raid goes by what it knows, and its Stake by what it was told** (decisions-log item 386). A
+  raid carries a charge only where its Stake knows a wall closes the way, and waits for it before it
+  leaves. One that meets a wall nobody knew of comes home and says so, and the next raid brings the
+  charge. New orders reach a raid once all of it is back in touch. Your mortars shell a wall your
+  side knows to stand, seen or not. Saves made before this do not resume.
 - **Your machines walk by the ground your side knows** (decisions-log item 384). They no longer
   sense a wall or a pit nobody has seen. One that walks into it learns it, looks round for a way
   on, turns back if a wall comes down, and stands and waits if it is shut in; your side hears of it
@@ -94,8 +99,7 @@ section collects what lands, and the next tag's own pull request renames it to t
   news of it reaches you. What stands on it, and every word over it, is drawn as before.
 - **Travel times are quoted over the ground your seat knows** (decisions-log item 381). A wall you
   never saw does not lengthen a quoted time, and a way over ground you have never seen reads "at
-  most". Until a later build your units still walk by the ground as it is, so one may take longer
-  than it was quoted.
+  most".
 - **Ground you have seen stays as you saw it** (decisions-log item 380). A crater a scout saw stays
   on your map after the scout walks on, and changes again only when somebody tells you.
 - **Late news arrives as news** (decisions-log item 379). News brought to one of your Stakes sends
