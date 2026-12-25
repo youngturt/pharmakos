@@ -2138,6 +2138,54 @@ fn the_raider_that_is_to_carry_a_charge_waits_at_its_stake_for_it() {
     assert_eq!(charge_of(runner.world(), post), Some(ChargeState::Loaded));
 }
 
+/// Built (section 4.1): a Stake that waits for a charge to hunt a commander with
+/// keeps the wall it found while the commander walks about behind it, where a new
+/// search would be spent on every look of it, and looks again as the raid leaves.
+#[test]
+fn a_stake_does_not_look_for_a_new_wall_at_every_step_of_a_hunted_commander() {
+    let (mut runner, post, _, inside) = walled_with(24, 3, true, |settings| AttackSettings {
+        aim: Aim::Commander(None),
+        ..settings
+    });
+    let hunted = runner.world().commander_of(seat(1)).expect("a commander");
+    let world = runner.world_mut();
+    world.set_treasury(seat(0), Money::new(0));
+    unit(world, seat(0), post, UnitKind::Scout, inside);
+    let step = |runner: &mut Runner, at: i32| {
+        let there = ground(runner.world(), inside, 2, at.rem_euclid(3) - 1);
+        assert!(runner.world_mut().place_unit_directly(hunted, there));
+        there
+    };
+    let mut log = Vec::new();
+    let mut at = 0;
+    while charge_of(runner.world(), post).is_none() {
+        assert!(at < 100, "the Stake sees it behind the ring");
+        step(&mut runner, at);
+        play(&mut runner, 1, &mut log);
+        at += 1;
+    }
+    let first = row(runner.world(), post);
+    // Three steps to a round, so looks ten ticks apart find it in other places.
+    for more in 0..40 {
+        step(&mut runner, at + more);
+        play(&mut runner, 1, &mut log);
+        let now = row(runner.world(), post);
+        assert_eq!((now.breach, now.aim_at), (first.breach, first.aim_at));
+    }
+    runner.world_mut().set_treasury(seat(0), Money::new(10_000));
+    let there = (0..3)
+        .map(|at| step(&mut runner, at))
+        .find(|there| column(*there) != column(first.aim_at))
+        .expect("it has moved");
+    let left = play_until(&mut runner, 100, &mut log, |world, _| {
+        row(world, post).phase == Phase::Launched
+    });
+    assert!(left, "the raid leaves");
+    let sent = row(runner.world(), post);
+    assert_eq!(column(sent.aim_at), column(there), "for where it is now");
+    assert_eq!(charge_of(runner.world(), post), Some(ChargeState::Loaded));
+}
+
 /// Built (section 4.1): while the charge is carried and burns, the raider that
 /// carries nothing comes to the wall and waits out of the blast.
 #[test]

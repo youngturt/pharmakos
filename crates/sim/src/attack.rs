@@ -1632,9 +1632,13 @@ fn want_a_charge(world: &mut World, row: &mut AttackRow, post: &Post) {
         row.breach = None;
         return;
     };
-    let held = row.breach.filter(|_| row.aim_at == aim);
+    // A hunted commander walks, so its wall is kept while the way to it stays
+    // closed: a search would be spent on every new look of it. `aim_at`
+    // stays where the wall was looked for, so the launch looks again.
+    let hunts = matches!(row.settings.aim, Aim::Commander(_));
+    let held = row.breach.filter(|_| hunts || row.aim_at == aim);
     row.breach = the_stakes_breach(world, row, post, (aim, held));
-    if row.breach.is_some() {
+    if row.breach.is_some() && row.breach != held {
         row.aim_at = aim;
     }
 }
