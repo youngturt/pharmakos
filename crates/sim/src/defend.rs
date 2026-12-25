@@ -273,7 +273,9 @@ fn report<M: crate::seams::Meter + ?Sized, F: FnMut(Known)>(
 /// `u64` is no sum a map can hold.
 ///
 /// Reports the rows its scan reads to `meter`
-/// ([`for_each_known_threat_metered`]).
+/// ([`for_each_known_threat_metered`]). A ranking asks this of every beacon a
+/// seat has, so an asset outside the sphere is passed over before its line of
+/// sight is asked.
 #[must_use]
 pub(crate) fn sphere_threat<M: crate::seams::Meter + ?Sized>(
     world: &World,
@@ -282,12 +284,10 @@ pub(crate) fn sphere_threat<M: crate::seams::Meter + ?Sized>(
     radius: Fx,
     meter: &M,
 ) -> u64 {
-    let limit = Sq::of_radius(radius);
     let mut sum: u64 = 0;
-    for_each_known_threat_metered(world, eyes, meter, |known| {
-        if Sq::between(known.at, centre) <= limit {
-            sum = sum.saturating_add(known.threat.milli_hp_per_second());
-        }
+    let near = Some((centre, Sq::of_radius(radius)));
+    walk_known_threats(world, eyes, near, meter, |known| {
+        sum = sum.saturating_add(known.threat.milli_hp_per_second());
     });
     sum
 }

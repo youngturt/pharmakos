@@ -1114,9 +1114,16 @@ impl pharmakos_sim::seams::Meter for Columns {
 /// every unit, structure and beacon row; for each armed living enemy unit,
 /// finished structure and core, the sensor walk asking whether `seat` sees
 /// it ([`seen_rows`]); and for each living enemy beacon, every beacon row
-/// (the search for its seat's core).
-fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
+/// (the search for its seat's core). Held to a sphere by `near`, its centre and
+/// radius, an asset outside it asks no sensor walk.
+fn threat_scan_rows(world: &World, seat: SeatId, near: Option<([Fx; 3], Fx)>) -> u64 {
     let rules = world.rules();
+    let inside = |at: [Fx; 3]| {
+        near.is_none_or(|(centre, radius)| {
+            pharmakos_sim::math::fixed::Sq::between(at, centre)
+                <= pharmakos_sim::math::fixed::Sq::of_radius(radius)
+        })
+    };
     let enemy = |owner: u8| SeatId::new(owner).is_some() && owner != seat.raw();
     let beacon_rows = u64::try_from(world.beacons().seats().len()).unwrap();
     let mut rows = u64::try_from(
@@ -1136,7 +1143,7 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
         let armed = pharmakos_sim::tables::UnitKind::from_id(*kind)
             .and_then(|kind| rules.unit(kind).weapon)
             .is_some();
-        if hp.is_alive() && enemy(*owner) && armed {
+        if hp.is_alive() && enemy(*owner) && armed && inside(*at) {
             rows += seen_rows(
                 world,
                 seat,
@@ -1161,7 +1168,7 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .and_then(|kind| rules.structure(kind))
             .and_then(|row| row.weapon)
             .is_some();
-        if hp.is_alive() && !*building && enemy(*owner) && armed {
+        if hp.is_alive() && !*building && enemy(*owner) && armed && inside(*at) {
             rows += seen_rows(
                 world,
                 seat,
@@ -1193,7 +1200,7 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
             .filter(|(seat, _)| *seat == owner)
             .map(|(_, id)| *id)
             .min();
-        if core == Some(*id) {
+        if core == Some(*id) && inside(*at) {
             rows += seen_rows(
                 world,
                 seat,
@@ -1202,6 +1209,17 @@ fn threat_scan_rows(world: &World, seat: SeatId) -> u64 {
         }
     }
     rows
+}
+
+/// The rows the threat scans of a ranking of `seat`'s beacons read: one scan a
+/// beacon, held to that beacon's sphere.
+fn ranking_scan_rows(world: &World, seat: SeatId) -> u64 {
+    own_beacons(world)
+        .iter()
+        .map(|(id, centre)| {
+            threat_scan_rows(world, seat, Some((*centre, world.sphere_radius_of(*id))))
+        })
+        .sum()
 }
 
 /// The unit rows a repair-drone search for `seat` round `centre` reads: each
@@ -1476,7 +1494,8 @@ fn safest_decision(world: World, wound: bool) -> Runner {
 /// of every unit, structure and beacon row for the armed enemies the seat
 /// sees, with the sensor walk each armed enemy asks and the core search each
 /// enemy beacon asks: one unit a row each reads (lane `dunit`), beside the
-/// selector's one unit a candidate. Here seat 0 sees an armed enemy beside
+/// selector's one unit a candidate. An armed enemy outside the candidate's sphere
+/// asks no walk. Here seat 0 sees an armed enemy beside
 /// its core. Before the lane the scan was charged nothing; before its fix
 /// pass 1 the sensor walks and core searches were charged nothing.
 #[test]
@@ -1487,7 +1506,7 @@ fn a_safest_selector_counts_the_threat_scan_it_reads() {
     let units = world.decision_work(0).expect("seat 0").expect("measured");
     let beacon_rows = u64::try_from(world.beacons().seats().len()).unwrap();
     let own = own_beacons(world);
-    let scan = threat_scan_rows(world, seat);
+    let scans = ranking_scan_rows(world, seat);
     let outer = u64::try_from(
         world.units().seats().len()
             + world.structures().seats().len()
@@ -1495,19 +1514,24 @@ fn a_safest_selector_counts_the_threat_scan_it_reads() {
     )
     .unwrap();
     println!(
-        "safest: {units} units; {beacon_rows} beacon rows, {} own, {scan} rows a scan ({outer} outer)",
+        "safest: {units} units; {beacon_rows} beacon rows, {} own, {scans} rows of scans ({outer} outer a scan)",
         own.len()
     );
     assert!(!own.is_empty(), "the selector weighs a beacon");
+    let beacons = u64::try_from(own.len()).unwrap();
     assert!(
-        scan > outer,
-        "the scan asks sensor walks and core searches beside its own rows"
+        scans > beacons * outer,
+        "a scan asks sensor walks and core searches beside its own rows"
+    );
+    // Seat 1's core stands armed and far off: weighing a beacon asks no line of
+    // sight to what is outside its sphere.
+    assert!(
+        scans < beacons * threat_scan_rows(world, seat, None),
+        "a scan passes over what stands outside the sphere before it asks who sees it"
     );
     assert_eq!(
         units,
-        3 + beacon_rows
-            + u64::try_from(own.len()).unwrap() * (radius_rows(world) + scan)
-            + upkeep_rows(world),
+        3 + beacon_rows + beacons * radius_rows(world) + scans + upkeep_rows(world),
         "the handler, its node, the wait's node, the candidates, each candidate's sphere and \
          threat scan, and the seam upkeep"
     );
@@ -1524,7 +1548,7 @@ fn a_wounded_safest_selector_counts_the_repair_search_it_reads() {
     let units = world.decision_work(0).expect("seat 0").expect("measured");
     let beacon_rows = u64::try_from(world.beacons().seats().len()).unwrap();
     let own = own_beacons(world);
-    let scan = threat_scan_rows(world, seat);
+    let scans = ranking_scan_rows(world, seat);
     let repairs: u64 = own
         .iter()
         .map(|(id, centre)| repair_rows(world, seat, *centre, world.sphere_radius_of(*id)))
@@ -1538,7 +1562,8 @@ fn a_wounded_safest_selector_counts_the_repair_search_it_reads() {
     assert_eq!(
         units,
         3 + beacon_rows
-            + u64::try_from(own.len()).unwrap() * (2 * radius_rows(world) + scan)
+            + u64::try_from(own.len()).unwrap() * 2 * radius_rows(world)
+            + scans
             + repairs
             + upkeep_rows(world),
         "the handler, its node, the wait's node, the candidates, each candidate's two spheres, \
@@ -1715,7 +1740,7 @@ fn a_committed_protect_list_counts_the_ranking_it_reads() {
         let beacon_rows = u64::try_from(world.beacons().seats().len()).unwrap();
         let own = u64::try_from(own_beacons(world).len()).unwrap();
         let pick =
-            beacon_rows + own * (radius_rows(world) + threat_scan_rows(world, SeatId::new(SEAT)));
+            beacon_rows + own * radius_rows(world) + ranking_scan_rows(world, SeatId::new(SEAT));
         if seen.last().map(|(units, _)| *units) != Some(value) {
             seen.push((value, pick));
         }
