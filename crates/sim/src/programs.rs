@@ -159,28 +159,8 @@ pub(crate) fn run_all(world: &mut World) {
     // scout and each scout's walk is checked against the sighting it gets
     // (spec section 6's Survey row; `crate::survey`).
     crate::survey::decide_scouts(world);
-    let count = world.units().len();
-    let mut unit: u32 = 0;
-    while unit < count {
-        let row = crate::math::index::row(unit);
-        let kind = world
-            .units()
-            .kinds()
-            .get(row)
-            .copied()
-            .and_then(UnitKind::from_id);
-        if let Some(program) = kind.and_then(program_for)
-            && is_drivable(world, row)
-            && !retreating(world, unit)
-        {
-            // A drone chooses its stand over the ground it knows (M7's
-            // `sense1c-walk`).
-            if kind.is_some_and(is_a_drone) {
-                world.lay_the_drones(row);
-            }
-            program.run(world, unit);
-        }
-        unit = unit.saturating_add(1);
+    for unit in 0..world.units().len() {
+        drive(world, unit);
     }
     world.take_up_the_drones();
     if world.is_decision_tick() {
@@ -191,6 +171,30 @@ pub(crate) fn run_all(world: &mut World) {
     }
     // M7's `sense1c-ground`: the ground each sensor sees.
     world.take_ground_looks();
+}
+
+/// Run the program of `unit`, if it has one that runs on this tick.
+fn drive(world: &mut World, unit: u32) {
+    let row = crate::math::index::row(unit);
+    let kind = world
+        .units()
+        .kinds()
+        .get(row)
+        .copied()
+        .and_then(UnitKind::from_id);
+    if let Some(program) = kind.and_then(program_for)
+        && is_drivable(world, row)
+        && !retreating(world, unit)
+    {
+        // A drone chooses its stand over the ground it knows, and any other
+        // unit goes by its seat's (M7's `sense1c-walk`).
+        if kind.is_some_and(is_a_drone) {
+            world.lay_the_drones(row);
+        } else {
+            world.take_up_the_drones();
+        }
+        program.run(world, unit);
+    }
 }
 
 /// Whether a unit of `kind` works beside columns: a build, a mining or a repair
@@ -717,4 +721,84 @@ pub(crate) fn deliver(world: &mut World, unit: u32, kind: EventKind) {
 #[must_use]
 pub(crate) fn within(here: [Fx; 3], there: [Fx; 3], radius: Fx) -> bool {
     Sq::between(here, there) <= Sq::of_radius(radius)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{World, drive};
+    use crate::math::fixed::Fx;
+    use crate::math::index;
+    use crate::seams::MandateKind;
+    use crate::tables::{PRIORITY_NORMAL, SeatId, UnitKind};
+    use crate::voxels::{Material, VoxelEdit};
+
+    const SEAT: SeatId = SeatId::new(0);
+
+    /// What a drone out of touch learnt is its own to go by: a scout whose
+    /// program runs after the drone's asks its seat's ground alone.
+    #[test]
+    fn a_program_that_is_no_drones_goes_by_its_seats_ground() {
+        let path = crate::default_rules_path().unwrap_or_else(|| panic!("the rules table"));
+        let rules = crate::rules::RulesTable::load(&path)
+            .unwrap_or_else(|error| panic!("it loads: {error:?}"));
+        let world = World::new(&crate::world::WorldConfig {
+            match_seed: crate::DETERMINISM_MATCH_SEED,
+            seats: 2,
+            rules,
+            match_settings: crate::runner::MatchSettings::default(),
+        })
+        .unwrap_or_else(|error| panic!("a world: {error:?}"));
+        let mut runner =
+            crate::runner::Runner::new(world).unwrap_or_else(|error| panic!("a runner: {error:?}"));
+        let begun = runner.begin_push();
+        assert!(begun.is_ok(), "{begun:?}");
+        let world = runner.world_mut();
+        // Halfway between the cores, in nobody's sight.
+        let cores: Vec<[Fx; 3]> = world.beacons().positions().to_vec();
+        let mid = |axis: usize| {
+            let on = |core: usize| cores.get(core).and_then(|at| at.get(axis));
+            let (a, b) = (on(0).copied(), on(1).copied());
+            let whole = |v: Option<Fx>| v.map_or(0, Fx::floor_voxels);
+            i32::midpoint(whole(a), whole(b))
+        };
+        let [x, y] = [mid(0), mid(1)];
+        let place = world.standing_point([x, y, 0]);
+        let post = world
+            .place_beacon_directly(SEAT, place, MandateKind::Build, PRIORITY_NORMAL)
+            .unwrap_or_else(|| panic!("a Stake"));
+        let mut field = |kind| {
+            let unit = world.field_unit(SEAT, post, kind, place);
+            unit.unwrap_or_else(|| panic!("a unit"))
+        };
+        let [drone, scout] = [field(UnitKind::RepairDrone), field(UnitKind::Scout)];
+        let rows = [drone, scout].map(|unit| {
+            let row = world.units().row_of(unit);
+            row.unwrap_or_else(|error| panic!("its row: {error:?}"))
+                .raw()
+        });
+        let bump = [x + 3, y];
+        let node = world.surface().node_of(x + 3, y);
+        let node = node.unwrap_or_else(|| panic!("on the map"));
+        let top = world.surface().top(node);
+        let edit = VoxelEdit::Set {
+            at: [bump[0], bump[1], top + 1],
+            material: Material::STONE,
+            by: None,
+        };
+        let filed = world.request_voxel_edit(edit);
+        assert!(filed.is_ok(), "{filed:?}");
+        for _ in 0..24 {
+            let played = runner.step();
+            assert!(played.is_ok(), "{played:?}");
+            runner.clear_events();
+        }
+        let world = runner.world_mut();
+        let known = |world: &World| world.graph(SEAT).map(|graph| graph.surface.top(node));
+        assert_eq!(known(world), Some(top), "its seat was told of nothing");
+        let [drone, scout] = rows;
+        world.lay_the_drones(index::row(drone));
+        assert_eq!(known(world), Some(top + 1), "the drone knows the bump");
+        drive(world, scout);
+        assert_eq!(known(world), Some(top), "and the scout does not");
+    }
 }
