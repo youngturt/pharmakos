@@ -303,7 +303,8 @@ impl World {
                 && self.holder_of_unit_row(row) == Some(Holder::Seat(seat))
                 && self
                     .node_of_unit(row)
-                    .is_some_and(|node| Square::about(&self.clusters, node).holds(cluster))
+                    .zip(self.graph(seat))
+                    .is_some_and(|(at, graph)| Square::about(graph.clusters, at).holds(cluster))
             {
                 self.begin_again(row);
             }
@@ -454,7 +455,10 @@ impl World {
         if !on_a_route && self.knows_a_way(overlay.seat, start, goal) {
             return Look::Known;
         }
-        let square = Square::about(&self.clusters, start);
+        let Some(graph) = self.graph(overlay.seat) else {
+            return Look::Nothing;
+        };
+        let square = Square::about(graph.clusters, start);
         if let Some(graph) = self.seat_graphs.get_mut(seat) {
             for column in overlay.columns(&self.grounds, &square) {
                 graph.lay(column, overlay.column(&self.grounds, column).top);
@@ -499,9 +503,12 @@ impl World {
     /// Whether the unit in `row`, on `at`, goes by a word of a column near it
     /// that is not in its seat's graph.
     fn has_a_word_near(&self, row: usize, at: Node) -> bool {
-        let square = Square::about(&self.clusters, at);
-        self.overlay_of(row)
-            .is_some_and(|own| own.columns(&self.grounds, &square).next().is_some())
+        let own = self.overlay_of(row);
+        own.zip(own.and_then(|own| self.graph(own.seat)))
+            .is_some_and(|(own, graph)| {
+                let square = Square::about(graph.clusters, at);
+                own.columns(&self.grounds, &square).next().is_some()
+            })
     }
 
     /// Whether `seat`'s graph has a way from `from` to `to`.
@@ -514,15 +521,14 @@ impl World {
     /// asks for a route without it; or, with none before it, is shut in.
     fn give_up_a_border(&mut self, unit: u32) {
         let cursor = crate::math::index::row(self.router.route_cursor(unit));
-        let mut ahead = self
-            .router
-            .route(unit)
-            .iter()
-            .skip(cursor)
-            .map(|node| self.clusters.cluster_of(*node));
-        let border = ahead.next().and_then(|here| {
+        let seat = self.units.seats().get(crate::math::index::row(unit));
+        let border = seat.and_then(|seat| {
+            let clusters = self.graph(SeatId::new(*seat))?.clusters;
+            let ahead = self.router.route(unit).iter().skip(cursor);
+            let mut ahead = ahead.map(|node| clusters.cluster_of(*node));
+            let here = ahead.next()?;
             let next = ahead.find(|cluster| *cluster != here)?;
-            let [first, ..] = self.clusters.borders_between(here, next);
+            let [first, ..] = clusters.borders_between(here, next);
             first
         });
         match border {

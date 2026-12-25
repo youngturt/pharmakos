@@ -1353,8 +1353,7 @@ pub struct Stone {
 /// key is under the stone's cost, at most the map's, and computes one `h` a
 /// column it reaches, each costing one octile a sphere that listed a site.
 ///
-/// The terrain is the graph's the ground was asked with, the true one for a
-/// step that is about to walk to the stone.
+/// The terrain is the graph's the ground was asked with: the asking seat's.
 ///
 /// Answers the stone and how many legal sites it weighed; or that there is
 /// no legal site, before any search; or that the feature is out of the

@@ -82,7 +82,6 @@ use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Damage, Hp, Money, Ms, Tick};
 use crate::pathing::clusters::Clusters;
 use crate::pathing::graph::{Graph, Graphs, SeatGraph};
-use crate::pathing::repair::{RepairReport, Repairer, repair_served};
 use crate::pathing::router::{Router, ServeReport, WalkState};
 use crate::pathing::search::Scratch;
 use crate::pathing::surface::{StepCosts, Surface};
@@ -733,22 +732,17 @@ pub struct World {
     /// it keeps the tick's counter out.
     decision_work: Vec<Result<u64, crate::seams::NoFigure>>,
     broadphase: Csr,
-    /// The HPA\* surface graph. Derived from the chunk store and the cost rows,
-    /// rebuilt on a restore rather than carried in a snapshot.
+    /// The columns' tops as they stand, which every step is held to. Derived
+    /// from the chunk store and the cost rows, rebuilt on a restore rather than
+    /// carried in a snapshot.
     surface: Surface,
-    /// The HPA\* decomposition. Derived, as above.
-    clusters: Clusters,
     /// The graph of each seat's own ground, by seat
-    /// ([`crate::pathing::graph`]). Derived from `grounds`, as above.
+    /// ([`crate::pathing::graph`]), and one where there is no seat
+    /// ([`graphs_for`]). Derived from `grounds`, as above.
     seat_graphs: Vec<SeatGraph>,
     /// The search's buffers, reused across every query of every tick.
     scratch: Scratch,
-    /// The repair's working sets, and the dirty-cluster list the voxel phase
-    /// fills.
-    repairer: Repairer,
     work: WorkCounter,
-    /// What the last tick's repair did. Diagnostic; never hashed.
-    repair_report: RepairReport,
     /// What the last tick's serving did. Diagnostic; never hashed.
     serve_report: ServeReport,
     /// This tick's voxel edits, drained by [`Phase::Voxels`].
@@ -1362,12 +1356,6 @@ pub enum TickError {
     /// phase not marked run, so the world refuses every later step until it
     /// is replaced (a restore from the last save).
     Collapse(support::CollapseError),
-    /// The Voxels phase could not mark the clusters a settled chunk dirtied
-    /// ([`MarkError`]): a fault no legal world reaches (S3's `pred`, the E22
-    /// carry; it used to skip the chunk in silence). **Fatal**, as
-    /// [`TickError::Collapse`] is: a cluster left unmarked would keep a stale
-    /// graph that a replay would not, so the world refuses every later step.
-    Marking(MarkError),
     /// A tick closed with a cluster of the pathing graph waiting for its
     /// repair, so the segment's frozen snapshot cannot be taken (lane
     /// `settle`): the Voxels phase settles the graph before it returns, so no
@@ -1382,48 +1370,6 @@ impl From<crate::snapshot::Unclosed> for TickError {
         match unclosed {
             crate::snapshot::Unclosed::MidTick => TickError::MidTick,
             crate::snapshot::Unclosed::Unsettled => TickError::Unsettled,
-        }
-    }
-}
-
-/// Why the Voxels phase could not mark a settled chunk's clusters for repair
-/// (S3's `pred`, the E22 carry). Every arm is unreachable on a map the
-/// decomposition was built for; each was a silent skip before.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum MarkError {
-    /// The settled chunk has no origin in the voxel store.
-    NoOrigin {
-        /// The chunk.
-        chunk: u32,
-    },
-    /// The decomposition's cluster edge is not positive.
-    NoClusterEdge {
-        /// The edge, in voxels.
-        size: i32,
-    },
-    /// The chunk's footprint reaches past `i32`.
-    PastTheCoordinates {
-        /// The chunk.
-        chunk: u32,
-    },
-    /// A cluster index past the repairer's `u16` tag.
-    PastTheTag {
-        /// The cluster.
-        cluster: usize,
-    },
-}
-
-impl core::fmt::Display for MarkError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            MarkError::NoOrigin { chunk } => write!(f, "settled chunk {chunk} has no origin"),
-            MarkError::NoClusterEdge { size } => write!(f, "a cluster edge of {size} voxels"),
-            MarkError::PastTheCoordinates { chunk } => {
-                write!(f, "chunk {chunk}'s footprint is past i32")
-            }
-            MarkError::PastTheTag { cluster } => {
-                write!(f, "cluster {cluster} is past a repair tag's u16")
-            }
         }
     }
 }
@@ -1446,12 +1392,6 @@ impl core::fmt::Display for TickError {
                 "the open tick cannot end before its {next:?} phase has run"
             ),
             TickError::Collapse(error) => write!(f, "the voxel phase's collapse failed: {error}"),
-            TickError::Marking(error) => {
-                write!(
-                    f,
-                    "the voxel phase could not mark a chunk's clusters: {error}"
-                )
-            }
             TickError::Unsettled => write!(
                 f,
                 "a tick closed with a cluster of the pathing graph waiting for its repair"
@@ -1835,18 +1775,12 @@ impl World {
                 crate::math::index::row(config.seats)
             ],
             broadphase,
-            repairer: Repairer::new(clusters.cluster_count()),
             // Each seat's ground is the generated map's until it is told
-            // another, so its graph begins as the true one.
-            seat_graphs: vec![
-                SeatGraph::copied(&surface, &clusters);
-                crate::math::index::row(config.seats)
-            ],
+            // another, so its graph begins as that map's.
+            seat_graphs: vec![SeatGraph::new(surface.clone(), clusters); graphs_for(config.seats)],
             surface,
-            clusters,
             scratch,
             work: WorkCounter::with_budget(HARNESS_WORK_BUDGET),
-            repair_report: RepairReport::default(),
             serve_report: ServeReport::default(),
             edits: Reserved::with_capacity(QueueRooms::capacity(rooms.edits, "voxel edit")?),
             applied: Reserved::with_capacity(QueueRooms::capacity(rooms.edits, "voxel edit")?),
@@ -2506,44 +2440,31 @@ impl World {
         &mut self.scratch
     }
 
-    /// A search scratch of a caller's own, for this match's map: one serves the
-    /// true ground's graph and every seat's, which are of one shape. `None` when
-    /// the map cannot be decomposed, which the world that holds it was.
+    /// A search scratch of a caller's own, for this match's map: one serves every
+    /// seat's graph, which are of one shape. `None` when the map cannot be
+    /// decomposed, which the world that holds it was.
     #[must_use]
     pub fn new_scratch(&self) -> Option<Scratch> {
-        Scratch::for_map(&self.surface, self.clusters.size())
+        Scratch::for_map(&self.surface, self.rules.hpa_cluster_voxels())
     }
 
-    /// Whether the world's search scratch serves its graph
-    /// ([`Scratch::serves`]): true of the scratch the world made, and of any
-    /// a caller put in its place that is as large. What the tick and a
-    /// restore, which search in it unchecked, hold it to first.
+    /// Whether the world's search scratch serves its graphs
+    /// ([`Scratch::serves`]), all of one shape: true of the scratch the world
+    /// made, and of any a caller put in its place that is as large. What the
+    /// tick and a restore, which search in it unchecked, hold it to first.
     pub(crate) fn scratch_serves(&self) -> bool {
-        self.scratch.serves(&self.surface, &self.clusters)
+        self.seat_graphs
+            .first()
+            .is_some_and(|graph| graph.is_served_by(&self.scratch))
     }
 
-    /// What the last tick's graph repair did, in its Voxels phase.
-    #[must_use]
-    pub const fn repair_report(&self) -> RepairReport {
-        self.repair_report
-    }
-
-    /// Whether no cluster is waiting for a repair, in the true ground's graph or
-    /// a seat's: each agrees with its surface. True at every tick boundary (lane
-    /// `settle`: the graph is settled in the phase that edits the terrain), which
-    /// is what a snapshot relies on to carry no pending set.
+    /// Whether no cluster is waiting for a repair in any seat's graph: each
+    /// agrees with its seat's ground. True at every tick boundary (lane `settle`:
+    /// a graph is mended in the phase its seat's turn is taken in), which is what
+    /// a snapshot relies on to carry no pending set.
     #[must_use]
     pub(crate) fn graph_settled(&self) -> bool {
-        !self.repairer.is_dirty() && self.seat_graphs.iter().all(SeatGraph::is_settled)
-    }
-
-    /// How many times the graph was repaired in the tick that last ran: one,
-    /// in its Voxels phase ([`World::settle_graph`]), and never a second
-    /// place (lane `settle`).
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) const fn graph_repairs_this_tick(&self) -> crate::pathing::repair::Repairs {
-        self.repairer.calls()
+        self.seat_graphs.iter().all(SeatGraph::is_settled)
     }
 
     /// What the last tick's repath serving did.
@@ -5959,8 +5880,8 @@ impl World {
             return Err(TickError::MidTick);
         }
         // The tick's own searches run unchecked in this scratch
-        // (`repair_served`, `Router::serve_in`, the resolvers): held to the
-        // graph here, once a tick, a handful of length compares.
+        // (`SeatGraph::mend`, `Router::serve_in`, the resolvers): held to the
+        // graphs here, once a tick, a handful of length compares.
         if !self.scratch_serves() {
             return Err(TickError::MisfitScratch);
         }
@@ -5973,7 +5894,6 @@ impl World {
         self.shots.clear();
         self.work.reset();
         self.ways.begin_tick();
-        self.repairer.start_tick();
         self.open_phase = Some(0);
         Ok(())
     }
@@ -6873,13 +6793,11 @@ impl World {
 
     /// Serve the repath cap round-robin by `(seat, beacon, unit)`.
     ///
-    /// A route is never planned over terrain that has moved: the graph the
-    /// search reads was settled, columns and clusters both, in the Voxels
-    /// phase of the tick that moved it ([`World::settle_graph`]; lane
-    /// `settle`), so the repair item 60 orders before any repath has always
-    /// run by the time this phase does, and nothing is left for it here.
-    /// Every step of a route is still validated against the live columns as
-    /// it is walked.
+    /// A route is planned over its seat's ground as its graph has it, columns
+    /// and clusters both, which each turn mends in the Voxels phase it is taken
+    /// in ([`World::take_ground_turns`]; lane `settle`): nothing is left for it
+    /// here. Every step of a route is validated against the live columns as it
+    /// is walked.
     ///
     /// The units that look for a way on do it here, before the serving: one shut
     /// in that may ask again asks ([`World::wake_the_shut_in`]), and those whose
@@ -6907,22 +6825,6 @@ impl World {
             |unit| (surcharge_in(zones, multiplier, unit), ways.closed(unit)),
         );
         self.settle_the_sealed();
-    }
-
-    /// Repair the clusters this tick's edits marked: the end of the Voxels
-    /// phase, the phase that edits the terrain (lane `settle`), so the graph
-    /// agrees with the surface at every tick boundary
-    /// ([`World::graph_settled`]) and a snapshot carries no pending set. A unit
-    /// shut in is not woken by it: what it knows of the ground is unchanged
-    /// ([`crate::pathing::ways`]).
-    fn settle_graph(&mut self) {
-        let report = repair_served(
-            &self.surface,
-            &mut self.clusters,
-            &mut self.scratch,
-            &mut self.repairer,
-        );
-        self.repair_report = report;
     }
 
     /// The route surcharges of every unit waiting for a route, or for its turn
@@ -7061,34 +6963,16 @@ impl World {
             return Err(TickError::Collapse(error));
         }
         self.voxels.settle(&mut self.chunks);
-        // The pathing graph is settled in the phase that changed the bytes
-        // (lane `settle`): the columns are refreshed and the clusters the edit
-        // dirtied are marked here, then repaired, below, before the phase ends.
-        // So no later phase, no next tick, no recap, no Lull and no restore
-        // reads a cluster graph that disagrees with the surface, and no mark is
-        // pending at a tick boundary (`World::graph_settled`).
-        let mut at = 0;
-        while at < self.voxels.settled().len() {
-            let Some(chunk) = self.voxels.settled().get(at).copied() else {
-                break;
-            };
-            at = at.saturating_add(1);
-            self.surface.refresh_chunk(&self.voxels, chunk);
-            if let Err(error) =
-                mark_chunk_clusters(&self.voxels, &self.clusters, &mut self.repairer, chunk)
-            {
-                // Fatal, as a collapse is: the tick stops here.
-                touched.clear();
-                self.touched = touched;
-                self.edits = edits;
-                self.edits.clear();
-                self.applied.clear();
-                return Err(TickError::Marking(error));
-            }
+        // The columns' tops are read again in the phase that changed the bytes
+        // (lane `settle`), so every step after it is held to the ground as it
+        // stands.
+        for chunk in self.voxels.settled() {
+            self.surface.refresh_chunk(&self.voxels, *chunk);
         }
-        self.settle_graph();
-        // Then what the seats know of the ground is held against it as it now
-        // stands, and the tick's turns are taken (M7's `sense1c-ground`).
+        // What the seats know of the ground is held against it, and the tick's
+        // turns are taken, each seat's graph mended with its own (M7's
+        // `sense1c-ground`): no mark is pending at a tick boundary
+        // (`World::graph_settled`).
         self.compare_settled_ground();
         self.learn_the_cuts();
         self.learn_the_works();
@@ -9222,20 +9106,16 @@ impl World {
         self.chunks = restored.chunks;
         self.features = restored.features;
         self.broadphase = broadphase;
-        // The pathing graph is derived, so it is rebuilt from the restored
-        // store rather than carried in the file — and `tests/pathing.rs`'s
+        // The seats' graphs are derived, so each is rebuilt from the restored
+        // ground rather than carried in the file — and `tests/pathing.rs`'s
         // `a_restored_world_rebuilds_the_graph_it_was_saved_with` is what makes
         // "derived" a checked claim rather than a convenient one.
         self.surface.refresh_all(&self.voxels);
         // Where each seat's ground differs is worked out again the same way
         // (M7's `sense1c-ground`).
         self.compare_all_ground();
-        self.clusters
-            .rebuild_all_served(&self.surface, &mut self.scratch);
-        self.repairer = Repairer::new(self.clusters.cluster_count());
         self.rebuild_seat_graphs();
         self.open_the_masks();
-        self.repair_report = RepairReport::default();
         self.serve_report = ServeReport::default();
         // A restore lands between ticks: no tick is open, and the queues are
         // empty and sized for the restored world (E5, E30).
@@ -9562,49 +9442,10 @@ fn seat_at(seats: &[u8], unit: u32) -> Option<SeatId> {
         .map(SeatId::new)
 }
 
-/// Mark every cluster a settled chunk's footprint overlaps.
-///
-/// At the decided cluster edge of 32 a chunk footprint *is* a cluster (item 58),
-/// and this loop is one iteration. It is written as a loop anyway because the
-/// cluster edge is a rules-table row and the cluster-size sweep in
-/// `tests/pathing.rs` runs the decomposition at 16 and 64, where a chunk covers
-/// four clusters or a quarter of one. A cluster coordinate outside the
-/// decomposition's grid is no cluster, and marks nothing.
-///
-/// # Errors
-///
-/// [`MarkError`] for a chunk with no origin, a cluster edge that is not
-/// positive, a footprint past `i32`, or a cluster past a `u16` repair tag:
-/// none reachable, and each a silent skip until S3's `pred` (the E22 carry).
-fn mark_chunk_clusters(
-    voxels: &VoxelStore,
-    clusters: &Clusters,
-    repairer: &mut Repairer,
-    chunk: u32,
-) -> Result<(), MarkError> {
-    let origin = voxels
-        .chunk_origin(chunk)
-        .ok_or(MarkError::NoOrigin { chunk })?;
-    let size = clusters.size();
-    if size <= 0 {
-        return Err(MarkError::NoClusterEdge { size });
-    }
-    let [x0, y0, _] = origin;
-    let last = |from: i32| {
-        from.checked_add(crate::voxels::CHUNK_EDGE_I32.saturating_sub(1))
-            .map(|end| end.div_euclid(size))
-            .ok_or(MarkError::PastTheCoordinates { chunk })
-    };
-    let (y1, x1) = (last(y0)?, last(x0)?);
-    for cy in y0.div_euclid(size)..=y1 {
-        for cx in x0.div_euclid(size)..=x1 {
-            if let Some(cluster) = clusters.cluster_index(cx, cy) {
-                let tag = u16::try_from(cluster).map_err(|_| MarkError::PastTheTag { cluster })?;
-                repairer.mark(tag);
-            }
-        }
-    }
-    Ok(())
+/// How many graphs a world of `seats` seats holds: one a seat, and one where
+/// there is none, so there is always one to build another from.
+pub(crate) fn graphs_for(seats: u32) -> usize {
+    crate::math::index::row(seats.max(1))
 }
 
 /// One row's combat memory, in its declared order: the ready tick, the
@@ -10010,31 +9851,11 @@ mod tests {
         );
     }
 
-    /// S3's `pred`, the E22 carry: a chunk the store does not hold is a typed
-    /// error, where the marking used to skip it in silence; a chunk it holds
-    /// marks its clusters.
-    #[test]
-    fn marking_a_chunk_the_store_does_not_hold_is_a_typed_error() {
-        let mut world = world();
-        let past = world.voxels.chunk_count();
-        assert_eq!(
-            super::mark_chunk_clusters(&world.voxels, &world.clusters, &mut world.repairer, past),
-            Err(super::MarkError::NoOrigin { chunk: past })
-        );
-        assert_eq!(
-            super::mark_chunk_clusters(&world.voxels, &world.clusters, &mut world.repairer, 0),
-            Ok(())
-        );
-    }
-
-    /// Lane `settle`'s invariant: no cluster is waiting for a repair at any
-    /// tick boundary, the graph was repaired exactly once in the tick (in its
-    /// Voxels phase, and nowhere else), and every twentieth tick the graph is
-    /// the one a fresh build over the surface makes, field for field. On the
+    /// Lane `settle`'s invariant: no cluster of a seat's graph is waiting for a
+    /// repair at any tick boundary, and every twentieth tick each seat's graph is
+    /// the one a fresh build over its ground makes, field for field. On the
     /// determinism harness's Push with a crater filed every fifth tick on a
-    /// column that walks the map. Before the lane the marks an editing tick
-    /// left were repaired in the next tick's Pathing phase, so the boundary
-    /// after every editing tick had some pending.
+    /// column that walks the map, and seat 0 told of it.
     #[test]
     fn no_mark_is_pending_at_a_tick_boundary() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -10072,6 +9893,7 @@ mod tests {
                     });
                     assert!(filed.is_ok(), "the edit queue has room");
                 }
+                world.tell_ground_directly(SeatId::new(0));
             }
             let stepped = runner.step().unwrap_or_else(|error| panic!("{error:?}"));
             assert!(stepped.is_some(), "the Push outlasts the run");
@@ -10084,31 +9906,39 @@ mod tests {
                 world.graph_settled(),
                 "a cluster is waiting for a repair after tick {tick}"
             );
-            assert_eq!(
-                world.graph_repairs_this_tick(),
-                crate::pathing::repair::Repairs::Once,
-                "tick {tick} repaired the graph in more places than its Voxels phase"
-            );
             if tick % 20 == 0 {
-                let mut scratch =
-                    crate::pathing::Scratch::for_map(&world.surface, world.clusters.size())
-                        .unwrap_or_else(|| panic!("a scratch for the map"));
-                let fresh = crate::pathing::Clusters::new(
-                    &world.surface,
-                    world.clusters.shape(),
-                    &mut scratch,
-                )
-                .unwrap_or_else(|| panic!("a graph for the map"));
-                assert!(
-                    world.clusters == fresh,
-                    "after tick {tick} the graph is not the one a fresh build over the terrain makes"
-                );
+                let mut scratch = world
+                    .new_scratch()
+                    .unwrap_or_else(|| panic!("a scratch for the map"));
+                for seat in (0..world.seats.len()).filter_map(|raw| u8::try_from(raw).ok()) {
+                    let graph = world
+                        .graph(SeatId::new(seat))
+                        .unwrap_or_else(|| panic!("seat {seat}'s graph"));
+                    let fresh = crate::pathing::Clusters::new(
+                        graph.surface,
+                        graph.clusters.shape(),
+                        &mut scratch,
+                    )
+                    .unwrap_or_else(|| panic!("a graph for the map"));
+                    assert!(
+                        *graph.clusters == fresh,
+                        "after tick {tick} seat {seat}'s graph is not the one a fresh build over its ground makes"
+                    );
+                }
             }
         }
         assert!(
             edited >= 100,
             "the run edited the terrain on {edited} ticks"
         );
+    }
+
+    /// Mark a cluster of seat 0's graph, and leave it unmended.
+    fn unsettle(world: &mut World) {
+        let [first, ..] = world.seat_graphs.as_mut_slice() else {
+            panic!("a graph");
+        };
+        first.lay_and_mark(0, i16::MAX);
     }
 
     /// The snapshot's door (lane `settle`): a capture refuses a world whose
@@ -10155,15 +9985,7 @@ mod tests {
 
         // A cluster marked and not repaired: no tick of a match leaves one.
         let mut unsettled = world.clone();
-        assert_eq!(
-            super::mark_chunk_clusters(
-                &unsettled.voxels,
-                &unsettled.clusters,
-                &mut unsettled.repairer,
-                0
-            ),
-            Ok(())
-        );
+        unsettle(&mut unsettled);
         assert!(!unsettled.graph_settled());
         assert_eq!(
             Snapshot::capture(&unsettled).map(|_| ()),
@@ -10187,18 +10009,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("a world between ticks: {error}"));
         let mut runner = Runner::new(world())
             .unwrap_or_else(|error| panic!("a world from `World::new`: {error}"));
-        {
-            let unsettled = runner.world_mut();
-            assert_eq!(
-                super::mark_chunk_clusters(
-                    &unsettled.voxels,
-                    &unsettled.clusters,
-                    &mut unsettled.repairer,
-                    0
-                ),
-                Ok(())
-            );
-        }
+        unsettle(runner.world_mut());
         let layout = Layout {
             beacons: vec![LayoutBeacon {
                 seat: SeatId::new(0),

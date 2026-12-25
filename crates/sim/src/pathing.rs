@@ -30,8 +30,8 @@
 //! * [`estimate`] — item 61's query: the walk the router serves, near pair or
 //!   far, with the allowance per extra route, at the fog price over ground
 //!   the asking seat never saw; never a step, never a fork.
-//! * [`graph`] — whose ground a question is asked of: the true one for a walk,
-//!   and each seat's own for what that seat is told.
+//! * [`graph`] — whose ground a question is asked of: a seat's own, for what
+//!   its units walk by and for what the seat is told.
 //! * [`router`] — per-unit routes, the integer speed accumulator of item 90,
 //!   the per-tick repath cap of 16 served round-robin by `(seat, beacon, unit)`
 //!   (items 60 and 69), and **"sealed in" as a designed state** — park and

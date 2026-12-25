@@ -49,7 +49,7 @@ use pharmakos_sim::pathing::MAX_ROUTE_NODES;
 use pharmakos_sim::pathing::clusters::{Clusters, FIELDS_PER_CLUSTER};
 use pharmakos_sim::pathing::estimate::{Fog, FogPrice, Speed, ticks_for_cost, walk_cost_over};
 use pharmakos_sim::pathing::graph::Graph;
-use pharmakos_sim::pathing::repair::{Repairer, Repairs, conservative_affected, repair};
+use pharmakos_sim::pathing::repair::{Repairer, conservative_affected, repair};
 use pharmakos_sim::pathing::route::{NoPath, Surcharge, abstract_search, route, route_with};
 use pharmakos_sim::pathing::router::WalkState;
 use pharmakos_sim::pathing::search::{
@@ -1801,15 +1801,9 @@ fn a_repair_in_a_scratch_that_does_not_fit_is_refused_and_changes_nothing() {
         fixture.repairer.is_dirty(),
         "a refused repair keeps its marks"
     );
-    assert_eq!(
-        fixture.repairer.calls(),
-        Repairs::None,
-        "and is not counted as the tick's repair"
-    );
     // The same repair in the scratch that serves does its work, and the
     // rebuilds in it are what a fresh build makes.
     fixture.repair();
-    assert_eq!(fixture.repairer.calls(), Repairs::Once);
     let fresh = fixture.rebuilt();
     assert_eq!(
         whole(&fixture.clusters),
@@ -5263,11 +5257,10 @@ fn a_layouts_sensors_open_the_mask_as_a_restore_does() {
     assert_eq!(quoted(&resumed, OURS, pair), Some(quote));
 }
 
-/// The graph a seat's turns mend beside the true one, some clusters copied from
-/// it and some searched again, is the graph its ground builds whole. The ground
-/// moves between what a seat is told and its turn, so both happen.
+/// The graph a seat's turns mend is the graph its ground builds whole. The ground
+/// moves between what a seat is told and its turn.
 #[test]
-fn a_graph_mended_beside_the_true_one_is_a_fresh_build() {
+fn a_graph_its_turns_mend_is_a_fresh_build() {
     let mut world = harness_world(0);
     let mut enc = pharmakos_sim::encoding::Enc::with_capacity(64 * 1024);
     let mut rng = Rng::new(0x5E77_1E01);

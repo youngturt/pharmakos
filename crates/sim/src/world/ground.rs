@@ -15,7 +15,7 @@
 //! and what the seat is told of a way is asked of the graph over it
 //! ([`crate::pathing::graph`]).
 
-use super::World;
+use super::{World, graphs_for};
 use crate::events::{Emission, EventKind};
 use crate::ground::{
     Ask, Column, Grid, GroundBlocks, GroundList, GroundRooms, GroundTables, Learnt, Made,
@@ -23,7 +23,6 @@ use crate::ground::{
 };
 use crate::knowledge::AssetId;
 use crate::math::fixed::Fx;
-use crate::pathing::graph::{Graph, SeatGraph};
 use crate::picture::{Holder, NO_HOLDER};
 use crate::rules::RulesTable;
 use crate::sight::Sensor;
@@ -275,8 +274,7 @@ impl World {
     /// the others were told.
     ///
     /// The seat's graph is mended with the cluster its turn took
-    /// ([`crate::pathing::graph`]), once a seat and tick, beside the true
-    /// graph, which this tick's edits have already mended.
+    /// ([`crate::pathing::graph`]), once a seat and tick.
     pub(super) fn take_ground_turns(&mut self) {
         let places = self.rules.sensing().ground_clusters_per_tick.get();
         let first = u64::from(self.tick.raw()).saturating_mul(u64::from(places));
@@ -308,24 +306,28 @@ impl World {
 
     /// Mend each seat's graph where its turns marked it.
     fn mend_the_graphs(&mut self) {
-        let truth = Graph::clear(&self.surface, &self.clusters);
         for graph in &mut self.seat_graphs {
-            graph.mend(truth, &mut self.scratch);
+            graph.mend(&mut self.scratch);
         }
     }
 
-    /// Build each seat's graph again from its restored ground, once the true
-    /// one is built.
+    /// Build each seat's graph again from its restored ground: the first seat's
+    /// whole, and each other's from it.
     pub(super) fn rebuild_seat_graphs(&mut self) {
-        let truth = Graph::clear(&self.surface, &self.clusters);
-        let seats = crate::math::index::row(self.seats.len());
-        self.seat_graphs.truncate(seats);
-        while self.seat_graphs.len() < seats {
-            self.seat_graphs
-                .push(SeatGraph::copied(&self.surface, &self.clusters));
+        let graphs = graphs_for(self.seats.len());
+        self.seat_graphs.truncate(graphs);
+        while self.seat_graphs.len() < graphs
+            && let Some(one) = self.seat_graphs.first().cloned()
+        {
+            self.seat_graphs.push(one);
         }
-        for (seat, graph) in (0..=u8::MAX).zip(&mut self.seat_graphs) {
-            graph.rebuild(&self.grounds, SeatId::new(seat), truth, &mut self.scratch);
+        let Some((first, others)) = self.seat_graphs.split_first_mut() else {
+            return;
+        };
+        let ground = |seat: u8| (&self.grounds, SeatId::new(seat));
+        first.rebuild(&self.surface, ground(0), &mut self.scratch);
+        for (seat, graph) in (1..=u8::MAX).zip(others) {
+            graph.rebuild_beside(first, ground(seat), &mut self.scratch);
         }
     }
 

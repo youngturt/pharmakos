@@ -2204,8 +2204,8 @@ impl Snapshot {
     /// # Errors
     ///
     /// [`SnapshotError::MidTick`] while a tick is open between two of its
-    /// phases, which is also the state a fatal step (a `TickError::Collapse`
-    /// or `TickError::Marking`) leaves a world in: a capture then would be of
+    /// phases, which is also the state a fatal step (a `TickError::Collapse`)
+    /// leaves a world in: a capture then would be of
     /// half a tick. [`SnapshotError::Unsettled`] when a cluster is waiting for
     /// its repair: the restore would rebuild a graph the live world does not
     /// hold, and the two would play different chains.

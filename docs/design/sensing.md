@@ -301,7 +301,7 @@ decided.*
   what a seat is told of a way, and what its units walk by, are asked of its own graph. Every step is
   still held to the true heights, and a crater nobody saw costs nothing until somebody tells of it. A
   question of a way or of connection says whose it is; asked for no seat, it has no graph and no
-  answer.
+  answer. The true ground has heights and no graph.
 - **News waits its turn.** What a seat is told of the ground goes into a queue of its own, hashed and
   saved, as it was seen, one entry a cluster: later news of a cluster is laid into its entry, which
   keeps its place. At most two clusters a tick are taken, for all the seats together, each seat's

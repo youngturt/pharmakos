@@ -321,9 +321,8 @@ impl Surface {
     /// Called from the voxel phase with the chunks
     /// [`VoxelStore::settle`](crate::voxels::VoxelStore::settle) just settled,
     /// so the tops never lag the bytes: a walker's next step is validated
-    /// against the terrain as it is. The *cluster* repair follows in the same
-    /// phase, before it ends (`World::settle_graph`, lane `settle`), so the
-    /// graph never lags the surface either.
+    /// against the terrain as it is. No graph is mended by it: a seat's follows
+    /// what the seat is told ([`crate::pathing::graph`]).
     pub fn refresh_chunk(&mut self, store: &VoxelStore, chunk: u32) {
         let Some(origin) = store.chunk_origin(chunk) else {
             return;
@@ -375,13 +374,6 @@ impl Surface {
         if let Some(slot) = self.walk.get_mut(index) {
             *slot = walkable;
         }
-    }
-
-    /// The row of `len` columns from `node` on, or `None` past the map: what
-    /// two surfaces of one map are compared by.
-    pub(crate) fn tops_from(&self, node: Node, len: usize) -> Option<&[i16]> {
-        let low = crate::math::index::row(node);
-        self.top.get(low..low.checked_add(len)?)
     }
 
     /// The `k`-th neighbour of `node`, with the cost of stepping to it, or
