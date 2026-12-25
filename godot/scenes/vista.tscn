@@ -1,7 +1,8 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/vista.gd" id="1_vista"]
 [ext_resource type="Script" path="res://scripts/camera_rig.gd" id="2_rig"]
+[ext_resource type="Script" path="res://scripts/veil.gd" id="3_veil"]
 
 ; PLACEHOLDER: the Pall's sky, ambient and glow values below — OWNER, at S6's art pass.
 [sub_resource type="Environment" id="Environment_pall"]
@@ -19,6 +20,13 @@ script = ExtResource("1_vista")
 [node name="Bridge" type="PharmakosBridge" parent="."]
 
 [node name="Entities" type="Node3D" parent="."]
+
+[node name="Veil" type="Node3D" parent="."]
+script = ExtResource("3_veil")
+
+[node name="Ash" type="Decal" parent="Veil"]
+
+[node name="Motes" type="Node3D" parent="Veil"]
 
 [node name="CameraRig" type="Node3D" parent="."]
 script = ExtResource("2_rig")

@@ -142,6 +142,7 @@ pub mod synth;
 pub mod targeting;
 pub mod transport;
 pub mod upload;
+pub mod veil;
 pub mod view;
 pub mod vocabulary;
 pub mod wizard;

@@ -78,7 +78,7 @@ use crate::editor_view::{
     instance_dictionary, look_age_into, meter_dictionary, name_into, recap_dictionary, rows_array,
     rows_of_report_text, rule_list_dictionary, state_dictionary, target_of, vocabulary_dictionary,
 };
-use crate::engine::ChunkRenderer;
+use crate::engine::{ChunkRenderer, GROUND_LAYER};
 use crate::error::BridgeError;
 use crate::homecoming::Homecomings;
 use crate::pacer::{WallClock, clock_text};
@@ -139,6 +139,8 @@ pub struct PharmakosBridge {
     /// The homecomings told in this Push (`crate::homecoming`): what the ear, the director and the
     /// vista's ring are each handed once.
     homecomings: Homecomings,
+    /// The veil over ground never seen (`crate::veil`).
+    veil: crate::veil::Veil,
     /// The lobby's switch for how each round's Lull opens the editor (M4's `draft2`): kept
     /// across matches and handed to each match's editor at `watch_begin`.
     round_opens: crate::steward_draft::RoundOpens,
@@ -181,6 +183,7 @@ impl INode3D for PharmakosBridge {
             watching: crate::narrator::Watching::default(),
             ear: Ear::default(),
             homecomings: Homecomings::default(),
+            veil: crate::veil::Veil::default(),
             round_opens: crate::steward_draft::RoundOpens::default(),
         }
     }
@@ -581,10 +584,12 @@ impl PharmakosBridge {
         report
     }
 
-    /// Moves the changed chunks' cross-fades on by `delta` seconds (`crate::fade`; M7's
-    /// `sense4-news`), an infinite one to their end, and returns how many go on.
+    /// Moves the changed chunks' cross-fades and the veil's on by `delta` seconds (`crate::fade`;
+    /// M7's `sense4-news` and `sense4-ground`), infinite ones to their end, and returns how many
+    /// chunks go on.
     #[func]
     fn view_fade(&mut self, delta: f32) -> Variant {
+        let _ = self.panics.guard("veil_fade", || self.veil.advance(delta));
         let Some(mut renderer) = self.renderer.take() else {
             return count_of(0);
         };
@@ -593,6 +598,27 @@ impl PharmakosBridge {
             .guard_or("view_fade", 0, || renderer.advance(delta));
         self.renderer = Some(renderer);
         count_of(fading)
+    }
+
+    /// The veil over ground never seen, where it changed since this was last asked, else empty
+    /// (M7's `sense4-ground`): `across` and `down`, its picture's size in pixels, a pixel a cell
+    /// with a border of one, 0 where there is none to draw; `pixels`, two bytes each, white and how
+    /// much is veiled; `first`, whether these are a match's first cells; `cell`, the columns of the
+    /// map a cell is wide; and `layer`, the render layer the ground is on.
+    #[func]
+    fn view_veil(&mut self) -> VarDictionary {
+        let mut report = VarDictionary::new();
+        let picture = self.panics.guard("view_veil", || self.veil.picture());
+        if let Some(Some(picture)) = picture {
+            report.set(&"across".to_variant(), &count_of(picture.across));
+            report.set(&"down".to_variant(), &count_of(picture.down));
+            let pixels = PackedByteArray::from(picture.pixels.as_slice());
+            report.set(&"pixels".to_variant(), &pixels.to_variant());
+            report.set(&"first".to_variant(), &picture.first.to_variant());
+            report.set(&"cell".to_variant(), &view::CELL_COLUMNS.to_variant());
+            report.set(&"layer".to_variant(), &GROUND_LAYER.to_variant());
+        }
+        report
     }
 
     /// The map's extent in voxels, in the MESHER's axes (y up); zero before a keyframe.
@@ -632,6 +658,7 @@ impl PharmakosBridge {
             let _ = self.panics.guard("fade_forget", || renderer.match_begun());
             self.renderer = Some(renderer);
         }
+        let _ = self.panics.guard("veil_forget", || self.veil.match_begun());
     }
 
     /// Connection `link` (0 admin, 1 seat) is open.
@@ -2690,6 +2717,10 @@ impl PharmakosBridge {
             let _ = self
                 .panics
                 .guard("sound_view", || self.ear.view(model.entities(), hearing));
+        }
+        // The cells seen come on a completing page, and one without them leaves the veil as it is.
+        if let Some(cells) = &applied.seen_cells {
+            let _ = self.panics.guard("veil_view", || self.veil.take(cells));
         }
         // A page that changed the grid built it (`ViewModel::apply`), so the grid is there.
         if applied.grid_changed

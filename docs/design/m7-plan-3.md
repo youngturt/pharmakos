@@ -178,6 +178,9 @@ snapshot is of an older version is refused; no save made on `main` today resumes
 
 ### 2.5 Asked of the owner
 
+**Answered** (decisions-log item 383 (12) to (14)): 1 as built, that is, without the wind
+bed; 2, 3, 4 and 6 as recommended. Question 4's change goes to `sense1c-reads`. Question 5 is not answered and stays built as recommended.
+
 None blocks a run. Building each recommendation before its answer is **decided; the owner can veto**.
 The last column says which other answer would be more than a change of drawing, and who would build it;
 if that lane has merged by then, the work is a pull request of its own before run 10.
@@ -854,6 +857,9 @@ that changes `godot/`, `rules/` or `library/` (AGENTS.md section 9).
     seat's ground. The mandate still judges the purchase on the ground as it lies.
   - `travel_ms` and `reachable` in `get_map_summary`, and every refusal's words, say what the seat
     **knows of**: "you know of no way", never "there is no way".
+  - **The seat's own score and rank in a Push are as last told** (decisions-log item 383 (14)): the
+    briefing's `standing` moves when the seat is told, and settles at the Lull; `$` and `kW` stay live.
+    With it go the spec's two sentences on live standings and the one in the gateway's `lib.rs`.
 - **Needs:** steps 9 and 13.
 - **Acceptance** (`crates/sim/tests/{nearest,targeting,attack,survey_refresh}.rs`,
   `crates/gateway/tests/targeting.rs`):
@@ -868,7 +874,8 @@ that changes `godot/`, `rules/` or `library/` (AGENTS.md section 9).
     `a_commander_at_a_stake_hears_it`;
   - `no_planning_answer_moves_with_the_unseen_world`: for every planning method, change ground, walls and
     enemy buildings the seat has not seen, and compare the answer byte for byte;
-  - `no_answer_says_there_is_no_way`, over the string table.
+  - `no_answer_says_there_is_no_way`, over the string table;
+  - `a_loss_nobody_told_of_moves_neither_score_nor_rank`, and `the_lull_settles_them`.
 - **Cost:** a walk costs more than a line: about 0.49 ms each (item 225), and Survey picks among up to 576
   cells, the cost item 226 (5) said to watch. The lane prices candidates in one search from the asker,
   and **runs `g3-budget` before it merges**, the measurement item 226 (5) owes, with `p3-budget` and

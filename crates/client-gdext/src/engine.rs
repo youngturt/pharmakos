@@ -54,6 +54,10 @@ use crate::fade::Fades;
 use crate::surface::{Surface, SurfaceProbe};
 use crate::upload::{UploadOp, UploadPath, Uploader};
 
+/// The render layer the ground is drawn on, on both paths and while it fades, and nothing else is:
+/// the veil's decal takes this layer alone (`godot/scripts/veil.gd`), so no marker is under it.
+pub(crate) const GROUND_LAYER: u32 = 1 << 1;
+
 /// The unshaded, vertex-coloured material every chunk surface uses, owned for as long as
 /// any RID taken from it is in use.
 ///
@@ -339,6 +343,7 @@ impl ChunkRenderer {
                 instance.set_name(&format!("chunk_{chunk}"));
                 instance.set_position(Vector3::new(origin[0], origin[1], origin[2]));
                 instance.set_mesh(&mesh);
+                instance.set_layer_mask(GROUND_LAYER);
                 if let Some(holder) = self.holder.as_mut() {
                     holder.add_child(&instance);
                 }
@@ -372,6 +377,7 @@ impl ChunkRenderer {
                 server.mesh_set_custom_aabb(mesh, chunk_aabb());
 
                 let instance = server.instance_create2(mesh, self.scenario);
+                server.instance_set_layer_mask(instance, GROUND_LAYER);
                 server.instance_set_transform(
                     instance,
                     Transform3D::IDENTITY.translated(Vector3::new(origin[0], origin[1], origin[2])),

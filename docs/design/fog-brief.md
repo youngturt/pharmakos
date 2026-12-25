@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # The look and sound of fog: a brief for `sense4`
 
-*A brief for the owner (decisions-log item 359 (3); question 9 answered in item 360): drafted from the design notes and the decisions log, checked by a critic, and not yet ruled. Each question's first option is the main session's recommendation; what is marked decided is engineering the main session settles (the owner can veto). It becomes `sense4`'s design once the owner answers. The AI review of this brief is not independent review.*
+*A brief for the owner (decisions-log item 359 (3); question 9 answered in item 360, and questions 1 to 8 in item 383 (12), as built, without the wind bed): drafted from the design notes and the decisions log, and checked by a critic. Each question's first option is the main session's recommendation; what is marked decided is engineering the main session settles (the owner can veto). It becomes `sense4`'s design once the owner answers. The AI review of this brief is not independent review.*
 
 ## What this decides
 
@@ -222,7 +222,7 @@ The client only knows that what it was sent has changed. The way the arrival is 
    - **Cost:** nothing.
    - **How it feels:** homecomings are easy to miss.
 
-**The Pall's own sound (asked).** The recommendation is a quiet synthesised wind-and-ash bed under every match. It grows a little louder when the camera looks over ground never seen, so fog is heard as well as seen.
+**The Pall's own sound (asked, and not taken: item 383 (12)).** The recommendation is a quiet synthesised wind-and-ash bed under every match. It grows a little louder when the camera looks over ground never seen, so fog is heard as well as seen.
 - **Cost:** a looping recipe, which the sound bank does not hold yet (today's are one-shots), and one line in rule 4's list.
 - **The other ways:** a bed with no link to fog, or silence between events as today.
 

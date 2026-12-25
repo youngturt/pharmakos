@@ -3,17 +3,20 @@
 #
 # What a seat remembers of the others, drawn with NO host running (M7's sense4-seen): the opening
 # keyframe's ground (`fixtures/view_keyframe.jsonl`), then one `page` written by hand in the wire's
-# shape, since no gateway golden holds one. Two scenes draw one each:
+# shape, since no gateway golden holds one. Three scenes draw one each:
 #
 #   * `scenes/last_sightings_shot.tscn`, `fixtures/view_last_sightings.jsonl`: a page of a Push, four
 #     raiders at the four steps of age, a commander, a mortar and a Stake;
 #   * `scenes/unconfirmed_shot.tscn`, `fixtures/view_unconfirmed.jsonl`: a page of a Lull, unconfirmed
-#     contacts, remembered and in sight, beside trusted ones, and two marked buildings.
+#     contacts, remembered and in sight, beside trusted ones, and two marked buildings;
+#   * `scenes/veil_shot.tscn`, `fixtures/view_half_seen.jsonl` (M7's sense4-ground): a page of a Lull
+#     half of whose map nobody has looked at, with contacts and a mark's line over both halves.
 #
 # Each page goes through `view_apply`, the live rig's own decode. Without `--shot=` it is a check:
 # the words over each remembered contact are the scene's `words`, and the scene quits 0.
-# COMPARED: `cargo xtask screenshot` renders both and compares them with
-# `tests/golden/vista/expected.last_sightings.png` and `expected.unconfirmed.png` (`xtask`'s SHOTS).
+# COMPARED: `cargo xtask screenshot` renders each and compares it with
+# `tests/golden/vista/expected.last_sightings.png`, `expected.unconfirmed.png` and `expected.veil.png`
+# (`xtask`'s SHOTS).
 # By hand (godot/README.md):
 #
 #     godot --path godot --resolution 1280x720 -- --scene=res://scenes/last_sightings_shot.tscn --shot=<png>
@@ -25,15 +28,16 @@ extends Node
 
 const GROUND := "res://fixtures/view_keyframe.jsonl"
 const FIXTURE_SEAT := "seat.0"
-## Where the camera looks, in the world's axes, and from how far.
+## Where the camera looks, in the world's axes.
 const FOCUS := Vector3(33.0, 30.0, 194.0)
-const DISTANCE := 48.0
 const SETTLE_DRAWS := 4
 const DRAIN_LIMIT := 2000
 
 ## The page drawn over the ground, and the words over each contact it remembers, by handle.
 @export var page := ""
 @export var words := {}
+## How far the camera stands off, in voxels.
+@export var distance := 48.0
 
 @onready var vista: Node3D = $Vista
 
@@ -65,7 +69,7 @@ func _ready() -> void:
 		return
 	vista.rig.map_extent = Vector3(vista.bridge.view_extent())
 	vista.rig.open_on(FOCUS, 0.0)
-	vista.rig.distance = DISTANCE
+	vista.rig.distance = distance
 	var draws := 0
 	while vista.pending != 0 or draws == 0:
 		await get_tree().process_frame

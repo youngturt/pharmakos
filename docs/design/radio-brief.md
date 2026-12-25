@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # The radio batch (M8): what the air is for, and how a seat keeps its word on it
 
-*A brief for the owner (decisions-log item 359 (3); questions 2 and 9 answered and question 4 opened for discussion in item 360): drafted from the design notes and the decisions log, checked by a critic, and not yet ruled. Each question's first option is the main session's recommendation; what is marked decided is engineering the main session settles (the owner can veto). It becomes the radio batch's record once the owner answers. The AI review of this brief is not independent review.*
+*A brief for the owner (decisions-log item 359 (3); questions 2 and 9 answered in item 360; questions 4 and 5 answered, question 3 in part and question 1 left open, in item 383): drafted from the design notes and the decisions log, checked by a critic, and not yet ruled. Each question's first option is the main session's recommendation; what is marked decided is engineering the main session settles (the owner can veto). It becomes the radio batch's record once the owner answers. The AI review of this brief is not independent review.*
 
 ## What this decides
 
@@ -28,9 +28,11 @@ The lore anchor is the spec's: the Overwrite taught the world that a machine tha
 - **A beacon's common setting `accept_broadcasts`,** reserved in the proto, lets a seat stop a Stake taking anything from the air.
 - **P7,** coverage for 200 Masts rebuilt within 1 ms, is the half's depth gate.
 
-The proto's `BroadcastStep` marker leaves the message bodies, field by field, to the owner with the Radio Mast. The answers below are that resolution. `radio0` writes the fields from them: the fields that follow from answered questions are told, not asked again, and the rest wait for the questions still open, question 4 among them.
+The proto's `BroadcastStep` marker leaves the message bodies, field by field, to the owner with the Radio Mast. The answers below are that resolution. `radio0` writes the fields from them: the fields that follow from answered questions are told, not asked again, and the rest wait for the questions still open, questions 1 and 3 among them.
 
 ## 1. What radio is for
+
+**Open** (item 383 (8)): the owner is not sure yet, and it returns in a brief that shows the choices in a match.
 
 **Why it matters.** Cable already carries news wherever it is laid (item 337). If radio does the same job, cuts lose their sting. If it does another job, using it becomes a decision.
 
@@ -71,6 +73,8 @@ The proto's `BroadcastStep` marker leaves the message bodies, field by field, to
 
 ## 3. Overhearing, and Lapsed
 
+**Answered in part** (item 383 (9)): a listener learns roughly where a speaker is. Whether it can read or imitate it stays open.
+
 **Why it matters.** Rule 4 of `holdfast.md` section 3 says every step up is both a remedy and a poison. Radio is the only medium that can be overheard, so this is where speaking costs something.
 
 - **(Recommended) Always heard; read only once the page is learnt.**
@@ -85,7 +89,7 @@ The proto's `BroadcastStep` marker leaves the message bodies, field by field, to
 
 ## 4. False reports: what they can do, and how they are told apart
 
-**Opened for discussion** (item 360 (2)): the owner picked none of the three options below and asked to tie false reports into the lore. Not yet a ruling. `link-brief.md` question 6 brings it back in the lore's terms.
+**Answered** (item 383 (6)): the first option, in the lore's terms of `link-brief.md` question 6, with the link as one more way to confirm.
 
 **Why it matters.** No gun fires on radio alone, so a false report cannot kill directly. Its teeth are elsewhere. An unconfirmed report is no bar to a mandate (`sensing.md` section 3.3), so a false one can:
 - draw defenders out of their sphere;
@@ -111,6 +115,8 @@ The proto's `BroadcastStep` marker leaves the message bodies, field by field, to
 - **No channel check.** Everything on the air is unconfirmed until confirmed as above. It is simple. A false report costs only the walk it wastes, and only confirmation guards against it.
 
 ## 5. Go-codes on the air
+
+**Answered** (item 383 (10)): the first option, rolling codes.
 
 **Why it matters.** A go-code is the one thing on the air that wakes a sealed plan: an Attack launch (the reserved arm `broadcast_received`), a route step, or a handler the seat itself sealed. Each waits on the code as a condition, under its own cooldown and fire limits (item 138 (1) (h); spec section 10). A false go-code is the radio contest's sharpest act: a wave launched early, into a waiting line.
 

@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # The commander's link: the one voice the air cannot fake
 
-*A brief for the owner, from decisions-log items 360 (2) and (4). It is drawn from the spec, the design notes, the two briefs of item 359 (3) and the decisions log, and nothing in it is ruled yet. The first option under each question is the main session's recommendation, except question 7, which asks without one. Anything marked decided is engineering that the main session settles, and anything marked a reading is the main session's reading of the owner's words; the owner can veto either. The owner's words are in item 360 and are not repeated here. The AI review of this brief is not independent review.*
+*A brief for the owner, from decisions-log items 360 (2) and (4). It is drawn from the spec, the design notes, the two briefs of item 359 (3) and the decisions log, and its questions 1, 6, 7 and 8 are answered, 5 in part, and 3 and 4 leaned on, in item 383; question 2 is open. The first option under each question is the main session's recommendation, except question 7, which asks without one. Anything marked decided is engineering that the main session settles, and anything marked a reading is the main session's reading of the owner's words; the owner can veto either. The owner's words are in item 360 and are not repeated here. The AI review of this brief is not independent review.*
 
 ## What this decides
 
@@ -37,7 +37,7 @@ Item 360 (4) rules that during a Push the commander and what it sees are drawn l
 - *Once a seat holds the link,* its commander's words reach home wirelessly. That ends the spec's radio silence (spec section 2, where silence is the reason orders are sealed and the commander walks) for those words. Under question 4's recommended trigger it never comes before a Radio Mast, as AGENTS.md section 1 has radio; under another trigger it could.
 - *A go-code on the link cannot be false* while neither end is in doubt (question 3). `radio-brief.md` question 5 left an unforgeable go-code, in its "Keybearer's own voice" option, as the owner's to say; this would give a seat one.
 
-`radio-brief.md` questions 3 (overhearing) and 5 (go-codes) are still open. Where an option here depends on one of them, it says so.
+`radio-brief.md` question 5 (go-codes) is answered, rolling codes (item 383 (10)), and question 3 (overhearing) in part (item 383 (9)): whether a listener can read or imitate a speaker is still open. Where an option here depends on one of them, it says so.
 
 **Decided; the owner can veto.**
 - "Quantum" is a word of the lore only. The sim models no physics. A link is whole numbers and rules rows: its ends, a stock of words, a draw in kW and a state. It is hashed and saved, it needs no new random stream, and the lane that builds it names every chain it moves (AGENTS.md section 4.8).
@@ -48,6 +48,8 @@ Item 360 (4) rules that during a Push the commander and what it sees are drawn l
 **Names.** Every name here is a working name, and the link's name in the lore is the owner's to choose. Words already taken, which the lore pass keeps clear of (decided; the owner can veto): "link" is the speaking rules' "in force by links" (`holdfast.md` section 3, rule 2), the Bound grade's "the live AI link" (point 49), the reserved radio predicate "link up" (spec section 10), a cable's link going down (items 287 (4) and 288, whose lane was named `link`); "tally" is the recap's tally (`GetRecapResponse.tally` and `seat_tallies`, item 145 (7)); "spar" is the Signal spar, the spec's lore name for the Radio Mast; "beat" is a rote's clock (`holdfast.md` section 2) and the signal book's step; and "stock" is the spec's word for `$` (section 7). The science-fiction word "ansible" is best avoided too.
 
 ## 1. What the link is, in the lore
+
+**Answered** (item 383 (1)): the tally.
 
 **Why it matters.** The charter trusts a place by a hand's press, never by anything heard (`study.md` section 1.1). The spec also makes radio silence the reason orders are sealed and the commander walks (spec section 2). A voice that can be trusted therefore needs a reason the charter accepts, a price that keeps it rare, and a reason it still carries no order.
 
@@ -69,6 +71,8 @@ Item 360 (4) rules that during a Push the commander and what it sees are drawn l
 
 ## 2. What holds an end, and what links to what
 
+**Open**: not put to the owner yet (item 383 (16)); `air-brief.md` question 5 brings it.
+
 **Why it matters.** If only the commander and home hold ends, the link is a thread home. If a forward Stake can hold one, the link can confirm that Stake's radio reports, which is how it ties into false reports (question 6).
 
 - **(Recommended) The Keybearer, a spar at the founding core (the home end), and a spar at any Stake whose record holds a commission.**
@@ -83,6 +87,8 @@ Item 360 (4) rules that during a Push the commander and what it sees are drawn l
 - **A Sworn Stake too (S5).** The oath press makes the end: a Stake sworn to a named commander holds that commander's thread (`holdfast.md` section 6). This ties the link to S5 and waits for it.
 
 ## 3. What it carries, and how little
+
+**A lean, not a ruling** (item 383 (11)): the first option, with very limited bandwidth as the main factor. It returns in a brief.
 
 **Why it matters.** A live picture is the most a channel could carry, and the owner asked for very little. But the seat already knows the lie of the land (item 337 (5)). So the link needs to carry only where the commander stands and the contacts it sees (what, whose and where), never pictures.
 
@@ -108,6 +114,8 @@ Item 360 (4) rules that during a Push the commander and what it sees are drawn l
 - **A slow line.** No count, but each word takes some seconds to pass, one at a time. It feels like a telegraph: a go-code arrives late, and a seat must plan for that.
 
 ## 4. What earns it, what it costs, and what happens when it cannot be paid
+
+**A lean, not a ruling**, with question 3 (item 383 (11)).
 
 **Why it matters.** The owner made it dear to start and to run, and a matter of advanced technique. The game's dearest things are already heat, the commander's walk and the commander's time on site. Capabilities are Ledger licences, earned at a settlement (spec sections 2 and 8). The game has no upkeep in scrip (spec section 7), and a running cost in heat, with no fee, is how the House's running cost was settled (item 290 (8)).
 
@@ -135,6 +143,8 @@ Item 360 (4) rules that during a Push the commander and what it sees are drawn l
 
 ## 5. How the link is tampered with (item 360 (4))
 
+**Answered in part** (item 383 (2) to (5)): in S5, by coercing a commander taken alive, who is first listened through and later spoken through. M8 builds severing an end by hand. How a side finds out, and how captivity ends, stay open (`coercion-brief.md`). So a captured commander, not offered below, is now S5's, and it is the one way to the piece in the key.
+
 **Why it matters.** The owner left the form open. It has to fit what is built: touch to change cuts both ways (`study.md` section 1.4), only a commander's hand tampers (item 290 (10)), and in S4 nothing is made to answer to another seat (item 290 (11)).
 
 **What a link that has been tampered with can never do:** carry an order, change a rote or a sealed playbook, take or send the key, forge the kin mark, or turn a gun on its own Keybearer (item 237 (1)). The commander's own piece cannot be reached, because it is in the key.
@@ -151,6 +161,8 @@ Item 360 (4) rules that during a Push the commander and what it sees are drawn l
 **Not offered:** splice in S4 (item 290 (11)); a captured or dead commander (a dead commander defeats its seat, item 235, and capture waits on S4's close); an enemy that has learnt a page (the link has no page to learn).
 
 ## 6. False reports, in the lore
+
+**Answered** (item 383 (6)): the first option.
 
 **Why it matters.** The owner asked that `radio-brief.md` question 4 be tied to the lore (item 360 (2)). Its three options were:
 - **(A)** a report off the sender's live channel is set aside, and a report in step is confirmed only some other way;
@@ -178,6 +190,8 @@ Here is the charter's rule of the air, as the Ledger might print it inside the s
 
 ## 7. More than one commander
 
+**Answered** (item 383 (7)): a roster from S5, each with its own piece.
+
 **Why it matters.** The owner wrote of commanders in the plural (item 360 (4)). Today a seat has one Keybearer, and its death defeats the seat (item 229, point 68, ruled "for now"; item 235). `holdfast.md` sections 9 and 16 sketch a roster for S5 "Commanders", with defeat at the death of the last commander, as the main session's design and not ruled. This is about the owner's intent, so the main session asks and does not recommend.
 
 - **One Keybearer per seat, as built.** The link belongs to that one commander, and every walk risks the match. Nothing changes.
@@ -191,6 +205,8 @@ Here is the charter's rule of the air, as the Ledger might print it inside the s
 - **A roster with one link.** Several Keybearers, but only the first carries a piece of the stock. The others walk unheard until they come home. The link becomes the first commander's badge of office and the enemy's best target. Item 360 (4)'s live drawing would then reach the first commander only; that is the owner's to say.
 
 ## 8. Where it lands
+
+**Answered** (item 383 (5)): the link's core in M8 and coercion in S5. What the core holds waits on questions 2 to 4; whether splice stands beside coercion is not answered.
 
 **Why it matters.** M8 is already the half's largest milestone (`radio-brief.md` question 13). Fallback F1′ (`s4-plan.md` section 8.13) lets S4 close on M2 to M7 with radio at S5's head, and that is the owner's call, since it moves points 61 to 63. `s4-plan.md` section 8 names S5 but plans nothing there yet.
 

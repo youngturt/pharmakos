@@ -85,6 +85,13 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **A Survey scout brings its scan home** (decisions-log item 377). You learn that a place was
   scanned when the scout is back in touch, not as it scans, and a scout that falls on the way takes
   what it scanned with it.
+- **Your machines walk by the ground your side knows** (decisions-log item 384). They no longer
+  sense a wall or a pit nobody has seen. One that walks into it learns it, looks round for a way
+  on, turns back if a wall comes down, and stands and waits if it is shut in; your side hears of it
+  when the machine reports. Saves made before this do not resume.
+- **Ground you have never seen lies under ash** (decisions-log item 382). It is greyer and darker
+  than ground your side has looked at, with ash drifting over it, and it clears as your machines'
+  news of it reaches you. What stands on it, and every word over it, is drawn as before.
 - **Travel times are quoted over the ground your seat knows** (decisions-log item 381). A wall you
   never saw does not lengthen a quoted time, and a way over ground you have never seen reads "at
   most". Until a later build your units still walk by the ground as it is, so one may take longer
