@@ -5,9 +5,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # No dry runs in full, and how the gateway is held to it (AGENTS.md §3 rule 2)
 
-This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). AGENTS.md §3 keeps rule 2's headline and a short form: `plan-core` and `verifier` may estimate and may never step or fork the sim, and the verifier never ranks. Rule 2's opening, and AGENTS.md's former summary of the paragraph below, are at the end of this file. The paragraph below, moved verbatim, says how the gateway, which hosts the match, is held to the same rule, and it names each guard test. Where AGENTS.md's short form and this text seem to differ, this text governs, and the pull request says so. "§N" and "rule N" below are AGENTS.md's. Read this before your first edit under `crates/sim/`, `crates/plan-core/`, `crates/verifier/`, `crates/gateway/` or `crates/gamectl/`, or to a confinement test. Read it as well before you review a pull request whose diff touches those paths.
+This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). AGENTS.md §3 keeps rule 2's headline and a short form: `plan-core` and `verifier` may estimate and may never step or fork the sim, and the verifier never ranks. Rule 2's opening, and AGENTS.md's former summary of the paragraph below, are at the end of this file. The paragraph below, moved verbatim but for its clause on `compose_build_target`, added since, says how the gateway, which hosts the match, is held to the same rule, and it names each guard test. Where AGENTS.md's short form and this text seem to differ, this text governs, and the pull request says so. "§N" and "rule N" below are AGENTS.md's. Read this before your first edit under `crates/sim/`, `crates/plan-core/`, `crates/verifier/`, `crates/gateway/` or `crates/gamectl/`, or to a confinement test. Read it as well before you review a pull request whose diff touches those paths.
 
-2. **No dry runs.** *(The rule's opening is at the end of this file; its paragraph on the gateway follows, verbatim.)*
+2. **No dry runs.** *(The rule's opening is at the end of this file; its paragraph on the gateway follows, verbatim but for its clause on `compose_build_target`.)*
    The gateway, which hosts the match, is held to the same rule: its planning methods
    that work on a playbook's text (`verify_plan`, `render_plan`, `patch_plan`,
    `instantiate_template`, `resolve_refs`) answer from the frozen snapshot and the rules table —
@@ -27,7 +27,11 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    sphere over the hosted world, in a Lull and for the caller's own beacon only, through the sim's
    own `site::ground_under_walls` and `site::check_wall`, a preview and not a dry run; each of the
    three holds its own phase gate before it parses anything, beside the dispatcher's planning door
-   (decisions-log item 187); and
+   (decisions-log item 187); `compose_build_target` reads the same true ground, through the sim's own
+   `site::point_anchor`, on the same terms: in a Lull, for the caller's own beacon only, behind its
+   own phase gate, stepping nothing (decisions-log item 243; held by
+   `compose_build_target_reads_the_frozen_world_and_steps_nothing` in
+   `crates/gateway/tests/confinement.rs`); and
    `get_map_summary`'s features (unfogged in S1, decisions-log item 130 (3) (a)) read the hosted
    world through the same resolver, their `travel_ms` and `reachable` told to a seat in a Lull only and
    withheld, both absent, in every other phase and for a caller that is no seat, with no walk priced (the owner's "Omit them in a
