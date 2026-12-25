@@ -6662,7 +6662,10 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".int
         /// The columns a unit may learn of the ground it meets or sees otherwise
         /// than its seat believes (section 5). Read from `sense1c`. `sense1c-walk`
         /// found at most 39 carried at once over the same matches but for one, where
-        /// a unit filled the room and learnt 54 columns fewer than it saw.
+        /// a unit filled the room and learnt 54 columns fewer than it saw. Since a
+        /// Stake cut off from its core hands a unit that leaves up to half of it
+        /// (`sense1c-raid`), units filled it in 2 of 18 arms and pairings and
+        /// learnt 121 columns fewer than they saw or were told.
         ///
         /// PLACEHOLDER: a unit's ground room, 64 — owner, at S4's stage demo.
         ///
@@ -6673,9 +6676,12 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".int
         /// told it of the ground (section 5). Read from `sense1c`, which found at
         /// most 43 kept at once over the same matches. Under the tick budget's
         /// gate, which craters the ground all segment long, one group filled the
-        /// room and let go of 152,574 columns over the 9,600 ticks.
+        /// room and let go of 152,574 columns over the 9,600 ticks. Measured again
+        /// by `sense1c-raid`: at most 75 kept at once, and none let go, over the
+        /// committed scenarios and 840 matches of 37 million ticks (the nightly arms'
+        /// and every arena pairing's 20 seeds, the Sapper's hundred).
         ///
-        /// PLACEHOLDER: a group's ground room, 256 — owner, at S4's stage demo, measured again by `sense1c-raid`.
+        /// PLACEHOLDER: a group's ground room, 256 — owner, at S4's stage demo.
         ///
         /// 256
         #[prost(uint32, tag="9")]
