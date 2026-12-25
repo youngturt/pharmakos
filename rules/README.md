@@ -322,7 +322,7 @@ at S4's stage demo. The row moves `rules_hash`; no chain moves by it until a
 House finishes the kin line.
 
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
-`crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
+`crates/sim/src/survey.rs`'s `looked_from_afar`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
 the 65 % band, and Easy launches a raid in 3 of the 60 matches, where it
 launched in 2 at a sight of 24. All three are against the Turtle; against the
@@ -335,7 +335,7 @@ Easy's guard stands only beside its core.
 
 Earlier figures are not this tree's and are kept only as a pointer for tuning.
 Before the Survey fix, with a scout stuck at the edge of its sight of a core
-(the defect `seen_under_a_gun` cures) standing as an accidental sentinel, the
+(the defect `looked_from_afar` cures) standing as an accidental sentinel, the
 Rusher read 16 of 20; a raider priced at 40 or 45 left it there; and a
 scratch build in which Easy re-took the ground a beacon fell on with a Defend
 post read Rusher 12, Hunter 9 and Turtle 0. A build of this lane in which a

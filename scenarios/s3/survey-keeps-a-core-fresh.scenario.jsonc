@@ -37,7 +37,7 @@
 // A cell under the gun is no destination while the seat sees the gun
 // (S2's plan, decision 12), so a scout walking to one looks at it from the
 // edge of its sight, and the cell is marked looked at
-// (`survey::seen_under_a_gun`). The walk itself is the router's and prices
+// (`survey::looked_from_afar`). The walk itself is the router's and prices
 // no threat for a scout, so a scout sent to a cell on the far side of a gun
 // walks through it. Since M3 a core's gun starts stood down and fires on
 // nothing until a visit installs a rote at the core (decisions-log item 303),
