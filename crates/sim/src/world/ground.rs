@@ -433,7 +433,8 @@ impl World {
     ///
     /// A unit, or those that stand with the group, have news of their way where
     /// the column stands higher or lower than the holder knew
-    /// ([`World::has_news`]).
+    /// ([`World::has_news`]). What a full group learns by letting another column
+    /// go is none: in sight of more than it can hold it would have news for ever.
     fn list_learns(&mut self, holder: Holder, row: Learnt, word: Word) -> bool {
         let known = self
             .claimed(holder)
@@ -451,7 +452,7 @@ impl World {
             let seat = self.seat_of_holder(holder)?;
             Some(self.grounds.ground(seat, row.column))
         });
-        if matches!(wrote, Wrote::Learnt | Wrote::LearntOverOldest)
+        if wrote == Wrote::Learnt
             && let Some(known) = known
             && known.top != row.what.top
         {

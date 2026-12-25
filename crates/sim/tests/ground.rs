@@ -1424,8 +1424,65 @@ fn a_unit_learns_the_wall_it_bumps_into_and_its_seat_does_not() {
     }
 }
 
-/// Decided: a charge teaches the force that planted it what it cut, wherever
-/// the raiders stand, and nobody else.
+/// Ruled: news comes to a Stake by cable or on foot. A raider that stands at its
+/// Stake when a charge of the Stake's goes off far away learns nothing of the
+/// cut, so neither does the Stake, in touch or not, until one that was out there
+/// comes to it.
+#[test]
+fn a_cut_nobody_at_the_stake_saw_waits_for_a_raider_to_come_home() {
+    for in_touch in [true, false] {
+        let mut runner = pushing(world_of(2, LONG));
+        let at = field(runner.world());
+        let post = if in_touch {
+            core(runner.world(), OURS)
+        } else {
+            let by = on(runner.world(), [at[0] - 60, at[1]]);
+            stake(runner.world_mut(), OURS, by)
+        };
+        let [far, home] = [
+            on(runner.world(), [at[0], at[1] + 60]),
+            at_stake(runner.world(), post),
+        ];
+        let out = unit(runner.world_mut(), post, UnitKind::Raider, far);
+        let stays = unit(runner.world_mut(), post, UnitKind::Raider, home);
+        let hold = |runner: &mut Runner, out_at: [Fx; 3], ticks: u32| {
+            for _ in 0..ticks {
+                assert!(runner.world_mut().place_unit_directly(out, out_at));
+                held(runner, stays, home, 1);
+            }
+        };
+        hold(&mut runner, far, 2 * A_DECISION);
+        let charge = Charge {
+            beacon: post,
+            seat: OURS,
+            centre: [at[0], at[1], top(runner.world(), at) - 2],
+            fires_at: runner.world().tick().raw() + 1,
+        };
+        let planted = runner.world_mut().plant_charge_directly(charge);
+        planted.expect("a charge");
+        hold(&mut runner, far, 2 * A_DECISION);
+        let heard = |world: &World| {
+            let kept = world.ground_kept_at(post).is_some_and(|list| {
+                let column = number(world, at);
+                list.columns().iter().any(|row| row.column == column)
+            });
+            kept || told(world, at).is_some()
+        };
+        assert!(
+            carried(runner.world(), out, at).is_some(),
+            "it was out there"
+        );
+        assert!(
+            !heard(runner.world()),
+            "in touch {in_touch}: nobody told it"
+        );
+        hold(&mut runner, home, 2 * A_DECISION);
+        assert!(heard(runner.world()), "in touch {in_touch}: now it did");
+    }
+}
+
+/// Decided: a charge teaches the raiders in the field of the force that planted
+/// it what it cut, wherever they stand, and nobody else.
 #[test]
 fn a_charge_teaches_its_force_the_columns_it_cut() {
     let mut runner = pushing(world_of(2, LONG));
@@ -1800,6 +1857,97 @@ fn a_unit_shut_in_asks_again_only_on_something_new_or_after_its_wait() {
     assert!(sealed(runner.world()));
     let left = shut_in_wait().div_euclid(2);
     assert_eq!(asked(&mut runner, row, left), [], "and no more");
+}
+
+/// The columns `half` from `at` on a side of the square about it.
+fn square_round(at: [i32; 2], half: i32) -> Vec<[i32; 2]> {
+    (-half..=half)
+        .flat_map(|dy| (-half..=half).map(move |dx| [dx, dy]))
+        .filter(|[dx, dy]| dx.abs().max(dy.abs()) == half)
+        .map(|[dx, dy]| [at[0] + dx, at[1] + dy])
+        .collect()
+}
+
+/// Stone too high to climb on each of `columns`.
+fn walls_on(world: &World, columns: &[[i32; 2]]) -> Vec<([i32; 3], Material)> {
+    let on = |at: &[i32; 2]| {
+        let [x, y] = *at;
+        let top = top(world, *at);
+        (1..=4).map(move |z| ([x, y, top + z], Material::STONE))
+    };
+    columns.iter().flat_map(on).collect()
+}
+
+/// Send `unit` to `to` and play `ticks` ticks: on how many of them it asked for a
+/// way, and on how many it was shut in.
+fn asks_and_waits(runner: &mut Runner, unit: UnitId, to: [i32; 2], ticks: u32) -> (usize, u32) {
+    sent(runner, unit, to);
+    let row = row(runner.world(), unit);
+    let (mut asks, mut waits) = (0, 0);
+    for _ in 0..ticks {
+        asks += asked(runner, row, 1).len();
+        waits += u32::from(runner.world().ways().shut_since(row).is_some());
+    }
+    (asks, waits)
+}
+
+/// Decided: a column a unit has no room for is no news to it. A unit whose list
+/// was full before it met the wall round it, at the corner of four clusters,
+/// closes its borders and waits as any other does.
+#[test]
+fn a_unit_with_a_full_list_that_is_shut_in_waits() {
+    for goal in [[-14, -14], [0, -14], [-14, 0], [14, 14]] {
+        let (mut runner, commander, at) = on_a_floor(24, [-6, -1]);
+        let middle = [at[0] - 6, at[1] - 1];
+        assert_eq!(middle.map(|v| v.rem_euclid(32)), [0, 0], "a corner");
+        let bumps: Vec<_> = (0..=5)
+            .flat_map(|half| square_round(middle, half))
+            .collect();
+        raise(&mut runner, &bumps);
+        play(&mut runner, 2 * A_DECISION, &mut Vec::new());
+        let list = runner.world().ground_carried_by(commander).expect("a list");
+        let room = runner.world().rules().sensing().unit_ground_room.get();
+        assert_eq!(list.columns().len(), usize::try_from(room).unwrap());
+        let ring = walls_on(runner.world(), &square_round(middle, 2));
+        set_voxels(&mut runner, &ring);
+        let to = [middle[0] + goal[0], middle[1] + goal[1]];
+        let ticks = 10 * shut_in_wait();
+        let (asks, waits) = asks_and_waits(&mut runner, commander, to, ticks);
+        let counts = runner.world().ways().counts();
+        assert!(counts.no_room > 0, "{goal:?}: {counts:?}");
+        assert!(2 * waits > ticks, "{goal:?}: {waits} of {ticks}");
+        assert!(asks <= 100, "{goal:?}: {asks} asks");
+    }
+}
+
+/// The same of a unit at a Stake out of touch that sees more columns than its
+/// group has room for: what the group learns by letting another go is no news.
+#[test]
+fn a_unit_shut_in_at_a_stake_with_a_full_list_waits() {
+    let (mut runner, commander, at) = on_a_floor(24, [0, 0]);
+    let place = on(runner.world(), at);
+    let post = stake(runner.world_mut(), OURS, place);
+    play(&mut runner, A_DECISION, &mut Vec::new());
+    // A trench shuts it in, over which it sees.
+    let mut trench = Vec::new();
+    for [x, y] in square_round(at, 2) {
+        let top = top(runner.world(), [x, y]);
+        trench.extend((0..4).map(|z| ([x, y, top - z], Material::AIR)));
+    }
+    set_voxels(&mut runner, &trench);
+    let bumps: Vec<_> = (3..=11).flat_map(|half| square_round(at, half)).collect();
+    raise(&mut runner, &bumps);
+    play(&mut runner, 2 * A_DECISION, &mut Vec::new());
+    let room = runner.world().rules().sensing().group_ground_room.get();
+    let list = runner.world().ground_kept_at(post).expect("a list");
+    assert_eq!(list.columns().len(), usize::try_from(room).unwrap());
+    let dropped = runner.world().grounds().dropped();
+    let ticks = 10 * shut_in_wait();
+    let to = [at[0] + 20, at[1]];
+    let (asks, waits) = asks_and_waits(&mut runner, commander, to, ticks);
+    assert!(runner.world().grounds().dropped() > dropped, "still full");
+    assert!(2 * waits > ticks, "{waits} of {ticks}");
+    assert!(asks <= 100, "{asks} asks");
 }
 
 /// Step `world`, outside a Push, `ticks` times: units walk where they were sent

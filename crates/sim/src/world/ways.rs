@@ -7,7 +7,7 @@
 //! A unit learns what it meets for itself: a step the ground refuses teaches it
 //! the columns that step read, in its sight or not, since it has bumped into
 //! them, and a charge teaches the raiders of the Stake that bought it the
-//! columns it cut. Each writes to its holder as a look does
+//! columns it cut, those at a Stake only what they see of it. Each writes to its holder as a look does
 //! ([`super::ground`]), so the seat learns of it when the unit reports.
 //!
 //! Then it waits for its turn to look round for a way on
@@ -22,7 +22,8 @@
 //!
 //! So no walk is asked for ever without something new: a refused step teaches a
 //! column, or leaves the unit farther along its route, or closes one of the
-//! map's borders, and after that it waits.
+//! map's borders, and after that it waits. A column a unit has no room for is no
+//! news to it.
 
 use super::World;
 use crate::ground::{Column, GroundBlocks, GroundTables, Learnt};
@@ -171,8 +172,9 @@ impl World {
     }
 
     /// The unit in `row` meets the column at `at`: it learns it, and has news
-    /// where it stands otherwise than the unit knew. `false` as
-    /// [`World::learn_column`] answers it.
+    /// where it stands otherwise than the unit knew. `false`, and no news, as
+    /// [`World::learn_column`] answers it: what a unit has no room for would be
+    /// news to it each time it met it.
     fn unit_meets(&mut self, row: usize, at: [i32; 2]) -> bool {
         let (Some(holder), Some(overlay)) = (self.holder_of_unit_row(row), self.overlay_of(row))
         else {
@@ -183,16 +185,20 @@ impl World {
             return true;
         };
         let top = i32::from(overlay.column(&self.grounds, column).top);
+        let kept = self.learn_column(overlay.seat, holder, at);
         if let Ok(unit) = u32::try_from(row)
+            && kept
             && top != self.surface.top(column)
         {
             self.ways.set_news(unit, true);
         }
-        self.learn_column(overlay.seat, holder, at)
+        kept
     }
 
     /// The raiders of each Stake whose charge went off on this tick learn the
-    /// columns it cut, once the ground stands as the cut left it.
+    /// columns it cut, once the ground stands as the cut left it. One that stands
+    /// at a Stake learns those it sees, since the Stake hears what it learns, and
+    /// news comes to a Stake by cable or on foot.
     pub(super) fn learn_the_cuts(&mut self) {
         let mut fired = core::mem::take(&mut self.fired_charges);
         let radius = self.rules.attack().charge_radius;
@@ -202,8 +208,13 @@ impl World {
                 if !self.raids_for(row, charge.beacon) {
                     continue;
                 }
+                let out = matches!(self.holder_of_unit_row(row), Some(Holder::Unit(_)));
+                let sensor = self.unit_sensor(row);
                 for [dx, dy] in disc(radius) {
-                    self.unit_meets(row, [x.saturating_add(dx), y.saturating_add(dy)]);
+                    let [x, y] = [x.saturating_add(dx), y.saturating_add(dy)];
+                    if out || sensor.is_some_and(|at| at.sees_ground(&self.surface, x, y)) {
+                        self.unit_meets(row, [x, y]);
+                    }
                 }
             }
         }
