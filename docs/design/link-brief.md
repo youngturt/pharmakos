@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # The commander's link: the one voice the air cannot fake
 
-*A brief for the owner, from decisions-log items 360 (2) and (4). It is drawn from the spec, the design notes, the two briefs of item 359 (3) and the decisions log, and its questions 1, 6, 7 and 8 are answered, 5 in part, and 3 and 4 leaned on, in item 383. The first option under each question is the main session's recommendation, except question 7, which asks without one. Anything marked decided is engineering that the main session settles, and anything marked a reading is the main session's reading of the owner's words; the owner can veto either. The owner's words are in item 360 and are not repeated here. The AI review of this brief is not independent review.*
+*A brief for the owner, from decisions-log items 360 (2) and (4). It is drawn from the spec, the design notes, the two briefs of item 359 (3) and the decisions log, and its questions 1, 6, 7 and 8 are answered, 5 in part, and 3 and 4 leaned on, in item 383; question 2 is open. The first option under each question is the main session's recommendation, except question 7, which asks without one. Anything marked decided is engineering that the main session settles, and anything marked a reading is the main session's reading of the owner's words; the owner can veto either. The owner's words are in item 360 and are not repeated here. The AI review of this brief is not independent review.*
 
 ## What this decides
 
@@ -37,7 +37,7 @@ Item 360 (4) rules that during a Push the commander and what it sees are drawn l
 - *Once a seat holds the link,* its commander's words reach home wirelessly. That ends the spec's radio silence (spec section 2, where silence is the reason orders are sealed and the commander walks) for those words. Under question 4's recommended trigger it never comes before a Radio Mast, as AGENTS.md section 1 has radio; under another trigger it could.
 - *A go-code on the link cannot be false* while neither end is in doubt (question 3). `radio-brief.md` question 5 left an unforgeable go-code, in its "Keybearer's own voice" option, as the owner's to say; this would give a seat one.
 
-`radio-brief.md` questions 3 (overhearing) and 5 (go-codes) are still open. Where an option here depends on one of them, it says so.
+`radio-brief.md` question 5 (go-codes) is answered, rolling codes (item 383 (10)), and question 3 (overhearing) in part (item 383 (9)): whether a listener can read or imitate a speaker is still open. Where an option here depends on one of them, it says so.
 
 **Decided; the owner can veto.**
 - "Quantum" is a word of the lore only. The sim models no physics. A link is whole numbers and rules rows: its ends, a stock of words, a draw in kW and a state. It is hashed and saved, it needs no new random stream, and the lane that builds it names every chain it moves (AGENTS.md section 4.8).
@@ -70,6 +70,8 @@ Item 360 (4) rules that during a Push the commander and what it sees are drawn l
 *Also asked:* the commander's piece could be a case it carries rather than part of the key. A case could be dropped or taken, so that option waits on the owner placing capture at S4's close (item 290 (11)). Or the piece could belong to whoever pilots the Keybearer, human or mind (spec section 2's term table). That is colour only, and the rules would be the same as for the key.
 
 ## 2. What holds an end, and what links to what
+
+**Open**: not put to the owner yet (item 383 (16)); `air-brief.md` question 5 brings it.
 
 **Why it matters.** If only the commander and home hold ends, the link is a thread home. If a forward Stake can hold one, the link can confirm that Stake's radio reports, which is how it ties into false reports (question 6).
 
@@ -113,7 +115,7 @@ Item 360 (4) rules that during a Push the commander and what it sees are drawn l
 
 ## 4. What earns it, what it costs, and what happens when it cannot be paid
 
-**Open**, with question 3 (item 383 (11)).
+**A lean, not a ruling**, with question 3 (item 383 (11)).
 
 **Why it matters.** The owner made it dear to start and to run, and a matter of advanced technique. The game's dearest things are already heat, the commander's walk and the commander's time on site. Capabilities are Ledger licences, earned at a settlement (spec sections 2 and 8). The game has no upkeep in scrip (spec section 7), and a running cost in heat, with no fee, is how the House's running cost was settled (item 290 (8)).
 
@@ -141,7 +143,7 @@ Item 360 (4) rules that during a Push the commander and what it sees are drawn l
 
 ## 5. How the link is tampered with (item 360 (4))
 
-**Answered in part** (item 383 (2) to (5)): in S5, by coercing a commander taken alive, who is first listened through and later spoken through. M8 builds severing an end by hand. How a side finds out, and how captivity ends, stay open.
+**Answered in part** (item 383 (2) to (5)): in S5, by coercing a commander taken alive, who is first listened through and later spoken through. M8 builds severing an end by hand. How a side finds out, and how captivity ends, stay open (`coercion-brief.md`). So a captured commander, not offered below, is now S5's, and it is the one way to the piece in the key.
 
 **Why it matters.** The owner left the form open. It has to fit what is built: touch to change cuts both ways (`study.md` section 1.4), only a commander's hand tampers (item 290 (10)), and in S4 nothing is made to answer to another seat (item 290 (11)).
 
@@ -204,7 +206,7 @@ Here is the charter's rule of the air, as the Ledger might print it inside the s
 
 ## 8. Where it lands
 
-**Answered** (item 383 (5)): the first option, with coercion in S5.
+**Answered** (item 383 (5)): the link's core in M8 and coercion in S5. What the core holds waits on questions 2 to 4; whether splice stands beside coercion is not answered.
 
 **Why it matters.** M8 is already the half's largest milestone (`radio-brief.md` question 13). Fallback F1′ (`s4-plan.md` section 8.13) lets S4 close on M2 to M7 with radio at S5's head, and that is the owner's call, since it moves points 61 to 63. `s4-plan.md` section 8 names S5 but plans nothing there yet.
 

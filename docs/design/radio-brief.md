@@ -28,7 +28,7 @@ The lore anchor is the spec's: the Overwrite taught the world that a machine tha
 - **A beacon's common setting `accept_broadcasts`,** reserved in the proto, lets a seat stop a Stake taking anything from the air.
 - **P7,** coverage for 200 Masts rebuilt within 1 ms, is the half's depth gate.
 
-The proto's `BroadcastStep` marker leaves the message bodies, field by field, to the owner with the Radio Mast. The answers below are that resolution. `radio0` writes the fields from them: the fields that follow from answered questions are told, not asked again, and the rest wait for the questions still open, question 4 among them.
+The proto's `BroadcastStep` marker leaves the message bodies, field by field, to the owner with the Radio Mast. The answers below are that resolution. `radio0` writes the fields from them: the fields that follow from answered questions are told, not asked again, and the rest wait for the questions still open, questions 1 and 3 among them.
 
 ## 1. What radio is for
 
