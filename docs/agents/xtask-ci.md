@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # `cargo xtask ci` in full (AGENTS.md §9): items 2, 4 and 6 to 10, the shards, the Status note, the fast path, the package, versions and tags, the register and nightly
 
-This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). It is moved verbatim from AGENTS.md §9, whose summary keeps each paragraph's label, each numbered step's headline, and each *must* and *never* that binds work anywhere. Where that summary and this text seem to differ, this text governs, and the pull request says so. Since AGENTS.md's second slimming pass, steps 2, 4 and 6 to 10 in full, its former summaries of steps 5 and 11, and its former short forms of the shards, the Status note, the docs-only fast path, the package, and versions and tags, are at the end of this file; AGENTS.md still holds the short forms of the PLACEHOLDER register and Nightly. Item 5's detail is in `xtask-tests.md` beside this file, and item 11's is in `perf-budgets.md`. So "items 1–10 below", "(below)", "item N" and "§N" in the text all refer to AGENTS.md. Read this before your first edit under `xtask/`, `.github/`, `scripts/` or `.cargo/`, or to `rust-toolchain.toml`, `CHANGELOG.md`, `packaging/`, `REUSE.toml`, `godot/export_presets.cfg`, the root `Cargo.toml`'s profiles or `tests/golden/`. Read it as well before you set a version, push a tag, run `cargo xtask package` or bless a golden, and before you count on the fast path. Read it too before you review a pull request whose diff touches those paths or takes one of those actions.
+This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). It is moved verbatim from AGENTS.md §9, except that the paragraph on the rule files' budgets was written here with the `rule-files` step, and the step count and the fast path's steps were brought up to date with it. AGENTS.md §9's summary keeps each paragraph's label, each numbered step's headline, and each *must* and *never* that binds work anywhere. Where that summary and this text seem to differ, this text governs, and the pull request says so. Since AGENTS.md's second slimming pass, steps 2, 4 and 6 to 10 in full, its former summaries of steps 5 and 11, and its former short forms of the shards, the Status note, the docs-only fast path, the package, and versions and tags, are at the end of this file; AGENTS.md still holds the short forms of the PLACEHOLDER register and Nightly. Item 5's detail is in `xtask-tests.md` beside this file, and item 11's is in `perf-budgets.md`. So "items 1–10 below", "(below)", "item N" and "§N" in the text all refer to AGENTS.md. Read this before your first edit under `xtask/`, `.github/`, `scripts/` or `.cargo/`, or to `rust-toolchain.toml`, `CHANGELOG.md`, `packaging/`, `REUSE.toml`, `godot/export_presets.cfg`, the root `Cargo.toml`'s profiles or `tests/golden/`. Read it as well before you set a version, push a tag, run `cargo xtask package` or bless a golden, and before you count on the fast path. Read it too before you review a pull request whose diff touches those paths or takes one of those actions.
 
 **The shards.** In CI each operating system's leg runs as `CI_SHARDS` (three) parallel jobs, `cargo
 xtask ci shard <n> (<os>)`, each running `cargo xtask ci --shard <n>/3`, so that a leg stays inside
@@ -74,8 +74,9 @@ required, follow the same pattern. The full suite runs on `main`'s push
 that AGENTS.md's map names for it (`CLAUDE.md`'s also to a path-scoped file under `.claude/rules/`)
 and leave a short pointer that keeps each *must* and *never*; never drop a rule to fit. The budgets
 only shrink: a file more than 4 KB under its budget fails too, naming the lower figure to set, and
-xtask's tests hold each budget at or under the one it began with. A missing file fails. Raising a
-budget is a contract change (§5) that needs the owner's word.
+an xtask test holds a second copy of each budget (`LAST_BUDGETS`) equal to it, so the two are lowered
+together and one edit alone never raises either. A missing file fails. Raising a budget is a contract
+change (§5) that needs the owner's word.
 
 **The package.** `cargo xtask package` is not a step either: `cargo xtask ci` never runs it, and it
 runs alone (decisions-log item 117). It builds this platform's unsigned zip: the client library
@@ -174,7 +175,7 @@ behind its `NIGHTLY_SCENARIOS_ENABLED` variable, which stays unset until S2 (dec
 
 ## Moved from AGENTS.md (pass 2)
 
-The text below was in AGENTS.md until its second slimming pass and is moved here verbatim, except that its links are rewritten to resolve from this file and italic notes, which are not AGENTS.md's, say what each part was and which text governs; AGENTS.md keeps a short form of it. "§N", "rule N", "item N", "above" and "below" in it are AGENTS.md's.
+The text below was in AGENTS.md until its second slimming pass and is moved here verbatim, except that its links are rewritten to resolve from this file and italic notes, which are not AGENTS.md's, say what each part was and which text governs, and that the step count and the fast path's steps were brought up to date when the `rule-files` step was added; AGENTS.md keeps a short form of it. "§N", "rule N", "item N", "above" and "below" in it are AGENTS.md's.
 
 ### From AGENTS.md: 9. `cargo xtask ci`
 

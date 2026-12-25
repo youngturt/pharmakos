@@ -17,9 +17,10 @@
 //!   detail, never to drop a rule and never to raise the budget.
 //! * **The budgets only shrink.** A file more than [`MAX_SPARE`] under its
 //!   budget fails too, with the figure to lower the budget to, so what a trim
-//!   saves is not free to be filled again. [`FIRST_BUDGETS`], in the tests, holds
-//!   each budget at or under the one it began with, so raising one takes an edit
-//!   to both, in a contract pull request (AGENTS.md section 5) the owner sees.
+//!   saves is not free to be filled again. `LAST_BUDGETS`, in the tests, is a
+//!   second copy that must equal [`BUDGETS`]: both are lowered together, and
+//!   raising a budget takes an edit to both, in a contract pull request
+//!   (AGENTS.md section 5) the owner sees.
 //! * **A file that is missing or cannot be read fails.** It is never a skip.
 //!
 //! The size is the file's length in bytes, as checked out: `.gitattributes`
@@ -57,7 +58,8 @@ pub(crate) struct Budget {
     pub(crate) detail_goes: &'static str,
 }
 
-/// The budgets. Lower one when its file shrinks; never raise one to make room.
+/// The budgets. Lower one when its file shrinks, with its copy in the tests'
+/// `LAST_BUDGETS`; never raise one to make room.
 pub(crate) const BUDGETS: &[Budget] = &[
     Budget {
         file: "AGENTS.md",
@@ -112,8 +114,8 @@ impl fmt::Display for RuleFileError {
             RuleFileError::Slack { budget, size } => write!(
                 f,
                 "{} is {size} bytes, {} under its budget of {}, and a budget may stand at most \
-                 {MAX_SPARE} over its file: lower it to {} in `BUDGETS` (xtask/src/rule_files.rs), \
-                 so the room this saved is kept",
+                 {MAX_SPARE} over its file: lower it to {} in `BUDGETS` and `LAST_BUDGETS` \
+                 (xtask/src/rule_files.rs), so the room this saved is kept",
                 budget.file,
                 budget.bytes.saturating_sub(*size),
                 budget.bytes,
@@ -178,9 +180,9 @@ mod tests {
     use super::*;
     use crate::scratch::Scratch;
 
-    /// The budgets the check began with. Lower the figures in [`BUDGETS`], not
-    /// these: they are the ceiling no later change may pass.
-    const FIRST_BUDGETS: &[(&str, u64)] = &[("AGENTS.md", 49_000), ("CLAUDE.md", 18_400)];
+    /// The budgets again, so one edit alone never moves one. Lower both
+    /// together; neither ever rises.
+    const LAST_BUDGETS: &[(&str, u64)] = &[("AGENTS.md", 49_000), ("CLAUDE.md", 18_400)];
 
     const SAMPLE: Budget = Budget {
         file: "RULES.md",
@@ -287,16 +289,14 @@ mod tests {
     }
 
     #[test]
-    fn the_budgets_are_the_two_files_and_never_rise() {
-        let files: Vec<&str> = BUDGETS.iter().map(|budget| budget.file).collect();
-        let first: Vec<&str> = FIRST_BUDGETS.iter().map(|(file, _)| *file).collect();
-        assert_eq!(files, first);
-        for (budget, (file, ceiling)) in BUDGETS.iter().zip(FIRST_BUDGETS) {
-            assert!(
-                budget.bytes <= *ceiling,
-                "{file}'s budget rose to {} from {ceiling}: move detail instead",
-                budget.bytes
-            );
-        }
+    fn the_budgets_equal_their_second_copy() {
+        let budgets: Vec<(&str, u64)> = BUDGETS
+            .iter()
+            .map(|budget| (budget.file, budget.bytes))
+            .collect();
+        assert_eq!(
+            budgets, LAST_BUDGETS,
+            "lower `BUDGETS` and `LAST_BUDGETS` together; to make room, move detail instead"
+        );
     }
 }

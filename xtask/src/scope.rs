@@ -483,6 +483,36 @@ mod tests {
         );
     }
 
+    /// The merge train lets main move by prose without a new check, and the
+    /// `rule-files` step's files are prose: so the train names what that step
+    /// judges, exactly, and asks about it at both places it lets prose pass
+    /// before a merge.
+    #[test]
+    fn the_merge_train_knows_what_the_rule_files_step_judges() {
+        let mut alternatives: Vec<String> = crate::rule_files::BUDGETS
+            .iter()
+            .map(|budget| budget.file.replace('.', "\\."))
+            .collect();
+        alternatives.push("xtask/src/rule_files\\.rs".to_owned());
+        let expected = format!("RULE_FILES='^({})$'", alternatives.join("|"));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let train = std::fs::read_to_string(root.join("scripts/merge-train.sh"))
+            .expect("scripts/merge-train.sh");
+        assert!(
+            train.lines().any(|line| line == expected),
+            "scripts/merge-train.sh has no line `{expected}`"
+        );
+        for asked in [
+            "if ! has_non_prose \"$moved\" && ! rule_files_meet \"$moved\" \"$own\"; then",
+            "if rule_files_meet \"$landed\" \"$lane_paths\"; then",
+        ] {
+            assert!(
+                train.lines().any(|line| line.trim() == asked),
+                "scripts/merge-train.sh has no line `{asked}`"
+            );
+        }
+    }
+
     /// The decision on a real merge commit: a pull request that edits only the
     /// changelog runs everything.
     #[test]

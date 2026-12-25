@@ -126,8 +126,8 @@ lives in `pharmakos-sim` **and nowhere else**; any other crate that takes the si
 `default-features = false`; `gamectl` drives a match only through the gateway's `Host` and `Surface`
 (the external seat's through `serve::External`), never through the sim's `Runner`; the mesher takes
 nothing from the sim, and no deterministic crate depends on a walled one (§4.9). Each crate's "May
-depend on" in full: [`crate-map.md`](docs/agents/crate-map.md); third-party crates only as rule 5
-approves.
+depend on" in full: [`crate-map.md`](docs/agents/crate-map.md); third-party crates only as that
+table or rule 5 approves.
 
 > **Internal boundaries — decided** (decisions-log items 56 and 70): there is **no `math` crate**;
 > do not split the workspace further on your own initiative.
@@ -152,10 +152,11 @@ approves.
    the match; the in-process seats, the external seat's three crossings, the harness's seal, the
    save seams, the last Push's capture and restore and the `ended` boundary are reached only from
    where [`no-dry-runs.md`](docs/agents/no-dry-runs.md) says; an ended match is never resumed, and a
-   boundary is durable before anyone is told it happened. A planning answer comes from the ground the
-   asking seat was told of, never the true ground, and only the test switch (§7) reads what a seat was
-   not told. In full, method by method with each guard test:
-   [`no-dry-runs.md`](docs/agents/no-dry-runs.md).
+   boundary is durable before anyone is told it happened. Every way, time and connection the gateway
+   answers comes from the ground the asking seat was told of (`compose_wall_box` and
+   `compose_build_target` still read the true ground, in a Lull and for the caller's own beacon only),
+   and only the test switch (§7) reads the view of a seat's untold sensors. In full, method by method
+   with each guard test: [`no-dry-runs.md`](docs/agents/no-dry-runs.md).
 3. **The operator is not privileged.** It sees the world only through `gp.api.v1` calls (the human's
    snapshot, verifier and submit path) on its seat's own token, plus the public rules text and its
    seat's checked doctrine, and its library depends on `pharmakos-proto` alone. Every in-process
@@ -536,7 +537,8 @@ Items 2, 4 and 6 to 10 in full: [`xtask-ci.md`](docs/agents/xtask-ci.md).
 **The docs-only fast path.** A pull request whose merge commit changes only `docs/**`, `AGENTS.md`,
 `CLAUDE.md`, `.claude/**` and top-level `*.md` runs the DCO walk and the `reuse` and `rule-files`
 steps in place of the suite. A file a test reads is never prose: a test that starts to read one adds it to
-`xtask/src/scope.rs` in the same pull request. Nothing can force the fast path.
+`xtask/src/scope.rs` in the same pull request; no test may read this file or `CLAUDE.md`. Nothing can
+force the fast path.
 
 **The package.** `cargo xtask package` is not a step and runs alone; it fails rather than skips on a
 missing tool and refuses on macOS. A lane that changes `library/`, `rules/`, `packaging/`,

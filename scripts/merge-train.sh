@@ -72,7 +72,10 @@
 # root Cargo.toml and .cargo/ for the release profiles the package builds with. It also
 # falls back when GitHub reports the PR as BEHIND (the ruleset requiring up-to-date
 # branches). A base that moved only by prose (docs/, .claude/, AGENTS.md, CLAUDE.md, a
-# top-level *.md, less the files a test reads: NOT_PROSE below) needs no check.
+# top-level *.md, less the files a test reads: NOT_PROSE below) needs no check, with one
+# exception: when main and the lane both changed what the `rule-files` step judges (AGENTS.md,
+# CLAUDE.md or their budgets), each can be within budget and the merge over it, so the lane is
+# checked as if main had moved by more than prose.
 #
 # The train runs only while each lane it names is idle: no lane session, fix pass or
 # Auto-fix fix is working in that lane's worktree or pushing its branch (the main session's
@@ -232,7 +235,8 @@ wait_for_head() {
 # quoted, and --no-renames so both sides of a rename are listed.
 paths_between() { git diff --no-renames --name-only -z "$1" "$2" | tr '\0' '\n'; }
 
-# Prose: nothing the suite reads (decisions-log item 115 (4)'s allow-list), less NOT_PROSE:
+# Prose: nothing the suite reads, the `rule-files` step's two files apart, which
+# rule_files_meet below answers for (decisions-log item 115 (4)'s allow-list), less NOT_PROSE:
 # the files a test reads, and the playbooks a corpus walks for under docs/demo (item 230; a test in
 # xtask/src/scope.rs holds this line, character for character, to its
 # own lists). Case is folded, as two of the three operating systems fold it.
@@ -240,6 +244,13 @@ PROSE='^(docs/|\.claude/|AGENTS\.md$|CLAUDE\.md$|[^/]+\.md$)'
 NOT_PROSE='^(CHANGELOG\.md|docs/design/s3-plan\.md|docs/demo/.*\.jsonc|docs/demo/.*\.json)$'
 # True when a path list (one per line) names anything but prose; an empty list names nothing.
 has_non_prose() { [ -n "$1" ] && { grep -qvE "$PROSE" <<<"$1" || grep -qiE "$NOT_PROSE" <<<"$1"; }; }
+# What the `rule-files` step judges: the two files and their budgets. A test in
+# xtask/src/scope.rs holds this line to the step's own list.
+RULE_FILES='^(AGENTS\.md|CLAUDE\.md|xtask/src/rule_files\.rs)$'
+# True when both path lists (one per line) name something the `rule-files` step judges: the
+# merge then holds a size neither side was checked at. When only one side does, the merge
+# holds that side's files and budgets, which its own checks passed.
+rule_files_meet() { grep -qE "$RULE_FILES" <<<"$1" && grep -qE "$RULE_FILES" <<<"$2"; }
 # Output only the three legs produce, each on its own OS, or that no local run executes.
 # Its paths after the golden areas are what ships in the zip, or what builds it, which only
 # CI's package and clean-launch jobs exercise, because the local check runs `cargo xtask ci`
@@ -323,11 +334,11 @@ verify_lane() {
     printf '== %s: up to date with main; its checks stand\n' "$lane"
     return 0
   fi
-  if ! has_non_prose "$moved"; then
+  own="$(paths_between "$base" "$checked_head")"
+  if ! has_non_prose "$moved" && ! rule_files_meet "$moved" "$own"; then
     printf '== %s: main moved only by prose since its branch point; its checks stand\n' "$lane"
     return 0
   fi
-  own="$(paths_between "$base" "$checked_head")"
   if grep -qE "$MATRIX_ONLY" <<<"$own"; then
     printf '== %s: touches output only the three-OS matrix shows; re-running it\n' "$lane"
     rematrix "$lane" "$pr"
@@ -406,10 +417,17 @@ for pair in "$@"; do
       printf '== %s: GitHub requires #%s to be up to date; re-running the matrix\n' "$lane" "$pr"
       rematrix "$lane" "$pr"
     fi
-    # Nothing but prose may land on main between the check and the merge.
+    # Nothing but prose may land on main between the check and the merge, and no change to a
+    # rule file or its budget when the lane makes one too.
     git fetch -q origin main || fail "cannot fetch origin/main"
-    if has_non_prose "$(paths_between "$checked_main" origin/main)"; then
+    landed="$(paths_between "$checked_main" origin/main)" || fail "cannot list what landed on origin/main"
+    if has_non_prose "$landed"; then
       fail "origin/main moved by more than prose while $lane was being checked; restart from $lane"
+    fi
+    lane_base="$(git merge-base "$checked_main" "$checked_head")" || fail "no merge base of $checked_main and $checked_head"
+    lane_paths="$(paths_between "$lane_base" "$checked_head")" || fail "cannot list what $lane changes"
+    if rule_files_meet "$landed" "$lane_paths"; then
+      fail "a rule file landed on origin/main while $lane, which changes one too, was being checked; restart from $lane"
     fi
   fi
   # A merge commit, never a rebase or a squash, and never --admin or --auto (the header).
