@@ -178,6 +178,9 @@ snapshot is of an older version is refused; no save made on `main` today resumes
 
 ### 2.5 Asked of the owner
 
+**Answered** (decisions-log item 383 (12) to (14)): 1, 2, 3, 4 and 6, each as recommended. Question 4's change goes to
+`sense1c-reads`. Question 5 is not answered and stays built as recommended.
+
 None blocks a run. Building each recommendation before its answer is **decided; the owner can veto**.
 The last column says which other answer would be more than a change of drawing, and who would build it;
 if that lane has merged by then, the work is a pull request of its own before run 10.
