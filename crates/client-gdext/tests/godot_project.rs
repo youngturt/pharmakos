@@ -320,6 +320,7 @@ const SCRIPTS: &[&str] = &[
     "test_view_shot.gd",
     "value_field.gd",
     "values.gd",
+    "veil.gd",
     "vista.gd",
     "vista_shot.gd",
     "watch_check.gd",
@@ -3419,6 +3420,10 @@ fn the_probation_fixtures_are_the_gateways_goldens() {
         (
             "scenes/unconfirmed_shot.tscn",
             "res://fixtures/view_unconfirmed.jsonl",
+        ),
+        (
+            "scenes/veil_shot.tscn",
+            "res://fixtures/view_half_seen.jsonl",
         ),
         (
             "scripts/templates_shot.gd",

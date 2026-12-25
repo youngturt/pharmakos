@@ -410,4 +410,16 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    `host_link.gd`'s `UNREPORTED_VIEW_ARG` and `host_arguments`, the launch option that starts the host
    with the gateway's test switch, off unless asked; and the check `client_check.gd`'s
    `_check_news_arriving`, what is told late, when it was seen and which Stake it came to being the
-   gateway's and the sim's.
+   gateway's and the sim's; and, from M7's `sense4-ground` (decisions-log item 382), ground never seen,
+   drawn as the gateway sent it: `view.rs`'s `SeenCells` with `of_wire` and `CELL_COLUMNS`, one yes or
+   no a cell, whose refusals are of shape (no width, no cell, a row cut short, a byte that is neither 0
+   nor 1, or cells on a page that does not complete its view), and `ViewModel::apply`'s refusal of
+   cells that are not the map's, before anything of their page is stored; `veil.rs`'s `Veil` and
+   `Picture`, how much of each cell is veiled, a match's first cells drawn at once and one that changed
+   easing on `fade.rs`'s `Fades`, moved on by the bridge's `view_fade` and ended by a new match
+   (`match_begun`), and the picture of it with a border one cell wide; `engine.rs`'s `GROUND_LAYER`,
+   the render layer the ground alone is drawn on; the bridge's `view_veil`; `scripts/veil.gd` whole, the
+   one decal that takes that layer alone, so nothing but the ground is under it, and the seeded ash
+   motes that hang over a cell as thick as it is veiled, drifting on the frame's delta and held where
+   they start in a still picture (`keep_still`); `vista.gd`'s `_veil` and `veiled_at`; and the check
+   `client_check.gd`'s `_check_the_veil`, which cells are seen being the gateway's and the sim's.
