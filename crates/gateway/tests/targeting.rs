@@ -55,7 +55,7 @@ use pharmakos_proto::json::Json;
 use pharmakos_sim::events::EventKind;
 use pharmakos_sim::math::quantity::Ms;
 use pharmakos_sim::seams::MandateKind;
-use pharmakos_sim::tables::{PRIORITY_NORMAL, SeatId, StructureKind};
+use pharmakos_sim::tables::{BeaconId, PRIORITY_NORMAL, SeatId, StructureKind};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::World;
 
@@ -2652,6 +2652,148 @@ fn no_planning_answer_moves_with_the_unseen_world() {
         .collect();
     for method in reads {
         assert!(moved.contains(method), "{method}: {moved:?}");
+    }
+}
+
+/// What seat 0 asks of the vent named `vent`: where a Stake `covering` it and one
+/// `toward` it would stand, and which vent a Generator of its Stake there reads.
+fn asks_of_a_site(vent: &str, [x, y, z]: [i32; 3]) -> Vec<(&'static str, String)> {
+    let feature = format!(r#"{{"feature_id":"{vent}"}}"#);
+    let covering = format!(r#"{{"covering":{feature}}}"#);
+    let toward = format!(r#"{{"toward":{{"feature":{feature}}}}}"#);
+    let placing = |place: &str| {
+        let any = r#"{"covering": {"vent": {"rank": "NEAREST", "coverage": "ANY"}}}"#;
+        let playbook = covering_nearest("vent").replace(any, place);
+        assert!(playbook.contains(place), "it places there");
+        playbook
+    };
+    let route = |place: &str| {
+        let from = format!(r#"{{"voxel":{{"x":{x},"y":{y},"z":{z}}}}}"#);
+        let asks = format!(r#"{{"waypoints":[{from},{place}]}}"#);
+        ("estimate_route", asks)
+    };
+    let refs = |playbook: &str| {
+        let asks = format!(r#"{{"playbook_jsonc":{}}}"#, support::quote(playbook));
+        ("resolve_refs", asks)
+    };
+    vec![
+        route(&covering),
+        route(&toward),
+        refs(&placing(&covering)),
+        refs(&placing(&toward)),
+        refs(&visit("b_01", SWITCH_TO_BUILD_ON_NEAREST)),
+    ]
+}
+
+/// What was done, out of sight, to the site a Stake covering a vent would take.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Unseen {
+    Nothing,
+    /// Another seat's Stake stands on it.
+    Stake,
+    /// Another seat's Generator stands on the vent.
+    Generator,
+    /// Its ground was raised two voxels.
+    Heap,
+    /// Its ground was dug out two voxels.
+    Pit,
+}
+
+/// Lay `unseen` at `site`, or on the vent at `vent`, with `home` the Stake a
+/// Generator stands for.
+fn lay(world: &mut World, unseen: Unseen, [x, y]: [i32; 2], (vent, home): ([i32; 2], BeaconId)) {
+    let [_, _, top] = top_of(world, [x, y]);
+    match unseen {
+        Unseen::Nothing => {}
+        Unseen::Stake => {
+            let at = world.standing_point([x, y, 0]);
+            world
+                .place_beacon_directly(THEM, at, MandateKind::Build, PRIORITY_NORMAL)
+                .expect("room for a Stake");
+        }
+        Unseen::Generator => {
+            let at = world.standing_point([vent[0], vent[1], 0]);
+            world
+                .raise_structure(THEM, home, StructureKind::Generator, at)
+                .expect("room for a Generator");
+        }
+        Unseen::Heap => {
+            edit(world, [x, y, top + 1], Material::STONE);
+            edit(world, [x, y, top + 2], Material::STONE);
+        }
+        Unseen::Pit => {
+            edit(world, [x, y, top], Material::AIR);
+            edit(world, [x, y, top - 1], Material::AIR);
+        }
+    }
+    settle(world, 4);
+}
+
+/// Rule A for the places a seat's own steps choose: neither which site or vent,
+/// nor how high it lies, nor how long the walk there is said to take moves with
+/// a Stake, a Generator or ground out of the seat's sight. Told of it, the seat
+/// is answered otherwise.
+#[test]
+fn no_site_moves_with_what_stands_on_it_unseen() {
+    let config = one_push();
+    let mut plain = World::new(&config).expect("the world generates");
+    let (index, columns) = vents_out_of_sight(&plain).swap_remove(0);
+    let vent = plain.features().get(index).expect("a row").name();
+    // The middle of its footprint.
+    let [vx, vy] = *columns.get(columns.len() >> 1).expect("a column");
+    // A Stake of the seat's own by it, out of touch: a site must lie in a sphere.
+    let from = top_of(&plain, [vx + 14, vy]);
+    let at = plain.standing_point([vx + 14, vy, 0]);
+    plain
+        .place_beacon_directly(ME, at, MandateKind::Build, PRIORITY_NORMAL)
+        .expect("room for a Stake");
+    let [ex, ey] = core_column(&plain, THEM);
+    let at = plain.standing_point([ex + 8, ey, 0]);
+    let home = plain
+        .place_beacon_directly(THEM, at, MandateKind::Build, PRIORITY_NORMAL)
+        .expect("room for a Stake");
+    let answers = |world: &World| -> Vec<(&'static str, Json)> {
+        let mut surface = fogged_lull_over(&config, world);
+        let token = support::seat_token(&mut surface, 0);
+        let mut left = FIRST_LULL_MS;
+        asks_of_a_site(&vent, from)
+            .into_iter()
+            .map(|(method, params)| {
+                let answer = call_in_lull(&mut surface, &token, &mut left, method, &params);
+                (method, answer)
+            })
+            .collect()
+    };
+    let laid = |unseen: Unseen, site: [i32; 2], told: bool| {
+        let mut world = plain.clone();
+        lay(&mut world, unseen, site, ([vx, vy], home));
+        if told {
+            world.know_ground_directly(ME);
+            world.know_buildings_directly(ME);
+        }
+        answers(&world)
+    };
+    let before = laid(Unseen::Nothing, [vx, vy], false);
+    let (_, covering) = before.first().expect("the covering's estimate");
+    let legs = array_of(&result(covering, "estimate_route"), "legs");
+    let to = legs.last().and_then(|leg| leg.get("to")).expect("an end");
+    let to = to.get("voxel").expect("a voxel");
+    let axis = |key| i32::try_from(number(to, key)).expect("on the map");
+    let site = [axis("x"), axis("y")];
+    let known = laid(Unseen::Nothing, site, true);
+    for (unseen, asked) in [
+        (Unseen::Stake, "estimate_route"),
+        (Unseen::Generator, "resolve_refs"),
+        (Unseen::Heap, "estimate_route"),
+        (Unseen::Pit, "estimate_route"),
+    ] {
+        assert_eq!(laid(unseen, site, false), before, "{vent}: {unseen:?}");
+        let told = laid(unseen, site, true);
+        let moved = told
+            .iter()
+            .zip(&known)
+            .any(|((method, told), (_, known))| *method == asked && told != known);
+        assert!(moved, "{asked} answers for a {unseen:?} it was told of");
     }
 }
 

@@ -2890,7 +2890,7 @@ const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
     (
         "watch.rs",
         ".unwrap_or((None, Shown::Hidden)),",
-        "a cable cut where its viewer sees no bare column is told uncut, as the viewer was last told it (item 380 (7); M7's `sense1c-reads`)",
+        "a cable cut where its viewer sees no bare column is told cut, without the place (item 380 (7); M7's `sense1c-reads`)",
     ),
     (
         "own.rs",
