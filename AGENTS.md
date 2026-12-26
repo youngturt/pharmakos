@@ -317,10 +317,11 @@ to full quality once and changed only with the owner's explicit approval.
   only
 - The event vocabulary (`EventKind` in `crates/sim/src/events.rs`, `StepFailure` in
   `crates/sim/src/interpreter/state.rs`, `TargetBlocked` in `crates/sim/src/mandate.rs`, any other
-  id an event's value names, an event value's bit layout), which changes additively only: a new
-  kind or reason takes a new id at the end and a new name, a shipped name never changes, a retired
-  id is never reused, and a new field in a value takes bits every older value holds zero (these
-  items in full, with which older save versions load: [`contracts.md`](docs/agents/contracts.md))
+  enumerated id an event's value names, an event value's bit layout), which changes additively
+  only: a new kind or reason takes a new id at the end and a new name, a shipped name never
+  changes, a retired id is never reused, and a new field in a value takes bits every older value
+  holds zero (these items in full, with which older save versions load:
+  [`contracts.md`](docs/agents/contracts.md))
 - CI: `.github/workflows/**`, `xtask/**`'s definition of what `ci` runs and of what
   `cargo xtask package` checks (`xtask/src/package.rs`, `xtask/src/zip.rs`), golden-file *formats*
   (including `tests/golden/package/`, the zips' manifests)
