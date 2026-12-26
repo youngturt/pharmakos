@@ -764,13 +764,14 @@ pub fn point_anchor(
     Ok(ground)
 }
 
-/// Whether a wall of `seat`'s own stands on the column `(x, y)` over the ground
-/// it knows there, at `footing`: its own knowledge, as its map draws it, wherever
-/// the wall is, whatever another seat built on it, and whether or not a sensor in
-/// touch has looked at it since.
+/// Whether a wall of `seat`'s own stands on the column `(x, y)`, over the ground
+/// it knows there, at `footing`, or in a hole it was not told of: its own
+/// knowledge, as its map draws it, whatever another seat built on it, and whether
+/// or not a sensor in touch has looked at it since.
 fn own_wall_on(world: &World, seat: SeatId, [x, y]: [i32; 2], footing: i16) -> bool {
     ground_top(world, x, y).is_some_and(|top| {
-        (i32::from(footing).saturating_add(1)..=top).any(|z| {
+        let over = i32::from(footing).saturating_add(1);
+        (over.min(top)..=top).any(|z| {
             world
                 .voxels()
                 .get([x, y, z])

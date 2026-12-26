@@ -882,6 +882,24 @@ impl Scratch {
         }
     }
 
+    /// Count what the last search of [`Scratch::reach`]'s did besides settling
+    /// columns as visits ([`Scratch::visits`]).
+    pub(crate) fn count_reach(&mut self) {
+        let reach = &self.reach;
+        for did in [
+            reach.turns(),
+            reach.unlinked(),
+            reach.filled(),
+            reach.tried(),
+        ] {
+            match did.map(usize::try_from) {
+                Ok(Ok(events)) => self.visits.add(events),
+                // More than a count holds, so the sum is told as overflowed.
+                Ok(Err(_)) | Err(_) => self.visits.add(usize::MAX),
+            }
+        }
+    }
+
     /// Take the cheapest open column off the low-level heap: its entry, with
     /// every stale entry met on the way skipped and counted as one visit each
     /// ([`Scratch::visits`]); `None` once the heap is empty. A stale entry is

@@ -1042,8 +1042,9 @@ impl Surface {
     /// [`Surface::compose_wall_box`] is and for its reasons. It does not say
     /// whether a structure or a beacon already stands on the column: that is
     /// the Push's to find, and saying it would tell a seat of a structure it
-    /// may not see. A wall is said only where the seat was told of one. Nothing
-    /// is stepped.
+    /// may not see. Another seat's wall is said only where the seat was told of
+    /// one, and a wall of its own wherever it stands, as its map draws it.
+    /// Nothing is stepped.
     ///
     /// # Errors
     ///

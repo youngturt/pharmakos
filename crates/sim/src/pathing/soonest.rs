@@ -17,8 +17,12 @@
 //! may, none is priced. So the answer is the place whose served walk costs
 //! least, ties to the lowest key. Two bounds say which walks may:
 //!
-//! * a walk costs at least the straight line, whatever lies between. No rank
-//!   bounds it from below: a corner cut may save a climb, and under a surcharge
+//! * a walk costs at least the straight line, whatever lies between, and at
+//!   least the shortest way over the columns. The line is asked first; once
+//!   [`WALKS_BY_THE_LINE`] walks are priced and more may cost less, something
+//!   long lies between, and one search over the columns
+//!   ([`crate::pathing::reach`]) says the shortest way to every place left
+//!   ([`shortest_ways`]). No rank bounds a walk from below: a corner cut may save a climb, and under a surcharge
 //!   the search charges a whole edge where the walk pays by the step;
 //! * the walk of a way that fits one route costs at most the way's price at the
 //!   fog price again ([`most_of`]). It may cost more than the way's price: an
@@ -56,6 +60,9 @@ pub(crate) struct Place {
     rank: i32,
     /// Whether no better way is left to find.
     settled: bool,
+    /// The least any walk to it may cost, where a search over the columns said
+    /// so, or nothing.
+    floor: i64,
     /// What the served walk to it costs, once priced.
     walk: Option<i64>,
 }
@@ -123,6 +130,7 @@ impl Scratch {
                 price: UNFOUND,
                 rank: UNFOUND,
                 settled: false,
+                floor: 0,
                 walk: None,
             });
         }
@@ -218,12 +226,13 @@ fn closest(
         return Ok(None);
     };
     // The least a place's walk may cost.
-    let least = |place: &Place| graph.surface.heuristic(start, place.node);
+    let least =
+        |place: &Place| i64::from(graph.surface.heuristic(start, place.node)).max(place.floor);
     let index_of = |scratch: &Scratch, key: u64| scratch.places.iter().position(|p| p.key == key);
     let (_, first_key, first_price) = first;
     scratch.visits.add(scratch.places.len());
     // The most the first's walk may cost.
-    let most = most_of(graph, first_price);
+    let most = i64::from(most_of(graph, first_price));
     let rivalled = scratch.places.iter().filter(asked).any(|place| {
         place.key != first_key
             && (!surcharge.is_none() || (least(place), place.key) < (most, first_key))
@@ -233,6 +242,7 @@ fn closest(
     }
     let mut best: Option<(i64, u64)> = None;
     let mut priced: Option<(i32, u64)> = None;
+    let mut walks: usize = 0;
     loop {
         // The next by rank, so that the likeliest is priced first.
         scratch.visits.add(scratch.places.len());
@@ -242,21 +252,66 @@ fn closest(
             .enumerate()
             .filter(|(_, place)| asked(place))
             .filter(|(_, place)| priced.is_none_or(|priced| (place.rank, place.key) > priced))
-            .filter(|(_, place)| best.is_none_or(|b| (i64::from(least(place)), place.key) < b))
+            .filter(|(_, place)| best.is_none_or(|b| (least(place), place.key) < b))
             // item 62: as above.
             .min_by_key(|(_, place)| (place.rank, place.key))
             .map(|(index, place)| (index, *place));
         let Some((index, place)) = next else {
             return Ok(best.and_then(|(_, key)| index_of(scratch, key)));
         };
+        if walks == WALKS_BY_THE_LINE
+            && let Some((most, _)) = best
+        {
+            // Once a question: the place is weighed again by what this says.
+            walks = walks.saturating_add(1);
+            shortest_ways(graph, scratch, start, most);
+            continue;
+        }
         priced = Some((place.rank, place.key));
-        let cost = match place.walk {
-            Some(cost) => cost,
-            None => walk_to(graph, surcharge, scratch, (start, index)).ok_or(index)?,
+        let cost = if let Some(cost) = place.walk {
+            cost
+        } else {
+            walks = walks.saturating_add(1);
+            walk_to(graph, surcharge, scratch, (start, index)).ok_or(index)?
         };
         if best.is_none_or(|best| (cost, place.key) < best) {
             best = Some((cost, place.key));
         }
+    }
+}
+
+/// How many walks a question prices by the straight line alone. A search over the
+/// columns costs as much as some tens of walks, so it is worth it only for a long
+/// list with much in the way: a seat's Stakes are fewer than this.
+///
+/// PLACEHOLDER: 24 walks before the columns are searched — main session, at hardening, with the tick's budgets.
+const WALKS_BY_THE_LINE: usize = 24;
+
+/// Say of every place the least a walk to it from `start` may cost: what the
+/// shortest way over the columns does, by the step and with nothing charged, or
+/// past `most` that it is dearer than that.
+fn shortest_ways(graph: &Graph<'_>, scratch: &mut Scratch, start: Node, most: i64) {
+    let surface = graph.surface;
+    let searched = scratch.reach.begin(start).and_then(|()| {
+        while let Some((_, cost)) = scratch.reach.next(surface, &mut scratch.expansions)? {
+            if cost > most {
+                break;
+            }
+        }
+        Ok(())
+    });
+    scratch.count_reach();
+    if searched.is_err() {
+        // No bound was learnt, so the line's stands.
+        scratch.reach_faults.bump();
+        return;
+    }
+    scratch.visits.add(scratch.places.len());
+    for place in &mut scratch.places {
+        let least = scratch.reach.cost_at(place.node);
+        // A place not settled lies past `most`.
+        let least = least.unwrap_or_else(|| most.saturating_add(1));
+        place.floor = place.floor.max(least);
     }
 }
 
@@ -889,6 +944,74 @@ mod tests {
                 least_of(&places, |_| true),
                 "row {row}: {places:?}"
             );
+        }
+    }
+
+    /// Behind a long wall every place is near by the line and far by the walk: the
+    /// answer is still the soonest, for a list asked once and taken in order, and
+    /// a search over the columns spares most of the walks.
+    #[test]
+    fn a_long_list_behind_a_wall_is_not_walked_one_by_one() {
+        let world = world_on(20, true);
+        let Some((told, mut scratch)) = world.graph(SEAT).zip(world.new_scratch()) else {
+            panic!("seat 0's graph and a scratch for it");
+        };
+        let (mut surface, mut clusters) = (told.surface.clone(), told.clusters.clone());
+        for node in 0..surface.node_count() {
+            let (x, y) = surface.coord_of(node);
+            if y == 200 && (x - 190).abs() < 100 {
+                let top = i16::try_from(surface.top(node) + 9);
+                surface.set_top(node, top.unwrap_or(i16::MAX));
+            }
+        }
+        clusters.rebuild_all_served(&surface, &mut scratch);
+        let graph = Graph {
+            surface: &surface,
+            clusters: &clusters,
+            price: told.price,
+        };
+        let near = |x, y| {
+            let mut columns = (0..12).filter_map(|up| surface.node_of(x, y - up));
+            columns.find(|node| surface.walkable(*node))
+        };
+        let start = near(190, 196).unwrap_or_else(|| panic!("ground by the wall"));
+        let zones = threats([(110, 230), (290, 215), (190, 260)]);
+        for surcharge in [Surcharge::NONE, Surcharge::new(&zones, 4)] {
+            let places: Vec<(Node, i64)> = (0..7)
+                .flat_map(|down| (0..10).map(move |across| (across, down)))
+                .filter_map(|(across, down)| near(154 + across * 8, 213 + down * 8))
+                .filter(|end| graph.connected(start, *end))
+                .map(|end| {
+                    let walk = walk_cost_charged(&graph, &mut scratch, (start, end), surcharge);
+                    (end, walk.unwrap_or_else(|error| panic!("{error:?}")).clear)
+                })
+                .collect();
+            assert!(places.len() > 60, "{}", places.len());
+            list(&graph, &mut scratch, start, &places);
+            settle_ways(&graph, surcharge, &mut scratch, start);
+            scratch.reset_counters();
+            for part in 1..=5 {
+                let admits = |tag: u32| tag.is_multiple_of(part);
+                let found = settled_soonest(&graph, surcharge, &mut scratch, start, admits);
+                assert_eq!(found, least_of(&places, admits), "{part}: {places:?}");
+                for place in &scratch.places {
+                    assert!(place.floor <= walk_of(&places, place.tag), "{place:?}");
+                }
+                if part == 1 {
+                    let walks = scratch.walks();
+                    assert!(matches!(walks, Ok(24..=40)), "{walks:?} walks");
+                }
+            }
+            assert_eq!(scratch.reach_faults(), Ok(0));
+            if surcharge.is_none() {
+                list(&graph, &mut scratch, start, &places);
+                let mut costs = Vec::new();
+                while let Some(tag) = take_soonest(&graph, &mut scratch, start) {
+                    costs.push((walk_of(&places, tag), tag));
+                }
+                assert_eq!(costs.len(), places.len());
+                assert!(costs.is_sorted(), "{costs:?}");
+            }
         }
     }
 

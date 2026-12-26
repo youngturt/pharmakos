@@ -951,6 +951,31 @@ fn no_target_stands_in_the_seats_own_wall_out_of_touch() {
     assert!(refused.contains("a wall stands"), "{refused}");
 }
 
+/// A wall of the seat's own in a hole it was not told of is on its map, and no
+/// Build target is anchored over it.
+#[test]
+fn no_target_stands_on_the_seats_own_wall_in_an_untold_hole() {
+    let (surface, _) = a_cut_off_gun(SHORT_PUSH_MS);
+    let mut at = [0; 3];
+    let mut surface = edited_from(&surface, SHORT_PUSH_MS, |world| {
+        let [x, y, z] = out(world, POST + 2, 4).map(Fx::floor_voxels);
+        at = [x, y, z];
+        for z in z - 4..z {
+            wall_up(world, [x, y, z], Some(Material::AIR));
+        }
+        steps(world, 2);
+        for z in z - 4..z - 1 {
+            wall_up(world, [x, y, z], Material::wall(ME, false));
+        }
+        steps(world, 2);
+        let told = world.column_told(ME, x, y).expect("told of the ground");
+        assert_eq!(i32::from(told.top) + 1, z, "it was told of no hole");
+        assert_eq!(world.voxels().top_solid_z(x, y), Some(z - 2), "the wall");
+    });
+    let refused = format!("{:?}", ask_for_a_sentry(&mut surface, at));
+    assert!(refused.contains("a wall stands"), "{refused}");
+}
+
 /// Set the voxel at `at` to `material`.
 fn wall_up(world: &mut World, at: [i32; 3], material: Option<Material>) {
     world
