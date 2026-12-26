@@ -905,9 +905,13 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // and `scan` blocks, and the note. A chain moves for it only where a
     // seat raises a House or scans, which this file's golden match does
     // not.
+    // It moved from 7b0e7304a3399da7 with revision 23 (M7's
+    // `sense1d-contract`): `structures.sensor_spire`, its build time and its
+    // pulse's two rows, and the note. Nothing earns its licence yet, so no
+    // chain moves for it.
     assert_eq!(
         hex(rules().rules_hash()),
-        "7b0e7304a3399da7",
+        "2cd201e2634ab46c",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }
@@ -1658,7 +1662,7 @@ fn the_wire_ids_of_the_new_enums_are_dense_and_unique() {
         assert_eq!(UnitKind::from_id(kind.id()), Some(kind));
     }
     let structures: Vec<u8> = StructureKind::ALL.iter().map(|k| k.id()).collect();
-    assert_eq!(structures, (1..=9).collect::<Vec<u8>>());
+    assert_eq!(structures, (1..=10).collect::<Vec<u8>>());
     for kind in StructureKind::ALL {
         assert_eq!(StructureKind::from_id(kind.id()), Some(kind));
     }

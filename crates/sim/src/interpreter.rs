@@ -671,8 +671,9 @@ pub enum Row {
     },
     /// Queue a capability structure on the beacon's fabricator --
     /// `interface_times.queue_structure_ms` (spec section 8; S3's plan, E4).
-    /// S3 compiles one kind, the Resonance Spire; the licence, the one Spire
-    /// per beacon and the price are checked when the row commits
+    /// The two Spires compile ([`crate::spire::queued_kind`]); the licence, the
+    /// one Resonance Spire per beacon and the price are checked when the row
+    /// commits
     /// ([`crate::world::World::queue_capability`]).
     QueueStructure {
         /// The structure the row queues.
@@ -1659,8 +1660,8 @@ fn compile_row(
             anchor: compile_removal(remove.anchor.as_ref(), remove.cable_to.as_ref(), names)?,
         }),
         gp::v1::interface_row::Row::QueueStructure(queue) => {
-            // S3 lifts the row for the Resonance Spire alone (E4); every other
-            // blueprint waits for S4's capability catalogue.
+            // A blueprint no licence covers waits for S4's capability
+            // catalogue (S3's plan, E4).
             let kind = crate::spire::queued_kind(&queue.blueprint_id)
                 .ok_or_else(|| REFUSE_QUEUE_STRUCTURE.error())?;
             Ok(Row::QueueStructure { kind })
@@ -3709,7 +3710,7 @@ pub enum PlanError {
     ///
     /// | Construct | Stage |
     /// |---|---|
-    /// | `queue_structure` naming a blueprint other than `resonance_spire` (S3's `lic` lifted the Spire) | S4 (capability licences) |
+    /// | `queue_structure` naming a blueprint no licence covers (S3's `lic` lifted the Resonance Spire, M7 the Sensor Spire) | S4 (capability licences) |
     /// | a Build target naming a blueprint other than `generator` or S2's base kit (`autocannon`, `mortar`, `wall`, which S2's `site` built) | S4 |
     /// | a Build target (or a removal) anchored on a beacon selector rather than on a voxel or `on` a vent | S3 |
     /// | selector filter `side: ENEMY_KNOWN` | S3 |
@@ -3783,12 +3784,12 @@ impl Refusal {
     }
 }
 
-/// `queue_structure` naming a blueprint other than `resonance_spire`: S4.
-/// S3's `lic` lifted the Resonance Spire (S3's plan, E4); the name stays the
-/// verifier's key for `E0009`.
+/// `queue_structure` naming a blueprint no licence of this build covers: S4.
+/// S3's `lic` lifted the Resonance Spire (S3's plan, E4) and M7 the Sensor
+/// Spire; the name stays the verifier's key for `E0009`.
 pub const REFUSE_QUEUE_STRUCTURE: Refusal = Refusal {
     name: "queue_structure",
-    construct: "interface row `queue_structure` naming a blueprint other than `resonance_spire`",
+    construct: "interface row `queue_structure` naming a blueprint no licence covers",
     stage: "S4 (the capability catalogue and its licences)",
 };
 

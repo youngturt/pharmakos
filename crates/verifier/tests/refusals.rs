@@ -460,7 +460,7 @@ fn a_number_no_enum_names_in_s3s_constructs_is_e0018() {
 
 /// S3's `vfy5` built the Spire's own checks (`E0507`, `E0513`) behind
 /// `E0009`, and S3's `lic` narrowed both sides together (S3's plan, E4 and
-/// R4): a Spire queued by a seat that holds its licence, where none stands,
+/// R4): either Spire queued by a seat that holds its licence, where none stands,
 /// now compiles in the sim and qualifies at the verifier, and a queue for any
 /// other blueprint is still refused on both sides by the one table entry
 /// `E0009` answers.
@@ -487,7 +487,8 @@ fn a_licensed_spire_compiles_on_both_sides_and_every_other_blueprint_is_refused(
             is_core: true,
         })
         .with_licence(pharmakos_proto::gp::v1::Licence::ResonanceSpire)
-        .expect("the licence joins the view");
+        .and_then(|scope| scope.with_licence(pharmakos_proto::gp::v1::Licence::SensorSpire))
+        .expect("the licences join the view");
     let snapshot = Snapshot {
         version: SNAPSHOT_VERSION,
         ..Snapshot::default()
@@ -506,13 +507,15 @@ fn a_licensed_spire_compiles_on_both_sides_and_every_other_blueprint_is_refused(
             .collect()
     };
 
-    let spire = playbook(&step("resonance_spire"), "");
-    assert!(errors(&spire).is_empty(), "{:?}", errors(&spire));
-    let decoded: Playbook = json::decode(&spire).expect("the case decodes");
-    assert!(
-        Plan::compile(&decoded, &rules).is_ok(),
-        "the sim compiles a licensed Spire's queue"
-    );
+    for id in ["resonance_spire", "sensor_spire"] {
+        let spire = playbook(&step(id), "");
+        assert!(errors(&spire).is_empty(), "{id}: {:?}", errors(&spire));
+        let decoded: Playbook = json::decode(&spire).expect("the case decodes");
+        assert!(
+            Plan::compile(&decoded, &rules).is_ok(),
+            "the sim compiles a licensed {id}'s queue"
+        );
+    }
 
     let mast = playbook(&step("radio_mast"), "");
     assert_eq!(

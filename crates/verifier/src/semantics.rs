@@ -57,13 +57,14 @@
 //! the sphere of the beacon whose mandate holds it (`E0416`), by the column
 //! test the view allows.
 //!
-//! # The Resonance Spire's licence and its one per beacon (S3's `vfy5`)
+//! # The two Spires' licences, and one Resonance Spire per beacon (S3's `vfy5`)
 //!
-//! A `queue_structure` row for a licensed blueprint — `resonance_spire`, the
-//! one S3 has — needs the licence the seat's frozen view holds (`E0507`;
-//! spec section 8, decisions-log item 153 (3)). The licence is the seat's, so
-//! it is checked whichever beacon the visit names, a selector's included. One
-//! Spire per beacon is refused at plan time twice over (`E0513`; S3's plan,
+//! A `queue_structure` row for a licensed blueprint — `resonance_spire` from
+//! S3, `sensor_spire` from M7 — needs its own licence in the seat's frozen view
+//! (`E0507`; spec section 8, decisions-log item 153 (3)). The licence is the seat's, so
+//! it is checked whichever beacon the visit names, a selector's included. No
+//! count limits the Sensor Spire; below, a Spire is a Resonance Spire. A second
+//! one at a beacon is refused at plan time twice over (`E0513`; S3's plan,
 //! E4): a second queue at one beacon named by its handle in one list (the
 //! route, or one handler's body), and a route's queue at a beacon where the
 //! frozen view holds one, each only where the file makes it certain. A
@@ -115,6 +116,7 @@ use pharmakos_proto::gp::v1::{
     InterfaceStep, Licence, Location, MandateSettings, Playbook, Step, Voxel, attack_target,
     beacon_ref, interface_row, kin_tag_row, location, mandate_settings, protected_asset, step,
 };
+use pharmakos_sim::tables::StructureKind;
 use std::collections::BTreeMap;
 
 use crate::limits::Limits;
@@ -644,15 +646,24 @@ impl Semantics<'_> {
     }
 }
 
-/// The licensed blueprints a `queue_structure` row may name, each with the
-/// licence it needs and that licence's name in the string table (spec
-/// section 8; S3's plan, E4). S3 has the one; S4's capability catalogue adds
-/// the rest.
-const LICENSED: [(&str, Licence, &str); 1] = [(
-    "resonance_spire",
-    Licence::ResonanceSpire,
-    strings::LICENCE_RESONANCE_SPIRE,
-)];
+/// The licence a structure needs, by the sim's own table
+/// ([`StructureKind::licence`]), with that licence's name in the string table;
+/// `None` for a structure no licence covers (spec section 8; S3's plan, E4).
+fn licence_of(kind: StructureKind) -> Option<(Licence, &'static str)> {
+    let name = match kind {
+        StructureKind::ResonanceSpire => strings::LICENCE_RESONANCE_SPIRE,
+        StructureKind::SensorSpire => strings::LICENCE_SENSOR_SPIRE,
+        StructureKind::Generator
+        | StructureKind::Autocannon
+        | StructureKind::Mortar
+        | StructureKind::SurveyPost
+        | StructureKind::Wall
+        | StructureKind::Sentry
+        | StructureKind::Cable
+        | StructureKind::ProvingHouse => return None,
+    };
+    kind.licence().map(|licence| (licence, name))
+}
 
 /// Whether a card of a playbook's rote needs Vouched in force, by the sim's
 /// own rule ([`pharmakos_sim::rote::Card::needs`], the higher of its
@@ -2039,13 +2050,12 @@ impl Semantics<'_> {
             let Some(interface_row::Row::QueueStructure(queue)) = row.row.as_ref() else {
                 continue;
             };
-            let Some((_, licence, name)) = LICENSED
-                .iter()
-                .find(|(blueprint, _, _)| *blueprint == queue.blueprint_id)
+            let Some((licence, name)) =
+                StructureKind::from_blueprint_id(&queue.blueprint_id).and_then(licence_of)
             else {
                 continue;
             };
-            if self.scope.holds(*licence) {
+            if self.scope.holds(licence) {
                 continue;
             }
             self.out.emit(
@@ -2057,7 +2067,7 @@ impl Semantics<'_> {
                     ),
                 )
                 .arg_text("id", &queue.blueprint_id)
-                .arg("licence", *name),
+                .arg("licence", name),
             );
         }
     }
@@ -2758,6 +2768,25 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![patch_replace(AT, &number(100)).as_str()]
         );
+    }
+
+    /// Each structure a licence unlocks is named here, under the sim's own
+    /// licence for it, and no other is: a licensed kind left out would be
+    /// queued by a seat without its licence.
+    #[test]
+    fn every_licensed_structure_is_named_with_the_sims_licence() {
+        use pharmakos_sim::tables::StructureKind;
+        let mut names = Vec::new();
+        for kind in StructureKind::ALL {
+            let found = super::licence_of(kind);
+            assert_eq!(
+                found.map(|(licence, _)| licence),
+                kind.licence(),
+                "{kind:?}"
+            );
+            names.extend(found.map(|(_, name)| name));
+        }
+        assert_eq!(names, ["Resonance Spire", "Sensor Spire"]);
     }
 
     #[test]

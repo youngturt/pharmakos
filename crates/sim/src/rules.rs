@@ -81,6 +81,7 @@
 //! | [`cluster_shape`](RulesTable::cluster_shape) | `locomotion.hpa_cluster_voxels`, `pathing.long_run` and `pathing.smooth_lookahead` (S3's `lic`) |
 //! | [`grown_sphere_radius_voxels`](RulesTable::grown_sphere_radius_voxels) | `beacon.sphere_radius_voxels` plus `structures.resonance_spire_sphere_bonus_voxels` (S3's `lic`) |
 //! | [`spire_build_ticks`](RulesTable::spire_build_ticks) | `structures.resonance_spire_build_ms` (S3's `tune3`) |
+//! | [`sensor_spire`](RulesTable::sensor_spire) | `structures.sensor_spire_build_ms`, `sensor_spire_pulse_radius_voxels` and `sensor_spire_pulse_period_ms` (M7's `sense1d-contract`) |
 //! | [`sentry_challenge_ticks`](RulesTable::sentry_challenge_ticks) | `structures.sentry_challenge_ms` (S4's slice 2) |
 //! | [`first_round`](RulesTable::first_round) | `match.first_round` (S4's slice 2) |
 //! | [`cable`](RulesTable::cable) | `structures.cable_cost_per_voxel`, `structures.cable_ms_per_voxel` and `materials.cable_depth_voxels` (S4's slice 3) |
@@ -297,6 +298,9 @@ pub struct RulesTable {
     /// fabricator's share of a tick ([`crate::spire`]) divides by a count that
     /// is never nought and the build time needs no rounding rule.
     spire_build_ticks: NonZeroU32,
+    /// The Sensor Spire's build time and its pulse's rows, typed at load
+    /// ([`crate::sensor_spire`]; M7).
+    sensor_spire: crate::sensor_spire::SensorSpireRows,
     /// How many ticks a Sentry's challenge runs before its answer is read:
     /// `structures.sentry_challenge_ms` over the tick's length (S4's slice
     /// 2), refused at load unless a positive whole number of ticks.
@@ -402,6 +406,8 @@ struct KindRows {
     sentry_fires_on_own_keybearer: bool,
     /// The Proving House's row, `structures.proving_house` (M5), unarmed.
     proving_house: StructureRow,
+    /// The Sensor Spire's row, `structures.sensor_spire` (M7), unarmed.
+    sensor_spire: StructureRow,
     /// A placed beacon's row, `structures.beacon`.
     beacon: StructureRow,
     /// A seat's core's hit points, `beacon.core_hp`; its price is the placed
@@ -596,6 +602,7 @@ impl KindRows {
             sentry,
             sentry_fires_on_own_keybearer: structures.sentry_fires_on_own_keybearer,
             proving_house: structure("structures.proving_house", structures.proving_house)?,
+            sensor_spire: structure("structures.sensor_spire", structures.sensor_spire)?,
             beacon: structure("structures.beacon", structures.beacon)?,
             core_hp: hit_points("beacon.core_hp", beacon.core_hp)?,
             core_weapon: crate::arms::WeaponRow::read(
@@ -1029,6 +1036,7 @@ impl RulesTable {
             StructureKind::ResonanceSpire => Some(self.kinds.resonance_spire),
             StructureKind::Sentry => Some(self.kinds.sentry),
             StructureKind::ProvingHouse => Some(self.kinds.proving_house),
+            StructureKind::SensorSpire => Some(self.kinds.sensor_spire),
             StructureKind::Wall | StructureKind::Cable => None,
         }
     }
@@ -1138,6 +1146,33 @@ impl RulesTable {
     #[must_use]
     pub const fn spire_build_ticks(&self) -> NonZeroU32 {
         self.spire_build_ticks
+    }
+
+    /// The Sensor Spire's build time and its pulse's radius and period
+    /// ([`crate::sensor_spire::SensorSpireRows`]; M7).
+    #[must_use]
+    pub const fn sensor_spire(&self) -> crate::sensor_spire::SensorSpireRows {
+        self.sensor_spire
+    }
+
+    /// How many ticks a beacon's fabricator takes to raise a structure of
+    /// `kind`, or `None` for a kind no fabricator raises: every kind but the
+    /// capability structures ([`StructureKind::is_capability`]), which drones
+    /// build at `structures.build_hp_per_second`.
+    #[must_use]
+    pub const fn fabricator_ticks(&self, kind: StructureKind) -> Option<NonZeroU32> {
+        match kind {
+            StructureKind::ResonanceSpire => Some(self.spire_build_ticks),
+            StructureKind::SensorSpire => Some(self.sensor_spire.build_ticks),
+            StructureKind::Generator
+            | StructureKind::Autocannon
+            | StructureKind::Mortar
+            | StructureKind::SurveyPost
+            | StructureKind::Wall
+            | StructureKind::Sentry
+            | StructureKind::Cable
+            | StructureKind::ProvingHouse => None,
+        }
     }
 
     /// How many ticks a Sentry's challenge runs before its answer, or its
@@ -1307,6 +1342,7 @@ impl RulesTable {
         let grown_sphere_radius_voxels = grown_sphere_radius_of(message, sphere_radius_voxels)?;
         let picket_radius_voxels = picket_radius_of(message, grown_sphere_radius_voxels)?;
         let spire_build_ticks = spire_build_ticks_of(message)?;
+        let sensor_spire = crate::sensor_spire::SensorSpireRows::read(message)?;
         let sentry_challenge_ticks = sentry_challenge_ticks_of(message)?;
         let first_round = first_round_of(message)?;
         let resonance_vents = resonance_vents_of(message)?;
@@ -1402,6 +1438,7 @@ impl RulesTable {
             resonance_vents,
             grown_sphere_radius_voxels,
             spire_build_ticks,
+            sensor_spire,
             sentry_challenge_ticks,
             first_round,
             cluster_shape,

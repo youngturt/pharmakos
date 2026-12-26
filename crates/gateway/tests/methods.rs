@@ -2537,7 +2537,7 @@ fn interface_row_gaps() -> Vec<Case> {
                  [{\"queue_structure\": {\"blueprint_id\": \"radio_mast\"}}]}, \"timeout_ms\": \
                  30000}",
             ),
-            "interface row `queue_structure` naming a blueprint other than `resonance_spire`",
+            "interface row `queue_structure` naming a blueprint no licence covers",
             "S4",
         ),
     ]
@@ -3324,7 +3324,7 @@ fn skeleton_of(words: &Json, name: &str) -> String {
 /// E8: `get_vocabulary` answers every family, mandate, step and blueprint,
 /// each locked entry with its reason and no skeleton: whole families the
 /// schema reserves, predicates the verifier still refuses in its own words,
-/// the radio's step, and the Resonance Spire until the seat holds its
+/// the radio's step, and each Spire until the seat holds its
 /// licence. It is a `docs` read, and a seat's advisor reads it too.
 #[test]
 fn get_vocabulary_answers_the_words_and_their_locks() {
@@ -3402,7 +3402,9 @@ fn get_vocabulary_answers_the_words_and_their_locks() {
             .find(|entry| text_of(entry, "name") == name)
             .expect("the blueprint")
     };
-    assert!(blueprint("resonance_spire").get("locked").is_some());
+    for spire in ["resonance_spire", "sensor_spire"] {
+        assert!(blueprint(spire).get("locked").is_some(), "{spire}");
+    }
     assert_eq!(blueprint("generator").get("locked"), None);
     let broadcast = array_of(&words, "steps")
         .into_iter()

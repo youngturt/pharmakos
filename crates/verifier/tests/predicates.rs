@@ -368,6 +368,9 @@ fn well_formed() -> Vec<String> {
         ruled(
             r#"{"beacon_has_structure":{"beacon":{"beacon_id":"b_01"},"blueprint_id":"resonance_spire"}}"#,
         ),
+        ruled(
+            r#"{"beacon_has_structure":{"beacon":{"beacon_id":"b_01"},"blueprint_id":"sensor_spire"}}"#,
+        ),
         ruled(&format!(
             r#"{{"enemy_units_near":{{{near},{count},"freshness":{{"kind":"KNOWN_WITHIN","known_within_ms":30000}}}}}}"#
         )),

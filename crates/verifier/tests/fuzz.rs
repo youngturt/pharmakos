@@ -92,12 +92,13 @@ const UNPRICED: &str = "death_ray";
 
 /// The blueprints the rules table prices (`projection::BLUEPRINTS`), restated
 /// for the property's reference sum.
-const PRICED: [&str; 5] = [
+const PRICED: [&str; 6] = [
     "generator",
     "autocannon",
     "mortar",
     "survey_post",
     "resonance_spire",
+    "sensor_spire",
 ];
 
 /// The fixture seat's economy: `$` 500, and 8 `kW` of headroom.
@@ -865,10 +866,10 @@ impl Shape {
                 Json::String("NORMAL".to_owned()),
             )]),
             _ => {
-                // S3's licensed blueprint one row in two, so the Spire's own
+                // A licensed blueprint one row in two, so the Spires' own
                 // checks (E0507, E0513) are reached behind E0009.
                 let blueprint = if self.rarely(2) {
-                    Json::String("resonance_spire".to_owned())
+                    Json::String(pick(self, &["resonance_spire", "sensor_spire"]).to_owned())
                 } else {
                     self.blueprint()
                 };
@@ -1123,7 +1124,13 @@ impl Shape {
         }
         let id = pick(
             self,
-            &["generator", "autocannon", "mortar", "resonance_spire"],
+            &[
+                "generator",
+                "autocannon",
+                "mortar",
+                "resonance_spire",
+                "sensor_spire",
+            ],
         );
         Json::String(id.to_owned())
     }
@@ -1393,12 +1400,13 @@ fn stale_scope() -> Scope {
     scope_seen(None)
 }
 
-/// [`scope`] with the Resonance licence held and a Spire standing at the
-/// core, `b_01` (S3's `vfy5`), so a route's queued Spire there meets `E0513`
-/// and none meets `E0507`.
+/// [`scope`] with both Spires' licences held and a Resonance Spire standing at
+/// the core, `b_01` (S3's `vfy5`), so a route's queue of another there meets
+/// `E0513` and none meets `E0507`.
 fn licensed_scope() -> Scope {
     scope()
         .with_licence(pharmakos_proto::gp::v1::Licence::ResonanceSpire)
+        .and_then(|scope| scope.with_licence(pharmakos_proto::gp::v1::Licence::SensorSpire))
         .and_then(|scope| scope.with_spire("b_01"))
         .unwrap_or_else(|error| panic!("the licensed fuzz scope builds: {error}"))
 }

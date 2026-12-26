@@ -6,9 +6,9 @@
 //!
 //! "Capabilities are Ledger licences, earned by meeting its conditions; the
 //! conditions are checked at the settlement and announced in the recap." S3
-//! builds the general mechanism with one entry, the Resonance Spire
-//! (decisions-log item 153 (3)); S4 adds the others as new values of
-//! `gp.v1.Licence` and new triggers beside [`settle`]'s one.
+//! built the general mechanism with one entry, the Resonance Spire
+//! (decisions-log item 153 (3)); a later one is a new value of
+//! `gp.v1.Licence` and a new trigger beside [`settle`]'s one.
 //!
 //! # The table
 //!
@@ -44,13 +44,15 @@ use pharmakos_proto::gp::v1::Licence;
 
 use crate::tables::SeatId;
 
-/// Every licence this build can award, in ascending wire value: the Spire's
-/// (S3, decisions-log item 153 (3)), awarded by [`settle`], and every step of
-/// the study lines (M5's `study0`, decisions-log item 324), granted by the
-/// study's pass at the same settlement. The table's room is one row per seat
-/// per entry, so a licence the build can award and this list leaves out would
-/// fill the table past its room and refuse the save that holds it.
-pub const AWARDED: [Licence; 7] = [
+/// Every licence a seat can hold in this build, in ascending wire value: the
+/// Resonance Spire's (S3, decisions-log item 153 (3)), awarded by [`settle`];
+/// every step of the study lines (M5's `study0`, decisions-log item 324),
+/// granted by the study's pass at the same settlement; and the Sensor Spire's
+/// (M7), which nothing awards until `sense1d-pulse`, so only a layout or a test
+/// grants it. The table's room is one row per seat per entry, so a licence a
+/// seat can hold and this list leaves out would fill the table past its room
+/// and refuse the save that holds it.
+pub const AWARDED: [Licence; 8] = [
     Licence::ResonanceSpire,
     Licence::Arming,
     Licence::ClearLine,
@@ -58,6 +60,7 @@ pub const AWARDED: [Licence; 7] = [
     Licence::TargetChoice,
     Licence::KinTag,
     Licence::KinNetwork,
+    Licence::SensorSpire,
 ];
 
 /// The wire value of `licence` as the table stores it, or `None` for the
@@ -499,5 +502,27 @@ mod tests {
             "ascending wire value"
         );
         assert_eq!(id_of(Licence::Unspecified), None);
+    }
+
+    /// The table has room for every licence the schema names: a new value
+    /// left out of the list would fill a full seat's room short.
+    #[test]
+    fn the_room_counts_every_licence_the_schema_names() {
+        let named: Vec<Licence> = (1..=i32::from(u8::MAX))
+            .filter_map(|value| Licence::try_from(value).ok())
+            .collect();
+        assert_eq!(named, AWARDED);
+    }
+
+    /// Nothing earns the Sensor Spire's licence yet: a settlement that awards
+    /// the Resonance Spire's to a seat with every vent it asks for leaves the
+    /// Sensor Spire's unheld.
+    #[test]
+    fn a_settlement_awards_no_sensor_spire() {
+        let (mut world, _, _) = two_taps();
+        settle(&mut world);
+        let seat = SeatId::new(0);
+        assert!(world.licences().holds(seat, Licence::ResonanceSpire));
+        assert_eq!(world.licences().rows().len(), 1);
     }
 }

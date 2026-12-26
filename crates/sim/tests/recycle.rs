@@ -623,11 +623,19 @@ fn a_spire_going_up_is_recycled_for_its_hit_points() {
     );
 }
 
-/// A Resonance Spire, which no Build target raises, is recycled by the row
-/// like any other structure of the beacon's: a queued capability structure
-/// was out of reach of every row before item 249.
+/// Either Spire, which no Build target raises, is recycled by the row like any
+/// other structure of the beacon's: a queued capability structure was out of
+/// reach of every row before item 249.
 #[test]
 fn a_spire_is_recycled_by_the_row() {
+    for kind in [StructureKind::ResonanceSpire, StructureKind::SensorSpire] {
+        a_whole_one_is_recycled(kind);
+    }
+}
+
+/// A finished `kind` at the core is recycled by the row for a whole one's
+/// refund.
+fn a_whole_one_is_recycled(kind: StructureKind) {
     let mut world = fixture();
     let beacon = core(&world);
     let column = open_column(&world, beacon, [5, 3]);
@@ -636,11 +644,11 @@ fn a_spire_is_recycled_by_the_row() {
         .raise_structure(
             SEAT,
             beacon,
-            StructureKind::ResonanceSpire,
+            kind,
             point([column[0], column[1], ground + 1]),
         )
         .expect("room in the table");
-    let cost = world.structure_cost(StructureKind::ResonanceSpire).raw();
+    let cost = world.structure_cost(kind).raw();
     let mut runner = push(
         world,
         &visit("recycle", &recycle_row([column[0], column[1], ground + 1])),
@@ -651,7 +659,7 @@ fn a_spire_is_recycled_by_the_row() {
     assert_eq!(
         recycled.first().map(|event| event.value),
         Some(refund_of(cost, rules().recycle_refund_percent())),
-        "a whole Spire's refund: {events:?}"
+        "a whole {kind:?}'s refund: {events:?}"
     );
     assert!(
         of_kind(&events, EventKind::StepFailed).is_empty(),

@@ -31,10 +31,10 @@
       "beginner": "A Stake with no cable home hears only what reaches it on foot. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names."
     }
   ],
-  "report_hash": "+BuB4L+W2jI=",
-  "rules_hash": "ew5zBKM5nac=",
+  "report_hash": "i58QNlVmxiI=",
+  "rules_hash": "LNIB4mNKtGw=",
   "plan_fingerprint": "abl0WcqBk6M=",
-  "verifier_version": "0.1.0-s4.21",
+  "verifier_version": "0.1.0-s4.22",
   "size_units": 1,
   "size_budget": 128
 }

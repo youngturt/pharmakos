@@ -202,7 +202,8 @@ pub enum Lock {
     /// The slot never takes the word: the verifier's own sentence for the
     /// code that refuses it there.
     NotHere,
-    /// A Ledger licence the seat does not hold: the Resonance Spire's.
+    /// A Ledger licence the seat does not hold: a licensed structure's, or the kin
+    /// tag's.
     Licence,
     /// An alg the seat does not hold.
     Alg,

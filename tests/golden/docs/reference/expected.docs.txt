@@ -777,6 +777,10 @@ gp.v1.RulesTable.Structures
   cable_ms_per_voxel           16  uint32
   mark_ms                      17  uint32
   proving_house                18  gp.v1.RulesTable.StructureKind
+  sensor_spire                 19  gp.v1.RulesTable.StructureKind
+  sensor_spire_build_ms        20  uint32
+  sensor_spire_pulse_radius_voxels 21  uint32
+  sensor_spire_pulse_period_ms 22  uint32
 
 gp.v1.RulesTable.Study
   ramp_after_ms                1   repeated uint32
@@ -1192,6 +1196,7 @@ gp.v1.Licence
   TARGET_CHOICE                    5
   KIN_TAG                          6
   KIN_NETWORK                      7
+  SENSOR_SPIRE                     8
 
 gp.v1.MandateSettings.Roe
   ROE_UNSPECIFIED                  0
@@ -1315,8 +1320,8 @@ E0008  WARNING  decode and version  raised at: decode
   The stamp on this file was out of date. It has been worked out again for you.
 
 E0009  ERROR  decode and version  raised at: structure
-  a `queue_structure` row for any blueprint but `resonance_spire` has no effect until S4, with the capability catalogue and its licences; it is refused rather than ignored.
-  Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.
+  a `queue_structure` row for any blueprint but `resonance_spire` and `sensor_spire` has no effect until S4, with the capability catalogue and its licences; it is refused rather than ignored.
+  Only the Resonance Spire and the Sensor Spire are queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.
 
 E0010  ERROR  decode and version  raised at: structure
   a Build target names `{id}`; beside `generator` and S2's base kit, nothing can be built until S4, with the capability catalogue and its licences.
@@ -1668,7 +1673,7 @@ E0513  ERROR  settings and recycle  raised at: semantics
 
 E0514  ERROR  settings and recycle  raised at: structure
   `{id}` never stands as a structure in this build, so a predicate asking about one could never be true.
-  Walls are built voxel by voxel, and nothing builds a Survey post yet, so neither can be asked about. Ask about a Generator, an autocannon, a mortar or a Resonance Spire.
+  Walls are built voxel by voxel, and nothing builds a Survey post yet, so neither can be asked about. Ask about a Generator, an autocannon, a mortar, a Sentry, a Proving House, a Resonance Spire or a Sensor Spire.
 
 E0515  ERROR  settings and recycle  raised at: structure
   `clear_{list}` cannot stand {place}.

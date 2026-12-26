@@ -656,20 +656,19 @@ pub fn cores_on_algs(world: &World) -> Result<Vec<LayoutRote>, Error> {
 }
 
 /// Every alg this build grants, held by every seat from the start: each
-/// licence the Ledger awards but the Resonance Spire's, which is no alg.
+/// licence that is a step of a study line, so neither Spire's.
 ///
 /// # Errors
 ///
 /// [`Error::Layout`] for a map whose cores are not the gate's three.
 pub fn every_alg(world: &World) -> Result<Vec<LayoutLicence>, Error> {
-    use pharmakos_proto::gp::v1::Licence;
     let seats = core_ids(world)?;
     Ok(seats
         .into_iter()
         .flat_map(|(seat, _, _)| {
             pharmakos_sim::licence::AWARDED
                 .into_iter()
-                .filter(|licence| *licence != Licence::ResonanceSpire)
+                .filter(|licence| pharmakos_sim::study::Line::of_step(*licence).is_some())
                 .map(move |licence| LayoutLicence {
                     seat: SeatId::new(seat),
                     licence,

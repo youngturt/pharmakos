@@ -430,7 +430,8 @@
                       "\"mortar\"",
                       "\"resonance_spire\"",
                       "\"sentry\"",
-                      "\"proving_house\""
+                      "\"proving_house\"",
+                      "\"sensor_spire\""
                     ],
                     "titles": [
                       "Generator",
@@ -438,7 +439,8 @@
                       "Mortar",
                       "Resonance Spire",
                       "Sentry",
-                      "Proving House"
+                      "Proving House",
+                      "Sensor Spire"
                     ]
                   }
                 }
@@ -666,7 +668,8 @@
                       "\"mortar\"",
                       "\"resonance_spire\"",
                       "\"sentry\"",
-                      "\"proving_house\""
+                      "\"proving_house\"",
+                      "\"sensor_spire\""
                     ],
                     "titles": [
                       "Generator",
@@ -674,7 +677,8 @@
                       "Mortar",
                       "Resonance Spire",
                       "Sentry",
-                      "Proving House"
+                      "Proving House",
+                      "Sensor Spire"
                     ]
                   }
                 }
@@ -1456,6 +1460,15 @@
         "parameters": [],
         "skeleton_json": "\"proving_house\"",
         "anchor_shape": "point"
+      },
+      {
+        "name": "sensor_spire",
+        "title": "Sensor Spire",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "This building cannot be made by a Build beacon in this build.",
+        "lock": "not_here",
+        "anchor_shape": "point"
       }
     ],
     "queue_blueprints": [
@@ -1464,7 +1477,7 @@
         "title": "Generator",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire and the Sensor Spire are queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1472,7 +1485,7 @@
         "title": "Autocannon",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire and the Sensor Spire are queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1480,7 +1493,7 @@
         "title": "Mortar",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire and the Sensor Spire are queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1488,7 +1501,7 @@
         "title": "Survey post",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire and the Sensor Spire are queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1504,7 +1517,7 @@
         "title": "Wall",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire and the Sensor Spire are queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1512,7 +1525,7 @@
         "title": "Sentry",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire and the Sensor Spire are queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1520,7 +1533,7 @@
         "title": "Cable",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire and the Sensor Spire are queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1528,8 +1541,16 @@
         "title": "Proving House",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire and the Sensor Spire are queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
+      },
+      {
+        "name": "sensor_spire",
+        "title": "Sensor Spire",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the Sensor Spire licence, which the Ledger does not award yet",
+        "lock": "licence"
       }
     ],
     "groups": [

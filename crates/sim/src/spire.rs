@@ -37,30 +37,28 @@
 //!
 //! # The queue (E4)
 //!
-//! `queue_structure` is lifted for the Spire alone. A seat that holds the
+//! `queue_structure` raises the capability structures, this Spire and M7's
+//! Sensor Spire ([`crate::sensor_spire`]). A seat that holds the kind's
 //! licence queues it on site at any of its beacons, whatever the mandate: the
 //! commander stays for `interface_times.queue_structure_ms`, the `$` leaves the
 //! treasury the moment the row commits, the kW draw starts with it, and that
-//! beacon's built-in fabricator builds it (spec section 8). One Spire per
-//! beacon ("two spires interfere with each other"): a second is refused at run
-//! time with the step failure `spire_present`, since the verifier's plan-time
-//! answer can go stale. The Spire stands beside its beacon, on the nearest
-//! free column of its sphere, so it is an asset of its own to aim at.
+//! beacon's built-in fabricator builds it (spec section 8). One Resonance Spire
+//! per beacon ("two spires interfere with each other"): a second is refused at
+//! run time with the step failure `spire_present`, since the verifier's
+//! plan-time answer can go stale. No count limits a Sensor Spire. Each stands
+//! beside its beacon, on the nearest free column of its sphere, so it is an
+//! asset of its own to aim at.
 
 use crate::math::fixed::Fx;
 use crate::rules::RulesTable;
 use crate::tables::{BeaconId, BeaconTable, StructureKind, StructureTable};
 
-/// The one blueprint id `queue_structure` accepts in S3
-/// (`QueueStructureRow.blueprint_id`; S3's plan, E4).
-pub const SPIRE_BLUEPRINT: &str = "resonance_spire";
-
-/// The capability structure a `queue_structure` blueprint id names, or `None`
-/// for an id S3 does not accept: every id but [`SPIRE_BLUEPRINT`] waits for
-/// S4's capability catalogue.
+/// The capability structure a `queue_structure` blueprint id names
+/// (`QueueStructureRow.blueprint_id`; S3's plan, E4), or `None` for an id that
+/// names no kind or an ordinary one ([`StructureKind::licence`]).
 #[must_use]
 pub fn queued_kind(blueprint_id: &str) -> Option<StructureKind> {
-    (blueprint_id == SPIRE_BLUEPRINT).then_some(StructureKind::ResonanceSpire)
+    StructureKind::from_blueprint_id(blueprint_id).filter(|kind| kind.is_capability())
 }
 
 /// One structure row as the radius reads it, so the live tables and a frozen
@@ -315,9 +313,9 @@ pub mod metered {
 /// everything else homed to it (item 10), so its structure waits too; a
 /// structure whose beacon died is a ruin and nobody's, and is never finished.
 ///
-/// The hit points are spread over the Spire's build time
-/// ([`RulesTable::spire_build_ticks`], the row
-/// `structures.resonance_spire_build_ms`: spec section 8's "A crystal lattice
+/// The hit points are spread over the kind's build time
+/// ([`RulesTable::fabricator_ticks`]; for the Resonance Spire the row
+/// `structures.resonance_spire_build_ms`, spec section 8's "A crystal lattice
 /// grows over about 60 s") by the tick itself, not by
 /// a counter: on tick `t` the structure gains `⌊(t + 1)·F / T⌋ − ⌊t·F / T⌋`
 /// of its `F` full hit points, `T` being the build time in ticks, so any run of
@@ -342,7 +340,7 @@ pub(crate) fn fabricate(world: &mut crate::world::World) {
 /// What tick `tick` adds to a structure of `full` hit points built over
 /// `ticks` ticks: `⌊(tick + 1)·full / ticks⌋ − ⌊tick·full / ticks⌋`, exact in
 /// `u64`. `None` for a build time of no ticks, which the rules table refuses
-/// at load ([`RulesTable::spire_build_ticks`]).
+/// at load ([`RulesTable::fabricator_ticks`]).
 fn share_of_tick(tick: u64, full: u64, ticks: u64) -> Option<u64> {
     let after = tick.checked_add(1)?.checked_mul(full)?.checked_div(ticks)?;
     let before = tick.checked_mul(full)?.checked_div(ticks)?;
@@ -367,9 +365,7 @@ fn fabricated(
         return None;
     }
     let kind = StructureKind::from_id(structures.kinds().get(row).copied()?)?;
-    if !kind.is_capability() {
-        return None;
-    }
+    let ticks = u64::from(world.rules().fabricator_ticks(kind)?.get());
     let seat = crate::tables::SeatId::new(structures.seats().get(row).copied()?);
     let hp = structures.hit_points().get(row).copied()?;
     if !seat.is_some() || !hp.is_alive() {
@@ -391,7 +387,6 @@ fn fabricated(
     }
     let full = world.structure_max_hp(kind)?;
     let id = structures.id_of(crate::ids::Row::of_index(row)?)?;
-    let ticks = u64::from(world.rules().spire_build_ticks().get());
     let share = share_of_tick(tick, u64::try_from(full.raw()).ok()?, ticks)?;
     // A structure going up holds fewer hit points than its full count, and a
     // tick's work stops at the full count: the build rule, as a drone raises a

@@ -75,8 +75,10 @@
 //! second Spire at one beacon is `E0513`; both stood behind `E0009`, which
 //! refused every `queue_structure` row until S3's `lic` gave the Spire an
 //! effect, so the verdict never ran ahead of the sim's compile (S3's plan,
-//! E4 and R4). Since `lic`, `E0009` refuses every blueprint but the Spire, as
-//! the sim's compile does. A breach allowed is noted (`I0006`), and a rule an earlier
+//! E4 and R4). Since `lic`, `E0009` refuses every blueprint but the licensed
+//! structures, as the sim's compile does: the Resonance Spire, and M7's Sensor
+//! Spire, which needs its own licence (`E0507`) and which a beacon may hold
+//! any number of. A breach allowed is noted (`I0006`), and a rule an earlier
 //! rule wins every time both are true is warned of (`W0702`).
 //!
 //! # The arithmetic the estimate stage shares
@@ -539,8 +541,11 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// what the seat was told (M7's `sense1c-reads`), and `W0704`, `W0708` and
 /// `W0709` say so: what matches is what the seat knows of, and the nearest is
 /// the one walked to soonest. Its reports are not comparable with
-/// `0.1.0-s4.20`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.21";
+/// `0.1.0-s4.20`'s. `0.1.0-s4.22` knows the Sensor Spire (M7's
+/// `sense1d-contract`): it is queued, priced and asked about as the Resonance
+/// Spire is, and refused without its own licence (`E0507`). Its reports are not
+/// comparable with `0.1.0-s4.21`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.22";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

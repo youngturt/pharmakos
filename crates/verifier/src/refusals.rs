@@ -101,7 +101,7 @@ use crate::walk::{self, Slot, Visit};
 /// table's.
 pub const REFUSED_CONSTRUCTS: &[(&str, &str)] = &[
     (
-        "interface row `queue_structure` naming a blueprint other than `resonance_spire`",
+        "interface row `queue_structure` naming a blueprint no licence covers",
         "E0009",
     ),
     (
@@ -188,10 +188,10 @@ impl Visit for Refusals<'_> {
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
         let rows_at = pointer::child(at, "rows");
         for (index, row) in interface.rows.iter().enumerate() {
-            // S3's `lic` gave the Resonance Spire's queue its effect, so `E0009`
-            // refuses every other blueprint, as the sim's compile does
-            // (`pharmakos_sim::spire::queued_kind`); the Spire's licence and its
-            // one per beacon are the semantic stage's (`E0507`, `E0513`).
+            // `E0009` refuses every blueprint but the licensed structures, as
+            // the sim's compile does (`pharmakos_sim::spire::queued_kind`); the
+            // licence and the Resonance Spire's one per beacon are the semantic
+            // stage's (`E0507`, `E0513`).
             if let Some(interface_row::Row::QueueStructure(queue)) = row.row.as_ref()
                 && !crate::blueprints::takes_queue(&queue.blueprint_id)
             {

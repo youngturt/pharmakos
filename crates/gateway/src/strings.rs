@@ -4075,19 +4075,37 @@ mod tests {
     /// blueprint renames the licence everywhere the recap and the feed say it.
     #[test]
     fn a_licence_is_named_by_its_structures_blueprint_title() {
-        let spire = pharmakos_plan_core::vocabulary::blueprints_by_slot()
-            .into_iter()
-            .find(|blueprint| {
-                blueprint.kind == pharmakos_sim::tables::StructureKind::ResonanceSpire
-            })
-            .expect("plan-core lists the Spire");
+        for blueprint in pharmakos_plan_core::vocabulary::blueprints_by_slot() {
+            assert_eq!(blueprint.licence, blueprint.kind.licence());
+            let Some(licence) = blueprint.licence else {
+                continue;
+            };
+            assert_eq!(super::licence_title(licence), Some(blueprint.title));
+            assert_eq!(
+                super::licences_awarded(&[blueprint.title]).as_deref(),
+                Some(format!("Licence awarded: {}.", blueprint.title).as_str())
+            );
+        }
+    }
+
+    /// Every licence the schema names has a name in the player's words, and no
+    /// two share one, so the recap and the feed can say any award.
+    #[test]
+    fn every_licence_the_schema_names_has_a_title_of_its_own() {
+        let mut titles = Vec::new();
+        for licence in pharmakos_proto::doctrine::Licence::ALL {
+            let title = super::licence_title(licence.wire())
+                .unwrap_or_else(|| panic!("{licence:?} has no title"));
+            assert!(!titles.contains(&title), "{title} twice");
+            titles.push(title);
+        }
         assert_eq!(
-            super::licence_title(pharmakos_proto::gp::v1::Licence::ResonanceSpire),
-            Some(spire.title)
+            super::licence_title(pharmakos_proto::gp::v1::Licence::SensorSpire),
+            Some("Sensor Spire")
         );
         assert_eq!(
-            super::licences_awarded(&[spire.title]).as_deref(),
-            Some(format!("Licence awarded: {}.", spire.title).as_str())
+            super::licence_title(pharmakos_proto::gp::v1::Licence::Unspecified),
+            None
         );
     }
 

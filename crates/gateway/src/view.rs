@@ -216,7 +216,8 @@ pub const fn structure_shape(kind: StructureKind) -> Shape {
         StructureKind::Autocannon
         | StructureKind::SurveyPost
         | StructureKind::ResonanceSpire
-        | StructureKind::Sentry => Shape::Tower,
+        | StructureKind::Sentry
+        | StructureKind::SensorSpire => Shape::Tower,
         StructureKind::Mortar => Shape::Dish,
         // A cable is buried voxels and never a structure row (S4's slice 3),
         // so no entity is drawn for it; its kind still takes a shape here,
@@ -285,7 +286,8 @@ pub fn gun_reach(
         | StructureKind::ResonanceSpire
         | StructureKind::Wall
         | StructureKind::Cable
-        | StructureKind::ProvingHouse => return Ok(None),
+        | StructureKind::ProvingHouse
+        | StructureKind::SensorSpire => return Ok(None),
     };
     Ok(Some(weapon_reach(weapon)))
 }

@@ -2633,6 +2633,78 @@ fn a_spire_is_licensed_by_the_seats_view_and_refused_by_e0507_alone() {
     );
 }
 
+const SENSOR_SPIRE_ROW: &str = r#"{"queue_structure":{"blueprint_id":"sensor_spire"}}"#;
+
+/// The fixture's seat holding the Sensor Spire's licence and no other.
+fn sensing_scope() -> Scope {
+    fixture_scope()
+        .with_licence(Licence::SensorSpire)
+        .unwrap_or_else(|error| panic!("the licence joins the view: {error}"))
+}
+
+/// **A Sensor Spire is queued by its own licence alone** (M7's
+/// `sense1d-contract`; spec section 8): a seat that holds none is refused by
+/// `E0507` at the blueprint's id, named, and so is a seat that holds only the
+/// Resonance Spire's; neither licence stands in for the other.
+#[test]
+fn a_playbook_without_the_licence_is_refused() {
+    let blueprint = "/declarative/route/0/interface/rows/0/queue_structure/blueprint_id";
+    let text = one_visit("b_01", SENSOR_SPIRE_ROW);
+    for (who, scope) in [
+        ("no licence", fixture_scope()),
+        ("the Resonance Spire's", licensed_scope()),
+    ] {
+        let found = found_in(&text, &scope);
+        assert_eq!(with_code(&found, "E0507"), [blueprint], "{who}: {found:?}");
+        assert!(with_code(&found, "E0009").is_empty(), "{who}: {found:?}");
+    }
+    let held = found_in(&text, &sensing_scope());
+    assert!(with_code(&held, "E0507").is_empty(), "{held:?}");
+    assert!(with_code(&held, "E0009").is_empty(), "{held:?}");
+    let other = found_in(&one_visit("b_01", SPIRE_ROW), &sensing_scope());
+    assert_eq!(with_code(&other, "E0507"), [blueprint], "{other:?}");
+    let report = {
+        let rules = rules();
+        let snapshot = fixture_snapshot();
+        let scope = fixture_scope();
+        let input = Input::new(text.as_bytes(), &snapshot, &scope, &rules)
+            .unwrap_or_else(|error| panic!("assembling the input: {error}"));
+        verify(&input, Depth::Full)
+    };
+    let said = report
+        .diagnostics
+        .iter()
+        .find(|found| found.code == "E0507")
+        .expect("E0507");
+    assert!(
+        said.message.contains("the Sensor Spire licence"),
+        "{}",
+        said.message
+    );
+}
+
+/// **No count limits the Sensor Spire** (spec section 8): two queued at one
+/// Stake, and one queued where a Resonance Spire stands, raise nothing, where
+/// a second Resonance Spire is `E0513`.
+#[test]
+fn two_sensor_spires_at_a_stake_are_not_refused() {
+    let pair = one_visit("b_01", &format!("{SENSOR_SPIRE_ROW},{SENSOR_SPIRE_ROW}"));
+    let found = found_in(&pair, &sensing_scope());
+    for code in ["E0009", "E0507", "E0513"] {
+        assert!(with_code(&found, code).is_empty(), "{code}: {found:?}");
+    }
+    let resonance = found_in(
+        &one_visit("b_01", &format!("{SPIRE_ROW},{SPIRE_ROW}")),
+        &licensed_scope(),
+    );
+    assert_eq!(with_code(&resonance, "E0513").len(), 1, "{resonance:?}");
+    let beside = spire_scope()
+        .with_licence(Licence::SensorSpire)
+        .unwrap_or_else(|error| panic!("the licence joins the view: {error}"));
+    let found = found_in(&one_visit("b_02", SENSOR_SPIRE_ROW), &beside);
+    assert!(with_code(&found, "E0513").is_empty(), "{found:?}");
+}
+
 /// An install row for one card on `machine`, firing as `fire` says, on
 /// `when`.
 fn one_card(machine: &str, when: &str, fire: &str) -> String {

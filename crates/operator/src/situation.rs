@@ -391,6 +391,8 @@ pub(crate) enum StructureKind {
     Cable,
     /// `proving_house` (M5's `study0`).
     ProvingHouse,
+    /// `sensor_spire` (M7).
+    SensorSpire,
 }
 
 /// What an asset of another seat is, as the view names it.
@@ -438,6 +440,7 @@ impl Asset {
                 "sentry" => StructureKind::Sentry,
                 "cable" => StructureKind::Cable,
                 "proving_house" => StructureKind::ProvingHouse,
+                "sensor_spire" => StructureKind::SensorSpire,
                 _ => return Err(unknown()),
             }),
             Some("BEACON") => Asset::Beacon,
@@ -2062,14 +2065,50 @@ mod tests {
         }
     }
 
-    /// M5: the view's `proving_house` is a structure the operator reads,
-    /// never an answer it refuses as malformed.
+    /// The view's `proving_house` (M5) and `sensor_spire` (M7) are structures
+    /// the operator reads, never an answer it refuses as malformed.
     #[test]
-    fn a_proving_house_is_a_structure_the_operator_reads() {
-        assert_eq!(
-            Asset::of(Some("STRUCTURE"), "proving_house").map_err(|error| error.code),
-            Ok(Some(Asset::Structure(StructureKind::ProvingHouse)))
-        );
+    fn the_later_structures_are_ones_the_operator_reads() {
+        for (subtype, kind) in [
+            ("proving_house", StructureKind::ProvingHouse),
+            ("sensor_spire", StructureKind::SensorSpire),
+        ] {
+            assert_eq!(
+                Asset::of(Some("STRUCTURE"), subtype).map_err(|error| error.code),
+                Ok(Some(Asset::Structure(kind)))
+            );
+        }
+    }
+
+    /// **Every structure the rules table gives a row is one the operator
+    /// reads.** The view spells a structure's subtype as its row's name, so a
+    /// kind the schema adds and this crate does not know would refuse every
+    /// Lull in which one is in view. The beacon's row is a Stake, an entity
+    /// kind of its own.
+    #[test]
+    fn every_structure_row_of_the_rules_is_a_subtype_the_operator_reads() {
+        let schema = pharmakos_proto::descriptor::schema();
+        let rows = schema
+            .message("gp.v1.RulesTable.Structures")
+            .expect("the structures block");
+        let mut read = 0_usize;
+        for field in &rows.fields {
+            if field.type_name.trim_start_matches('.') != "gp.v1.RulesTable.StructureKind"
+                || field.name == "beacon"
+            {
+                continue;
+            }
+            assert!(
+                matches!(
+                    Asset::of(Some("STRUCTURE"), &field.name),
+                    Ok(Some(Asset::Structure(_)))
+                ),
+                "{}",
+                field.name
+            );
+            read = read.saturating_add(1);
+        }
+        assert_eq!(read, 8, "a row for each kind but the wall and the cable");
     }
 
     /// **A guarantor is told by a boolean** (M4's `sur3`): absent or `false`

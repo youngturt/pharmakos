@@ -664,8 +664,8 @@ message RemoveBuildTargetRow {
 // E2). One enum, so that no layer spells a licence as a string: the sim's
 // per-seat table stores its value, the verifier checks it and the gateway's
 // wire answers it, lower case without its prefix as every enum there is
-// (`resonance_spire`; item 80). S3 has the one entry; S4 adds values at the end,
-// and a value is never renumbered or reused.
+// (`resonance_spire`; item 80). S3 had the one entry; a later licence is added at
+// the end, and a value is never renumbered or reused.
 //
 // A playbook names none in S3: it queues a blueprint, and the licence is what
 // lets it. From S4 it does, because Condition's 80-89 are held for a capability
@@ -716,6 +716,12 @@ enum Licence {
   // is passed to the gun, whose clear line, clear blast and choice of target
   // spare it as they spare the friends the gun sees itself.
   KIN_NETWORK = 7;
+
+  // Lets a seat queue `sensor_spire` at any of its beacons (spec section 8;
+  // M7). Nothing earns it until `sense1d-pulse`, which awards it at a
+  // settlement to a seat that lost a beacon or a licensed building to a unit
+  // it had no word of.
+  SENSOR_SPIRE = 8;
 }
 
 // Queues one licensed capability structure on the beacon's fabricator. The
@@ -727,10 +733,11 @@ message QueueStructureRow {
   // seams.proto's builtin ids — it becomes a nested enum when that contract
   // is written.
   //
-  // `resonance_spire` is the one S3 accepts, for a seat that holds
-  // `Licence.RESONANCE_SPIRE` (decisions-log item 153 (3); S3's plan, E4). The
-  // verifier and the sim refuse every other id until S4 (S3's `vfy5` and `lic`
-  // built the one they accept).
+  // Two are accepted, each for a seat that holds its licence:
+  // `resonance_spire` with `Licence.RESONANCE_SPIRE` (decisions-log item 153
+  // (3); S3's plan, E4), one a beacon, and `sensor_spire` with
+  // `Licence.SENSOR_SPIRE` (M7), as many as the seat pays for. The verifier and
+  // the sim refuse every other id.
   string blueprint_id = 1;
 }
 

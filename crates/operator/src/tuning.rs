@@ -204,6 +204,7 @@ struct Threats {
     resonance_spire: u64,
     sentry: u64,
     proving_house: u64,
+    sensor_spire: u64,
 }
 
 impl Threats {
@@ -236,6 +237,7 @@ impl Threats {
             resonance_spire: structure("resonance_spire", structures.resonance_spire)?,
             sentry: structure("sentry", structures.sentry)?,
             proving_house: structure("proving_house", structures.proving_house)?,
+            sensor_spire: structure("sensor_spire", structures.sensor_spire)?,
         })
     }
 }
@@ -687,6 +689,7 @@ impl Tuning {
             // not until Easy plans around arcs.
             Asset::Structure(StructureKind::Sentry) => t.sentry,
             Asset::Structure(StructureKind::ProvingHouse) => t.proving_house,
+            Asset::Structure(StructureKind::SensorSpire) => t.sensor_spire,
         }
     }
 
@@ -747,17 +750,22 @@ mod tests {
         assert!(Tuning::read(&committed()).is_ok());
     }
 
-    /// M5: a Proving House carries no gun in the committed rows, so it adds
-    /// no threat, read from its own row as every structure's is.
+    /// A Proving House (M5) and a Sensor Spire (M7) carry no gun in the
+    /// committed rows, so they add no threat, each read from its own row as
+    /// every structure's is.
     #[test]
-    fn a_proving_house_is_no_threat() {
+    fn a_proving_house_and_a_sensor_spire_are_no_threat() {
         let tuning = Tuning::read(&committed()).unwrap();
-        assert_eq!(
-            tuning.threat(crate::situation::Asset::Structure(
-                crate::situation::StructureKind::ProvingHouse
-            )),
-            0
-        );
+        for kind in [
+            crate::situation::StructureKind::ProvingHouse,
+            crate::situation::StructureKind::SensorSpire,
+        ] {
+            assert_eq!(
+                tuning.threat(crate::situation::Asset::Structure(kind)),
+                0,
+                "{kind:?}"
+            );
+        }
         assert!(
             tuning.threat(crate::situation::Asset::Structure(
                 crate::situation::StructureKind::Sentry

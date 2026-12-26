@@ -321,6 +321,23 @@ revision 21's single step is refused by this build. A PLACEHOLDER, the owner's
 at S4's stage demo. The row moves `rules_hash`; no chain moves by it until a
 House finishes the kin line.
 
+Revision 23 (M7, the Sensor Spire; S4's plan, M7's `sense1d-contract`;
+`docs/design/sensing.md`, section 6; spec section 8) adds rows and moves no
+other value: `structures.sensor_spire` (120 `$`, 500 HP, 3 `kW`, the Resonance
+Spire's own numbers), `sensor_spire_build_ms` 60 000, and the pulse's two,
+`sensor_spire_pulse_radius_voxels` 48 and `sensor_spire_pulse_period_ms`
+60 000, which are proposals measured on nothing and which nothing reads until
+`sense1d-pulse`. The radius loads only as a voxel length of at least 1, and
+each time only as a positive whole number of ticks. Each is a PLACEHOLDER, the
+owner's at S4's stage demo. Nothing earns the building's licence yet, so the
+rows move `rules_hash` and no chain. The revision's note also says two rows of
+revision 21 more exactly, at the values they had: `sensing.unit_strike_off_ms`
+is the age of a unit's last look, not a time its place is watched empty; and
+`sensing.ground_clusters_per_tick` places a tick are dealt in turn to the seats
+the match began with, whatever is waiting, each seat's oldest news first, while
+`sensing.surprise_searches_per_tick` searches are dealt to the seats by the
+tick alone.
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `looked_from_afar`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -479,7 +496,7 @@ so it is the first place the omission is visible.
 | `*.eye_height_voxels` / `*.top_height_voxels`: 1 on units, the commander and unarmed structures; 3 on `structures.beacon` and every gun structure | `sensing.md` §2, item 352 (revision 21) | **PLACEHOLDER** — eye and top heights, owner, at S4's stage demo. The heights a line of sight runs between; a gun's or a Stake's eye must stand above `materials.wall_min_height_voxels` |
 | `sensing.group_room_per_stake` 160, `sensing.unit_room` 32 | `sensing.md` §3, item 352 (revision 21) | **PLACEHOLDER** — owner, at S4's stage demo, measured again by `sense1b`. The rows a cabled group may hold for each Stake, and a unit away from its Stakes |
 | `sensing.unit_strike_off_ms` 60000 | item 351, the owner's answer to `sensing.md` §9's question 6 (revision 21) | Ruled, not a placeholder: a unit whose last look is a minute old is struck off by any machine that sees its place empty; a Stake or a building at once |
-| `sensing.ground_clusters_per_tick` 2, `sensing.surprise_searches_per_tick` 1, `sensing.shut_in_wait_ms` 10000 | `sensing.md` §5, item 352 (revision 21) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How fast a seat's ground is mended and how a unit that meets the unexpected looks again. `sense1c-walk` counted 7,303 refused steps over 318 matches and 14.8 million ticks (the nightly arms, the Sapper's hundred seeds and the other arena pairings), at most 3 in one tick; the longest wait for a search was 5 ticks, and no unit was shut in |
+| `sensing.ground_clusters_per_tick` 2, `sensing.surprise_searches_per_tick` 1, `sensing.shut_in_wait_ms` 10000 | `sensing.md` §5, item 352 (revision 21) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How fast a seat's ground is mended and how a unit that meets the unexpected looks again. The places are dealt in turn to the seats the match began with, whatever is waiting, each seat's oldest news first; the searches to the seats by the tick alone. `sense1c-walk` counted 7,303 refused steps over 318 matches and 14.8 million ticks (the nightly arms, the Sapper's hundred seeds and the other arena pairings), at most 3 in one tick; the longest wait for a search was 5 ticks, and no unit was shut in |
 | `sensing.news_room` 8, `sensing.unit_ground_room` 64, `sensing.group_ground_room` 256 | `sensing.md` §§5 and 7, item 352 (revision 21) | **PLACEHOLDER** — owner, at S4's stage demo. The rooms for carried news and learnt ground. `sense1b3` found at most 3 pieces of news held at once over the committed scenarios and one match of each nightly arm and arena pairing; `sense1c-ground` found at most 38 columns carried by a unit and 43 kept by a cut-off group over the committed scenarios, one match of each nightly arm and one of seven arena pairings; under the tick budget's gate a unit carried at most 22, and one cut-off group filled its 256 and let go of 152,574 over the 9,600 ticks. Since units walk by their seat's ground (`sense1c-walk`), a unit carried at most 39 over 318 matches but for one, where it filled the 64 and did not learn 54 columns it saw. Since a cut-off group hands a unit that leaves what it learnt (`sense1c-raid`), over the committed scenarios and 840 matches of 37 million ticks a group kept at most 75 and let go of none, and units filled the 64 in 2 of 18 arms and pairings and did not learn 121 columns |
 | `units.kin_tag_cost_dollars` 5 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each unit a beacon makes while its kin-tag setting is on pays for its tag, on top of its kind's price; loaded only as a positive whole number, since a free part would be a tag on every unit |
 | `interface_times.recycle_structure_ms` 2500 | decisions-log item 249, the owner's answer of 2026-11-29 | Ruled, not a placeholder: the owner's 2.5 s. The time of `recycle_structure`, which recycles one of the visited beacon's structures by its column, as long as removing a Build target |
@@ -487,6 +504,10 @@ so it is the first place the omission is visible.
 | `structures.sentry_challenge_ms` 1000 | `holdfast.md` §§4, 6 and 15, S4's plan step 3 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sentry's challenge runs before its answer, or its absence, is read: the time a fast mover has to cross the arc unread. Loaded only as a positive whole number of ticks (revision 11) |
 | `structures.cable_cost_per_voxel` 1 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. A `cable` target's price per voxel of its run, paid as each voxel is laid |
 | `structures.cable_ms_per_voxel` 1000 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. A `cable` target's time per voxel of its run, in which the drone digs the trench, lays the cable and covers it; loaded only as a positive whole number of ticks |
+| `structures.sensor_spire` 120/500/3, sight 8 | `sensing.md` §6, spec §8 (revision 23) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The Resonance Spire's own cost, HP and draw. A licensed building with no count to limit it, which does not grow its beacon's sphere |
+| `structures.sensor_spire_build_ms` 60000 | `sensing.md` §6, spec §8 (revision 23) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sensor Spire takes to go up while its beacon's fabricator works on it, the Resonance Spire's own time; loaded only as a positive whole number of ticks |
+| `structures.sensor_spire_pulse_radius_voxels` 48 | `sensing.md` §6 (revision 23) | **PLACEHOLDER** — the pulse's radius, owner, at S4's stage demo: twice the base sphere, measured on nothing. Nothing reads it until `sense1d-pulse` |
+| `structures.sensor_spire_pulse_period_ms` 60000 | `sensing.md` §6 (revision 23) | **PLACEHOLDER** — the pulse's period, owner, at S4's stage demo: measured on nothing. Nothing reads it until `sense1d-pulse`; loaded only as a positive whole number of ticks |
 | `structures.mark_ms` 5000 | `holdfast.md` §§4, 6, 12 and 15, S4's plan step 4, item 267 (revision 13) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sentry's mark lasts once its contact goes unmarked; loaded only as a positive whole number of ticks |
 | `materials.cable_depth_voxels` 2 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How deep a cable lies below the ground's top as it lies when the column is laid, so only removing the ground to that depth cuts it; 0 is refused at load |
 | `structures.mortar.idle_draw_kw` 1, `structures.sentry.idle_draw_kw` 1 | `study.md` §5, decisions-log items 299 (5) and 302 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What a charged gun draws while the rote it runs holds no card that fires: the recorders and the sensor stay warm and the gun does not. At most the kind's `draw_kw`; the autocannon and the core's gun run off the bore and hold none (revision 14) |

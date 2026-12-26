@@ -1443,7 +1443,8 @@ impl LayoutMachines {
 pub struct LayoutLicence {
     /// The seat that holds it.
     pub seat: SeatId,
-    /// The licence: one this build awards ([`crate::licence::AWARDED`]).
+    /// The licence: one a seat of this build can hold
+    /// ([`crate::licence::AWARDED`]).
     pub licence: pharmakos_proto::gp::v1::Licence,
 }
 
@@ -1452,7 +1453,7 @@ pub struct LayoutLicence {
 pub enum LayoutLicenceRefused {
     /// It names a seat this match has not got.
     NoSuchSeat,
-    /// It names a licence this build never awards: the unspecified zero, or
+    /// It names a licence no seat of this build holds: the unspecified zero, or
     /// one past [`crate::licence::AWARDED`], which the licence table has no
     /// room for.
     NotAwarded,

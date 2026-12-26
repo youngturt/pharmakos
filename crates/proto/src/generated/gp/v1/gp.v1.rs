@@ -784,10 +784,11 @@ pub struct QueueStructureRow {
     /// seams.proto's builtin ids — it becomes a nested enum when that contract
     /// is written.
     ///
-    /// `resonance_spire` is the one S3 accepts, for a seat that holds
-    /// `Licence.RESONANCE_SPIRE` (decisions-log item 153 (3); S3's plan, E4). The
-    /// verifier and the sim refuse every other id until S4 (S3's `vfy5` and `lic`
-    /// built the one they accept).
+    /// Two are accepted, each for a seat that holds its licence:
+    /// `resonance_spire` with `Licence.RESONANCE_SPIRE` (decisions-log item 153
+    /// (3); S3's plan, E4), one a beacon, and `sensor_spire` with
+    /// `Licence.SENSOR_SPIRE` (M7), as many as the seat pays for. The verifier and
+    /// the sim refuse every other id.
     #[prost(string, tag="1")]
     pub blueprint_id: ::prost::alloc::string::String,
 }
@@ -3795,8 +3796,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MineSettings".into() }
 /// E2). One enum, so that no layer spells a licence as a string: the sim's
 /// per-seat table stores its value, the verifier checks it and the gateway's
 /// wire answers it, lower case without its prefix as every enum there is
-/// (`resonance_spire`; item 80). S3 has the one entry; S4 adds values at the end,
-/// and a value is never renumbered or reused.
+/// (`resonance_spire`; item 80). S3 had the one entry; a later licence is added at
+/// the end, and a value is never renumbered or reused.
 ///
 /// A playbook names none in S3: it queues a blueprint, and the licence is what
 /// lets it. From S4 it does, because Condition's 80-89 are held for a capability
@@ -3842,6 +3843,11 @@ pub enum Licence {
     /// is passed to the gun, whose clear line, clear blast and choice of target
     /// spare it as they spare the friends the gun sees itself.
     KinNetwork = 7,
+    /// Lets a seat queue `sensor_spire` at any of its beacons (spec section 8;
+    /// M7). Nothing earns it until `sense1d-pulse`, which awards it at a
+    /// settlement to a seat that lost a beacon or a licensed building to a unit
+    /// it had no word of.
+    SensorSpire = 8,
 }
 impl Licence {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -3858,6 +3864,7 @@ impl Licence {
             Self::TargetChoice => "TARGET_CHOICE",
             Self::KinTag => "KIN_TAG",
             Self::KinNetwork => "KIN_NETWORK",
+            Self::SensorSpire => "SENSOR_SPIRE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3871,6 +3878,7 @@ impl Licence {
             "TARGET_CHOICE" => Some(Self::TargetChoice),
             "KIN_TAG" => Some(Self::KinTag),
             "KIN_NETWORK" => Some(Self::KinNetwork),
+            "SENSOR_SPIRE" => Some(Self::SensorSpire),
             _ => None,
         }
     }
@@ -6116,6 +6124,46 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// 300 / 400 / 2; sees 8
         #[prost(message, optional, tag="18")]
         pub proving_house: ::core::option::Option<StructureKind>,
+        /// The Sensor Spire (M7; spec section 8; docs/design/sensing.md, section
+        /// 6): a licensed building, queued on site as the Resonance Spire is, that
+        /// pulses by itself. No count limits it, and it does not grow its beacon's
+        /// sphere. The numbers start at the Resonance Spire's own. Unarmed.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 120 / 500 / 3; sees 8
+        #[prost(message, optional, tag="19")]
+        pub sensor_spire: ::core::option::Option<StructureKind>,
+        /// How long a Sensor Spire takes to go up while its beacon's fabricator
+        /// works on it, in game milliseconds, as `resonance_spire_build_ms` reads.
+        /// The sim refuses it at load unless it is a positive whole number of
+        /// ticks.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 60000
+        #[prost(uint32, tag="20")]
+        pub sensor_spire_build_ms: u32,
+        /// How far a Sensor Spire's pulse reaches, in voxels: twice the base
+        /// sphere, a proposal measured on nothing. The sim refuses it at load
+        /// unless it is a voxel length of at least 1. Nothing reads it until
+        /// `sense1d-pulse`.
+        ///
+        /// PLACEHOLDER: the pulse's radius, 48 — owner, at S4's stage demo.
+        ///
+        /// 48
+        #[prost(uint32, tag="21")]
+        pub sensor_spire_pulse_radius_voxels: u32,
+        /// How long a standing, finished Sensor Spire waits between two pulses, in
+        /// game milliseconds: a proposal measured on nothing. The sim refuses it at
+        /// load unless it is a positive whole number of ticks. Nothing reads it
+        /// until `sense1d-pulse`.
+        ///
+        /// PLACEHOLDER: the pulse's period, 60 s — owner, at S4's stage demo.
+        ///
+        /// 60000
+        #[prost(uint32, tag="22")]
+        pub sensor_spire_pulse_period_ms: u32,
     }
 impl ::prost::Name for Structures {
 const NAME: &'static str = "Structures";

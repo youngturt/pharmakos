@@ -12,8 +12,8 @@
 //! * **Houses** (`houses`): the Proving Houses the seat stood (its
 //!   `structure_completed` lines of the House's kind).
 //! * **The algs granted** (`algs`, `first_alg_round`): each `licence_awarded`
-//!   line of an alg or a part (every licence but the Resonance Spire, which is
-//!   S3's and no step of a line), with the round whose settlement granted it,
+//!   line of an alg or a part (a step of a study line, so neither Spire's
+//!   licence), with the round whose settlement granted it,
 //!   in the order granted; and the first such round, `null` for a seat the
 //!   Ledger granted none. The time to the first alg, in rounds: a grant comes
 //!   only at a settlement (`study.md`, section 3.1).
@@ -177,7 +177,7 @@ fn read(lines: &mut [SeatStudy], seats: u8, kept: &Kept) -> Result<(), Failure> 
                 .ok()
                 .and_then(pharmakos_sim::licence::licence_of)
                 .ok_or_else(|| unreadable(event))?;
-            if licence != Licence::ResonanceSpire {
+            if Line::of_step(licence).is_some() {
                 line_of(lines, seats, event)?.algs.push(Grant {
                     licence,
                     round: kept.round,
@@ -318,6 +318,7 @@ pub const fn licence_name(licence: Licence) -> &'static str {
         Licence::TargetChoice => "target_choice",
         Licence::KinTag => "kin_tag",
         Licence::KinNetwork => "kin_network",
+        Licence::SensorSpire => "sensor_spire",
     }
 }
 
@@ -459,6 +460,12 @@ mod tests {
                 1,
                 i64::from(i32::from(Licence::ResonanceSpire)),
             ),
+            line(
+                2,
+                EventKind::LicenceAwarded,
+                1,
+                i64::from(i32::from(Licence::SensorSpire)),
+            ),
             line(3, EventKind::BenchLost, 1, kin | (12 << 8)),
             line(
                 3,
@@ -486,8 +493,8 @@ mod tests {
         assert_eq!(zero.first_alg_round(), Some(2));
         let judged = zero.lines.first().expect("the judgement line");
         assert_eq!((judged.proof_entered, judged.steps_granted), (1400, 1));
-        // The Resonance Spire is no step of a line, so seat 1's first alg is
-        // the kin tag, in round 3.
+        // Neither Spire's licence is a step of a line, so seat 1's first alg
+        // is the kin tag, in round 3.
         assert_eq!(one.first_alg_round(), Some(3));
         assert_eq!((one.benches_lost, one.loose_lost), (1, 12));
         let rendered = render(&study);

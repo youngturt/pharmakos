@@ -315,8 +315,18 @@ fn the_vocabulary_lists_each_slots_blueprints_the_groups_and_titles() {
         assert_eq!(text_of(&entry, "skeleton_json"), "", "{kind}");
         assert!(entry.get("anchor_shape").is_none(), "{kind}");
     }
-    let spire = by_name("queue_blueprints", "resonance_spire");
-    assert!(spire.get("locked").is_some(), "no licence yet");
+    for (spire, title) in [
+        ("resonance_spire", "Resonance Spire"),
+        ("sensor_spire", "Sensor Spire"),
+    ] {
+        let entry = by_name("queue_blueprints", spire);
+        assert_eq!(text_of(&entry, "title"), title);
+        let lock = text_of(&entry, "locked");
+        assert!(
+            lock.starts_with(&format!("needs the {title} licence")),
+            "no licence yet: {lock}"
+        );
+    }
     let groups: Vec<String> = array_of(&words, "groups")
         .iter()
         .map(|entry| text_of(entry, "name"))
@@ -1093,7 +1103,7 @@ fn compose_build_target_refuses_in_its_words() {
             "{above}: {words}"
         );
     }
-    for blueprint in ["wall", "resonance_spire", "sentries", ""] {
+    for blueprint in ["wall", "resonance_spire", "sensor_spire", "sentries", ""] {
         let (code, words) = refused(&point_target("b_00", blueprint, [cx + 6, cy, cz], 0));
         assert_eq!(code, "INVALID_ARGUMENT", "{blueprint}");
         assert!(

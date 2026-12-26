@@ -10,8 +10,8 @@
 //! (`beacon.sphere_radius_voxels`), a unit's vision radius from its kind's
 //! rules row (`units.<kind>.vision_radius_voxels`, the commander's
 //! `commander.vision_radius_voxels`), and a finished structure's from its row
-//! (`structures.<kind>.vision_radius_voxels`); Defend's pickets and S4's Sensor
-//! Spire join as more sensors, and radar would be one more (item 138 (4) (c)).
+//! (`structures.<kind>.vision_radius_voxels`); Defend's pickets join as
+//! more sensors, and radar would be one more (item 138 (4) (c)).
 //! The interface has two outputs: the **live view** the fog filter reads
 //! ([`World::sight`], an owned [`Sight`] a host asks many times), and the
 //! **knowledge store's sightings and reach** ([`crate::survey`], which walks
