@@ -951,10 +951,11 @@ fn no_target_stands_in_the_seats_own_wall_out_of_touch() {
     assert!(refused.contains("a wall stands"), "{refused}");
 }
 
-/// A wall of the seat's own in a hole it was not told of is on its map, and no
-/// Build target is anchored over it.
+/// A wall of the seat's own in a hole it was not told of lies below the ground its
+/// map draws: the target stands on that ground, whether the hole is there or not,
+/// and the answer tells of none.
 #[test]
-fn no_target_stands_on_the_seats_own_wall_in_an_untold_hole() {
+fn a_target_tells_nothing_of_an_untold_hole() {
     let (surface, _) = a_cut_off_gun(SHORT_PUSH_MS);
     let mut at = [0; 3];
     let mut surface = edited_from(&surface, SHORT_PUSH_MS, |world| {
@@ -972,8 +973,15 @@ fn no_target_stands_on_the_seats_own_wall_in_an_untold_hole() {
         assert_eq!(i32::from(told.top) + 1, z, "it was told of no hole");
         assert_eq!(world.voxels().top_solid_z(x, y), Some(z - 2), "the wall");
     });
-    let refused = format!("{:?}", ask_for_a_sentry(&mut surface, at));
-    assert!(refused.contains("a wall stands"), "{refused}");
+    let answer = ask_for_a_sentry(&mut surface, at);
+    assert_eq!(anchored_at(&answer), Some(Json::Number(at[2].to_string())));
+}
+
+/// The height of the voxel a `compose_build_target` answer anchors in.
+fn anchored_at(answer: &Json) -> Option<Json> {
+    let told = result(answer, "compose_build_target");
+    let voxel = told.get("target")?.get("anchor")?.get("voxel")?;
+    voxel.get("z").cloned()
 }
 
 /// Set the voxel at `at` to `material`.
@@ -1035,11 +1043,7 @@ fn a_target_stands_where_the_seats_own_wall_stood() {
     assert_eq!(i32::from(told.top), z + 2, "it was told of the wall");
     assert_eq!(world.voxels().top_solid_z(x, y), Some(z - 1), "it is gone");
     let answer = ask_for_a_sentry(&mut surface, at);
-    let told = result(&answer, "compose_build_target");
-    let anchor = told.get("target").and_then(|target| target.get("anchor"));
-    let voxel = anchor.and_then(|anchor| anchor.get("voxel"));
-    let up = voxel.and_then(|voxel| voxel.get("z"));
-    assert_eq!(up, Some(&Json::Number(at[2].to_string())), "{answer:?}");
+    assert_eq!(anchored_at(&answer), Some(Json::Number(at[2].to_string())));
 }
 
 /// The Lull settles them: the seat knows its own again, and its place among the

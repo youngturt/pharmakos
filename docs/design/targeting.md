@@ -214,7 +214,7 @@ item 226 (5) made it the rule for everything a unit walks to, built in `sense1c-
   the router would take to it (`pathing::soonest`). A walk costs at least the straight line, and
   the walk of a way that fits one route at most the way's price at the fog price again, since it may go
   round by seen ground. So walks themselves are priced only for candidates that may cost less than the first,
-  and decide between them; one candidate alone costs no search. Where many remain after two dozen
+  and decide between them; one candidate alone costs no search. Where many remain after a few
   walks, one search over the columns says the least each may cost (`pathing::reach`). A surcharge's zones are laid
   out once a read, a bit a column.
   Conditions that ask for the nearest own beacon share one search a read, over every living Stake of

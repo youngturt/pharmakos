@@ -18,9 +18,9 @@
 //! least, ties to the lowest key. Two bounds say which walks may:
 //!
 //! * a walk costs at least the straight line, whatever lies between, and at
-//!   least the shortest way over the columns. The line is asked first; once
-//!   [`WALKS_BY_THE_LINE`] walks are priced and more may cost less, something
-//!   long lies between, and one search over the columns
+//!   least the shortest way over the columns. The line is asked first; where
+//!   [`WALKS_WORTH_A_SEARCH`] more walks may still cost less than the best of a
+//!   few, something long lies between, and one search over the columns
 //!   ([`crate::pathing::reach`]) says the shortest way to every place left
 //!   ([`shortest_ways`]). No rank bounds a walk from below: a corner cut may save a climb, and under a surcharge
 //!   the search charges a whole edge where the walk pays by the step;
@@ -84,7 +84,8 @@ fn most_of(graph: &Graph<'_>, price: i32) -> i32 {
     if most < whole { most } else { UNFOUND }
 }
 
-/// The places a walker chooses among ([`Scratch::places`]).
+/// The places a walker chooses among ([`Scratch::places`]): one list is asked of
+/// one start over one graph, and is cleared for the next.
 impl Scratch {
     /// Forget every place.
     pub(crate) fn clear_places(&mut self) {
@@ -260,12 +261,21 @@ fn closest(
             return Ok(best.and_then(|(_, key)| index_of(scratch, key)));
         };
         if walks == WALKS_BY_THE_LINE
-            && let Some((most, _)) = best
+            && let Some((most, key)) = best
         {
             // Once a question: the place is weighed again by what this says.
             walks = walks.saturating_add(1);
-            shortest_ways(graph, scratch, start, most);
-            continue;
+            scratch.visits.add(scratch.places.len());
+            let left = scratch
+                .places
+                .iter()
+                .filter(asked)
+                .filter(|place| place.walk.is_none() && (least(place), place.key) < (most, key))
+                .count();
+            if left >= WALKS_WORTH_A_SEARCH {
+                shortest_ways(graph, scratch, start, most);
+                continue;
+            }
         }
         priced = Some((place.rank, place.key));
         let cost = if let Some(cost) = place.walk {
@@ -280,12 +290,17 @@ fn closest(
     }
 }
 
-/// How many walks a question prices by the straight line alone. A search over the
-/// columns costs as much as some tens of walks, so it is worth it only for a long
-/// list with much in the way: a seat's Stakes are fewer than this.
+/// How many walks a question prices by the straight line before it asks whether
+/// the rest are worth a search over the columns.
 ///
-/// PLACEHOLDER: 24 walks before the columns are searched — main session, at hardening, with the tick's budgets.
-const WALKS_BY_THE_LINE: usize = 24;
+/// PLACEHOLDER: 8 walks before the rest are counted — main session, at hardening, with the tick's budgets.
+const WALKS_BY_THE_LINE: usize = 8;
+
+/// How many walks still to price are worth one search over the columns, which
+/// behind a wall across most of the map costs as much as 45 to 75 of them.
+///
+/// PLACEHOLDER: 48 walks to a search over the columns — main session, at hardening, with the tick's budgets.
+const WALKS_WORTH_A_SEARCH: usize = 48;
 
 /// Say of every place the least a walk to it from `start` may cost: what the
 /// shortest way over the columns does, by the step and with nothing charged, or
@@ -999,10 +1014,17 @@ mod tests {
                 }
                 if part == 1 {
                     let walks = scratch.walks();
-                    assert!(matches!(walks, Ok(24..=40)), "{walks:?} walks");
+                    assert!(matches!(walks, Ok(8..=24)), "{walks:?} walks");
                 }
             }
             assert_eq!(scratch.reach_faults(), Ok(0));
+            // A short list is not worth the search, and none is made.
+            let short: Vec<(Node, i64)> = places.iter().take(30).copied().collect();
+            list(&graph, &mut scratch, start, &short);
+            settle_ways(&graph, surcharge, &mut scratch, start);
+            let found = settled_soonest(&graph, surcharge, &mut scratch, start, |_| true);
+            assert_eq!(found, least_of(&short, |_| true));
+            assert!(scratch.places.iter().all(|place| place.floor == 0));
             if surcharge.is_none() {
                 list(&graph, &mut scratch, start, &places);
                 let mut costs = Vec::new();
