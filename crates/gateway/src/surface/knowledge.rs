@@ -176,7 +176,7 @@ impl Surface {
                 .count(),
         )
         .map_err(|_| Error::internal("more living seats than a seat id can number"))?;
-        let place = displayed_place(world, seat)?;
+        let place = self.told_place(seat, by_report)?;
         let segment_ms = host.runner().frozen().coming_segment_ms();
         let briefing = strings::briefing(
             host.runner().phase(),
@@ -190,6 +190,7 @@ impl Surface {
             living,
             place.rank.map(|rank| (rank.get(), place.of)),
             place.score,
+            by_report,
         );
         // The Lull's "this round" sentence, after the standing: what this
         // round's playbook does wherever its route reads the map. Never to an
@@ -228,7 +229,8 @@ impl Surface {
             (
                 String::from("standing"),
                 // Spec section 3: a seat's OWN score and displayed rank only,
-                // both on the full audit score ([`displayed_place`]). A seat
+                // both on the full audit score, and outside a Lull as the seat
+                // was last told them ([`Surface::told_place`]). A seat
                 // out of the match holds no place, so its `rank` is left out
                 // rather than written as a 0 a reader would take for one, as
                 // `beacon_summary` leaves an unknown field out; its score is
@@ -329,8 +331,8 @@ impl Surface {
     /// * **Why a step found nothing**: one sentence per distinct `step_failed`
     ///   the seat's playbook met in the segment, with how often, in the order
     ///   each first happened ([`strings::recap_step_failed`]): "3 matched,
-    ///   none reachable" for a description that matched and reached nothing
-    ///   (`docs/design/targeting.md`, "Surfaces").
+    ///   and your seat knew of no way to any" for a description that matched
+    ///   and led nowhere (`docs/design/targeting.md`, "Surfaces").
     /// * **What the seat's Sentries fired on** (S4's plan, step 2): one
     ///   sentence per Sentry of the seat's own and card of its rote that
     ///   opened fire in the segment, naming where the Sentry stands, the card
@@ -472,6 +474,25 @@ impl Surface {
         }
         entries.insert(0, (String::from("prose"), Json::String(prose)));
         Ok(Json::Object(entries))
+    }
+
+    /// `seat`'s place on the displayed standing: as the world stands in a Lull,
+    /// and with `by_report` as the seat was last told it
+    /// ([`super::standing::ToldStanding`]; decisions-log item 383 (14)).
+    ///
+    /// # Errors
+    ///
+    /// As [`displayed_place`] and [`super::standing::ToldStanding::audit`].
+    fn told_place(&self, seat: SeatId, by_report: bool) -> Result<Place, Error> {
+        let world = self.host()?.world();
+        if !by_report {
+            return displayed_place(world, seat);
+        }
+        let untold = self.held.untold_this_push(seat)?;
+        let (line, audit) = self
+            .told_standing
+            .audit(world, &self.last_told, seat, untold)?;
+        place_of_line(&line, &audit)
     }
 
     /// How many of `seat`'s losses the open recap leaves out: what fell out of
@@ -864,26 +885,33 @@ impl Surface {
     pub(super) fn map_features(&self, seat: Option<SeatId>) -> Result<Vec<Json>, Error> {
         let host = self.host()?;
         let world = host.world();
-        let reads = crate::targeting::feature_reads(world, seat);
+        // What the seat knows, for a caller that is one: its features, its
+        // heights and its ways are all read off it.
+        let known = seat.map(|seat| world.known_to(seat));
+        let tally = pharmakos_sim::seams::UnitTally::new();
+        let ground = match &known {
+            Some(known) => Some(crate::targeting::lend(world, known, &tally)?),
+            None => None,
+        };
+        // E7: rule: a caller that is no seat is told the map as it stands
+        let land = ground.map_or_else(|| world.land(), |ground| ground.land);
+        let reads = crate::targeting::reads_of(&land, seat);
         // The seat, where it is told its own things by their last reports.
         let by_report = seat.filter(|seat| {
             let phase = host.runner().phase();
             crate::own::told_by_report(Viewer::Seat(*seat), phase, &self.fog)
         });
-        let land = world.land();
         // `None` for a caller that is no seat, which is told none of the
         // seat's own members.
-        let travel: Option<Travel> = match seat {
-            None => None,
-            Some(_) if !self.time.planning_open() => Some(Travel::Withheld),
-            Some(seat) => Some(Travel::Priced(
+        let travel: Option<Travel> = match (seat, &ground) {
+            (None, _) | (_, None) => None,
+            (Some(_), Some(_)) if !self.time.planning_open() => Some(Travel::Withheld),
+            (Some(seat), Some(ground)) => Some(Travel::Priced(
                 match crate::targeting::commander_point(world, seat) {
                     Some(commander) => {
-                        let tally = pharmakos_sim::seams::UnitTally::new();
-                        let ground = crate::targeting::lend(world, seat, &tally)?;
                         let mut scratch = host.planning_scratch(seat)?;
                         crate::targeting::ranked(
-                            &ground,
+                            ground,
                             &mut scratch,
                             pharmakos_sim::targeting::column_of(commander),
                             |_| true,
@@ -1426,9 +1454,17 @@ impl Surface {
             Some(voxel) => Some(fx_point(voxel, &at)?),
             None => None,
         };
-        let Some(beacon) =
-            resolve_beacon_in(snapshot, host.rules(), host.world(), seat, spec, origin)
-        else {
+        let world = host.world();
+        let graph = world
+            .graph(seat)
+            .ok_or_else(|| Error::internal(said!("seat {} knows no ground", seat.raw())))?;
+        let beacon = {
+            let mut scratch = host.planning_scratch(seat)?;
+            let ground = (&graph, &mut *scratch);
+            resolve_beacon_in(snapshot, host.rules(), world, seat, spec, origin, ground)
+                .map_err(crate::targeting::unserved)?
+        };
+        let Some(beacon) = beacon else {
             let shown = pharmakos_proto::json::grammar::quoted_pointer(&at);
             return Err(Error::not_found(match spec {
                 BeaconSpec::Own(ordinal) => said!(
@@ -1549,7 +1585,8 @@ impl Surface {
             })?,
         };
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = crate::targeting::lend(world, seat, &tally)?;
+        let known = world.known_to(seat);
+        let ground = crate::targeting::lend(world, &known, &tally)?;
         let found = {
             let mut scratch = host.planning_scratch(seat)?;
             crate::targeting::ran(pharmakos_sim::targeting::cover(
@@ -1623,7 +1660,8 @@ impl Surface {
             })?,
         };
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = crate::targeting::lend(world, seat, &tally)?;
+        let known = world.known_to(seat);
+        let ground = crate::targeting::lend(world, &known, &tally)?;
         let mut stones: Vec<pharmakos_sim::targeting::StoneCandidate> = Vec::new();
         let found = {
             let mut scratch = host.planning_scratch(seat)?;
@@ -4349,7 +4387,7 @@ fn build_targets(
             row
         ))
     };
-    let features = crate::targeting::feature_reads(world, None);
+    let features = crate::targeting::feature_reads(world, None)?;
     let mut found: Vec<Found> = Vec::new();
     for row in 0..table.row_count() {
         let owner = table
@@ -4555,13 +4593,7 @@ fn study_lines(
             .filter(|bench| bench.line == line.id())
             .copied()
             .collect();
-        let benches = study_benches(
-            world,
-            held_lines,
-            (seat, &on_line),
-            !complete && lull,
-            ticks,
-        )?;
+        let benches = study_benches(world, held_lines, &on_line, !complete && lull, ticks)?;
         if row.is_none() && benches.json.is_empty() {
             continue;
         }
@@ -4723,7 +4755,7 @@ struct StudyBenches {
     json: Vec<Json>,
 }
 
-/// `benches`, `seat`'s on one line and ascending by beacon id, each with, where
+/// `benches`, a seat's on one line and ascending by beacon id, each with, where
 /// `estimate`, what a whole Push of `ticks` online adds there.
 ///
 /// # Errors
@@ -4732,12 +4764,11 @@ struct StudyBenches {
 fn study_benches(
     world: &pharmakos_sim::world::World,
     held: &crate::held::HeldLines,
-    (seat, benches): (SeatId, &[pharmakos_sim::study::BenchRow]),
+    benches: &[pharmakos_sim::study::BenchRow],
     estimate: bool,
     ticks: u64,
 ) -> Result<StudyBenches, Error> {
     let rows = world.rules().study();
-    let study = world.study();
     let wide = |value: u64| Json::String(value.to_string());
     let mut out = StudyBenches {
         carried: 0,
@@ -4756,7 +4787,7 @@ fn study_benches(
             .ok_or_else(|| study_past("proof"))?;
         // Left out where the Stake has not been online since its run last
         // started: the sim would count it from 0.
-        let run = study.run_told(seat.raw(), bench.beacon);
+        let run = world.run_told(pharmakos_sim::tables::BeaconId::new(bench.beacon));
         let doubted = held.tells_doubt(world, pharmakos_sim::tables::BeaconId::new(bench.beacon));
         let mut fields = vec![(String::from("beacon_id"), Json::String(name.clone()))];
         if let Some(run) = run {
@@ -5523,7 +5554,7 @@ pub(crate) struct Place {
     pub(crate) score: i32,
 }
 
-/// `seat`'s place on the displayed standing, read off the world as it stands
+/// `seat`'s place on the displayed standing in a Lull, read off the world as it stands
 /// by the sim's one audit function ([`pharmakos_sim::audit::final_audit`],
 /// `fixs`'s X-08 audit, the register's X-03).
 ///
@@ -5545,13 +5576,24 @@ pub(crate) fn displayed_place(
     world: &pharmakos_sim::world::World,
     seat: SeatId,
 ) -> Result<Place, Error> {
-    let audit = pharmakos_sim::audit::final_audit(world);
     let line = pharmakos_sim::audit::line_of(world, seat);
+    place_of_line(&line, &pharmakos_sim::audit::final_audit(world))
+}
+
+/// The place `line` holds in `audit`.
+///
+/// # Errors
+///
+/// As [`displayed_place`].
+fn place_of_line(
+    line: &pharmakos_sim::audit::AuditLine,
+    audit: &pharmakos_sim::audit::FinalAudit,
+) -> Result<Place, Error> {
     let score = i32::try_from(line.score.raw())
         .map_err(|_| Error::internal("a seat's audit score does not fit the wire's int32"))?;
     let of = u32::try_from(audit.lines.len())
         .map_err(|_| Error::internal("more audited seats than a seat id can number"))?;
-    let rank = audit.rank_of(seat).map_err(|refused| {
+    let rank = audit.rank_of(line.seat).map_err(|refused| {
         Error::internal(said!(
             "the audit's rank refused: {}",
             crate::error::engine(&refused)

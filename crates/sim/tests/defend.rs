@@ -39,6 +39,28 @@ const SEED: u64 = 0x00F1_2E00_C0DE_0001;
 const HOLD_FIRE: u8 = 1;
 const RETURN_FIRE: u8 = 2;
 
+/// `spec` resolved for `of` over the frozen `snapshot`, its walks priced over
+/// `world`'s ground as the seat knows it.
+fn resolve_frozen(
+    snapshot: &Snapshot,
+    (world, sight): (&World, &dyn pharmakos_sim::sight::Seer),
+    of: SeatId,
+    spec: BeaconSpec,
+) -> Option<BeaconId> {
+    let graph = world.graph(of).expect("the seat's graph");
+    let mut scratch = world.new_scratch().expect("a scratch");
+    resolve_beacon_in(
+        snapshot,
+        world.rules(),
+        sight,
+        of,
+        spec,
+        None,
+        (&graph, &mut scratch),
+    )
+    .expect("a scratch of the graph's size")
+}
+
 fn rules() -> RulesTable {
     let path = default_rules_path().unwrap_or_else(|| PathBuf::from("rules/rules.v1.json"));
     RulesTable::load(&path).unwrap_or_else(|error| panic!("loading the rules table: {error}"))
@@ -293,7 +315,7 @@ fn the_most_threatened_beacon_holds_the_most_threat() {
     // The frozen snapshot answers as the live world does.
     let snapshot = Snapshot::capture(&world).expect("a world between ticks");
     assert_eq!(
-        resolve_beacon_in(&snapshot, world.rules(), &world, seat(0), spec, None),
+        resolve_frozen(&snapshot, (&world, &world), seat(0), spec),
         Some(quiet)
     );
     // And `safest` ranks the threatened beacons behind every quiet one.
@@ -301,13 +323,11 @@ fn the_most_threatened_beacon_holds_the_most_threat() {
     assert_ne!(safest, Some(quiet));
     assert_ne!(safest, Some(threatened));
     assert_eq!(
-        resolve_beacon_in(
+        resolve_frozen(
             &snapshot,
-            world.rules(),
-            &world.sight(),
+            (&world, &world.sight()),
             seat(0),
-            BeaconSpec::Safest,
-            None
+            BeaconSpec::Safest
         ),
         safest
     );
@@ -562,13 +582,11 @@ fn a_wounded_commander_is_walked_to_a_repair_drone() {
     );
     let snapshot = Snapshot::capture(runner.world()).expect("a world between ticks");
     assert_eq!(
-        resolve_beacon_in(
+        resolve_frozen(
             &snapshot,
-            runner.world().rules(),
-            runner.world(),
+            (runner.world(), runner.world()),
             seat(0),
-            BeaconSpec::Safest,
-            None
+            BeaconSpec::Safest
         ),
         Some(mended)
     );
@@ -743,7 +761,7 @@ fn the_frozen_snapshot_ranks_as_the_live_world_does() {
     ] {
         assert_eq!(
             resolve_beacon_now(world, seat(0), spec),
-            resolve_beacon_in(&snapshot, world.rules(), world, seat(0), spec, None),
+            resolve_frozen(&snapshot, (world, world), seat(0), spec),
             "{spec:?}"
         );
     }
@@ -784,7 +802,7 @@ fn a_ranking_counts_a_threat_on_the_spheres_edge_and_none_past_it() {
         assert_eq!(live, Some(want), "{past} past the edge");
         let spec = BeaconSpec::Safest;
         assert_eq!(
-            resolve_beacon_in(&snapshot, world.rules(), &world, seat(0), spec, None),
+            resolve_frozen(&snapshot, (&world, &world), seat(0), spec),
             live,
             "{past} past: the frozen snapshot's"
         );

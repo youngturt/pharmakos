@@ -85,7 +85,8 @@
 //!   in the schema.
 //! * Fog is a per-match policy applied server-side by [`fog::FogFilter`]: fogged by
 //!   default, no-fog in casual matches, unlocked on elimination and at match end. No token
-//!   is reissued mid-match. Live standings carry a seat's own score and rank only.
+//!   is reissued mid-match. Standings carry a seat's own score and rank only, in a Push
+//!   as it was last told them.
 //! * Secrecy: playbooks, drafts, the notebook and the private replay cache never leave the
 //!   gateway for another seat. On a local host this is enforcement, not cryptography, and
 //!   [`cache`] says so out loud rather than claiming more.

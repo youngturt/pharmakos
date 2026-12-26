@@ -2013,9 +2013,9 @@ message Location {
     // costs, from the candidate site to the feature's anchor column. Nobody
     // walks from the stone to the feature when the stone is chosen, so the
     // measure is the closest site over the ground and not a served walk. The
-    // terrain is the live world's until S4's knowledge mask. Candidates from
-    // which the feature cannot be reached are skipped, and ties go to the
-    // lowest site y, then x. Straight-line distance is not used.
+    // terrain is the one the seat knows. Candidates from which it knows of no
+    // way to the feature are skipped, and ties go to the lowest site y, then
+    // x. Straight-line distance is not used.
     //
     // On the wire from S3's `con6`, and built by S3's `pred`. Before it the
     // sim's compile refused `toward` with NotAtThisStage and the verifier with
@@ -2072,10 +2072,10 @@ message FeatureRef {
   // How a pick orders its candidates. One rank vocabulary for every kind.
   //
   // NEAREST is the least cost of the walk the router serves from the origin
-  // to the feature (the walk itself, near or far, under no surcharge: the
-  // first of targeting's two measures, decisions-log item 168 (9) and item
-  // 169), with unreachable candidates skipped and ties to the lowest anchor y,
-  // then x. The origin is the commander's column when the step starts (under
+  // to the feature over the ground the seat knows (the walk itself, near or
+  // far, under no surcharge: the first of targeting's two measures,
+  // decisions-log item 168 (9) and item 169), with a candidate it knows of no
+  // way to skipped and ties to the lowest anchor y, then x. The origin is the commander's column when the step starts (under
   // `covering`), the target beacon's anchor (under `on`; for an initial row,
   // the site `covering` chose), or, for a description a beacon holds, that
   // beacon's anchor (targeting.md, "Nearest").
@@ -2176,15 +2176,16 @@ message BeaconRef {
     // Safest first. Own beacons only; the one the fixed 20% reflex walks to.
     Safest safest = 2;
 
-    // Least travel first. In a route step or a condition: from the commander,
-    // by octile ground distance, a lower bound on the walk, ties to the lowest
-    // id (the sim's `interpreter/cond.rs`). As an Attack target, the nearest
-    // known enemy beacon, the word is straight-line: squared distance from the
-    // Attack beacon's staging point, ties to the lowest id (decisions-log item
-    // 151 (2) (a)). Two rankings beside it are not this field: the seatless
-    // enemy commander also ranks from the staging point, and the `NEAREST_KNOWN`
-    // retarget ranks known beacons from where the lost target was, never from
-    // the staging point (the sim's `attack.rs`).
+    // The soonest walked to first, over the ground the seat knows, ties to the
+    // lowest id (targeting.md, "Nearest"; decisions-log item 226 (5)). In a
+    // route step or a condition: from the commander, what a `move` at
+    // AVOID_KNOWN_THREATS pays to keep clear included, and a beacon the seat
+    // knows of no way to skipped. As an Attack target, the nearest known enemy
+    // beacon: from the Attack beacon's staging point, over the ground its Stake
+    // knows, and with no known way to any the nearest in a straight line. Two
+    // rankings beside it go by the same measure: the seatless enemy commander
+    // from the staging point, and the `NEAREST_KNOWN` retarget from where the
+    // force stands, over the ground it knows.
     Nearest nearest = 10;
 
     // Lowest HP first (the beacon's own HP, not the structures homed to it).
@@ -2626,8 +2627,8 @@ message AttackTarget {
 // 2026-10-26 to S2's `atk` lane). Unset, the Attack hunts, from its launch,
 // the nearest enemy commander its seat has a sighting of inside the rules
 // table's `verifier.reach_memory_ms` (the seat's own knowledge, never ground
-// truth), nearest to the staging point (the lane's reading, open to the
-// owner's veto), ties to the lowest seat id, and holds that commander until
+// truth), the one walked to soonest from the staging point (decisions-log item
+// 226 (5)), ties to the lowest seat id, and holds that commander until
 // its force sees it dead, its sighting goes stale, or the force reaches the
 // last sighting and finds it gone (M7: the force's own eyes; sensing.md,
 // section 4); then `retarget` decides (decisions-log

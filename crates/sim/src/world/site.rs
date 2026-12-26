@@ -379,8 +379,12 @@ pub enum WallRefused {
 /// Check a wall's box against the ground and the beacon's sphere, as its row
 /// commits.
 ///
-/// Every column of the box: its ground's top `g` (the column's top solid
-/// voxel now) must be at or above `min.z`, the box's top must stand at least
+/// The ground is the one `eyes` knows, a holder of the beacon's own seat: what
+/// the row's commander has heard as it commits, and the seat in a planning
+/// read. Where the ground has changed unseen the mandate finds it.
+///
+/// Every column of the box: its ground's top `g` (the solid voxel under any
+/// wall) must be at or above `min.z`, the box's top must stand at least
 /// `materials.wall_min_height_voxels` over it (`max.z - g`), and the lowest
 /// and highest voxel the wall fills there (`g + 1` and `max.z`) must both lie
 /// inside the beacon's sphere, which, being convex, then holds the voxels
@@ -396,9 +400,11 @@ pub fn check_wall<M: crate::seams::Meter + ?Sized>(
     world: &World,
     beacon: BeaconId,
     wall: WallBox,
+    eyes: crate::picture::Holder,
     meter: &M,
 ) -> Result<(), WallRefused> {
     let rows = world.rules().site();
+    let seat = seat_of(world, beacon).ok_or(WallRefused::OutsideSphere)?;
     // The sphere's Spire test, charged once (dunit part 2).
     let sphere = crate::mandate::Sphere::counted(world, beacon, meter);
     let [lx, ly] = wall.columns.min_column();
@@ -407,8 +413,10 @@ pub fn check_wall<M: crate::seams::Meter + ?Sized>(
     for y in i32::from(ly)..=i32::from(hy) {
         for x in i32::from(lx)..=i32::from(hx) {
             meter.rows(1);
-            let ground =
-                ground_under_walls_metered(world, x, y, meter).ok_or(WallRefused::OffTheGround)?;
+            let known = world.column_known_to(seat, eyes, [x, y]);
+            let ground = known
+                .map(|column| i32::from(column.footing))
+                .ok_or(WallRefused::OffTheGround)?;
             if ground < i32::from(wall.floor) {
                 return Err(WallRefused::OffTheGround);
             }
@@ -573,15 +581,19 @@ fn ground_top(world: &World, x: i32, y: i32) -> Option<i32> {
 /// voxel that is no wall's, found by stepping down through wall voxels from the
 /// top, so a wall already filled reads the ground it was filled on and a row
 /// that names it again checks the same box against the same ground.
-///
-/// Public for one reader outside the sim: the gateway's `compose_wall_box`
-/// (S3's `fixq`), a planning read over the frozen world in a Lull that sizes
-/// a wall's box against the ground [`check_wall`] judges it by, so the two
-/// cannot disagree. It reads voxels and the pathing surface and steps
-/// nothing.
 #[must_use]
-pub fn ground_under_walls(world: &World, x: i32, y: i32) -> Option<i32> {
-    ground_under_walls_metered(world, x, y, &())
+pub(crate) fn ground_under_walls(world: &World, x: i32, y: i32) -> Option<i32> {
+    let mut z = ground_top(world, x, y)?;
+    loop {
+        let fallen = world
+            .voxels()
+            .get([x, y, z])
+            .is_some_and(|material| material.wall_of().is_some() || material.is_air());
+        if !fallen {
+            return Some(z);
+        }
+        z = z.checked_sub(1).filter(|below| *below >= 0)?;
+    }
 }
 
 /// Why a column has no voxel a structure can stand in ([`stand_voxel`]).
@@ -600,9 +612,10 @@ pub enum NoStand {
 /// a structure always stands on the ground as it lies at the tick it is
 /// bought, and from that tick its footing holds the column).
 ///
-/// The one reader of where a structure stands: the purchase, the Build
-/// mandate's `walled` and `no_ground` waits, and [`point_anchor`], so what is
-/// bought, what waits and what the gateway composes stand on one ground. The
+/// The one reader of where a structure stands: the purchase, and the Build
+/// mandate's `walled` and `no_ground` waits, so what is bought and what waits
+/// stand on one ground. [`point_anchor`] answers a seat the same of the ground
+/// it was told of. The
 /// sphere is judged at [`ground_point`] and [`destination`], and levelling
 /// works the footprint through its own reads of the ground. It reads the
 /// pathing surface and one voxel, and steps nothing.
@@ -699,20 +712,23 @@ pub enum NoPointAnchor {
 }
 
 /// The voxel a structure of one column stands in on the column `(x, y)` for a
-/// Build target of `beacon`: [`stand_voxel`], the voxel over the column's top
-/// solid voxel, inside the beacon's sphere as the Build mandate judges every
-/// target before it is paid for ([`crate::mandate::inside_sphere`]), on a
-/// column no building of the seat's own stands on.
+/// Build target of `beacon`, as `seat` was last told the ground lies
+/// ([`World::column_told`]): the voxel over the column's top solid voxel, as
+/// [`stand_voxel`] has it, inside the beacon's sphere as the Build mandate
+/// judges every target before it is paid for
+/// ([`crate::mandate::inside_sphere`]), on a column no building of the seat's
+/// own stands on.
 ///
 /// The sphere is judged first and at the voxel over the ground under any
-/// wall ([`ground_point`]), so the answer about the sphere does not move with
+/// wall, so the answer about the sphere does not move with
 /// a wall; and the wall is told only of a column inside the sphere.
 ///
 /// Public for one reader outside the sim: the gateway's
 /// `compose_build_target` (S4's slice 1; decisions-log item 243), a planning
-/// read over the frozen world in a Lull, so the anchor it answers is judged
-/// by the checks the mandate applies. It reads voxels, the pathing surface
-/// and the beacon and structure tables, and steps nothing.
+/// read in a Lull, so the anchor it answers is judged by the checks the
+/// mandate applies, and what the seat was not told of is the Push's to find.
+/// It reads the seat's ground and the beacon and structure tables, and steps
+/// nothing.
 ///
 /// # Errors
 ///
@@ -723,7 +739,14 @@ pub fn point_anchor(
     x: i32,
     y: i32,
 ) -> Result<[i32; 3], NoPointAnchor> {
-    let ground = ground_point(world, x, y).ok_or(NoPointAnchor::NoGround)?;
+    let told = world
+        .column_told(seat, x, y)
+        .ok_or(NoPointAnchor::NoGround)?;
+    let over = |solid: i16| {
+        let at = [x, y, i32::from(solid).checked_add(1)?];
+        world.voxels().contains(at).then_some(at)
+    };
+    let ground = over(told.footing).ok_or(NoPointAnchor::NoGround)?;
     let point = voxel_point(ground).ok_or(NoPointAnchor::NoGround)?;
     if !crate::mandate::inside_sphere(world, beacon, point) {
         return Err(NoPointAnchor::OutsideSphere);
@@ -731,10 +754,13 @@ pub fn point_anchor(
     if own_building_on(world, seat, x, y) {
         return Err(NoPointAnchor::OwnBuilding);
     }
-    stand_voxel(world, x, y).map_err(|no| match no {
-        NoStand::NoGround => NoPointAnchor::NoGround,
-        NoStand::Walled => NoPointAnchor::Walled,
-    })
+    if crate::voxels::Material::from_raw(told.material)
+        .wall_of()
+        .is_some()
+    {
+        return Err(NoPointAnchor::Walled);
+    }
+    over(told.top).ok_or(NoPointAnchor::NoGround)
 }
 
 /// Whether a point Build target of `seat`'s still to be bought -- any
@@ -811,29 +837,6 @@ pub fn own_structure_on_column(
     let home = *structures.homes().get(row)?;
     let at = structures.positions().get(row)?.map(Fx::floor_voxels);
     Some(OwnStructure { home, kind, at })
-}
-
-/// [`ground_under_walls`], one unit to `meter` a voxel of the column's fall
-/// it reads ([`crate::seams::Meter`]; dunit part 2): what [`check_wall`]
-/// charges a decision committing a wall row.
-pub(crate) fn ground_under_walls_metered<M: crate::seams::Meter + ?Sized>(
-    world: &World,
-    x: i32,
-    y: i32,
-    meter: &M,
-) -> Option<i32> {
-    let mut z = ground_top(world, x, y)?;
-    loop {
-        meter.rows(1);
-        let fallen = world
-            .voxels()
-            .get([x, y, z])
-            .is_some_and(|material| material.wall_of().is_some() || material.is_air());
-        if !fallen {
-            return Some(z);
-        }
-        z = z.checked_sub(1).filter(|below| *below >= 0)?;
-    }
 }
 
 /// The lowest air voxel of the column `(x, y)` from `ground + 1` up to `top`,

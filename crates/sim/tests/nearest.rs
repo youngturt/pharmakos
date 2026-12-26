@@ -27,18 +27,23 @@ use pharmakos_proto::gp;
 use pharmakos_proto::json;
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::features::FeatureKind;
-use pharmakos_sim::interpreter::Plan;
 use pharmakos_sim::interpreter::state::{StepFailed, StepFailure};
+use pharmakos_sim::interpreter::{BeaconSpec, Filter, Plan, resolve_beacon_now};
 use pharmakos_sim::math::fixed::{Fx, Sq};
+use pharmakos_sim::math::quantity::{Damage, Hp};
 use pharmakos_sim::pathing::estimate::{Speed, max_partials, walk_cost};
 use pharmakos_sim::pathing::reach::Reach;
 use pharmakos_sim::pathing::route::{Surcharge, route_with};
 use pharmakos_sim::pathing::search::{Scratch, Tally, Unanswered};
 use pharmakos_sim::pathing::surface::Node;
 use pharmakos_sim::runner::{MatchSettings, Runner};
-use pharmakos_sim::tables::{BeaconId, SeatId};
+use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::tables::{
+    BeaconId, Common, DefendSettings, PRIORITY_NORMAL, SeatId, UnitId, UnitKind,
+};
 use pharmakos_sim::targeting::{FeatureSpec, Ranker, StoneCandidate, column_of, toward_counted};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
+use pharmakos_sim::world::{DamageOrder, DamageTarget};
 use pharmakos_sim::{RulesTable, World, WorldConfig};
 
 /// What a walk of seat 0's is asked of.
@@ -1769,11 +1774,9 @@ impl Steps<'_> {
         (entries, rows)
     }
 
-    /// A ranker's draws: each turn of its loop reads every entry twice (the
-    /// least priced and the least bound), and a draw turns once a walk it
-    /// prices and once more to answer.
-    fn ranker_draws(entries: u64, walks: u64, draws: u64) -> u64 {
-        2 * entries * (walks + draws)
+    /// A ranker's draws: each reads every entry once, for its search's list.
+    fn ranker_draws(entries: u64, draws: u64) -> u64 {
+        entries * draws
     }
 
     /// A `toward`'s site listing for `seat`'s commander at `commander`: a
@@ -1992,11 +1995,10 @@ fn a_ranked_walk_charges_the_nodes_it_pops() {
     let far = *order.last().expect("a reachable feature");
     let model = Steps { world: &world };
     // The ranker's scan, one a feature, the measure of its one candidate, its
-    // two draws (one to price the walk, one to answer) of one entry read
-    // twice each, and the walk's pops.
+    // one draw of one entry, and the walk's pops.
     let scan = |index: usize| {
         let (entries, rows) = model.ranker_new(origin, |at| (at == index, 0));
-        rows + Steps::ranker_draws(entries, 1, 1)
+        rows + Steps::ranker_draws(entries, 1)
     };
     let (near_units, near_pops) = one_walk(&world, origin, near);
     let (far_units, far_pops) = one_walk(&world, origin, far);
@@ -2121,7 +2123,7 @@ fn resolve_once(world: &World, label: &str, resolve: Resolve) -> (u64, u64, u64)
                 "{label}"
             );
             let (entries, rows) = model.ranker_new(origin, |at| (at == index, 0));
-            rows + Steps::ranker_draws(entries, scratch.walks().unwrap(), 1)
+            rows + Steps::ranker_draws(entries, 1)
         }
         Resolve::TowardName => {
             let stone = toward_counted(
@@ -2144,7 +2146,7 @@ fn resolve_once(world: &World, label: &str, resolve: Resolve) -> (u64, u64, u64)
             let (_, measure) = model.measure_to(stone.feature, start_node);
             ranked
                 + model.legal_sites(seat, start)
-                + Steps::ranker_draws(entries, scratch.walks().unwrap(), 1)
+                + Steps::ranker_draws(entries, 1)
                 + measure
                 + heuristic_reads(&scratch)
                 + queue_reads(&scratch)
@@ -2184,7 +2186,7 @@ fn resolve_once(world: &World, label: &str, resolve: Resolve) -> (u64, u64, u64)
                 Some(cover.site),
                 "{label}: the model searches as the sim does"
             );
-            ranked + Steps::ranker_draws(entries, scratch.walks().unwrap(), 1) + searched
+            ranked + Steps::ranker_draws(entries, 1) + searched
         }
     };
     (tally.read().expect("measured"), steps, popped(&scratch))
@@ -2304,4 +2306,246 @@ fn decision_units_never_reach_the_state_hash() {
             );
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Rule A: "nearest" is the soonest walk over the ground the seat knows
+// ---------------------------------------------------------------------------
+
+/// Two places either side of `here`: `near` the closer by a straight line, with
+/// a wall across the way to it, and `soon` farther off with nothing in the way.
+#[derive(Clone, Copy)]
+struct Choice {
+    here: [i32; 2],
+    near: [i32; 2],
+    soon: [i32; 2],
+}
+
+/// Seat 0, whose machines choose here, and seat 1.
+const OURS: SeatId = SeatId::new(0);
+const THEIRS: SeatId = SeatId::new(1);
+
+/// A two-seat world with a stone wall, 41 columns long and three high, between
+/// `here` and `near`. Seat 0 knows of it only where `told`.
+fn walled_choice(told: bool) -> (World, Choice) {
+    let mut world = world_of(SEED, 2);
+    let stands = |of: SeatId| {
+        let row = world.beacons().row_of_ordinal(of, 0).expect("a core");
+        column_of(world.beacons().positions()[row])
+    };
+    let [[ax, ay], [bx, by]] = [stands(OURS), stands(THEIRS)];
+    let here = [i32::midpoint(ax, bx), i32::midpoint(ay, by)];
+    let [x, y] = here;
+    let choice = Choice {
+        here,
+        near: [x + 8, y],
+        soon: [x - 14, y],
+    };
+    let mut enc = Enc::with_capacity(64 * 1024);
+    for off in -20..=20 {
+        wall_column(&mut world, &mut enc, x + 4, y + off, 3);
+    }
+    for _ in 0..3 {
+        world.step(&mut enc).expect("a tick");
+    }
+    if told {
+        world.know_ground_directly(OURS);
+        let node = |[x, y]: [i32; 2]| world.surface().node_of(x, y).expect("on the map");
+        let mut scratch = world.new_scratch().expect("a scratch");
+        let mut walk = |to: [i32; 2]| {
+            walked(&world, &mut scratch, (node(here), node(to))).expect("a way there")
+        };
+        assert!(
+            walk(choice.soon) < walk(choice.near),
+            "the wall makes the farther place the sooner"
+        );
+    }
+    (world, choice)
+}
+
+/// A Stake of seat 0's at `at` that fields nothing.
+fn quiet_stake(world: &mut World, at: [i32; 2], mandate: MandateKind) -> BeaconId {
+    let at = world.standing_point([at[0], at[1], 0]);
+    let id = world
+        .place_beacon_directly(OURS, at, mandate, PRIORITY_NORMAL)
+        .expect("a Stake");
+    world.set_scouts(id, 0);
+    id
+}
+
+fn field(world: &mut World, home: BeaconId, kind: UnitKind, at: [i32; 2]) -> UnitId {
+    let at = world.standing_point([at[0], at[1], 0]);
+    world.field_unit(OURS, home, kind, at).expect("a unit")
+}
+
+/// Hurt `unit` to a quarter of its hit points or less, and have its Stake
+/// `home` send it back below a half.
+fn hurt(world: &mut World, home: BeaconId, unit: UnitId) {
+    let common = Common {
+        roe: 1,
+        retreat_hp_pct: 50,
+    };
+    world.set_common(home, common);
+    let row = world.units().row_of(unit).expect("a live unit").index();
+    let quarter = world.units().hit_points()[row].raw() >> 2;
+    assert!(world.set_unit_hp_directly(unit, Hp::new(quarter)), "hurt");
+}
+
+/// Play until `unit` is sent anywhere, and answer the column it is sent to,
+/// with where every unit of `watched` stood as it was.
+fn sent_to(world: World, unit: UnitId, watched: &[UnitId]) -> ([i32; 2], Vec<[i32; 2]>) {
+    let mut runner = Runner::new(world).expect("a runner");
+    runner.begin_push().expect("the Push begins");
+    for _ in 0..12 {
+        let stood = |id: &UnitId| {
+            let units = runner.world().units();
+            column_of(units.positions()[units.row_of(*id).expect("a live unit").index()])
+        };
+        let (stood, here): (Vec<_>, _) = (watched.iter().map(stood).collect(), stood(&unit));
+        runner.step().expect("the tick runs").expect("in the Push");
+        let units = runner.world().units();
+        let row = units.row_of(unit).expect("a live unit").index();
+        let to = column_of(units.destinations()[row]);
+        if to != here && to != column_of(units.positions()[row]) {
+            return (to, stood);
+        }
+    }
+    panic!("the unit is sent nowhere");
+}
+
+/// Rule A for a playbook's `nearest` (decisions-log item 226 (5)): the Stake its
+/// commander walks to soonest, over the ground its seat knows. A wall the seat
+/// was not told of moves no pick.
+#[test]
+fn nearest_is_the_soonest_walk_and_not_the_shortest_line() {
+    for told in [true, false] {
+        let (mut world, choice) = walled_choice(told);
+        // The one behind the wall is placed first, so no tie rule chooses.
+        let near = quiet_stake(&mut world, choice.near, MandateKind::Survey);
+        let soon = quiet_stake(&mut world, choice.soon, MandateKind::Survey);
+        let commander = world.commander_of(OURS).expect("a commander");
+        let here = world.standing_point([choice.here[0], choice.here[1], 0]);
+        assert!(world.place_unit_directly(commander, here));
+        let spec = BeaconSpec::Nearest(Filter::default());
+        assert_eq!(
+            resolve_beacon_now(&world, OURS, spec),
+            Some(if told { soon } else { near }),
+            "told of the wall: {told}"
+        );
+    }
+}
+
+/// Rule A for a hurt unit's retreat: the Stake with a repair drone it walks to
+/// soonest.
+#[test]
+fn a_hurt_unit_retreats_to_the_stake_it_walks_to_soonest() {
+    let (mut world, choice) = walled_choice(true);
+    quiet_stake(&mut world, choice.near, MandateKind::Survey);
+    let soon = quiet_stake(&mut world, choice.soon, MandateKind::Survey);
+    let away = [choice.here[0], choice.here[1] - 60];
+    let home = quiet_stake(&mut world, away, MandateKind::Survey);
+    for at in [choice.near, choice.soon] {
+        field(&mut world, home, UnitKind::RepairDrone, at);
+    }
+    let raider = field(&mut world, home, UnitKind::Raider, choice.here);
+    let common = Common {
+        roe: 1,
+        retreat_hp_pct: 50,
+    };
+    world.set_common(home, common);
+    let hp = |world: &World| {
+        let row = world.units().row_of(raider).expect("a live unit").index();
+        (world.units().hit_points()[row].raw(), row)
+    };
+    let mut runner = Runner::new(world).expect("a runner");
+    runner.begin_push().expect("the Push begins");
+    let order = DamageOrder {
+        target: DamageTarget::Unit(raider),
+        amount: Damage::new((i64::from(hp(runner.world()).0) * 3) >> 2).expect("positive"),
+        by: THEIRS,
+        source: None,
+    };
+    runner.world_mut().request_damage(order).expect("filed");
+    for _ in 0..3 {
+        runner.step().expect("the tick runs").expect("in the Push");
+    }
+    let (_, row) = hp(runner.world());
+    assert_eq!(runner.world().units().retreats()[row], soon);
+}
+
+/// Rule A for a hurt guard: the repair drone it walks to soonest.
+#[test]
+fn a_hurt_guard_falls_back_to_the_repair_drone_it_walks_to_soonest() {
+    let (mut world, choice) = walled_choice(true);
+    let post = quiet_stake(
+        &mut world,
+        [choice.here[0], choice.here[1] - 20],
+        MandateKind::Defend,
+    );
+    assert!(world.set_defend(post, DefendSettings::default(), &[]));
+    let drones =
+        [choice.near, choice.soon].map(|at| field(&mut world, post, UnitKind::RepairDrone, at));
+    let guard = field(&mut world, post, UnitKind::Raider, choice.here);
+    hurt(&mut world, post, guard);
+    let quiet = Common {
+        roe: 1,
+        retreat_hp_pct: 0,
+    };
+    world.set_common(post, quiet);
+    let (to, stood) = sent_to(world, guard, &drones);
+    assert_eq!(to, stood[1]);
+}
+
+/// Rule A for a unit whose Stake is gone: its new home is the Stake it walks to
+/// soonest.
+#[test]
+fn a_unit_whose_stake_is_gone_goes_to_the_stake_it_walks_to_soonest() {
+    let (mut world, choice) = walled_choice(true);
+    let gone = quiet_stake(
+        &mut world,
+        [choice.here[0], choice.here[1] - 60],
+        MandateKind::Survey,
+    );
+    quiet_stake(&mut world, choice.near, MandateKind::Survey);
+    let soon = quiet_stake(&mut world, choice.soon, MandateKind::Survey);
+    let raider = field(&mut world, gone, UnitKind::Raider, choice.here);
+    let mut runner = Runner::new(world).expect("a runner");
+    runner.begin_push().expect("the Push begins");
+    let order = DamageOrder {
+        target: DamageTarget::Beacon(gone),
+        amount: Damage::new(1_000_000).expect("positive"),
+        by: THEIRS,
+        source: None,
+    };
+    runner.world_mut().request_damage(order).expect("filed");
+    for _ in 0..3 {
+        runner.step().expect("the tick runs").expect("in the Push");
+    }
+    let units = runner.world().units();
+    let row = units.row_of(raider).expect("a live unit").index();
+    let want = soon;
+    assert_eq!(units.homes()[row], want);
+}
+
+/// Rule A leaves a pick inside a sphere a straight line (decisions-log item 226
+/// (5)): of two hurt units in its Stake's sphere, a repair drone goes to the
+/// nearer by the line, though a wall stands across the way to it.
+#[test]
+fn a_pick_inside_a_sphere_is_still_a_straight_line() {
+    let (mut world, choice) = walled_choice(true);
+    let post = quiet_stake(&mut world, choice.here, MandateKind::Survey);
+    let drone = field(&mut world, post, UnitKind::RepairDrone, choice.here);
+    let mut patients = Vec::new();
+    for at in [choice.near, choice.soon] {
+        let raider = field(&mut world, post, UnitKind::Raider, at);
+        hurt(&mut world, post, raider);
+        patients.push(raider);
+    }
+    let quiet = Common {
+        roe: 1,
+        retreat_hp_pct: 0,
+    };
+    world.set_common(post, quiet);
+    let (to, stood) = sent_to(world, drone, &patients);
+    assert_eq!(to, stood[0], "the nearer by the line");
 }

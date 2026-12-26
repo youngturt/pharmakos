@@ -570,6 +570,11 @@ pub(crate) struct HeldLines {
     gone_since: BTreeMap<u8, Credits>,
     /// The tick the last recap's record was made on.
     recorded: Option<Tick>,
+    /// The tick the Push being played opened on.
+    opened: Option<Tick>,
+    /// The credit of that Push lost with its bearers, by seat. Not saved: a
+    /// save is made in a Lull, and the next Push opens a new count.
+    gone_this_push: BTreeMap<u8, Credits>,
     /// How many lines made way for want of room.
     dropped: u64,
 }
@@ -586,6 +591,8 @@ impl HeldLines {
             gone,
             gone_since: BTreeMap::new(),
             recorded,
+            opened: None,
+            gone_this_push: BTreeMap::new(),
             dropped: 0,
         }
     }
@@ -681,6 +688,36 @@ impl HeldLines {
         Ok(credits)
     }
 
+    /// A Push opens on `tick`, the Lull before it having told every seat its
+    /// score whole.
+    pub(crate) fn open_push(&mut self, tick: Tick) {
+        self.opened = Some(tick);
+        self.gone_this_push.clear();
+    }
+
+    /// Whether `line` tells of the Push being played.
+    fn in_this_push(&self, line: &HeldLine) -> bool {
+        self.opened.is_some_and(|at| line.event.tick > at)
+    }
+
+    /// `seat`'s credit of the Push being played that it was not told of.
+    ///
+    /// # Errors
+    ///
+    /// As [`HeldLines::gone`].
+    pub(crate) fn untold_this_push(&self, seat: SeatId) -> Result<Credits, Error> {
+        let mut credits = match self.gone_this_push.get(&seat.raw()) {
+            Some(gone) => *gone,
+            None => Credits::default(),
+        };
+        for line in &self.lines {
+            if line.seat == seat && self.in_this_push(line) {
+                credits = credits.with(line)?;
+            }
+        }
+        Ok(credits)
+    }
+
     /// Whether the last recap's record counts what `line` tells.
     fn in_the_record(&self, line: &HeldLine) -> bool {
         self.recorded.is_some_and(|at| line.event.tick <= at)
@@ -694,6 +731,10 @@ impl HeldLines {
     pub(crate) fn lose(&mut self, line: &HeldLine) -> Result<(), Error> {
         if line.event.kind != EventKind::KillCredited {
             return Ok(());
+        }
+        if self.in_this_push(line) {
+            let entry = self.gone_this_push.entry(line.seat.raw()).or_default();
+            *entry = entry.with(line)?;
         }
         let gone = if self.in_the_record(line) {
             &mut self.gone

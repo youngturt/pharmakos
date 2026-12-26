@@ -57,6 +57,7 @@ use crate::math::fixed::{Angle, Fx};
 use crate::math::quantity::{Hp, Kw, Money, Tick};
 use crate::pathing::router::{RestoredRouter, first_route_digest_mismatch};
 use crate::runner::{DEFAULT_ROUND_LIMIT, MatchParts, MatchPhase, MatchState};
+use crate::study::Studied;
 use crate::tables::{
     Arms, BeaconColumns, BeaconId, BeaconTable, CREDIT_SLOTS, ColumnBox, Common, CreditTable,
     QuarterTurns, SeatColumns, SeatId, SeatTable, ShellTable, SightingColumns, SightingTable,
@@ -377,7 +378,15 @@ use serde::{Deserialize, Serialize};
 /// charge while its force gathers and never after, so a file that holds one
 /// otherwise is refused. A version-33 file is refused rather than read, by the
 /// same rule.
-pub const SNAPSHOT_VERSION: u32 = 34;
+///
+/// **Version 35 is what a seat is told of what it does not see** (M7's
+/// `sense1c-reads`; `docs/design/targeting.md`, "What a read knows"). It adds
+/// the features each seat's commander holds to be open (`heard_open`,
+/// [`crate::known::Heard`]), and each Stake's run and standing at its last
+/// report (`beacon_told_run` and `beacon_told_standing`,
+/// [`crate::study::Studied`]). A version-34 file is refused rather than read,
+/// by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 35;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
 /// was seen on, its top, its footing, its top's material and whether a vent or
@@ -1545,6 +1554,15 @@ pub struct Snapshot {
     /// How far the crew of each cable Build target has looked along its run for
     /// a cut, one a target row (M7's `sense1b3`).
     pub target_searched: Vec<u16>,
+    /// The features each seat's commander holds to be open, a row a seat (M7's
+    /// `sense1c-reads`).
+    pub heard_open: Vec<u32>,
+    /// Each Stake's run at its last report, one a beacon row (M7's
+    /// `sense1c-reads`).
+    pub beacon_told_run: Vec<u64>,
+    /// Each Stake's standing at its last report, one a beacon row
+    /// ([`crate::study::StakeStanding::id`]; M7's `sense1c-reads`).
+    pub beacon_told_standing: Vec<u8>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -1792,6 +1810,9 @@ impl Default for Snapshot {
             fallen_stakes: Vec::new(),
             beacon_scanned_at: Vec::new(),
             target_searched: Vec::new(),
+            heard_open: Vec::new(),
+            beacon_told_run: Vec::new(),
+            beacon_told_standing: Vec::new(),
         }
     }
 }
@@ -2688,6 +2709,13 @@ impl Snapshot {
             ways: WaysFile::of(world.ways()),
             beacon_scanned_at: beacons.scanned_at().to_vec(),
             target_searched: targets.searched().to_vec(),
+            heard_open: world.heard().rows().to_vec(),
+            beacon_told_run: beacons.studied().iter().map(|told| told.run).collect(),
+            beacon_told_standing: beacons
+                .studied()
+                .iter()
+                .map(|told| told.standing.id())
+                .collect(),
             sighting_unconfirmed: unconfirmed_of(sightings.words().iter()),
             beacon_reported_at: beacons.reported_at().to_vec(),
             last_reports: world
@@ -2942,6 +2970,7 @@ impl Snapshot {
             pressed: self.pressed_records()?,
             reported_at: self.beacon_reported_at.clone(),
             scanned_at: self.beacon_scanned_at.clone(),
+            studied: self.studied()?,
         }) {
             return Err(SnapshotError::Ragged("beacon"));
         }
@@ -2955,6 +2984,14 @@ impl Snapshot {
             if rows.any(|(at, free)| *at > self.tick || (*at != 0 && *free != 0)) {
                 return Err(SnapshotError::OutOfRange(what));
             }
+        }
+        if beacons
+            .studied()
+            .iter()
+            .zip(&self.beacon_free)
+            .any(|(told, free)| *free != 0 && *told != Studied::NOTHING)
+        {
+            return Err(SnapshotError::OutOfRange("beacon_told_run"));
         }
         // And each of the match's seats keeps to its share of the rows (lane
         // `simroom`), counted by the function play's deploy counts with
@@ -3092,6 +3129,7 @@ impl Snapshot {
         let ways = self.restore_ways(world, seat_count, &units)?;
         let last_reports = self.restore_last_reports(world, seat_count, &units)?;
         let fallen_stakes = self.restore_fallen_stakes(seat_count, &beacons)?;
+        let heard = self.restore_heard(seat_count, features.features().len())?;
         let study = self.restore_study(seat_count, &beacons, &licences)?;
         let router = self.restore_router()?;
         let plan = self.restore_plan();
@@ -3113,6 +3151,7 @@ impl Snapshot {
             ways,
             last_reports,
             fallen_stakes,
+            heard,
             credit,
             shells,
             defend,
@@ -3567,6 +3606,54 @@ impl Snapshot {
         restored
             .then_some(ways)
             .ok_or(SnapshotError::OutOfRange("unit_ways"))
+    }
+
+    /// The features each commander holds to be open (M7's `sense1c-reads`),
+    /// refused with another number of rows than the match has seats, and for a
+    /// feature the map has not got.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`] and [`SnapshotError::OutOfRange`].
+    fn restore_heard(
+        &self,
+        seat_count: u32,
+        features: usize,
+    ) -> Result<crate::known::Heard, SnapshotError> {
+        const WHAT: &str = "heard_open";
+        let mut heard = crate::known::Heard::new(seat_count);
+        heard
+            .restore(&self.heard_open, features)
+            .map_err(|refused| match refused {
+                crate::known::HeardRefused::Rows { .. } => SnapshotError::Ragged(WHAT),
+                crate::known::HeardRefused::NoSuchFeature { .. } => SnapshotError::OutOfRange(WHAT),
+            })?;
+        Ok(heard)
+    }
+
+    /// Each Stake's run and standing at its last report (M7's `sense1c-reads`),
+    /// refused for a standing this build does not define.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`] and [`SnapshotError::OutOfRange`].
+    fn studied(&self) -> Result<Vec<Studied>, SnapshotError> {
+        const WHAT: &str = "beacon_told_run";
+        if self.beacon_told_run.len() != self.beacon_told_standing.len() {
+            return Err(SnapshotError::Ragged(WHAT));
+        }
+        self.beacon_told_run
+            .iter()
+            .zip(&self.beacon_told_standing)
+            .map(|(run, standing)| {
+                crate::study::StakeStanding::from_id(*standing)
+                    .map(|standing| Studied {
+                        run: *run,
+                        standing,
+                    })
+                    .ok_or(SnapshotError::OutOfRange("beacon_told_standing"))
+            })
+            .collect()
     }
 
     /// When each unit left and its last report (M7's `sense1b2`), refused

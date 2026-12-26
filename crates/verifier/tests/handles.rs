@@ -24,11 +24,13 @@ use pharmakos_proto::gp::api::v1::verify_plan::Depth;
 use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
 use pharmakos_proto::gp::v1::{BeaconRef, Playbook, Voxel, beacon_ref};
 use pharmakos_proto::json;
-use pharmakos_sim::interpreter::{BeaconSpec, Plan, Refusal, beacon_spec_of, resolve_beacon_in};
+use pharmakos_sim::MatchSettings;
+use pharmakos_sim::interpreter::{BeaconSpec, Plan, Refusal, beacon_spec_of, resolve_beacon_now};
 use pharmakos_sim::knowledge::SeatEconomy;
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
 use pharmakos_sim::tables::SeatId;
+use pharmakos_sim::world::{World, WorldConfig};
 use pharmakos_verifier::{
     Input, KnownBeacon, Ownership, Scope, Sighted, Sighting, code_for_construct, verify,
 };
@@ -315,17 +317,18 @@ fn the_sim_reads_an_enemy_handle_as_foreign_and_resolves_it_to_nothing() {
     };
     let spec = beacon_spec_of(&handle, &rules).expect("an e_NN compiles");
     assert_eq!(spec, BeaconSpec::Foreign(1));
-    assert_eq!(
-        resolve_beacon_in(
-            &snapshot(),
-            &rules,
-            &pharmakos_sim::sight::Sight::default(),
-            SeatId::new(0),
-            spec,
-            None
-        ),
-        None
-    );
+    let world = World::new(&WorldConfig {
+        match_seed: 0x00F1_2E00_C0DE_0001,
+        seats: 2,
+        rules,
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![60_000],
+            round_limit: 3,
+            first_round: None,
+        },
+    })
+    .expect("the world generates");
+    assert_eq!(resolve_beacon_now(&world, SeatId::new(0), spec), None);
 }
 
 #[test]

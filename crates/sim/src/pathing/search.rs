@@ -169,13 +169,15 @@ impl Bound<'_> {
     }
 }
 
-/// Every buffer a query needs, owned once and reused.
+/// Every buffer a query needs, owned once and reused. The default has no room,
+/// and serves no graph: what stands in for one lent out
+/// (`World::with_scratch`).
 ///
 /// Public because [`crate::pathing::estimate::estimate`] takes it — item 61's
 /// signature is `(world, clusters, scratch, start, goal, fog)` — but its
 /// contents are the module's own: a caller hands one in and reads the answer
 /// out of the return value.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Scratch {
     /// How many columns a cluster holds in the decomposition this was sized
     /// for ([`Scratch::new`]'s `cluster_cells`): the room the cluster-bounded
@@ -197,10 +199,15 @@ pub struct Scratch {
     pub(crate) abstract_closed: Vec<u32>,
     pub(crate) abstract_g: Vec<i32>,
     pub(crate) abstract_came: Vec<u32>,
+    /// What the way to each node ranks at, in a search for the soonest place
+    /// ([`crate::pathing::soonest`]).
+    abstract_rank: Vec<i32>,
     pub(crate) abstract_heap: Heap,
     pub(crate) start_edges: Reserved<(u32, i32)>,
     pub(crate) goal_edges: Reserved<(u32, i32)>,
     pub(crate) abstract_path: Reserved<u32>,
+    /// The places a walker chooses among ([`crate::pathing::soonest`]).
+    pub(crate) places: Reserved<crate::pathing::soonest::Place>,
 
     // --- route assembly ---
     pub(crate) raw: Reserved<u32>,
@@ -250,6 +257,12 @@ pub enum Tally {
     Count(u64),
     /// More than `u64::MAX` events since the last reset.
     Overflowed,
+}
+
+impl Default for Tally {
+    fn default() -> Tally {
+        Tally::ZERO
+    }
 }
 
 impl Tally {
@@ -423,6 +436,7 @@ impl Scratch {
             abstract_closed: vec![0; a],
             abstract_g: vec![0; a],
             abstract_came: vec![0; a],
+            abstract_rank: vec![0; a],
             // Four entries per abstract node: measured graphs carry about ten
             // directed edges a node and a query touches a fraction of them.
             abstract_heap: Heap::with_capacity(a.saturating_mul(4)),
@@ -434,6 +448,9 @@ impl Scratch {
             // and not a measurement — unlike `abstract_heap` above, which is a
             // measured capacity and says so.
             abstract_path: Reserved::with_capacity(a.saturating_add(2)),
+            // The longest list is Survey's cells, one a cluster-sized square of
+            // the map, or a table's rows, and a graph has more nodes than either.
+            places: Reserved::with_capacity(a),
             raw: Reserved::with_capacity(crate::math::index::row(crate::pathing::MAX_ROUTE_NODES)),
             leg: Reserved::with_capacity(square_cells),
             line: Reserved::with_capacity(crate::math::index::row(cluster_cells)),
@@ -945,6 +962,36 @@ impl Scratch {
             n: node,
         });
         true
+    }
+
+    /// [`Scratch::queue_abstract`] for a search that ranks beside its price:
+    /// record and queue `node` where the way at `price` and `rank` is better
+    /// than the one it has.
+    pub(crate) fn queue_ranked(&mut self, node: u32, price: i32, rank: i32) {
+        let index = crate::math::index::row(node);
+        let held = self.abstract_stamp.get(index) == Some(&self.abstract_epoch)
+            && self
+                .abstract_g
+                .get(index)
+                .zip(self.abstract_rank.get(index))
+                .is_some_and(|(g, held)| (*g, *held) <= (price, rank));
+        if held || self.abstract_is_closed(node) {
+            return;
+        }
+        if self.queue_abstract(node, price, node, 0)
+            && let Some(slot) = self.abstract_rank.get_mut(index)
+        {
+            *slot = rank;
+        }
+    }
+
+    /// What the way to `node` ranks at ([`Scratch::queue_ranked`]).
+    pub(crate) fn abstract_rank(&self, node: u32) -> i32 {
+        self.abstract_rank
+            .get(crate::math::index::row(node))
+            .copied()
+            // E7: cannot miss: asked of a node just taken off the heap, which was recorded
+            .unwrap_or(0)
     }
 
     /// Whether the abstract search under way has closed the abstract node

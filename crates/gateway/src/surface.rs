@@ -146,6 +146,7 @@ pub mod plan_words;
 pub mod planning;
 mod sealed;
 mod seen;
+mod standing;
 pub mod steward;
 pub mod watch;
 
@@ -537,6 +538,10 @@ pub struct Surface {
     /// ([`crate::own::LastTold`]). Opened with each Push, brought up to every
     /// tick, and never saved.
     last_told: crate::own::LastTold,
+    /// The standings as each seat was last told them in this Push
+    /// ([`standing::ToldStanding`]). Opened, brought up and never saved, as
+    /// `last_told` is.
+    told_standing: standing::ToldStanding,
     /// What the host loop has still to write into the private match cache
     /// ([`Surface::take_persistence`]).
     pending: Persistence,
@@ -1215,6 +1220,7 @@ impl Surface {
             views: ViewFeed::new(),
             unreported: None,
             last_told: crate::own::LastTold::default(),
+            told_standing: standing::ToldStanding::default(),
             pending: Persistence::default(),
             chain: Vec::new(),
             recap: None,
@@ -2312,7 +2318,12 @@ impl Surface {
             self.views.open_push_shots(room);
             let stakes = self.host()?.world().beacons().ids().len();
             self.views.open_push_challenges(stakes);
-            self.last_told = crate::own::LastTold::open(self.host()?.world());
+            let world = self.host()?.world();
+            let opened = world.tick();
+            let told_standing = standing::ToldStanding::open(world);
+            self.last_told = crate::own::LastTold::open(world);
+            self.told_standing = told_standing;
+            self.held.open_push(opened);
             self.persist_push(round);
         }
         self.sync_time();
@@ -2615,10 +2626,14 @@ impl Surface {
         if report.is_some() {
             self.note_shots()?;
             let Surface {
-                last_told, host, ..
+                last_told,
+                told_standing,
+                host,
+                ..
             } = self;
             if let Some(host) = host.as_ref() {
                 last_told.note(host.world());
+                told_standing.note(host.world(), last_told);
             }
         }
 
@@ -5197,7 +5212,7 @@ impl Surface {
         let ground = world
             .ground_of(seat)
             .ok_or_else(|| Error::internal(said!("seat {} has no ground", seat.raw())))?;
-        for read in crate::targeting::feature_reads(world, Some(seat)) {
+        for read in crate::targeting::feature_reads(world, Some(seat))? {
             let height = believed_height(&ground, [read.x, read.y])?;
             let name = read.name.clone();
             scope.push_feature(pharmakos_verifier::KnownFeature {
@@ -11593,7 +11608,7 @@ mod tests {
     #[test]
     fn a_buried_vents_height_is_the_seats_not_the_worlds() {
         let world = &opening().1;
-        let vents = crate::targeting::feature_reads(world, Some(SeatId::new(0)));
+        let vents = crate::targeting::feature_reads(world, Some(SeatId::new(0))).expect("seat 0");
         let vent = vents
             .iter()
             .find(|read| read.kind == pharmakos_sim::features::FeatureKind::Vent)

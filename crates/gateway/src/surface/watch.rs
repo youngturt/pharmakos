@@ -97,7 +97,9 @@ use crate::strings;
 use crate::surface::knowledge::{Remembered, age_ms, push_step, sightings_of, wire_age};
 use crate::surface::{Caller, Surface};
 use crate::view;
-use crate::viewfeed::{EntityList, SeenCells, ShellKey, Sight, VIEW_PAGE_BYTES, ViewFeed, WallKey};
+use crate::viewfeed::{
+    EntityList, SeenCells, ShellKey, Sight, ToldGround, VIEW_PAGE_BYTES, ViewFeed, WallKey,
+};
 
 /// The full name of the entity-kind enum, for its lower-case wire spelling
 /// (decisions-log item 80).
@@ -213,6 +215,7 @@ impl Surface {
         let world = host.world();
         let every = EverySensor::of(world);
         let phase = host.runner().phase();
+        let by_report = own::told_by_report(viewer, phase, fog);
         let told = Reading {
             world,
             filter: FogFilter::new(fog, vision),
@@ -222,13 +225,19 @@ impl Surface {
             now: host.runner().tick(),
             in_push: phase == MatchPhase::Push,
             in_lull: phase == MatchPhase::Lull,
-            by_report: own::told_by_report(viewer, phase, fog),
+            by_report,
             last_told,
             held,
             every: None,
         };
         let voxels = world.voxels();
-        let ground = ground_of(world, viewer)?;
+        let ground = match ground_of(world, viewer)? {
+            Some(ground) => Some(ToldGround {
+                ground,
+                cable: cable_held(world, viewer, last_told, by_report)?,
+            }),
+            None => None,
+        };
         let ground = ground.as_ref();
         let told_sight = Sight { unfogged, key };
         let Some(key) = every_key else {
@@ -347,6 +356,53 @@ fn ground_of(world: &World, viewer: Viewer) -> Result<Option<SeatGround<'_>>, Er
             .ok_or_else(|| Error::internal("a seat's view of a match that seat is not in")),
         Viewer::Spectator { .. } | Viewer::Admin => Ok(None),
     }
+}
+
+/// Where the viewer's seat holds its own cable to lie: a height by column, over
+/// the run of every cable of its own that was once whole. One that went with a
+/// Stake whose fall it was not told is among them while it is told its own things
+/// by report.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a Stake with no position.
+fn cable_held(
+    world: &World,
+    viewer: Viewer,
+    last_told: &own::LastTold,
+    by_report: bool,
+) -> Result<BTreeMap<[i32; 2], i32>, Error> {
+    let mut held = BTreeMap::new();
+    let Viewer::Seat(seat) = viewer else {
+        return Ok(held);
+    };
+    let mut runs = Vec::new();
+    let named = world.cables().rows().iter();
+    for cable in named.filter(|cable| cable.seat == seat.raw() && cable.ever_whole) {
+        // A cable whose Stake is gone joins nothing, and the sim forgets it at
+        // the tick's end.
+        if let [Ok(from), Ok(to)] = cable.ends.map(|end| world.beacons().row_of(end)) {
+            let place =
+                |row: usize| column(world.beacons().positions().get(row), "beacon", "position");
+            runs.push([place(from.index())?, place(to.index())?]);
+        }
+    }
+    if by_report {
+        for cable in last_told.fallen_cables_of(seat) {
+            if let [Some(from), Some(to)] = cable.ends.map(|end| last_told.known_stake(end)) {
+                runs.push([from.at, to.at]);
+            }
+        }
+    }
+    let column_of = pharmakos_sim::targeting::column_of;
+    for [from, to] in runs {
+        for at in pharmakos_sim::cable::laid_columns(column_of(from), column_of(to)) {
+            if let Some(z) = world.cable_held_at(seat, at) {
+                held.insert(at, z);
+            }
+        }
+    }
+    Ok(held)
 }
 
 /// A digest of the sensors a walk gives, from its position 0, and of what the
@@ -1939,13 +1995,13 @@ fn stakes_of<V: Vision>(
 /// is first cut. A cable is the seat's own knowledge, as its wall targets
 /// are: it is listed wherever its Stakes stand, as the seat's own voxels
 /// draw it, and whether it joins its Stakes is its network's link state,
-/// told wherever it lies. Where it is first missing is told only where the
-/// viewer sees that column now, by the fog filter's test for a place in the
-/// world at the ground's top there (decisions-log item 288): out of sight,
-/// the seat knows only that the link is down. This holds for a cable never
-/// yet whole as well: its first gap is where laying stands, which the seat's
-/// own drones see, but an enemy's dig behind it would move the gap to a
-/// column the seat may not see.
+/// told wherever it lies. Where it is missing is told at the first bare column
+/// the viewer sees now, by the fog filter's test for a place in the world at
+/// the ground's top there (decisions-log item 288): with every one out of
+/// sight, the seat knows only that the link is down, and a second cut nobody
+/// saw takes nothing from the one it sees (M7's `sense1c-reads`). This holds
+/// for a cable never yet whole as well, whose first gap is where laying
+/// stands.
 ///
 /// A cable that went with a Stake whose fall the viewer was not told
 /// ([`own::LastTold::fallen_cables_of`]) is listed as it was, since its going
@@ -1998,12 +2054,9 @@ fn visible_cables<V: Vision>(
             continue;
         };
         let column_of = pharmakos_sim::targeting::column_of;
-        let gap = pharmakos_sim::cable::first_gap(
-            world.voxels(),
-            SeatId::new(owner),
-            column_of(*from),
-            column_of(*to),
-        );
+        let run = [column_of(*from), column_of(*to)];
+        let laid_by = SeatId::new(owner);
+        let gap = pharmakos_sim::cable::first_gap(world.voxels(), laid_by, run[0], run[1]);
         // One the world holds no more is read off its run alone.
         let whole = match row {
             Some(at) => world.is_cable_whole(at),
@@ -2016,12 +2069,16 @@ fn visible_cables<V: Vision>(
         let first = view::voxel_of(*from);
         let (cut_at, shown) = match (whole, gap) {
             (true, None) => (None, Shown::Live),
-            (false, Some([x, y])) => {
-                let ground = view::voxel_of(world.standing_point([x, y, 0]));
-                let shown = reading.shown(None, ground, Height::PLACE, None);
-                let seen = shown != Shown::Hidden;
-                (seen.then_some(Voxel { x, y, z: first.z }), shown)
-            }
+            (false, Some(_)) => pharmakos_sim::cable::laid_columns(run[0], run[1])
+                .filter(|column| {
+                    !pharmakos_sim::cable::column_holds(world.voxels(), laid_by, *column)
+                })
+                .find_map(|[x, y]| {
+                    let ground = view::voxel_of(world.standing_point([x, y, 0]));
+                    let shown = reading.shown(None, ground, Height::PLACE, None);
+                    (shown != Shown::Hidden).then_some((Some(Voxel { x, y, z: first.z }), shown))
+                })
+                .unwrap_or((None, Shown::Hidden)),
             (true, Some(_)) | (false, None) => {
                 return Err(Error::internal(said!(
                     "the network reads a cable of seat {} as {} and its run says otherwise",

@@ -65,7 +65,10 @@
 //! told, topped with what it was told lies there, a wall from its footing.
 //! What waits its turn in the seat's queue is laid over it, since the seat has
 //! been told of it. The world's own byte there is read for one thing: the
-//! seat's own walls and cables are drawn as they stand, wherever they are.
+//! seat's own walls are drawn as they stand, wherever they are. Its own cable
+//! is drawn along the whole run of every cable that was once whole
+//! ([`ToldGround::cable`]), so a cut nobody saw shows no gap (M7's
+//! `sense1c-reads`).
 //!
 //! So a crater a scout saw is drawn from its report on, whether anybody still
 //! looks at it, and a second blast there that nobody saw is not. What only the
@@ -83,7 +86,7 @@ use pharmakos_sim::ground::{Column, SeatGround, ground_beside, made_or_filled};
 use pharmakos_sim::survey::{CELL_VOXELS, cell_of};
 use pharmakos_sim::tables::SeatId;
 use pharmakos_sim::voxels::{Material, VoxelStore};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pharmakos_sim::math::quantity::Tick;
 
@@ -239,6 +242,17 @@ pub struct Sight {
     pub key: u64,
 }
 
+/// What a seat was told of what lies in the ground: its columns, and its own
+/// cable.
+#[derive(Debug)]
+pub struct ToldGround<'a> {
+    /// Its columns.
+    pub ground: SeatGround<'a>,
+    /// Where it holds its own cable to lie, a height by column: the run of every
+    /// cable of its own that was once whole, however it stands now.
+    pub cable: BTreeMap<[i32; 2], i32>,
+}
+
 /// Which of the map's cells a viewer has seen (`gp.api.v1.SeenCells`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SeenCells {
@@ -273,6 +287,8 @@ struct ViewerState {
     /// How many times its sight has moved between two refreshes.
     sight_moves: u64,
     sight: Sight,
+    /// Where it held its own cable to lie ([`ToldGround::cable`]).
+    cable: BTreeMap<[i32; 2], i32>,
     /// Opaque handles, in the order this viewer first saw each thing.
     units: Vec<(u64, String)>,
     structures: Vec<(u64, String)>,
@@ -320,6 +336,7 @@ impl ViewerState {
                 unfogged: false,
                 key: 0,
             },
+            cable: BTreeMap::new(),
             units: Vec::new(),
             structures: Vec::new(),
             wrecks: Vec::new(),
@@ -715,9 +732,10 @@ impl ViewFeed {
     /// cursor, and only a chunk whose bytes really change for the viewer is
     /// stamped, so a write it cannot see changes nothing it is sent.
     ///
-    /// `ground` is what the viewer's seat was told of the ground, and the key
-    /// of `sight` covers it, so news of the ground is sent when it is told.
-    /// `None` for a spectator, and for a seat told nothing.
+    /// `told` is what the viewer's seat was told of the ground. The key of
+    /// `sight` covers its columns, and its cable is compared here, so news of
+    /// either is sent when it is told. `None` for a spectator, and for a seat
+    /// told nothing.
     ///
     /// # A sight change moves the viewer's own stamp
     ///
@@ -744,7 +762,7 @@ impl ViewFeed {
         sight: Sight,
         voxels: &VoxelStore,
         vision: &V,
-        ground: Option<&SeatGround<'_>>,
+        told: Option<&ToldGround<'_>>,
     ) -> Result<(), Error> {
         let index = slot_of(&mut self.viewers, viewer);
         let ViewFeed {
@@ -761,7 +779,12 @@ impl ViewFeed {
         // A viewer seeing this feed for the first time needs no new stamp: it
         // has no cursor yet, and its keyframe is stamped with whatever the feed
         // is on. A viewer whose sight *moved* does: see the note above.
-        if state.refreshed_at != 0 && state.sight != sight {
+        let moved = state.sight != sight
+            || match told {
+                Some(told) => state.cable != told.cable,
+                None => !state.cable.is_empty(),
+            };
+        if state.refreshed_at != 0 && moved {
             state.sight_moves = state.sight_moves.saturating_add(1);
         }
         let own = state.stamp(*seq);
@@ -774,7 +797,7 @@ impl ViewFeed {
                 .ok_or_else(|| unmapped(*chunk))?;
             ground_moved |= stamp > state.refreshed_at;
         }
-        let whole = state.sight != sight || state.refreshed_at == 0 || ground_moved;
+        let whole = moved || state.refreshed_at == 0 || ground_moved;
         let eyes = Eyes {
             seat: match viewer {
                 Viewer::Seat(seat) => Some(seat),
@@ -782,7 +805,7 @@ impl ViewFeed {
             },
             unfogged: sight.unfogged,
             vision,
-            ground,
+            told,
         };
         if whole {
             state.seen = Some(seen_cells(voxels, &eyes)?);
@@ -829,6 +852,12 @@ impl ViewFeed {
             }
         }
         state.sight = sight;
+        if moved {
+            state.cable = match told {
+                Some(told) => told.cable.clone(),
+                None => BTreeMap::new(),
+            };
+        }
         state.refreshed_at = *seq;
         Ok(())
     }
@@ -1897,14 +1926,14 @@ struct Eyes<'a, V: Vision> {
     vision: &'a V,
     /// What the seat was told of the ground; `None` for a spectator, and for a
     /// seat told nothing.
-    ground: Option<&'a SeatGround<'a>>,
+    told: Option<&'a ToldGround<'a>>,
 }
 
 impl<V: Vision> Eyes<'_, V> {
     /// The column at `(x, y)` as the seat was last told it stood, what waits
     /// its turn included; `None` for one it was told nothing of.
     fn told(&self, x: i32, y: i32) -> Option<Column> {
-        let ground = self.ground?;
+        let ground = &self.told?.ground;
         let column = ground.grid().column(x, y)?;
         ground
             .queued(column)
@@ -1944,7 +1973,7 @@ fn seen_cells<V: Vision>(voxels: &VoxelStore, eyes: &Eyes<'_, V>) -> Result<Seen
                 Some(seat) => {
                     let id = cell_of([x, y])
                         .ok_or_else(|| Error::internal("a cell of the map has no id"))?;
-                    eyes.ground.is_some_and(|ground| ground.has_seen(id))
+                    eyes.told.is_some_and(|told| told.ground.has_seen(id))
                         || eyes.vision.ground_shown_from(seat, x, y).is_some()
                 }
             };
@@ -2039,11 +2068,12 @@ fn entitled_bytes<V: Vision>(
         let stands = world.iter().skip(at).step_by(LAYER);
         for (z, (out, now)) in (oz..).zip(column.zip(stands)) {
             let (now, made) = (Material::from_raw(*now), Material::from_raw(*out));
-            let shown = if is_of(now, seat) {
-                // A seat's own wall and its own cable are its own, drawn to it
-                // wherever they stand (decisions-log items 361 (3) and 288):
-                // each is listed among its things, and would otherwise be
-                // drawn as the ground it was built on.
+            let shown = if is_wall_of(now, seat) {
+                // A seat's own wall is drawn to it wherever it stands
+                // (decisions-log item 361 (3)): it is listed among its things,
+                // and would otherwise be drawn as the ground it was built on.
+                now
+            } else if now.cable_of() == Some(seat) && shown_from.is_some() {
                 now
             } else {
                 match (shown_from, told) {
@@ -2058,12 +2088,43 @@ fn entitled_bytes<V: Vision>(
             *out = shown.raw();
         }
     }
+    draw_the_cable(&mut out, [ox, oy, oz], seat, eyes);
     Ok(chunk_rle::encode(&out))
 }
 
-/// Whether `material` is a wall `seat` built or a cable it laid.
-fn is_of(material: Material, seat: SeatId) -> bool {
-    material.wall_of().is_some_and(|(owner, _)| owner == seat) || material.cable_of() == Some(seat)
+/// Draw `seat`'s own cable into the chunk at `origin`, whose bytes are `out`,
+/// where the seat holds it to lie and does not see ([`ToldGround::cable`]).
+fn draw_the_cable<V: Vision>(
+    out: &mut [u8],
+    [ox, oy, oz]: [i32; 3],
+    seat: SeatId,
+    eyes: &Eyes<'_, V>,
+) {
+    let (Some(told), Some(cable), false) = (eyes.told, Material::cable(seat), eyes.unfogged) else {
+        return;
+    };
+    // A chunk's origin plus 31 is a voxel of the map: neither sum overflows.
+    for (offset, at) in (0_i32..).zip(0..LAYER) {
+        let (x, y) = (
+            ox.saturating_add(offset & 31),
+            oy.saturating_add(offset >> 5_i32),
+        );
+        let Some(z) = told.cable.get(&[x, y]) else {
+            continue;
+        };
+        if eyes.vision.ground_shown_from(seat, x, y).is_some() {
+            continue;
+        }
+        let lies = (oz..).zip(out.iter_mut().skip(at).step_by(LAYER));
+        for (_, voxel) in lies.filter(|(here, _)| here == z) {
+            *voxel = cable.raw();
+        }
+    }
+}
+
+/// Whether `material` is a wall `seat` built.
+fn is_wall_of(material: Material, seat: SeatId) -> bool {
+    material.wall_of().is_some_and(|(owner, _)| owner == seat)
 }
 
 /// The voxel at height `z` of a column `seat` was told stands as `told`, where
@@ -2071,17 +2132,21 @@ fn is_of(material: Material, seat: SeatId) -> bool {
 /// topped with what the seat was told lies there, and a wall from its footing.
 ///
 /// A fill is dirt, which is what drones raise ground with; only its top was
-/// told. A wall or a cable of the seat's own is drawn where it stands and
-/// nowhere else, so one it was told of is left out here.
+/// told. A cable of the seat's own that it was told lies bare is drawn as one,
+/// and one under the ground is [`draw_the_cable`]'s. A wall of its own is drawn where it stands and nowhere else, so one it was told of is
+/// left out here.
 fn as_told(told: Column, seat: SeatId, made: Material, z: i32) -> Material {
     let (top, footing) = (i32::from(told.top), i32::from(told.footing));
     let material = Material::from_raw(told.material);
-    let own = is_of(material, seat);
+    let own = is_wall_of(material, seat);
     // The footing is the top where there is no wall.
     if z > top || (own && z > footing) {
         return Material::AIR;
     }
     if !own && z > footing {
+        return material;
+    }
+    if z == top && material.cable_of() == Some(seat) {
         return material;
     }
     if !own && z == top {
@@ -2832,8 +2897,13 @@ mod tests {
         let mine = Material::cable(me).expect("a cable");
         assert_eq!(
             drawn(5, 5, mine),
-            [stone, stone, stone, dirt, air, air, air],
-            "and so is its cable"
+            [stone, stone, stone, mine, air, air, air],
+            "its cable is drawn where it was told it lies"
+        );
+        assert_eq!(
+            drawn(3, 3, cracked),
+            [stone, cracked, air, air, air, air, air],
+            "and not where it was told the ground is bare"
         );
         assert_eq!(drawn(-1, -1, air), [air; 7], "no ground at all");
     }

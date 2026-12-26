@@ -3358,7 +3358,7 @@ pub struct ResolvedRef {
     #[prost(message, repeated, tag="4")]
     pub candidates: ::prost::alloc::vec::Vec<FeatureCandidate>,
     /// How many features matched the filters before reachability was asked:
-    /// the recap's "3 matched, none reachable".
+    /// the recap's "3 matched, and your seat knew of no way to any".
     #[prost(uint32, tag="5")]
     pub matched: u32,
     /// Why it reads nothing, as the step failure the sim would answer, spelt as

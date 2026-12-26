@@ -91,6 +91,7 @@ pub mod holdfast;
 pub mod ids;
 pub mod interpreter;
 pub mod knowledge;
+pub mod known;
 mod layout;
 pub mod licence;
 pub mod mandate;

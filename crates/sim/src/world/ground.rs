@@ -173,7 +173,7 @@ impl World {
     }
 
     /// How the column `[x, y]` stands, as `seat` sees it.
-    fn true_column(&self, seat: SeatId, [x, y]: [i32; 2]) -> Column {
+    pub(super) fn true_column(&self, seat: SeatId, [x, y]: [i32; 2]) -> Column {
         let top = self
             .surface
             .node_of(x, y)
@@ -353,6 +353,7 @@ impl World {
         {
             if self.looks_at_the_ground_now(seat) && self.seat_is_in(seat) {
                 self.look_at_the_ground(seat);
+                self.commander_looks_at_features(seat);
             }
         }
     }
@@ -828,7 +829,7 @@ impl World {
 
     /// Where the unit in `row` is bound: a raider for what its Stake sends its
     /// force at, any other unit for where it walks.
-    fn bound_for(&self, row: usize) -> Option<[Fx; 3]> {
+    fn bound_for(&mut self, row: usize) -> Option<[Fx; 3]> {
         let raids = self.units.kinds().get(row) == Some(&UnitKind::Raider.id());
         let home = self.units.homes().get(row).copied();
         home.filter(|_| raids)

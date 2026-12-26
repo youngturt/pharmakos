@@ -84,7 +84,8 @@
 //!   sighting is due a re-check, chosen by the same selection and order as an
 //!   unexplored one ([`nearest_cell`]).
 //! * **The scan.** The scout walks to the nearest unexplored cell of its
-//!   beacon's probe areas, ties to the lowest cell: to the cell's scan column,
+//!   beacon's probe areas, the one it reaches soonest over the ground its seat
+//!   knows, ties to the lowest cell: to the cell's scan column,
 //!   when that column is ground the scout can reach (the router's own
 //!   connectivity oracle), so a scan never sends a scout to a column it cannot
 //!   stand on. Which cells are explored it asks of its own marks and its
@@ -181,6 +182,8 @@ use crate::knowledge::{AssetId, AssetKind, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::Ms;
 use crate::pathing::estimate::{PastTicks, ServedWalk, WalkError, ticks_of, walk_cost_in};
+use crate::pathing::route::Surcharge;
+use crate::pathing::soonest::take_soonest;
 use crate::pathing::surface::Node;
 use crate::pathing::{Speed, ticks_for_cost};
 use crate::picture::{Glimpse, Holder, Look, Strike, Word, Wrote};
@@ -722,7 +725,11 @@ pub(crate) fn report_surveyed(
     (stake, scout): (Option<BeaconId>, Option<UnitId>),
 ) {
     let known = Known { seat, scout: None };
-    if nearest_cell(world, known, home, here, Pick::Unexplored, &|_| true).is_none() {
+    let mut left = false;
+    each_cell(world, known, home, here, Pick::Unexplored, &mut |_, _| {
+        left = true;
+    });
+    if !left {
         world.emit_surveyed((seat, home), (stake, scout));
     }
 }
@@ -873,31 +880,65 @@ fn cell_due(world: &World, explored: u32, now: u32) -> bool {
     now.saturating_sub(explored) > window
 }
 
-/// The nearest cell of `home`'s probe areas that `pick` admits for `known` and a
-/// scout at `here` can reach, with the point it walks to, ties to the lowest
-/// cell; `open` refuses a point the caller will not send it to.
+/// Where the scout in unit row `row`, of `seat` and `home` and standing at
+/// `here`, scans next: of the cells of `home`'s probe areas that `pick` admits
+/// for it, the one whose scan column it walks to soonest over the ground its
+/// seat knows, ties to the lowest cell ([`crate::targeting::soonest`]). Never
+/// under one of `threats`, nor a cell another scout has for its own
+/// ([`claimed`]).
 ///
 /// One selection and one order for both picks (S3's `pred`, the main
-/// session's ruling on decision 7's tie-break): a due cell is chosen exactly
-/// as an unexplored one is, by squared distance from the scout to the point
-/// it would scan from, ties to the lowest cell id. Decision 7 adds no rule of
-/// its own beyond which cells are candidates.
-fn nearest_cell(
-    world: &World,
-    known: Known,
-    home: BeaconId,
+/// session's ruling on decision 7's tie-break): decision 7 adds no rule of its
+/// own beyond which cells are candidates.
+fn nearest_cell<M: crate::seams::Meter + ?Sized>(
+    world: &mut World,
+    ((seat, home), row): ((SeatId, BeaconId), usize),
     here: [Fx; 3],
     pick: Pick,
-    open: &dyn Fn([Fx; 3]) -> bool,
-) -> Option<(u32, [Fx; 3])> {
-    let mut best: Option<(Sq, u32, [Fx; 3])> = None;
-    each_cell(world, known, home, here, pick, &mut |cell, point| {
-        let distance = Sq::between(here, point);
-        if best.is_none_or(|(bd, bc, _)| (distance, cell) < (bd, bc)) && open(point) {
-            best = Some((distance, cell, point));
+    threats: &[([Fx; 3], Sq)],
+    meter: &M,
+) -> Option<[Fx; 3]> {
+    let known = Known {
+        seat,
+        scout: Some(row),
+    };
+    world.with_scratch(|world, scratch| {
+        let graph = world.graph(seat)?;
+        let [x, y] = column_of(here);
+        let start = graph.surface.node_of(x, y)?;
+        let before = crate::targeting::popped(scratch);
+        scratch.clear_places();
+        each_cell(world, known, home, here, pick, &mut |cell, point| {
+            let [x, y] = column_of(point);
+            if !threatened(threats, point)
+                && let Some(node) = graph.surface.node_of(x, y)
+            {
+                scratch.add_place(&graph, start, node, (u64::from(cell), cell));
+            }
+        });
+        let point = |cell: u32| {
+            scan_column(world, home, cell).map(|[x, y]| world.standing_point([x, y, 0]))
+        };
+        let open = |cell: &u32| point(*cell).is_some_and(|at| !claimed(world, home, row, at));
+        // Whether a cell is claimed reads the seat's scouts, so it is asked of
+        // the first cell alone, and of them all only where that one is: a
+        // second search is the most this takes.
+        let mut first = take_soonest(&graph, Surcharge::NONE, scratch, start);
+        if first.is_some_and(|cell| !open(&cell)) {
+            scratch.keep_places(|cell| open(&cell));
+            first = take_soonest(&graph, Surcharge::NONE, scratch, start);
         }
-    });
-    best.map(|(_, cell, point)| (cell, point))
+        let to = first.and_then(point);
+        meter.measured(crate::targeting::popped_since(before, scratch));
+        to
+    })
+}
+
+/// Whether `point` stands within the reach of one of `threats`.
+fn threatened(threats: &[([Fx; 3], Sq)], point: [Fx; 3]) -> bool {
+    threats
+        .iter()
+        .any(|(at, reach)| Sq::between(*at, point) <= *reach)
 }
 
 /// Each cell of `home`'s probe areas that `pick` admits for `known` and a
@@ -1586,7 +1627,7 @@ const SEAT_ROOM: usize = 3 * 64;
 /// drops more distinct assets than it can remember at once) the scratch
 /// counts each miss (`Scratch::survey_drops_unlogged`), and names no reason
 /// the memory can no longer vouch for ([`Memory::missed`]).
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Memory {
     /// The first tick of the Push this memory is for.
     push: Option<u32>,
@@ -2771,11 +2812,6 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
                 || (first.ripe && (last_minute || !has_scan(world, seat, row, threats)))
                 || !list_leaves_time(world, lists, row, &order, len, meter)
         });
-        let threatened = |point: [Fx; 3]| {
-            threats
-                .iter()
-                .any(|(at, reach)| Sq::between(*at, point) <= *reach)
-        };
         // A gun over the cell it walks to: it has looked at the cell,
         // whether it scans on or turns home.
         let known = Known {
@@ -2783,7 +2819,7 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
             scout: Some(row),
         };
         if let Some((cell, point)) = scan_walk(world, known, home, here, to)
-            && threatened(point)
+            && threatened(threats, point)
         {
             looked_from_afar(world, (seat, home), row, here, cell);
         }
@@ -2811,10 +2847,9 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
         let target = if leaves {
             head
         } else {
-            let open = |point: [Fx; 3]| !threatened(point) && !claimed(world, home, row, point);
-            nearest_cell(world, known, home, here, Pick::Unexplored, &open)
-                .or_else(|| nearest_cell(world, known, home, here, Pick::Due, &open))
-                .map(|(_, point)| point)
+            let scout = ((seat, home), row);
+            nearest_cell(world, scout, here, Pick::Unexplored, threats, meter)
+                .or_else(|| nearest_cell(world, scout, here, Pick::Due, threats, meter))
         };
         match target {
             // Arrived (on the map, whatever the heights): park, so the end of
@@ -3068,17 +3103,22 @@ fn has_scan(world: &World, seat: SeatId, row: usize, threats: &[([Fx; 3], Sq)]) 
     ) else {
         return false;
     };
-    let open = |point: [Fx; 3]| {
-        !threats
-            .iter()
-            .any(|(at, reach)| Sq::between(*at, point) <= *reach)
-            && !claimed(world, home, row, point)
-    };
     let known = Known {
         seat,
         scout: Some(row),
     };
-    nearest_cell(world, known, home, here, Pick::Unexplored, &open).is_some()
+    let mut open = false;
+    each_cell(
+        world,
+        known,
+        home,
+        here,
+        Pick::Unexplored,
+        &mut |_, point| {
+            open = open || (!threatened(threats, point) && !claimed(world, home, row, point));
+        },
+    );
+    open
 }
 
 /// The ticks a scout of `seat` takes, at the latest, on the walk the router
@@ -5177,7 +5217,8 @@ mod tests {
     /// One decision of one scout with one due sighting, its counted work
     /// tallied by hand from the loops it runs (as `dunit`'s
     /// `decision_units_equal_the_primitive_steps_counted` tallies a resolve):
-    /// the rows, and apart from them the pops of the served legs it prices.
+    /// the rows, and apart from them the pops of the served legs it prices and
+    /// of the search for the cell it scans next.
     #[test]
     fn the_scouts_decision_counts_exactly_the_rows_it_reads_and_the_pops() {
         for pricing in [false, true] {
@@ -5247,12 +5288,11 @@ mod tests {
             assert_eq!(
                 meter.measured.get(),
                 after - before,
-                "pricing {pricing}: the pops of the legs priced"
+                "pricing {pricing}: the pops of the legs priced and of the scan's search"
             );
-            assert_eq!(
+            assert!(
                 meter.measured.get() > 0,
-                pricing,
-                "pops are counted on a pricing decision alone"
+                "pricing {pricing}: the search for its next cell is counted"
             );
         }
     }

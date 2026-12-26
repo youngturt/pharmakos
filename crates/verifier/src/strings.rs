@@ -956,8 +956,8 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "W0704",
-        message: "{what} matches nothing on the map right now: {why}.",
-        beginner: "Unless the map changes before this step starts, it finds nothing and fails.",
+        message: "{what} matches nothing you know of right now: {why}.",
+        beginner: "Unless you learn of one before this step starts, it finds nothing and fails.",
     },
     Text {
         code: "W0705",
@@ -983,16 +983,17 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "W0708",
         message: "{what}, and the reach window is {max} ms; with no seat named, the Attack \
-                  hunts the enemy commander seen within it nearest its staging point when its \
-                  force is ready to launch, and the force waits until there is one.",
+                  hunts, of the enemy commanders seen within it, the one its force walks to \
+                  soonest from its staging point when it is ready to launch, and the force waits \
+                  until there is one.",
         beginner: "This Attack beacon's raiders wait until your side has recently seen an enemy \
                    commander, then hunt the nearest one. Scouts help them find one sooner.",
     },
     Text {
         code: "W0709",
-        message: "{what}; the Attack raids the enemy beacon the seat knows of nearest its \
-                  staging point when its force is ready to launch, and the force waits until \
-                  there is one.",
+        message: "{what}; the Attack raids, of the enemy beacons the seat knows of, the one its \
+                  force walks to soonest from its staging point when it is ready to launch, and \
+                  the force waits until there is one.",
         beginner: "This Attack beacon's raiders wait until your side has seen an enemy beacon, \
                    then raid the nearest one it knows of. Scouts help them find one sooner.",
     },
@@ -1792,11 +1793,11 @@ pub const PICK_NEAREST_UNCOVERED_VENT: &str = "the nearest vent you do not cover
 /// A seam pick under UNCOVERED.
 pub const PICK_NEAREST_UNCOVERED_SEAM: &str = "the nearest seam you do not cover";
 /// W0704's reason when no feature of the kind is live.
-pub const WHY_NONE_LIVE: &str = "none of that kind is live";
-/// W0704's reason when every live one lies inside one of the seat's spheres.
-pub const WHY_ALL_COVERED: &str = "every live one is inside one of your spheres";
+pub const WHY_NONE_LIVE: &str = "you know of none of that kind that is still open";
+/// W0704's reason when every open one lies inside one of the seat's spheres.
+pub const WHY_ALL_COVERED: &str = "every open one you know of is inside one of your spheres";
 /// W0704's reason for a name whose feature is lost.
-pub const WHY_LOST: &str = "it is lost";
+pub const WHY_LOST: &str = "you were told it is lost";
 /// E0422's `{what}` for a column a `place_beacon` of this playbook puts a
 /// beacon on, if its step runs: said as what would be, since the step may
 /// fail or its handler never fire.

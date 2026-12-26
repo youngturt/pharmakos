@@ -26,7 +26,7 @@ use pharmakos_proto::gp::v1::build_target::Line as WireLine;
 use pharmakos_sim::math::quantity::Ms;
 use pharmakos_sim::runner::MatchSettings;
 use pharmakos_sim::snapshot::Snapshot;
-use pharmakos_sim::study::Line;
+use pharmakos_sim::study::{Line, StakeStanding};
 use pharmakos_sim::tables::SeatId;
 use pharmakos_sim::world::WorldConfig;
 use support::{FIRST_LULL_MS, SEED, SEGMENT_MS, call, canonical_answer, result, rules, seat_token};
@@ -52,6 +52,15 @@ fn core_id(snapshot: &Snapshot) -> u32 {
         .find(|(_, seat)| **seat == 0)
         .map(|(id, _)| *id)
         .expect("seat 0's core")
+}
+
+/// Seat 0's core has run `ticks` ticks online, and has told its seat so.
+fn runs(snapshot: &mut Snapshot, core: u32, ticks: u64, standing: StakeStanding) {
+    let row = snapshot.beacon_id.iter().position(|id| *id == core);
+    let row = row.expect("the core's row");
+    snapshot.study_stake = vec![(0, core, ticks, 0)];
+    snapshot.beacon_told_run[row] = ticks;
+    snapshot.beacon_told_standing[row] = standing.id();
 }
 
 /// A two-seat match in its opening Lull, resumed from its own frozen
@@ -120,7 +129,7 @@ fn a_seats_study_is_told_to_it_by_the_sims_own_arithmetic() {
         core = core_id(snapshot);
         // A run is no longer than the match has been.
         snapshot.tick = 12_000;
-        snapshot.study_stake = vec![(0, core, 1_200, 0)];
+        runs(snapshot, core, 1_200, StakeStanding::Online);
         snapshot.study_bench = vec![(0, core, Line::Judgement.id(), KEPT, LOOSE)];
         snapshot.study_line = vec![(0, Line::Judgement.id(), 0, BANKED, ENTERED)];
     });
@@ -280,7 +289,7 @@ fn a_stake_in_doubt_is_paced_from_a_scan_and_named() {
         snapshot.beacon_in_doubt[row.expect("the core's row")] = 1;
         // A run is no longer than the match has been.
         snapshot.tick = 12_000;
-        snapshot.study_stake = vec![(0, core, 9_600, 0)];
+        runs(snapshot, core, 9_600, StakeStanding::Offline);
         snapshot.study_bench = vec![(0, core, Line::Judgement.id(), KEPT, 0)];
     });
     let study = briefing(&mut surface, 0).study;

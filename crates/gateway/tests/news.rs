@@ -26,11 +26,13 @@ use pharmakos_gateway::surface::Surface;
 use pharmakos_gateway::surface::last_push::LastPush;
 use pharmakos_gateway::token::Token;
 use pharmakos_proto::gp::api::v1::{
-    Event as Line, GetRecapResponse, GetSegmentFeedResponse, GetViewResponse, RememberedContact,
+    Event as Line, GetBriefingResponse, GetRecapResponse, GetSegmentFeedResponse, GetViewResponse,
+    RememberedContact,
 };
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
 use pharmakos_sim::attack::{Aim, AttackSettings, Phase};
+use pharmakos_sim::audit::{final_audit, line_of};
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::events::{CardSkipped, Event, EventKind, KillingShot};
 use pharmakos_sim::holdfast::{Grade, Press};
@@ -63,6 +65,13 @@ const FAR: i32 = 60;
 /// Where the reader's Stake in the field stands: past the core's sphere, near
 /// enough that a tick lays its cable.
 const POST: i32 = 34;
+
+/// A Push long enough for a scout to bring word of a Stake and a force to go
+/// there and back.
+const RAID_PUSH_MS: i32 = 120_000;
+
+/// When a force leaves for an enemy Stake its own Stake is told of meanwhile.
+const SCOUTED_MS: i32 = 25_000;
 
 /// Half way there, where its cable is dug out: inside the core's sphere.
 const HALF_WAY: i32 = 17;
@@ -334,6 +343,31 @@ fn recap(surface: &mut Surface, token: &Token) -> GetRecapResponse {
 fn kills(surface: &mut Surface, token: &Token) -> (u32, i32) {
     let tally = recap(surface, token).tally.expect("a tally");
     (tally.kills, tally.value_destroyed_dollars)
+}
+
+/// Seat 0's displayed score but for its `$`, which is always as it stands, and
+/// its rank.
+fn placed(surface: &mut Surface, token: &Token) -> (i64, u32) {
+    let answer = result(&call(surface, token, "get_briefing", "{}"), "get_briefing");
+    let standing = pharmakos_proto::json::decode_json::<GetBriefingResponse>(
+        &support::canonical_answer("gp.api.v1.GetBriefingResponse", &answer),
+    )
+    .expect("the schema's own message")
+    .standing
+    .expect("a standing");
+    let dollars = world_of(surface).treasury(ME).raw();
+    (i64::from(standing.score) - dollars, standing.rank)
+}
+
+/// [`placed`], as the final audit has it now.
+fn audited(surface: &Surface) -> (i64, u32) {
+    let world = world_of(surface);
+    let audit = final_audit(world);
+    let score = line_of(world, ME).score.raw() - world.treasury(ME).raw();
+    (
+        score,
+        audit.rank_of(ME).expect("a sum").expect("a rank").get(),
+    )
 }
 
 fn marks(surface: &mut Surface, token: &Token) -> Vec<Line> {
@@ -722,6 +756,67 @@ fn a_cut_off_stakes_doubt_is_told_with_the_mark_that_left_it() {
     assert_eq!(told(&mut surface), (1, true), "in the Lull");
 }
 
+/// Everything seat 0 has out of touch falls, and the gun's kill before it: the
+/// final audit moves, and drops the seat's rank.
+fn lose_the_post(surface: &mut Surface, scene: &Scene) {
+    let before = audited(surface);
+    assert_eq!(before.1, 1, "a Stake and a gun ahead");
+    shoot(surface, scene);
+    strike(surface, DamageTarget::Unit(scene.drone), THEM, None);
+    strike(surface, DamageTarget::Beacon(scene.post), THEM, None);
+    let now = audited(surface);
+    assert!(now.0 < before.0 && now.1 == 2, "{before:?} to {now:?}");
+}
+
+/// A seat's own score and rank in a Push are as it was last told (item 383
+/// (14)): a kill, a loss and a fallen Stake that no machine brought word of move
+/// neither, while the Push plays and in its recap; one its core sees moves its
+/// score at once.
+#[test]
+fn a_loss_nobody_told_of_moves_neither_score_nor_rank() {
+    let (surface, scene) = a_cut_off_gun(SHORT_PUSH_MS);
+    let mut seen = None;
+    let mut surface = edited_from(&surface, SHORT_PUSH_MS, |world| {
+        let home = core(world, ME);
+        seen = Some(unit(world, home, UnitKind::RepairDrone, (4, 0)));
+    });
+    let token = seat_token(&mut surface, 0);
+    let lull = placed(&mut surface, &token);
+    assert_eq!(lull, audited(&surface), "a Lull's is the audit's");
+    begin(&mut surface);
+    step(&mut surface, 1);
+    let opened = placed(&mut surface, &token);
+    lose_the_post(&mut surface, &scene);
+    assert_eq!(placed(&mut surface, &token), opened, "in the Push");
+    let seen = seen.expect("a drone at the core");
+    strike(&mut surface, DamageTarget::Unit(seen), THEM, None);
+    let told = placed(&mut surface, &token);
+    assert!(told.0 < opened.0, "its core saw that one: {told:?}");
+    assert_eq!(told.1, opened.1, "and the other seat's score is the Lull's");
+    // What the core makes since is told and audited alike.
+    let untold = told.0 - audited(&surface).0;
+    to_the_recap(&mut surface);
+    let recap = placed(&mut surface, &token);
+    assert_eq!(recap.0 - audited(&surface).0, untold, "in the recap");
+    assert_eq!(recap.1, told.1);
+}
+
+/// The Lull settles them: the seat knows its own again, and its place among the
+/// others.
+#[test]
+fn the_lull_settles_them() {
+    let (mut surface, scene) = a_cut_off_gun(SHORT_PUSH_MS);
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    step(&mut surface, 1);
+    lose_the_post(&mut surface, &scene);
+    to_the_recap(&mut surface);
+    assert_ne!(placed(&mut surface, &token), audited(&surface));
+    assert!(surface.end_recap().expect("the recap ends"));
+    surface.open_lull().expect("the next Lull");
+    assert_eq!(placed(&mut surface, &token), audited(&surface));
+}
+
 /// What a Stake knew of the enemy falls with it, where nothing else of the
 /// seat's knew it (item 337 (2)).
 #[test]
@@ -761,12 +856,9 @@ fn an_attack(segment_ms: i32, force: u32) -> (Surface, Attack) {
     let surface = edited(segment_ms, |world| {
         let post = a_joined_post(world, MandateKind::Attack);
         let theirs = stake(world, THEM, (POST + FAR, 0), MandateKind::Build);
-        // The post knows the Stake by a scout that saw it.
-        let scout = unit(world, post, UnitKind::Scout, (POST + FAR - 6, 0));
-        steps(world, 6);
-        let home = out(world, POST, -2);
-        assert!(world.place_unit_directly(scout, home));
-        steps(world, 6);
+        // The post learns of the Stake from a scout that sees it as the Push
+        // opens and walks home, before the force is due to leave.
+        unit(world, post, UnitKind::Scout, (POST + 34, 0));
         let raiders = (0..force)
             .map(|at| {
                 let aside = i32::try_from(at).expect("a few") * 2;
@@ -775,7 +867,7 @@ fn an_attack(segment_ms: i32, force: u32) -> (Surface, Attack) {
             .collect();
         let settings = AttackSettings {
             aim: Aim::Beacon(theirs),
-            force_size: Some(force),
+            launch_ms: Some(SCOUTED_MS),
             waves: 1,
             ..AttackSettings::default()
         };
@@ -826,7 +918,7 @@ fn launched(surface: &mut Surface, scene: &Attack) {
 /// it came to.
 #[test]
 fn an_attack_that_ended_afar_is_told_when_the_force_is_home() {
-    let (mut surface, scene) = an_attack(LONG_PUSH_MS, 2);
+    let (mut surface, scene) = an_attack(RAID_PUSH_MS, 2);
     let token = seat_token(&mut surface, 0);
     begin(&mut surface);
     launched(&mut surface, &scene);
@@ -858,7 +950,7 @@ fn an_attack_that_ended_afar_is_told_when_the_force_is_home() {
 /// seat's own state, told in the Lull, and where its target was is not.
 #[test]
 fn a_force_wiped_out_is_told_at_the_lull_and_not_where_its_target_was() {
-    let (mut surface, scene) = an_attack(LONG_PUSH_MS, 2);
+    let (mut surface, scene) = an_attack(RAID_PUSH_MS, 2);
     let token = seat_token(&mut surface, 0);
     begin(&mut surface);
     launched(&mut surface, &scene);
@@ -1226,7 +1318,7 @@ fn lines_past_a_seats_room_are_let_go_and_counted() {
 /// to, on the first line of it alone.
 #[test]
 fn a_homecoming_is_one_caption_and_names_its_stake() {
-    let (surface, scene) = an_attack(LONG_PUSH_MS, 1);
+    let (surface, scene) = an_attack(RAID_PUSH_MS, 1);
     let mut surface = surface.with_preset(Preset::Custom, Some(ME));
     let token = seat_token(&mut surface, 0);
     begin(&mut surface);

@@ -944,17 +944,16 @@ impl Surface {
     /// `compose_wall_box`: a wall's Build target from two map clicks (S3's
     /// `fixq`, item 4). The box spans the two corners' columns; its floor is
     /// the lowest ground under walls among them and its top the highest plus
-    /// the rules' `materials.wall_min_height_voxels`, read with the sim's own
-    /// [`pharmakos_sim::site::ground_under_walls`], and the box is then judged
-    /// by the sim's own [`pharmakos_sim::site::check_wall`] against the
-    /// beacon's sphere, so the answer is a box the row commits, or a refusal
-    /// in words. Its anchor is the box's lowest corner.
+    /// the rules' `materials.wall_min_height_voxels`, read as the seat was last
+    /// told the ground ([`pharmakos_sim::world::World::column_told`]), and the
+    /// box is then judged by the sim's own [`pharmakos_sim::site::check_wall`]
+    /// against that ground and the beacon's sphere, so the answer is a box the
+    /// row commits as far as the seat knows, or a refusal in words. Its anchor
+    /// is the box's lowest corner.
     ///
     /// **Only in a Lull**, as `estimate_route`: the hosted world is the frozen
-    /// planning world only then, and the read is the TRUE ground there (fog
-    /// over terrain is S4's, decisions-log item 168 (10)), as
-    /// `get_map_summary`'s travel is. It reveals no ground the client's own
-    /// view could not show. **Own beacons only**: another seat's beacon, a
+    /// planning world only then. A column dug or walled out of the seat's sight
+    /// moves no answer. **Own beacons only**: another seat's beacon, a
     /// foreign handle and an unknown name answer one `NOT_FOUND` alike. Nothing
     /// is stepped.
     ///
@@ -1023,7 +1022,7 @@ impl Surface {
                 Error::internal(said!("the beacon table has no position in row {}", row))
             })?;
         let height = i32::from(host.rules().site().wall_min_height_voxels);
-        let wall = sized_wall(world, beacon, centre, corner_a, corner_b, height)?;
+        let wall = sized_wall(world, (seat, beacon), centre, corner_a, corner_b, height)?;
         Ok(wall_target_json(blueprint, &wall))
     }
 
@@ -1032,9 +1031,9 @@ impl Surface {
     /// voxel a structure stands in on the clicked column, the sim's own
     /// [`pharmakos_sim::site::point_anchor`]: the voxel over the column's
     /// ground under any wall, the ground [`Surface::compose_wall_box`] reads,
-    /// inside the beacon's sphere by the Build mandate's own test, and air.
-    /// So the answer is a target the Build mandate builds as the world
-    /// stands, or a refusal in words. The sim takes a target's voxel as it is
+    /// inside the beacon's sphere by the Build mandate's own test, and clear of
+    /// any wall the seat knows of. So the answer is a target the Build mandate
+    /// builds as far as the seat knows, or a refusal in words. The sim takes a target's voxel as it is
     /// written and does not move it to the ground, so a seat that does not
     /// draw the map (the built-in operator, an agent's) has no other way to
     /// name one.
@@ -1043,9 +1042,8 @@ impl Surface {
     /// [`Surface::compose_wall_box`] is and for its reasons. It does not say
     /// whether a structure or a beacon already stands on the column: that is
     /// the Push's to find, and saying it would tell a seat of a structure it
-    /// may not see. A wall on the column's ground is said, and only of a
-    /// voxel inside the beacon's sphere, which the seat sees. Nothing is
-    /// stepped.
+    /// may not see. A wall is said only where the seat was told of one. Nothing
+    /// is stepped.
     ///
     /// # Errors
     ///
@@ -2226,8 +2224,9 @@ fn point_target_json(blueprint: &str, anchor: [i32; 3], rotation: i64) -> Json {
 }
 
 /// A wall's box sized over the columns between `corner_a` and `corner_b`
-/// (`compose_wall_box`): floor the lowest ground under walls, top the highest
-/// plus `height`, then judged by the sim's own wall check against `beacon`'s
+/// (`compose_wall_box`): floor the lowest ground under walls that `seat` knows
+/// of, top the highest plus `height`, then judged by the sim's own wall check
+/// against that ground and `beacon`'s
 /// sphere, whose centre is `centre`. The work is bounded by the sphere before
 /// a column is read.
 ///
@@ -2237,7 +2236,10 @@ fn point_target_json(blueprint: &str, anchor: [i32; 3], rotation: i64) -> Json {
 /// ground here.
 fn sized_wall(
     world: &pharmakos_sim::world::World,
-    beacon: pharmakos_sim::tables::BeaconId,
+    (seat, beacon): (
+        pharmakos_sim::tables::SeatId,
+        pharmakos_sim::tables::BeaconId,
+    ),
     centre: [pharmakos_sim::math::fixed::Fx; 3],
     corner_a: [i32; 3],
     corner_b: [i32; 3],
@@ -2278,13 +2280,16 @@ fn sized_wall(
     for y in low[1]..=high[1] {
         for x in low[0]..=high[0] {
             grounds.push(
-                pharmakos_sim::site::ground_under_walls(world, x, y).ok_or_else(|| {
-                    Error::invalid(said!(
-                        "no ground here: column {}, {} is off the map or holds no ground",
-                        x,
-                        y
-                    ))
-                })?,
+                world
+                    .column_told(seat, x, y)
+                    .ok_or_else(|| {
+                        Error::invalid(said!(
+                            "no ground here: column {}, {} is off the map or holds no ground",
+                            x,
+                            y
+                        ))
+                    })
+                    .map(|column| i32::from(column.footing))?,
             );
         }
     }
@@ -2300,13 +2305,16 @@ fn sized_wall(
         top: i16::try_from(top)
             .map_err(|_| Error::invalid(crate::strings::WALL_BOX_OFF_THE_MAP))?,
     };
-    pharmakos_sim::site::check_wall(world, beacon, wall, &()).map_err(|refused| match refused {
-        pharmakos_sim::site::WallRefused::OutsideSphere => outside(),
-        pharmakos_sim::site::WallRefused::OffTheGround
-        | pharmakos_sim::site::WallRefused::TooLow => Error::internal(said!(
-            "a box sized to the ground was refused by the ground's own check"
-        )),
-    })?;
+    let eyes = pharmakos_sim::picture::Holder::Seat(seat);
+    pharmakos_sim::site::check_wall(world, beacon, wall, eyes, &()).map_err(
+        |refused| match refused {
+            pharmakos_sim::site::WallRefused::OutsideSphere => outside(),
+            pharmakos_sim::site::WallRefused::OffTheGround
+            | pharmakos_sim::site::WallRefused::TooLow => Error::internal(said!(
+                "a box sized to the ground was refused by the ground's own check"
+            )),
+        },
+    )?;
     Ok(SizedWall {
         low,
         high,

@@ -54,21 +54,19 @@
 //!   seat sees inside the beacon's sphere (decision 12).
 //! * `weakest` — lowest hit points as a whole percentage, the beacon's own and
 //!   not its structures'.
-//! * `nearest` — least travel from the commander, measured as the **octile
-//!   ground distance** at `locomotion.step_cost_cardinal` and
-//!   `step_cost_diagonal`. That is the metric item 90's spawn-distance rule
-//!   uses and it is a lower bound on any walked path. The abstract estimator
-//!   ([`crate::pathing::estimate`]) would be exact, and it is deliberately not
-//!   used here: it costs a graph search per selector inside a tick phase and
-//!   takes a mutable borrow of the search scratch. A selector picks a beacon,
-//!   and the ordering of a handful of own beacons by a lower bound is the same
-//!   ordering in every case the skeleton can produce.
+//! * `nearest` — the beacon the commander walks to soonest over the ground its
+//!   seat knows ([`crate::targeting`], "Nearest"), what a `move` at
+//!   `AVOID_KNOWN_THREATS` pays included. A beacon the seat knows of no way to
+//!   is skipped, and where there is none the selector picks nothing.
 
 use crate::interpreter::{BeaconSpec, Cond, Filter, Freshness, Near};
 use crate::knowledge::AssetKind;
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::Hp;
 use crate::math::quantity::{Ms, Tick};
+use crate::pathing::graph::Graph;
+use crate::pathing::route::Surcharge;
+use crate::pathing::search::{Misfit, Scratch};
 use crate::rules::RulesTable;
 use crate::sight::{Seer, Target};
 use crate::snapshot::Snapshot;
@@ -105,6 +103,35 @@ pub(crate) fn pinned_row(world: &crate::world::World, beacon: BeaconId) -> Optio
             None
         }
         Err(crate::ids::RefError::Id(_) | crate::ids::RefError::NoSuchRow) => None,
+    }
+}
+
+/// What a `nearest` prices its walks by: the ground the seat knows, what the
+/// step in hand pays to keep clear of known threats, and the search's room.
+#[derive(Debug)]
+pub(crate) struct Walks<'a> {
+    graph: Graph<'a>,
+    surcharge: Surcharge<'a>,
+    scratch: &'a mut Scratch,
+}
+
+impl<'a> Walks<'a> {
+    /// `seat`'s, with no surcharge; `None` for a seat the match has not got.
+    pub(crate) fn of(
+        world: &'a World,
+        seat: SeatId,
+        scratch: &'a mut Scratch,
+    ) -> Option<Walks<'a>> {
+        Some(Walks {
+            graph: world.graph(seat)?,
+            surcharge: Surcharge::NONE,
+            scratch,
+        })
+    }
+
+    /// These, for a step that pays `surcharge`.
+    pub(crate) const fn paying(self, surcharge: Surcharge<'a>) -> Walks<'a> {
+        Walks { surcharge, ..self }
     }
 }
 
@@ -262,22 +289,22 @@ fn percent(value: i64, total: i64) -> i64 {
 /// 5): charged to the view's meter, the deciding seat's tally that
 /// `phase_decision` hands down (unhashed, and held by no world), as it is
 /// reached, so a short-circuited `all` or `any` counts only what it read.
-pub(crate) fn evaluate(view: &View<'_>, condition: &Cond) -> bool {
+pub(crate) fn evaluate(view: &View<'_>, walks: &mut Walks<'_>, condition: &Cond) -> bool {
     view.meter.rows(1);
     match condition {
-        Cond::All(items) => items.iter().all(|item| evaluate(view, item)),
-        Cond::Any(items) => items.iter().any(|item| evaluate(view, item)),
-        Cond::Not(item) => !evaluate(view, item),
+        Cond::All(items) => items.iter().all(|item| evaluate(view, walks, item)),
+        Cond::Any(items) => items.iter().any(|item| evaluate(view, walks, item)),
+        Cond::Not(item) => !evaluate(view, walks, item),
         Cond::CmdrHpPct(cmp, right) => cmp.holds(view.commander_hp_pct(), *right),
         Cond::CmdrTookDamageWithin(ms) => took_damage_within(view, *ms),
         Cond::SegmentElapsed(cmp, right) => cmp.holds(view.segment_elapsed_ms(), *right),
-        Cond::BeaconHpPct(spec, cmp, right) => resolve_beacon(view, *spec)
+        Cond::BeaconHpPct(spec, cmp, right) => resolve_beacon(view, walks, *spec)
             .and_then(|beacon| view.beacon_row(beacon))
             .is_some_and(|row| cmp.holds(view.beacon_hp_pct(row), *right)),
-        Cond::BeaconUnderAttack(spec, within_ms) => resolve_beacon(view, *spec)
+        Cond::BeaconUnderAttack(spec, within_ms) => resolve_beacon(view, walks, *spec)
             .and_then(|beacon| view.beacon_row(beacon))
             .is_some_and(|row| under_attack(view.world, row, *within_ms)),
-        Cond::BeaconPowered(spec, powered) => resolve_beacon(view, *spec)
+        Cond::BeaconPowered(spec, powered) => resolve_beacon(view, walks, *spec)
             .and_then(|beacon| view.beacon_row(beacon))
             .is_some_and(|row| {
                 let dormant = view
@@ -302,17 +329,16 @@ pub(crate) fn evaluate(view: &View<'_>, condition: &Cond) -> bool {
         }
         // S3's predicates (task `pred`). A beacon predicate whose selector
         // resolves to nothing is false, as `beacon_hp_pct`'s is.
-        Cond::BeaconUnitsByRole(spec, kind, cmp, right) => resolve_beacon(view, *spec)
+        Cond::BeaconUnitsByRole(spec, kind, cmp, right) => resolve_beacon(view, walks, *spec)
             .is_some_and(|beacon| cmp.holds(units_by_role(view, beacon, *kind), *right)),
-        Cond::BeaconMandate(spec, mandate) => resolve_beacon(view, *spec)
+        Cond::BeaconMandate(spec, mandate) => resolve_beacon(view, walks, *spec)
             .and_then(|beacon| view.beacon_row(beacon))
             .is_some_and(|row| view.row_mandate(row) == mandate.id()),
-        Cond::BeaconHasStructure(spec, kind) => {
-            resolve_beacon(view, *spec).is_some_and(|beacon| has_structure(view, beacon, *kind))
-        }
+        Cond::BeaconHasStructure(spec, kind) => resolve_beacon(view, walks, *spec)
+            .is_some_and(|beacon| has_structure(view, beacon, *kind)),
         Cond::KwSupply(cmp, right) => cmp.holds(view.supply(), *right),
         Cond::KwDraw(cmp, right) => cmp.holds(view.draw(), *right),
-        Cond::EnemyUnitsNear(near, radius, cmp, right, fresh) => near_point(view, *near)
+        Cond::EnemyUnitsNear(near, radius, cmp, right, fresh) => near_point(view, walks, *near)
             .is_some_and(|centre| {
                 let count = count_sightings(view, *fresh, |seen| {
                     (seen.kind == AssetKind::Unit.id() || seen.kind == AssetKind::Commander.id())
@@ -323,15 +349,14 @@ pub(crate) fn evaluate(view: &View<'_>, condition: &Cond) -> bool {
         Cond::EnemyBeaconKnown(fresh) => {
             count_sightings(view, *fresh, |seen| seen.kind == AssetKind::Beacon.id()) > 0
         }
-        Cond::EnemyStructureNear(near, radius, kind, fresh) => {
-            near_point(view, *near).is_some_and(|centre| {
+        Cond::EnemyStructureNear(near, radius, kind, fresh) => near_point(view, walks, *near)
+            .is_some_and(|centre| {
                 count_sightings(view, *fresh, |seen| {
                     seen.kind == AssetKind::Structure.id()
                         && kind.is_none_or(|kind| seen.blueprint == kind.id())
                         && within_radius(seen.at, centre, *radius)
                 }) > 0
-            })
-        }
+            }),
     }
 }
 
@@ -380,13 +405,13 @@ fn has_structure(view: &View<'_>, beacon: BeaconId, kind: StructureKind) -> bool
 /// The point an enemy predicate measures from: a voxel's point, or the anchor
 /// of the own beacon its selector picks now; `None` when the selector picks
 /// nothing, which makes the predicate false.
-fn near_point(view: &View<'_>, near: Near) -> Option<[Fx; 3]> {
+fn near_point(view: &View<'_>, walks: &mut Walks<'_>, near: Near) -> Option<[Fx; 3]> {
     match near {
         Near::Voxel([x, y, z]) => {
             Some([Fx::from_voxels(x), Fx::from_voxels(y), Fx::from_voxels(z)])
         }
         Near::Beacon(spec) => {
-            let row = view.beacon_row(resolve_beacon(view, spec)?)?;
+            let row = view.beacon_row(resolve_beacon(view, walks, spec)?)?;
             view.row_at(row)
         }
     }
@@ -526,7 +551,12 @@ pub(crate) trait Board {
     /// (P1's counted half, one unit a row); a frozen snapshot, which no
     /// decision reads, counts nothing.
     fn charge(&self, rows: usize) {
-        let _ = rows;
+        self.work().rows(rows);
+    }
+
+    /// Where the work it asks for is counted, as [`Board::charge`]'s rows are.
+    fn work(&self) -> &dyn crate::seams::Meter {
+        &()
     }
 
     /// Whether a row's beacon is alive.
@@ -616,8 +646,8 @@ impl Board for View<'_> {
     fn commander_wounded(&self) -> bool {
         live_commander_wounded(self.world, self.seat)
     }
-    fn charge(&self, rows: usize) {
-        self.meter.rows(rows);
+    fn work(&self) -> &dyn crate::seams::Meter {
+        self.meter
     }
 }
 
@@ -827,8 +857,12 @@ fn point_at(axes: &[i32], row: usize) -> Option<[Fx; 3]> {
 ///
 /// `None` is a **step failure** at the call site, never a silent skip (spec
 /// section 10, "Late-bound selectors").
-pub(crate) fn resolve_beacon(view: &View<'_>, spec: BeaconSpec) -> Option<BeaconId> {
-    resolve_on(view, spec)
+pub(crate) fn resolve_beacon(
+    view: &View<'_>,
+    walks: &mut Walks<'_>,
+    spec: BeaconSpec,
+) -> Option<BeaconId> {
+    resolve_on(view, walks, spec)
 }
 
 /// Resolve a beacon reference for `seat` over a **frozen planning snapshot**:
@@ -851,7 +885,14 @@ pub(crate) fn resolve_beacon(view: &View<'_>, spec: BeaconSpec) -> Option<Beacon
 /// world's own (a [`crate::world::World`] in a Lull, which does not move, or
 /// its [`crate::sight::Sight`]): a threat ranking counts what the seat sees,
 /// and the snapshot holds no ground to draw a line over.
-#[must_use]
+///
+/// `walk` is the ground a `nearest` prices its walks over, the seat's own
+/// ([`World::graph`]), and the caller's scratch to search it in.
+///
+/// # Errors
+///
+/// [`Misfit`] for a scratch that does not serve the graph
+/// ([`Scratch::serves`]).
 pub fn resolve_beacon_in(
     snapshot: &Snapshot,
     rules: &RulesTable,
@@ -859,21 +900,28 @@ pub fn resolve_beacon_in(
     seat: SeatId,
     spec: BeaconSpec,
     from: Option<[Fx; 3]>,
-) -> Option<BeaconId> {
-    resolve_on(
-        &SnapshotBoard {
-            snapshot,
-            rules,
-            sight,
-            seat,
-            from,
-        },
-        spec,
-    )
+    (graph, scratch): (&Graph<'_>, &mut Scratch),
+) -> Result<Option<BeaconId>, Misfit> {
+    if !graph.is_served_by(scratch) {
+        return Err(Misfit);
+    }
+    let board = SnapshotBoard {
+        snapshot,
+        rules,
+        sight,
+        seat,
+        from,
+    };
+    let mut walks = Walks {
+        scratch,
+        surcharge: Surcharge::NONE,
+        graph: *graph,
+    };
+    Ok(resolve_on(&board, &mut walks, spec))
 }
 
 /// The selector catalogue, over any [`Board`].
-fn resolve_on<B: Board>(board: &B, spec: BeaconSpec) -> Option<BeaconId> {
+fn resolve_on<B: Board>(board: &B, walks: &mut Walks<'_>, spec: BeaconSpec) -> Option<BeaconId> {
     match spec {
         BeaconSpec::Own(ordinal) => {
             // **Own beacons only, by construction.** A `b_NN` counts the
@@ -892,7 +940,7 @@ fn resolve_on<B: Board>(board: &B, spec: BeaconSpec) -> Option<BeaconId> {
         BeaconSpec::Foreign(_) => None,
         BeaconSpec::Safest => rank(board, Filter::default(), Rank::Safest),
         BeaconSpec::Weakest(filter) => rank(board, filter, Rank::Weakest),
-        BeaconSpec::Nearest(filter) => rank(board, filter, Rank::Nearest),
+        BeaconSpec::Nearest(filter) => nearest(board, walks, filter),
         BeaconSpec::MostThreatened(filter) => rank(board, filter, Rank::MostThreatened),
     }
 }
@@ -903,21 +951,24 @@ fn resolve_on<B: Board>(board: &B, spec: BeaconSpec) -> Option<BeaconId> {
 /// with. The ranking's candidates and the scans it asks report to `meter`
 /// ([`crate::seams::Meter`]): a commit inside a decision passes the decision
 /// tally, any other caller `()`.
-pub(crate) fn resolve_beacon_for<M: crate::seams::Meter + ?Sized>(
-    world: &World,
+pub(crate) fn resolve_beacon_for(
+    (world, scratch): (&World, &mut Scratch),
     seat: SeatId,
     spec: BeaconSpec,
-    meter: &M,
+    meter: &dyn crate::seams::Meter,
 ) -> Option<BeaconId> {
-    resolve_on(&SeatBoard { world, seat, meter }, spec)
+    let mut walks = Walks::of(world, seat, scratch)?;
+    resolve_on(&SeatBoard { world, seat, meter }, &mut walks, spec)
 }
 
 /// Resolve a beacon reference for `seat` against the live world, as a decision
 /// taken now would (S2's `dfnd`): the read the Defend protect list pins at a
-/// commit, offered to a host and to tests. It reads, it never steps.
+/// commit, offered to a host and to tests, which it makes a scratch for. It
+/// reads, it never steps.
 #[must_use]
 pub fn resolve_beacon_now(world: &World, seat: SeatId, spec: BeaconSpec) -> Option<BeaconId> {
-    resolve_beacon_for(world, seat, spec, &())
+    let mut scratch = world.new_scratch()?;
+    resolve_beacon_for((world, &mut scratch), seat, spec, &())
 }
 
 /// Whether `beacon` took damage within the last `within_ms` game milliseconds:
@@ -933,13 +984,13 @@ pub fn beacon_under_attack(world: &World, beacon: BeaconId, within_ms: i32) -> b
 
 /// One seat's view of the live world, for a selector read without a
 /// decision's view, its work reported to `meter`.
-struct SeatBoard<'a, M: crate::seams::Meter + ?Sized> {
+struct SeatBoard<'a> {
     world: &'a World,
     seat: SeatId,
-    meter: &'a M,
+    meter: &'a dyn crate::seams::Meter,
 }
 
-impl<M: crate::seams::Meter + ?Sized> Board for SeatBoard<'_, M> {
+impl Board for SeatBoard<'_> {
     fn seat(&self) -> SeatId {
         self.seat
     }
@@ -979,8 +1030,8 @@ impl<M: crate::seams::Meter + ?Sized> Board for SeatBoard<'_, M> {
     fn commander_wounded(&self) -> bool {
         live_commander_wounded(self.world, self.seat)
     }
-    fn charge(&self, rows: usize) {
-        self.meter.rows(rows);
+    fn work(&self) -> &dyn crate::seams::Meter {
+        self.meter
     }
 }
 
@@ -1094,10 +1145,41 @@ enum Rank {
     Safest,
     /// Lowest hit-point percentage first.
     Weakest,
-    /// Least octile travel from the commander first.
-    Nearest,
     /// Largest summed threat inside the sphere first (decision 12).
     MostThreatened,
+}
+
+/// Whether the beacon in `row` is the seat's own, stands and passes `filter`.
+fn admits<B: Board>(board: &B, filter: Filter, row: usize) -> bool {
+    board.row_seat(row) == Some(board.seat().raw())
+        && board.row_alive(row)
+        && filter
+            .mandate
+            .is_none_or(|wanted| board.row_mandate(row) == wanted.id())
+}
+
+/// The own living beacon the commander walks to soonest over the ground its
+/// seat knows, what its step pays to avoid included, ties to the lowest beacon
+/// id. One it knows of no way to is skipped, and one admitted alone costs no
+/// search ([`crate::targeting::soonest`]).
+fn nearest<B: Board>(board: &B, walks: &mut Walks<'_>, filter: Filter) -> Option<BeaconId> {
+    let from = crate::targeting::column_of(board.commander_at()?);
+    let count = board.beacon_rows();
+    board.charge(count);
+    crate::targeting::soonest(
+        (&walks.graph, walks.surcharge),
+        walks.scratch,
+        from,
+        |add| {
+            for row in (0..count).filter(|row| admits(board, filter, *row)) {
+                if let (Some(id), Some(at)) = (board.row_id(row), board.row_at(row)) {
+                    add(crate::targeting::column_of(at), id);
+                }
+            }
+        },
+        board.work(),
+    )
+    .map(BeaconId::new)
 }
 
 /// The best own living beacon under `rank`, ties to the lowest beacon id.
@@ -1107,9 +1189,6 @@ enum Rank {
 /// unique (item 62).
 fn rank<B: Board>(board: &B, filter: Filter, rank: Rank) -> Option<BeaconId> {
     let count = board.beacon_rows();
-    let from = board.commander_at();
-    let cardinal = i64::from(board.rules().step_cardinal());
-    let diagonal = i64::from(board.rules().step_diagonal());
     // Decision 6: read once per ranking, not once per beacon.
     let rescue = rank == Rank::Safest && board.commander_wounded();
     let mut best: Option<((i64, i64, i64), u32)> = None;
@@ -1117,13 +1196,7 @@ fn rank<B: Board>(board: &B, filter: Filter, rank: Rank) -> Option<BeaconId> {
     while row < count {
         board.charge(1);
         let id = board.row_id(row).unwrap_or(u32::MAX);
-        if board.row_seat(row) != Some(board.seat().raw()) || !board.row_alive(row) {
-            row = row.saturating_add(1);
-            continue;
-        }
-        if let Some(wanted) = filter.mandate
-            && board.row_mandate(row) != wanted.id()
-        {
+        if !admits(board, filter, row) {
             row = row.saturating_add(1);
             continue;
         }
@@ -1141,14 +1214,6 @@ fn rank<B: Board>(board: &B, filter: Filter, rank: Rank) -> Option<BeaconId> {
                 board.row_hp_pct(row).saturating_neg(),
             ),
             Rank::Weakest => (0, 0, board.row_hp_pct(row)),
-            Rank::Nearest => (
-                0,
-                0,
-                match (from, board.row_at(row)) {
-                    (Some(a), Some(b)) => octile(cardinal, diagonal, a, b),
-                    _ => i64::MAX,
-                },
-            ),
             Rank::MostThreatened => (0, threat(row).saturating_neg(), 0),
         };
         if best.is_none_or(|(found, found_id)| (key, id) < (found, found_id)) {
@@ -1157,30 +1222,6 @@ fn rank<B: Board>(board: &B, filter: Filter, rank: Rank) -> Option<BeaconId> {
         row = row.saturating_add(1);
     }
     best.map(|(_, id)| BeaconId::new(id))
-}
-
-/// The octile ground distance between two places, in path cost units.
-///
-/// `cardinal * (long - short) + diagonal * short` at the rules table's own step
-/// costs (item 59's 10 / 14). A lower bound on any walked path, which is what
-/// makes it an admissible stand-in for "least travel" (see the module docs).
-fn octile(cardinal: i64, diagonal: i64, a: [Fx; 3], b: [Fx; 3]) -> i64 {
-    let axis = |point: &[Fx; 3], at: usize| -> i64 {
-        let [east, north, up] = *point;
-        let value = match at {
-            0 => east,
-            1 => north,
-            _ => up,
-        };
-        i64::from(value.floor_voxels())
-    };
-    let dx = axis(&a, 0).saturating_sub(axis(&b, 0)).saturating_abs();
-    let dy = axis(&a, 1).saturating_sub(axis(&b, 1)).saturating_abs();
-    let short = dx.min(dy);
-    let long = dx.max(dy);
-    cardinal
-        .saturating_mul(long.saturating_sub(short))
-        .saturating_add(diagonal.saturating_mul(short))
 }
 
 #[cfg(test)]

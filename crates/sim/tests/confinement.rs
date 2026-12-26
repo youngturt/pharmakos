@@ -210,7 +210,8 @@ fn the_crate_has_sources_to_check() {
 
 /// S3's `pred`, the main session's ruling on the three boards: **a
 /// condition, S3's predicates among them, is evaluated only in a seat's live
-/// decision.** `cond::evaluate` takes the live [`View`] alone, and its only
+/// decision.** `cond::evaluate` takes the live [`View`] and that decision's
+/// own [`Walks`], and its only
 /// callers are the interpreter's decision (`interpreter/exec.rs`) and its own
 /// recursion, so neither the frozen planning snapshot's board
 /// (`SnapshotBoard`, which `estimate_route` and `resolve_refs` read) nor the
@@ -220,6 +221,7 @@ fn the_crate_has_sources_to_check() {
 /// rule 2). Those boards resolve selectors and nothing else.
 ///
 /// [`View`]: the decision's view in `interpreter/cond.rs`
+/// [`Walks`]: what its "nearest" prices walks by, in the same file
 #[test]
 fn a_condition_is_evaluated_only_in_a_live_decision() {
     let mut callers: Vec<String> = Vec::new();
@@ -230,7 +232,9 @@ fn a_condition_is_evaluated_only_in_a_live_decision() {
         };
         let name = path.display().to_string().replace('\\', "/");
         for (number, line) in code_lines(&text) {
-            if line.contains("pub(crate) fn evaluate(view: &View<'_>, condition: &Cond) -> bool") {
+            if line.contains(
+                "pub(crate) fn evaluate(view: &View<'_>, walks: &mut Walks<'_>, condition: &Cond) -> bool",
+            ) {
                 signature = name.ends_with("interpreter/cond.rs");
                 continue;
             }

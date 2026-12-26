@@ -277,7 +277,8 @@ named event, and what the seat is told of it depends on whether it saw the cut (
 item 288, on the owner's answer): where the seat sees the cut's column, it is told where and what
 cut it ("a cable of seat 0 was cut by another seat's dig, shell or charge", placed at the cut);
 out of sight, it knows the cut only by its network losing the link: the cable no longer joins its
-two Stakes, with no place and no cause. The
+two Stakes, with no place and no cause. A cable cut out of sight is drawn to its seat whole along its
+run and said to be cut, until somebody sees the bare column (decisions-log item 380 (7)). The
 Stakes beyond the cut leave that part of the network on the next tick; and build drones re-lay
 the missing length if the Build writ is set to rebuild.
 
@@ -294,7 +295,10 @@ joined; it cannot read the network off the map.
 
 **One network.** A seat's network is its Commissioned Stakes and the whole cables between them. A
 mark posted at one Stake reaches every Stake joined to it by any chain of whole cables. The sim
-works the joins out once on every tick from the cables' voxels.
+works the joins out once on every tick from the cables' voxels. From M7 a whole cable carries more than
+marks, and needs no roll for it: what the machines at each Stake saw, and what they learnt of the ground,
+reach every Stake it joins and, where one of them speaks for the seat, the seat (`sensing.md`,
+section 3).
 
 **What the player decides.** Which Stakes are worth joining; where the runs go (inside which Build
 Stake's holding, across which ground an enemy might dig or shell); and whether a second run is
@@ -387,7 +391,11 @@ made.
 
 **Now.** The enemy strikes trust and the network with the weapons the game already has: kill a
 guarantor and its wards drop; kill a Stake and the network loses it; cut a cable, if it can find
-one; hunt the Keybearer, and every press waits (and, by section 9, the match may end).
+one; hunt the Keybearer, and every press waits (and, by section 9, the match may end). From M7 a cut
+costs what the seat knows too: a Stake cut off tells it nothing of what it sees, of its study or of the
+ground, until it is joined again, its units walk home, or its Keybearer comes to it; and its Keybearer
+in the field goes by what it last heard at a Stake (`sensing.md`, section 3; `targeting.md`, "What a
+read knows").
 
 **When radio arrives.** *Ruled: radio is deferred out of the three towers and arrives in S4's
 second half, when emissions matter and each machine knows only what its own sensors pick up and
@@ -668,7 +676,11 @@ the AI play harness and the defeat rule (`s4-plan.md`):
   cannot see. From `sense1b2-marks` a mark names the place its contact was last seen, and a machine
   may mark an enemy structure or Stake, which a mortar alone fires on (`sensing.md`, section 4.1).
 - **Buried cable has almost no counterplay.** That is the owner's default safe option (item 229,
-  point 65 accepted it). The risk side of the network arrives with radio.
+  point 65 accepted it). The risk side of the network arrives with radio. From M7 what a cut takes is
+  more than marks: it takes the word of every Stake beyond it.
+- **A seat's own score is as last told in a Push.** From M7's `sense1c-reads` the standing in the
+  briefing moves when the seat is told of a loss or a kill, and settles in the Lull; `$` and `kW` stay
+  live (decisions-log item 383 (14)).
 
 ## 19. Words, and known weak points
 

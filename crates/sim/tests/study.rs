@@ -545,11 +545,13 @@ fn a_stake_its_network_witnesses_gathers_kept_proof_at_the_witness_pace() {
     world
         .raise_house(SEAT, home, at, Line::Judgement)
         .expect("a House");
-    // The roll: both Stakes commissioned, so the cable joins them.
-    for stake in [home, far] {
+    // The roll: each Stake commissioned, so the cables join them, to each other
+    // and to the core, which keeps the seat told of them.
+    for stake in [core, home, far] {
         assert!(world.press_directly(stake, Press::Vouch));
         assert!(world.press_directly(stake, Press::Commission));
     }
+    assert!(world.lay_cable_directly(SEAT, core, home));
     assert!(world.lay_cable_directly(SEAT, home, far));
     let mut runner = pushing(world);
     let mut feed = Vec::new();
@@ -1187,4 +1189,63 @@ fn a_bench_on_a_completed_line_is_owed_no_clean_book() {
         of_kind(&feed, EventKind::BookClean).is_empty(),
         "and the Ledger pays none"
     );
+}
+
+/// A Stake out of touch studies on, and its seat is told its run and its
+/// standing as they were at its last report (M7's `sense1c-reads`).
+#[test]
+fn a_stake_out_of_touch_is_told_as_it_last_reported() {
+    let mut world = world_with(rules(), FirstRound::ColdStart);
+    let core = core(&world, SEAT);
+    // Past the core's sphere, so only the cable keeps it in touch.
+    let from = beside(&world, core, 0);
+    let here = ground(&world, from, 0, 34);
+    let home = kin_beacon(&mut world, SEAT, here);
+    let at = ground(&world, here, 0, 4);
+    world
+        .raise_house(SEAT, home, at, Line::Judgement)
+        .expect("a House");
+    for stake in [core, home] {
+        assert!(world.press_directly(stake, Press::Vouch));
+        assert!(world.press_directly(stake, Press::Commission));
+    }
+    assert!(world.lay_cable_directly(SEAT, core, home));
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 20, &mut feed);
+    let ran = |world: &World| {
+        let row = world.study().stake(SEAT.raw(), home.raw());
+        row.expect("it keeps a run").run
+    };
+    assert_eq!(
+        runner.world().run_told(home),
+        Some(ran(runner.world())),
+        "in touch"
+    );
+    // Its cable is dug through half way.
+    let [cx, cy] = column(beside(runner.world(), core, 0));
+    let world = runner.world_mut();
+    let cut = (0..256)
+        .map(|z| [cx, cy + 17, z])
+        .find(|voxel| {
+            let there = world.voxels().get(*voxel);
+            there.and_then(pharmakos_sim::voxels::Material::cable_of) == Some(SEAT)
+        })
+        .expect("a cable voxel half way");
+    world
+        .request_voxel_edit(pharmakos_sim::voxels::VoxelEdit::Set {
+            at: cut,
+            material: pharmakos_sim::voxels::Material::DIRT,
+            by: None,
+        })
+        .expect("the dig is filed");
+    play(&mut runner, 3, &mut feed);
+    let told = runner.world().run_told(home).expect("a run was told");
+    let standing = |world: &World| world.stake_study(home).expect("it studies").standing;
+    let stood = standing(runner.world());
+    play(&mut runner, 20, &mut feed);
+    let world = runner.world();
+    assert!(ran(world) >= told + 20, "it studies on");
+    assert_eq!(world.run_told(home), Some(told));
+    assert_eq!(standing(world), stood);
 }

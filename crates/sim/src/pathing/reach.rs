@@ -220,6 +220,41 @@ pub struct Reach {
     directed: bool,
 }
 
+impl Default for Reach {
+    /// A search with no room, which serves no map ([`Scratch`]'s default).
+    ///
+    /// [`Scratch`]: crate::pathing::search::Scratch
+    fn default() -> Reach {
+        Reach {
+            epoch: 0,
+            stamp: Vec::new(),
+            settled: Vec::new(),
+            cost: Vec::new(),
+            key: Vec::new(),
+            listed: Vec::new(),
+            next: Vec::new(),
+            prev: Vec::new(),
+            heads: Vec::new(),
+            ring: core::num::NonZeroU32::MIN,
+            sorted: Reserved::default(),
+            cursor: 0,
+            at: 0,
+            waiting: 0,
+            site_epoch: 0,
+            sites: Vec::new(),
+            spheres: Reserved::default(),
+            heur: Vec::new(),
+            evaluations: Tally::ZERO,
+            turns: Tally::ZERO,
+            unlinked: Tally::ZERO,
+            filled: Tally::ZERO,
+            tried: Tally::ZERO,
+            advances: Tally::ZERO,
+            directed: false,
+        }
+    }
+}
+
 impl Reach {
     /// Room for a map of `nodes` columns whose dearest step costs
     /// `max_step` ([`crate::pathing::surface::StepCosts::max_step`]).

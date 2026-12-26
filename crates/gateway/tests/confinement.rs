@@ -2883,6 +2883,16 @@ fn surface_calls_no_save_seam(surface_text: &str, needles: &[(&str, &str)]) {
 /// for "none", nothing to see where no match is hosted -- and says so here.
 const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
     (
+        "knowledge.rs",
+        "let land = ground.map_or_else(|| world.land(), |ground| ground.land);",
+        "a caller that is no seat is told the map as it stands, and a seat's is always what it knows: `known` is `None` only for no seat (M7's `sense1c-reads`)",
+    ),
+    (
+        "watch.rs",
+        ".unwrap_or((None, Shown::Hidden)),",
+        "a cable cut where its viewer sees no bare column is told uncut, as the viewer was last told it (item 380 (7); M7's `sense1c-reads`)",
+    ),
+    (
         "own.rs",
         ".ok()?",
         "a structure the table holds no row of was never raised, so there is no loss of it to tell (M7's `sense1b3`)",
@@ -3116,16 +3126,6 @@ const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
         "targeting.rs",
         "let index = world.units().row_of(commander).ok()?.index();",
         "a commander whose row has gone stands nowhere, which `commander_point` answers as `None`, its documented dead",
-    ),
-    (
-        "targeting.rs",
-        "crate::surface::plan_words::beacon_spec(reference, reader.world.rules()).ok()?",
-        "a beacon reference the sim's compile refuses places nothing, and `compile_canonical` says why at the door",
-    ),
-    (
-        "targeting.rs",
-        "let spec = crate::surface::plan_words::beacon_spec(reference?, reader.world.rules()).ok()?;",
-        "as the placement above: a refused reference visits nothing, and the compile door names it",
     ),
     (
         "targeting.rs",
@@ -3800,7 +3800,7 @@ fn wall_target_json(",
             "compose_wall_box or its helpers name `{banned}`"
         );
     }
-    for read in ["site::ground_under_walls", "site::check_wall"] {
+    for read in [".column_told(", "site::check_wall"] {
         assert!(
             body.iter().any(|line| line.contains(read)),
             "compose_wall_box reads through `{read}`"

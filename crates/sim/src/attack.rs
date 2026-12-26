@@ -28,8 +28,9 @@
 //!   playbook was sealed ([`crate::interpreter::Plan::pin_foreign`]) and
 //!   launch never re-tests it; a voxel is a voxel. **The enemy commander**,
 //!   unset, is the nearest enemy commander the seat has a sighting of inside
-//!   `verifier.reach_memory_ms` at launch -- nearest the staging point, ties to
-//!   the lowest seat -- or, with `seat` set, that seat's commander only (the
+//!   `verifier.reach_memory_ms` at launch -- the one a raider walks to soonest
+//!   from the staging point over the ground its Stake knows, ties to the lowest
+//!   seat -- or, with `seat` set, that seat's commander only (the
 //!   owner's answer of 2026-10-26). It is read from the seat's own sighting
 //!   table, never from ground truth. With no such sighting the force does not
 //!   launch. **The nearest known enemy beacon** (`nearest` with the filter
@@ -37,8 +38,8 @@
 //!   the same way: at launch, the nearest enemy beacon the seat holds a
 //!   sighting of, of any age (M7's `reach1`, decisions-log item 355 (1): a
 //!   Stake stands still, so a raid goes on an old look and decides on
-//!   arrival), and does not see gone, nearest the staging point, ties to the
-//!   lowest id. With none the force does not launch either, and each such
+//!   arrival), and does not see gone, by the same walk, ties to the lowest
+//!   id. With none the force does not launch either, and each such
 //!   decision is counted (`launch_without_known_beacon`), never sent to a
 //!   default.
 //! * **Launched.** The raiders walk to the target and fight it. A beacon
@@ -50,8 +51,8 @@
 //!   the seat's last sighting of it; once that sighting is older than the
 //!   reach window the commander is lost. A target that moved or died is
 //!   decided **on arrival** (item 13): `NEAREST_KNOWN` retargets the nearest
-//!   enemy beacon the seat holds a sighting of, of any age, nearest where the
-//!   lost target was, ties to the lowest id; `NONE` ends the attack. Raiding a
+//!   enemy beacon the force holds a sighting of, of any age, by the walk from
+//!   where the force stands over the ground it knows, ties to the lowest id; `NONE` ends the attack. Raiding a
 //!   voxel, a raider stops to fire at any enemy the force sees in its reach,
 //!   and the attack ends once the force stands at the voxel with none left.
 //!   Where the force walks, whom it retargets and when it ends are decided by
@@ -161,6 +162,8 @@ use crate::knowledge::{AssetId, AssetKind, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Damage, Hp, Money, Ms};
 use crate::pathing::graph::Graph;
+use crate::pathing::route::Surcharge;
+use crate::pathing::soonest::take_soonest;
 use crate::pathing::surface::{Node, Surface};
 use crate::picture::{Holder, Strike};
 use crate::reserved::Reserved;
@@ -1548,7 +1551,6 @@ fn gather(world: &mut World, row: &mut AttackRow, post: &Post) {
         want_no_charge(row);
         return;
     }
-    want_a_charge(world, row, post);
     let radius = world.arrive_radius();
     let staged = crate::defend::homed(world, row.beacon, UnitKind::Raider)
         .filter(|unit| {
@@ -1561,8 +1563,14 @@ fn gather(world: &mut World, row: &mut AttackRow, post: &Post) {
     let elapsed = Ms::from_ticks(world.tick().since(world.match_state().segment_started()));
     let by_size = row.settings.force_size.is_some_and(|size| staged >= size);
     let by_time = row.settings.launch_ms.is_some_and(|ms| elapsed.raw() >= ms);
+    let due = by_size || by_time;
+    // A charge is bought on a decision tick, so the way is looked at on those,
+    // and once more by a raid that would leave with none.
+    if world.is_decision_tick() || (due && row.breach.is_none()) {
+        want_a_charge(world, row, post);
+    }
     // The raid leaves with its charge.
-    if (!by_size && !by_time) || row.charge_is(ChargeState::Wanted) {
+    if !due || row.charge_is(ChargeState::Wanted) {
         return;
     }
     let Some((target, aim)) = launch_target(world, row, post) else {
@@ -1659,7 +1667,7 @@ fn the_stakes_breach(
     }
     let from = node_of_point(world.surface(), post.staging)?;
     let to = node_of_point(world.surface(), aim)?;
-    world.lay_the_group(post.seat, post.picture);
+    world.lay_the_group(post.seat, post.picture, false);
     let breach = ask_for_the_stake(world, row, post, ((from, to), held));
     world.take_up_the_force(post.seat);
     breach
@@ -1716,20 +1724,21 @@ fn search_for_a_breach(
 /// Where the Attack beacon `home` sends its force: what it was launched at or has
 /// a charge for, else what it would launch at now. `None` for a beacon that is
 /// no Attack beacon, or has nothing to launch at.
-pub(crate) fn sent_at(world: &World, home: BeaconId) -> Option<[Fx; 3]> {
-    let row = world.attack().row_of(home)?;
+pub(crate) fn sent_at(world: &mut World, home: BeaconId) -> Option<[Fx; 3]> {
+    let row = *world.attack().row_of(home)?;
     if row.phase == Phase::Launched || row.breach.is_some() {
         return Some(row.aim_at);
     }
-    let post = post_of(world, row)?;
-    launch_target(world, row, &post).map(|(_, aim)| aim)
+    let post = post_of(world, &row)?;
+    launch_target(world, &row, &post).map(|(_, aim)| aim)
 }
 
 /// What a launch goes after and where: the pinned beacon where the Stake's
-/// group last knew it, a voxel, the nearest enemy commander the group holds
-/// a fresh look of, or the nearest enemy beacon it holds a look of at any
-/// age. `None` when there is nothing to launch at.
-fn launch_target(world: &World, row: &AttackRow, post: &Post) -> Option<(u32, [Fx; 3])> {
+/// group last knew it, a voxel, the enemy commander the group holds a fresh
+/// look of, or the enemy beacon it holds a look of at any age, that its force
+/// walks to soonest from the staging point. `None` when there is nothing to
+/// launch at.
+fn launch_target(world: &mut World, row: &AttackRow, post: &Post) -> Option<(u32, [Fx; 3])> {
     match row.settings.aim {
         Aim::Unset => None,
         Aim::Voxel(at) => Some((NO_TARGET, world.standing_point(widen(at)))),
@@ -1749,7 +1758,7 @@ fn launch_target(world: &World, row: &AttackRow, post: &Post) -> Option<(u32, [F
                 .map_or(post.staging, |(at, _)| at);
             Some((asset.raw(), place))
         }
-        Aim::Commander(seat) => nearest_commander(world, post, seat, post.staging),
+        Aim::Commander(seat) => nearest_commander(world, (post, row.beacon), seat),
         // No beacon is excluded at launch.
         Aim::NearestKnownBeacon => {
             let known = Known::Stake(post.picture);
@@ -1834,6 +1843,18 @@ struct Seen {
     tick: u32,
 }
 
+impl Seen {
+    /// What decides between two as soon to come to: a commander's seat, which
+    /// has the one, and a Stake's id.
+    fn tie(&self) -> u32 {
+        if self.kind == AssetKind::Commander.id() {
+            u32::from(self.owner)
+        } else {
+            self.asset
+        }
+    }
+}
+
 /// Call `each` with every look `picture` holds, in asset order.
 fn for_each_sighting<F: FnMut(Seen)>(world: &World, picture: Holder, mut each: F) {
     world.for_each_look(picture, |look| {
@@ -1847,31 +1868,84 @@ fn for_each_sighting<F: FnMut(Seen)>(world: &World, picture: Holder, mut each: F
     });
 }
 
-/// The nearest enemy commander `post`'s picture holds a fresh look of,
-/// nearest `from`, ties to the lowest seat id; only `only`'s when it names a
-/// seat (the owner's answer of 2026-10-26).
-fn nearest_commander(
-    world: &World,
-    post: &Post,
-    only: Option<u8>,
+/// Of the places `known` holds a look of and `wants`, the one a raider at
+/// `from` walks to soonest, over the ground those looks' holders know: what is
+/// there, and where. Ties go to the lowest seat for a commander and the lowest
+/// id for a Stake ([`Seen::tie`]).
+///
+/// One place alone costs no search. Where they know of a way to none of several,
+/// the nearest by the line, whose way the raid then finds shut or blows open.
+fn soonest_known(
+    world: &mut World,
+    (post, home): (&Post, BeaconId),
+    known: Known,
     from: [Fx; 3],
+    wants: impl Fn(&World, &Seen) -> bool,
 ) -> Option<(u32, [Fx; 3])> {
-    let seat = post.seat;
-    let mut best: Option<((Sq, u8), u32, [Fx; 3])> = None;
-    for_each_sighting(world, post.picture, |seen| {
-        if seen.kind != AssetKind::Commander.id()
-            || !crate::defend::enemy(seat, seen.owner)
-            || only.is_some_and(|only| only != seen.owner)
-            || !fresh(world, seen.tick)
-        {
+    let mut nearest: Option<((Sq, u32), u32, [Fx; 3])> = None;
+    let mut several = false;
+    known.for_each(world, home, |seen| {
+        if !wants(world, &seen) {
             return;
         }
-        let key = (Sq::between(seen.at, from), seen.owner);
-        if best.is_none_or(|(held, ..)| key < held) {
-            best = Some((key, seen.asset, seen.at));
+        let key = (Sq::between(seen.at, from), seen.tie());
+        several = several || nearest.is_some_and(|(_, asset, _)| asset != seen.asset);
+        if nearest.is_none_or(|(held, ..)| key < held) {
+            nearest = Some((key, seen.asset, seen.at));
         }
     });
-    best.map(|(_, asset, at)| (asset, at))
+    let (_, asset, at) = nearest?;
+    if !several {
+        return Some((asset, at));
+    }
+    match known {
+        Known::Stake(picture) => world.lay_the_group(post.seat, picture, true),
+        Known::Force => world.lay_the_force(post.seat, home, true),
+    }
+    let soonest = world.with_scratch(|world, scratch| {
+        let graph = world.known_ground(post.seat)?;
+        let start = node_of_point(graph.surface, from)?;
+        scratch.clear_places();
+        known.for_each(world, home, |seen| {
+            if wants(world, &seen)
+                && !scratch.holds_place(seen.asset)
+                && let Some(node) = node_of_point(graph.surface, seen.at)
+            {
+                scratch.add_place(&graph, start, node, (u64::from(seen.tie()), seen.asset));
+            }
+        });
+        take_soonest(&graph, Surcharge::NONE, scratch, start)
+    });
+    world.take_up_the_force(post.seat);
+    let Some(soonest) = soonest else {
+        return Some((asset, at));
+    };
+    let mut place = None;
+    known.for_each(world, home, |seen| {
+        if seen.asset == soonest && place.is_none() && wants(world, &seen) {
+            place = Some((seen.asset, seen.at));
+        }
+    });
+    place
+}
+
+/// The enemy commander `post`'s picture holds a fresh look of that a raider at
+/// the staging point walks to soonest ([`soonest_known`]), ties to the lowest
+/// seat id; only `only`'s when it names a seat (the owner's answer of
+/// 2026-10-26).
+fn nearest_commander(
+    world: &mut World,
+    (post, home): (&Post, BeaconId),
+    only: Option<u8>,
+) -> Option<(u32, [Fx; 3])> {
+    let seat = post.seat;
+    let known = Known::Stake(post.picture);
+    soonest_known(world, (post, home), known, post.staging, |world, seen| {
+        seen.kind == AssetKind::Commander.id()
+            && crate::defend::enemy(seat, seen.owner)
+            && only.is_none_or(|only| only == seen.owner)
+            && fresh(world, seen.tick)
+    })
 }
 
 /// Each member of the force whose own eyes see the place `row` was sent to
@@ -1946,43 +2020,33 @@ fn struck_in(world: &World, holder: Holder, asset: u32, seen: u32) -> bool {
     struck.any(|gone| gone.asset == asset && gone.strike.latest() >= seen)
 }
 
-/// The nearest enemy beacon `known` holds a look of, of any age,
-/// nearest `from`, ties to the lowest id, other than `not` when it names one,
-/// one those it reads see is gone, and one struck off since its look
-/// ([`Known::struck`]): `NEAREST_KNOWN`'s
-/// retarget, which excludes the lost target, and [`Aim::NearestKnownBeacon`]'s
+/// The enemy beacon `known` holds a look of, of any age, that a raider at `from`
+/// walks to soonest ([`soonest_known`]), ties to the lowest id, other than `not`
+/// when it names one, one those it reads see is gone, and one struck off since
+/// its look ([`Known::struck`]): `NEAREST_KNOWN`'s retarget, which excludes the lost target, and [`Aim::NearestKnownBeacon`]'s
 /// launch, which excludes nothing. A look's age does not bar it (M7's
 /// `reach1`, decisions-log item 355 (1)): a Stake stands still, and the raid
 /// decides on arrival whether it still stands (item 13). A commander's look
 /// still must be fresh ([`nearest_commander`]), since a commander moves.
 fn nearest_known_beacon(
-    world: &World,
+    world: &mut World,
     (post, home): (&Post, BeaconId),
     known: Known,
     not: Option<u32>,
     from: [Fx; 3],
 ) -> Option<(u32, [Fx; 3])> {
     let seat = post.seat;
-    let mut best: Option<((Sq, u32), [Fx; 3])> = None;
-    known.for_each(world, home, |seen| {
-        if seen.kind != AssetKind::Beacon.id()
-            || not == Some(seen.asset)
-            || !crate::defend::enemy(seat, seen.owner)
-        {
-            return;
-        }
-        if (!alive(world, seen.asset)
-            && known.sees(world, home, Target::beacon(world.rules(), seen.at)))
-            || known.struck(world, home, seen.asset, seen.tick)
-        {
-            return;
-        }
-        let key = (Sq::between(seen.at, from), seen.asset);
-        if best.is_none_or(|(held, _)| key < held) {
-            best = Some((key, seen.at));
-        }
-    });
-    best.map(|((_, asset), at)| (asset, at))
+    soonest_known(world, (post, home), known, from, |world, seen| {
+        let seen_gone = || {
+            !alive(world, seen.asset)
+                && known.sees(world, home, Target::beacon(world.rules(), seen.at))
+        };
+        seen.kind == AssetKind::Beacon.id()
+            && not != Some(seen.asset)
+            && crate::defend::enemy(seat, seen.owner)
+            && !seen_gone()
+            && !known.struck(world, home, seen.asset, seen.tick)
+    })
 }
 
 /// A hunted commander as the force homed to `home` knows it: where it stands
@@ -2209,19 +2273,28 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
             }
         }
         Aim::Beacon(_) | Aim::Commander(_) | Aim::NearestKnownBeacon => {
-            if alive(world, row.target) {
-                if let Some(mark) = weak_point(
-                    world,
-                    row.beacon,
-                    BeaconId::new(AssetId::new(row.target).index()),
-                ) {
+            let target = BeaconId::new(AssetId::new(row.target).index());
+            let stands = crate::defend::live_beacon_at(world, target);
+            let column = crate::targeting::column_of;
+            let sees =
+                |world: &World, at| world.party_sees(row.beacon, Target::beacon(world.rules(), at));
+            // A force sent from its staging point, for want of a look, goes for
+            // the Stake once it sees it.
+            if let Some(at) = stands
+                && column(at) != column(row.aim_at)
+                && sees(world, at)
+            {
+                row.aim_at = at;
+            }
+            if stands.is_some_and(|at| column(at) == column(row.aim_at)) {
+                if let Some(mark) = weak_point(world, row.beacon, target) {
                     row.mark = mark;
                 }
                 false
             } else {
-                // Decided on arrival: the force sees the place, and nothing
-                // is there.
-                world.party_sees(row.beacon, Target::beacon(world.rules(), row.aim_at))
+                // Decided on arrival: the force sees the place, and the Stake is
+                // not there.
+                sees(world, row.aim_at)
             }
         }
         Aim::Voxel(_) => {
@@ -2251,7 +2324,8 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
                 (post, row.beacon),
                 Known::Force,
                 Some(row.target),
-                row.aim_at,
+                // E7: rule: a force with nobody left was found lost above, so its lead stands somewhere
+                lead.unwrap_or(row.aim_at),
             ),
             Retarget::None | Retarget::Unset => None,
         };
@@ -2341,8 +2415,12 @@ fn enemy_in_reach(world: &World, seat: SeatId, home: BeaconId, at: [Fx; 3]) -> b
             .any(|(row, ((owner, here), hp))| near(*owner, *here, *hp, world.beacon_target(row)))
 }
 
-/// Where the launched force walks: its weak point, else its target.
+/// Where the launched force walks: the weak point it sees, else its target, at
+/// the place it knows it by.
 fn destination_of(world: &World, row: &AttackRow) -> [Fx; 3] {
+    if row.mark == row.target {
+        return row.aim_at;
+    }
     // E7: rule: no live weak point this tick is the target's own place
     asset_at(world, row.mark).unwrap_or(row.aim_at)
 }
@@ -2369,7 +2447,7 @@ fn seal_or_breach(
     ) else {
         return;
     };
-    world.lay_the_force(post.seat, row.beacon);
+    world.lay_the_force(post.seat, row.beacon, false);
     ask_the_way(world, row, post, (from, to));
     world.take_up_the_force(post.seat);
 }

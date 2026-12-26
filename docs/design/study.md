@@ -323,8 +323,9 @@ surplus. A line whose last step the seat holds is complete and enters nothing mo
 **What the House's panel is told.** *As built by M5's `study4a` (decisions-log item 328; decided,
 the main session's, the owner can veto).* The view feed tells a Stake's own seat its study on the
 Stake's entry (`ViewEntity.study`), wherever the Stake has a bench or a finished House of its
-seat is homed there, as the world stood at the last tick's end. The sim reads it through the
-study pass's own tests (`World::stake_study`), never a second copy of them: the run
+seat is homed there. The sim reads it through the study pass's own tests (`World::stake_study`),
+never a second copy of them, and from M7's `sense1c-reads` the run and the standing are the Stake's
+last report: as it stands while it is in touch, and as it last told them while it is not. It is told the run
 in game milliseconds (left out while the Stake has not been online since its run last started), whether it is online and
 whether the network witnesses it, each its own fact; in a Push only, the commander's countersign
 this Push, the Ledger's book as it stands (not yet due, due, or marked, which is M6's; due only
@@ -359,7 +360,9 @@ a Stake already in doubt is marked no more, so a mark is one line a doubt. The H
 only while its Stake is lit, and finds a strip made in the dark when it is lit again. Until sight
 was blocked by ground and walls (M7's `sense1a`, items 337 (4) and 353) nearly every strip was
 seen, since a gun sees the hand at it; now a hand behind a wall or a ridge from every sensor of
-the seat's is not.
+the seat's is not. From M7 a hand marks the Stake when the Stake's **group** is told of it: at once
+where its own sensors see the hand, and when a unit that saw it reports (`sense1b3-news`;
+`sensing.md`, section 6).
 
 Nothing else is a mark against a Stake: shelling, damage, strangers in the holding, a shelled wall,
 a planted charge, a cut cable, a dark key-core, a fallen guarantor and enemies nearby are attack or
@@ -371,7 +374,9 @@ it landed is told as the blast alone, since the House logs a machine at its Stak
 325 (7)). The line has no effect on proof, the run or the clean book.
 
 A seat learns of a mark against its Stake only from its own sensors, its own machines and its own
-House: fog stays exact (decided, item 290 (8)). Own fire's House and recap line arrives with the
+House: fog stays exact (decided, item 290 (8)). A Stake out of touch goes into doubt at once and its
+seat is told when it is in touch again, or in the next Lull: until then the House's panel shows the
+run and the standing it last reported, which say nothing of the doubt (M7's `sense1c-reads`). Own fire's House and recap line arrives with the
 House in M5; marks against a Stake, and with them doubt, arrive with tampering (M6,
 decisions-log item 309 (2); section 7), since before it no hand can change anything at another
 seat's Stake (decided, item 290 (10)).
@@ -477,8 +482,11 @@ Stakes in doubt is **unconfirmed**: it is shown to the player on the map and to 
 reading ("an unconfirmed contact"), and no fire act takes it as its target. When a trusted Stake
 marks the same contact, it counts again. The Stake in doubt keeps its grade, still reads the
 network's marked contacts and still fires on its own sensors' contacts. There is no new network
-state. In M8, every contact that arrives by radio is unconfirmed by the same rule, so radio's
-"informs and never commands" and doubt share one mechanism.
+state. *Changed by M7:* it fires on what each machine sees itself, and what it reports to its seat is
+unconfirmed too, whatever carries it (`sensing.md`, section 3.3). In M8, every contact that arrives by radio is unconfirmed by the same rule, so radio's
+"informs and never commands" and doubt share one mechanism. An unconfirmed report decides nothing a
+description is answered by either: a building only such a report tells of turns no vent or site away
+(`targeting.md`, "What a read knows").
 
 *As built by M6's `tamp1m` (decisions-log item 342; decided, the main session's, the owner can
 veto):* the reading is `unconfirmed_in_range` (`gp.v1.Reading`, 8): true while a contact that only

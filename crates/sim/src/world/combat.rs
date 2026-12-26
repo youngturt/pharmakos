@@ -3373,8 +3373,8 @@ impl World {
     }
 
     /// A unit that survived its damage retreats once it is below its home
-    /// beacon's `retreat_hp_pct` (decision 4): to the nearest own live beacon
-    /// whose sphere holds a live own repair drone, else to its home, and the
+    /// beacon's `retreat_hp_pct` (decision 4): to the own live beacon whose
+    /// sphere holds a live own repair drone that it walks to soonest, else to its home, and the
     /// retreat is announced. A commander never retreats this way: it has the
     /// reflex (item 21's 20 % rule).
     fn consider_retreat(&mut self, unit: UnitId, row: Row) {
@@ -3438,37 +3438,24 @@ impl World {
             < i64::from(common.retreat_hp_pct).saturating_mul(max)
     }
 
-    /// Where a unit of `seat` at `from` retreats to (decision 4): the nearest
-    /// own live beacon whose sphere holds a live own repair drone, ties to the
-    /// lowest id, else its `home` while that is alive.
+    /// Where a unit of `seat` at `from` retreats to (decision 4): the own live
+    /// beacon whose sphere holds a live own repair drone that it walks to
+    /// soonest ([`World::soonest_from`]), ties to the lowest id, else its `home`
+    /// while that is alive.
     pub(crate) fn retreat_beacon(
-        &self,
+        &mut self,
         seat: SeatId,
         from: [Fx; 3],
         home: BeaconId,
     ) -> Option<BeaconId> {
-        let mut best: Option<(Sq, u32)> = None;
-        let beacons = self
-            .beacons
-            .ids()
-            .iter()
-            .zip(self.beacons.seats())
-            .zip(self.beacons.hit_points())
-            .zip(self.beacons.positions());
-        for (((id, owner), hp), at) in beacons {
-            if *owner != seat.raw() || !hp.is_alive() {
-                continue;
+        let refuge = self.soonest_from(seat, from, |world, add| {
+            for (id, at) in world.living_beacons_of(seat) {
+                if world.repairs_at(seat, BeaconId::new(id)) {
+                    add(crate::targeting::column_of(at), id);
+                }
             }
-            let id = BeaconId::new(*id);
-            if !self.repairs_at(seat, id) {
-                continue;
-            }
-            let d2 = Sq::between(from, *at);
-            if best.is_none_or(|(held, held_id)| (d2, id.raw()) < (held, held_id)) {
-                best = Some((d2, id.raw()));
-            }
-        }
-        if let Some((_, id)) = best {
+        });
+        if let Some(id) = refuge {
             return Some(BeaconId::new(id));
         }
         let home_row = self.beacons.row_of(home).ok()?;

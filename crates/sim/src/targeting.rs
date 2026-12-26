@@ -46,8 +46,8 @@
 //! # Nearest
 //!
 //! **The least cost of the walk the router serves from the origin to the
-//! feature. Unreachable candidates are skipped. Ties go to the lowest anchor
-//! y, then x.** The key is `(cost, y, x)`, the cost the integer cost of that
+//! feature, over the ground the seat knows. One it knows of no way to is
+//! skipped. Ties go to the lowest anchor y, then x.** The key is `(cost, y, x)`, the cost the integer cost of that
 //! walk ([`crate::pathing::estimate::walk_cost`]), near or far: the walk
 //! itself, not an estimate of it (lane `p3fix`, as the owner ruled in
 //! decisions-log item 168 (9); before the lane a far pair was ranked at the
@@ -62,21 +62,15 @@
 //! not connected to the origin, to the first standable connected footprint
 //! column in `(y, x)` order.
 //!
-//! [`Ranker`] prices **at most one walk per candidate**, and only for a
-//! candidate the octile lower bound has not already ruled out: a candidate is
-//! emitted once its key `(cost, y, x)` is below every unpriced candidate's
-//! `(bound, y, x)`, and because the octile bound never exceeds a served walk's
-//! cost (`tests/nearest.rs`'s `nearest_is_the_least_served_walk` pins it),
-//! that is the candidate's true place in
-//! the order. Candidates are opened in octile order, which opens exactly the
-//! candidates whose bound is under the emitted cost: no order that prunes by
-//! the octile bound alone opens fewer. Nothing is capped; what bounds the work
-//! is the candidate count ([`MAX_FEATURES`]) and the router's own search.
+//! [`Ranker`] finds them by **one search from the origin** and prices walks only
+//! where two rank too close to tell ([`crate::pathing::soonest`]), as every pick
+//! of a place a unit walks to does ([`soonest`]); `tests/nearest.rs`'s
+//! `nearest_is_the_least_served_walk` holds it to the walks themselves.
 //!
-//! Liveness reads the **live** world, as the adopted design accepts for this
-//! stage (targeting.md, "Descriptions"; decisions-log item 108 (1)).
-//! Reachability, and the walk's price, are asked of the graph of the ground the
-//! seat knows ([`crate::pathing::graph`]; M7's `sense1c-walk`).
+//! Whether a vent or a seam is open, the buildings that turn a site away and the
+//! heights are read as the [`Known`] of the [`Land`] has them (targeting.md,
+//! "What a read knows"), and a way is asked of the graph of the ground the seat
+//! knows ([`crate::pathing::graph`]).
 //!
 //! # The sphere first
 //!
@@ -113,10 +107,13 @@
 
 use crate::features::{Feature, FeatureKind, FeatureTable, MAX_FEATURES};
 use crate::interpreter::state::{StepFailed, StepFailure};
+use crate::known::Known;
 use crate::math::fixed::{Fx, Sq};
 use crate::pathing::estimate::{ServedWalk, WalkError, walk_cost_in};
 use crate::pathing::graph::Graph;
+use crate::pathing::route::Surcharge;
 use crate::pathing::search::{Misfit, Scratch, Unanswered};
+use crate::pathing::soonest::take_soonest;
 use crate::pathing::surface::{Node, Surface};
 use crate::rules::RulesTable;
 use crate::tables::{BeaconId, BeaconTable, SeatId, StructureTable, TargetTable};
@@ -212,6 +209,9 @@ pub struct Land<'a> {
     pub rules: &'a RulesTable,
     /// The spiral's offsets ([`spiral_offsets`]).
     pub spiral: &'a [[i32; 2]],
+    /// Whose knowledge the vents and seams, the heights and the buildings are
+    /// read by ([`crate::known`]); `None` for the world as it stands.
+    pub known: Option<&'a Known>,
     /// Where the work a resolution does is counted: P1's evaluation units
     /// (S1's plan, section 5), one a primitive step
     /// ([`crate::seams::UnitTally`]): here, one a visit of each loop a
@@ -346,13 +346,32 @@ fn queue_visits(scratch: &Scratch) -> Result<u64, crate::seams::Unmeasured> {
 /// between the two reads popped. The scratch's counters are shared with
 /// every other search the world makes, so a call is charged the change over
 /// it, never the absolute count.
-fn popped_since(
+pub(crate) fn popped_since(
     before: Result<u64, crate::seams::Unmeasured>,
     scratch: &Scratch,
 ) -> Result<u64, crate::seams::Unmeasured> {
     popped(scratch)?
         .checked_sub(before?)
         .ok_or(crate::seams::Unmeasured::SourceUnreadable)
+}
+
+impl<'a> Land<'a> {
+    /// This land as `known` has it: the heights those of `graph`, the ground its
+    /// seat knows, the vents and seams those it holds to be open, and the
+    /// buildings its seat's own and those it knows of.
+    pub(crate) const fn as_known(self, known: &'a Known, graph: Graph<'a>) -> Land<'a> {
+        Land {
+            heights: graph.surface,
+            known: Some(known),
+            ..self
+        }
+    }
+
+    /// Whether the rows of `owner`'s are read from the tables: every seat's, or
+    /// for a land some seat knows that seat's alone.
+    fn reads(&self, owner: u8) -> bool {
+        self.known.is_none_or(|known| known.seat().raw() == owner)
+    }
 }
 
 impl Land<'_> {
@@ -414,7 +433,8 @@ impl Land<'_> {
     }
 
     /// Whether the feature at `index` is still there
-    /// ([`FeatureTable::is_live`]).
+    /// ([`FeatureTable::is_live`]), or is held to be where the land is one some
+    /// seat knows.
     #[must_use]
     pub fn is_live(&self, index: usize) -> bool {
         metered::is_live(self, index, &())
@@ -456,14 +476,16 @@ impl Land<'_> {
 
     /// **One structure per voxel**: whether a structure with hit points left
     /// occupies the column `(x, y)`, whoever owns it -- a ruin included, since
-    /// a ruin keeps its hit points in S1. The owner column is not read; a
-    /// structure at zero hit points frees its column.
+    /// a ruin keeps its hit points in S1. A structure at zero hit points frees
+    /// its column. Of a land some seat knows, that seat's own alone
+    /// ([`Land::building_on`] asks the rest).
     #[must_use]
     pub fn structure_on(&self, x: i32, y: i32) -> bool {
         metered::structure_on(self, [x, y], &())
     }
 
-    /// Whether a live beacon of **any** seat stands on the column `(x, y)`.
+    /// Whether a live beacon of **any** seat stands on the column `(x, y)`; of
+    /// a land some seat knows, one of that seat's own.
     #[must_use]
     pub fn beacon_on(&self, x: i32, y: i32) -> bool {
         metered::beacon_on(self, [x, y], &())
@@ -473,7 +495,8 @@ impl Land<'_> {
     /// decisions-log item 246): whether a building -- a live structure, a
     /// ruin included ([`Land::structure_on`]), or a live beacon of any seat
     /// ([`Land::beacon_on`]) -- stands on the column `(x, y)`. A Build
-    /// target on such a column is not bought, and waits.
+    /// target on such a column is not bought, and waits. Of a land some seat
+    /// knows, one of its own or one it knows of.
     #[must_use]
     pub fn building_on(&self, x: i32, y: i32) -> bool {
         metered::building_on(self, [x, y], &())
@@ -536,8 +559,12 @@ pub(crate) mod metered {
 
     /// [`Land::is_live`]: the footprint columns and depth voxels it reads.
     pub(crate) fn is_live<M: Meter + ?Sized>(land: &Land<'_>, index: usize, meter: &M) -> bool {
-        land.features
-            .is_live_metered(index, land.heights, land.voxels, meter)
+        match land.known {
+            Some(known) => known.is_open(index),
+            None => land
+                .features
+                .is_live_metered(index, land.heights, land.voxels, meter),
+        }
     }
 
     /// [`Land::radius_of`]: the rows the Spire test reads.
@@ -639,8 +666,9 @@ pub(crate) mod metered {
             .hit_points()
             .iter()
             .zip(land.structures.positions())
+            .zip(land.structures.seats())
             .inspect(|_| read += 1)
-            .any(|(hp, at)| hp.is_alive() && same_column(*at, x, y));
+            .any(|((hp, at), owner)| hp.is_alive() && same_column(*at, x, y) && land.reads(*owner));
         meter.rows(read);
         on
     }
@@ -658,20 +686,46 @@ pub(crate) mod metered {
             .hit_points()
             .iter()
             .zip(land.beacons.positions())
+            .zip(land.beacons.seats())
             .inspect(|_| read += 1)
-            .any(|(hp, at)| hp.is_alive() && same_column(*at, x, y));
+            .any(|((hp, at), owner)| hp.is_alive() && same_column(*at, x, y) && land.reads(*owner));
         meter.rows(read);
         on
     }
 
-    /// [`Land::building_on`]: the rows [`structure_on`] reads, and then,
-    /// when no structure stands there, the rows [`beacon_on`] reads.
+    /// Whether the seat whose land this is knows of a building there that is
+    /// not its own, one that `keep` admits: one unit a building read, up to
+    /// that one. None of the world as it stands, whose tables hold them all.
+    fn told_of<M: Meter + ?Sized>(
+        land: &Land<'_>,
+        column: [i32; 2],
+        keep: impl Fn(&crate::known::Building) -> bool,
+        meter: &M,
+    ) -> bool {
+        let Some(known) = land.known else {
+            return false;
+        };
+        let mut read: usize = 0;
+        let on = known
+            .buildings()
+            .iter()
+            .inspect(|_| read += 1)
+            .any(|building| building.column == column && keep(building));
+        meter.rows(read);
+        on
+    }
+
+    /// [`Land::building_on`]: the rows [`structure_on`] reads, then, when no
+    /// structure stands there, the rows [`beacon_on`] reads, and then, of a land
+    /// some seat knows, the buildings it was told of.
     pub(crate) fn building_on<M: Meter + ?Sized>(
         land: &Land<'_>,
         column: [i32; 2],
         meter: &M,
     ) -> bool {
-        structure_on(land, column, meter) || beacon_on(land, column, meter)
+        structure_on(land, column, meter)
+            || beacon_on(land, column, meter)
+            || told_of(land, column, |_| true, meter)
     }
 
     /// [`Land::own_target_on`]: one unit a target row it reads, up to the
@@ -791,7 +845,7 @@ pub(crate) mod metered {
     }
 
     /// [`super::generator_on`]: one unit a structure row it reads, up to the
-    /// Generator on the column.
+    /// Generator on the column, and the buildings a seat was told of.
     pub(crate) fn generator_on<M: Meter + ?Sized>(
         land: &Land<'_>,
         [x, y]: [i32; 2],
@@ -805,13 +859,16 @@ pub(crate) mod metered {
             .iter()
             .zip(land.structures.hit_points())
             .zip(land.structures.positions())
+            .zip(land.structures.seats())
             .inspect(|_| read += 1)
-            .any(|((kind, hp), at)| *kind == generator && hp.is_alive() && same_column(*at, x, y));
+            .any(|(((kind, hp), at), owner)| {
+                *kind == generator && hp.is_alive() && same_column(*at, x, y) && land.reads(*owner)
+            });
         meter.rows(read);
-        on
+        on || told_of(land, [x, y], |building| building.generator, meter)
     }
 
-    /// Whether a live Generator of any seat, or a Build target of `seat`'s
+    /// Whether a live Generator of any seat the land tells of, or a Build target of `seat`'s
     /// (but `except`'s), stands on any column of the feature's footprint: one
     /// unit a footprint column it tries, and the rows each column's two scans
     /// read.
@@ -903,28 +960,54 @@ pub fn column_of(at: [Fx; 3]) -> [i32; 2] {
     [x.floor_voxels(), y.floor_voxels()]
 }
 
+/// Of the places `places` names, each a column and an id, the one a walker at
+/// the column `from` reaches soonest over `graph`, paying `surcharge`, by its
+/// id: "nearest" for every choice but a feature's ([`Ranker`]). A place the
+/// graph knows of no way to is skipped, and `None` is none left. The lowest id
+/// wins a tie, and an id named twice is one place.
+///
+/// One search from the walker, or none for a single place
+/// ([`crate::pathing::soonest`]); `work` is charged what it visits.
+pub(crate) fn soonest<M: crate::seams::Meter + ?Sized>(
+    (graph, surcharge): (&Graph<'_>, Surcharge<'_>),
+    scratch: &mut Scratch,
+    from: [i32; 2],
+    places: impl FnOnce(&mut dyn FnMut([i32; 2], u32)),
+    work: &M,
+) -> Option<u32> {
+    let [x, y] = from;
+    let start = graph.surface.node_of(x, y)?;
+    let before = popped(scratch);
+    scratch.clear_places();
+    places(&mut |[x, y], id| {
+        if let Some(node) = graph.surface.node_of(x, y)
+            && !scratch.holds_place(id)
+        {
+            scratch.add_place(graph, start, node, (u64::from(id), id));
+        }
+    });
+    let found = take_soonest(graph, surcharge, scratch, start);
+    work.measured(popped_since(before, scratch));
+    found
+}
+
 /// One candidate of a [`Ranker`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 struct Entry {
-    /// The feature's index in the table.
-    feature: usize,
-    /// Its anchor y, then x: the tie-break.
-    y: i32,
-    x: i32,
+    /// The feature's index in the table, which is in anchor `(y, x)` order: the
+    /// tie-break.
+    feature: u32,
     /// Where it is measured to.
     goal: Node,
-    /// The octile lower bound on its cost.
-    bound: i64,
-    /// Its served walk, once priced.
-    walk: ServedWalk,
-    /// 0 unpriced, 1 priced, 2 emitted or unreachable.
-    state: u8,
+    /// Whether it was emitted.
+    emitted: bool,
 }
 
-/// "Nearest", one candidate at a time, in `(cost, anchor y, anchor x)` order.
+/// "Nearest" of the features, one candidate at a time, in `(cost, anchor y,
+/// anchor x)` order.
 ///
-/// Each candidate costs at most one priced walk, and only when the bounds of
-/// the others cannot already place it (the module docs).
+/// Each asks one search from the origin, and none for the last left (the module
+/// docs).
 #[derive(Clone, Debug)]
 pub struct Ranker {
     entries: [Entry; MAX_FEATURES],
@@ -957,7 +1040,7 @@ impl Ranker {
             origin: start,
             matched: 0,
         };
-        for (index, feature) in ground.features.features().iter().enumerate() {
+        for (index, feature) in (0_usize..).zip(0_u32..).take(ground.features.len()) {
             ground.charge(1);
             if !keep(index) {
                 continue;
@@ -967,15 +1050,10 @@ impl Ranker {
                 && let Some(goal) = metered::measure_to(ground, index, start, ground.work)
                 && let Some(slot) = ranker.entries.get_mut(ranker.len)
             {
-                let [x, y] = feature.anchor;
                 *slot = Entry {
-                    feature: index,
-                    y,
-                    x,
+                    feature,
                     goal,
-                    bound: i64::from(ground.graph.surface.heuristic(start, goal)),
-                    walk: ServedWalk::default(),
-                    state: 0,
+                    emitted: false,
                 };
                 ranker.len += 1;
             }
@@ -1004,8 +1082,8 @@ impl Ranker {
     /// # Errors
     ///
     /// [`Misfit`] for a scratch that does not serve the ground's graph
-    /// ([`Scratch::serves`]), before any walk is priced: no candidate's state
-    /// moves, so the same ranker in a scratch that serves ranks them all.
+    /// ([`Scratch::serves`]), before anything is searched: no candidate is
+    /// emitted, so the same ranker in a scratch that serves ranks them all.
     pub fn next(
         &mut self,
         ground: &Ground<'_>,
@@ -1014,76 +1092,48 @@ impl Ranker {
         if !ground.graph.is_served_by(scratch) {
             return Err(Misfit);
         }
-        Ok(self.next_in(ground, scratch))
-    }
-
-    /// [`Ranker::next`] in a scratch already held to [`Scratch::serves`]:
-    /// behind a resolver's own door, or the world's own, which a tick holds
-    /// to its graph as it opens.
-    pub(crate) fn next_in(
-        &mut self,
-        ground: &Ground<'_>,
-        scratch: &mut Scratch,
-    ) -> Option<(usize, ServedWalk)> {
-        let origin = self.origin?;
-        loop {
-            let live = self.entries.get(..self.len)?;
-            // Each turn reads every entry twice: for the least priced, and
-            // for the least bound.
-            ground.work.rows(live.len());
-            ground.work.rows(live.len());
-            // item 62: anchors are unique per feature, so both keys below end
-            // in a unique `(y, x)`.
-            let best_priced = live
-                .iter()
-                .enumerate()
-                .filter(|(_, entry)| entry.state == 1)
-                // item 62: `(y, x)` is a unique anchor.
-                .min_by_key(|(_, entry)| (entry.walk.clear, entry.y, entry.x))
-                .map(|(at, entry)| (at, (entry.walk.clear, entry.y, entry.x)));
-            let best_bound = live
-                .iter()
-                .enumerate()
-                .filter(|(_, entry)| entry.state == 0)
-                // item 62: `(y, x)` is a unique anchor.
-                .min_by_key(|(_, entry)| (entry.bound, entry.y, entry.x))
-                .map(|(at, entry)| (at, (entry.bound, entry.y, entry.x)));
-            match (best_priced, best_bound) {
-                // The best priced candidate is ahead of every bound still
-                // unpriced, so its place in the order is final.
-                (Some((at, key)), bound) if bound.is_none_or(|(_, other)| key < other) => {
-                    let entry = self.entries.get_mut(at)?;
-                    entry.state = 2;
-                    return Some((entry.feature, entry.walk));
-                }
-                (_, Some((at, _))) => {
-                    let entry = self.entries.get_mut(at)?;
-                    match ground.travel(scratch, origin, entry.goal) {
-                        Ok(walk) => {
-                            entry.walk = walk;
-                            entry.state = 1;
-                        }
-                        // The router serves no walk to it: no candidate
-                        // (targeting.md, "Nearest": unreachable candidates
-                        // are skipped).
-                        Err(WalkError::NoPath(_)) => entry.state = 2,
-                        // A chain whose queries stop falling is a walk no
-                        // walker finishes: no candidate, and counted under
-                        // its own reason (`Scratch::stalled`), never read as
-                        // unreachable. The chain's argument says none occurs
-                        // (`walk_cost`, "The chain ends").
-                        Err(WalkError::Stalled { .. }) => {
-                            entry.state = 2;
-                            scratch.stalled.bump();
-                        }
-                    }
-                }
-                // Nothing priced is waiting and nothing is left to price (a
-                // priced candidate with no bound left is emitted by the first
-                // arm).
-                (_, None) => return None,
+        while let Some((index, goal)) = self.next_place(ground, scratch) {
+            let Some(origin) = self.origin else {
+                break;
+            };
+            match ground.travel(scratch, origin, goal) {
+                Ok(walk) => return Ok(Some((index, walk))),
+                // The router serves no walk to it, so it is no candidate
+                // (targeting.md, "Nearest"); a chain whose queries stop falling
+                // is counted under its own reason besides (`walk_cost`, "The
+                // chain ends").
+                Err(WalkError::NoPath(_)) => {}
+                Err(WalkError::Stalled { .. }) => scratch.stalled.bump(),
             }
         }
+        Ok(None)
+    }
+
+    /// The next candidate, nearest first, in a scratch already held to
+    /// [`Scratch::serves`]: behind a resolver's own door, or the world's own,
+    /// which a tick holds to its graph as it opens.
+    pub(crate) fn next_in(&mut self, ground: &Ground<'_>, scratch: &mut Scratch) -> Option<usize> {
+        self.next_place(ground, scratch).map(|(index, _)| index)
+    }
+
+    /// The next candidate, and where it is measured to.
+    fn next_place(&mut self, ground: &Ground<'_>, scratch: &mut Scratch) -> Option<(usize, Node)> {
+        let origin = self.origin?;
+        let live = self.entries.get_mut(..self.len)?;
+        ground.work.rows(live.len());
+        let before = popped(scratch);
+        scratch.clear_places();
+        for (tag, entry) in (0_u32..).zip(live.iter()) {
+            if !entry.emitted {
+                let key = u64::from(entry.feature);
+                scratch.add_place(&ground.graph, origin, entry.goal, (key, tag));
+            }
+        }
+        let found = take_soonest(&ground.graph, Surcharge::NONE, scratch, origin);
+        ground.charge_pops(before, scratch);
+        let entry = live.get_mut(crate::math::index::row(found?))?;
+        entry.emitted = true;
+        Some((crate::math::index::row(entry.feature), entry.goal))
     }
 }
 
@@ -1273,7 +1323,7 @@ pub(crate) fn cover_in(
                 metered::matches_pick(ground, seat, index, (kind, uncovered), ground.work)
             });
             let mut reached = false;
-            while let Some((feature, _)) = ranker.next_in(ground, scratch) {
+            while let Some(feature) = ranker.next_in(ground, scratch) {
                 reached = true;
                 if let Some(site) = covering_site(ground, seat, commander, feature) {
                     return Ok(Cover { feature, site });
@@ -1613,7 +1663,7 @@ pub(crate) fn toward_in(
             // to differs. So the count is that set's size, never a sum over
             // the features tried (fix pass 1, C5).
             let mut weighed: u32 = 0;
-            while let Some((feature, _)) = ranker.next_in(ground, scratch) {
+            while let Some(feature) = ranker.next_in(ground, scratch) {
                 reached = true;
                 match stone_site(ground, scratch, sites, feature) {
                     Sited::Stone(site, count) => {
@@ -1655,7 +1705,8 @@ pub fn matches_pick(
     metered::matches_pick(land, seat, index, (kind, uncovered), &())
 }
 
-/// Whether a **Generator** of any seat stands, alive, on the column `(x, y)`:
+/// Whether a **Generator** of any seat the land tells of stands, alive, on the
+/// column `(x, y)`:
 /// one Generator per vent, since a second tap supplies 0 kW (`power.rs`'s
 /// `supply_of`).
 #[must_use]
@@ -1809,7 +1860,7 @@ pub(crate) fn on_vent_in(
                 metered::on_candidate(ground, (seat, except), centre, index, ground.work)
             });
             let missed = StepFailed::counted(StepFailure::NoTarget, ranker.matched());
-            let (feature, _) = ranker.next_in(ground, scratch).ok_or(missed)?;
+            let feature = ranker.next_in(ground, scratch).ok_or(missed)?;
             // The candidate rule read this column, so a ranked vent has one.
             let column =
                 metered::on_column(ground, feature, (seat, except), ground.work).ok_or(missed)?;
@@ -1972,6 +2023,7 @@ mod tests {
                 rules: &rules,
                 spiral: &spiral,
                 work: &work,
+                known: None,
             },
             graph: Graph::clear(&map.surface, &map.clusters),
         };
@@ -2017,6 +2069,7 @@ mod tests {
                 rules: &rules,
                 spiral: &spiral,
                 work: &work,
+                known: None,
             },
             graph: Graph::clear(&map.surface, &map.clusters),
         };

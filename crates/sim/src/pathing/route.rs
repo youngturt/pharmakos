@@ -131,11 +131,16 @@ impl<'a> Surcharge<'a> {
     #[must_use]
     pub fn step(self, surface: &Surface, to: Node, cost: i32) -> i32 {
         if self.holds(surface, to) {
-            // E7: rule: a surcharged step past `i32::MAX` is no step a route takes; the search compares it as the dearest
-            cost.saturating_mul(self.multiplier)
+            self.charge(cost)
         } else {
             cost
         }
+    }
+
+    /// `cost`, surcharged.
+    pub(crate) const fn charge(self, cost: i32) -> i32 {
+        // E7: rule: a surcharged step past `i32::MAX` is no step a route takes; the search compares it as the dearest
+        cost.saturating_mul(self.multiplier)
     }
 }
 
@@ -542,8 +547,7 @@ fn relax_edge(
     } = query.terms;
     let (fogged, _) = price.step(edge.from_cell, to_cell, edge.cost);
     let priced = if surcharge.holds(surface, edge.from_cell) || surcharge.holds(surface, to_cell) {
-        // E7: rule: as `Surcharge::step`, the dearest edge at worst
-        fogged.saturating_mul(surcharge.multiplier)
+        surcharge.charge(fogged)
     } else {
         fogged
     };
@@ -872,7 +876,7 @@ pub(crate) fn route_and_abstract(
 /// the same edges at the same costs, because a field is such a sweep's own
 /// costs, kept, and a walk costs the same from either end
 /// ([`crate::pathing::clusters`], "Transition fields").
-fn insert_endpoint(
+pub(crate) fn insert_endpoint(
     surface: &Surface,
     clusters: &Clusters,
     scratch: &mut Scratch,
@@ -959,7 +963,7 @@ fn abstract_to_cell(
     }
 }
 
-fn abstract_begin(scratch: &mut Scratch) {
+pub(crate) fn abstract_begin(scratch: &mut Scratch) {
     if scratch.abstract_epoch == u32::MAX {
         scratch.abstract_stamp.fill(0);
         scratch.abstract_closed.fill(0);

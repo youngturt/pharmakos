@@ -44,11 +44,6 @@ use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::{RulesTable, Urgency, World, WorldConfig, mandate_for};
 use std::path::PathBuf;
 
-/// What a walk of seat 0's is asked of.
-fn walk_ground(world: &World) -> pharmakos_sim::targeting::Ground<'_> {
-    world.ground(SeatId::new(0)).expect("seat 0 plays")
-}
-
 /// The economy tests' seed: seat 0's core stands at (359, 27) beside its
 /// starting seam, `seam_347_29`.
 const SEED: u64 = 0x00A1_B2C3_D4E5_F607;
@@ -579,18 +574,14 @@ fn a_written_seam_choice_releases_the_held_seam() {
 fn a_seam_choice_counts_its_ranking_and_a_kept_seam_its_dig_search() {
     // No playbook sealed, so a decision spends nothing but the seam upkeep:
     // seat 0's core holds no seam until its first decision, which asks every
-    // feature's dig search and ranks the map's features (one unit each),
-    // pricing the walk to the one seam with work for it (one unit a node the
-    // walk pops, lane `dunit`). From then on the core keeps its seam, and
+    // feature's dig search and ranks the map's features (one unit each). One
+    // seam alone has work for it, so it looks for no way. From then on the core keeps its seam, and
     // keeping it is that seam's dig search alone (dunit part 2: one unit a
     // visit of each loop it runs; `mining.rs`'s own tests count every one of
     // them, `a_seam_choice_charges_what_it_visits` and
     // `a_kept_seam_charges_its_dig_search`).
-    let mut fixture = world(&[180_000]);
-    // Over ground it has seen, where no fog price widens the walk's search.
-    fixture.know_ground_directly(SEAT);
+    let fixture = world(&[180_000]);
     let features = u32::try_from(fixture.features().len()).expect("a few");
-    let pops = starting_walk_pops(&fixture);
     let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
     assert!(runner.begin_push().unwrap());
     play(&mut runner, 1);
@@ -599,10 +590,6 @@ fn a_seam_choice_counts_its_ranking_and_a_kept_seam_its_dig_search() {
         .decision_work(0)
         .expect("seat 0")
         .expect("measured");
-    assert!(
-        first > u64::from(features) + pops,
-        "a choice ranks every feature, charges its one walk's pops, and asks every dig search"
-    );
     play(&mut runner, 5);
     let kept = runner
         .world()
@@ -610,7 +597,10 @@ fn a_seam_choice_counts_its_ranking_and_a_kept_seam_its_dig_search() {
         .expect("seat 0")
         .expect("measured");
     assert!(kept > 0, "keeping a seam searches it");
-    assert!(kept < first, "and costs less than choosing it");
+    assert!(
+        first > u64::from(features) + kept,
+        "a choice ranks every feature and asks every dig search"
+    );
     println!("seam upkeep: {first} choosing, {kept} keeping");
     // Pinned on the golden seed, so a change to what the upkeep charges
     // shows here. Before dunit part 2 these read 2,077 (the ranking alone)
@@ -620,42 +610,9 @@ fn a_seam_choice_counts_its_ranking_and_a_kept_seam_its_dig_search() {
     // them), and its second commit counts the 193 visits of that walk's
     // loops that pop nothing. Keeping a seam walks nowhere, so it is as it
     // was. M7's `sense1c-walk` prices each of that walk's twelve steps by what
-    // the seat has seen: 1,592 before it.
-    assert_eq!((first, kept), (1_604, 1_334));
-}
-
-/// The nodes the walk from seat 0's core to its starting seam pops, priced
-/// on its own scratch: the one walk a first seam choice prices.
-fn starting_walk_pops(fixture: &World) -> u64 {
-    let seam = starting_seam(fixture, core(fixture));
-    let row = fixture
-        .beacons()
-        .row_of_ordinal(SEAT, 0)
-        .expect("seat 0 has a core");
-    let origin = pharmakos_sim::targeting::column_of(
-        fixture
-            .beacons()
-            .positions()
-            .get(row)
-            .copied()
-            .expect("the core's row"),
-    );
-    let ground = walk_ground(fixture);
-    let mut scratch = fixture.new_scratch().expect("the map takes a search");
-    let mut ranker = pharmakos_sim::targeting::Ranker::new(&ground, origin, |at| at == seam);
-    assert!(
-        ranker
-            .next(&ground, &mut scratch)
-            .expect("the scratch serves")
-            .is_some(),
-        "the seam is reached"
-    );
-    assert_eq!(scratch.walks().expect("a count"), 1, "by one served walk");
-    let pops =
-        scratch.expansions().expect("a count") + scratch.abstract_expansions().expect("a count");
-    assert!(pops > 0, "a served walk pops nodes");
-    // And every visit of the walk's loops that pops nothing (S3's `walk3`).
-    pops + scratch.visits().expect("a count")
+    // the seat has seen: 1,592 before it, 1,604 after. Its `sense1c-reads` prices
+    // no walk to a feature that has no rival.
+    assert_eq!((first, kept), (1_379, 1_334));
 }
 
 /// The sensor positions a walk asking whether `seat` sees `point` reads: each

@@ -15,7 +15,7 @@
 //!
 //! | Work | Code | Brought by |
 //! |---|---|---|
-//! | A description, or a name, that matches nothing on the map right now | `W0704` | **S1**, here |
+//! | A description, or a name, that matches nothing the seat knows of right now | `W0704` | **S1**, here |
 //! | "An earlier step places a beacon; this may read differently" | `W0705` | **S1**, here |
 //! | A fixed site beside a vent the seat already covers, with a Fix that swaps in the description | `W0706` | **S1**, here |
 //! | A handler an earlier one wins every time both are true | `W0702` | **S3**, here (task `vfy5`) |

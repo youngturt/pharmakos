@@ -2038,17 +2038,18 @@ impl<'a> SeatGround<'a> {
         self.tables.told.digest(self.seat, cluster)
     }
 
-    /// Whether the seat holds the vent or seam at `index` of the map's features
-    /// to be open: `None` for no such feature.
+    /// Whether the seat was last told that the vent or seam at `index` of the
+    /// map's features lies open: `None` for no such feature.
     #[must_use]
     pub fn feature_open(&self, index: usize) -> Option<bool> {
         let feature = self.features.get(index)?;
         Some(feature.footprint.iter().any(|at| {
-            self.tables
-                .grid
-                .column(at.x, at.y)
-                .and_then(|column| self.column(column))
-                .is_some_and(|column| column.open)
+            self.tables.grid.column(at.x, at.y).is_some_and(|column| {
+                match self.tables.last_told(self.seat, column) {
+                    Some(told) => told.what.open,
+                    None => self.tables.ground(self.seat, column).open,
+                }
+            })
         }))
     }
 

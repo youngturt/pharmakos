@@ -40,6 +40,9 @@ pub(super) struct ForceGround {
     /// Whether the force stands at a Stake in touch, and so goes by what its seat
     /// was told and waits.
     queue: bool,
+    /// Whether walks are priced over what is laid, so the whole graph is mended
+    /// to it, and not what joins it alone.
+    walked: bool,
     /// The drone's word that is laid.
     drone: Option<DroneWord>,
     /// Whether it holds a column otherwise than the drone's seat does.
@@ -67,6 +70,7 @@ impl ForceGround {
             rows: Reserved::with_capacity(crate::math::index::row(rows)),
             groups: Reserved::with_capacity(crate::math::index::row(beacons)),
             queue: false,
+            walked: false,
             drone: None,
             otherwise: false,
             joins: Joins::new(columns),
@@ -77,6 +81,7 @@ impl ForceGround {
         self.rows.clear();
         self.groups.clear();
         self.queue = false;
+        self.walked = false;
         self.drone = None;
         self.otherwise = false;
         self.joins.clear();
@@ -145,10 +150,12 @@ impl World {
     }
 
     /// Lay what the force of `beacon` has learnt over `seat`'s graph, which
-    /// answers for that ground until [`World::take_up_the_force`].
-    pub(crate) fn lay_the_force(&mut self, seat: SeatId, beacon: BeaconId) {
+    /// answers for that ground until [`World::take_up_the_force`]: whether a way
+    /// joins two places of it and, where it is `walked`, what the walk costs.
+    pub(crate) fn lay_the_force(&mut self, seat: SeatId, beacon: BeaconId, walked: bool) {
         let mut force = core::mem::take(&mut self.force_ground);
         force.clear();
+        force.walked = walked;
         for row in self.speakers_of(beacon) {
             let Some(overlay) = self.overlay_of(row) else {
                 continue;
@@ -170,9 +177,10 @@ impl World {
     /// Lay what the Stakes of the group `picture` know over `seat`'s graph, as
     /// [`World::lay_the_force`] lays a force's: what a group cut off from its core
     /// has learnt, or what the seat was told and waits.
-    pub(crate) fn lay_the_group(&mut self, seat: SeatId, picture: Holder) {
+    pub(crate) fn lay_the_group(&mut self, seat: SeatId, picture: Holder, walked: bool) {
         let mut force = core::mem::take(&mut self.force_ground);
         force.clear();
+        force.walked = walked;
         force.queue = matches!(picture, Holder::Seat(_));
         if let Some(b) = self.group_ground(picture) {
             force.rows.extend_from_slice(self.grounds.groups.rows(b));
@@ -304,7 +312,11 @@ impl World {
                 }
             }
         }
-        graph.rejoin();
+        if force.walked {
+            graph.mend(&mut self.scratch);
+        } else {
+            graph.rejoin();
+        }
     }
 
     /// How `column` stands by the word of the force that is laid; with none
