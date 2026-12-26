@@ -453,6 +453,43 @@ impl World {
         self.holder_of_beacon_row(row)
     }
 
+    /// Tell `beacon`'s group that the Stake `target` stands where it does, seen
+    /// now: what a layout's order knows of the Stake it names
+    /// ([`crate::layout`]). Nothing for either that is no standing Stake.
+    pub(crate) fn tell_where_it_stands(
+        &mut self,
+        beacon: crate::tables::BeaconId,
+        target: crate::tables::BeaconId,
+    ) {
+        let beacons = &self.beacons;
+        let stake = beacons.row_of(target).ok().and_then(|row| {
+            let owner = beacons.seats().get(row.index()).copied()?;
+            let at = beacons.positions().get(row.index()).copied()?;
+            Some((owner, at))
+        });
+        let (Some((owner, at)), Some(group), Ok(asset)) = (
+            stake,
+            self.picture_of_beacon(beacon),
+            AssetId::of_beacon(target),
+        ) else {
+            return;
+        };
+        let now = self.tick.raw();
+        self.tell(
+            group,
+            Look {
+                asset: asset.raw(),
+                owner,
+                kind: crate::knowledge::AssetKind::Beacon.id(),
+                blueprint: crate::tables::NO_BLUEPRINT,
+                at,
+                seen: now,
+                told: now,
+                word: Word::Confirmed,
+            },
+        );
+    }
+
     /// What beacon `beacon`'s picture holds of `asset`, as an
     /// [`crate::knowledge::AssetId::raw`]: the place it was last seen and
     /// the tick it was seen on (M7's `sense1b`). `None` for a contact it does

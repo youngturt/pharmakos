@@ -16,6 +16,7 @@
 
 use pharmakos_sim::attack::{Aim, AttackSettings, Phase};
 use pharmakos_sim::events::EventKind;
+use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::runner::{
     Layout, LayoutBeacon, LayoutMandateSettings, LayoutRefused, LayoutSetting, LayoutSettings,
 };
@@ -190,6 +191,32 @@ fn a_layout_with_an_attack_row_seeds_and_launches() {
         Phase::Gathering,
         "the beacon with no row gathers, as every laid-out Attack beacon did before the seam"
     );
+}
+
+/// A raid laid out against a Stake knows where it stands, as one ordered in play
+/// does, whose commander brings its Stake the look: so it walks there, and does
+/// not wait at its staging point for want of one (M7's `sense1c-reads`).
+#[test]
+fn a_laid_out_raid_knows_where_the_stake_it_is_pinned_to_stands() {
+    let mut runner = runner();
+    let (layout, target) = gate_shape(runner.world());
+    runner
+        .seed_layout_with_settings(&layout, &[row(0, raid_on(target))])
+        .expect("the lobby takes the layout");
+    let beacons = placed(runner.world());
+    let stands = runner.world().beacons();
+    let at = stands.positions()[stands.row_of(target).expect("a core").index()];
+    let asset = AssetId::of_beacon(target).expect("an asset").raw();
+    let held = |beacon| runner.world().picture_holds(beacon, asset);
+    assert_eq!(held(beacons[0]).map(|(place, _)| place), Some(at));
+    assert_eq!(held(beacons[1]), None, "the other Stake was given no order");
+    assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+    for _ in 0..LAUNCH_WITHIN_TICKS {
+        runner.step().expect("the tick runs").expect("in the Push");
+    }
+    let row = runner.world().attack().row_of(beacons[0]).expect("a row");
+    assert_eq!(row.phase, Phase::Launched);
+    assert_eq!(row.aim_at, at, "it walks to where the Stake stands");
 }
 
 #[test]

@@ -78,9 +78,15 @@ impl<'w> Placement<'w> {
         self.world.place_beacon(seat, at, mandate)
     }
 
-    /// Write an Attack beacon's settings, with no avoid areas.
+    /// Write an Attack beacon's settings, with no avoid areas, and tell its group
+    /// where the Stake it is pinned to stands, as the commander that gives the
+    /// order in play does ([`World::set_attack_settings`]).
     pub(crate) fn set_attack(&mut self, beacon: BeaconId, settings: AttackSettings) -> bool {
-        self.world.set_attack(beacon, settings, &[])
+        let set = self.world.set_attack(beacon, settings, &[]);
+        if set && let crate::attack::Aim::Beacon(target) = settings.aim {
+            self.world.tell_where_it_stands(beacon, target);
+        }
+        set
     }
 
     /// Each seat's share of the world's structure rows.
