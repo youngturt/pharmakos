@@ -4678,7 +4678,7 @@ struct Alarm {
 /// * **The decision tick by kind** (S3's plan, section 5.2 item 4; items
 ///   175 (8) and 196; `cert3`): `crates/bench/tests/g3_real.rs`'s
 ///   `p1_decision_kinds` — ns per counted unit for each kind of decision work
-///   (condition, octile ranker, covering near and far walks, threat-ranking
+///   (condition, nearest ranker, covering near and far walks, threat-ranking
 ///   selector, seam upkeep, commit, `toward`, deploy) on both seeds, whether
 ///   the kinds agree within the lane's own stated tolerance, and the seeds'
 ///   gap as a figure with no verdict (E12's rule reads P1 FULL's hosted
