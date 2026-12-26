@@ -85,7 +85,10 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
 - The event vocabulary: an event kind's id and name (`EventKind`, `crates/sim/src/events.rs`), a
   step failure's reason id and name (`StepFailure`, `crates/sim/src/interpreter/state.rs`), a
   Build target's wait reason id and name (`TargetBlocked`, `crates/sim/src/mandate.rs`, carried
-  in `build_target_blocked`'s value) and an event value's bit layout (`StepFailed`, beside
+  in `build_target_blocked`'s value), the id of any other reason, cause or kind that an event's
+  value names (among them why an attack ended, `Ended`, `crates/sim/src/attack.rs`, in
+  `attack_ended`'s value, and what cut a cable, `CutCause`, `crates/sim/src/events.rs`, in
+  `cable_cut`'s; decisions-log item 387) and an event value's bit layout (`StepFailed`, beside
   `StepFailure`, and each kind's value as `EventKind` documents it) are read by the interpreter
   transcripts, the scenario files' event assertions and event logs, and the gateway's feed, recap
   and strings, so each changes additively only: a new kind or reason takes a new id at the end and
