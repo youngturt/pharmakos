@@ -68,7 +68,7 @@ const PLAN = (args && args.plan) || 'docs/design/s1-plan.md'
 const STAGE = (args && args.stage) || 'S1'
 const LANES = (args && args.lanes) || []
 // The area docs for a lane's paths: a pointer to AGENTS.md's map, not a copy, so the two cannot drift.
-const AREA_DOCS = 'every doc that the map after AGENTS.md\'s opening paragraph ("Which doc covers what") names for these paths or for what you are about to do (crate-map.md for any crate)'
+const AREA_DOCS = 'every doc that the map that ends AGENTS.md\'s opening ("Which doc covers what") names for these paths or for what you are about to do (crate-map.md and determinism.md for any crate; lanes.md for every lane), and commits.md as well, since every lane commits'
 // Design docs ahead of main (decisions-log item 115): a run launches once its docs PR and lane
 // briefs pass review, while that docs PR is still in CI. docs_ref names its branch, and every
 // agent reads the design files it adds or changes from there rather than from its worktree.
@@ -197,7 +197,7 @@ You are REVIEWING pull request #${build.pr} (branch ${lane.branch}) in the workt
 The diff: git -C ${wt(lane)} diff main...HEAD
 The builder's report: ${JSON.stringify(build)}
 The brief the builder worked from is the plan: read ${PLAN} section 3's task section whose heading carries \`${lane.task}\` in backticks, and decisions-log items ${lane.items}, before you start.
-Read as well, in full, the area docs under docs/agents/ that AGENTS.md names for the paths the lane owns (${lane.owns}): ${AREA_DOCS}.
+Read as well, in full, the area docs under docs/agents/ that AGENTS.md names for every path the diff touches (git -C ${wt(lane)} diff main...HEAD --stat; a granted sweep or named place can reach beyond the lane's own ${lane.owns}): ${AREA_DOCS}.
 The three-OS matrix is already running on the PR: read its state with "gh pr checks ${build.pr}" (and "gh run view <run-id> --log-failed" if a leg is red) instead of running the full suite yourself; run the targeted tests you need with "cargo test -p <crate> <name>" in the lane's target directory. Everything the builder claims about CI is checked that way, not by repeating it.
 ` + lens + `
 Report nothing you cannot evidence with a file and line or a command's output. Return findings (each with severity, file, line if known, the claim, the evidence, the fix) and a one-paragraph verdict. If you find nothing, say so with what you checked.`

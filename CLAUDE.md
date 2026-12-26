@@ -10,10 +10,12 @@ includes AGENTS.md rather than repeating it.
 
 @AGENTS.md
 
-Read that file before your first edit, and before your first edit in an area, the area doc under
-`docs/agents/` that it names for that area: part of the same rules and not imported here. In this
-repository's own checkout `.claude/rules/` also names it when you open that area's files; in any
-other worktree, read it yourself. What follows is only the Claude Code-specific part.
+Read that file before your first edit. Read the area docs under `docs/agents/` that its map names
+for the paths you touch or the action you take: before your first edit there, before that action,
+and before you review a pull request whose diff touches those paths or takes that action. They are
+part of the same rules and not imported here. In this repository's own checkout `.claude/rules/`
+also names them when you open that area's files; in any other worktree, read them yourself.
+What follows is only the Claude Code-specific part.
 
 ## Before you touch anything
 
@@ -167,11 +169,11 @@ fails unless every shard passed and runs `golden` over their merged outputs (dec
 A prose-only pull request (one that changes nothing but
 `docs/**`, `AGENTS.md`, `CLAUDE.md`, `.claude/**` and top-level `*.md`, less the files a test reads:
 `CHANGELOG.md`, `docs/design/s3-plan.md` and the playbooks under `docs/demo`, item 230) runs the DCO walk and the
-`reuse` step in place of the suite, so for it "CI's checks are green on the branch" means those two
+`reuse` and `rule-files` steps in place of the suite, so for it "CI's checks are green on the branch" means those three
 passed, and `main`'s push runs everything (decisions-log item 115 (4)).
 If `cargo xtask ci` is green locally and a `cargo xtask ci` leg is red in CI, that is an
 `xtask` bug worth fixing, not a reason to run a different command. It is complete for harness parts
-1 and 2 (`xtask/src/main.rs`, sixteen steps, covering AGENTS.md §9 items 1–10) and green; a failure
+1 and 2 (`xtask/src/main.rs`, seventeen steps, covering AGENTS.md §9 items 1–10) and green; a failure
 in it is a bug to fix rather than a reason to reach for another command. `cargo xtask ci-scope`,
 `cargo xtask perf-alarms`, `cargo xtask g3-budget`, `cargo xtask p3-budget`, `cargo xtask
 p1-budget` and `cargo xtask package` sit outside the step table;
@@ -183,7 +185,7 @@ numbers doubled or on a missing verdict, and `scripts/merge-train.sh` stops on t
 certifying run sets `PHARMAKOS_BENCH_CERTIFY=1`: without it, or when `PHARMAKOS_BENCH_CERT_CALLS`
 cuts a count, each line a run prints carries the "NOT A CERTIFYING FIGURE" banner (decisions-log
 item 218); and `package` runs alone (AGENTS.md §9). `cargo xtask placeholders` lists the register and never
-fails; its `--check` is one of the sixteen steps, `placeholders`, run after `reuse`, and fails on any
+fails; its `--check` is one of the seventeen steps, `placeholders`, run after `reuse`, and fails on any
 marker off the register's grammar (decisions-log item 137).
 
 Three more commands sit outside the step table, each a checked build the nightly and watch jobs

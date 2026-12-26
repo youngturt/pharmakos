@@ -28,6 +28,7 @@
 //! | `determinism`    | builds the determinism binary at `release-checked`, its resolved profile checked (both checks on, rustflags pinned), runs it and compares its per-tick hash chain |
 //! | `reuse`          | REUSE licence-manifest check, then the library-quotation licence check        |
 //! | `placeholders`   | every `PLACEHOLDER` marker in the tracked tree parses against the grammar     |
+//! | `rule-files`     | `AGENTS.md` and `CLAUDE.md` each within a byte budget that only shrinks       |
 //! | `scenario`     | validates `scenarios/**`, then plays each with `gamectl scenario run`         |
 //! | `screenshot`     | stages the client, renders every shot under xvfb + lavapipe, compares         |
 //! | `stage-client`   | builds the gdext cdylib, stages it into `godot/bin` and imports the project   |
@@ -245,6 +246,7 @@ mod package;
 mod placeholders;
 mod png;
 mod resolved;
+mod rule_files;
 mod runner;
 mod scenario;
 mod scope;
@@ -781,6 +783,11 @@ const STEPS: &[Step] = &[
         name: "placeholders",
         about: "every PLACEHOLDER marker in the one-line grammar `<what> — <who>, <when>`",
         run: step_placeholders,
+    },
+    Step {
+        name: "rule-files",
+        about: "AGENTS.md and CLAUDE.md each within a byte budget that only shrinks",
+        run: step_rule_files,
     },
     // Harness part 2. Both are required: a missing input fails, and only the
     // screenshot's platform statement (Linux only) skips.
@@ -3426,6 +3433,23 @@ fn step_placeholders(ctx: &Ctx) -> Result<Outcome, String> {
         register.in_grammar(),
         register.files
     )))
+}
+
+/// The rule files' size budgets, as a step ([`rule_files`]): `AGENTS.md` and
+/// `CLAUDE.md`, which every agent session loads whole, each within a byte
+/// budget that only shrinks. Required, and run on the docs-only fast path too,
+/// where a pull request that changes only one of them would otherwise pass it
+/// by. Every file that fails is named.
+fn step_rule_files(ctx: &Ctx) -> Result<Outcome, String> {
+    let sizes = rule_files::check(&ctx.root, rule_files::BUDGETS).map_err(|errors| {
+        let lines: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        lines.join("\n      ")
+    })?;
+    let notes: Vec<String> = sizes
+        .iter()
+        .map(|(budget, size)| format!("{} {size} of {} bytes", budget.file, budget.bytes))
+        .collect();
+    Ok(Outcome::Done(notes.join(", ")))
 }
 
 /// Harness part 2, half one: the scenario files.
@@ -7261,6 +7285,7 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
             ("placeholders.rs", include_str!("placeholders.rs")),
             ("png.rs", include_str!("png.rs")),
             ("resolved.rs", include_str!("resolved.rs")),
+            ("rule_files.rs", include_str!("rule_files.rs")),
             ("runner.rs", include_str!("runner.rs")),
             ("scenario.rs", include_str!("scenario.rs")),
             ("scope.rs", include_str!("scope.rs")),
@@ -7468,6 +7493,33 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
             Some(&"reuse"),
             "{names:?}"
         );
+    }
+
+    /// The rule files' budgets are a step of `ci`, and a step of the docs-only
+    /// fast path as `reuse` is: a pull request that changes only `AGENTS.md`
+    /// runs no `ci` step, so without the second the budget would first be read
+    /// on `main`'s push.
+    #[test]
+    fn rule_files_is_a_step_and_runs_on_the_fast_path() {
+        assert!(STEPS.iter().any(|step| step.name == "rule-files"));
+        for budget in rule_files::BUDGETS {
+            assert!(scope::is_prose(budget.file), "{}", budget.file);
+        }
+        let ci = include_str!("../../.github/workflows/ci.yml");
+        let gate = "\n        if: matrix.os == 'ubuntu-latest' && matrix.shard == 1 && \
+                    steps.scope.outputs.prose_only == 'true'\n";
+        for command in ["reuse", "rule-files"] {
+            let run = format!("\n        run: cargo xtask {command}\n");
+            let steps: Vec<&str> = ci
+                .split("\n      - name: ")
+                .filter(|step| format!("{step}\n").contains(&run))
+                .collect();
+            assert_eq!(steps.len(), 1, "one step runs `cargo xtask {command}`");
+            for step in steps {
+                assert!(step.contains(gate), "{step}");
+                assert!(!step.contains("continue-on-error"), "{step}");
+            }
+        }
     }
 
     #[test]

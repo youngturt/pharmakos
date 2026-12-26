@@ -59,7 +59,7 @@
 #     never `== 'false'`, so a failed decision or a misspelt step id runs the step; the
 #     gate is ADDED to an existing condition, never put in its place;
 #   * only a step that runs in prose mode alone tests `== 'true'`: each job's notice, and
-#     the ubuntu leg's shard 1's `cargo xtask reuse`;
+#     the ubuntu leg's shard 1's `cargo xtask reuse` and `cargo xtask rule-files`;
 #   * no job gets a job-level `if:` for it: a skipped job prints no notice, and a skipped
 #     matrix job reports under its unexpanded name;
 #   * the decision is computed in each job, never in a job of its own: a failed `needs:`
@@ -86,7 +86,7 @@
 #     this cannot cover is a pull request that edits this file to remove the check; that
 #     is a workflow change, which review reads by hand in any case.
 # So on a prose-only pull request a green `cargo xtask ci (…)` check means the DCO walk
-# and the `reuse` step passed and the suite did not run; the suite runs on main's push.
+# and the `reuse` and `rule-files` steps passed and the suite did not run; the suite runs on main's push.
 
 name: ci
 
@@ -241,9 +241,9 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.os }}" = "ubuntu-latest" ] && [ "${{ matrix.shard }}" = "1" ]; then
-            echo "::notice title=docs-only fast path::Only prose changed (docs/**, AGENTS.md, CLAUDE.md, .claude/**, top-level *.md, less what a test reads), so \`cargo xtask ci\` did not run on this shard: it runs the \`reuse\` step alone, and the DCO job walks the sign-offs. The full suite runs on main's push (decisions-log item 115 (4))."
+            echo "::notice title=docs-only fast path::Only prose changed (docs/**, AGENTS.md, CLAUDE.md, .claude/**, top-level *.md, less what a test reads), so \`cargo xtask ci\` did not run on this shard: it runs the \`reuse\` and \`rule-files\` steps alone, and the DCO job walks the sign-offs. The full suite runs on main's push (decisions-log item 115 (4))."
           else
-            echo "::notice title=docs-only fast path::Only prose changed (docs/**, AGENTS.md, CLAUDE.md, .claude/**, top-level *.md, less what a test reads), so \`cargo xtask ci\` did not run on this shard; the ubuntu leg's shard 1 runs the \`reuse\` step and the DCO job walks the sign-offs. The full suite runs on main's push (decisions-log item 115 (4))."
+            echo "::notice title=docs-only fast path::Only prose changed (docs/**, AGENTS.md, CLAUDE.md, .claude/**, top-level *.md, less what a test reads), so \`cargo xtask ci\` did not run on this shard; the ubuntu leg's shard 1 runs the \`reuse\` and \`rule-files\` steps and the DCO job walks the sign-offs. The full suite runs on main's push (decisions-log item 115 (4))."
           fi
 
       - name: Make `main` available locally
@@ -334,11 +334,18 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: cargo xtask reuse (docs-only fast path)
-        # The one suite step the fast path keeps: a prose change can still add a file
+        # The first of the two suite steps the fast path keeps: a prose change can still add a file
         # without an SPDX header. It is the suite's own step, which builds nothing but xtask.
         if: matrix.os == 'ubuntu-latest' && matrix.shard == 1 && steps.scope.outputs.prose_only == 'true'
         shell: bash
         run: cargo xtask reuse
+
+      - name: cargo xtask rule-files (docs-only fast path)
+        # The second: AGENTS.md and CLAUDE.md are prose, so a pull request that grows one
+        # past its byte budget takes this path. It reads two files' sizes and needs no tool.
+        if: matrix.os == 'ubuntu-latest' && matrix.shard == 1 && steps.scope.outputs.prose_only == 'true'
+        shell: bash
+        run: cargo xtask rule-files
 
       - name: Clear what an earlier run left in target/
         # The cache step above restores target/, and the shard's outputs below are read out

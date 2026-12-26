@@ -3,9 +3,9 @@ SPDX-FileCopyrightText: 2026 Pharmakos contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# The client's named pieces (AGENTS.md §3 rule 4's list)
+# The thin client and its named pieces (AGENTS.md §3 rule 4 and its list)
 
-This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). AGENTS.md §3 rule 4 says the client is thin. The pieces of `client-gdext` and of the Godot scripts that schedule, draw or name without deciding are named in the rule's list so that nobody generalises them, and the list is moved here verbatim. The rule's opening is repeated just below so the list reads whole. Its close stays in AGENTS.md: the list ends with "which doctrine plays and what it does are the host's". The rule then goes on to say that the client may compose a JSON Patch from a click, while a verdict, a travel time, a legality answer, a Fix and the patched text still come from the gateway. The list changes only as AGENTS.md does (its §5). "§N" and "rule N" below are AGENTS.md's. Read this before your first edit under `crates/client-gdext/` or `godot/`.
+This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). AGENTS.md §3 rule 4 says the client is thin. The pieces of `client-gdext` and of the Godot scripts that schedule, draw or name without deciding are named in the rule's list so that nobody generalises them, and the list is moved here verbatim. The rule's opening is repeated just below so the list reads whole. The rule's close, which says that the client may compose a JSON Patch from a click while a verdict, a travel time, a legality answer, a Fix and the patched text still come from the gateway, is at the end of this file in rule 4 as AGENTS.md held it; AGENTS.md §3 keeps rule 4's headline and a short form. The list changes only as AGENTS.md does (its §5). "§N" and "rule N" below are AGENTS.md's. Read this before your first edit under `crates/client-gdext/` or `godot/`. Read it as well before you review a pull request whose diff touches those paths.
 
 4. **The client is thin.** `client-gdext` contains marshalling and nothing else: no rules, no time
    arithmetic, no validation, no gameplay decisions. The editor "runs no validation or time maths of
@@ -423,3 +423,57 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    motes that hang over a cell as thick as it is veiled, drifting on the frame's delta and held where
    they start in a still picture (`keep_still`); `vista.gd`'s `_veil` and `veiled_at`; and the check
    `client_check.gd`'s `_check_the_veil`, which cells are seen being the gateway's and the sim's.
+
+## Moved from AGENTS.md (pass 2)
+
+The text below was in AGENTS.md until its second slimming pass and is moved here verbatim, except that its links are rewritten to resolve from this file and italic notes, which are not AGENTS.md's, say what each part was and which text governs; AGENTS.md keeps a short form of it. "§N", "rule N", "item N", "above" and "below" in it are AGENTS.md's.
+
+### From AGENTS.md: Dependency rules that CI enforces
+
+*Rule 4 as AGENTS.md held it: its opening, its former summary of the list above (the list governs), and the rule's close.*
+
+4. **The client is thin.** `client-gdext` contains marshalling and nothing else: no rules, no time
+   arithmetic, no validation, no gameplay decisions. The editor "runs no validation or time maths of
+   its own" — it asks the gateway. GDScript is views and editor UI only. The pieces of this walled
+   crate, and of the Godot scripts, that schedule, draw or name without deciding are named, so
+   nobody generalises them, in **rule 4's list**, kept verbatim in
+   [`docs/agents/client-pieces.md`](client-pieces.md): among them the pacer's clock in
+   `pacer.rs`, the connection scheduling in `rig.rs` (its sums named word for word in
+   `tests/no_arithmetic.rs`' `SCHEDULING_SUMS`), the lax readers of the player's file, the one
+   JSON Patch composed from a click, the transport cap, the settling of an unfinished call, the
+   file write, Playtest mode, the director, the sound and the narrator; what a piece draws, it
+   draws as the gateway sent it, what it composes from a click is one JSON Patch or one row, and
+   its refusals of an answer or of the command line are of their shape, never of a value: a
+   value's refusal is the gateway's; the lobby's opponents, with the check `client_check.gd`'s
+   `_check_the_opponents`, which doctrine plays and what it does being the host's; every gun's
+   danger area and what each rote spares (M3's `gun4`, decisions-log item 307), with the check
+   `client_check.gd`'s `_check_a_guns_danger_area`; the Steward's draft drawn as sent
+   and opened each Lull, Redraft, Last round's orders and the lobby's switch (M4's `draft2`,
+   decisions-log item 316), with the check `client_check.gd`'s `_check_the_stewards_draft`;
+   a Stake's study drawn as sent in the beacon panel, its book badge and a Proving House's
+   line, and each lock's kind in its tooltip, a locked choice greyed and never hidden, the
+   editor composing no pick of one (M5's `study4b`, decisions-log item 329), with the check
+   `client_check.gd`'s `_check_a_stakes_study`; tampering drawn as sent, the enemy
+   guns a Lull's briefing says the seat remembers, the strip's click, whose visit the gateway
+   composes, and the scan's row (M6's `tamp4b`, decisions-log item 346), with the check
+   `client_check.gd`'s `_check_tampering`; a seat's own things out of touch drawn at
+   their last reports, by the age step the gateway names, its units still out in the gateway's
+   sentence, and the gateway's test switch, whose button and banner follow the view and never the
+   press (M7's `sense4-own`, decisions-log item 374), with the checks `client_check.gd`'s
+   `_check_own_out_of_touch`, `_check_units_still_out` and `_check_the_test_switch`; and, last,
+   what a seat remembers of the others, each contact drawn once where it was last seen, by the age
+   step the gateway names and with its ages as sent, an unconfirmed one hollow, and a marked
+   building's line (M7's `sense4-seen`, decisions-log item 376), with the checks
+   `client_check.gd`'s `_check_last_sightings` and `_check_a_marked_building`; and how news
+   arrives, drawn and played as the gateway sent it: a homecoming's ring, knock and camera at the
+   Stake it was told at, a new mark's fade and changed ground's cross-fade (M7's `sense4-news`,
+   decisions-log item 379), with the check `client_check.gd`'s `_check_news_arriving`; and ground
+   never seen, veiled as the gateway sent it, no marker under the veil (M7's `sense4-ground`,
+   decisions-log item 382), with the check `client_check.gd`'s `_check_the_veil`. The
+   client may compose a JSON Patch from a click; a verdict, a
+   travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
+   from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
+   a `_status` footer and lower-case enum values (decisions-log item 80) — so every client of them,
+   `client-gdext` and the operator alike, strips the footer and translates enum values
+   (`pharmakos_proto::scope::from_wire_name`); canonical proto JSON is the playbook file's format,
+   not the wire's (decisions-log items 110 and 112).

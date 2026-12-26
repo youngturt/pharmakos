@@ -541,7 +541,7 @@ proto/b.proto\u{0}1\u{0}// PLACEHOLDER: tuning \u{2014} owner, S1\n";
     }
 
     /// The docs-only fast path (AGENTS.md section 9) runs the DCO walk and
-    /// `reuse` in place of the suite for `docs/**`, `AGENTS.md`, `CLAUDE.md`,
+    /// the `reuse` and `rule-files` steps in place of the suite for `docs/**`, `AGENTS.md`, `CLAUDE.md`,
     /// `.claude/**` and top-level `*.md`, so the step reads none of them: a
     /// marker a prose-only pull request added would otherwise first fail on
     /// `main`'s push.
