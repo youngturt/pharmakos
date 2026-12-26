@@ -791,15 +791,13 @@ impl Surface {
     /// rule 3: the operator is not privileged), while the lobby's and a
     /// spectator's keep it. A courtesy, not a secret kept: the generated map is
     /// still served whole (item 107 (1)), and a local agent can read the seed
-    /// from the private match cache's `match.json`. Neither is the feature
-    /// list yet: decisions-log item 130 (3) (a) kept `live` on it, and `live`
-    /// and `covered` read the world as it stands (the frozen world in a Lull
-    /// or a recap, the live one in a Push), unfogged, as targeting's own
-    /// ranking is; `travel_ms` and `reachable` are told only in a Lull, over
-    /// the frozen planning world, and withheld in every other phase (S3's
-    /// `mapw`). The list is fog-filtered from S4, with real terrain fog
-    /// (`gateway.proto`; S3's plan, decision 2, register S3-05), and the
-    /// terrain summary stays `reserved` until then (item 130 (3) (b)).
+    /// from the private match cache's `match.json`. The feature list is: `live`
+    /// is as the seat was last told (`World::known_to`; items 361 (6) and
+    /// 388 (3)), `covered` is by its own spheres, outside a Lull as it was last
+    /// told of them, and `travel_ms` and `reachable` are told only in a Lull,
+    /// over the ground the seat knows, and withheld in every other phase (S3's
+    /// `mapw`). A caller that is no seat reads `live` as the world stands. The
+    /// terrain summary stays `reserved` (item 130 (3) (b)).
     ///
     /// Each feature's id, kind, grade and anchor are a pure function of the
     /// match's inputs; `covered`, `travel_ms` and `reachable` are the asking
@@ -869,9 +867,8 @@ impl Surface {
     /// **Travel is told only in a Lull** (the owner's ruling of 2026-11-21,
     /// "Omit them in a Push", taken by S3's `mapw` to every phase that is not
     /// a Lull, as [`Surface::estimate_route`]'s door is): in a Push the hosted
-    /// world is the live one, unfogged, and a recap's is the Push's end
-    /// state, so a time there would tell the seat about terrain it cannot
-    /// see. Outside a Lull both members are left out of every feature
+    /// world is the live one, and a recap's is the Push's end state, so a
+    /// time there would tell the seat about what it cannot see. Outside a Lull both members are left out of every feature
     /// (`gp.api.v1.MapFeature`'s third state, "withheld") and no walk is
     /// priced at all.
     ///

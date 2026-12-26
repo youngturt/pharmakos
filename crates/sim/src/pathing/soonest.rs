@@ -11,21 +11,18 @@
 //! [`ServedWalk::clear`] is, a surcharge included where the walker pays one.
 //!
 //! The walk a unit is served is that way with its corners cut
-//! ([`crate::pathing::route`], "Smoothing can only remove cost"), so it costs
-//! less than the way ranks at by no more than [`slack`]. Over ground the seat
-//! has not seen it may cost more, since the search prices an edge by its two ends
-//! and the walk by the step, and an edge whose ends are seen may be walked round
-//! by seen ground: never more than the way's price at the fog price again
-//! ([`crate::pathing::estimate::FogPrice::most`]). Where another place's walk may cost less than the first's, the
-//! walks themselves are priced and decide; where none may, none is priced. So
-//! the answer is the place whose served walk costs least, ties to the lowest
-//! key.
+//! ([`crate::pathing::route`], "Smoothing can only remove cost") and priced by
+//! the step, so its cost is not the rank. Where another place's walk may cost
+//! less than the first's, the walks themselves are priced and decide; where none
+//! may, none is priced. So the answer is the place whose served walk costs
+//! least, ties to the lowest key. Two bounds say which walks may:
 //!
-//! **Under a surcharge a rank bounds nothing**: the search charges an edge
-//! whole where either end lies in a zone, and a walk pays by the step. There a
-//! walk costs at least what it would with nothing to pay, so a search of the
-//! ground alone, with neither surcharge nor fog price, says the least each may
-//! cost, and every place whose least may beat the best walk is priced.
+//! * a walk costs at least the straight line, whatever lies between. No rank
+//!   bounds it from below: a corner cut may save a climb, and under a surcharge
+//!   the search charges a whole edge where the walk pays by the step;
+//! * the walk of a way that fits one route costs at most the way's price at the
+//!   fog price again ([`most_of`]). It may cost more than the way's price: an
+//!   edge whose ends are seen may be walked round by seen ground.
 //!
 //! [`take_soonest`] asks one question of a list, and its search stops at the
 //! answer. [`settle_ways`] finds the way to every place, for a caller that asks
@@ -35,6 +32,7 @@
 //! Nothing here allocates: the places are the scratch's own list, which has
 //! room for more than any table or grid the world ranks.
 
+use crate::pathing::MAX_ROUTE_NODES;
 use crate::pathing::estimate::{ServedWalk, WalkError, walk_cost_charged};
 use crate::pathing::graph::Graph;
 use crate::pathing::route::{Surcharge, abstract_begin, insert_endpoint};
@@ -56,9 +54,6 @@ pub(crate) struct Place {
     price: i32,
     /// What that way ranks at.
     rank: i32,
-    /// The least a walk to it costs over the ground alone, where the walker pays
-    /// a surcharge.
-    floor: i32,
     /// Whether no better way is left to find.
     settled: bool,
     /// What the served walk to it costs, once priced.
@@ -68,15 +63,18 @@ pub(crate) struct Place {
 /// The price of a place no way was found to yet.
 const UNFOUND: i32 = i32::MAX;
 
-/// The most a way's rank lies over its served walk's cost, under no surcharge:
-/// an eighth of the way for its corners cut, and `crossing`, the cost of one
-/// cluster's edge, for the bend to the first transition and from the last.
-/// Measured and not derived: over 140,000 ways on generated, cratered and walled
-/// ground the most was an eighth and a third of `crossing`.
-/// `a_way_ranks_within_its_slack_of_the_walk` below holds it.
-const fn slack(rank: i32, crossing: i32) -> i32 {
-    // A rank is a sum of positive steps.
-    (rank >> 3).saturating_add(crossing)
+/// The most that the walk served along a way at `price` may cost, or [`UNFOUND`]
+/// where the way may be longer than one route: the router chains the rest from
+/// where the first stops, by a way of its own.
+fn most_of(graph: &Graph<'_>, price: i32) -> i32 {
+    let most = graph.price.most(price);
+    // A step costs at least the cheapest one, so a dearer walk may have more
+    // columns than a route holds.
+    let whole = i32::try_from(MAX_ROUTE_NODES)
+        // E7: cannot miss: the constant fits
+        .unwrap_or(0)
+        .saturating_mul(graph.surface.costs().cheapest().get());
+    if most < whole { most } else { UNFOUND }
 }
 
 /// The places a walker chooses among ([`Scratch::places`]).
@@ -124,7 +122,6 @@ impl Scratch {
                 node,
                 price: UNFOUND,
                 rank: UNFOUND,
-                floor: 0,
                 settled: false,
                 walk: None,
             });
@@ -170,14 +167,6 @@ pub(crate) fn settle_ways(
     scratch: &mut Scratch,
     start: Node,
 ) {
-    if !surcharge.is_none() {
-        let bare = Graph::clear(graph.surface, graph.clusters);
-        find_ways(&bare, Surcharge::NONE, scratch, start, Until::Every);
-        let crossing = crossing(graph);
-        for place in &mut scratch.places {
-            place.floor = place.rank.saturating_sub(slack(place.rank, crossing));
-        }
-    }
     find_ways(graph, surcharge, scratch, start, Until::Every);
 }
 
@@ -216,7 +205,6 @@ fn closest(
     start: Node,
     admits: impl Fn(u32) -> bool,
 ) -> Result<Option<usize>, usize> {
-    let crossing = crossing(graph);
     scratch.visits.add(scratch.places.len());
     let asked = |place: &&Place| place.settled && admits(place.tag);
     // item 62: a key is unique in a list, here and below.
@@ -229,21 +217,13 @@ fn closest(
     else {
         return Ok(None);
     };
-    // The least a place's walk may cost: by the line, and by the way found, or
-    // under a surcharge by the way over the ground alone.
-    let least = |place: &Place| {
-        let line = graph.surface.heuristic(start, place.node);
-        if surcharge.is_none() {
-            line.max(place.rank.saturating_sub(slack(place.rank, crossing)))
-        } else {
-            line.max(place.floor)
-        }
-    };
+    // The least a place's walk may cost.
+    let least = |place: &Place| graph.surface.heuristic(start, place.node);
     let index_of = |scratch: &Scratch, key: u64| scratch.places.iter().position(|p| p.key == key);
     let (_, first_key, first_price) = first;
     scratch.visits.add(scratch.places.len());
     // The most the first's walk may cost.
-    let most = graph.price.most(first_price);
+    let most = most_of(graph, first_price);
     let rivalled = scratch.places.iter().filter(asked).any(|place| {
         place.key != first_key
             && (!surcharge.is_none() || (least(place), place.key) < (most, first_key))
@@ -302,12 +282,6 @@ fn walk_to(
     }
 }
 
-/// What walking one cluster's edge costs.
-fn crossing(graph: &Graph<'_>) -> i32 {
-    let cardinal = graph.surface.costs().cheapest().get();
-    graph.clusters.size().saturating_mul(cardinal)
-}
-
 /// How far a search goes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Until {
@@ -330,11 +304,12 @@ fn find_ways(
     let mut search = Search {
         graph: *graph,
         surcharge,
-        crossing: crossing(graph),
+        start,
         until,
         left: scratch.places.len(),
         due: UNFOUND,
         best: UNFOUND,
+        nearest: 0,
     };
     for place in &mut scratch.places {
         place.price = UNFOUND;
@@ -373,7 +348,7 @@ fn find_ways(
         if item.f >= search.due {
             search.settle(scratch, item.f);
         }
-        if search.is_done(item.f) {
+        if search.is_done() {
             return;
         }
         scratch.abstract_close(item.n);
@@ -387,7 +362,7 @@ fn find_ways(
 struct Search<'a> {
     graph: Graph<'a>,
     surcharge: Surcharge<'a>,
-    crossing: i32,
+    start: Node,
     until: Until,
     /// The places not settled.
     left: usize,
@@ -395,6 +370,8 @@ struct Search<'a> {
     due: i32,
     /// The least that the walk to a place settled is sure to cost no more than.
     best: i32,
+    /// The least that a walk to a place not settled may cost.
+    nearest: i32,
 }
 
 impl Search<'_> {
@@ -410,20 +387,20 @@ impl Search<'_> {
     }
 
     /// Whether the search has gone as far as it was asked: no place is left to
-    /// be settled, or none of those left, each at `price` or more, can be the
-    /// soonest.
-    fn is_done(&self, price: i32) -> bool {
+    /// be settled, or none of those left can be the soonest.
+    fn is_done(&self) -> bool {
         if self.left == 0 || self.until == Until::Every {
             return self.left == 0;
         }
-        let rank = self.graph.price.least(price);
-        self.best != UNFOUND && rank.saturating_sub(slack(rank, self.crossing)) > self.best
+        // At one cost the lowest key decides, so a place that may tie is waited for.
+        self.nearest > self.best
     }
 
     /// Settle every place found at `price` or less.
     fn settle(&mut self, scratch: &mut Scratch, price: i32) {
         scratch.visits.add(scratch.places.len());
         self.due = UNFOUND;
+        self.nearest = UNFOUND;
         for place in &mut scratch.places {
             if place.settled {
                 continue;
@@ -431,9 +408,11 @@ impl Search<'_> {
             if place.price <= price {
                 place.settled = true;
                 self.left = self.left.saturating_sub(1);
-                self.best = self.best.min(self.graph.price.most(place.price));
+                self.best = self.best.min(most_of(&self.graph, place.price));
             } else {
                 self.due = self.due.min(place.price);
+                let line = self.graph.surface.heuristic(self.start, place.node);
+                self.nearest = self.nearest.min(line);
             }
         }
     }
@@ -689,14 +668,9 @@ mod tests {
                         settle_ways(graph, surcharge, scratch, start);
                         for place in &scratch.places {
                             let walk = walk_of(places, place.tag);
-                            let least = place.rank - slack(place.rank, crossing(graph));
-                            let least = if surcharge.is_none() {
-                                least
-                            } else {
-                                place.floor
-                            };
+                            let least = graph.surface.heuristic(start, place.node);
                             assert!(i64::from(least) <= walk, "{least} for {walk}");
-                            let most = graph.price.most(place.price);
+                            let most = most_of(graph, place.price);
                             let bounded = !surcharge.is_none() || walk <= i64::from(most);
                             assert!(bounded, "{most} for {walk}");
                         }
@@ -812,6 +786,112 @@ mod tests {
         );
     }
 
+    /// Between every two clusters of one row lies a sill lowest in its middle, and
+    /// the way over it is found by its high ends: the walk cuts the climb, so it
+    /// costs far less than its way ranks at, and is the soonest all the same.
+    #[test]
+    fn a_corner_that_saves_a_climb_moves_no_answer() {
+        let world = world_on(20, true);
+        let Some((told, mut scratch)) = world.graph(SEAT).zip(world.new_scratch()) else {
+            panic!("seat 0's graph and a scratch for it");
+        };
+        let (mut surface, mut clusters) = (told.surface.clone(), told.clusters.clone());
+        let size = clusters.size();
+        let middle = size.div_euclid(2);
+        for node in 0..surface.node_count() {
+            let (x, y) = surface.coord_of(node);
+            let [across, down] = [x, y].map(|at| at.rem_euclid(size));
+            let (near, off) = (across.min(size - 1 - across), (down - middle).abs());
+            let top = match y.div_euclid(size) {
+                3 if near <= 6 && off <= 6 => 20 + i16::try_from(off).unwrap_or(0),
+                3 if off == 0 => 20,
+                4 if off < middle => 20,
+                // The one way between the two rows.
+                3 | 4 if x == middle && (down >= middle || y >= 4 * size) => 20,
+                _ => 40,
+            };
+            surface.set_top(node, top);
+        }
+        clusters.rebuild_all_served(&surface, &mut scratch);
+        let graph = Graph {
+            surface: &surface,
+            clusters: &clusters,
+            price: told.price,
+        };
+        let node = |x, row: i32| {
+            let node = surface.node_of(x, row * size + middle);
+            node.unwrap_or_else(|| panic!("({x}, {row}) is on the map"))
+        };
+        let far = threats([(300, 350), (330, 350), (350, 350)]);
+        let start = node(middle, 3);
+        let mut turned = 0;
+        for surcharge in [Surcharge::NONE, Surcharge::new(&far, 4)] {
+            for sill in (200..380).step_by(8) {
+                for level in (200..380).step_by(5) {
+                    let places = [node(sill, 3), node(level, 4)].map(|end| {
+                        let walk = walk_cost_charged(&graph, &mut scratch, (start, end), surcharge);
+                        (end, walk.unwrap_or_else(|error| panic!("{error:?}")).clear)
+                    });
+                    let least = least_of(&places, |_| true);
+                    list(&graph, &mut scratch, start, &places);
+                    settle_ways(&graph, surcharge, &mut scratch, start);
+                    let first = scratch
+                        .places
+                        .iter()
+                        // item 62: a key is unique in a list.
+                        .min_by_key(|place| (place.rank, place.key));
+                    turned += i32::from(first.map(|place| place.tag) != least);
+                    let found = settled_soonest(&graph, surcharge, &mut scratch, start, |_| true);
+                    assert_eq!(found, least, "{sill} and {level}: {places:?}");
+                    if surcharge.is_none() {
+                        list(&graph, &mut scratch, start, &places);
+                        assert_eq!(take_soonest(&graph, &mut scratch, start), least);
+                    }
+                }
+            }
+        }
+        assert!(turned > 0, "a walk costs less than one its way ranks after");
+    }
+
+    /// Two places at one cost, the one of the lower key across a border whose way
+    /// bends to a transition and so is found after the other's: the lower key is
+    /// the answer, so the search waits for a place that may tie.
+    #[test]
+    fn a_tie_goes_to_the_lowest_key_though_its_way_is_found_last() {
+        let world = world_on(20, true);
+        let Some((told, mut scratch)) = world.graph(SEAT).zip(world.new_scratch()) else {
+            panic!("seat 0's graph and a scratch for it");
+        };
+        let (mut surface, mut clusters) = (told.surface.clone(), told.clusters.clone());
+        let size = clusters.size();
+        for node in 0..surface.node_count() {
+            surface.set_top(node, 20);
+        }
+        clusters.rebuild_all_served(&surface, &mut scratch);
+        let graph = Graph::clear(&surface, &clusters);
+        let node = |x, y| {
+            let node = surface.node_of(x, y);
+            node.unwrap_or_else(|| panic!("({x}, {y}) is on the map"))
+        };
+        for row in 0..size {
+            let start = node(4 * size - 6, 4 * size + row);
+            let ends = [
+                node(4 * size + 4, 4 * size + row),
+                node(4 * size - 16, 4 * size + row),
+            ];
+            let places = ends.map(|end| {
+                let walk = walk_cost_charged(&graph, &mut scratch, (start, end), Surcharge::NONE);
+                (end, walk.unwrap_or_else(|error| panic!("{error:?}")).clear)
+            });
+            list(&graph, &mut scratch, start, &places);
+            assert_eq!(
+                take_soonest(&graph, &mut scratch, start),
+                least_of(&places, |_| true),
+                "row {row}: {places:?}"
+            );
+        }
+    }
+
     /// The zones' columns laid out are the columns the zones hold.
     #[test]
     fn a_zone_mask_holds_what_its_zones_hold() {
@@ -821,6 +901,21 @@ mod tests {
         };
         let mut mask = ZoneMask::new(graph.surface.node_count());
         let mut zones = threats([(2, 3), (380, 200), (128, 190)]).to_vec();
+        // Between columns, over the map's edge, and off it.
+        let half = Fx::from_raw(Fx::ONE.raw() >> 1);
+        for (x, y) in [(200, 40), (-1, 300), (-90, 60)] {
+            for (more, wide) in [
+                (Fx::from_raw(0), half),
+                (half, half),
+                (Fx::from_raw(58_982), half),
+            ] {
+                let [x, y] = [x, y].map(|at| Fx::from_voxels(at).saturating_add(more));
+                zones.push(Zone::Disc {
+                    centre: [x, y, Fx::from_raw(0)],
+                    limit: Sq::of_radius(Fx::from_voxels(2).saturating_add(wide)),
+                });
+            }
+        }
         zones.extend(ColumnBox::new([300, 5], [340, 9]).map(Zone::Box));
         // Laid out twice, so nothing of the first is left.
         for zones in [threats([(60, 60), (90, 200), (250, 300)]).to_vec(), zones] {
@@ -872,10 +967,9 @@ mod tests {
         }
     }
 
-    /// A served walk costs less than its way ranks at by no more than [`slack`],
-    /// and no more than the way's price at the fog price.
+    /// A served walk costs no more than its way's price at the fog price.
     #[test]
-    fn a_way_ranks_within_its_slack_of_the_walk() {
+    fn a_walk_costs_no_more_than_its_ways_price_allows() {
         for (seed, mapped) in [(0xca5c_aded, true), (20, true), (99, false)] {
             let mut settled = 0;
             asked(
@@ -885,12 +979,9 @@ mod tests {
                 |graph, scratch, start, places| {
                     list(graph, scratch, start, places);
                     find_ways(graph, Surcharge::NONE, scratch, start, Until::Every);
-                    let slack = |rank| i64::from(slack(rank, crossing(graph)));
                     for place in scratch.places.iter().filter(|place| place.settled) {
                         let walk = walk_of(places, place.tag);
-                        let saved = i64::from(place.rank) - walk;
-                        assert!(saved <= slack(place.rank), "{} for {walk}", place.rank);
-                        let most = graph.price.most(place.price);
+                        let most = most_of(graph, place.price);
                         assert!(walk <= i64::from(most), "{most} for {walk}");
                         settled += 1;
                     }

@@ -878,6 +878,33 @@ fn a_fall_nobody_told_of_moves_no_band() {
     }
 }
 
+/// With the fog lifted there is nothing untold: the forecast's band moves with
+/// the fall of a seat, where a fogged seat's stays as last told.
+#[test]
+fn a_seat_with_no_fog_is_forecast_by_the_ladder_as_it_stands() {
+    for casual in [false, true] {
+        let mut surface = if casual {
+            support::hosted_casual(3, SHORT_PUSH_MS, 3)
+        } else {
+            support::hosted(3, SHORT_PUSH_MS, 3)
+        };
+        let token = seat_token(&mut surface, 0);
+        let forecast = |surface: &mut Surface| {
+            let answer = call(surface, &token, "get_economy_forecast", "{}");
+            let told = result(&answer, "get_economy_forecast");
+            told.get("bmi_next_dollars").expect("a forecast").clone()
+        };
+        let before = forecast(&mut surface);
+        begin(&mut surface);
+        step(&mut surface, 1);
+        let fallen = support::core_beacon(&surface, 2).0;
+        strike(&mut surface, DamageTarget::Beacon(fallen), THEM, None);
+        to_the_recap(&mut surface);
+        let after = forecast(&mut surface);
+        assert_eq!(after != before, casual, "{before:?} to {after:?}");
+    }
+}
+
 /// A wall of the seat's own is its own knowledge, out of touch as in it: no
 /// Build target is anchored in the wall its map draws.
 #[test]
@@ -914,6 +941,80 @@ fn no_target_stands_in_the_seats_own_wall_out_of_touch() {
     assert!(refused.contains("a wall stands"), "{refused}");
     let beside = ask(x + 2);
     assert!(beside.get("result").is_some(), "{beside:?}");
+
+    // Another seat's wall on top of it, untold, changes nothing.
+    let mut surface = edited_from(&surface, SHORT_PUSH_MS, |world| {
+        wall_up(world, [x, y, z + 3], Material::wall(THEM, false));
+        steps(world, 2);
+    });
+    let refused = format!("{:?}", ask_for_a_sentry(&mut surface, wall));
+    assert!(refused.contains("a wall stands"), "{refused}");
+}
+
+/// Set the voxel at `at` to `material`.
+fn wall_up(world: &mut World, at: [i32; 3], material: Option<Material>) {
+    world
+        .request_voxel_edit(VoxelEdit::Set {
+            at,
+            material: material.expect("a wall"),
+            by: None,
+        })
+        .expect("the edit is filed");
+}
+
+/// What `compose_build_target` answers for a Sentry of the post's at a voxel.
+fn ask_for_a_sentry(surface: &mut Surface, [x, y, z]: [i32; 3]) -> Json {
+    let token = seat_token(surface, 0);
+    let asked = format!(
+        r#"{{"beacon_id":"b_01","blueprint_id":"sentry","at":{{"x":{x},"y":{y},"z":{z}}}}}"#
+    );
+    call(surface, &token, "compose_build_target", &asked)
+}
+
+/// A wall of the seat's own that fell out of touch is off its map, and no Build
+/// target is refused for it: the target is anchored on the ground it stood on.
+#[test]
+fn a_target_stands_where_the_seats_own_wall_stood() {
+    let mut at = [0; 3];
+    let mut gap = [0; 3];
+    let mut surface = edited(SHORT_PUSH_MS, |world| {
+        a_joined_post(world, MandateKind::Build);
+        gap = half_way(world);
+        let [x, y, z] = out(world, POST + 2, 4).map(Fx::floor_voxels);
+        at = [x, y, z];
+        for z in z..z + 3 {
+            wall_up(world, [x, y, z], Material::wall(ME, false));
+        }
+        steps(world, 2);
+    });
+    let [x, y, z] = at;
+    let edit = |surface: &mut Surface, at: [i32; 3], material: Material| {
+        let edit = VoxelEdit::Set {
+            at,
+            material,
+            by: None,
+        };
+        let host = surface.host_mut().expect("a hosted match");
+        host.file_voxel_edit(edit).expect("the edit is filed");
+    };
+    begin(&mut surface);
+    step(&mut surface, 40);
+    edit(&mut surface, gap, Material::DIRT);
+    step(&mut surface, 5);
+    for z in z..z + 3 {
+        edit(&mut surface, [x, y, z], Material::AIR);
+    }
+    next_lull(&mut surface);
+    let world = world_of(&surface);
+    let told = world.column_told(ME, x, y).expect("told of the ground");
+    assert_eq!(i32::from(told.top), z + 2, "it was told of the wall");
+    assert_eq!(world.voxels().top_solid_z(x, y), Some(z - 1), "it is gone");
+    let answer = ask_for_a_sentry(&mut surface, at);
+    let told = result(&answer, "compose_build_target");
+    let anchor = told.get("target").and_then(|target| target.get("anchor"));
+    let voxel = anchor.and_then(|anchor| anchor.get("voxel"));
+    let up = voxel.and_then(|voxel| voxel.get("z"));
+    assert_eq!(up, Some(&Json::Number(at[2].to_string())), "{answer:?}");
 }
 
 /// The Lull settles them: the seat knows its own again, and its place among the

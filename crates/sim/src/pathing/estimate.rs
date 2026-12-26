@@ -247,16 +247,6 @@ impl<'a> FogPrice<'a> {
         fog_price(price, self.numerator, self.denominator)
     }
 
-    /// The least a way at `price` costs without it.
-    pub(crate) fn least(self, price: i32) -> i32 {
-        // The multiplier is at least one, so the product is at most `price`.
-        price
-            .checked_div(self.numerator)
-            // E7: rule: the loader refuses a multiplier of nought, and at no
-            // multiplier a price is its cost
-            .map_or(price, |part| part.saturating_mul(self.denominator))
-    }
-
     /// The price of walking `route`, whether any step of it is at the fog
     /// price, or `None` when a step on it is illegal. Each step priced is
     /// counted in `visits`, as [`crate::pathing::search::route_cost`] counts.

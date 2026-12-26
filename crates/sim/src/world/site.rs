@@ -755,20 +755,29 @@ pub fn point_anchor(
         return Err(NoPointAnchor::OwnBuilding);
     }
     let told_a_wall = crate::voxels::Material::from_raw(told.material).wall_of();
-    if told_a_wall.is_some() || own_wall_on(world, seat, x, y) {
+    if own_wall_on(world, seat, [x, y], told.footing)
+        || told_a_wall.is_some_and(|(owner, _)| owner != seat)
+    {
         return Err(NoPointAnchor::Walled);
     }
-    over(told.top).ok_or(NoPointAnchor::NoGround)
+    // A wall of its own it was told of and that stands no longer is not in the way.
+    Ok(ground)
 }
 
-/// Whether a wall of `seat`'s own stands on the column `(x, y)`: its own
-/// knowledge, as its map draws it, wherever the wall is and whether or not a
-/// sensor in touch has looked at it since.
-fn own_wall_on(world: &World, seat: SeatId, x: i32, y: i32) -> bool {
-    ground_top(world, x, y)
-        .and_then(|z| world.voxels().get([x, y, z]))
-        .and_then(crate::voxels::Material::wall_of)
-        .is_some_and(|(owner, _)| owner == seat)
+/// Whether a wall of `seat`'s own stands on the column `(x, y)` over the ground
+/// it knows there, at `footing`: its own knowledge, as its map draws it, wherever
+/// the wall is, whatever another seat built on it, and whether or not a sensor in
+/// touch has looked at it since.
+fn own_wall_on(world: &World, seat: SeatId, [x, y]: [i32; 2], footing: i16) -> bool {
+    ground_top(world, x, y).is_some_and(|top| {
+        (i32::from(footing).saturating_add(1)..=top).any(|z| {
+            world
+                .voxels()
+                .get([x, y, z])
+                .and_then(crate::voxels::Material::wall_of)
+                .is_some_and(|(owner, _)| owner == seat)
+        })
+    })
 }
 
 /// Whether a point Build target of `seat`'s still to be bought -- any

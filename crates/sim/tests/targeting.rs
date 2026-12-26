@@ -1958,15 +1958,14 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
     // Item 246 adds 4: the `on` column's "free" test reads the beacon rows
     // once its column holds no structure (one building per column). M7's
     // `sense1c-walk` adds 62: the walks are asked of seat 0's own graph, at the
-    // fog price. Its `sense1c-reads` takes 1,838 off: the features are ranked
+    // fog price. Its `sense1c-reads` takes 2,103 off: the features are ranked
     // by one search from the commander, and whether each is open is read from
-    // what it was told. (156 of what is left is the search going one cluster's
-    // crossing further, for a walk that costs more than its way ranks at.)
+    // what it was told.
     println!(
         "covering: {covering} = {resolve} for the resolve + {start} for the start + {bind} for the binding + {look} for the look + {seam} for the seam choice"
     );
     assert_eq!(
-        covering, 7_148,
+        covering, 6_718,
         "a covering resolution ranks every feature, walks and searches a spiral: {covering}"
     );
 }

@@ -2579,6 +2579,61 @@ fn one_read_keeps_each_mandates_nearest_apart() {
     }
 }
 
+/// A `move` to the nearest Stake that keeps clear of known threats goes to the
+/// one it walks to soonest at what the walk through their reach is charged, for
+/// each seat of a tick: two seats read in one tick, each with an enemy at the
+/// Stake nearer to its commander.
+#[test]
+fn a_move_that_avoids_threats_goes_to_the_stake_clear_of_them() {
+    for avoids in [false, true] {
+        let mut world = world_of(SEED, 2);
+        let mut seats = Vec::new();
+        for (seat, foe, y) in [(OURS, THEIRS, 60), (THEIRS, OURS, 320)] {
+            let [here, near, clear] = [[190, y], [215, y], [150, y]];
+            let [here_at, near_at, clear_at] =
+                [here, near, clear].map(|[x, y]| world.standing_point([x, y, 0]));
+            for at in [near_at, clear_at] {
+                let stake = world
+                    .place_beacon_directly(seat, at, MandateKind::Survey, PRIORITY_NORMAL)
+                    .expect("a Stake");
+                world.set_scouts(stake, 0);
+            }
+            let commander = world.commander_of(seat).expect("a commander");
+            assert!(world.place_unit_directly(commander, here_at));
+            let home = world.beacons().row_of_ordinal(foe, 0).expect("a core");
+            let home = BeaconId::new(world.beacons().ids()[home]);
+            world
+                .field_unit(foe, home, UnitKind::Raider, near_at)
+                .expect("a raider");
+            seats.push((seat, commander, column_of(near_at), column_of(clear_at)));
+        }
+        let pace = if avoids {
+            "AVOID_KNOWN_THREATS"
+        } else {
+            "DIRECT"
+        };
+        let route = format!(
+            r#"{{"label":"go","move":{{"to":{{"beacon_anchor":{{"nearest":{{"filter":{{"mandate":"SURVEY"}}}}}}}},"pace":"{pace}"}}}}"#
+        );
+        let mut runner = Runner::new(world).expect("a runner");
+        for (seat, ..) in &seats {
+            let plan = compile(&route).expect("the route compiles");
+            runner.seal_playbook(*seat, plan).expect("sealed");
+        }
+        assert!(runner.begin_push().expect("the Push begins"));
+        for _ in 0..12 {
+            runner.step().expect("the tick runs").expect("in the Push");
+        }
+        for (seat, commander, near, clear) in seats {
+            let units = runner.world().units();
+            let row = units.row_of(commander).expect("a commander").index();
+            let to = column_of(units.destinations()[row]);
+            let wanted = if avoids { clear } else { near };
+            assert_eq!(to, wanted, "{seat:?}, avoiding: {avoids}");
+        }
+    }
+}
+
 /// Rule A for a hurt unit's retreat: the Stake with a repair drone it walks to
 /// soonest.
 #[test]

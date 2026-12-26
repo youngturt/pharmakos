@@ -211,13 +211,11 @@ item 226 (5) made it the rule for everything a unit walks to, built in `sense1c-
 - **Ties:** `(cost, anchor y, anchor x)`, the pathfinder's own node order. Integers only; the order
   is total.
 - **Cost:** one search from the origin, whatever the number of candidates, which meets each by the way
-  the router would take to it (`pathing::soonest`). The walk served along a way costs no less than the
-  way ranks at less a measured slack, and no more than its price at the fog price, since it may go round
-  by seen ground. So walks themselves are priced only for candidates that may cost less than the first,
-  and decide between them; one candidate alone costs no search. Under a surcharge
-  a rank bounds no walk, since the search charges a whole edge where the walk pays by the step: there
-  a second search, of the ground alone, says the least each walk may cost, and every candidate whose
-  least may beat the best walk is priced.
+  the router would take to it (`pathing::soonest`). A walk costs at least the straight line, and
+  the walk of a way that fits one route at most the way's price at the fog price again, since it may go
+  round by seen ground. So walks themselves are priced only for candidates that may cost less than the first,
+  and decide between them; one candidate alone costs no search. A surcharge's zones are laid
+  out once a read, a bit a column.
   Conditions that ask for the nearest own beacon share one search a read, over every living Stake of
   the seat, and each applies its filter to what it found, so what they cost does not grow with how
   many ask. Nothing is capped; the work is bounded by the graph and the router's own search.
