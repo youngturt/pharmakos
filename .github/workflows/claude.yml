@@ -99,11 +99,11 @@ jobs:
       # Claude Code 2.1.293 (the action's v1.0.245), failed in "Run Claude Code" with
       # "bubblewrap is required for subprocess env scrubbing and isolation" (decisions-log
       # item 124 (5)(d)). The Claude Code version comes with the action's pin: v1.0.270
-      # installs 2.1.321, v1.0.277 installs 2.1.325, and v1.0.295 and v1.0.296 install 2.1.337
-      # (src/entrypoints/run.ts sets claudeCodeVersion, base-action/action.yml's
-      # CLAUDE_CODE_VERSION matches it, and the root bun.lock pins the agent SDK at 0.3.321,
-      # 0.3.325 and 0.3.337; re-check all three on a bump). The fix keeps the isolation
-      # rather than opting out of it. These are the steps the action runs itself,
+      # installs 2.1.321, v1.0.277 installs 2.1.325, v1.0.295 and v1.0.296 install 2.1.337, and
+      # v1.0.298 installs 2.1.345 (src/entrypoints/run.ts sets claudeCodeVersion,
+      # base-action/action.yml's CLAUDE_CODE_VERSION matches it, and the root bun.lock pins the
+      # agent SDK at 0.3.321, 0.3.325 and 0.3.337, where v1.0.298 leaves it; re-check all three
+      # on a bump). The fix keeps the isolation rather than opting out of it. These are the steps the action runs itself,
       # in its "Install subprocess isolation dependencies" step, when it scrubs for
       # `allowed_non_write_users` (an input this workflow does not set, since it would widen
       # who can start a run): bubblewrap and socat from the image's apt sources, three
@@ -144,8 +144,8 @@ jobs:
       # No persisted credentials: claude-code-action brings its own App token. From checkout
       # v6 the job's read-only token sits in a RUNNER_TEMP file pulled in by an
       # `includeIf.gitdir` entry; claude-code-action (v1.0.245, and still at v1.0.270,
-      # v1.0.277 and v1.0.296, src/github/operations/git-config.ts) clears the header from
-      # .git/config and `include.path` files only, so git would keep sending that token ahead
+      # v1.0.277, v1.0.296 and v1.0.298, src/github/operations/git-config.ts) clears the
+      # header from .git/config and `include.path` files only, so git would keep sending that token ahead
       # of the App token and a push would be refused. Keep this line even if a later action
       # handles `includeIf`: nothing here needs the token. The action's first fetches run
       # before it sets its own remote and rely on the repository being public.
@@ -168,8 +168,9 @@ jobs:
           # inputs is set (src/modes/permission-mode.ts, defaultsToAutoMode), and auto mode lets
           # a safety review run calls no allow rule covers: a review, not a boundary. In
           # acceptEdits, inside the workspace, Claude Code allows file edits, its built-in
-          # filesystem commands (mkdir, touch, rm, rmdir, mv, cp and sed, most of them also
-          # behind a safe prefix such as `timeout` or `nohup`) and its read-only Bash commands,
+          # filesystem commands (mkdir, touch, rm, rmdir, cp and sed, most of them also
+          # behind a safe prefix such as `timeout` or `nohup`; from Claude Code 2.1.340 `mv`
+          # asks, so a run here cannot use it) and its read-only Bash commands,
           # none of which the exact-command list names; any other call no rule covers asks,
           # and a run with no one to ask denies it (the action's comment in
           # src/modes/tag/index.ts). That was already so at v1.0.270, where the action passed
@@ -188,7 +189,7 @@ jobs:
           # outside these arguments, and it only takes away. So does the longer list it passes
           # there on an open pull request whose author lacks write access, as bots do: it
           # denies cargo, so a run on a Dependabot pull request cannot use the three commands
-          # below. All of this was re-checked at v1.0.296; re-check it at every bump of the
+          # below. All of this was re-checked at v1.0.298; re-check it at every bump of the
           # action. Keep comments out of the block below: it is passed as text.
           claude_args: |
             --permission-mode acceptEdits
@@ -197,8 +198,8 @@ jobs:
 
       # The action's own hardening for a scrubbed run (its "Pin bun binary for post-steps",
       # "Prepend system bin dirs to PATH" and "Re-prepend system bin dirs to PATH" steps, at
-      # v1.0.270, v1.0.277 and v1.0.296) is gated on `allowed_non_write_users`, which this
-      # workflow does not set, so none of it runs. A subprocess of Claude's that writes the
+      # v1.0.270, v1.0.277, v1.0.296 and v1.0.298) is gated on `allowed_non_write_users`, which
+      # this workflow does not set, so none of it runs. A subprocess of Claude's that writes the
       # runner's $GITHUB_ENV or $GITHUB_PATH file could otherwise steer every later step. At
       # v1.0.270 nothing else guards those files. From v1.0.273 the action, whatever its
       # inputs, snapshots $GITHUB_ENV, $GITHUB_PATH and git's config files before the
