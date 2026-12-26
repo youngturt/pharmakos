@@ -54,7 +54,7 @@ whole: `CONTRIBUTING.md` and `DCO.txt` (how to contribute and the sign-off), `LI
 spike write-ups — G4 determinism first), `placeholders.md` (the register of every `PLACEHOLDER`
 in the tree, by the stage that settles it) and `demo/` (the stage demos' run sheets and the
 records of their reviews, first the walking skeleton's). `agents/` holds AGENTS.md's area docs, the
-detail of its §3 and §9 moved there verbatim: part of its rules and a contract like it, not a
+detail of its status paragraph and §2 to §11 moved there verbatim: part of its rules and a contract like it, not a
 design record.
 
 ## Where new documents go

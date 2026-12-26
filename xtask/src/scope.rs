@@ -75,8 +75,8 @@ const PROSE_DIRECTORIES: &[&str] = &["docs/", ".claude/"];
 const PROSE_FILES: &[&str] = &["AGENTS.md", "CLAUDE.md"];
 
 /// Files that look like prose and are not, because a test reads them: a pull
-/// request that edited one alone would otherwise merge on the DCO walk and
-/// `reuse` and could turn `main`'s push run red (decisions-log item 230).
+/// request that edited one alone would otherwise merge on the DCO walk,
+/// `reuse` and `rule-files` and could turn `main`'s push run red (decisions-log item 230).
 ///
 /// * `CHANGELOG.md` ships in the zip, and `xtask`'s version test reads its
 ///   first section (item 228).
@@ -86,7 +86,9 @@ const PROSE_FILES: &[&str] = &["AGENTS.md", "CLAUDE.md"];
 /// A test that starts to read a file under `docs/` or `.claude/`, or a
 /// top-level `*.md`, adds the file here in the same pull request;
 /// `scripts/merge-train.sh`'s `NOT_PROSE` repeats the list, and a test below
-/// holds the two together. Matched without regard to ASCII case, because two
+/// holds the two together. `AGENTS.md` and `CLAUDE.md` are not here although
+/// the `rule-files` step reads them, because that step runs on the fast path
+/// itself ([`crate::rule_files`]). Matched without regard to ASCII case, because two
 /// of the three operating systems the suite runs on fold case in file names.
 const READ_BY_THE_SUITE: &[&str] = &["CHANGELOG.md", "docs/design/s3-plan.md"];
 
@@ -143,7 +145,8 @@ const GIT_REDIRECTS: &[&str] = &[
 pub(crate) enum Scope {
     /// Run everything: the suite, the client check, the vista.
     Full(String),
-    /// Only prose changed: run the DCO walk and the `reuse` step alone.
+    /// Only prose changed: run the DCO walk and the `reuse` and `rule-files`
+    /// steps alone.
     Prose(String),
 }
 
@@ -478,6 +481,36 @@ mod tests {
             train.lines().any(|line| line == expected),
             "scripts/merge-train.sh has no line `{expected}`"
         );
+    }
+
+    /// The merge train lets main move by prose without a new check, and the
+    /// `rule-files` step's files are prose: so the train names what that step
+    /// judges, exactly, and asks about it at both places it lets prose pass
+    /// before a merge.
+    #[test]
+    fn the_merge_train_knows_what_the_rule_files_step_judges() {
+        let mut alternatives: Vec<String> = crate::rule_files::BUDGETS
+            .iter()
+            .map(|budget| budget.file.replace('.', "\\."))
+            .collect();
+        alternatives.push("xtask/src/rule_files\\.rs".to_owned());
+        let expected = format!("RULE_FILES='^({})$'", alternatives.join("|"));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let train = std::fs::read_to_string(root.join("scripts/merge-train.sh"))
+            .expect("scripts/merge-train.sh");
+        assert!(
+            train.lines().any(|line| line == expected),
+            "scripts/merge-train.sh has no line `{expected}`"
+        );
+        for asked in [
+            "if ! has_non_prose \"$moved\" && ! rule_files_meet \"$moved\" \"$own\"; then",
+            "if rule_files_meet \"$landed\" \"$lane_paths\"; then",
+        ] {
+            assert!(
+                train.lines().any(|line| line.trim() == asked),
+                "scripts/merge-train.sh has no line `{asked}`"
+            );
+        }
     }
 
     /// The decision on a real merge commit: a pull request that edits only the

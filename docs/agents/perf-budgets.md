@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Perf budgets in full (AGENTS.md §9 item 11)
 
-This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). Item 11's first line stays in AGENTS.md §9 and is repeated just below. The rest of the item is moved here verbatim: how G3′-real, G2 + P3 and P1 are certified, their CI alarms, `PHARMAKOS_BENCH_CERTIFY` and `cargo xtask perf-alarms`. Where AGENTS.md's short form and this text seem to differ, this text governs, and the pull request says so. "item N" and "§N" below are AGENTS.md's. Read this before your first edit under `crates/bench/`, or to `xtask/src/g3.rs`, `xtask/src/budget.rs` or the alarm jobs in `.github/workflows/`.
+This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). AGENTS.md §9 keeps item 11's headline and a short form; its first line is repeated just below, and AGENTS.md's former summary of the item is in `xtask-ci.md`. The rest of the item is moved here verbatim: how G3′-real, G2 + P3 and P1 are certified, their CI alarms, `PHARMAKOS_BENCH_CERTIFY` and `cargo xtask perf-alarms`. Where AGENTS.md's short form and this text seem to differ, this text governs, and the pull request says so. "item N" and "§N" below are AGENTS.md's. Read this before your first edit under `crates/bench/`, or to `xtask/src/g3.rs`, `xtask/src/budget.rs` or the alarm jobs in `.github/workflows/`. Read it as well before you review a pull request whose diff touches those paths.
 
 11. **Perf budgets** *(added per gate, not in `cargo xtask ci`)* — G3′-real (spec §16's G3′ row:
     a tick p99 of at most 25 ms and a mean of at most 12.5 ms) is certified by recorded runs on the
