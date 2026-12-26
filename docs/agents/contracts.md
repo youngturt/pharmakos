@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # The contract files in full (AGENTS.md §5)
 
-This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). It holds seven of §5's entries in full (lint configuration, the cargo config, determinism code, the formats a match leaves on a player's disk, the Playtest bundle, the event vocabulary and packaging), moved here verbatim from AGENTS.md to keep short the file that every session loads. AGENTS.md keeps those seven in short form with their contract paths, and §5's other entries (the proto files, CI, licensing and the rule files), the rule for an agent and the proto rules in full; some files the seven name are named only here. AGENTS.md keeps every numbered rule and item with its headline, and every *must* and *never* that binds work anywhere in short form. Where AGENTS.md's short form and this text seem to differ, this text governs, and the pull request says so. "§N", "rule N", "item N", "above" and "below" in the moved text are AGENTS.md's; its links are rewritten to resolve from this file, and nothing else in it is changed. Read this before your first edit under `crates/sim/`, `crates/gateway/`, `crates/gamectl/`, `crates/client-gdext/` or `godot/`, or to a path §5 lists. Read it as well before you review a pull request whose diff touches those paths.
+This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). It holds seven of §5's entries in full (lint configuration, the cargo config, determinism code, the formats a match leaves on a player's disk, the Playtest bundle, the event vocabulary and packaging), moved here verbatim from AGENTS.md to keep short the file that every session loads. AGENTS.md keeps those seven in short form with their contract paths, and §5's other entries (the proto files, CI, licensing and the rule files), the rule for an agent and the proto rules in full; some files the seven name are named only here. AGENTS.md keeps every numbered rule and item with its headline, and every *must* and *never* that binds work anywhere in short form. Where AGENTS.md's short form and this text seem to differ, this text governs, and the pull request says so. "§N", "rule N", "item N", "above" and "below" in the moved text are AGENTS.md's; its links are rewritten to resolve from this file, and nothing else in it is changed but for the event vocabulary's clause on any other enumerated id, added since (decisions-log item 387). Read this before your first edit under `crates/sim/`, `crates/gateway/`, `crates/gamectl/`, `crates/client-gdext/` or `godot/`, or to a path §5 lists. Read it as well before you review a pull request whose diff touches those paths.
 
 ## From AGENTS.md: 5. Contract files need owner approval: open a PR and stop
 
@@ -83,16 +83,20 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
   `bundle_format` skips a key it does not know and refuses a format it does not know (decisions-log
   item 200)
 - The event vocabulary: an event kind's id and name (`EventKind`, `crates/sim/src/events.rs`), a
-  step failure's reason id and name (`StepFailure`, `crates/sim/src/interpreter/state.rs`), a
-  Build target's wait reason id and name (`TargetBlocked`, `crates/sim/src/mandate.rs`, carried
-  in `build_target_blocked`'s value) and an event value's bit layout (`StepFailed`, beside
-  `StepFailure`, and each kind's value as `EventKind` documents it) are read by the interpreter
-  transcripts, the scenario files' event assertions and event logs, and the gateway's feed, recap
-  and strings, so each changes additively only: a new kind or reason takes a new id at the end and
-  a new name, a shipped name never changes, a retired id is never reused (`not_own`'s 10), and a
-  new field in a value takes bits every older value holds zero, so a value written before still
-  decodes as itself (decisions-log items 135 and 248). A structure's, a unit's or an asset's kind
-  id in a value is its table's own id, which the snapshot format already holds
+  step failure's reason id and name (`StepFailure`, `crates/sim/src/interpreter/state.rs`), a Build
+  target's wait reason id and name (`TargetBlocked`, `crates/sim/src/mandate.rs`, carried in
+  `build_target_blocked`'s value), any other enumerated id that an event's value names, such as a
+  reason, a cause or a reading (among them why an attack ended, `Ended`,
+  `crates/sim/src/attack.rs`, in `attack_ended`'s value, and what cut a cable, `CutCause`,
+  `crates/sim/src/events.rs`, in `cable_cut`'s; decisions-log item 387) and an event value's bit
+  layout (`StepFailed`, beside `StepFailure`, and each kind's value as `EventKind` documents it)
+  are read by the interpreter transcripts, the scenario files' event assertions and event logs, and
+  the gateway's feed, recap and strings, so each changes additively only: a new kind or reason
+  takes a new id at the end and a new name, a shipped name never changes, a retired id is never
+  reused (`not_own`'s 10), and a new field in a value takes bits every older value holds zero, so a
+  value written before still decodes as itself (decisions-log items 135 and 248). A structure's, a
+  unit's or an asset's kind id in a value is its table's own id, which the snapshot format already
+  holds
 
 - Packaging: `packaging/REUSE.toml.in`, the zips' own REUSE manifest, and the licence texts
   `packaging/LICENSE-MPL-2.0.txt` and `packaging/LICENSE-BSL-1.0.txt`, which `cargo xtask package`
