@@ -10,8 +10,9 @@ use super::World;
 use crate::events::{Emission, EventKind};
 use crate::holdfast::Grade;
 use crate::knowledge::{AssetId, Position};
+use crate::picture::Holder;
 use crate::study::{
-    BenchRow, CreditRow, Line, StakeBook, StakeRow, StakeStanding, StakeStudy, StudyDrop,
+    BenchRow, CreditRow, Line, StakeBook, StakeRow, StakeStanding, StakeStudy, Studied, StudyDrop,
 };
 use crate::tables::{BeaconId, SeatId, StructureId, StructureKind};
 
@@ -53,18 +54,16 @@ impl World {
         &self.study
     }
 
-    /// What the seat is told of the Stake `beacon`'s study as the world
-    /// stands at the last tick's end (M5's `study4`; `study.md` section
-    /// 3.3), or `None` where the Stake holds no bench and no finished House
-    /// of its seat's is homed there (a House finished since the last study
-    /// pass opens its bench at the next): a Stake that studies nothing is
-    /// told nothing here, though its run may be counted for its network.
-    /// Read through the study pass's own tests (`stake_online`, `witnessed`,
-    /// the open-bench test the Ledger's clean book uses), never a second copy
-    /// of them; it steps and writes nothing. The runs are as the last tick's
-    /// study pass left them and the joins as the next tick's reads them (the
-    /// cable pass runs after the study pass), so in the tick a cable is cut
-    /// the panel can say "not witnessed" of a tick the pass credited.
+    /// What the seat is told of the Stake `beacon`'s study (M5's `study4`;
+    /// `study.md` section 3.3), or `None` where the Stake holds no bench and no
+    /// finished House of its seat's is homed there (a House finished since the
+    /// last study pass opens its bench at the next): a Stake that studies
+    /// nothing is told nothing here, though its run may be counted for its
+    /// network. Its run and its standing are its last report's
+    /// ([`crate::tables::BeaconTable::studied`]; [`World::report_studies`]), so
+    /// a doubt its seat is not told of does not show in them. The Push's own
+    /// facts are as the last tick left them, by the open-bench test the
+    /// Ledger's clean book uses. It steps and writes nothing.
     #[must_use]
     pub fn stake_study(&self, beacon: BeaconId) -> Option<StakeStudy> {
         let row = self.beacons.row_of(beacon).ok()?.index();
@@ -78,17 +77,9 @@ impl World {
         if !self.study.has_bench_at(seat, beacon.raw()) && !homed_here() {
             return None;
         }
-        let housed = self.housed();
-        let online = self.stake_online(row, housed);
         let stake = self.study.stake(seat, beacon.raw());
         let flag = |flag: u8| stake.is_some_and(|stake| stake.has(flag));
-        let standing = if !online {
-            StakeStanding::Offline
-        } else if self.witnessed(row, housed) {
-            StakeStanding::Witnessed
-        } else {
-            StakeStanding::Online
-        };
+        let told = *self.beacons.studied().get(row)?;
         let book = if flag(StakeRow::BOOK_MARKED) {
             StakeBook::Marked
         } else if flag(StakeRow::ONLINE_THIS_PUSH) && self.has_open_bench(seat, beacon.raw()) {
@@ -97,11 +88,92 @@ impl World {
             StakeBook::NotYet
         };
         Some(StakeStudy {
-            run: self.study.run_told(seat, beacon.raw()),
-            standing,
+            run: self.run_told(beacon),
+            standing: told.standing,
             book,
             countersigned: flag(StakeRow::COUNTERSIGNED),
         })
+    }
+
+    /// The run of `beacon`'s its seat was last told, in ticks: `None` where the
+    /// Stake had not been online since its run last started, whether it never
+    /// was or a scan restarted it.
+    #[must_use]
+    pub fn run_told(&self, beacon: BeaconId) -> Option<u64> {
+        let row = self.beacons.row_of(beacon).ok()?.index();
+        let run = self.beacons.studied().get(row)?.run;
+        (run > 0).then_some(run)
+    }
+
+    /// Keep the run and the standing of every Stake that reported this tick, as
+    /// the tick leaves them: the runs the study pass counted, and the joins as
+    /// the next tick's reads them, the cable pass having run since. So in the
+    /// tick a cable is cut a Stake can be told "not witnessed" of a tick the
+    /// pass credited.
+    ///
+    /// A Stake out of touch keeps what it last told, but for one whose seat's
+    /// commander stands by it as the Push closes, `closed`: the commander tells
+    /// its seat what it has read there.
+    pub(super) fn report_studies(&mut self, closed: bool) {
+        let now = self.tick.raw();
+        let housed = self.housed();
+        for row in 0..self.beacons.ids().len() {
+            let told = self.beacons.reported_at().get(row) == Some(&now)
+                || (closed && self.its_commander_stands_by(row));
+            if !told || !self.beacons.stands(row) {
+                continue;
+            }
+            let studied = self.studied_now(row, housed);
+            if let Some(slot) = self.beacons.studied_mut().get_mut(row) {
+                *slot = studied;
+            }
+        }
+    }
+
+    /// Whether the commander of the seat of the Stake in beacon row `row` stands
+    /// by a Stake of its group.
+    fn its_commander_stands_by(&self, row: usize) -> bool {
+        self.beacons.seats().get(row).is_some_and(|seat| {
+            Some(self.commander_picture(SeatId::new(*seat))) == self.holder_of_beacon_row(row)
+        })
+    }
+
+    /// The run and the standing of the Stake in beacon row `row` now, by the
+    /// study pass's own tests.
+    fn studied_now(&self, row: usize, housed: Housed) -> Studied {
+        let stake = self
+            .beacons
+            .seats()
+            .get(row)
+            .zip(self.beacons.ids().get(row))
+            .and_then(|(seat, id)| self.study.stake(*seat, *id));
+        let standing = if !self.stake_online(row, housed) {
+            StakeStanding::Offline
+        } else if self.witnessed(row, housed) {
+            StakeStanding::Witnessed
+        } else {
+            StakeStanding::Online
+        };
+        Studied {
+            // E7: rule: a Stake with no row has never been online
+            run: stake.map_or(0, |stake| stake.run),
+            standing,
+        }
+    }
+
+    /// The Stakes' told runs and standings (M7's `sense1c-reads`): nothing while
+    /// no Stake was told to have studied, and otherwise its tag and each beacon
+    /// row's. The table's own count fixes its length.
+    pub(super) fn encode_studied(&self, enc: &mut crate::encoding::Enc) {
+        let studied = self.beacons.studied();
+        if studied.iter().all(|told| *told == Studied::NOTHING) {
+            return;
+        }
+        enc.u8(crate::tables::BeaconTable::STUDIED_HASH_TAG);
+        for told in studied {
+            enc.u64(told.run);
+            enc.u8(told.standing.id());
+        }
     }
 
     /// The seats that hold a finished House, as [`World::settle_benches`]
@@ -117,7 +189,8 @@ impl World {
     }
 
     /// Put a **finished** Proving House studying `line` in the world
-    /// directly, at full hit points ([`World::raise_structure`]).
+    /// directly, at full hit points ([`World::raise_structure`]). Its seat is
+    /// told of the study as it stands, where its Stake is in touch.
     ///
     /// Fixture API: a playbook raises a House by a Build target that names
     /// its line.
@@ -129,7 +202,19 @@ impl World {
         line: Line,
     ) -> Option<StructureId> {
         let id = self.raise_structure(seat, home, StructureKind::ProvingHouse, at)?;
-        self.study.set_house(id.raw(), line).then_some(id)
+        if !self.study.set_house(id.raw(), line) {
+            return None;
+        }
+        let housed = self.housed();
+        if let Ok(row) = self.beacons.row_of(home)
+            && self.holder_of_beacon_row(row.index()) == Some(Holder::Seat(seat))
+        {
+            let studied = self.studied_now(row.index(), housed);
+            if let Some(slot) = self.beacons.studied_mut().get_mut(row.index()) {
+                *slot = studied;
+            }
+        }
+        Some(id)
     }
 
     /// Scan the Stake `beacon` directly, as a `scan` press row's commit does

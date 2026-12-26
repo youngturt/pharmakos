@@ -759,29 +759,20 @@ fn a_held_enemy_beacon_sighting_is_fresh_at_every_later_lull() {
 /// range, so a scout that sighted a core stood inside the gun.
 const SIGHT_BEFORE_REVISION_8: u32 = 24;
 
-/// Review 3's and 4's seed 29 with two seats, scripted (fix pass 4, item
-/// 3), on the table it was found on: a scout that sees
-/// [`SIGHT_BEFORE_REVISION_8`] voxels, the committed table otherwise. Until
-/// M7's `sense1b` the seat knew at once what its scouts saw, and this seed
-/// lost three scouts at seat 1's core in round 2's Push (54 s, 271 s and
-/// 286 s in), with seat 1's commander, sighted behind the core, 245 s old at
-/// round 3's Lull. Now a scout tells its post what it saw when it comes home,
-/// and walks home first with news its post plans by, so the scouts that
-/// found the core no longer stand under its gun re-checking it. Its outcome,
-/// exactly: one scout lost at the core in the Push before round 3's Lull
-/// (tick 4702), a replacement fielded on 4711 and sent off on its first
-/// decision. The lost scout's cells are lost with it (M7's
-/// `sense1c-ground`), so the others scan them again, and at round 4's Lull
-/// seat 1's commander is stale, dropped as out of reach alone.
-///
-/// The committed table's scout sees 28 from revision 8, and the same seed
-/// plays otherwise there ([`seed_29_at_the_committed_sight`]), which runs
-/// the too-late excuse end to end.
+/// A seed with two seats whose scouts lose one of their own at seat 1's core,
+/// on a table whose scout sees [`SIGHT_BEFORE_REVISION_8`] voxels, the
+/// committed table otherwise: a scout that sights the core stands inside its
+/// gun. Its outcome, exactly: one scout lost in the Push before round 4's Lull
+/// (tick 12740), a replacement fielded on 12746 and sent off on its first
+/// decision, and one raider's sighting stale at that Lull, dropped as out of
+/// reach alone. Seed 29, which review 3 and 4 found this rule on, sends no
+/// scout as far as the core since a scout takes the cell it walks to soonest
+/// (M7's `sense1c-reads`).
 #[test]
-fn seed_29_at_the_old_sight_loses_one_scout_and_holds_every_sighting() {
+fn seed_31_at_the_old_sight_loses_one_scout_and_replaces_it() {
     let lulls = surveyed(surveyed_world(
         sighted_rules(SIGHT_BEFORE_REVISION_8),
-        29,
+        31,
         2,
     ));
     for lull in &lulls {
@@ -797,8 +788,8 @@ fn seed_29_at_the_old_sight_loses_one_scout_and_holds_every_sighting() {
             .collect::<Vec<_>>(),
         vec![
             (2, vec![], vec![]),
-            (3, vec![4702], vec![(4711, 12295, true)]),
-            (4, vec![], vec![]),
+            (3, vec![], vec![]),
+            (4, vec![12740], vec![(12746, 16391, true)]),
         ],
         "one scout lost at the core, replaced and sent off on its first decision"
     );
@@ -810,35 +801,30 @@ fn seed_29_at_the_old_sight_loses_one_scout_and_holds_every_sighting() {
         vec![
             (2, vec![]),
             (3, vec![]),
-            (4, vec![(1, 4, 9814, Ok("out of reach alone".to_owned()))]),
+            (4, vec![(2, 5, 10484, Ok("out of reach alone".to_owned()))]),
         ],
         "one stale look, and why"
     );
 }
 
-/// Seed 29 with two seats on the committed table, whose scout sights a core
+/// Seed 49 with two seats on the committed table, whose scout sights a core
 /// from outside the core gun (rules revision 8), with news on foot (M7's
 /// `sense1b`): what a scout sees is its post's, and through the post's cable
 /// the seat's, when it comes home. Its outcome, exactly: no scout lost in any
 /// round; at round 2's Lull seat 0 holds no enemy beacon; at round 3's it holds
-/// seat 1's core and commander, each stale and each dropped as out of reach
-/// alone (no walk there and home in the Push left leaves the look inside the
-/// window); at round 4's the core is fresh, and seat 1's commander, behind it,
-/// is 109 ticks past the window: every scout's list was full (`CrowdedOut`),
-/// which [`excused`] does not excuse and this seed is pinned with. Until the
-/// scouts walked by the ground their seat has seen (M7's `sense1c-walk`) the
-/// commander was dropped there as under a gun a scout saw. At the sight before,
-/// the same seed plays otherwise
-/// ([`seed_29_at_the_old_sight_loses_one_scout_and_holds_every_sighting`]).
+/// seat 1's core, its commander and a unit beside it, each stale and each
+/// dropped as out of reach alone (no walk there and home in the Push left
+/// leaves the look inside the window); at round 4's the core is fresh and
+/// nothing is stale.
 #[test]
-fn seed_29_at_the_committed_sight() {
+fn seed_49_at_the_committed_sight() {
     let scout = rules().unit(UnitKind::Scout).vision_radius_voxels;
     let gun = rules().core_weapon().range_voxels;
     assert!(
         scout > gun,
         "the committed scout ({scout}) sights a core from outside its gun ({gun})"
     );
-    let lulls = surveyed(surveyed_world(rules(), 29, 2));
+    let lulls = surveyed(surveyed_world(rules(), 49, 2));
     for lull in &lulls {
         eprintln!(
             "round {}: beacon {:?}, stale {:?}, deaths {:?}, fielded {:?}, drops {:?}",
@@ -850,7 +836,7 @@ fn seed_29_at_the_committed_sight() {
             .iter()
             .map(|lull| (lull.round, lull.beacon))
             .collect::<Vec<_>>(),
-        vec![(2, None), (3, Some(4944)), (4, Some(3529))],
+        vec![(2, None), (3, Some(4484)), (4, Some(3184))],
         "no enemy beacon held at round 2's Lull, then seat 1's core, stale and then fresh"
     );
     assert!(
@@ -879,11 +865,12 @@ fn seed_29_at_the_committed_sight() {
             vec![],
             vec![
                 (commander, 4, reach.clone()),
+                (AssetKind::Unit.id(), 5, reach.clone()),
                 (AssetKind::Beacon.id(), 268_435_457, reach),
             ],
-            vec![(commander, 4, "dropped as [(CrowdedOut, 19196)]".to_owned())],
+            vec![],
         ],
-        "the core and its commander out of reach at round 3's Lull; the commander crowded out at round 4's"
+        "the core and what stood by it out of reach at round 3's Lull; none stale at round 4's"
     );
 }
 
@@ -1399,7 +1386,7 @@ fn two_scouts_refresh_three_sightings() {
     let (ages, drops) = serial(
         sighted_world(24, vec![600_000]),
         2,
-        &[(-100, 0), (100, 0), (0, 120)],
+        &[(-100, 0), (100, 0), (0, 100)],
     );
     assert!(
         ages.iter().all(|age| *age <= window()),
@@ -1759,4 +1746,56 @@ fn a_scout_that_sees_a_gun_over_its_scan_cell_has_looked_at_it() {
         compared >= 50,
         "the scout walked whole minutes of both Pushes, or this compares nothing: {compared}"
     );
+}
+
+/// Rule A for a scout's next cell (decisions-log item 226 (5)): of two cells to
+/// scan it takes the one it walks to soonest over the ground its seat knows, and
+/// not the nearer by the line, which lies behind a wall. A wall its seat was not
+/// told of moves no pick.
+#[test]
+fn a_scout_takes_the_cell_it_walks_to_soonest() {
+    for told in [true, false] {
+        let mut world = world(SEED, 2, vec![300_000], 2);
+        // The middle of a coarse cell, with cells whose middles lie 48 columns
+        // east of it, behind the wall, and 64 west.
+        let here = [184, 184];
+        let [near, soon] = [[232, 184], [120, 184]];
+        let mut enc = Enc::with_capacity(64 * 1024);
+        for y in 124..=244 {
+            let top = world.voxels().top_solid_z(208, y).expect("ground");
+            for z in (top + 1)..=(top + 3) {
+                let edit = VoxelEdit::Set {
+                    at: [208, y, z],
+                    material: Material::STONE,
+                    by: None,
+                };
+                file(&mut world, &mut enc, edit);
+            }
+        }
+        for _ in 0..3 {
+            world.step(&mut enc).expect("a tick");
+        }
+        if told {
+            world.know_ground_directly(seat(0));
+        }
+        let at = world.standing_point([here[0], here[1], 0]);
+        let post = survey_post(&mut world, at);
+        for [x, y] in [near, soon] {
+            let place = world.standing_point([x, y, 0]);
+            world
+                .add_area(
+                    post,
+                    AreaKind::Probe,
+                    place,
+                    boxed(x - 2, y - 2, x + 2, y + 2),
+                )
+                .expect("the probe area fits");
+        }
+        let scout = scout_at(&mut world, post, at);
+        let mut runner = Runner::new(world).expect("a runner");
+        assert_eq!(runner.begin_push(), Ok(true));
+        play(&mut runner, 12, &mut Vec::new());
+        let to = column(going(runner.world(), scout));
+        assert_eq!(to, if told { soon } else { near }, "told of it: {told}");
+    }
 }

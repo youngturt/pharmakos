@@ -26,19 +26,25 @@
 use pharmakos_proto::gp;
 use pharmakos_proto::json;
 use pharmakos_sim::encoding::Enc;
+use pharmakos_sim::events::EventKind;
 use pharmakos_sim::features::FeatureKind;
-use pharmakos_sim::interpreter::Plan;
 use pharmakos_sim::interpreter::state::{StepFailed, StepFailure};
+use pharmakos_sim::interpreter::{BeaconSpec, Filter, Plan, resolve_beacon_now};
 use pharmakos_sim::math::fixed::{Fx, Sq};
+use pharmakos_sim::math::quantity::{Damage, Hp};
 use pharmakos_sim::pathing::estimate::{Speed, max_partials, walk_cost};
 use pharmakos_sim::pathing::reach::Reach;
 use pharmakos_sim::pathing::route::{Surcharge, route_with};
 use pharmakos_sim::pathing::search::{Scratch, Tally, Unanswered};
 use pharmakos_sim::pathing::surface::Node;
 use pharmakos_sim::runner::{MatchSettings, Runner};
-use pharmakos_sim::tables::{BeaconId, SeatId};
+use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::tables::{
+    BeaconId, Common, DefendSettings, PRIORITY_NORMAL, SeatId, UnitId, UnitKind,
+};
 use pharmakos_sim::targeting::{FeatureSpec, Ranker, StoneCandidate, column_of, toward_counted};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
+use pharmakos_sim::world::{DamageOrder, DamageTarget};
 use pharmakos_sim::{RulesTable, World, WorldConfig};
 
 /// What a walk of seat 0's is asked of.
@@ -1769,11 +1775,9 @@ impl Steps<'_> {
         (entries, rows)
     }
 
-    /// A ranker's draws: each turn of its loop reads every entry twice (the
-    /// least priced and the least bound), and a draw turns once a walk it
-    /// prices and once more to answer.
-    fn ranker_draws(entries: u64, walks: u64, draws: u64) -> u64 {
-        2 * entries * (walks + draws)
+    /// A ranker's draws: each reads every entry once, for its search's list.
+    fn ranker_draws(entries: u64, draws: u64) -> u64 {
+        entries * draws
     }
 
     /// A `toward`'s site listing for `seat`'s commander at `commander`: a
@@ -1992,11 +1996,10 @@ fn a_ranked_walk_charges_the_nodes_it_pops() {
     let far = *order.last().expect("a reachable feature");
     let model = Steps { world: &world };
     // The ranker's scan, one a feature, the measure of its one candidate, its
-    // two draws (one to price the walk, one to answer) of one entry read
-    // twice each, and the walk's pops.
+    // one draw of one entry, and the walk's pops.
     let scan = |index: usize| {
         let (entries, rows) = model.ranker_new(origin, |at| (at == index, 0));
-        rows + Steps::ranker_draws(entries, 1, 1)
+        rows + Steps::ranker_draws(entries, 1)
     };
     let (near_units, near_pops) = one_walk(&world, origin, near);
     let (far_units, far_pops) = one_walk(&world, origin, far);
@@ -2121,7 +2124,7 @@ fn resolve_once(world: &World, label: &str, resolve: Resolve) -> (u64, u64, u64)
                 "{label}"
             );
             let (entries, rows) = model.ranker_new(origin, |at| (at == index, 0));
-            rows + Steps::ranker_draws(entries, scratch.walks().unwrap(), 1)
+            rows + Steps::ranker_draws(entries, 1)
         }
         Resolve::TowardName => {
             let stone = toward_counted(
@@ -2144,7 +2147,7 @@ fn resolve_once(world: &World, label: &str, resolve: Resolve) -> (u64, u64, u64)
             let (_, measure) = model.measure_to(stone.feature, start_node);
             ranked
                 + model.legal_sites(seat, start)
-                + Steps::ranker_draws(entries, scratch.walks().unwrap(), 1)
+                + Steps::ranker_draws(entries, 1)
                 + measure
                 + heuristic_reads(&scratch)
                 + queue_reads(&scratch)
@@ -2184,7 +2187,7 @@ fn resolve_once(world: &World, label: &str, resolve: Resolve) -> (u64, u64, u64)
                 Some(cover.site),
                 "{label}: the model searches as the sim does"
             );
-            ranked + Steps::ranker_draws(entries, scratch.walks().unwrap(), 1) + searched
+            ranked + Steps::ranker_draws(entries, 1) + searched
         }
     };
     (tally.read().expect("measured"), steps, popped(&scratch))
@@ -2304,4 +2307,444 @@ fn decision_units_never_reach_the_state_hash() {
             );
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Rule A: "nearest" is the soonest walk over the ground the seat knows
+// ---------------------------------------------------------------------------
+
+/// Two places either side of `here`: `near` the closer by a straight line, with
+/// a wall across the way to it, and `soon` farther off with nothing in the way.
+#[derive(Clone, Copy)]
+struct Choice {
+    here: [i32; 2],
+    near: [i32; 2],
+    soon: [i32; 2],
+}
+
+/// Seat 0, whose machines choose here, and seat 1.
+const OURS: SeatId = SeatId::new(0);
+const THEIRS: SeatId = SeatId::new(1);
+
+/// A two-seat world with a stone wall, 41 columns long and three high, between
+/// `here` and `near`. Seat 0 knows of it only where `told`.
+fn walled_choice(told: bool) -> (World, Choice) {
+    let mut world = world_of(SEED, 2);
+    let stands = |of: SeatId| {
+        let row = world.beacons().row_of_ordinal(of, 0).expect("a core");
+        column_of(world.beacons().positions()[row])
+    };
+    let [[ax, ay], [bx, by]] = [stands(OURS), stands(THEIRS)];
+    let here = [i32::midpoint(ax, bx), i32::midpoint(ay, by)];
+    let [x, y] = here;
+    let choice = Choice {
+        here,
+        near: [x + 8, y],
+        soon: [x - 14, y],
+    };
+    let mut enc = Enc::with_capacity(64 * 1024);
+    for off in -20..=20 {
+        wall_column(&mut world, &mut enc, x + 4, y + off, 3);
+    }
+    for _ in 0..3 {
+        world.step(&mut enc).expect("a tick");
+    }
+    if told {
+        world.know_ground_directly(OURS);
+        let node = |[x, y]: [i32; 2]| world.surface().node_of(x, y).expect("on the map");
+        let mut scratch = world.new_scratch().expect("a scratch");
+        let mut walk = |to: [i32; 2]| {
+            walked(&world, &mut scratch, (node(here), node(to))).expect("a way there")
+        };
+        assert!(
+            walk(choice.soon) < walk(choice.near),
+            "the wall makes the farther place the sooner"
+        );
+    }
+    (world, choice)
+}
+
+/// A Stake of seat 0's at `at` that fields nothing.
+fn quiet_stake(world: &mut World, at: [i32; 2], mandate: MandateKind) -> BeaconId {
+    let at = world.standing_point([at[0], at[1], 0]);
+    let id = world
+        .place_beacon_directly(OURS, at, mandate, PRIORITY_NORMAL)
+        .expect("a Stake");
+    world.set_scouts(id, 0);
+    id
+}
+
+fn field(world: &mut World, home: BeaconId, kind: UnitKind, at: [i32; 2]) -> UnitId {
+    let at = world.standing_point([at[0], at[1], 0]);
+    world.field_unit(OURS, home, kind, at).expect("a unit")
+}
+
+/// Hurt `unit` to a quarter of its hit points or less, and have its Stake
+/// `home` send it back below a half.
+fn hurt(world: &mut World, home: BeaconId, unit: UnitId) {
+    let common = Common {
+        roe: 1,
+        retreat_hp_pct: 50,
+    };
+    world.set_common(home, common);
+    let row = world.units().row_of(unit).expect("a live unit").index();
+    let quarter = world.units().hit_points()[row].raw() >> 2;
+    assert!(world.set_unit_hp_directly(unit, Hp::new(quarter)), "hurt");
+}
+
+/// Play until `unit` is sent anywhere, and answer the column it is sent to,
+/// with where every unit of `watched` stood as it was.
+fn sent_to(world: World, unit: UnitId, watched: &[UnitId]) -> ([i32; 2], Vec<[i32; 2]>) {
+    let mut runner = Runner::new(world).expect("a runner");
+    runner.begin_push().expect("the Push begins");
+    for _ in 0..12 {
+        let stood = |id: &UnitId| {
+            let units = runner.world().units();
+            column_of(units.positions()[units.row_of(*id).expect("a live unit").index()])
+        };
+        let (stood, here): (Vec<_>, _) = (watched.iter().map(stood).collect(), stood(&unit));
+        runner.step().expect("the tick runs").expect("in the Push");
+        let units = runner.world().units();
+        let row = units.row_of(unit).expect("a live unit").index();
+        let to = column_of(units.destinations()[row]);
+        if to != here && to != column_of(units.positions()[row]) {
+            return (to, stood);
+        }
+    }
+    panic!("the unit is sent nowhere");
+}
+
+/// Rule A for a playbook's `nearest` (decisions-log item 226 (5)): the Stake its
+/// commander walks to soonest, over the ground its seat knows. A wall the seat
+/// was not told of moves no pick.
+#[test]
+fn nearest_is_the_soonest_walk_and_not_the_shortest_line() {
+    for told in [true, false] {
+        let (mut world, choice) = walled_choice(told);
+        // The one behind the wall is placed first, so no tie rule chooses.
+        let near = quiet_stake(&mut world, choice.near, MandateKind::Survey);
+        let soon = quiet_stake(&mut world, choice.soon, MandateKind::Survey);
+        let commander = world.commander_of(OURS).expect("a commander");
+        let here = world.standing_point([choice.here[0], choice.here[1], 0]);
+        assert!(world.place_unit_directly(commander, here));
+        let spec = BeaconSpec::Nearest(Filter::default());
+        assert_eq!(
+            resolve_beacon_now(&world, OURS, spec),
+            Some(if told { soon } else { near }),
+            "told of the wall: {told}"
+        );
+    }
+}
+
+/// A playbook that holds, with `handlers` handlers that never fire, each of
+/// `leaves` conditions on the `nearest` Stake of one mandate and then the next.
+fn watching(handlers: usize, leaves: usize) -> Plan {
+    let mandates = [
+        "{}",
+        r#"{"filter":{"mandate":"SURVEY"}}"#,
+        r#"{"filter":{"mandate":"MINE"}}"#,
+        r#"{"filter":{"mandate":"DEFEND"}}"#,
+    ];
+    let leaf = |at: usize| {
+        let nearest = mandates[at % mandates.len()];
+        format!(
+            r#"{{"beacon_hp_pct":{{"beacon":{{"nearest":{nearest}}},"pct":{{"op":"LT","value":0}}}}}}"#
+        )
+    };
+    let any = (0..leaves).map(leaf).collect::<Vec<_>>().join(",");
+    let handler = |at: usize| {
+        format!(
+            concat!(
+                r#"{{"id":"h{at}","when":{{"any":{{"items":[{any}]}}}},"#,
+                r#""body":[{{"label":"b{at}","hold":{{"ms":1000}}}}],"resume":"CONTINUE","#,
+                r#""cooldown_ms":5000,"max_fires":1}}"#
+            ),
+            at = at,
+            any = any
+        )
+    };
+    let handlers = (0..handlers).map(handler).collect::<Vec<_>>().join(",");
+    let route = r#"{"label":"wait","hold":{"ms":3600000}}"#;
+    let text = format!(
+        concat!(
+            r#"{{"schema_version":{{"major":1}},"#,
+            r#""meta":{{"title":"watching","author_kind":"HUMAN"}},"#,
+            r#""declarative":{{"route":[{route}],"handlers":[{handlers}]}},"#,
+            r#""fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}},"kind":"PLAYBOOK"}}"#
+        ),
+        route = route,
+        handlers = handlers
+    );
+    let playbook: gp::v1::Playbook = json::decode(&text).expect("the playbook decodes");
+    Plan::compile(&playbook, &rules()).expect("the playbook compiles")
+}
+
+/// However many conditions ask for the `nearest` Stake, a decision searches for
+/// its Stakes once: the most handlers a playbook holds, with the most leaves a
+/// condition does, spend on each leaf past the first few the reading of it and
+/// nothing else.
+#[test]
+fn a_playbook_full_of_nearests_costs_one_search_a_decision() {
+    let spent = |handlers: usize, leaves: usize| {
+        let mut world = world_of(SEED, 2);
+        let mandates = [MandateKind::Survey, MandateKind::Mine, MandateKind::Defend];
+        for (at, mandate) in (0_i32..18).zip(mandates.into_iter().cycle()) {
+            let [x, y] = [at % 6, at.div_euclid(6)];
+            quiet_stake(&mut world, [40 + 60 * x, 60 + 110 * y], mandate);
+        }
+        let mut runner = Runner::new(world).expect("a runner");
+        runner
+            .seal_playbook(OURS, watching(handlers, leaves))
+            .expect("a Lull takes a seal");
+        assert!(runner.begin_push().expect("the Push begins"));
+        loop {
+            runner.step().expect("the tick runs").expect("in the Push");
+            if runner.world().is_decision_tick() {
+                let units = runner.world().decision_work(0).expect("seat 0");
+                let units = units.expect("measured");
+                // What the handlers and the leaves cost to read: a unit a handler,
+                // one its `any`, one a leaf and one the answer each leaf takes.
+                return units - u64::try_from(handlers * (2 + 2 * leaves)).expect("few");
+            }
+        }
+    };
+    let few = spent(1, 4);
+    assert_eq!(spent(64, 21), few, "each leaf costs its reading alone");
+    assert!(few < 25_000, "one search and the walks it prices: {few}");
+}
+
+/// One read answers each mandate's `nearest` with a Stake of that mandate: a
+/// handler that asks after the hurt Stake of one and the whole ones of the
+/// others, in one condition, fires whichever is asked first.
+#[test]
+fn one_read_keeps_each_mandates_nearest_apart() {
+    let kinds = [
+        (MandateKind::Survey, "SURVEY"),
+        (MandateKind::Mine, "MINE"),
+        (MandateKind::Defend, "DEFEND"),
+    ];
+    for hurt in 0..kinds.len() {
+        for turn in 0..kinds.len() {
+            let mut world = world_of(SEED, 2);
+            for (at, (kind, _)) in (0_i32..).zip(kinds) {
+                let stake = quiet_stake(&mut world, [60 + 90 * at, 60], kind);
+                if usize::try_from(at) == Ok(hurt) {
+                    let order = DamageOrder {
+                        target: DamageTarget::Beacon(stake),
+                        amount: Damage::new(200).expect("a positive amount"),
+                        by: SeatId::NEUTRAL,
+                        source: None,
+                    };
+                    world.request_damage(order).expect("the order is filed");
+                }
+            }
+            let mut leaves: Vec<String> = (0..kinds.len())
+                .map(|at| {
+                    let op = if at == hurt { "LT" } else { "GE" };
+                    format!(
+                        r#"{{"beacon_hp_pct":{{"beacon":{{"nearest":{{"filter":{{"mandate":"{}"}}}}}},"pct":{{"op":"{op}","value":100}}}}}}"#,
+                        kinds[at].1
+                    )
+                })
+                .collect();
+            leaves.rotate_left(turn);
+            let text = format!(
+                concat!(
+                    r#"{{"schema_version":{{"major":1}},"#,
+                    r#""meta":{{"title":"apart","author_kind":"HUMAN"}},"#,
+                    r#""declarative":{{"route":[{{"label":"wait","hold":{{"ms":60000}}}}],"#,
+                    r#""handlers":[{{"id":"h","when":{{"all":{{"items":[{leaves}]}}}},"#,
+                    r#""body":[{{"label":"b","hold":{{"ms":1000}}}}],"resume":"CONTINUE","#,
+                    r#""cooldown_ms":5000,"max_fires":1}}]}},"#,
+                    r#""fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}},"kind":"PLAYBOOK"}}"#
+                ),
+                leaves = leaves.join(",")
+            );
+            let playbook: gp::v1::Playbook = json::decode(&text).expect("the playbook decodes");
+            let plan = Plan::compile(&playbook, &rules()).expect("the playbook compiles");
+            let mut runner = Runner::new(world).expect("a runner");
+            runner.seal_playbook(OURS, plan).expect("sealed");
+            assert!(runner.begin_push().expect("the Push begins"));
+            let mut fired = false;
+            for _ in 0..20 {
+                runner.step().expect("the tick runs").expect("in the Push");
+                fired |= runner
+                    .events()
+                    .to_vec()
+                    .iter()
+                    .any(|event| event.kind == EventKind::RuleFired);
+            }
+            assert!(fired, "{} is hurt, asked from {turn}", kinds[hurt].1);
+        }
+    }
+}
+
+/// A `move` to the nearest Stake that keeps clear of known threats goes to the
+/// one it walks to soonest at what the walk through their reach is charged, for
+/// each seat of a tick: two seats read in one tick, each with an enemy at the
+/// Stake nearer to its commander.
+#[test]
+fn a_move_that_avoids_threats_goes_to_the_stake_clear_of_them() {
+    for avoids in [false, true] {
+        let mut world = world_of(SEED, 2);
+        let mut seats = Vec::new();
+        for (seat, foe, y) in [(OURS, THEIRS, 60), (THEIRS, OURS, 320)] {
+            let [here, near, clear] = [[190, y], [215, y], [150, y]];
+            let [here_at, near_at, clear_at] =
+                [here, near, clear].map(|[x, y]| world.standing_point([x, y, 0]));
+            for at in [near_at, clear_at] {
+                let stake = world
+                    .place_beacon_directly(seat, at, MandateKind::Survey, PRIORITY_NORMAL)
+                    .expect("a Stake");
+                world.set_scouts(stake, 0);
+            }
+            let commander = world.commander_of(seat).expect("a commander");
+            assert!(world.place_unit_directly(commander, here_at));
+            let home = world.beacons().row_of_ordinal(foe, 0).expect("a core");
+            let home = BeaconId::new(world.beacons().ids()[home]);
+            world
+                .field_unit(foe, home, UnitKind::Raider, near_at)
+                .expect("a raider");
+            seats.push((seat, commander, column_of(near_at), column_of(clear_at)));
+        }
+        let pace = if avoids {
+            "AVOID_KNOWN_THREATS"
+        } else {
+            "DIRECT"
+        };
+        let route = format!(
+            r#"{{"label":"go","move":{{"to":{{"beacon_anchor":{{"nearest":{{"filter":{{"mandate":"SURVEY"}}}}}}}},"pace":"{pace}"}}}}"#
+        );
+        let mut runner = Runner::new(world).expect("a runner");
+        for (seat, ..) in &seats {
+            let plan = compile(&route).expect("the route compiles");
+            runner.seal_playbook(*seat, plan).expect("sealed");
+        }
+        assert!(runner.begin_push().expect("the Push begins"));
+        for _ in 0..12 {
+            runner.step().expect("the tick runs").expect("in the Push");
+        }
+        for (seat, commander, near, clear) in seats {
+            let units = runner.world().units();
+            let row = units.row_of(commander).expect("a commander").index();
+            let to = column_of(units.destinations()[row]);
+            let wanted = if avoids { clear } else { near };
+            assert_eq!(to, wanted, "{seat:?}, avoiding: {avoids}");
+        }
+    }
+}
+
+/// Rule A for a hurt unit's retreat: the Stake with a repair drone it walks to
+/// soonest.
+#[test]
+fn a_hurt_unit_retreats_to_the_stake_it_walks_to_soonest() {
+    let (mut world, choice) = walled_choice(true);
+    quiet_stake(&mut world, choice.near, MandateKind::Survey);
+    let soon = quiet_stake(&mut world, choice.soon, MandateKind::Survey);
+    let away = [choice.here[0], choice.here[1] - 60];
+    let home = quiet_stake(&mut world, away, MandateKind::Survey);
+    for at in [choice.near, choice.soon] {
+        field(&mut world, home, UnitKind::RepairDrone, at);
+    }
+    let raider = field(&mut world, home, UnitKind::Raider, choice.here);
+    let common = Common {
+        roe: 1,
+        retreat_hp_pct: 50,
+    };
+    world.set_common(home, common);
+    let hp = |world: &World| {
+        let row = world.units().row_of(raider).expect("a live unit").index();
+        (world.units().hit_points()[row].raw(), row)
+    };
+    let mut runner = Runner::new(world).expect("a runner");
+    runner.begin_push().expect("the Push begins");
+    let order = DamageOrder {
+        target: DamageTarget::Unit(raider),
+        amount: Damage::new((i64::from(hp(runner.world()).0) * 3) >> 2).expect("positive"),
+        by: THEIRS,
+        source: None,
+    };
+    runner.world_mut().request_damage(order).expect("filed");
+    for _ in 0..3 {
+        runner.step().expect("the tick runs").expect("in the Push");
+    }
+    let (_, row) = hp(runner.world());
+    assert_eq!(runner.world().units().retreats()[row], soon);
+}
+
+/// Rule A for a hurt guard: the repair drone it walks to soonest.
+#[test]
+fn a_hurt_guard_falls_back_to_the_repair_drone_it_walks_to_soonest() {
+    let (mut world, choice) = walled_choice(true);
+    let post = quiet_stake(
+        &mut world,
+        [choice.here[0], choice.here[1] - 20],
+        MandateKind::Defend,
+    );
+    assert!(world.set_defend(post, DefendSettings::default(), &[]));
+    let drones =
+        [choice.near, choice.soon].map(|at| field(&mut world, post, UnitKind::RepairDrone, at));
+    let guard = field(&mut world, post, UnitKind::Raider, choice.here);
+    hurt(&mut world, post, guard);
+    let quiet = Common {
+        roe: 1,
+        retreat_hp_pct: 0,
+    };
+    world.set_common(post, quiet);
+    let (to, stood) = sent_to(world, guard, &drones);
+    assert_eq!(to, stood[1]);
+}
+
+/// Rule A for a unit whose Stake is gone: its new home is the Stake it walks to
+/// soonest.
+#[test]
+fn a_unit_whose_stake_is_gone_goes_to_the_stake_it_walks_to_soonest() {
+    let (mut world, choice) = walled_choice(true);
+    let gone = quiet_stake(
+        &mut world,
+        [choice.here[0], choice.here[1] - 60],
+        MandateKind::Survey,
+    );
+    quiet_stake(&mut world, choice.near, MandateKind::Survey);
+    let soon = quiet_stake(&mut world, choice.soon, MandateKind::Survey);
+    let raider = field(&mut world, gone, UnitKind::Raider, choice.here);
+    let mut runner = Runner::new(world).expect("a runner");
+    runner.begin_push().expect("the Push begins");
+    let order = DamageOrder {
+        target: DamageTarget::Beacon(gone),
+        amount: Damage::new(1_000_000).expect("positive"),
+        by: THEIRS,
+        source: None,
+    };
+    runner.world_mut().request_damage(order).expect("filed");
+    for _ in 0..3 {
+        runner.step().expect("the tick runs").expect("in the Push");
+    }
+    let units = runner.world().units();
+    let row = units.row_of(raider).expect("a live unit").index();
+    let want = soon;
+    assert_eq!(units.homes()[row], want);
+}
+
+/// Rule A leaves a pick inside a sphere a straight line (decisions-log item 226
+/// (5)): of two hurt units in its Stake's sphere, a repair drone goes to the
+/// nearer by the line, though a wall stands across the way to it.
+#[test]
+fn a_pick_inside_a_sphere_is_still_a_straight_line() {
+    let (mut world, choice) = walled_choice(true);
+    let post = quiet_stake(&mut world, choice.here, MandateKind::Survey);
+    let drone = field(&mut world, post, UnitKind::RepairDrone, choice.here);
+    let mut patients = Vec::new();
+    for at in [choice.near, choice.soon] {
+        let raider = field(&mut world, post, UnitKind::Raider, at);
+        hurt(&mut world, post, raider);
+        patients.push(raider);
+    }
+    let quiet = Common {
+        roe: 1,
+        retreat_hp_pct: 0,
+    };
+    world.set_common(post, quiet);
+    let (to, stood) = sent_to(world, drone, &patients);
+    assert_eq!(to, stood[0], "the nearer by the line");
 }

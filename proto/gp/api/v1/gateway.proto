@@ -302,20 +302,20 @@ enum Method {
 
   // "compose_wall_box" — a wall's Build target from two map clicks: the box
   // over the two corners' columns, its top the rules' minimum wall height over
-  // the frozen ground, judged by the sim's own wall check against the beacon's
-  // sphere (S3's `fixq`). PHASE_CLOSED outside a Lull: it reads the frozen
-  // planning world, the true ground (fog over terrain is S4's), and steps
-  // nothing (AGENTS.md section 3 rule 2). The calling seat's own beacons only.
+  // the ground as the seat was last told it, judged by the sim's own wall
+  // check against the beacon's sphere (S3's `fixq`). PHASE_CLOSED outside a
+  // Lull: it reads the frozen planning world, and steps nothing (AGENTS.md
+  // section 3 rule 2). The calling seat's own beacons only.
   METHOD_COMPOSE_WALL_BOX = 63 [(required_scope) = SCOPE_PLAN];
 
   // "compose_build_target" — a Build target for a blueprint that stands on
   // one column, from one map click: its anchor is the voxel over that
-  // column's ground under any wall, judged by the sim's own check against the
+  // column's ground as the seat was last told it, judged by the sim's own check against the
   // beacon's sphere (S4's slice 1). A seat that does not
   // draw the map, the built-in operator or an agent's, names a target on the
   // ground through it. PHASE_CLOSED outside a Lull, as compose_wall_box is and
-  // for its reasons: it reads the frozen planning world, the true ground, and
-  // steps nothing (AGENTS.md section 3 rule 2). The calling seat's own beacons
+  // for its reasons: it reads that ground and the seat's own walls, and steps
+  // nothing (AGENTS.md section 3 rule 2). The calling seat's own beacons
   // only.
   METHOD_COMPOSE_BUILD_TARGET = 64 [(required_scope) = SCOPE_PLAN];
 
@@ -1700,14 +1700,13 @@ message GetMapSummaryResponse {
 
   // Every vent and seam on the map (the register's S1-48), in feature id
   // order. Each feature's id, kind, grade and anchor are a pure function of
-  // the seed, the rules and the occupied seats. Its `live` and `covered` read
-  // the world as it stands (the frozen world in a Lull or a recap, the live
-  // world in a Push), unfogged as targeting.md's ranking already is, so a
-  // seam another seat has mined out shows here as not live. Its `travel_ms`
-  // and `reachable` are told only in a Lull, over the frozen planning world,
-  // and withheld in every other phase (MapFeature). The list is fog-filtered
-  // from S4, with real terrain fog (S3's plan, decision 2, register S3-05;
-  // docs/design/targeting.md, "Descriptions (S1)" and "Surfaces").
+  // the seed, the rules and the occupied seats. Its `live` is as the seat was
+  // last told it, so a seam another seat mined out shows as live until the
+  // seat is told (decisions-log items 361 (6) and 388 (3)). Its `covered` is
+  // by the seat's own spheres, outside a Lull as it was last told of them.
+  // Its `travel_ms` and `reachable` are told only in a Lull, over the ground
+  // the seat knows, and withheld in every other phase (MapFeature). A caller
+  // that is no seat is told `live` as the world stands, and none of the three.
   repeated MapFeature features = 5;
 
   // PLACEHOLDER: a fog-filtered terrain summary — owner, at S4, with real terrain fog (S3's plan, decision 2).
@@ -1747,9 +1746,9 @@ message MapFeature {
   // * unreachable: `reachable` is false and `travel_ms` is absent;
   // * withheld: both are absent. That is every feature outside a Lull (a
   //   Push, a recap, an ended match), and every feature for a caller that is
-  //   no seat. In a Push the hosted world is the live one, unfogged, and a
-  //   recap's is the Push's end state, so a time there would tell the seat
-  //   about terrain it cannot see (the owner's ruling of 2026-11-21, "Omit
+  //   no seat. In a Push the hosted world is the live one, and a recap's is
+  //   the Push's end state, so a time there would tell the seat about what it
+  //   cannot see (the owner's ruling of 2026-11-21, "Omit
   //   them in a Push"; S3's `mapw`). In the lobby no match is hosted and the
   //   call itself refuses, so no feature is listed to withhold anything from.
   //
@@ -1819,7 +1818,9 @@ message GetEconomyForecastResponse {
   int32 headroom_kw_now = 4;
 
   // The BMI the seat would be credited at the next settlement, at the band
-  // it holds now, whole $ (decisions-log item 128, S1's plan's decision 12;
+  // it holds now, or outside a Lull was last told it holds (with the fog
+  // lifted, as it stands), whole $
+  // (decisions-log items 128 and 383 (14), S1's plan's decision 12;
   // the register's S1-46): a prediction, since held value counts a structure
   // still going up at its worth so far and spending in a Push can move the
   // rank (item 135 (2) (g)). Absent for a seat out of the match, which is off
@@ -2977,7 +2978,7 @@ message ResolvedRef {
   repeated FeatureCandidate candidates = 4;
 
   // How many features matched the filters before reachability was asked:
-  // the recap's "3 matched, none reachable".
+  // the recap's "3 matched, and your seat knew of no way to any".
   uint32 matched = 5;
 
   // Why it reads nothing, as the step failure the sim would answer, spelt as
@@ -3090,8 +3091,8 @@ message ComposeWallBoxRequest {
 // spans the corners' columns; `min.z` is the lowest ground under walls among
 // them, and `max.z` the highest plus the rules' `wall_min_height_voxels`; its
 // `anchor` is the box's lowest corner, a voxel inside it. The box is one the
-// sim's wall check takes against the beacon's sphere and the frozen ground at
-// the time of the call. Refusals, INVALID_ARGUMENT in the gateway's words:
+// sim's wall check takes against the beacon's sphere and the ground as the
+// seat was last told it. Refusals, INVALID_ARGUMENT in the gateway's words:
 // "no ground here" (a column off the map or with no ground, a corner past the
 // map's coordinates) and "outside the sphere".
 message ComposeWallBoxResponse {

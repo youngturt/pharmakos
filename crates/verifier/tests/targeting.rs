@@ -545,7 +545,7 @@ fn a_pick_matches_nothing_when_its_filters_leave_nothing() {
     let message = &report.diagnostics.first().expect("the lint").message;
     assert!(
         message.contains("the nearest vent you do not cover")
-            && message.contains("every live one is inside one of your spheres"),
+            && message.contains("every open one you know of is inside one of your spheres"),
         "{message}"
     );
     // The same pick under ANY still matches a covered vent.
@@ -564,10 +564,9 @@ fn a_pick_matches_nothing_when_its_filters_leave_nothing() {
     let report = report_with(&any, HOLD_SAFEST, &none, Depth::Full);
     assert_eq!(lints(&report).len(), 1, "{report:?}");
     assert!(
-        report
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.message.contains("none of that kind is live")),
+        report.diagnostics.iter().any(|diagnostic| diagnostic
+            .message
+            .contains("you know of none of that kind that is still open")),
         "{report:?}"
     );
 }

@@ -535,8 +535,12 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// drops, is read by none; and `W0723` reads a gun raised `on` a feature, at
 /// the height the seat believes the feature stands at, which the arc warnings
 /// on such a gun show on the map. Its reports are not comparable with
-/// `0.1.0-s4.19`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.20";
+/// `0.1.0-s4.19`'s. `0.1.0-s4.21` reads a vent or a seam as open or lost by
+/// what the seat was told (M7's `sense1c-reads`), and `W0704`, `W0708` and
+/// `W0709` say so: what matches is what the seat knows of, and the nearest is
+/// the one walked to soonest. Its reports are not comparable with
+/// `0.1.0-s4.20`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.21";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

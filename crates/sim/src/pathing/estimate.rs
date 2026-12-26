@@ -239,6 +239,14 @@ impl<'a> FogPrice<'a> {
         }
     }
 
+    /// The most the walk served along a way at `price` costs without it: an edge
+    /// is priced by its two ends and walked by the step, so where its ends are
+    /// seen and what lies between is not, the walk may go round by seen ground as
+    /// long as that is no dearer than the edge at the fog price.
+    pub(crate) fn most(self, price: i32) -> i32 {
+        fog_price(price, self.numerator, self.denominator)
+    }
+
     /// The price of walking `route`, whether any step of it is at the fog
     /// price, or `None` when a step on it is illegal. Each step priced is
     /// counted in `visits`, as [`crate::pathing::search::route_cost`] counts.
@@ -387,7 +395,13 @@ pub fn estimate(
     }
     scratch.served_estimates.bump();
     let price = FogPrice::of_speed(fog, speed);
-    let walked = match served_walk(world, clusters, scratch, (start, goal), price) {
+    let walked = match served_walk(
+        world,
+        clusters,
+        scratch,
+        (start, goal),
+        (Surcharge::NONE, price),
+    ) {
         Ok(walked) => walked,
         // Any `NoPath` is no route: the walker would be sealed in as well.
         Err(WalkError::NoPath(_)) => return Ok(None),
@@ -638,8 +652,30 @@ pub(crate) fn walk_cost_in(
     scratch: &mut Scratch,
     pair: (Node, Node),
 ) -> Result<ServedWalk, WalkError> {
+    walk_cost_charged(graph, scratch, pair, Surcharge::NONE)
+}
+
+/// [`walk_cost_in`] for a walker that pays `surcharge`: the walk it is served,
+/// each step into a zone at the multiplier in [`ServedWalk::clear`].
+///
+/// # Errors
+///
+/// [`WalkError`], as [`walk_cost`] answers it.
+pub(crate) fn walk_cost_charged(
+    graph: &Graph<'_>,
+    scratch: &mut Scratch,
+    pair: (Node, Node),
+    surcharge: Surcharge<'_>,
+) -> Result<ServedWalk, WalkError> {
     scratch.walks.bump();
-    served_walk(graph.surface, graph.clusters, scratch, pair, graph.price).map(Walked::walk)
+    served_walk(
+        graph.surface,
+        graph.clusters,
+        scratch,
+        pair,
+        (surcharge, graph.price),
+    )
+    .map(Walked::walk)
 }
 
 /// A served walk: its cost, and the abstract edges its first query crossed.
@@ -679,14 +715,16 @@ fn served_walk(
     clusters: &Clusters,
     scratch: &mut Scratch,
     pair: (Node, Node),
-    price: FogPrice<'_>,
+    (surcharge, price): (Surcharge<'_>, FogPrice<'_>),
 ) -> Result<Walked, WalkError> {
     let mut served = core::mem::take(&mut scratch.served);
-    let terms = Terms::new(Surcharge::NONE, price, Closed::NONE);
+    let terms = Terms::new(surcharge, price, Closed::NONE);
     let fall = least_fall(price, world.costs().cheapest());
     // What the fog adds: at most half an `i32` cost a route, over the few
     // routes a chain holds ([`max_partials`]), inside an `i64`.
     let mut over: i64 = 0;
+    // What the zones add, the same way.
+    let mut charged: i64 = 0;
     let mut fogged = false;
     let walked = walk_chain(pair, fall, &mut served, |pair, out| {
         let answer = route_and_abstract(world, clusters, scratch, pair, terms, out)?;
@@ -698,11 +736,22 @@ fn served_walk(
             over += i64::from(cost) - i64::from(clear.cost);
             fogged |= unseen;
         }
+        if !surcharge.is_none() {
+            for pair in out.windows(2) {
+                scratch.visits.bump();
+                if let [from, to] = *pair
+                    && let Some(cost) = world.step_cost_between(from, to)
+                {
+                    charged += i64::from(surcharge.step(world, to, cost)) - i64::from(cost);
+                }
+            }
+        }
         Ok(answer)
     });
     scratch.served = served;
     walked.map(|walked| Walked {
         cost: walked.cost + over,
+        clear: walked.clear + charged,
         fogged,
         ..walked
     })

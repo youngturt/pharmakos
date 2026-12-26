@@ -138,25 +138,57 @@ Nothing substitutes silently.
   a dormant beacon keeps its sphere. It never reads another seat's state.
 - `BeaconRef` stays as it is. The picks are per kind, and "one catalogue" means one rank vocabulary
   and one resolver, not one message.
-- A description ranks from the seat's own state and the static features.
+- A description ranks from what the seat knows ("What a read knows", below) and the static features.
   - The seat order of the decision phase cannot change a result.
-  - Feature liveness reads the live world, so an unseen enemy mining out a contested seam changes a
-    seat's answer, until `sense1c-reads`. What a seat is told it can reach is asked of the ground it
-    knows (`sense1c-graph`), so a path cratered out of its sight does not. A step's own binding asks
-    the same ground of a way (`sense1c-walk`).
+  - An enemy mining out a contested seam unseen changes no answer until somebody looks.
+
+### What a read knows
+
+*Built in `sense1c-reads` (`sensing.md`, section 5; decisions-log items 351 (2) and 361 (6)).* A read
+that a seat's description is answered by takes nothing from what stands unseen.
+
+- **Vents and seams.** A feature is open to a seat while a column of its footprint lies open as the
+  seat was last told. In a Lull that is what `get_map_summary`, `resolve_refs`, `estimate_route` and
+  the Ledger's features read. In a Push a step and a condition go by what the **commander** holds:
+  what its seat held as the Push opened, what a Stake it stands by knows since (its seat's at one that
+  speaks for the seat, its group's at one cut off), and its own look at any time. The sim keeps that as one bit a feature
+  a seat, hashed and saved. A machine standing at a feature works by what it finds there.
+- **Buildings.** A column is taken by the seat's own live buildings and by those of others it holds a
+  trusted look of; a report nobody vouches for informs and turns nothing away. A ruin is known of
+  while a sensor that tells the seat sees it. In a Push, by those the commander knows of. A step that
+  arrives and finds a building it did not know of fails on site.
+- **Heights.** A site's height, a wall's floor and top, and the voxel a composed target would stand on
+  are the seat's ground's. The mandate still judges a purchase on the ground as it lies.
+- **Ways.** Every walk is priced over the ground the seat knows, a cut-off group's and a raid's with
+  what they have learnt laid over it (`sensing.md`, section 5). So a refusal says that the seat *knows
+  of* no way, never that there is none.
 
 ### Nearest
 
-**Nearest = the least cost of the walk the router serves from the origin to the feature. Unreachable
-candidates are skipped. Ties go to the lowest anchor y, then x.** (Item 168 (9), as built by lane
-`p3fix` and recorded in item 169. It replaces item 127 (12)'s "the least estimated travel", which
-was one measure for every ranking.)
+**Nearest = the least cost of the walk the router serves from the origin to the place, over the ground
+the seat knows, to a place it knows of. One it knows of no way to is skipped. Ties go to the lowest
+anchor y, then x, for a feature, and to the lowest id for anything else.** (Item 168 (9), as built by
+lane `p3fix` and recorded in item 169, which replaced item 127 (12)'s "the least estimated travel";
+item 226 (5) made it the rule for everything a unit walks to, built in `sense1c-reads`.)
 
 - **The metric** is the cost of the walk itself (`pathing::estimate::walk_cost`): the router's own
   route from the origin to the feature, with a route that stops short at `MAX_ROUTE_NODES` chained
   from its end as the walker asks again, under no surcharge. It prices climbs, pits and craters,
-  and never picks a target the commander cannot reach. It is exact: no abstract estimate stands in
-  for the walk.
+  and never picks a target the commander knows of no way to. It is exact: no abstract estimate stands
+  in for the walk.
+- **What ranks by it.** A vent or seam, for `covering`, `on` and a Mine beacon; the playbook's nearest
+  own beacon (`BeaconRef.nearest`), a `move`'s surcharge for known threats included in the Push (a
+  preview prices none, so a `move` that avoids threats may choose another Stake than `resolve_refs`
+  named); the Stake or the commander an Attack launches at, from its staging point, and the Stake a force in the field
+  retargets, from where it stands; the Stake with a repair drone a hurt unit retreats to; the repair
+  drone a hurt guard falls back to; the Stake a unit whose own is gone is homed to; and the cell a
+  scout scans next.
+- **What stays a straight line.** Every pick inside a sphere (the patient, wreck or ruin a repair drone
+  takes, an ore face, a salvage), fire targets and an attack's weak point, whom a guard chases,
+  spheres, sight and weapon ranges, and a gun's threat to a place.
+- **With no known way.** A raid with several Stakes to choose from and a known way to none goes for the
+  nearest by the line, and finds its way shut or blows it open; a unit whose Stake is gone is homed to
+  the nearest by the line, since it must have a home. Every other pick finds nothing.
 - **Whose ground** (`sense1c-graph`, `sense1c-walk`; `sensing.md`, section 5). What a seat is told in
   planning and what the sim picks for it are both ranked over the ground that seat knows.
 - **The time told** is that cost turned into ticks, plus an allowance per extra route the walk needs
@@ -173,15 +205,21 @@ was one measure for every ranking.)
   - A description a beacon holds: that beacon's anchor.
 - **It measures to** the feature's anchor column. When that column cannot be stood on or is not
   connected, it measures to the first standable connected footprint column in (y, x) order.
-- **Unreachable:** a feature with no connected footprint column is not a candidate. When nothing
-  remains, the answer is `no_target`, and the recap says so ("3 matched, none reachable").
+- **No known way:** a feature with no footprint column the seat knows a way to is not a candidate. When
+  nothing remains, the answer is `no_target`, and the recap says so ("3 matched, and your seat knew of no
+  way to any").
 - **Ties:** `(cost, anchor y, anchor x)`, the pathfinder's own node order. Integers only; the order
   is total.
-- **Cost:** at most one priced walk per candidate, and only for a candidate the octile lower bound
-  has not already ruled out: candidates open in octile order, and a priced one is emitted once its
-  key is below every unpriced candidate's `(bound, y, x)`. The octile bound never exceeds a served
-  walk, so the order is exact. Nothing is capped; the work is bounded by the candidate count and the
-  router's own search; the bound is on counted work, and item 169 (5) and (6) give counted work and, for `toward`, release-build timings from a machine that was not idle.
+- **Cost:** one search from the origin, whatever the number of candidates, which meets each by the way
+  the router would take to it (`pathing::soonest`). A walk costs at least the straight line, and
+  the walk of a way that fits one route at most the way's price at the fog price again, since it may go
+  round by seen ground. So walks themselves are priced only for candidates that may cost less than the first,
+  and decide between them; one candidate alone costs no search. Where many remain after a few
+  walks, one search over the columns says the least each may cost (`pathing::reach`). A surcharge's zones are laid
+  out once a read, a bit a column.
+  Conditions that ask for the nearest own beacon share one search a read, over every living Stake of
+  the seat, and each applies its filter to what it found, so what they cost does not grow with how
+  many ask. Nothing is capped; the work is bounded by the graph and the router's own search.
 - **Where it runs:** in the sim (the tick) and in the gateway (`resolve_refs`, `estimate_route`),
   which lend the host's pathing graph. The verifier does not rank (see Surfaces).
 - **Not in conditions in S1.** A condition reads every 250 ms, and re-ranking every evaluation
@@ -215,16 +253,16 @@ range narrows to 12–49.
   - A vent is a candidate only if no live Generator of any seat and no Build target of this seat
     stands on its footprint, not counting the beacon being written to. A structure inside the target
     beacon's sphere is inside the seat's own vision, so this reads known state. It keeps a seat from
-    buying a second Generator on a vent, whose second tap supplies 0 kW (`power.rs` `supply_of`).
+    buying a second Generator on a vent, whose second tap supplies 0 kW (`power.rs` `supply_of`). An
+    unplaced beacon's sphere may reach past what the seat sees: there the Generators are those it
+    knows of.
   - The `on` column is the anchor column if it is free, otherwise the next free footprint column in
     (y, x) order.
   - A named or `covered {}` vent whose anchor column's standing point lies outside the target
-    beacon's sphere is `no_target`, tested before any structure, so no answer depends on a structure
-    the seat cannot see (decisions-log item 133 (3) (c), item 134). Built by `fog` #90 (item 135)
-    as the sim's `anchor_in_sphere`, which the gateway's preview reaches through `on_vent_counted`.
-    One residual is S3's fog work (the register's S3-20): an unplaced beacon's target sphere may
-    reach past every sphere the seat holds, and inside it the structure tests read the whole
-    footprint.
+    beacon's sphere is `no_target`, tested before any structure (decisions-log item 133 (3) (c), item
+    134). Built by `fog` #90 (item 135) as the sim's `anchor_in_sphere`, which the gateway's preview
+    reaches through `on_vent_counted`. The structure tests inside the sphere read the buildings the
+    seat knows of (`sense1c-reads`), so no answer depends on one it does not.
 - **One building per column, across seats** (decisions-log item 246, which widens "one structure
   per voxel"). A building is a live structure, a ruin included, or a live beacon of any seat. A
   queued Build target is a per-seat claim, so another seat's unbuilt target stays hidden.
@@ -238,7 +276,7 @@ range narrows to 12–49.
   (decisions-log item 247): quietly when it is the same target again, told (`column_claimed`) when
   it is another. The vent's
   heat stays one Generator's (spec section 5), and an `on` column is never a beacon's. At plan time
-  only the seat's own facts are judged: `compose_build_target` refuses a column one of its own
+  only what the seat knows is judged: `compose_build_target` refuses a column one of its own
   buildings stands on, and answers a target on another seat's building's column as on any other;
   the editor asks it for every ground click on a point target's anchor, a new row's or a rule-list
   chip's; and the Ledger warns of a target or a `place_beacon` site on one of its own
@@ -255,6 +293,8 @@ range narrows to 12–49.
   at the voxel over the column's ground under any wall and at that level, so no paid levelling
   ends in an `outside_sphere` wait; and a structure going up is raised, and counted as work for a
   drone, by where it stands. A column a wall tops waits `walled`, one with no ground `no_ground`.
+  `compose_build_target` and `compose_wall_box` read the same rule over the ground the seat knows
+  (`sense1c-reads`), so what they answer holds until the ground is found to be otherwise.
 - **A seat holds one point target per column** (decisions-log item 247). A removal finds the
   target anchored at the voxel it names, or else the point target on its column at any height; a
   `recycle_structure` row finds the live structure on its column, not a target, and takes that
@@ -293,9 +333,9 @@ range narrows to 12–49.
 - **No stacking.** A site on a column any building stands on -- a live beacon or a live
   structure, a ruin included, of any seat -- is illegal (`illegal_site`; decisions-log item 247,
   widening the seat's own beacons to every building, so one building per column holds both ways).
-  A `covering` site and a stepping stone are picked only on such a free column. A preview
-  (`resolve_refs`) judges only the seat's own buildings, and the Ledger's `E0422` only its own
-  beacons. A minimum spacing between beacons is a tuning row S1 proposes, as a PLACEHOLDER for the
+  A `covering` site and a stepping stone are picked only on a column with no building the reader
+  knows of ("What a read knows"), and one found there on arrival fails the step. The Ledger's `E0422`
+  judges only the seat's own beacons. A minimum spacing between beacons is a tuning row S1 proposes, as a PLACEHOLDER for the
   owner. This also cures carried fixed-voxel files.
 - **Bugs fixed with it.**
   - `estimate_route` sends every ranked selector leg (`nearest`, `weakest`, `most_threatened`) to
@@ -390,12 +430,8 @@ distance) put it nearer 14 to 16. S1's plan confirms the figure.
 - The non-hashed `target_bound` event for replay readers.
 - The fallback latch.
 - Publishing `resolve_refs`, `extract_template` and rebind (v1.1).
-- Aligning `BeaconRef.nearest` with this page's "nearest". It stays octile distance through the public
-  v0.1, for `cond.rs`'s stated cost reason (item 156).
 - Withholding the seed from seat tokens (S3, item 127 (13)). A local agent with file access can
   still read `match.json`, and the docs say so.
-- Basing liveness, reachability and the estimator's connectivity oracle on the seat's terrain
-  knowledge (S3).
 
 ## Contract pull requests (S1)
 

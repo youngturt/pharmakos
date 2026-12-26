@@ -111,10 +111,10 @@
       "beginner": "Not shown: 11 more `W0702`. Deal with the ones shown, then check again to see the rest."
     }
   ],
-  "report_hash": "Kvs2kxLLgjs=",
+  "report_hash": "LkQBqfYe56E=",
   "rules_hash": "ew5zBKM5nac=",
   "plan_fingerprint": "r42bjqzI6Mc=",
-  "verifier_version": "0.1.0-s4.20",
+  "verifier_version": "0.1.0-s4.21",
   "size_units": 128,
   "size_budget": 128,
   "left_out": [

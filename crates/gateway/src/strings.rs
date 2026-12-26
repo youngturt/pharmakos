@@ -1440,8 +1440,9 @@ fn step_failed(value: i64) -> String {
 /// with this very value.
 ///
 /// A `no_target` whose description matched something says how much it
-/// matched and that none of it was reachable -- "3 matched, none reachable"
-/// (targeting.md, "Unreachable") -- from the count `fog` put on the event and
+/// matched and that the seat knew of no way to any of it (targeting.md, "No
+/// known way"; a vent or a way the seat was not told of is no part of what it
+/// is told) -- from the count `fog` put on the event and
 /// the sim's one decode of it
 /// ([`pharmakos_sim::interpreter::StepFailed::decode`]). Every other failure,
 /// and a `no_target` that matched nothing or read no feature, keeps the feed's
@@ -1460,7 +1461,7 @@ pub fn recap_step_failed(value: i64, times: core::num::NonZeroUsize) -> String {
             reason: StepFailure::NoTarget,
             matched: Some(matched),
         }) if matched > 0 => {
-            format!("{lead} found nothing: {matched} matched, none reachable.")
+            format!("{lead} found nothing: {matched} matched, and your seat knew of no way to any.")
         }
         Ok(failed) => format!(
             "{lead} failed ({}): {}.",
@@ -1480,8 +1481,8 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
     match failure {
         StepFailure::Timeout => "it ran past its timeout",
         StepFailure::NoTarget => {
-            "it found nothing: nothing matched what it named, or nothing it matched could be \
-             reached"
+            "it found nothing: nothing matched what it named, or your seat knew of no way to what \
+             did"
         }
         StepFailure::NotEntered => {
             "the Ledger has not entered that Stake yet, and a Stake may be vouched only once it \
@@ -1556,7 +1557,7 @@ pub enum RoundRead<'a> {
         /// `vent` or `seam`.
         kind: &'a str,
     },
-    /// `matched` features matched and none of them can be reached.
+    /// `matched` features matched and the seat knows of a way to none.
     NoneReachable {
         /// The route step, from 0.
         step: usize,
@@ -1577,7 +1578,8 @@ pub enum RoundRead<'a> {
         /// `vent` or `seam`.
         kind: &'a str,
     },
-    /// A `toward`'s `matched` features matched and none can be reached.
+    /// A `toward`'s `matched` features matched and the seat knows of a way to
+    /// none.
     NoneReachableToward {
         /// The route step, from 0.
         step: usize,
@@ -1630,7 +1632,8 @@ pub fn this_round(reads: &[RoundRead<'_>]) -> Option<String> {
                 format!("step {} finds no {kind} to cover", step.saturating_add(1))
             }
             RoundRead::NoneReachable { step, matched } => format!(
-                "step {} finds nothing to cover: {matched} matched, none reachable",
+                "step {} finds nothing to cover: {matched} matched, and your seat knows of no way \
+                 to any",
                 step.saturating_add(1)
             ),
             RoundRead::NoneCoverable { step, kind } => {
@@ -1646,7 +1649,8 @@ pub fn this_round(reads: &[RoundRead<'_>]) -> Option<String> {
                 )
             }
             RoundRead::NoneReachableToward { step, matched } => format!(
-                "step {} finds nothing to step toward: {matched} matched, none reachable",
+                "step {} finds nothing to step toward: {matched} matched, and your seat knows of no \
+                 way to any",
                 step.saturating_add(1)
             ),
             RoundRead::NoStone {
@@ -1654,8 +1658,8 @@ pub fn this_round(reads: &[RoundRead<'_>]) -> Option<String> {
                 kind,
                 weighed,
             } => format!(
-                "step {} finds no stepping stone toward the {kind}: {weighed} sites weighed, none \
-                 reaches it",
+                "step {} finds no stepping stone toward the {kind}: {weighed} sites weighed, and \
+                 your seat knows of no way to it from any",
                 step.saturating_add(1)
             ),
             RoundRead::Fails { step, failure } => {
@@ -2751,18 +2755,24 @@ pub const UNRENDERABLE: &str = "This file has no canonical form yet, so there is
 /// standings show a seat its own score and displayed rank only", on the full
 /// audit score). `place` is the seat's rank and how many seats the standing
 /// ranks, or `None` for a seat out of the match, which holds no place; the
-/// score is its own either way (the register's X-03).
+/// score is its own either way (the register's X-03). `as_told` says that both
+/// are as the seat was last told them, as they are while a Push plays.
 #[must_use]
-pub fn standing(living: u32, place: Option<(u32, u32)>, score: i32) -> String {
+pub fn standing(living: u32, place: Option<(u32, u32)>, score: i32, as_told: bool) -> String {
     let standing = count(living, "seat", "seats");
+    let told = if as_told {
+        ", as you were last told,"
+    } else {
+        ""
+    };
     match place {
         Some((rank, of)) => format!(
-            "{standing} still standing. Your score is $ {score}, which ranks you {rank} of {of} on \
+            "{standing} still standing. Your score{told} is $ {score}, which ranks you {rank} of {of} on \
              the final audit's terms."
         ),
         None => format!(
             "{standing} still standing. You are out of the match, so you hold no place on the \
-             standing; your score is $ {score}."
+             standing; your score{told} is $ {score}."
         ),
     }
 }
@@ -4315,19 +4325,19 @@ mod tests {
         let none_reachable = StepFailed::counted(StepFailure::NoTarget, 3).value();
         assert_eq!(
             recap_step_failed(none_reachable, times(1)),
-            "A step found nothing: 3 matched, none reachable."
+            "A step found nothing: 3 matched, and your seat knew of no way to any."
         );
         assert_eq!(
             recap_step_failed(none_reachable, times(2)),
-            "Twice, a step found nothing: 3 matched, none reachable."
+            "Twice, a step found nothing: 3 matched, and your seat knew of no way to any."
         );
         assert_eq!(
             recap_step_failed(none_reachable, times(4)),
-            "4 times, a step found nothing: 3 matched, none reachable."
+            "4 times, a step found nothing: 3 matched, and your seat knew of no way to any."
         );
         // Nothing matched, or the step read no feature: the feed's words.
         let words = "A step failed (no_target): it found nothing: nothing matched what it named, \
-                     or nothing it matched could be reached.";
+                     or your seat knew of no way to what did.";
         assert_eq!(
             recap_step_failed(
                 StepFailed::counted(StepFailure::NoTarget, 0).value(),
@@ -4351,7 +4361,7 @@ mod tests {
             )
         );
         // The feed's own line does not say the count (`fog`'s words).
-        assert!(!step_failed(none_reachable).contains("none reachable"));
+        assert!(!step_failed(none_reachable).contains("3 matched"));
         // A value that does not decode is said as its code.
         assert_eq!(
             recap_step_failed(10, times(1)),
@@ -4367,11 +4377,16 @@ mod tests {
         let withheld = map_summary([384, 384, 64], None, 2);
         assert_eq!(withheld, "The map is 384 by 384 by 64 voxels, for 2 seats.");
         assert_eq!(
-            standing(2, Some((1, 2)), 412),
+            standing(2, Some((1, 2)), 412, false),
             "2 seats still standing. Your score is $ 412, which ranks you 1 of 2 on the final \
              audit's terms."
         );
-        assert!(standing(1, None, 0).contains("You are out of the match"));
+        assert_eq!(
+            standing(2, Some((1, 2)), 412, true),
+            "2 seats still standing. Your score, as you were last told, is $ 412, which ranks you \
+             1 of 2 on the final audit's terms."
+        );
+        assert!(standing(1, None, 0, false).contains("You are out of the match"));
     }
 
     #[test]
@@ -4694,7 +4709,7 @@ mod tests {
         assert_eq!(
             bare,
             "A step failed (no_target): it found nothing: nothing matched what it named, or \
-             nothing it matched could be reached. Its on_fail decided what came next.",
+             your seat knew of no way to what did. Its on_fail decided what came next.",
             "the words are the line's before the count"
         );
     }
@@ -4790,7 +4805,7 @@ mod tests {
             ]),
             Some(String::from(
                 "This round: step 2 finds no vent you can cover; step 3 finds nothing to cover: \
-                 3 matched, none reachable; step 4 finds no seam to cover; step 5 fails \
+                 3 matched, and your seat knows of no way to any; step 4 finds no seam to cover; step 5 fails \
                  `commander_dead` before it reads the map."
             ))
         );

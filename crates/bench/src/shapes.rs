@@ -67,9 +67,10 @@
 //! decision evaluates every node of every condition; its route steps are
 //! `move`s, so the commander walks. [`Shape::FullEvalSelectors`] is the same
 //! with selector leaves (`beacon_hp_pct` of the `nearest` own beacon below 0
-//! per cent), each of which ranks the seat's beacons through the sim's
-//! selector catalogue (`resolve_on`) when it is evaluated. Neither is in
-//! [`Shape::ALL`], the verifier's curve.
+//! per cent), each of which asks the sim which of the seat's Stakes the
+//! commander walks to soonest. A decision searches for that once, whatever the
+//! leaves, and a seat with one Stake never does, so the match gives each seat
+//! several. Neither is in [`Shape::ALL`], the verifier's curve.
 //!
 //! The decision tick's kinds (`crate::kinds`, item 196) take five more, none
 //! in [`Shape::ALL`] either: [`Shape::Idle`], a route of holds that is the
@@ -181,7 +182,8 @@ pub enum Shape {
     /// The decision tick's: handlers evaluated in full every decision, and
     /// `move` route steps (see the module docs). Not in [`Shape::ALL`].
     FullEval,
-    /// [`Shape::FullEval`] with selector leaves. Not in [`Shape::ALL`].
+    /// [`Shape::FullEval`] with selector leaves, played on a layout that gives
+    /// each seat Stakes to choose from. Not in [`Shape::ALL`].
     FullEvalSelectors,
     /// A route of hour-long holds and nothing else: the decision tick's
     /// baseline, a playbook that asks a decision for almost nothing and never
@@ -190,10 +192,10 @@ pub enum Shape {
     /// The condition kind's: [`Shape::FullEval`]'s handlers over a route of
     /// holds, so the commander stands still. Not in [`Shape::ALL`].
     ConditionHolds,
-    /// The octile ranker's: the same with `nearest` leaves, each ranking the
-    /// seat's beacon rows by their octile distance from the commander in one
-    /// scan (the sim's `cond.rs` `rank`, `Rank::Nearest`): no walk is served.
-    /// Not in [`Shape::ALL`].
+    /// The nearest ranker's: the same with `nearest` leaves, each asking which
+    /// of the seat's Stakes the commander walks to soonest (the sim's `cond.rs`
+    /// `nearest`). A seat with one Stake has nothing to choose, so it is played
+    /// on a layout of several. Not in [`Shape::ALL`].
     RankerHolds,
     /// The threat-ranking selector's: the same with `safest` leaves, each
     /// ranking the seat's beacons through the threat scan. Not in

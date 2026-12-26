@@ -44,18 +44,18 @@
 //! The **pick** is the sim's own `cover` or `on_vent_counted`, but
 //! `gp.api.v1.ResolvedRef` also lists every candidate in rank order (the
 //! chip's "now" and "next") and counts how many matched before reachability
-//! was asked (the recap's "3 matched, none reachable"), and both of those need
-//! the pick's filter. The filters are the sim's public predicates --
-//! [`pharmakos_sim::targeting::matches_pick`] for a `covering` and
-//! [`pharmakos_sim::targeting::on_candidate`] for an `on {vent: NEAREST}` --
-//! and for a named or `covered {}` `on` the count is the one
+//! was asked (the recap's "3 matched, and your seat knew of no way to any"),
+//! and both of those need the pick's filter. The filters are the sim's public
+//! predicates -- [`pharmakos_sim::targeting::matches_pick`] for a `covering`
+//! and [`pharmakos_sim::targeting::on_candidate`] for an `on {vent: NEAREST}`
+//! -- and for a named or `covered {}` `on` the count is the one
 //! [`pharmakos_sim::targeting::on_vent_counted`] reports with its own
 //! sphere-first read. The ranking they feed is the sim's [`Ranker`], and the
 //! sphere test is the sim's [`Ground::in_sphere`]. Since S1's `fog` made them
-//! public, nothing here restates them (the `tgtw` lane's copies are gone).
-//! The module still checks itself as it answers: a "nearest" pick the listing
-//! lacks is refused as [`crate::error::Code::Internal`] rather than answered
-//! with a made-up travel, so a drift between the sim's pick and its own filter
+//! public, nothing here restates them (the `tgtw` lane's copies are gone). The
+//! module still checks itself as it answers: a "nearest" pick the listing lacks
+//! is refused as [`crate::error::Code::Internal`] rather than answered with a
+//! made-up travel, so a drift between the sim's pick and its own filter
 //! surfaces as an error and never as a wrong chip.
 
 use pharmakos_proto::gp::v1::location::Place;
@@ -70,6 +70,7 @@ use pharmakos_sim::interpreter::{
     Action, BeaconSpec, Place as PlanPlace, Plan, StepFailed, StepFailure, binding_slots,
     resolve_beacon_in,
 };
+use pharmakos_sim::known::Known;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Ms;
 use pharmakos_sim::pathing::estimate::{ServedWalk, walk_ticks};
@@ -106,7 +107,8 @@ pub struct FeatureRead {
     pub x: i32,
     /// The anchor column's y.
     pub y: i32,
-    /// False once it is lost (the sim's [`World::feature_is_live`]).
+    /// False once the asking seat was told that it is lost ([`World::known_to`]),
+    /// and for a caller that is no seat once it is.
     pub live: bool,
     /// The per-seat ordinal of the asking seat's own living beacon whose
     /// sphere holds the feature's anchor point, the lowest when several do;
@@ -115,17 +117,19 @@ pub struct FeatureRead {
     pub covered_by: Option<u32>,
 }
 
-/// The world's resolver view as `seat` is told of it: its ways are asked of the
-/// ground the seat knows, at the fog price over what it has never seen
-/// ([`World::ground`]).
+/// The world's resolver view as a seat is told of it, `known` being what it
+/// knows ([`World::known_to`]): its ways are asked of the ground the seat knows,
+/// at the fog price over what it has never seen, and the vents, the seams and
+/// the buildings it answers for are the ones the seat was told of
+/// ([`World::ground_known`]).
 ///
 /// # Errors
 ///
 /// [`crate::error::Code::Internal`] for a seat the match has not got: a token
 /// names a seat of its match.
-pub fn ground_told(world: &World, seat: SeatId) -> Result<Ground<'_>, Error> {
+pub fn ground_told<'a>(world: &'a World, known: &'a Known) -> Result<Ground<'a>, Error> {
     world
-        .ground(seat)
+        .ground_known(known)
         .ok_or_else(|| Error::internal("a planning read asks for a seat the match has not got"))
 }
 
@@ -135,8 +139,12 @@ pub fn ground_told(world: &World, seat: SeatId) -> Result<Ground<'_>, Error> {
 /// # Errors
 ///
 /// [`ground_told`]'s.
-pub fn lend<'a>(world: &'a World, seat: SeatId, tally: &'a UnitTally) -> Result<Ground<'a>, Error> {
-    ground_told(world, seat).map(|ground| ground.with_meter(tally))
+pub fn lend<'a>(
+    world: &'a World,
+    known: &'a Known,
+    tally: &'a UnitTally,
+) -> Result<Ground<'a>, Error> {
+    ground_told(world, known).map(|ground| ground.with_meter(tally))
 }
 
 /// Where `seat`'s commander stands, or `None` when it is dead: the origin a
@@ -199,10 +207,23 @@ pub fn covering_beacon(land: &Land<'_>, seat: SeatId, point: [Fx; 3]) -> Option<
 
 /// Every feature on the map, in feature id order (`gp.api.v1.MapFeature`'s
 /// order, and the order [`pharmakos_verifier::Scope`] keeps), with the asking
-/// seat's coverage when there is one.
-#[must_use]
-pub fn feature_reads(world: &World, seat: Option<SeatId>) -> Vec<FeatureRead> {
-    let land = world.land();
+/// seat's coverage when there is one: as the seat was told of them, and for a
+/// caller that is no seat as they stand.
+///
+/// # Errors
+///
+/// [`ground_told`]'s.
+pub fn feature_reads(world: &World, seat: Option<SeatId>) -> Result<Vec<FeatureRead>, Error> {
+    let known = seat.map(|seat| world.known_to(seat));
+    let land = match &known {
+        Some(known) => ground_told(world, known)?.land,
+        None => world.land(),
+    };
+    Ok(reads_of(&land, seat))
+}
+
+/// [`feature_reads`] off `land`.
+pub(crate) fn reads_of(land: &Land<'_>, seat: Option<SeatId>) -> Vec<FeatureRead> {
     let mut reads: Vec<FeatureRead> = land
         .features
         .features()
@@ -220,7 +241,7 @@ pub fn feature_reads(world: &World, seat: Option<SeatId>) -> Vec<FeatureRead> {
                 live: land.is_live(index),
                 covered_by: seat.and_then(|seat| {
                     land.anchor_point(index)
-                        .and_then(|at| covering_beacon(&land, seat, at))
+                        .and_then(|at| covering_beacon(land, seat, at))
                 }),
             }
         })
@@ -970,7 +991,8 @@ pub fn resolve_playbook(
     plan: &Plan,
     scratch: &mut Scratch,
 ) -> Result<Vec<Resolved>, Error> {
-    let ground = ground_told(world, seat)?;
+    let known = world.known_to(seat);
+    let ground = ground_told(world, &known)?;
     let mut reader = Reader {
         world,
         ground,
@@ -1202,7 +1224,7 @@ fn read_placement(
             )
         }
         Some(Place::BeaconAnchor(_) | Place::Safest(_)) => {
-            let point = beacon_place(reader, snapshot, placement);
+            let point = beacon_place(reader, snapshot, placement)?;
             (
                 point,
                 None,
@@ -1231,19 +1253,17 @@ fn read_placement(
             )));
         }
     };
-    // The sim's `site_is_legal`, its seat's own half, checked before any
-    // initial row is read: a site inside one of the seat's own spheres, not
-    // on a column one of the seat's own buildings stands on (a live beacon or
-    // a live structure). Another seat's building fails the site in the Push
-    // and is not judged here, so a preview reads no building the seat's fog
-    // may hide (decisions-log items 243 (5) and 247). A `covering` site is
-    // legal by construction.
+    // The site as its step's start judges it, checked before any initial row
+    // is read: inside one of the seat's own spheres, not on a column a
+    // building it knows of stands on, its own or another's. One it was told
+    // nothing of fails the step on site and is not said here (decisions-log
+    // items 243 (5) and 247). A `covering` site is legal by construction.
     if failure.is_none()
         && let Some(site) = centre
     {
         let [x, y] = column_of(site);
-        let legal = reader.ground.inside_own_sphere(reader.seat, site)
-            && !reader.ground.own_building_on(reader.seat, x, y);
+        let legal =
+            reader.ground.inside_own_sphere(reader.seat, site) && !reader.ground.building_on(x, y);
         if !legal {
             failure = Some(StepFailure::IllegalSite);
         }
@@ -1324,7 +1344,7 @@ fn read_interface(
     out: &mut Vec<Resolved>,
 ) -> Result<(), Error> {
     let base = format!("{at}/interface");
-    let beacon = interface_beacon(reader, snapshot, interface.beacon.as_ref());
+    let beacon = interface_beacon(reader, snapshot, interface.beacon.as_ref())?;
     let mut failure = beacon.is_none().then_some(StepFailure::NoTarget);
     for (index, row) in interface.rows.iter().enumerate() {
         for (pointer, reference, site) in row_anchors(row, &format!("{base}/rows/{index}")) {
@@ -1365,50 +1385,79 @@ fn read_interface(
 /// Where a `place_beacon` whose `at` names a beacon would stand: that
 /// beacon's anchor, resolved by the sim's snapshot-level resolver from where
 /// the commander stands. `None` when it resolves to nothing.
+///
+/// # Errors
+///
+/// [`unserved`].
 fn beacon_place(
-    reader: &Reader<'_>,
+    reader: &mut Reader<'_>,
     snapshot: &Snapshot,
     placement: Option<&Place>,
-) -> Option<[Fx; 3]> {
-    let spec = match placement? {
+) -> Result<Option<[Fx; 3]>, Error> {
+    let spec = match placement {
         // A reference the sim cannot read binds nothing here, and its
         // refusal is the step's own, said where the step is checked.
-        Place::BeaconAnchor(reference) => {
-            crate::surface::plan_words::beacon_spec(reference, reader.world.rules()).ok()?
+        Some(Place::BeaconAnchor(reference)) => {
+            match crate::surface::plan_words::beacon_spec(reference, reader.world.rules()) {
+                Ok(spec) => spec,
+                Err(_) => return Ok(None),
+            }
         }
-        Place::Safest(_) => BeaconSpec::Safest,
-        Place::Voxel(_) | Place::On(_) | Place::Covering(_) | Place::Toward(_) => return None,
+        Some(Place::Safest(_)) => BeaconSpec::Safest,
+        Some(Place::Voxel(_) | Place::On(_) | Place::Covering(_) | Place::Toward(_)) | None => {
+            return Ok(None);
+        }
     };
-    let id = resolve_beacon_in(
-        snapshot,
-        reader.world.rules(),
-        reader.world,
-        reader.seat,
-        spec,
-        None,
-    )?;
-    beacon_point(reader.world, id)
+    let id = own_beacon(reader, snapshot, spec)?;
+    Ok(id.and_then(|id| beacon_point(reader.world, id)))
 }
 
 /// The beacon an `interface` step visits, and where it stands: the sim's
 /// snapshot-level resolver, from where the commander stands. `None` when it
 /// resolves to nothing -- hidden, absent and someone else's alike, which is
 /// one `no_target` (`docs/design/targeting.md`, "Failure").
+///
+/// # Errors
+///
+/// [`unserved`].
 fn interface_beacon(
-    reader: &Reader<'_>,
+    reader: &mut Reader<'_>,
     snapshot: &Snapshot,
     reference: Option<&BeaconRef>,
-) -> Option<(BeaconId, [Fx; 3])> {
-    let spec = crate::surface::plan_words::beacon_spec(reference?, reader.world.rules()).ok()?;
-    let id = resolve_beacon_in(
+) -> Result<Option<(BeaconId, [Fx; 3])>, Error> {
+    // As [`beacon_place`]: a reference the sim cannot read visits nothing.
+    let spec = reference.and_then(|reference| {
+        crate::surface::plan_words::beacon_spec(reference, reader.world.rules()).ok()
+    });
+    let Some(spec) = spec else {
+        return Ok(None);
+    };
+    let id = own_beacon(reader, snapshot, spec)?;
+    Ok(id.and_then(|id| Some((id, beacon_point(reader.world, id)?))))
+}
+
+/// The beacon `spec` names, as the step that names it would resolve it from
+/// where the commander stands: "nearest" is the one it walks to soonest over
+/// the ground its seat knows.
+///
+/// # Errors
+///
+/// [`unserved`].
+fn own_beacon(
+    reader: &mut Reader<'_>,
+    snapshot: &Snapshot,
+    spec: BeaconSpec,
+) -> Result<Option<BeaconId>, Error> {
+    resolve_beacon_in(
         snapshot,
         reader.world.rules(),
         reader.world,
         reader.seat,
         spec,
         None,
-    )?;
-    Some((id, beacon_point(reader.world, id)?))
+        (&reader.ground.graph, &mut *reader.scratch),
+    )
+    .map_err(unserved)
 }
 
 /// Where a beacon stands, by id: its row, read through the id and checked by

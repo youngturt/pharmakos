@@ -90,6 +90,12 @@ section collects what lands, and the next tag's own pull request renames it to t
   leaves. One that meets a wall nobody knew of comes home and says so, and the next raid brings the
   charge. New orders reach a raid once all of it is back in touch. Your mortars shell a wall your
   side knows to stand, seen or not. Saves made before this do not resume.
+- **Your machines go to the place they walk to soonest** (decisions-log item 388). "Nearest" was
+  often a straight line, and is now the shortest walk your side knows of, for your commander, a raid,
+  a scout, a hurt unit and one whose Stake is gone. A vent buried or a site built on out of your
+  sight still looks open to you until somebody brings word. In a Push your own score and rank, and
+  the band your next income is forecast at, are as you were last told them; the Lull settles them.
+  Saves made before this do not resume.
 - **Your machines walk by the ground your side knows** (decisions-log item 384). They no longer
   sense a wall or a pit nobody has seen. One that walks into it learns it, looks round for a way
   on, turns back if a wall comes down, and stands and waits if it is shut in; your side hears of it

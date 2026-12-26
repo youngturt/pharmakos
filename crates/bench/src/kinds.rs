@@ -20,7 +20,7 @@
 //! | [`Kind`] | The match | The decision ticks it is read on |
 //! |---|---|---|
 //! | [`Kind::Condition`] | every seat seals [`Shape::ConditionHolds`] at the committed budget | every one |
-//! | [`Kind::OctileRanker`] | [`Shape::RankerHolds`]: `nearest` leaves, each ranking the seat's beacon rows by octile distance from the commander in one scan (`cond.rs`'s `rank`): no walk is served | every one |
+//! | [`Kind::NearestRanker`] | [`Shape::RankerHolds`] at the committed budget, on the spread layout (below), so each seat has Stakes to choose from: `nearest` leaves, which share one search of the commander's ways to them a decision, and the walks it prices (`cond.rs`'s `Walks`) | every one |
 //! | [`Kind::Covering`] | [`Shape::Covering`] at [`COVER_STEPS`]: `place_beacon` steps `covering` the nearest uncovered vent, each resolve ranking the vents by the walk the router serves from the commander beside its core | those that started or failed a step and placed no beacon |
 //! | [`Kind::CoveringFar`] | [`Shape::CoveringFar`]: the same after the commander walks to its core's far point (`hosted::far_point`: the column within 45 voxels a side, standable and connected, whose nearest vent is farthest), so its first resolve ranks the vents by walks from far from any of them | those that started a step after the `Move` out (or failed one) and placed no beacon |
 //! | [`Kind::Threat`] | [`Shape::ThreatHolds`]: `safest` leaves, through the threat scan | every one |
@@ -203,9 +203,9 @@ const CALIBRATION_READS: usize = 200_000;
 pub enum Kind {
     /// Handlers whose conditions are evaluated in full.
     Condition,
-    /// A ranker by octile distance over the beacon rows: `nearest` selector
-    /// leaves. It serves no walk.
-    OctileRanker,
+    /// The `nearest` selector: leaves that ask which of the seat's Stakes the
+    /// commander walks to soonest.
+    NearestRanker,
     /// A `covering` resolve, its walks served from beside the core.
     Covering,
     /// A `covering` resolve, its walks served from far out.
@@ -226,7 +226,7 @@ impl Kind {
     /// Every kind, in the order the notices print them.
     pub const ALL: [Kind; 9] = [
         Kind::Condition,
-        Kind::OctileRanker,
+        Kind::NearestRanker,
         Kind::Covering,
         Kind::CoveringFar,
         Kind::Threat,
@@ -241,7 +241,7 @@ impl Kind {
     pub const fn name(self) -> &'static str {
         match self {
             Kind::Condition => "condition",
-            Kind::OctileRanker => "octile ranker",
+            Kind::NearestRanker => "nearest ranker",
             Kind::Covering => "covering, near walks",
             Kind::CoveringFar => "covering, far walks",
             Kind::Threat => "threat-ranking selector",
@@ -252,19 +252,22 @@ impl Kind {
         }
     }
 
-    /// Whether the kind's decisions serve walks through the router: the
-    /// covering resolves (each candidate ranked by the walk the router serves)
-    /// and the stepping stone's (its grid optimum's pops).
+    /// Whether the kind's decisions serve walks through the router: the nearest
+    /// ranker's and the covering resolves (each candidate ranked by the walk the
+    /// router serves) and the stepping stone's (its grid optimum's pops).
     #[must_use]
     pub const fn serves_walks(self) -> bool {
-        matches!(self, Kind::Covering | Kind::CoveringFar | Kind::Toward)
+        matches!(
+            self,
+            Kind::NearestRanker | Kind::Covering | Kind::CoveringFar | Kind::Toward
+        )
     }
 
     /// Whether a decision tick of the kind's match is one the kind is read on.
     #[must_use]
     pub const fn reads(self, marks: TickMarks) -> bool {
         match self {
-            Kind::Condition | Kind::OctileRanker | Kind::Threat | Kind::SeamUpkeep => true,
+            Kind::Condition | Kind::NearestRanker | Kind::Threat | Kind::SeamUpkeep => true,
             Kind::Covering => (marks.started > 0 || marks.failed > 0) && marks.placed == 0,
             // The far kind's first step is the `Move` out, which resolves
             // nothing: a tick that started only that step is not read.
@@ -289,7 +292,7 @@ enum Table {
 
 /// What stands on the map besides the cores, placed in the lobby.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Ground {
+pub(crate) enum Ground {
     /// Nothing.
     Bare,
     /// The gate layout's Mine beacons and their drones.
@@ -341,7 +344,11 @@ impl Spec {
         };
         match kind {
             Kind::Condition => at_budget(Shape::ConditionHolds),
-            Kind::OctileRanker => at_budget(Shape::RankerHolds),
+            Kind::NearestRanker => Spec {
+                table: Table::Variant,
+                ground: Ground::Spread,
+                ..at_budget(Shape::RankerHolds)
+            },
             Kind::Covering => Spec {
                 shape: Shape::Covering,
                 units: Some(COVER_STEPS),
@@ -447,7 +454,7 @@ impl Tables {
 }
 
 /// The ground's layout on `world`, or `None` for bare ground.
-fn layout_of(world: &World, ground: Ground) -> Result<Option<Layout>, Error> {
+pub(crate) fn layout_of(world: &World, ground: Ground) -> Result<Option<Layout>, Error> {
     let full = match ground {
         Ground::Bare => return Ok(None),
         Ground::Mine | Ground::Spread => layout::layout_at(world, Quarters::FULL)?,
@@ -1148,7 +1155,7 @@ pub fn kinds_notice(
         plan.segment_ms.div_euclid(1_000),
         kinds.join("; "),
         if figures.iter().any(|figure| figure.kind.serves_walks()) {
-            ". The covering and toward kinds serve walks, and a served walk is charged every \
+            ". The nearest ranker, the covering and the toward kinds serve walks, and a served walk is charged every \
              loop visit it makes, a pop and every visit that pops nothing; a heap's sift is not \
              counted, bounded by the counted pushes and pops"
         } else {
@@ -1479,7 +1486,7 @@ mod tests {
             "::notice title=decision tick kinds agree (0x0000000000000001)::on linux, the kinds ",
             "DO NOT AGREE within this lane's own tolerance, 50% of their median (a judgement, ",
             "not a gate), of 100.000 ns a unit; the outlier is toward at 50.9%; no kind left ",
-            "out; each kind's distance: condition 0.0%, octile ranker 10.0%, covering, near ",
+            "out; each kind's distance: condition 0.0%, nearest ranker 10.0%, covering, near ",
             "walks 0.0%, covering, far walks 0.0%, threat-ranking selector 10.0%, seam upkeep ",
             "0.0%, commit 20.0%, toward 50.9%, deploy 5.0%",
         ]
@@ -1596,7 +1603,7 @@ mod tests {
         );
         assert!(!Kind::Deploy.reads(both));
         assert!(Kind::Condition.reads(TickMarks::default()));
-        assert!(Kind::OctileRanker.reads(TickMarks::default()));
+        assert!(Kind::NearestRanker.reads(TickMarks::default()));
         // A covering resolve that finds no site fails its step as it starts.
         let failed = TickMarks {
             failed: 1,

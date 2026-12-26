@@ -20,7 +20,7 @@
       "code": "W0708",
       "severity": "WARNING",
       "path": "/declarative/route/0/place_beacon/initial/mandate/attack/target/enemy_commander",
-      "message": "the seat has no sighting of an enemy commander, and the reach window is 180000 ms; with no seat named, the Attack hunts the enemy commander seen within it nearest its staging point when its force is ready to launch, and the force waits until there is one.",
+      "message": "the seat has no sighting of an enemy commander, and the reach window is 180000 ms; with no seat named, the Attack hunts, of the enemy commanders seen within it, the one its force walks to soonest from its staging point when it is ready to launch, and the force waits until there is one.",
       "beginner": "This Attack beacon's raiders wait until your side has recently seen an enemy commander, then hunt the nearest one. Scouts help them find one sooner."
     },
     {
@@ -31,10 +31,10 @@
       "beginner": "A Stake with no cable home hears only what reaches it on foot. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names."
     }
   ],
-  "report_hash": "o7xlAu6HMbc=",
+  "report_hash": "+BuB4L+W2jI=",
   "rules_hash": "ew5zBKM5nac=",
   "plan_fingerprint": "abl0WcqBk6M=",
-  "verifier_version": "0.1.0-s4.20",
+  "verifier_version": "0.1.0-s4.21",
   "size_units": 1,
   "size_budget": 128
 }

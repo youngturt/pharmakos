@@ -2934,7 +2934,9 @@ fn a_death_no_asset_dealt_tells_no_shot_and_a_seats_own_shot_is_told() {
 fn a_raider_out_on_a_launched_attack_is_pursuing_and_attacking_only_its_target() {
     let mut world = world(3);
     let here = field(&world);
-    let target = core(&world, seat(0));
+    // In the Attack beacon's sight, so its force knows where it stands.
+    let target_at = ground(&world, here, -16, 0);
+    let target = beacon(&mut world, seat(0), target_at, HOLD_FIRE);
     let post = world
         .place_beacon_directly(seat(1), here, MandateKind::Attack, PRIORITY_NORMAL)
         .expect("an Attack beacon");
@@ -2942,7 +2944,8 @@ fn a_raider_out_on_a_launched_attack_is_pursuing_and_attacking_only_its_target()
         post,
         AttackSettings {
             aim: Aim::Beacon(target),
-            force_size: Some(1),
+            // Once the beacon has had its look.
+            launch_ms: Some(500),
             waves: 1,
             ..AttackSettings::default()
         },

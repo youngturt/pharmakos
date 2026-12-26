@@ -14,7 +14,7 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    `resolve_refs` ranks "nearest" through the sim's own
    resolver (`targeting::cover`, `targeting::on_vent_counted`, the `Ranker`) in the match's one lent
    planning scratch (`routes::PlanningScratch`, kept by the `Host`, whose `lend` asks the sim's
-   `Scratch::serves` on every loan), over `World::ground`, whose meter counts nothing (the world holds no decision tally: `dunit`
+   `Scratch::serves` on every loan), over `World::ground_known`, what the asking seat knows, whose meter counts nothing (the world holds no decision tally: `dunit`
    part 2, decisions-log item 196; `get_map_summary`'s and `estimate_route`'s reads still lend a tally
    nothing reads, which item 196 (7) carries), over the hosted world (the frozen world in a Lull; whenever the phase is not
    a Lull — a Push, a recap, the lobby, an ended match — the dispatcher's planning door answers
@@ -23,17 +23,19 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    decisions-log items 133 and 135), a preview of what a step will bind and not a dry run;
    `set_value_text` and `new_rule` answer from the caller's text and the rules table alone (text in,
    text out through `patch_plan`'s own door; `set_value_text` also reads the frozen snapshot's own
-   seat row, as `render_plan` does), and `compose_wall_box` reads the true ground and the beacon's
-   sphere over the hosted world, in a Lull and for the caller's own beacon only, through the sim's
-   own `site::ground_under_walls` and `site::check_wall`, a preview and not a dry run; each of the
+   seat row, as `render_plan` does), and `compose_wall_box` reads the ground as the seat was last told
+   it (`World::column_told`) and the beacon's sphere over the hosted world, in a Lull and for the
+   caller's own beacon only, through the sim's own `site::check_wall`,
+   a preview and not a dry run; each of the
    three holds its own phase gate before it parses anything, beside the dispatcher's planning door
-   (decisions-log item 187); `compose_build_target` reads the same true ground, through the sim's own
+   (decisions-log item 187); `compose_build_target` reads the same told ground, through the sim's own
    `site::point_anchor`, on the same terms: in a Lull, for the caller's own beacon only, behind its
    own phase gate, stepping nothing (decisions-log item 243; held by
    `compose_build_target_reads_the_frozen_world_and_steps_nothing` in
    `crates/gateway/tests/confinement.rs`); and
-   `get_map_summary`'s features (unfogged in S1, decisions-log item 130 (3) (a)) read the hosted
-   world through the same resolver, their `travel_ms` and `reachable` told to a seat in a Lull only and
+   `get_map_summary`'s features read the hosted world through the same resolver, each open or lost as
+   the seat was last told (`World::known_to`; decisions-log item 361 (6)), their `travel_ms` and
+   `reachable` told to a seat in a Lull only and
    withheld, both absent, in every other phase and for a caller that is no seat, with no walk priced (the owner's "Omit them in a
    Push", decisions-log item 170); `estimate_route` answers `PHASE_CLOSED` in every phase but a
    Lull, before it parses anything (the owner's "Refuse in a Push", decisions-log item 169), and in a

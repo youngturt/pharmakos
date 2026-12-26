@@ -4420,3 +4420,105 @@ fn a_stale_look_of_a_commander_still_holds_the_hunt() {
         "each held decision is counted"
     );
 }
+
+/// Seat 0's Attack Stake with a raider, and two of seat 1's Stakes in its
+/// sight: `near` the closer by the line, behind a wall too high to climb whose
+/// ends lie 24 columns off, and `soon` farther off with nothing in the way.
+fn behind_a_wall(settings: AttackSettings) -> (World, BeaconId, [BeaconId; 2]) {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let columns: Vec<(i32, i32)> = (-24..=24).map(|dy| (0, dy)).collect();
+    let wall = ground(&fixture, here, 5, 0);
+    wall_columns(&mut fixture, wall, &columns, 2, seat(1));
+    settle_in_the_know(&mut fixture);
+    let post = attack(&mut fixture, seat(0), here, FREE_FIRE, settings);
+    let stakes = [10, -16].map(|dx| {
+        let at = ground(&fixture, here, dx, 0);
+        beacon(&mut fixture, seat(1), at, MandateKind::Build, HOLD_FIRE)
+    });
+    unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    (fixture, post, stakes)
+}
+
+/// Rule A for a raid (decisions-log item 226 (5)): it goes to the Stake it can
+/// walk to soonest over the ground its seat knows, and not to the nearer by the
+/// line, which it knows of too.
+#[test]
+fn a_raid_goes_to_the_stake_it_can_walk_to_soonest() {
+    let (fixture, post, [near, soon]) = behind_a_wall(raid(Aim::NearestKnownBeacon, 1));
+    let mut runner = pushing(fixture);
+    let launched = play_until(&mut runner, 100, &mut Vec::new(), |world, _| {
+        row(world, post).phase == Phase::Launched
+    });
+    assert!(launched, "the raid launches");
+    let world = runner.world();
+    assert!(known_at(world, post, near), "the nearer is known of");
+    let want = AssetId::of_beacon(soon).unwrap().raw();
+    assert_eq!(row(world, post).target, want);
+}
+
+/// Rule A for a raid that takes a new target: the Stake it walks to soonest from
+/// where its force stands.
+#[test]
+fn a_raid_retargets_the_stake_it_can_walk_to_soonest() {
+    let settings = AttackSettings {
+        retarget: pharmakos_sim::attack::Retarget::NearestKnown,
+        ..raid(Aim::Unset, 1)
+    };
+    let (mut fixture, post, [near, soon]) = behind_a_wall(settings);
+    let here = field(&fixture);
+    let at = ground(&fixture, here, 0, 8);
+    let first = beacon(&mut fixture, seat(1), at, MandateKind::Build, HOLD_FIRE);
+    let aimed = AttackSettings {
+        aim: Aim::Beacon(first),
+        ..settings
+    };
+    assert!(fixture.set_attack(post, aimed, &[]), "an Attack row");
+    let mut runner = pushing(fixture);
+    let mut log = Vec::new();
+    let launched = play_until(&mut runner, 100, &mut log, |world, _| {
+        row(world, post).phase == Phase::Launched
+    });
+    assert!(launched, "the raid launches");
+    hit(
+        runner.world_mut(),
+        DamageTarget::Beacon(first),
+        1_000_000,
+        seat(1),
+    );
+    let first = AssetId::of_beacon(first).unwrap().raw();
+    let moved_on = play_until(&mut runner, 200, &mut log, |world, _| {
+        row(world, post).target != first
+    });
+    assert!(moved_on, "it takes a new target");
+    let world = runner.world();
+    assert!(known_at(world, post, near), "the nearer is known of");
+    let want = AssetId::of_beacon(soon).unwrap().raw();
+    assert_eq!(row(world, post).target, want);
+}
+
+/// A force whose group holds no look of the Stake it is pinned to goes to the
+/// staging point, the only place it knows, and is not led to where the Stake
+/// stands (M7's `sense1c-reads`).
+#[test]
+fn a_force_with_no_look_of_its_stake_is_not_led_to_it() {
+    let mut fixture = world();
+    let here = field(&fixture);
+    let there = ground(&fixture, here, 45, 0);
+    let unseen = beacon(&mut fixture, seat(1), there, MandateKind::Build, 0);
+    let post = attack(
+        &mut fixture,
+        seat(0),
+        here,
+        FREE_FIRE,
+        raid(Aim::Beacon(unseen), 1),
+    );
+    let raider = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let mut runner = pushing(fixture);
+    for _ in 0..200 {
+        play(&mut runner, 1, &mut Vec::new());
+        let world = runner.world();
+        assert!(!known_at(world, post, unseen), "the recipe");
+        assert!(within(unit_at(world, raider), here, 8), "it stays by");
+    }
+}

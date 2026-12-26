@@ -219,6 +219,17 @@ const SIM_FIXTURES: &[(&str, &str)] = &[
     ),
     ("scan_directly", "a Stake is scanned on site, by a visit"),
     ("set_kin_tag_directly", "a machine's mark is its beacon's"),
+    (
+        "compare_ground_directly",
+        "a seat's ground is compared as its sensors look",
+    ),
+    ("look_at_ground_directly", "ground is seen by a sensor"),
+    ("tell_ground_directly", "ground is told by a report"),
+    ("know_ground_directly", "ground is told by a report"),
+    (
+        "know_buildings_directly",
+        "a building is told of by a report",
+    ),
 ];
 
 /// Wildcard addresses: the half of "localhost only" a type cannot enforce.
@@ -2883,6 +2894,16 @@ fn surface_calls_no_save_seam(surface_text: &str, needles: &[(&str, &str)]) {
 /// for "none", nothing to see where no match is hosted -- and says so here.
 const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
     (
+        "knowledge.rs",
+        "let land = ground.map_or_else(|| world.land(), |ground| ground.land);",
+        "a caller that is no seat is told the map as it stands, and a seat's is always what it knows: `known` is `None` only for no seat (M7's `sense1c-reads`)",
+    ),
+    (
+        "watch.rs",
+        ".unwrap_or((None, Shown::Hidden)),",
+        "a cable cut where its viewer sees no bare column is told cut, without the place (item 380 (7); M7's `sense1c-reads`)",
+    ),
+    (
         "own.rs",
         ".ok()?",
         "a structure the table holds no row of was never raised, so there is no loss of it to tell (M7's `sense1b3`)",
@@ -3119,16 +3140,6 @@ const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
     ),
     (
         "targeting.rs",
-        "crate::surface::plan_words::beacon_spec(reference, reader.world.rules()).ok()?",
-        "a beacon reference the sim's compile refuses places nothing, and `compile_canonical` says why at the door",
-    ),
-    (
-        "targeting.rs",
-        "let spec = crate::surface::plan_words::beacon_spec(reference?, reader.world.rules()).ok()?;",
-        "as the placement above: a refused reference visits nothing, and the compile door names it",
-    ),
-    (
-        "targeting.rs",
         "let row = world.beacons().row_of(id).ok()?.index();",
         "an id whose row was freed or reused names no place (S2's plan, E1)",
     ),
@@ -3277,6 +3288,39 @@ fn the_fallback_scan_finds_what_it_looks_for() {
         found.iter().any(|(file, _)| file == "sha1.rs"),
         "the fallback scan no longer sees sha1.rs' kept read"
     );
+}
+
+/// Every fixture the sim offers is on the list of each crate that must not call
+/// one: a new `_directly` that a list lacks could be called from shipped code
+/// unseen (M7's `sense1c-reads`).
+#[test]
+fn every_sim_fixture_is_on_each_crates_list() {
+    let mut fixtures: Vec<String> = Vec::new();
+    for path in sources_of("sim") {
+        let source = std::fs::read_to_string(&path).expect("a source file reads");
+        fixtures.extend(source.lines().filter_map(|line| {
+            let (name, _) = line.trim().strip_prefix("pub fn ")?.split_once('(')?;
+            name.ends_with("_directly").then(|| name.to_owned())
+        }));
+    }
+    assert!(
+        fixtures
+            .iter()
+            .any(|name| name == "know_buildings_directly"),
+        "the scan no longer sees the sim's fixtures: {fixtures:?}"
+    );
+    for krate in ["gateway", "gamectl", "operator"] {
+        let list = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(krate)
+            .join("tests/confinement.rs");
+        let list = std::fs::read_to_string(&list).expect("a confinement test reads");
+        let missing: Vec<&String> = fixtures
+            .iter()
+            .filter(|name| !list.contains(&format!("\"{name}\"")))
+            .collect();
+        assert!(missing.is_empty(), "{krate}'s list lacks {missing:?}");
+    }
 }
 
 #[test]
@@ -3800,7 +3844,7 @@ fn wall_target_json(",
             "compose_wall_box or its helpers name `{banned}`"
         );
     }
-    for read in ["site::ground_under_walls", "site::check_wall"] {
+    for read in [".column_told(", "site::check_wall"] {
         assert!(
             body.iter().any(|line| line.contains(read)),
             "compose_wall_box reads through `{read}`"

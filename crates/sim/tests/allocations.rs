@@ -1044,6 +1044,7 @@ mod tick {
 
         crowd_allocates_nothing(&mut runner, &mut enc);
         near_estimates_allocate_nothing(runner.world_mut());
+        a_nearest_allocates_nothing(runner.world_mut());
     }
 
     /// One window of a runner's ticks: cratering and collapsing on each from
@@ -2067,19 +2068,12 @@ mod tick {
     /// serves, built in the scratch's
     /// own buffer, so neither allocates, inside a tick or out of one.
     ///
-    /// The tick reaches the served walk: the harness playbook's `covering`
-    /// resolver ranks "nearest" by it. It does so in the opening ticks, before the
-    /// counted windows above (the first decision of each seat), so this half
-    /// asserts the zero per call instead, on **the world's own scratch**, the
-    /// buffer those ticks use, after checking that they did price walks; near
-    /// pairs and far ones both, since the ranker prices either.
+    /// "Nearest" in a tick prices a served walk only where two places rank close
+    /// together, which no counted window above is sure to meet, so this half
+    /// asserts the zero per call, on **the world's own scratch**, the buffer the
+    /// ticks use; near pairs and far ones both, since the ranker prices either.
     fn near_estimates_allocate_nothing(world: &mut World) {
         use pharmakos_sim::pathing::estimate::{Fog, Speed, estimate, walk_cost};
-        let in_ticks = world.scratch_mut().walks().expect("the count fits a u64");
-        assert!(
-            in_ticks > 0,
-            "no served walk was priced inside a tick, so nothing here shows the tick ranks by it"
-        );
         // The graph, copied out before counting so that the world's scratch can
         // be borrowed beside it; the copy is the only allocation and it is not
         // counted.
@@ -2141,6 +2135,35 @@ mod tick {
             u64::try_from(pairs.len()).expect("fits"),
             "every pair drawn was priced at its served walk"
         );
+    }
+
+    /// "Nearest" allocates nothing: every feature of the map taken in order from
+    /// each seat's commander, one search a draw, in a clone of the world's own
+    /// scratch, whose list of places has the room the world's has.
+    fn a_nearest_allocates_nothing(world: &mut World) {
+        use pharmakos_sim::tables::SeatId;
+        use pharmakos_sim::targeting::{Ranker, column_of};
+        let mut scratch = world.scratch_mut().clone();
+        for seat in [0, 1].map(SeatId::new) {
+            let commander = world.commander_of(seat).expect("a commander");
+            let row = world.units().row_of(commander).expect("its row").index();
+            let from = column_of(*world.units().positions().get(row).expect("its row"));
+            let known = world.known_to(seat);
+            let ground = world.ground_known(&known).expect("a seat of the match");
+            let before = allocations();
+            let mut ranker = Ranker::new(&ground, from, |_| true);
+            let mut drawn = 0;
+            while ranker
+                .next(&ground, &mut scratch)
+                .expect("it serves")
+                .is_some()
+            {
+                drawn += 1;
+            }
+            let during = allocations() - before;
+            assert!(drawn > 3, "{drawn} features reached");
+            assert_eq!(during, 0, "{drawn} draws allocated {during} times");
+        }
     }
 
     /// File one `Set` of `material` at `at`, stepping the world to drain the edit
@@ -4115,6 +4138,7 @@ const PLAIN_VECTORS: &[(&str, &str, &str, &str)] = &[
         "0",
         "`vec![0; room.words]` in SupportRule::with_room: a bit a voxel of the map",
     ),
+    ("src/pathing/route.rs", "ZoneMask", "words", PER_NODE),
     ("src/pathing/search.rs", "Scratch", "stamp", PER_NODE),
     ("src/pathing/search.rs", "Scratch", "closed", PER_NODE),
     ("src/pathing/search.rs", "Scratch", "g", PER_NODE),
@@ -4132,6 +4156,12 @@ const PLAIN_VECTORS: &[(&str, &str, &str, &str)] = &[
         PER_NODE,
     ),
     ("src/pathing/search.rs", "Scratch", "abstract_g", PER_NODE),
+    (
+        "src/pathing/search.rs",
+        "Scratch",
+        "abstract_rank",
+        PER_NODE,
+    ),
     (
         "src/pathing/search.rs",
         "Scratch",

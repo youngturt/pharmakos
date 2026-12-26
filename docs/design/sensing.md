@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 This is the design of S4's seventh milestone, M7 (`s4-plan.md` section 8.9). It settles what the
 owner's answers of 2026-12-14 (`decisions-log.md` item 337) left undefined, before M7's first lane.
-Nothing here is built. The labels are `study.md`'s: **ruled** (the owner's answer, in item 337
+Each part says where it was built. The labels are `study.md`'s: **ruled** (the owner's answer, in item 337
 unless another is named), **decided** (the main session's, which the owner can veto), and **asked**
 (the owner's to answer; section 9's six were all answered as recommended on 2026-12-17, item
 351). Durations, heights and rooms are `PLACEHOLDER` rows for the lane that builds them, and none
@@ -373,10 +373,15 @@ decided.*
   route. A match's first Lull comes before any sensor has looked, so there the cells in sight of a
   seat's sensors count as seen.
 - **Rule A** (item 226 (5)): "nearest" is the soonest walk, over the ground the seat knows, to a place
-  it knows of. The sim, `resolve_refs` and `estimate_route` answer alike.
+  it knows of. The sim, `resolve_refs` and `estimate_route` answer alike. Built in `sense1c-reads`, by
+  one search from the walker whatever the number of places; what ranks by it, and what stays a straight
+  line, is in `targeting.md`, "Nearest".
 - **Vents, seams, reach and travel times** answer from the seat's ground, not the live world, and so
   does a step that finds no path: a vent an enemy buried unseen still shows as open until somebody
-  looks. A refusal says that the seat *knows of* no way, never that there is none.
+  looks. A refusal says that the seat *knows of* no way, never that there is none. So do the buildings
+  that turn a vent or a site away, and the heights a wall or a target is composed at. In a Push a
+  playbook reads a vent or seam as its commander last heard it, with its own look laid on top: one bit a
+  feature a seat, hashed and saved. Built in `sense1c-reads` (`targeting.md`, "What a read knows").
 - **The fallback** if the tick or the repath budget breaks: units walk the true ground, as today, and
   only what is shown and estimated uses the seat's. Not taken (`sense1c-walk`).
 
@@ -513,6 +518,12 @@ the cable's are built in `sense1b3-news`.
     and the briefing's lines of study go by the last report too. The recap is still the Push's picture:
     its count of the seat's losses leaves out what the seat was not told, and the next Lull tells them.
   - Money and power stay live (items 111, 128 and 351), and so do the commander's own lines.
+  - The seat's score and rank are as it was last told (item 383 (14); built in `sense1c-reads`): each of
+    its own things counts at the worth it last reported until its loss is told, a kill of this Push
+    counts once its line is told, and the other seats' scores are those of the last Lull. The Lull
+    settles them.
+  - A cable cut out of sight is drawn whole along its run, and said to be cut (item 380 (7); built in
+    `sense1c-reads`).
 - **A last report** (item 359 (1); built in the sim in `sense1b2`; `sense2-wire` tells how long a unit has
   been out, in a Lull, `sense2-seen` says so on the unit itself, and `sense2-push` draws it in a Push). A thing is
   in touch on a tick when what it sees goes straight to the seat's picture (section 3.1), the same test

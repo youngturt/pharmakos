@@ -84,6 +84,7 @@ pub mod repair;
 pub mod route;
 pub mod router;
 pub mod search;
+pub(crate) mod soonest;
 pub mod surface;
 pub mod ways;
 

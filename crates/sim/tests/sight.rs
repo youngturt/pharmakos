@@ -38,6 +38,28 @@ const SEED: u64 = 0x00F1_2E00_5E45_0001;
 const FREE_FIRE: u8 = 3;
 const HOLD_FIRE: u8 = 1;
 
+/// `spec` resolved for `of` over the frozen `snapshot`, its walks priced over
+/// `world`'s ground as the seat knows it.
+fn resolve_frozen(
+    snapshot: &Snapshot,
+    (world, sight): (&World, &dyn pharmakos_sim::sight::Seer),
+    of: SeatId,
+    spec: BeaconSpec,
+) -> Option<BeaconId> {
+    let graph = world.graph(of).expect("the seat's graph");
+    let mut scratch = world.new_scratch().expect("a scratch");
+    resolve_beacon_in(
+        snapshot,
+        world.rules(),
+        sight,
+        of,
+        spec,
+        None,
+        (&graph, &mut scratch),
+    )
+    .expect("a scratch of the graph's size")
+}
+
 fn rules() -> RulesTable {
     let path = default_rules_path().unwrap_or_else(|| PathBuf::from("rules/rules.v1.json"));
     RulesTable::load(&path).unwrap_or_else(|error| panic!("loading the rules table: {error}"))
@@ -604,12 +626,12 @@ fn the_frozen_ranking_counts_only_what_the_seat_sees() {
     ] {
         let live = resolve_beacon_now(&world, seat(0), spec);
         assert_eq!(
-            resolve_beacon_in(&snapshot, world.rules(), &world, seat(0), spec, None),
+            resolve_frozen(&snapshot, (&world, &world), seat(0), spec),
             live,
             "{spec:?}, over the world"
         );
         assert_eq!(
-            resolve_beacon_in(&snapshot, world.rules(), &sight, seat(0), spec, None),
+            resolve_frozen(&snapshot, (&world, &sight), seat(0), spec),
             live,
             "{spec:?}, over the owned sight"
         );

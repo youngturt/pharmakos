@@ -91,6 +91,18 @@ impl World {
         self.network.is_whole(at)
     }
 
+    /// The height `seat` holds its cable at in the column `(x, y)` of a cable
+    /// of its own, where nobody it hears looks: as deep under the map's ground
+    /// as a cable is laid. `None` where it was told the ground is dug down that
+    /// far, and off the map.
+    #[must_use]
+    pub fn cable_held_at(&self, seat: SeatId, [x, y]: [i32; 2]) -> Option<i32> {
+        let told = self.column_told(seat, x, y)?;
+        let made = self.grounds.made(x, y);
+        let z = i32::from(made.top).checked_sub(self.rules.cable().depth_voxels)?;
+        (i32::from(told.footing) > z).then_some(z)
+    }
+
     /// The column a live beacon stands on, or `None` for one with no live
     /// row.
     pub(crate) fn beacon_column(&self, beacon: BeaconId) -> Option<[i32; 2]> {

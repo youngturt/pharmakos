@@ -3188,11 +3188,14 @@ fn seen_cells(pages: &[Json]) -> (u32, Vec<u8>) {
 /// which it goes on seeing when that voxel goes.
 fn a_post_that_sees() -> (Surface, Token, BeaconId, [i32; 3]) {
     let mut post = None;
-    let mut surface = support::edited(LONG_PUSH_MS, |world| {
+    let surface = support::edited(LONG_PUSH_MS, |world| {
         post = Some(a_post(world, POST, true));
         // A tick, so the network joins the Stake.
         world.step(&mut Enc::default()).expect("a tick");
     });
+    // Resumed, so the view's map is the map as made, with no cable in it.
+    let saved = surface.lull_save().expect("a Lull saves");
+    let mut surface = resumed_from(&saved, LONG_PUSH_MS, 3);
     let token = seat_token(&mut surface, 0);
     assert!(surface.begin_push().expect("a hosted match"), "the Push");
     step(&mut surface, 1);
@@ -3848,4 +3851,86 @@ fn a_resumed_view_draws_the_same_ground() {
     let after = view_pages(&mut resumed, &token, "");
     assert_eq!(chunks_of(&after), chunks_of(&before));
     assert_eq!(seen_cells(&after), seen_cells(&before));
+}
+
+/// The reader's own cable in the column `d` out, dug away for dirt.
+fn cut_the_cable(surface: &mut Surface, d: i32) -> [i32; 3] {
+    let [x, y] = out(world_of(surface), d, 0);
+    let laid = |voxel: &[i32; 3]| {
+        let there = world_of(surface).voxels().get(*voxel);
+        there.and_then(Material::cable_of) == Some(ME)
+    };
+    let at = (0..256).map(|z| [x, y, z]).find(laid);
+    let at = at.expect("a cable voxel there");
+    set_voxel(surface, at, Material::DIRT);
+    at
+}
+
+/// The reader's own cables, as listed.
+fn cables(surface: &mut Surface, token: &Token) -> Vec<Json> {
+    let pages = view_pages(surface, token, "");
+    let mut listed: Vec<Json> = pages
+        .iter()
+        .flat_map(|page| array_of(page, "entities"))
+        .collect();
+    listed.retain(|entity| text_of(entity, "kind") == "cable");
+    listed
+}
+
+/// A cut of the reader's own cable that nobody sees is told by its link alone:
+/// the cable is drawn through it, and where it was cut is left out (M7's
+/// `sense1c-reads`).
+#[test]
+fn a_cable_cut_unseen_shows_no_gap() {
+    let mut surface = support::edited(LONG_PUSH_MS, |world| {
+        a_post(world, FAR, true);
+        world.step(&mut Enc::default()).expect("a tick");
+    });
+    let token = seat_token(&mut surface, 0);
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    step(&mut surface, 1);
+    let mine = Material::cable(ME).expect("a cable");
+    let at = cut_the_cable(&mut surface, FAR >> 1);
+    assert!(!in_sight(&surface, at), "out of sight");
+    assert_eq!(drawn_at(&mut surface, &token, at), mine);
+    let whole = cables(&mut surface, &token);
+    step(&mut surface, 3);
+    assert_eq!(
+        world_of(&surface).voxels().get(at),
+        Some(Material::DIRT),
+        "the cut landed"
+    );
+    assert_eq!(drawn_at(&mut surface, &token, at), mine, "drawn through");
+    let cut = cables(&mut surface, &token);
+    assert_ne!(whole, cut, "the link is down");
+    assert_eq!(cut.first().expect("the cable").get("cut_at"), None);
+}
+
+/// The cut a seat sees stays told whatever is cut out of its sight, nearer the
+/// cable's first Stake or not (M7's `sense1c-reads`).
+#[test]
+fn a_second_cut_out_of_sight_takes_nothing_from_the_one_seen() {
+    let mut surface = support::edited(LONG_PUSH_MS, |world| {
+        let far = a_post(world, POST + 46, false);
+        let near = a_post(world, POST, true);
+        assert!(world.lay_cable_directly(ME, far, near), "a cable");
+        world.step(&mut Enc::default()).expect("a tick");
+    });
+    let token = seat_token(&mut surface, 0);
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    step(&mut surface, 1);
+    let cut_at = |surface: &mut Surface| -> Vec<Json> {
+        let listed = cables(surface, &token);
+        let cut = listed.iter().filter_map(|cable| cable.get("cut_at"));
+        cut.cloned().collect()
+    };
+    let seen = cut_the_cable(&mut surface, POST + 12);
+    step(&mut surface, 3);
+    assert!(in_sight(&surface, seen), "the near Stake sees it");
+    let told = cut_at(&mut surface);
+    assert_eq!(told.len(), 1, "where it was cut");
+    let unseen = cut_the_cable(&mut surface, POST + 30);
+    step(&mut surface, 3);
+    assert!(!in_sight(&surface, unseen), "out of sight");
+    assert_eq!(cut_at(&mut surface), told);
 }

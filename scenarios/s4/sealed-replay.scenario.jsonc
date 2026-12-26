@@ -19,17 +19,19 @@
 //
 // Every file goes through `submit_plan` in its round, the door a seat's own
 // playbook is sealed through, and a refusal fails the run (scenarios/README.md, "A `sealed`
-// seat"). The chain below is the match's own: the two files of its replay/
-// folder, one after the other, unchanged. So this scenario holds two claims:
-// the seats' sealed files are the whole of what they put into a match, and a
-// match found from outside is kept by copying two folders.
+// seat"). The chain below was the match's own as committed: the two files of
+// its replay/ folder, one after the other. S4's rules have moved it since, so
+// it is this harness's now, of the same sealed files played by those rules. So
+// this scenario holds that the seats' sealed files are the whole of what they
+// put into a match, and that a match found from outside is kept by copying two
+// folders.
 //
 // The round limit is the match's, two, so the replay ends as the match did,
 // at the final audit.
 {
   "format": "pharmakos.scenario.v1",
   "name": "sealed-replay",
-  "summary": "A two-round match played through the external seat against Easy, replayed from both seats' sealed files: each round's file goes through submit_plan again, and the chain is the one the match itself wrote.",
+  "summary": "A two-round match played through the external seat against Easy, replayed from both seats' sealed files: each round's file goes through submit_plan again, and the chain is this harness's own.",
 
   "map": {
     "seed": "0x0000000000000232",
@@ -72,6 +74,6 @@
       "note": "Round 1's recap settles on the tick its Push ends." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/sealed-replay/expected.hashes.txt",
-      "note": "All 9 600 ticks, and byte for byte the chain the match wrote to its replay/ folder as it was played through the door." }
+      "note": "All 9 600 ticks: this harness's chain, the match's own until S4's rules moved it." }
   ]
 }

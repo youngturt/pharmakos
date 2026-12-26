@@ -704,3 +704,12 @@ the arc warnings and `I0008` now give for such a gun) are held by `crates/verifi
 `tampering.rs` and `sensing.rs`. The gateway's `demo_*_verify`, `sighting_verify` and
 `save_round_one` goldens and the wizard's five reports moved by the version and the hash alone. A
 save stamped by `0.1.0-s4.19` does not resume, its verifier stamp refused.
+
+**What the seat knows of (`VERIFIER_VERSION` 0.1.0-s4.21, `SNAPSHOT_VERSION` 35; M7's
+`sense1c-reads`).** Every `report_hash` moved, by the version and by the snapshot's encoding: what
+each commander last heard was open, and each Stake's study as last told. The words of three codes moved
+with it, here and in the catalogue: `W0704` says that a description matches nothing the seat knows of,
+and `W0708` and `W0709` that an Attack goes for the target its force walks to soonest. The gateway's
+`demo_*_verify` and `sighting_verify` goldens and the wizard's five reports moved by the version and the
+hash alone, and `save_round_one` by its snapshot's bytes too. A save stamped by `0.1.0-s4.20` does not resume, its verifier stamp
+refused.

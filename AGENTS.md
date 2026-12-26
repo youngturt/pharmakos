@@ -153,8 +153,8 @@ table or rule 5 approves.
    save seams, the last Push's capture and restore and the `ended` boundary are reached only from
    where [`no-dry-runs.md`](docs/agents/no-dry-runs.md) says; an ended match is never resumed, and a
    boundary is durable before anyone is told it happened. Every way, time and connection the gateway
-   answers comes from the ground the asking seat was told of (`compose_wall_box` and
-   `compose_build_target` still read the true ground, in a Lull and for the caller's own beacon only),
+   answers comes from the ground the asking seat was told of, `compose_wall_box`'s and
+   `compose_build_target`'s among them (each in a Lull and for the caller's own beacon only),
    and only the test switch (§7) reads the view of a seat's untold sensors. In full, method by method
    with each guard test: [`no-dry-runs.md`](docs/agents/no-dry-runs.md).
 3. **The operator is not privileged.** It sees the world only through `gp.api.v1` calls (the human's

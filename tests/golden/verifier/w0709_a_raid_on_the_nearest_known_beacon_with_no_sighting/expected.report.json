@@ -20,14 +20,14 @@
       "code": "W0709",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/0/set_mandate/attack/target/beacon/nearest",
-      "message": "the seat has no sighting of an enemy beacon; the Attack raids the enemy beacon the seat knows of nearest its staging point when its force is ready to launch, and the force waits until there is one.",
+      "message": "the seat has no sighting of an enemy beacon; the Attack raids, of the enemy beacons the seat knows of, the one its force walks to soonest from its staging point when it is ready to launch, and the force waits until there is one.",
       "beginner": "This Attack beacon's raiders wait until your side has seen an enemy beacon, then raid the nearest one it knows of. Scouts help them find one sooner."
     }
   ],
-  "report_hash": "MGZ7IfakAlA=",
+  "report_hash": "3O0/vJ4e0+U=",
   "rules_hash": "ew5zBKM5nac=",
   "plan_fingerprint": "f9VvTYEqxTg=",
-  "verifier_version": "0.1.0-s4.20",
+  "verifier_version": "0.1.0-s4.21",
   "size_units": 2,
   "size_budget": 128
 }

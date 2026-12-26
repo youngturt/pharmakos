@@ -3777,6 +3777,9 @@ pub struct BeaconColumns {
     /// The tick of each Stake's last scan ([`BeaconTable::scanned_at`]; M7's
     /// `sense1b3`).
     pub scanned_at: Vec<u32>,
+    /// Each Stake's run and standing at its last report
+    /// ([`BeaconTable::studied`]; M7's `sense1c-reads`).
+    pub studied: Vec<crate::study::Studied>,
 }
 
 /// Every column of a restored [`StructureTable`]. Same reasoning as
@@ -3850,9 +3853,15 @@ pub struct BeaconTable {
     /// The tick of each Stake's last scan, or zero (M7's `sense1b3`;
     /// [`BeaconTable::scanned_at`]).
     scanned_at: Reserved<u32>,
+    /// Each Stake's run and standing at its last report (M7's
+    /// `sense1c-reads`; [`BeaconTable::studied`]).
+    studied: Reserved<crate::study::Studied>,
 }
 
 impl BeaconTable {
+    /// The told-study column's tag in the state hash, after what the commanders
+    /// heard ([`crate::known::Heard::HASH_TAG`]).
+    pub const STUDIED_HASH_TAG: u8 = 50;
     /// The last-report column's tag in the state hash, after the unconfirmed
     /// looks' 25 to 27 and the units' last reports' 28 (M7's `sense1b2`).
     pub const REPORTED_HASH_TAG: u8 = 29;
@@ -3903,6 +3912,7 @@ impl BeaconTable {
             pressed: Reserved::with_capacity(n),
             reported_at: Reserved::with_capacity(n),
             scanned_at: Reserved::with_capacity(n),
+            studied: Reserved::with_capacity(n),
         }
     }
 
@@ -4030,6 +4040,7 @@ impl BeaconTable {
         put(&mut self.pressed, row, 0);
         put(&mut self.reported_at, row, start.placed_at);
         put(&mut self.scanned_at, row, 0);
+        put(&mut self.studied, row, crate::study::Studied::NOTHING);
         if !at.reused {
             // An appended row is the table's last, at most `Row::MAX`.
             self.count = row.raw().saturating_add(1);
@@ -4106,6 +4117,9 @@ impl BeaconTable {
         }
         if let Some(slot) = self.scanned_at.get_mut(index) {
             *slot = 0;
+        }
+        if let Some(slot) = self.studied.get_mut(index) {
+            *slot = crate::study::Studied::NOTHING;
         }
         self.id
             .get(index)
@@ -4225,6 +4239,7 @@ impl BeaconTable {
         self.pressed.reserve(n);
         self.reported_at.reserve(n);
         self.scanned_at.reserve(n);
+        self.studied.reserve(n);
         self.site.reserve(n);
         self.free.reserve(n);
     }
@@ -4583,6 +4598,20 @@ impl BeaconTable {
         &mut self.scanned_at
     }
 
+    /// Each Stake's run and standing as its seat was last told them (M7's
+    /// `sense1c-reads`): as its last report left them, so that what stops a
+    /// Stake's study out of touch shows only once the seat is told of it. A
+    /// freed row holds nothing.
+    #[must_use]
+    pub fn studied(&self) -> &[crate::study::Studied] {
+        &self.studied
+    }
+
+    /// The told-study column, to write into (`crates/sim/src/world/study.rs`).
+    pub(crate) fn studied_mut(&mut self) -> &mut [crate::study::Studied] {
+        &mut self.studied
+    }
+
     /// The Common settings column, to write into: a committed settings row
     /// and a mandate switch.
     pub fn commons_mut(&mut self) -> &mut [Common] {
@@ -4628,6 +4657,7 @@ impl BeaconTable {
             || columns.pressed.len() != n
             || columns.reported_at.len() != n
             || columns.scanned_at.len() != n
+            || columns.studied.len() != n
             || columns.site.len() != n
             || columns.free.len() != n
             || !ids_name_their_rows(&columns.id)
@@ -4700,6 +4730,7 @@ impl BeaconTable {
         self.pressed = columns.pressed.into();
         self.reported_at = columns.reported_at.into();
         self.scanned_at = columns.scanned_at.into();
+        self.studied = columns.studied.into();
         true
     }
 }

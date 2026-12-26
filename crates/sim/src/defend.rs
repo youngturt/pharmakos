@@ -65,8 +65,8 @@
 //!   escorts the commander while the commander is inside the sphere, and
 //!   otherwise idles at its beacon. A guard below full hit points with no
 //!   quarry walks to the nearest friendly repair drone (spec: "damaged units
-//!   fall back to the nearest friendly repair drone"), as does a damaged
-//!   picket.
+//!   fall back to the nearest friendly repair drone"), the one it walks to
+//!   soonest ([`repair_drone_for`]), as does a damaged picket.
 //! * **The picket.** Its scouts patrol a ring `defend.picket_radius_voxels`
 //!   outside the sphere's edge, [`PICKET_LEGS`] points around the beacon, the
 //!   pickets spaced evenly on it; once every picket stands at its point the
@@ -110,17 +110,10 @@ pub(crate) struct Known {
 /// Call `each` with every armed enemy asset the sensors of `eyes` see this
 /// tick (M7's `sense1b`: a Stake's group's, or a unit's own list's holder):
 /// units in ascending row, then finished structures, then cores. A pure
-/// read.
-pub(crate) fn for_each_known_threat<F: FnMut(Known)>(world: &World, eyes: Holder, each: F) {
-    for_each_known_threat_metered(world, eyes, &(), each);
-}
-
-/// [`for_each_known_threat`], reporting every row it reads to `meter`
-/// ([`crate::seams::Meter`]): each unit, structure and beacon row of its own
-/// walk, the sensor positions each [`World::holder_sees`] it asks reads
-/// ([`World::holder_sees_metered`]), and the beacon rows each
-/// [`crate::power::core_of`] it asks reads. What it hands `each` is
-/// [`for_each_known_threat`]'s.
+/// read, reporting every row it reads to `meter` ([`crate::seams::Meter`]):
+/// each unit, structure and beacon row of its own walk, the sensor positions
+/// each [`World::holder_sees`] it asks reads ([`World::holder_sees_metered`]),
+/// and the beacon rows each [`crate::power::core_of`] it asks reads.
 pub(crate) fn for_each_known_threat_metered<M, F>(world: &World, eyes: Holder, meter: &M, each: F)
 where
     M: crate::seams::Meter + ?Sized,
@@ -129,11 +122,11 @@ where
     walk_known_threats(world, eyes, None, meter, each);
 }
 
-/// [`for_each_known_threat`] held to the sphere centred on `centre`, of radius
+/// [`for_each_known_threat_metered`] held to the sphere centred on `centre`, of radius
 /// `radius`: an asset outside it is passed over before its line of sight is
 /// asked, which is what keeps a sphere's question as cheap as its sphere
 /// (M7's `sense1a`). What it hands `each` is what
-/// [`for_each_known_threat`] hands inside the sphere.
+/// [`for_each_known_threat_metered`] hands inside the sphere.
 fn for_each_known_threat_near<F: FnMut(Known)>(
     world: &World,
     eyes: Holder,
@@ -802,41 +795,67 @@ fn damaged(world: &World, unit: u32) -> bool {
     hp < world.rules().unit(kind).hp
 }
 
-/// Where the nearest friendly live repair drone stands, ties to the lowest
-/// row.
-fn nearest_repair_drone(world: &World, seat: SeatId, here: [Fx; 3]) -> Option<[Fx; 3]> {
+/// `seat`'s live repair drones, each its row and where it stands, by row.
+fn repair_drones(world: &World, seat: SeatId) -> impl Iterator<Item = (u32, [Fx; 3])> + '_ {
     let units = world.units();
-    let mut best: Option<(Sq, [Fx; 3])> = None;
-    let rows = units
-        .kinds()
-        .iter()
+    (0_u32..)
+        .zip(units.kinds())
         .zip(units.seats())
         .zip(units.hit_points())
-        .zip(units.positions());
-    for (((kind, owner), hp), at) in rows {
-        if *kind != UnitKind::RepairDrone.id() || *owner != seat.raw() || !hp.is_alive() {
-            continue;
-        }
-        let d2 = Sq::between(here, *at);
-        if best.is_none_or(|(held, _)| d2 < held) {
-            best = Some((d2, *at));
-        }
-    }
-    best.map(|(_, at)| at)
+        .zip(units.positions())
+        .filter(move |((((_, kind), owner), hp), _)| {
+            **kind == UnitKind::RepairDrone.id() && **owner == seat.raw() && hp.is_alive()
+        })
+        .map(|((((row, _), _), _), at)| (row, *at))
 }
 
-/// Fall back to the nearest friendly repair drone: `true` when the unit is
-/// damaged and a drone stands somewhere to walk to, which is then the unit's
-/// whole tick.
+/// Where the repair drone stands that a damaged unit at `here`, walking to `to`,
+/// falls back to: of its seat's living, the one it walks to soonest
+/// ([`World::soonest_from`]), ties to the lowest row. It is chosen on a decision
+/// tick; between two the unit keeps to the one it is walking to, while that
+/// stands within the arrive radius of `to`.
+fn repair_drone_for(
+    world: &mut World,
+    seat: SeatId,
+    (here, to): ([Fx; 3], [Fx; 3]),
+) -> Option<[Fx; 3]> {
+    if !world.is_decision_tick() {
+        let radius = world.arrive_radius();
+        let bound = repair_drones(world, seat)
+            .map(|(_, at)| at)
+            .find(|at| crate::programs::within(*at, to, radius));
+        if bound.is_some() {
+            return bound;
+        }
+    }
+    let row = world.soonest_from(seat, here, |world, add| {
+        for (row, at) in repair_drones(world, seat) {
+            add(crate::targeting::column_of(at), row);
+        }
+    })?;
+    world
+        .units()
+        .positions()
+        .get(crate::math::index::row(row))
+        .copied()
+}
+
+/// Fall back to a friendly repair drone ([`repair_drone_for`]): `true` when the
+/// unit is damaged and it knows of a way to one, which is then the unit's whole
+/// tick.
 fn fall_back(world: &mut World, unit: u32, seat: SeatId) -> bool {
     if !damaged(world, unit) {
         return false;
     }
     let row = crate::math::index::row(unit);
-    let Some(here) = world.units().positions().get(row).copied() else {
+    let units = world.units();
+    let (Some(here), Some(to)) = (
+        units.positions().get(row).copied(),
+        units.destinations().get(row).copied(),
+    ) else {
         return false;
     };
-    let Some(drone) = nearest_repair_drone(world, seat, here) else {
+    let Some(drone) = repair_drone_for(world, seat, (here, to)) else {
         return false;
     };
     if crate::programs::within(here, drone, world.arrive_radius()) {

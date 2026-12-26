@@ -40,10 +40,10 @@
       "beginner": "Cards that mark, or read a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are."
     }
   ],
-  "report_hash": "EGFH/MhHtWE=",
+  "report_hash": "eAjxnJKYk7w=",
   "rules_hash": "ew5zBKM5nac=",
   "plan_fingerprint": "qxq0Uf6gHLk=",
-  "verifier_version": "0.1.0-s4.20",
+  "verifier_version": "0.1.0-s4.21",
   "size_units": 2,
   "size_budget": 128
 }

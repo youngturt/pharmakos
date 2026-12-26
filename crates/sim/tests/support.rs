@@ -1749,6 +1749,9 @@ fn collapse_credits_the_blast() {
     // unit out of touch that sees a thing of its seat's fall keeps news of it,
     // both hashed; the hash moved and the run did not (with both left out, the
     // old values hold).
+    // Re-blessed by M7's `sense1c-reads`: which vents and seams each commander
+    // last heard were open is hashed; the hash moved and the run did not (with
+    // the block left out, the old values hold).
     let pinned: Vec<(u32, u64)> = first
         .iter()
         .copied()
@@ -1757,9 +1760,9 @@ fn collapse_credits_the_blast() {
     assert_eq!(
         pinned,
         vec![
-            (CUT_TICK - 1, 0x7872_7ce8_6fe0_7810),
-            (CUT_TICK, 0x4017_2091_24cd_45d2),
-            (CUT_TICK + 1, 0x93b3_feeb_6ee3_896b),
+            (CUT_TICK - 1, 0x676e_15a1_03d9_ec1f),
+            (CUT_TICK, 0xc200_8bbb_dfc7_2b97),
+            (CUT_TICK + 1, 0xfd8a_97a6_8b9a_c171),
         ],
         "the staged blast's chain at the cut"
     );

@@ -250,17 +250,20 @@ fn retreating(world: &mut World, unit: u32) -> bool {
     let refuge = match destination {
         Some(at) if still_hurt => Some(at),
         // The beacon walked to is gone: the next refuge, if the unit is
-        // still hurt and one stands.
-        None if still_hurt => world
-            .retreat_beacon(SeatId::new(seat), here, home)
-            .and_then(|beacon| {
-                world.set_retreat(unit, beacon);
-                world
-                    .beacons()
-                    .row_of(beacon)
-                    .ok()
-                    .and_then(|row| world.beacons().positions().get(row.index()).copied())
-            }),
+        // still hurt and one stands, chosen over the seat's own ground.
+        None if still_hurt => {
+            world.take_up_the_drones();
+            world
+                .retreat_beacon(SeatId::new(seat), here, home)
+                .and_then(|beacon| {
+                    world.set_retreat(unit, beacon);
+                    world
+                        .beacons()
+                        .row_of(beacon)
+                        .ok()
+                        .and_then(|row| world.beacons().positions().get(row.index()).copied())
+                })
+        }
         _ => None,
     };
     let Some(at) = refuge else {

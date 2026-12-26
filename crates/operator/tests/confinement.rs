@@ -127,6 +127,17 @@ const SIM_FIXTURES: &[(&str, &str)] = &[
     ("press_directly", "a Stake is pressed on site, by a visit"),
     ("scan_directly", "a Stake is scanned on site, by a visit"),
     ("set_kin_tag_directly", "a machine's mark is its beacon's"),
+    (
+        "compare_ground_directly",
+        "a seat's ground is compared as its sensors look",
+    ),
+    ("look_at_ground_directly", "ground is seen by a sensor"),
+    ("tell_ground_directly", "ground is told by a report"),
+    ("know_ground_directly", "ground is told by a report"),
+    (
+        "know_buildings_directly",
+        "a building is told of by a report",
+    ),
 ];
 
 fn crate_root() -> PathBuf {

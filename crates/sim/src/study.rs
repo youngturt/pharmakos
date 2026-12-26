@@ -620,17 +620,16 @@ impl StakeRow {
     }
 }
 
-/// What a seat is told of one of its Stakes' study as the world stands at
-/// the last tick's end (M5's `study4`; `study.md` section 3.3): the facts the
-/// House's panel draws, read by [`crate::world::World::stake_study`] through
-/// the study pass's own tests, never a second copy of them. Read-only.
+/// What a seat is told of one of its Stakes' study (M5's `study4`; `study.md`
+/// section 3.3): the facts the House's panel draws, read by
+/// [`crate::world::World::stake_study`]. Read-only.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StakeStudy {
-    /// The Stake's run in ticks: its time online, which an outage pauses
-    /// and a scan that found something restarts. `None` where it has not been
-    /// online since the run last started.
+    /// The Stake's run in ticks as its seat was last told it: its time online,
+    /// which an outage pauses and a scan that found something restarts. `None`
+    /// where it had not been online since the run last started.
     pub run: Option<u64>,
-    /// Whether it is online now, and witnessed.
+    /// Whether it was online then, and witnessed.
     pub standing: StakeStanding,
     /// Its book this Push.
     pub book: StakeBook,
@@ -638,7 +637,7 @@ pub struct StakeStudy {
     pub countersigned: bool,
 }
 
-/// Whether a Stake is studying now ([`StakeStudy::standing`]): a witnessed
+/// Whether a Stake is studying ([`StakeStudy::standing`]): a witnessed
 /// Stake is online, so the three are one state, never two flags that could
 /// disagree.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -653,7 +652,46 @@ pub enum StakeStanding {
     Witnessed,
 }
 
+/// A Stake's run and standing as its seat was last told them
+/// ([`crate::tables::BeaconTable::studied`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Studied {
+    /// Its run in ticks, 0 where it had not been online since it last started.
+    pub run: u64,
+    /// Whether it was online, and witnessed.
+    pub standing: StakeStanding,
+}
+
+impl Studied {
+    /// A Stake nothing was ever told of.
+    pub const NOTHING: Studied = Studied {
+        run: 0,
+        standing: StakeStanding::Offline,
+    };
+}
+
 impl StakeStanding {
+    /// Its id in the state hash and in a snapshot.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            Self::Offline => 0,
+            Self::Online => 1,
+            Self::Witnessed => 2,
+        }
+    }
+
+    /// The standing of `id`, or `None` for an id this build does not define.
+    #[must_use]
+    pub const fn from_id(id: u8) -> Option<StakeStanding> {
+        match id {
+            0 => Some(Self::Offline),
+            1 => Some(Self::Online),
+            2 => Some(Self::Witnessed),
+            _ => None,
+        }
+    }
+
     /// Whether the Stake is online, witnessed or not.
     #[must_use]
     pub const fn online(self) -> bool {
@@ -1160,17 +1198,6 @@ impl StudyTable {
             .binary_search_by_key(&(seat, beacon), |row| (row.seat, row.beacon))
             .ok()?;
         self.stakes.get(at)
-    }
-
-    /// The run of `beacon`'s a seat is told, in ticks: `None` where the Stake
-    /// has not been online since its run last started, whether it never was
-    /// or a scan restarted it. A row alone does not say so, since a marked
-    /// book keeps one at a run of 0.
-    #[must_use]
-    pub fn run_told(&self, seat: u8, beacon: u32) -> Option<u64> {
-        self.stake(seat, beacon)
-            .map(|stake| stake.run)
-            .filter(|run| *run > 0)
     }
 
     /// The Stake row of `beacon`'s, added at a run of 0 if absent. `None`,

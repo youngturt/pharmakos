@@ -704,7 +704,8 @@ public. M7's `sense1b3-news` made it version 17, moving the stamp's `format_vers
 line's `told_at`, `null` in round 1, and the lines held for a seat (`held`), none in round 1.
 M7's `sense1c-walk` moved the stamp's `snapshot_version` to 33, the `snapshot` line and the
 reports' hashes, and no format version. M7's `sense1c-raid` moved the same to 34, and no format
-version.
+version. M7's `sense1c-reads` moved the stamp's `snapshot_version` to 35 and its
+`verifier_version`, the `snapshot` line and the reports' hashes, and no format version.
 
 A save file, whole: the stamp, the config line, the boundary, the snapshot and
 each seat's seal with the `plan_fingerprint` stamped beside it. A save is a format

@@ -28,19 +28,19 @@ use pharmakos_proto::gp;
 use pharmakos_proto::json;
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::events::{Event, EventKind};
-use pharmakos_sim::features::FeatureKind;
+use pharmakos_sim::features::{FeatureKind, FootprintColumn};
 use pharmakos_sim::interpreter::state::{StepFailed, StepFailedError, StepFailure};
 use pharmakos_sim::interpreter::{BeaconSpec, Plan, PlanError, resolve_beacon_in};
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::pathing::search::{Scratch, Unanswered};
 use pharmakos_sim::runner::{MatchPhase, MatchSettings, Runner};
 use pharmakos_sim::seams::MandateKind;
-use pharmakos_sim::snapshot::Snapshot;
+use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
 use pharmakos_sim::tables::{
     BeaconId, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, own_beacon_name,
 };
 use pharmakos_sim::targeting::{
-    FeatureSpec, NO_FEATURE, Ranker, anchor_in_sphere, covering_site, on_vent_counted,
+    FeatureSpec, NO_FEATURE, Ranker, anchor_in_sphere, column_of, covering_site, on_vent_counted,
 };
 use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{DamageOrder, DamageTarget, room_per_seat};
@@ -66,6 +66,28 @@ fn repo_root() -> PathBuf {
         return here;
     }
     PathBuf::from("..").join("..")
+}
+
+/// `spec` resolved for `of` over the frozen `snapshot`, its walks priced over
+/// `world`'s ground as the seat knows it.
+fn resolve_frozen(
+    snapshot: &Snapshot,
+    (world, sight): (&World, &dyn pharmakos_sim::sight::Seer),
+    of: SeatId,
+    spec: BeaconSpec,
+) -> Option<BeaconId> {
+    let graph = world.graph(of).expect("the seat's graph");
+    let mut scratch = world.new_scratch().expect("a scratch");
+    resolve_beacon_in(
+        snapshot,
+        world.rules(),
+        sight,
+        of,
+        spec,
+        None,
+        (&graph, &mut scratch),
+    )
+    .expect("a scratch of the graph's size")
 }
 
 fn rules() -> RulesTable {
@@ -363,47 +385,39 @@ fn a_seats_core_is_b_00_and_ids_are_per_seat() {
     // snapshot exactly as in the live world.
     let snapshot = Snapshot::capture(&world).expect("a world between ticks");
     assert_eq!(
-        resolve_beacon_in(
+        resolve_frozen(
             &snapshot,
-            world.rules(),
-            &world,
+            (&world, &world),
             SeatId::new(SEAT),
-            BeaconSpec::Own(1),
-            None
+            BeaconSpec::Own(1)
         ),
         Some(ours)
     );
     assert_eq!(
-        resolve_beacon_in(
+        resolve_frozen(
             &snapshot,
-            world.rules(),
-            &world,
+            (&world, &world),
             SeatId::new(1),
-            BeaconSpec::Own(1),
-            None
+            BeaconSpec::Own(1)
         ),
         Some(theirs)
     );
     assert_eq!(
-        resolve_beacon_in(
+        resolve_frozen(
             &snapshot,
-            world.rules(),
-            &world,
+            (&world, &world),
             SeatId::new(2),
-            BeaconSpec::Own(1),
-            None
+            BeaconSpec::Own(1)
         ),
         None,
         "seat 2 has placed nothing"
     );
     assert_eq!(
-        resolve_beacon_in(
+        resolve_frozen(
             &snapshot,
-            world.rules(),
-            &world,
+            (&world, &world),
             SeatId::new(SEAT),
-            BeaconSpec::Foreign(1),
-            None
+            BeaconSpec::Foreign(1)
         ),
         None,
         "another seat's beacon is never a seat's own order's target"
@@ -631,47 +645,71 @@ fn a_held_target_fails_only_when_lost() {
     assert_eq!(count(&events, EventKind::StepCompleted), 1);
     assert!(failures(&events).is_empty());
 
-    // The same step, but the vent is destroyed while the commander walks:
-    // every footprint column's top vent voxel goes, so no exposed vent material
-    // is left, and the step fails `feature_lost` at its next decision.
+    // The same step from beside the vent, which is destroyed as the commander
+    // deploys: every footprint column's top vent voxel goes, so no exposed vent
+    // material is left. The commander sees it, and the step fails
+    // `feature_lost` at its next decision.
     let world = world_at(SEED, 2, &[180_000]);
-    let vent = world
-        .features()
-        .index_of_name(START_VENT)
-        .expect("seat 0's starting vent");
-    let footprint = world.features().get(vent).unwrap().footprint.clone();
-    let mut runner = open(world, COVER);
+    let footprint = start_vent_columns(&world);
+    let route = format!("{},{COVER}", walk_to(beside_the_vent(&world)));
+    let mut runner = open(world, &route);
     let mut destroyed = false;
-    let events = play(&mut runner, 400, |world, _| {
-        if !destroyed && world.tick().raw() == 100 {
-            for column in &footprint {
-                assert!(
-                    world
-                        .request_voxel_edit(VoxelEdit::Set {
-                            at: [column.x, column.y, column.top],
-                            material: Material::STONE,
-                            by: None,
-                        })
-                        .is_ok()
-                );
-            }
+    let events = play(&mut runner, 2_000, |world, events| {
+        if !destroyed && count(events, EventKind::StepCompleted) == 1 {
+            bury(world, &footprint);
             destroyed = true;
         }
     });
+    assert!(destroyed, "the commander got there");
     assert_eq!(failures(&events), vec![id(StepFailure::FeatureLost)]);
     assert_eq!(count(&events, EventKind::BeaconPlaced), 0);
+}
+
+/// The footprint of seat 0's starting vent.
+fn start_vent_columns(world: &World) -> Vec<FootprintColumn> {
+    let vent = world.features().index_of_name(START_VENT);
+    let vent = vent.expect("seat 0's starting vent");
+    world.features().get(vent).unwrap().footprint.clone()
+}
+
+/// A voxel beside seat 0's starting vent, inside its rim: a commander there
+/// sees the whole of it, and so does a Stake.
+fn beside_the_vent(world: &World) -> [i32; 3] {
+    [326, 19, world.voxels().standing_z(326, 19)]
+}
+
+/// A step that walks the commander to the voxel `(x, y, z)`.
+fn walk_to([x, y, z]: [i32; 3]) -> String {
+    format!(
+        r#"{{"label":"walk","move":{{"to":{{"voxel":{{"x":{x},"y":{y},"z":{z}}}}}}},"timeout_ms":120000}}"#
+    )
+}
+
+/// Turn the top of every column of `footprint` to stone, which leaves no vent
+/// open there.
+fn bury(world: &mut World, footprint: &[FootprintColumn]) {
+    for column in footprint {
+        world
+            .request_voxel_edit(VoxelEdit::Set {
+                at: [column.x, column.y, column.top],
+                material: Material::STONE,
+                by: None,
+            })
+            .expect("the queue has room");
+    }
 }
 
 #[test]
 fn a_second_generator_on_a_covered_vent_is_illegal_site() {
     // One structure per voxel, and one Generator per vent: a Generator of any
-    // seat already standing on `vent_324_16` makes the vent no legal `on`
-    // site. Named, it fails `illegal_site`; described, it is no candidate, and
-    // with nothing else in the sphere the description matches nothing.
+    // seat already standing on `vent_324_16`, which the Stake there sees, makes
+    // the vent no legal `on` site. Named, it fails `illegal_site`; described, it
+    // is no candidate, and with nothing else in the sphere the description
+    // matches nothing.
     let mut world = world_at(SEED, 2, &[180_000]);
     let vent = world.features().index_of_name(START_VENT).unwrap();
     let anchor = world.features().get(vent).unwrap().anchor;
-    let site = [335, 18, world.voxels().standing_z(335, 18)];
+    let site = beside_the_vent(&world);
     let beacon = world
         .place_beacon_directly(
             SeatId::new(SEAT),
@@ -700,9 +738,9 @@ fn a_second_generator_on_a_covered_vent_is_illegal_site() {
     };
     let named = build(&format!(r#"{{"feature_id":"{START_VENT}"}}"#));
     let described = build(r#"{"vent":{"rank":"NEAREST"}}"#);
-    let route = format!("{named},{described}");
+    let route = format!("{},{named},{described}", walk_to(site));
     let mut runner = open(world, &route);
-    let events = play(&mut runner, 200, |_, _| {});
+    let events = play(&mut runner, 1_200, |_, _| {});
     // Counted (S1's `fog`): the name matched its one vent, inside the
     // sphere; the description matched none.
     assert_eq!(
@@ -1309,27 +1347,6 @@ fn upkeep_rows(world: &World) -> u64 {
     rows
 }
 
-/// The footprint columns a vent's liveness reads: up to the first whose top
-/// solid voxel is still vent material (dunit part 2).
-fn vent_live_rows(world: &World, feature: usize) -> u64 {
-    let vent = world.features().get(feature).expect("the vent");
-    let surface = world.surface();
-    let mut rows = 0;
-    for column in &vent.footprint {
-        rows += 1;
-        if surface.node_of(column.x, column.y).is_some_and(|node| {
-            world
-                .voxels()
-                .get([column.x, column.y, surface.top(node)])
-                .and_then(Material::vent_richness)
-                .is_some()
-        }) {
-            break;
-        }
-    }
-    rows
-}
-
 /// The rows a deploy site's legality test reads (`site_is_legal`, dunit part
 /// 2), counted from the tables: the beacon rows up to the first of `seat`'s
 /// living spheres that holds the site, with the Spire test of each such
@@ -1703,10 +1720,10 @@ fn a_committed_wall_counts_the_columns_it_checks() {
         vec![
             b_00_rows(&world_at(SEED, 2, &[180_000])) + 2,
             0,
-            spire + 2 * columns,
+            spire + columns,
             1
         ],
-        "the step's start finds b_00 and reads its row and its target; the walk and interface charge nothing; the commit reads the sphere's Spire test and checks its six columns, each with the one voxel of its fall (its top is ground), and makes the row the table answers it wrote a wall, reading nothing for it (decisions-log item 247; the claim test and the place found nothing to read); then the wait one node a decision"
+        "the step's start finds b_00 and reads its row and its target; the walk and interface charge nothing; the commit reads the sphere's Spire test and checks its six columns, each one read of the ground as the commander's Stake knows it, and makes the row the table answers it wrote a wall, reading nothing for it (decisions-log item 247; the claim test and the place found nothing to read); then the wait one node a decision"
     );
 }
 
@@ -1857,7 +1874,9 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
         assert!(runner.begin_push().unwrap());
         let _ = play(&mut runner, 1, |_, _| {});
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = walk_ground(runner.world()).with_meter(&tally);
+        let known = runner.world().known_to(SeatId::new(SEAT));
+        let ground = runner.world().ground_known(&known).unwrap();
+        let ground = ground.with_meter(&tally);
         let mut scratch = fixture.new_scratch().unwrap();
         let cover = pharmakos_sim::targeting::cover_counted(
             &ground,
@@ -1879,7 +1898,8 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
     let (resolve, cover) = resolve;
     let bind = {
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = walk_ground(&fixture).with_meter(&tally);
+        let known = fixture.known_to(SeatId::new(SEAT));
+        let ground = fixture.ground_known(&known).unwrap().with_meter(&tally);
         let mut scratch = fixture.new_scratch().unwrap();
         let [x, y] = cover.site;
         let centre = fixture.land().standing(x, y).expect("the site's column");
@@ -1915,10 +1935,9 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
         let site = fixture.land().standing(x, y).expect("the site's column");
         legal_site_rows(&fixture, SeatId::new(SEAT), site) + 2
     };
-    // Then the step's look at its bindings, in the same decision: the bound
-    // vent's liveness, the one binding read and its liveness again (the
-    // binding is to the same vent).
-    let look = 1 + 2 * vent_live_rows(&fixture, cover.feature);
+    // Then the step's look at its bindings, in the same decision: the one
+    // binding read. Whether its vent is open is a bit the commander holds.
+    let look = 1;
     let mut runner = open(fixture, COVER);
     let _ = play(&mut runner, 1, |_, _| {});
     let covering = runner.world().decision_work(0).unwrap().expect("measured");
@@ -1939,12 +1958,14 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
     // Item 246 adds 4: the `on` column's "free" test reads the beacon rows
     // once its column holds no structure (one building per column). M7's
     // `sense1c-walk` adds 62: the walks are asked of seat 0's own graph, at the
-    // fog price.
+    // fog price. Its `sense1c-reads` takes 2,103 off: the features are ranked
+    // by one search from the commander, and whether each is open is read from
+    // what it was told.
     println!(
         "covering: {covering} = {resolve} for the resolve + {start} for the start + {bind} for the binding + {look} for the look + {seam} for the seam choice"
     );
     assert_eq!(
-        covering, 8_821,
+        covering, 6_718,
         "a covering resolution ranks every feature, walks and searches a spiral: {covering}"
     );
 }
@@ -1956,7 +1977,7 @@ fn a_set_mandate_whose_target_is_lost_writes_nothing() {
     // lost while the commander interfaces fails `feature_lost` and leaves the
     // beacon's old writ and its Mine settings exactly as they were.
     let mut world = world_at(SEED, 2, &[180_000]);
-    let site = [335, 18, world.voxels().standing_z(335, 18)];
+    let site = beside_the_vent(&world);
     let beacon = world
         .place_beacon_directly(
             SeatId::new(SEAT),
@@ -1977,11 +1998,7 @@ fn a_set_mandate_whose_target_is_lost_writes_nothing() {
     let row = usize::try_from(beacon.raw()).unwrap();
     let settings_before = world.beacons().mine_settings(row);
     let writ_before = world.beacons().mandates().get(row).copied();
-    let vent = world
-        .features()
-        .index_of_name(START_VENT)
-        .expect("seat 0's starting vent");
-    let footprint = world.features().get(vent).unwrap().footprint.clone();
+    let footprint = start_vent_columns(&world);
     let route = format!(
         concat!(
             r#"{{"label":"sw","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{{"set_mandate":"#,
@@ -1998,17 +2015,7 @@ fn a_set_mandate_whose_target_is_lost_writes_nothing() {
             started = true;
         }
         if started && !destroyed {
-            for column in &footprint {
-                assert!(
-                    world
-                        .request_voxel_edit(VoxelEdit::Set {
-                            at: [column.x, column.y, column.top],
-                            material: Material::STONE,
-                            by: None,
-                        })
-                        .is_ok()
-                );
-            }
+            bury(world, &footprint);
             destroyed = true;
         }
     });
@@ -2439,4 +2446,225 @@ fn each_seats_figure_is_its_own() {
         "the two playbooks do different work, so a mixed-up figure shows"
     );
     assert_eq!(both, [cover_alone, hold_alone], "each seat's own decision");
+}
+
+// ---------------------------------------------------------------------------
+// What a seat and its commander know of a vent (M7's `sense1c-reads`)
+// ---------------------------------------------------------------------------
+
+/// The golden world with seat 0's starting vent buried, which no sensor of its
+/// saw, and the vent's row.
+fn buried_unseen() -> (World, usize) {
+    let mut world = world_at(SEED, 2, &[180_000]);
+    let vent = world.features().index_of_name(START_VENT).unwrap();
+    let footprint = start_vent_columns(&world);
+    bury(&mut world, &footprint);
+    let mut enc = Enc::default();
+    for _ in 0..2 {
+        world.step(&mut enc).expect("a tick");
+    }
+    assert!(!world.feature_is_live(vent), "nothing is open there");
+    (world, vent)
+}
+
+/// The column seat 0's commander is sent to.
+fn commander_goes_to(world: &World) -> [i32; 2] {
+    let units = world.units();
+    let commander = world.commander_of(SeatId::new(SEAT)).expect("a commander");
+    let row = units.row_of(commander).expect("it lives").index();
+    column_of(*units.destinations().get(row).expect("its row"))
+}
+
+/// Whether `column` lies in a sphere's reach of seat 0's starting vent.
+fn by_the_start_vent(column: [i32; 2]) -> bool {
+    (column[0] - 324).abs().max((column[1] - 16).abs()) <= 24
+}
+
+#[test]
+fn a_vent_buried_unseen_is_still_open_to_its_seat() {
+    let (world, vent) = buried_unseen();
+    assert!(world.known_to(SeatId::new(SEAT)).is_open(vent));
+    // Its commander sets off to cover it.
+    let mut runner = open(world, COVER);
+    let events = play(&mut runner, 20, |_, _| {});
+    assert!(failures(&events).is_empty());
+    assert!(runner.world().heard().of(SeatId::new(SEAT)).holds(vent));
+    assert!(by_the_start_vent(commander_goes_to(runner.world())));
+}
+
+#[test]
+fn a_seat_that_looked_is_told_it_is_buried() {
+    let (mut world, vent) = buried_unseen();
+    let seat = SeatId::new(SEAT);
+    world.tell_ground_directly(seat);
+    assert!(!world.known_to(seat).is_open(vent));
+    // Told in the Lull, so its commander covers another.
+    let mut runner = open(world, COVER);
+    play(&mut runner, 20, |_, _| {});
+    assert!(!runner.world().heard().of(seat).holds(vent));
+    assert!(!by_the_start_vent(commander_goes_to(runner.world())));
+}
+
+#[test]
+fn a_commander_does_not_bind_to_a_vent_it_sees_is_buried() {
+    let (world, vent) = buried_unseen();
+    let route = format!("{},{COVER}", walk_to(beside_the_vent(&world)));
+    let mut runner = open(world, &route);
+    let mut there = false;
+    play(&mut runner, 2_000, |_, events| {
+        there |= count(events, EventKind::StepCompleted) == 1;
+    });
+    assert!(there, "it stood beside the vent");
+    let world = runner.world();
+    assert!(!world.heard().of(SeatId::new(SEAT)).holds(vent));
+    let covered = own_beacons(world)
+        .iter()
+        .filter(|(_, at)| by_the_start_vent(column_of(*at)))
+        .count();
+    assert_eq!(covered, 0, "it covers another, or none");
+}
+
+/// Seat 0's commander sets off for the site it would take with nothing there,
+/// though another seat's Stake stands on it, and is refused where it arrives:
+/// what it was not told of moves no choice. Told of it, it goes elsewhere.
+#[test]
+fn a_site_built_on_unseen_is_chosen_and_refused_on_arrival() {
+    let seat = SeatId::new(SEAT);
+    let site_of = |runner: &mut Runner| {
+        play(runner, 20, |_, _| {});
+        commander_goes_to(runner.world())
+    };
+    let site = site_of(&mut open(world_at(SEED, 2, &[180_000]), COVER));
+    assert!(by_the_start_vent(site));
+    let built_on = |told: bool| {
+        let mut world = world_at(SEED, 2, &[180_000]);
+        let at = world.standing_point([site[0], site[1], 0]);
+        world
+            .place_beacon_directly(SeatId::new(1), at, MandateKind::Build, PRIORITY_NORMAL)
+            .expect("room for a Stake");
+        if told {
+            world.know_buildings_directly(seat);
+        }
+        open(world, COVER)
+    };
+    let mut unseen = built_on(false);
+    assert_eq!(site_of(&mut unseen), site);
+    let events = play(&mut unseen, 2_000, |_, _| {});
+    assert_eq!(failures(&events), vec![id(StepFailure::IllegalSite)]);
+    assert_eq!(count(&events, EventKind::BeaconPlaced), 0);
+    assert_ne!(site_of(&mut built_on(true)), site, "told of it");
+}
+
+/// A ruin is nobody's and no look keeps one: a seat knows of it while a sensor
+/// in touch sees it, and not before.
+#[test]
+fn a_ruin_is_known_of_only_while_it_is_seen() {
+    let seat = SeatId::new(SEAT);
+    let mut world = world_at(SEED, 2, &[180_000]);
+    let core = *world.beacons().positions().get(1).expect("seat 1's core");
+    let [x, y] = column_of(core);
+    let post = world.standing_point([x, y - 12, 0]);
+    let column = [x, y - 16];
+    let at = world.standing_point([column[0], column[1], 0]);
+    let home = world
+        .place_beacon_directly(SeatId::new(1), post, MandateKind::Build, PRIORITY_NORMAL)
+        .expect("room for a Stake");
+    let left = world
+        .raise_structure(SeatId::new(1), home, StructureKind::Generator, at)
+        .expect("room for a Generator");
+    let mut runner = open(world, COVER);
+    runner
+        .world_mut()
+        .request_damage(DamageOrder {
+            target: DamageTarget::Beacon(home),
+            amount: pharmakos_sim::math::quantity::Damage::new(i64::from(i32::MAX))
+                .expect("a positive amount"),
+            by: SeatId::NEUTRAL,
+            source: None,
+        })
+        .expect("the damage queue took the order");
+    play(&mut runner, 3, |_, _| {});
+    let known = |runner: &Runner| {
+        let known = runner.world().known_to(seat);
+        known.buildings().iter().any(|one| one.column == column)
+    };
+    let structures = runner.world().structures();
+    let row = structures.row_of(left).expect("it stands").index();
+    let owner = structures.seats().get(row);
+    assert_eq!(owner, Some(&SeatId::NEUTRAL.raw()), "a ruin");
+    assert!(!known(&runner), "nobody saw it");
+    let world = runner.world_mut();
+    let commander = world.commander_of(seat).expect("a commander");
+    let beside = world.standing_point([x, y - 20, 0]);
+    assert!(world.place_unit_directly(commander, beside));
+    play(&mut runner, 2, |_, _| {});
+    assert!(known(&runner), "its commander sees it");
+}
+
+#[test]
+fn a_commander_afield_does_not_know_what_its_seat_was_told_since() {
+    let world = world_at(SEED, 2, &[180_000]);
+    let vent = world.features().index_of_name(START_VENT).unwrap();
+    let footprint = start_vent_columns(&world);
+    let seat = SeatId::new(SEAT);
+    let [x, y] = column_of(core_point(&world));
+    let away = [x, y + 150, world.voxels().standing_z(x, y + 150)];
+    let mut runner = open(world, &walk_to(away));
+    // Past the core's sphere, so no Stake of its own speaks to it.
+    play(&mut runner, 900, |_, _| {});
+    bury(runner.world_mut(), &footprint);
+    play(&mut runner, 2, |_, _| {});
+    runner.world_mut().tell_ground_directly(seat);
+    play(&mut runner, 20, |_, _| {});
+    let world = runner.world();
+    assert!(!world.known_to(seat).is_open(vent), "its seat was told");
+    assert!(world.heard().of(seat).holds(vent), "and it was not");
+}
+
+#[test]
+fn a_commander_at_a_stake_hears_it() {
+    let world = world_at(SEED, 2, &[180_000]);
+    let vent = world.features().index_of_name(START_VENT).unwrap();
+    let footprint = start_vent_columns(&world);
+    let seat = SeatId::new(SEAT);
+    let here = beside_core(&world, 2);
+    let mut runner = open(world, &walk_to(here));
+    play(&mut runner, 60, |_, _| {});
+    bury(runner.world_mut(), &footprint);
+    play(&mut runner, 2, |_, _| {});
+    assert!(runner.world().heard().of(seat).holds(vent), "not told yet");
+    runner.world_mut().tell_ground_directly(seat);
+    play(&mut runner, 20, |_, _| {});
+    assert!(!runner.world().heard().of(seat).holds(vent));
+}
+
+#[test]
+fn a_save_with_a_malformed_told_column_is_refused() {
+    let world = world_at(SEED, 2, &[180_000]);
+    let features = world.features().features().len();
+    let saved = Snapshot::capture(&world).expect("a world between ticks");
+    let restored = |edit: &dyn Fn(&mut Snapshot)| {
+        let mut edited = saved.clone();
+        edit(&mut edited);
+        let mut into = world_at(SEED, 2, &[180_000]);
+        edited.restore_into(&mut into).err()
+    };
+    let (ragged, past) = (SnapshotError::Ragged, SnapshotError::OutOfRange);
+    assert_eq!(restored(&|_| {}), None, "the save itself restores");
+    assert_eq!(
+        restored(&|save| *save.heard_open.first_mut().expect("a seat") = 1 << features),
+        Some(past("heard_open"))
+    );
+    assert_eq!(
+        restored(&|save| save.heard_open.push(0)),
+        Some(ragged("heard_open"))
+    );
+    assert_eq!(
+        restored(&|save| save.beacon_told_run.push(0)),
+        Some(ragged("beacon_told_run"))
+    );
+    assert_eq!(
+        restored(&|save| *save.beacon_told_standing.first_mut().expect("a row") = u8::MAX),
+        Some(past("beacon_told_standing"))
+    );
 }

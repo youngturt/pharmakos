@@ -1443,8 +1443,8 @@ fn the_survey_scenario_pins_its_beats() {
             // travels on foot).
             (7_011, "enemy_beacon_found", Some(0)),
             // The first refresh and the last.
-            (15_351, "sighting_refreshed", Some(0)),
-            (24_946, "sighting_refreshed", Some(0)),
+            (15_386, "sighting_refreshed", Some(0)),
+            (25_041, "sighting_refreshed", Some(0)),
         ],
     );
     let ticks_of = |kind: &str, seat: u8| -> Vec<u32> {
@@ -1460,12 +1460,13 @@ fn the_survey_scenario_pins_its_beats() {
         vec![7_011],
         "the core is found once"
     );
-    // Since M7's `sense1b` the scouts' walks home cost the scan its time:
-    // the area, reported surveyed once in round 2 before it, is not.
+    // Since M7's `sense1b` the scouts' walks home cost the scan its time: the
+    // area was reported surveyed in round 2 before it, and in none until
+    // `sense1c-reads`, from which a scout scans the cell it walks to soonest.
     assert_eq!(
         ticks_of("area_surveyed", 0),
-        Vec::<u32>::new(),
-        "the area is not reported surveyed"
+        vec![25_041],
+        "the area is reported surveyed once, in round 3"
     );
     let refreshed = ticks_of("sighting_refreshed", 0);
     let within = |from: u32, to: u32| {
@@ -1480,7 +1481,7 @@ fn the_survey_scenario_pins_its_beats() {
             within(ROUND_2, ROUND_3),
             within(ROUND_3, u32::MAX)
         ),
-        (0, 2, 1),
+        (0, 1, 2),
         "no refresh is due in round 1, and each longer Push has its own: {refreshed:?}"
     );
     assert_eq!(

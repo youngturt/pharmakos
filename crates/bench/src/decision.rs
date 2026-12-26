@@ -88,6 +88,7 @@ use pharmakos_sim::rules::RulesTable;
 
 use crate::error::Error;
 use crate::hosted::{self, Opened, Opening};
+use crate::kinds::{Ground, layout_of};
 use crate::quick::{BUDGET_CASE, cases_dir};
 use crate::shapes::Shape;
 use crate::stats::{self, micros};
@@ -290,6 +291,16 @@ pub fn measure_playbook(
     plan: DecisionPlan,
     playbook: &str,
 ) -> Result<DecisionTiming, Error> {
+    measure_on(rules, plan, playbook, Ground::Bare)
+}
+
+/// [`measure_playbook`], with what `ground` names placed in the lobby.
+fn measure_on(
+    rules: &RulesTable,
+    plan: DecisionPlan,
+    playbook: &str,
+    ground: Ground,
+) -> Result<DecisionTiming, Error> {
     if plan.runs == 0 {
         return Err(Error::Empty(
             "a decision-tick measurement of zero runs measures nothing".to_owned(),
@@ -297,7 +308,7 @@ pub fn measure_playbook(
     }
     let mut best: Option<(Vec<Sample>, u32)> = None;
     for run in 0..plan.runs {
-        let (samples, units) = play(rules, plan, playbook)?;
+        let (samples, units) = play(rules, plan, playbook, ground)?;
         let Some((kept, _)) = best.as_mut() else {
             best = Some((samples, units));
             continue;
@@ -499,6 +510,7 @@ fn play(
     rules: &RulesTable,
     plan: DecisionPlan,
     playbook: &str,
+    ground: Ground,
 ) -> Result<(Vec<Sample>, u32), Error> {
     let opening = Opening {
         seed: plan.seed,
@@ -508,10 +520,11 @@ fn play(
         playbook,
     };
     let host = hosted::open_host(&opening)?;
+    let placed = layout_of(host.world(), ground)?;
     let Opened {
         mut surface,
         units_per_seat,
-    } = hosted::attach(host, None, &opening)?;
+    } = hosted::attach(host, placed.as_ref(), &opening)?;
 
     let mut samples: Vec<Sample> = Vec::new();
     loop {
@@ -616,7 +629,9 @@ pub struct SizedDecision {
 
 /// The decision tick at each of `sizes`: every seat seals `shape` (a
 /// decision-tick shape, [`Shape::FullEval`] or [`Shape::FullEvalSelectors`])
-/// at the size, under `committed` with its size budget set to the size.
+/// at the size, under `committed` with its size budget set to the size. The
+/// selectors' match gives each seat the spread layout's Stakes to choose from
+/// ([`crate::kinds`]).
 ///
 /// # Errors
 ///
@@ -633,11 +648,16 @@ pub fn measure_curve(
             "a decision-tick curve over no size measures nothing".to_owned(),
         ));
     }
+    let ground = if shape == Shape::FullEvalSelectors {
+        Ground::Spread
+    } else {
+        Ground::Bare
+    };
     let mut curve: Vec<SizedDecision> = Vec::with_capacity(sizes.len());
     for units in sizes {
         let table = crate::full::sized_rules(committed, *units)?;
         let playbook = shape_text(shape, *units)?;
-        let timing = measure_playbook(&table.rules, plan, &playbook)?;
+        let timing = measure_on(&table.rules, plan, &playbook, ground)?;
         if timing.units_per_seat != *units {
             return Err(Error::Drift(format!(
                 "the seats sealed {} units, not the {units} the curve asked for",

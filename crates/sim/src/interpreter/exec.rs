@@ -40,13 +40,14 @@ use crate::interpreter::state::{
     Binding, NO_INDEX, NO_TICK, PlanState, StepFailed, StepFailure, VisitState, deadline_of,
 };
 use crate::interpreter::{
-    Action, Anchor, FailAction, FeatureSpec, InterfaceTimes, Place, Plan, PlanStep, Posture,
-    REFLEX_HP_PERCENT, Removal, Resume, Row, ticks_of,
+    Action, Anchor, BeaconSpec, Cond, FailAction, FeatureSpec, InterfaceTimes, Place, Plan,
+    PlanStep, Posture, REFLEX_HP_PERCENT, Removal, Resume, Row, ticks_of,
 };
 use crate::knowledge::{AssetId, Position};
 use crate::math::fixed::Fx;
 use crate::math::quantity::Tick;
 use crate::pathing::Scratch;
+use crate::pathing::route::{Surcharge, Zone};
 use crate::programs::within;
 use crate::tables::{AreaKind, BeaconId, SeatId, TargetKind};
 use crate::targeting::{DESCRIPTION_VOXEL, Ground, NO_FEATURE};
@@ -165,9 +166,16 @@ fn run_reflex(
         drop_step(world, seat, state);
         emit(world, tick, EventKind::ReflexFired, seat, None, None, pct);
         let target = {
-            let seen = view(world, seat, seat_index, state, units);
-            resolve_beacon(&seen, crate::interpreter::BeaconSpec::Safest)
-                .and_then(|beacon| beacon_at(world, beacon).map(|at| (beacon, at)))
+            read_beacon(
+                world,
+                seat,
+                seat_index,
+                state,
+                BeaconSpec::Safest,
+                &[],
+                units,
+            )
+            .and_then(|beacon| beacon_at(world, beacon).map(|at| (beacon, at)))
         };
         match target {
             Some((beacon, at)) => {
@@ -233,8 +241,9 @@ fn try_fire(
     units: &dyn crate::seams::Meter,
 ) {
     let tick = world.tick();
-    let chosen = {
+    let chosen = world.with_scratch(|world, scratch| {
         let seen = view(world, seat, seat_index, state, units);
+        let mut walks = cond::Walks::of(world, seat, scratch)?;
         let mut found: Option<u32> = None;
         // The per-handler columns are sized from the plan at the seal, so they
         // walk with its handlers (S2's plan, E7).
@@ -251,13 +260,13 @@ fn try_fire(
             // P1's counted half: a handler tried is one evaluation unit, and
             // its condition's nodes are counted as they are evaluated.
             seen.meter.rows(1);
-            if cond::evaluate(&seen, &rule.when) {
+            if cond::evaluate(&seen, &mut walks, &rule.when) {
                 found = u32::try_from(index).ok();
                 break;
             }
         }
         found
-    };
+    });
     let Some(index) = chosen else {
         return;
     };
@@ -450,20 +459,19 @@ fn run_step(
 ) -> Outcome {
     let tick = world.tick();
     if state.stage == VisitState::NotStarted {
-        if let Some(guard) = step.skip_if.as_ref() {
-            let seen = view(world, seat, seat_index, state, units);
-            if cond::evaluate(&seen, guard) {
-                emit(
-                    world,
-                    tick,
-                    EventKind::StepSkipped,
-                    seat,
-                    None,
-                    None,
-                    i64::from(index),
-                );
-                return Outcome::Skipped;
-            }
+        if let Some(guard) = step.skip_if.as_ref()
+            && holds(world, seat, seat_index, state, guard, units)
+        {
+            emit(
+                world,
+                tick,
+                EventKind::StepSkipped,
+                seat,
+                None,
+                None,
+                i64::from(index),
+            );
+            return Outcome::Skipped;
         }
         if state.rule == NO_INDEX && (state.reached == NO_INDEX || index > state.reached) {
             state.reached = index;
@@ -566,14 +574,20 @@ fn start_step(
     // inside it began.
     let mut visit: Option<(BeaconId, [Fx; 3], usize)> = None;
     match &step.action {
-        Action::Move { to, .. } => {
-            let at = pin_place(world, seat, seat_index, state, *to, units)?;
+        Action::Move {
+            to,
+            avoid_known_threats,
+            ..
+        } => {
+            let zones = threats_to_avoid(world, seat, *avoid_known_threats, units);
+            let pinned = pin_place(world, seat, seat_index, state, *to, &zones, units);
+            world.put_zone_scratch(zones);
+            let at = pinned?;
             walk_commander(world, seat, at);
-            where_at = Some(at);
+            where_at = Some(as_told(world, seat, at));
         }
         Action::Interface { beacon, rows, .. } => {
             let resolved = {
-                let seen = view(world, seat, seat_index, state, units);
                 // *Touch to change* is a rule about your **own** beacons:
                 // beacon capture is out of v1 (AGENTS.md §11). Since S1 a
                 // `b_NN` counts only the seat's own beacons and an `e_NN`
@@ -581,7 +595,8 @@ fn start_step(
                 // one answer hidden and absent get too; `not_own` (id 10),
                 // which told a seat whether an unseen enemy beacon was alive,
                 // is retired (`docs/design/targeting.md`, "Failure").
-                resolve_beacon(&seen, *beacon).ok_or(StepFailure::NoTarget)?
+                read_beacon(world, seat, seat_index, state, *beacon, &[], units)
+                    .ok_or(StepFailure::NoTarget)?
             };
             let at = beacon_at(world, resolved).ok_or(StepFailure::NoTarget)?;
             let commander = commander_at(world, seat).ok_or(StepFailure::CommanderDead)?;
@@ -605,12 +620,14 @@ fn start_step(
             // seat nothing about a place its commander has not reached.
             let beacon = stake.pinned.ok_or(StepFailure::NoTarget)?;
             let commander = commander_at(world, seat).ok_or(StepFailure::CommanderDead)?;
-            let at = match act {
+            let (at, said) = match act {
                 crate::tamper::Act::StripMachine { at } => {
-                    ground_point(world, *at).ok_or(StepFailure::NoPath)?
+                    let at = ground_point(world, *at).ok_or(StepFailure::NoPath)?;
+                    (at, as_told(world, seat, at))
                 }
                 crate::tamper::Act::StripStake => {
-                    stake_place(world, seat, beacon).ok_or(StepFailure::NoTarget)?
+                    let at = stake_place(world, seat, beacon).ok_or(StepFailure::NoTarget)?;
+                    (at, at)
                 }
             };
             state.pinned = true;
@@ -622,7 +639,7 @@ fn start_step(
             } else {
                 walk_in(world, seat, commander, at)?;
             }
-            where_at = Some(at);
+            where_at = Some(said);
         }
         Action::PlaceBeacon { at, rows, .. } => {
             let commander = commander_at(world, seat).ok_or(StepFailure::CommanderDead)?;
@@ -706,10 +723,10 @@ fn start_step(
                         point
                     }
                     Place::Voxel(_) | Place::Beacon(_) => {
-                        pin_place(world, seat, seat_index, state, *at, units)?
+                        pin_place(world, seat, seat_index, state, *at, &[], units)?
                     }
                 };
-                if !site_is_legal(world, seat, site, units) {
+                if !site_seems_legal(world, seat, site, units)? {
                     return Err(StepFailure::IllegalSite.into());
                 }
                 bind_rows(world, seat, state, rows, site, None, units)?;
@@ -719,7 +736,7 @@ fn start_step(
                 } else {
                     walk_in(world, seat, commander, site)?;
                 }
-                where_at = Some(site);
+                where_at = Some(as_told(world, seat, site));
             }
         }
         Action::WaitUntil(_) | Action::Hold { .. } | Action::Broadcast => {}
@@ -806,16 +823,16 @@ fn bind_rows(
     Ok(())
 }
 
-/// The ground `seat`'s commander walks and the world's search scratch, to bind
-/// a step with. Every seat of the match has a graph and only a seat of the
-/// match has a plan to run, so no step fails here.
+/// The ground as `seat`'s commander knows it ([`crate::known`]) and the world's
+/// search scratch, to bind a step with. Every seat of the match has a graph and
+/// only a seat of the match has a plan to run, so no step fails here.
 fn walk_ground<'a>(
     world: &'a mut World,
     seat: SeatId,
     units: &'a dyn crate::seams::Meter,
 ) -> Result<(Ground<'a>, &'a mut Scratch), StepFailure> {
     world
-        .ground_and_scratch_metered(seat, units)
+        .ground_as_heard(seat, units)
         .ok_or(StepFailure::NoPath)
 }
 
@@ -829,17 +846,16 @@ fn bind_one(
     spec: FeatureSpec,
     units: &dyn crate::seams::Meter,
 ) -> Result<Binding, StepFailed> {
-    let site = {
-        let (ground, scratch) = walk_ground(world, seat, units)?;
-        crate::targeting::on_vent_in(&ground, scratch, (seat, centre), except, covered, spec)?
-    };
+    let (ground, scratch) = walk_ground(world, seat, units)?;
+    let site =
+        crate::targeting::on_vent_in(&ground, scratch, (seat, centre), except, covered, spec)?;
     let [x, y] = site.column;
     // The resolver chose a column of the surface, so it has a node; a column
     // with none is no ground to build on.
-    let z = world
-        .surface()
+    let z = ground
+        .heights
         .node_of(x, y)
-        .map(|node| world.surface().standing_z(node))
+        .map(|node| ground.heights.standing_z(node))
         .ok_or(StepFailure::IllegalSite)?;
     Ok(Binding {
         // A feature index past `u32` names no feature the map's table holds.
@@ -848,14 +864,18 @@ fn bind_one(
     })
 }
 
-/// Whether every feature the step in progress bound is still there. A step
-/// checks its bound features at each decision, and a lost one fails it
-/// `feature_lost` (targeting.md, "Three reading rules", 1).
-fn bindings_live(world: &World, state: &PlanState, units: &dyn crate::seams::Meter) -> bool {
-    let live =
-        |feature: u32| -> bool { feature == NO_INDEX || feature_live(world, feature, units) };
-    // One unit a binding read, beside what each liveness test reads (dunit
-    // part 2).
+/// Whether every feature the step in progress bound is still there, as `seat`'s
+/// commander has heard or seen. A step checks its bound features at each
+/// decision, and a lost one fails it `feature_lost` (targeting.md, "Three
+/// reading rules", 1).
+fn bindings_live(
+    world: &World,
+    seat: SeatId,
+    state: &PlanState,
+    units: &dyn crate::seams::Meter,
+) -> bool {
+    let live = |feature: u32| -> bool { feature == NO_INDEX || feature_live(world, seat, feature) };
+    // One unit a binding read (dunit part 2).
     let mut read: usize = 0;
     let all = live(state.bound_feature)
         && state.bindings.iter().all(|binding| {
@@ -956,7 +976,7 @@ fn look(
     units: &dyn crate::seams::Meter,
 ) -> Outcome {
     let tick = world.tick();
-    if !bindings_live(world, state, units) {
+    if !bindings_live(world, seat, state, units) {
         return Outcome::Failed(StepFailure::FeatureLost);
     }
     match &step.action {
@@ -986,8 +1006,7 @@ fn look(
             Outcome::Running
         }
         Action::WaitUntil(condition) => {
-            let seen = view(world, seat, seat_index, state, units);
-            if cond::evaluate(&seen, condition) {
+            if holds(world, seat, seat_index, state, condition, units) {
                 complete(world, seat, index);
                 return Outcome::Complete;
             }
@@ -1560,8 +1579,8 @@ fn resolve_settings(
         None => None,
     };
     let guarded = match defend.as_ref().and_then(|edit| edit.protect.as_ref()) {
-        Some(list) => Some(world.resolve_into_protect_scratch(|world, into| {
-            resolve_protected(world, seat, list, units, into)
+        Some(list) => Some(world.resolve_into_protect_scratch(|world, scratch, into| {
+            resolve_protected((world, scratch), seat, list, units, into)
         })?),
         None => None,
     };
@@ -1595,7 +1614,7 @@ fn commit_row_resolved(
         .map(BeaconId::new)
         .ok_or(StepFailure::BeaconGone)?;
     let live =
-        |world: &World, binding: &Binding| -> bool { feature_live(world, binding.feature, units) };
+        |world: &World, binding: &Binding| -> bool { feature_live(world, seat, binding.feature) };
     match spec {
         Row::Mandate { kind, settings } => {
             // The switch first, which clears the old mandate's settings, then
@@ -1611,7 +1630,7 @@ fn commit_row_resolved(
                 None => None,
             };
             if let Some(settings) = settings {
-                if !targets_live(world, settings, bindings, slot, units) {
+                if !targets_live(world, seat, settings, bindings, slot, units) {
                     return Err(StepFailure::FeatureLost);
                 }
                 // A switch clears every list the beacon holds, so the room the
@@ -1627,7 +1646,7 @@ fn commit_row_resolved(
                     units,
                 )?;
                 avoid_room(world, beacon, settings, units)?;
-                walls_stand(world, beacon, settings, units)?;
+                walls_stand(world, seat, beacon, settings, units)?;
             }
             world.set_beacon_mandate_metered(row, *kind, units);
             if let Some(settings) = settings {
@@ -1697,9 +1716,11 @@ fn commit_row_resolved(
             if world.claim_admits(beacon, (at, target.blueprint), units) {
                 // A wall's box is checked against the ground before it is
                 // written: the verifier sees no terrain (decisions-log item 146
-                // (4)), so these halves of its checks are the sim's.
+                // (4)), so these halves of its checks are the sim's, by the
+                // ground its commander knows.
                 if let Some(wall) = target.wall {
-                    crate::site::check_wall(world, beacon, wall, units)?;
+                    let eyes = world.commander_picture(seat);
+                    crate::site::check_wall(world, beacon, wall, eyes, units)?;
                 }
                 world
                     .add_bound_target_metered(
@@ -1766,7 +1787,7 @@ fn commit_row_resolved(
             // its step (ruling 10, decisions-log item 139 (1)). Both tests run
             // before the first write, which is what makes the writes below
             // unable to fail part-way.
-            if !targets_live(world, spec, bindings, slot, units) {
+            if !targets_live(world, seat, spec, bindings, slot, units) {
                 return Err(StepFailure::FeatureLost);
             }
             let replaced = replaced_kinds(spec);
@@ -1775,7 +1796,7 @@ fn commit_row_resolved(
             // Every wall the list names is checked against the ground first, so
             // a box that cannot stand writes nothing (decisions-log item 146
             // (4)).
-            walls_stand(world, beacon, spec, units)?;
+            walls_stand(world, seat, beacon, spec, units)?;
             // The area lists the row names are emptied before anything is
             // written, so the rows they free are free for the Build list too:
             // the room test above counted them freed, and writing the targets
@@ -1902,19 +1923,20 @@ pub(crate) fn attack_aim(
 ///
 /// [`StepFailure::NoTarget`] when a beacon resolves to nothing.
 fn resolve_protected(
-    world: &World,
+    (world, scratch): (&World, &mut Scratch),
     seat: SeatId,
     list: &[crate::defend::Protect],
     units: &dyn crate::seams::Meter,
     beacons: &mut Vec<BeaconId>,
 ) -> Result<bool, StepFailure> {
+    let mut walks = cond::Walks::of(world, seat, scratch).ok_or(StepFailure::NoTarget)?;
     let mut escort = false;
     for entry in list {
         units.rows(1);
         match entry {
             crate::defend::Protect::Commander => escort = true,
             crate::defend::Protect::Beacon(spec) => {
-                let beacon = super::cond::resolve_beacon_for(world, seat, *spec, units)
+                let beacon = cond::resolve_beacon_for((world, &mut walks), seat, *spec, units)
                     .ok_or(StepFailure::NoTarget)?;
                 // One unit an entry the duplicate test compares (dunit part 2).
                 let seen = beacons.iter().position(|held| *held == beacon);
@@ -2116,6 +2138,7 @@ fn avoid_room(
 /// writes anything. Any other row has no targets and answers `true`.
 fn targets_live(
     world: &World,
+    seat: SeatId,
     spec: &Row,
     bindings: &[Binding],
     slot: usize,
@@ -2128,11 +2151,11 @@ fn targets_live(
         return true;
     }
     bound_slice(targets, bindings, slot, units).is_some_and(|bound| {
-        // One unit a binding read, beside what each liveness test reads.
+        // One unit a binding read.
         let mut read: usize = 0;
         let all = bound.iter().all(|binding| {
             read += 1;
-            feature_live(world, binding.feature, units)
+            feature_live(world, seat, binding.feature)
         });
         units.rows(read);
         all
@@ -2156,18 +2179,11 @@ fn bound_slice<'a>(
     bindings.get(slot..slot.checked_add(used)?)
 }
 
-/// Whether the feature at index `feature` of the map's table is live. An
-/// index past `usize` is no feature, so it is not.
-///
-/// Its footprint and depth reads are charged to the decision
-/// ([`crate::features::FeatureTable::is_live_metered`]; dunit part 2): every
-/// caller runs inside one.
-fn feature_live(world: &World, feature: u32, units: &dyn crate::seams::Meter) -> bool {
-    usize::try_from(feature).is_ok_and(|index| {
-        world
-            .features()
-            .is_live_metered(index, world.surface(), world.voxels(), units)
-    })
+/// Whether `seat`'s commander holds the feature at index `feature` of the map's
+/// table to be open ([`crate::known::Heard`]): one bit, so nothing is charged.
+/// An index past `usize` is no feature, so it is not.
+fn feature_live(world: &World, seat: SeatId, feature: u32) -> bool {
+    usize::try_from(feature).is_ok_and(|index| world.heard().of(seat).holds(index))
 }
 
 /// The point a binding's `on` column stands on: `None` for one no voxel
@@ -2187,10 +2203,8 @@ fn run_fallback(
 ) {
     let target = match plan.fallback() {
         Posture::Hold(place) => resolve_place(world, seat, seat_index, state, *place, units),
-        Posture::Shadow(beacon) => {
-            let seen = view(world, seat, seat_index, state, units);
-            resolve_beacon(&seen, *beacon).and_then(|id| beacon_at(world, id))
-        }
+        Posture::Shadow(beacon) => read_beacon(world, seat, seat_index, state, *beacon, &[], units)
+            .and_then(|id| beacon_at(world, id)),
         Posture::Patrol(waypoints) => {
             // A leg past the patrol's end starts it over, the wrap the
             // arrival below applies; the compile refuses a patrol with no
@@ -2445,26 +2459,110 @@ fn view<'a>(
     }
 }
 
+/// The beacon `spec` picks for `seat` now, a `nearest` one priced for a walker
+/// that pays to cross `zones` ([`resolve_beacon`]).
+fn read_beacon(
+    world: &mut World,
+    seat: SeatId,
+    seat_index: usize,
+    state: &PlanState,
+    spec: BeaconSpec,
+    zones: &[Zone],
+    units: &dyn crate::seams::Meter,
+) -> Option<BeaconId> {
+    world.with_scratch(|world, scratch| {
+        let surcharge = Surcharge::new(zones, world.rules().attack().step_multiplier);
+        // One look a column for every walk priced, however many zones there are.
+        let mut mask = core::mem::take(&mut scratch.zone_mask);
+        if !surcharge.is_none()
+            && matches!(spec, BeaconSpec::Nearest(_))
+            && let Some(graph) = world.graph(seat)
+        {
+            units.rows(mask.lay(graph.surface, zones));
+        }
+        let found = cond::Walks::of(world, seat, scratch).and_then(|walks| {
+            resolve_beacon(
+                &view(world, seat, seat_index, state, units),
+                &mut walks.paying(surcharge.laid_out(&mask)),
+                spec,
+            )
+        });
+        scratch.zone_mask = mask;
+        found
+    })
+}
+
+/// Whether `condition` holds for `seat` now ([`cond::evaluate`]).
+fn holds(
+    world: &mut World,
+    seat: SeatId,
+    seat_index: usize,
+    state: &PlanState,
+    condition: &Cond,
+    units: &dyn crate::seams::Meter,
+) -> bool {
+    world.with_scratch(|world, scratch| {
+        cond::Walks::of(world, seat, scratch).is_some_and(|mut walks| {
+            cond::evaluate(
+                &view(world, seat, seat_index, state, units),
+                &mut walks,
+                condition,
+            )
+        })
+    })
+}
+
+/// The reach of every threat `seat`'s commander knows of, for a `move` that
+/// `avoids` them: what its route is priced to keep clear of. Lent from the
+/// world, which takes it back ([`World::put_zone_scratch`]).
+fn threats_to_avoid(
+    world: &mut World,
+    seat: SeatId,
+    avoids: bool,
+    units: &dyn crate::seams::Meter,
+) -> Vec<Zone> {
+    let mut zones = world.take_zone_scratch();
+    if avoids {
+        world.threat_zones(seat, &mut zones, units);
+    }
+    zones
+}
+
+/// `at` as `seat` is told of it: its column, at the height the seat's ground
+/// has it, so that a line saying where a step goes says nothing of ground the
+/// seat was not told of.
+fn as_told(world: &World, seat: SeatId, at: [Fx; 3]) -> [Fx; 3] {
+    let [column_x, column_y] = crate::targeting::column_of(at);
+    let [x, y, _] = at;
+    let known = world.graph(seat).and_then(|graph| {
+        let node = graph.surface.node_of(column_x, column_y)?;
+        i16::try_from(graph.surface.standing_z(node)).ok()
+    });
+    match known {
+        Some(z) => [x, y, Fx::from_voxels(z)],
+        None => at,
+    }
+}
+
 /// Resolve a place, pin it on the state, and hand back the point.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "as `run_step`: the step's own arguments, what its walk avoids and the decision meter"
+)]
 fn pin_place(
     world: &mut World,
     seat: SeatId,
     seat_index: usize,
     state: &mut PlanState,
     place: Place,
+    zones: &[Zone],
     units: &dyn crate::seams::Meter,
 ) -> Result<[Fx; 3], StepFailure> {
     let beacon = match place {
-        Place::Beacon(spec) => {
-            let resolved = {
-                let seen = view(world, seat, seat_index, state, units);
-                resolve_beacon(&seen, spec)
-            };
-            match resolved {
-                Some(id) => Some(id),
-                None => return Err(StepFailure::NoTarget),
-            }
-        }
+        Place::Beacon(spec) => Some(
+            read_beacon(world, seat, seat_index, state, spec, zones, units)
+                .ok_or(StepFailure::NoTarget)?,
+        ),
         Place::Voxel(_) => None,
         // `covering` and `toward` are a placement's sites and are resolved by
         // the placement itself; the compile refuses them anywhere else.
@@ -2486,7 +2584,7 @@ fn pin_place(
 
 /// Resolve a place without pinning it — what the fallback uses.
 fn resolve_place(
-    world: &World,
+    world: &mut World,
     seat: SeatId,
     seat_index: usize,
     state: &PlanState,
@@ -2495,10 +2593,8 @@ fn resolve_place(
 ) -> Option<[Fx; 3]> {
     match place {
         Place::Voxel(voxel) => ground_point(world, voxel),
-        Place::Beacon(spec) => {
-            let seen = view(world, seat, seat_index, state, units);
-            resolve_beacon(&seen, spec).and_then(|id| beacon_at(world, id))
-        }
+        Place::Beacon(spec) => read_beacon(world, seat, seat_index, state, spec, &[], units)
+            .and_then(|id| beacon_at(world, id)),
         // A fallback never covers or steps toward anything: the compile
         // refuses both there.
         Place::Covering(_) | Place::Toward(_) => None,
@@ -2526,6 +2622,27 @@ fn site_is_legal(
     let meter = units;
     crate::targeting::metered::inside_own_sphere(&land, seat, site, meter)
         && !crate::targeting::metered::building_on(&land, [x, y], meter)
+}
+
+/// [`site_is_legal`] as `seat`'s commander knows the ground and the buildings:
+/// what a step asks as it starts. What it does not know of is met on the site
+/// ([`begin_deploy`]).
+///
+/// # Errors
+///
+/// As [`walk_ground`].
+fn site_seems_legal(
+    world: &mut World,
+    seat: SeatId,
+    site: [Fx; 3],
+    units: &dyn crate::seams::Meter,
+) -> Result<bool, StepFailure> {
+    let [x, y] = crate::targeting::column_of(site);
+    let (ground, _) = walk_ground(world, seat, units)?;
+    Ok(ground.standing(x, y).is_some_and(|site| {
+        crate::targeting::metered::inside_own_sphere(&ground, seat, site, units)
+            && !crate::targeting::metered::building_on(&ground, [x, y], units)
+    }))
 }
 
 /// Send the commander somewhere. The route itself is the router's (T7): this
@@ -2754,6 +2871,7 @@ fn voxels_of(at: [Fx; 3]) -> [i32; 3] {
 /// The first wall's refusal, as a [`StepFailure`].
 fn walls_stand(
     world: &World,
+    seat: SeatId,
     beacon: BeaconId,
     spec: &Row,
     units: &dyn crate::seams::Meter,
@@ -2764,7 +2882,7 @@ fn walls_stand(
     // One unit a target read for its wall (dunit part 2).
     units.rows(targets.len());
     for wall in targets.iter().filter_map(|target| target.wall) {
-        crate::site::check_wall(world, beacon, wall, units)?;
+        crate::site::check_wall(world, beacon, wall, world.commander_picture(seat), units)?;
     }
     Ok(())
 }
@@ -2807,15 +2925,6 @@ mod visits {
             .unwrap_or_else(|error| panic!("a measured count: {error}"))
     }
 
-    /// A vent's liveness read: its footprint columns up to the live one.
-    fn live_rows(world: &World, feature: usize) -> u64 {
-        let tally = crate::seams::UnitTally::new();
-        let _ = world
-            .features()
-            .is_live_metered(feature, world.surface(), world.voxels(), &tally);
-        tally.read().unwrap_or(0)
-    }
-
     /// Two `on` targets and a voxel target, and a binding for each `on`.
     fn targets(world: &World) -> (Vec<Target>, Vec<Binding>, usize) {
         let vent = world
@@ -2851,7 +2960,9 @@ mod visits {
 
     #[test]
     fn the_bindings_and_their_list_charge_what_they_read() {
-        let world = world();
+        let mut world = world();
+        // Its commander has heard which vents are open.
+        world.open_push(crate::math::quantity::Tick::ZERO);
         let (targets, bindings, vent) = targets(&world);
         // The count of the list's `on` anchors reads every target.
         assert_eq!(
@@ -2867,8 +2978,8 @@ mod visits {
             }),
             3 + 2
         );
-        // A step's look: the bound feature's liveness, then each binding read
-        // with its own.
+        // A step's look reads each binding; whether its feature is open is one
+        // bit the commander holds.
         let state = PlanState {
             bound_feature: u32::try_from(vent).unwrap_or(0),
             bindings: bindings.clone().into(),
@@ -2876,9 +2987,12 @@ mod visits {
         };
         assert_eq!(
             charged(&world, |world, meter| assert!(bindings_live(
-                world, &state, meter
+                world,
+                SeatId::new(0),
+                &state,
+                meter
             ))),
-            live_rows(&world, vent) * 3 + 2
+            2
         );
     }
 
@@ -2902,9 +3016,11 @@ mod visits {
                 + 1,
         )
         .unwrap_or(0);
+        let mut scratch = crate::pathing::Scratch::default();
         let units = charged(&world, |world, meter| {
             let mut beacons = Vec::new();
-            let escort = resolve_protected(world, seat, &list, meter, &mut beacons)
+            let ground = (world, &mut scratch);
+            let escort = resolve_protected(ground, seat, &list, meter, &mut beacons)
                 .unwrap_or_else(|_| panic!("resolved"));
             assert!(escort);
             assert_eq!(beacons.len(), 1, "the duplicate is held once");
@@ -2937,7 +3053,7 @@ mod visits {
         // No target is a wall: each is read, and no box is checked.
         assert_eq!(
             charged(&world, |world, meter| assert!(
-                walls_stand(world, beacon, &row, meter).is_ok()
+                walls_stand(world, SeatId::new(0), beacon, &row, meter).is_ok()
             )),
             3
         );
@@ -2945,9 +3061,8 @@ mod visits {
 
     /// A settings row with a wall: each target read, then the wall's check,
     /// which reads the sphere's Spire test once (every structure kind byte,
-    /// with no Spire standing) and, for its one column, the column and each
-    /// voxel of its fall to the ground under walls. Whatever the check
-    /// answers, it has read that column first.
+    /// with no Spire standing) and its one column. Whatever the check answers,
+    /// it has read that column first.
     #[test]
     fn a_settings_rows_wall_charges_its_sphere_and_its_columns() {
         let mut world = world();
@@ -2978,25 +3093,6 @@ mod visits {
             floor: 0,
             top: 40,
         };
-        // The column's fall, counted here: the voxels from the surface's top
-        // down to the first that is neither air nor a wall's.
-        let node = world
-            .surface()
-            .node_of(wx, wy)
-            .unwrap_or_else(|| panic!("on the map"));
-        let mut z = world.surface().top(node);
-        let mut fall = 0_u64;
-        loop {
-            fall += 1;
-            let fallen = world
-                .voxels()
-                .get([wx, wy, z])
-                .is_some_and(|material| material.wall_of().is_some() || material.is_air());
-            if !fallen || z == 0 {
-                break;
-            }
-            z -= 1;
-        }
         let (mut targets, _, _) = targets(&world);
         if let Some(first) = targets.first_mut() {
             first.wall = Some(wall);
@@ -3017,9 +3113,9 @@ mod visits {
         };
         assert_eq!(
             charged(&world, |world, meter| {
-                let _ = walls_stand(world, beacon, &row, meter);
+                let _ = walls_stand(world, seat, beacon, &row, meter);
             }),
-            3 + kinds + 1 + fall
+            3 + kinds + 1
         );
     }
 

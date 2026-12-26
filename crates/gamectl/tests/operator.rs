@@ -1977,7 +1977,12 @@ const SURVEY_MATCHES: [(u64, u32); 5] = [
 /// ground at the fog price and so moves what Easy fits into a round: on seed
 /// `0xca5caded` seat 1, at two seats and at three, is told by the end of round
 /// 2's Push.
-const SURVEY_POSTS: (usize, usize) = (12, 2);
+///
+/// Moved from `(12, 2)` by M7's `sense1c-reads`: a scout scans the cell it walks
+/// to soonest, not the nearest by the line. Eleven of the twelve are told of a
+/// first enemy beacon by the end of round 3's or round 4's Push, and one in none
+/// of the five.
+const SURVEY_POSTS: (usize, usize) = (12, 0);
 
 /// Spec section 14's Survey post through the real gateway (S3's plan,
 /// decision 3), looking over the half of the ground away from the seat's core

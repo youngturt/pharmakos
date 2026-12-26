@@ -48,13 +48,16 @@ mod support;
 
 use pharmakos_gateway::fog::FogPolicy;
 use pharmakos_gateway::rpc;
-use pharmakos_gateway::scopes::{Scope, ScopeSet};
+use pharmakos_gateway::scopes::{Method, Scope, ScopeSet, method_wire_name};
 use pharmakos_gateway::surface::Surface;
 use pharmakos_gateway::token::{Subject, Token};
 use pharmakos_proto::json::Json;
 use pharmakos_sim::events::EventKind;
 use pharmakos_sim::math::quantity::Ms;
-use pharmakos_sim::tables::SeatId;
+use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::tables::{BeaconId, PRIORITY_NORMAL, SeatId, StructureKind};
+use pharmakos_sim::voxels::{Material, VoxelEdit};
+use pharmakos_sim::world::World;
 
 use support::{FIRST_LULL_MS, LULL_MS, MATCH, array_of, call_in_lull, code, result, text_of};
 
@@ -551,7 +554,8 @@ fn nearest_on_column(surface: &Surface, ordinal: u32) -> [i32; 2] {
     let id = pharmakos_sim::tables::BeaconId::new(beacons.ids().get(row).copied().expect("an id"));
     let centre = beacons.positions().get(row).copied().expect("a position");
     let tally = pharmakos_sim::seams::UnitTally::new();
-    let ground = lend(world, SeatId::new(0), &tally).expect("seat 0 plays");
+    let known = world.known_to(SeatId::new(0));
+    let ground = lend(world, &known, &tally).expect("seat 0 plays");
     let mut scratch = world.new_scratch().expect("a search scratch");
     let reference: pharmakos_proto::gp::v1::FeatureRef = pharmakos_proto::json::decode_json(
         &pharmakos_proto::json::read(r#"{"vent": {"rank": "NEAREST"}}"#).expect("JSON"),
@@ -1084,7 +1088,8 @@ fn sim_on_miss(
     use pharmakos_gateway::targeting::{Site, lend, spec_of};
     use pharmakos_sim::targeting::on_vent_counted;
     let tally = pharmakos_sim::seams::UnitTally::new();
-    let ground = lend(world, SeatId::new(0), &tally).expect("seat 0 plays");
+    let known = world.known_to(SeatId::new(0));
+    let ground = lend(world, &known, &tally).expect("seat 0 plays");
     let mut scratch = world.new_scratch().expect("a search scratch");
     let reference: pharmakos_proto::gp::v1::FeatureRef = pharmakos_proto::json::decode_json(
         &pharmakos_proto::json::read(&format!(r#"{{"feature_id": "{far}"}}"#)).expect("JSON"),
@@ -1122,7 +1127,8 @@ fn a_named_vent_outside_the_sphere_matches_nothing_as_the_sim_reports() {
     let (centre, far, far_index) = {
         let world = surface.host().expect("hosted").world();
         let tally = pharmakos_sim::seams::UnitTally::new();
-        let ground = lend(world, SeatId::new(0), &tally).expect("seat 0 plays");
+        let known = world.known_to(SeatId::new(0));
+        let ground = lend(world, &known, &tally).expect("seat 0 plays");
         let mut scratch = world.new_scratch().expect("a search scratch");
         let reference: pharmakos_proto::gp::v1::FeatureRef = pharmakos_proto::json::decode_json(
             &pharmakos_proto::json::read(
@@ -1416,9 +1422,10 @@ fn measured_goals(
         .surface()
         .node_of(cx, cy)
         .expect("the commander's column");
-    let ground =
-        pharmakos_gateway::targeting::ground_told(world, SeatId::new(0)).expect("seat 0 plays");
-    let reads = pharmakos_gateway::targeting::feature_reads(world, Some(SeatId::new(0)));
+    let known = world.known_to(SeatId::new(0));
+    let ground = pharmakos_gateway::targeting::ground_told(world, &known).expect("seat 0 plays");
+    let reads = pharmakos_gateway::targeting::feature_reads(world, Some(SeatId::new(0)))
+        .expect("seat 0 plays");
     let goals = reached
         .iter()
         .map(|(name, _)| {
@@ -1594,6 +1601,44 @@ fn lull_over(
     config: &pharmakos_sim::world::WorldConfig,
     world: &pharmakos_sim::world::World,
 ) -> Surface {
+    lull_under(config, world, FogPolicy::casual())
+}
+
+/// [`lull_over`] in a match with fog, where a seat is shown what it was told, and
+/// resumed from its save, so the view's map is the map as made.
+fn fogged_lull_over(
+    config: &pharmakos_sim::world::WorldConfig,
+    world: &pharmakos_sim::world::World,
+) -> Surface {
+    fogged_lull_from(config, &fogged_save_of(config, world))
+}
+
+/// The save of a Lull over `world`, in a match with fog.
+fn fogged_save_of(
+    config: &pharmakos_sim::world::WorldConfig,
+    world: &pharmakos_sim::world::World,
+) -> pharmakos_gateway::save::SavedMatch {
+    let saved = lull_under(config, world, FogPolicy::fogged()).lull_save();
+    saved.expect("a Lull saves")
+}
+
+/// The Lull `saved` holds, its countdown full.
+fn fogged_lull_from(
+    config: &pharmakos_sim::world::WorldConfig,
+    saved: &pharmakos_gateway::save::SavedMatch,
+) -> Surface {
+    let mut surface = resumed_under(config, saved);
+    surface
+        .set_phase_remaining_ms(Ms::new(FIRST_LULL_MS))
+        .expect("a custom match takes a countdown");
+    surface
+}
+
+fn lull_under(
+    config: &pharmakos_sim::world::WorldConfig,
+    world: &pharmakos_sim::world::World,
+    fog: FogPolicy,
+) -> Surface {
     let bytes = pharmakos_sim::snapshot::Snapshot::capture(world)
         .expect("a world between ticks")
         .to_bytes()
@@ -1604,7 +1649,7 @@ fn lull_over(
         MATCH,
         support::SEED,
         support::rules(),
-        FogPolicy::casual(),
+        fog,
         &[SeatId::new(0), SeatId::new(1)],
     )
     .expect("a match id");
@@ -1682,8 +1727,9 @@ fn a_walk_in_two_routes_reads_one_figure_everywhere() {
             .surface()
             .node_of(sx, sy)
             .expect("the commander's column");
+        let known = world.known_to(SeatId::new(0));
         let ground =
-            pharmakos_gateway::targeting::ground_told(world, SeatId::new(0)).expect("seat 0 plays");
+            pharmakos_gateway::targeting::ground_told(world, &known).expect("seat 0 plays");
         let mut scratch = world.new_scratch().expect("a scratch");
         let walks: Vec<_> = (0..world.features().features().len())
             .filter_map(|index| ground.measure_to(index, origin))
@@ -1816,20 +1862,25 @@ fn no_planning_read_knows_a_wall_its_seat_never_saw() {
 /// The match of [`every_lull_reads_and_plays_on_as_its_save_does`], resumed
 /// from `saved` on a fresh surface and host.
 fn resumed_from(saved: &pharmakos_gateway::save::SavedMatch) -> Surface {
-    let host = pharmakos_gateway::host::Host::open(
-        &pharmakos_sim::world::WorldConfig {
-            match_seed: support::SEED,
-            seats: 2,
-            rules: support::rules(),
-            match_settings: pharmakos_sim::runner::MatchSettings {
-                segment_lengths_ms: vec![SHORT_SEGMENT_MS],
-                round_limit: SHORT_ROUNDS,
-                first_round: None,
-            },
+    let config = pharmakos_sim::world::WorldConfig {
+        match_seed: support::SEED,
+        seats: 2,
+        rules: support::rules(),
+        match_settings: pharmakos_sim::runner::MatchSettings {
+            segment_lengths_ms: vec![SHORT_SEGMENT_MS],
+            round_limit: SHORT_ROUNDS,
+            first_round: None,
         },
-        None,
-    )
-    .expect("a match");
+    };
+    resumed_under(&config, saved)
+}
+
+/// The match of `config` resumed from `saved` on a fresh surface and host.
+fn resumed_under(
+    config: &pharmakos_sim::world::WorldConfig,
+    saved: &pharmakos_gateway::save::SavedMatch,
+) -> Surface {
+    let host = pharmakos_gateway::host::Host::open(config, None).expect("a match");
     Surface::new(
         MATCH,
         support::SEED,
@@ -2229,4 +2280,712 @@ fn a_resumed_push_withholds_travel_as_the_live_one_does() {
         })));
     }
     assert_eq!(answers.first(), answers.get(1), "live and resumed");
+}
+
+// ---------------------------------------------------------------------------
+// What a seat was never told (M7's `sense1c-reads`)
+// ---------------------------------------------------------------------------
+
+const ME: SeatId = SeatId::new(0);
+const THEM: SeatId = SeatId::new(1);
+
+/// The match these tests host.
+fn one_push() -> pharmakos_sim::world::WorldConfig {
+    pharmakos_sim::world::WorldConfig {
+        match_seed: support::SEED,
+        seats: 2,
+        rules: support::rules(),
+        match_settings: pharmakos_sim::runner::MatchSettings {
+            segment_lengths_ms: vec![SEGMENT_MS],
+            round_limit: 3,
+            first_round: None,
+        },
+    }
+}
+
+/// Step `world` until its queued edits have settled, `ticks` at least.
+fn settle(world: &mut World, ticks: u32) {
+    let mut enc = pharmakos_sim::encoding::Enc::with_capacity(64 * 1024);
+    for _ in 0..ticks {
+        world.step(&mut enc).expect("the tick runs");
+    }
+    assert_eq!(world.queued_voxel_edits(), 0, "the edits settled");
+}
+
+/// Set the voxel at `at`.
+fn edit(world: &mut World, at: [i32; 3], material: Material) {
+    world
+        .request_voxel_edit(VoxelEdit::Set {
+            at,
+            material,
+            by: None,
+        })
+        .expect("the queue has room");
+}
+
+/// The top solid voxel of the column at `[x, y]`.
+fn top_of(world: &World, [x, y]: [i32; 2]) -> [i32; 3] {
+    let top = world.voxels().top_solid_z(x, y);
+    [x, y, top.expect("a floor")]
+}
+
+/// The column of `seat`'s core.
+fn core_column(world: &World, seat: SeatId) -> [i32; 2] {
+    let row = world.beacons().row_of_ordinal(seat, 0).expect("a core");
+    let at = world.beacons().positions().get(row).copied();
+    pharmakos_sim::targeting::column_of(at.expect("its place"))
+}
+
+/// The first column of `feature`.
+fn first_column(feature: &pharmakos_sim::features::Feature) -> [i32; 2] {
+    let at = feature.footprint.first().expect("a feature has a column");
+    [at.x, at.y]
+}
+
+/// Every vent by how far it is from seat 0's core, the farthest first, but for
+/// those by seat 1's: its row and its columns.
+fn vents_out_of_sight(world: &World) -> Vec<(usize, Vec<[i32; 2]>)> {
+    let ([cx, cy], [ex, ey]) = (core_column(world, ME), core_column(world, THEM));
+    let apart = |[x, y]: [i32; 2], [a, b]: [i32; 2]| (x - a).abs().max((y - b).abs());
+    let mut vents: Vec<(i32, usize, Vec<[i32; 2]>)> = world
+        .features()
+        .features()
+        .iter()
+        .enumerate()
+        .filter(|(_, feature)| feature.kind == pharmakos_sim::features::FeatureKind::Vent)
+        .map(|(index, feature)| {
+            let columns: Vec<_> = feature.footprint.iter().map(|at| [at.x, at.y]).collect();
+            let at = first_column(feature);
+            (apart(at, [cx, cy]), apart(at, [ex, ey]), index, columns)
+        })
+        .filter(|(mine, theirs, ..)| *mine > 70 && *theirs > 70)
+        .map(|(mine, _, index, columns)| (mine, index, columns))
+        .collect();
+    vents.sort();
+    vents.reverse();
+    vents
+        .into_iter()
+        .map(|(_, index, at)| (index, at))
+        .collect()
+}
+
+/// A Stake of the reader's out of touch, [`OUT`] from its core, and the columns
+/// beside it that [`unseen_changes`] changes.
+const OUT: i32 = 60;
+
+/// The worlds of [`no_planning_answer_moves_with_the_unseen_world`]: as made but
+/// for the cut-off Stake, and the same after everything a seat can be left
+/// untold of. Answers the Stake's column too. The other seat is ahead in both: a
+/// seat's rank in a Lull is the audit's, which it is told of everybody.
+fn untold_worlds(config: &pharmakos_sim::world::WorldConfig) -> ([World; 2], [i32; 2]) {
+    let mut worlds = [(); 2].map(|()| World::new(config).expect("the world generates"));
+    let [cx, cy] = core_column(&worlds[0], ME);
+    let post = [if cx > 192 { cx - OUT } else { cx + OUT }, cy];
+    for world in &mut worlds {
+        let at = world.standing_point([post[0], post[1], 0]);
+        world
+            .place_beacon_directly(ME, at, MandateKind::Build, PRIORITY_NORMAL)
+            .expect("room for a Stake");
+        let [ex, ey] = core_column(world, THEM);
+        for aside in [-8, 8] {
+            let at = world.standing_point([ex + aside, ey, 0]);
+            world
+                .place_beacon_directly(THEM, at, MandateKind::Build, PRIORITY_NORMAL)
+                .expect("room for a Stake");
+        }
+    }
+    let [_, changed] = &mut worlds;
+    unseen_changes(changed, post);
+    for world in &mut worlds {
+        settle(world, 4);
+    }
+    (worlds, post)
+}
+
+/// Change ground, walls and buildings nobody of seat 0's saw: a hole, a mound,
+/// a wall, an enemy Stake with a Sentry by it, a vent buried and another built
+/// on, and the mound right across the way to the west.
+fn unseen_changes(world: &mut World, [px, py]: [i32; 2]) {
+    let hole = top_of(world, [px + 4, py]);
+    let mound = top_of(world, [px + 6, py]);
+    let wall = top_of(world, [px + 8, py]);
+    for depth in 0..3 {
+        edit(world, [hole[0], hole[1], hole[2] - depth], Material::AIR);
+        let up = |[x, y, z]: [i32; 3]| [x, y, z + 1 + depth];
+        edit(world, up(mound), Material::STONE);
+        edit(
+            world,
+            up(wall),
+            Material::wall(THEM, false).expect("a wall"),
+        );
+    }
+    let at = world.standing_point([px, py + 7, 0]);
+    let theirs = world
+        .place_beacon_directly(THEM, at, MandateKind::Build, PRIORITY_NORMAL)
+        .expect("room for a Stake");
+    let at = world.standing_point([px + 3, py + 7, 0]);
+    world
+        .raise_structure(THEM, theirs, StructureKind::Sentry, at)
+        .expect("room for a Sentry");
+    let vents = vents_out_of_sight(world);
+    let [(_, buried), (_, built_on), ..] = vents.as_slice() else {
+        panic!("two vents out of sight: {vents:?}");
+    };
+    for column in buried {
+        let top = top_of(world, *column);
+        edit(world, top, Material::STONE);
+    }
+    // The middle of its footprint.
+    let [x, y] = *built_on.get(built_on.len() >> 1).expect("a column");
+    let at = world.standing_point([x, y, 0]);
+    world
+        .raise_structure(THEM, theirs, StructureKind::Generator, at)
+        .expect("room for a Generator");
+}
+
+/// What seat 0 asks of `method` in these tests, `None` for one that is no
+/// question a planning seat may ask.
+fn asks_of(method: Method, [px, py, pz]: [i32; 3]) -> Option<Vec<String>> {
+    let voxel = |dx: i32, dy: i32| format!(r#"{{"x":{},"y":{},"z":{pz}}}"#, px + dx, py + dy);
+    let at = |tail: &str| -> Vec<String> {
+        // The hole, the mound, the wall, the Stake, the Sentry and bare ground.
+        [(4, 0), (6, 0), (8, 0), (0, 7), (3, 7), (5, 5)]
+            .iter()
+            .map(|(dx, dy)| format!(r#"{{"at":{}{tail}}}"#, voxel(*dx, *dy)))
+            .collect()
+    };
+    let playbooks = [
+        covering_nearest("vent"),
+        covering_nearest("seam"),
+        visit("b_00", SWITCH_TO_BUILD_ON_NEAREST),
+        visit(
+            "b_01",
+            &format!(
+                r#"{{"add_build_target":{{"target":{{"blueprint_id":"sentry","anchor":{{"voxel":{}}}}}}}}}"#,
+                voxel(6, 0)
+            ),
+        ),
+    ];
+    let of_each = |tail: &str| -> Vec<String> {
+        playbooks
+            .iter()
+            .map(|text| format!(r#"{{"playbook_jsonc":{}{tail}}}"#, support::quote(text)))
+            .collect()
+    };
+    let one = |text: &str| vec![String::from(text)];
+    let asks = match method {
+        Method::Unspecified
+        | Method::EndLull
+        | Method::AdvancePush
+        | Method::EndRecap
+        | Method::ReportHostClock
+        | Method::SetUnreportedView => return None,
+        Method::GetStatus
+        | Method::GetBriefing
+        | Method::GetRecap
+        | Method::ListBeacons
+        | Method::GetMapSummary
+        | Method::QueryArea
+        | Method::ListKnownEnemies
+        | Method::GetReports
+        | Method::GetEconomyForecast
+        | Method::GetCapabilities
+        | Method::ListTemplates
+        | Method::GetVocabulary
+        | Method::ListDrafts
+        | Method::GetSafePlan
+        | Method::GetStewardDraft
+        | Method::GetSteward
+        | Method::GetSegmentFeed
+        | Method::GetView => one("{}"),
+        Method::WaitFor => one(r#"{"trigger":"phase_change","timeout_ms":0}"#),
+        Method::SaveNotes => one(r#"{"notes":"n"}"#),
+        Method::SaveRote => one(r#"{"playbook_jsonc":"{}","pointer":"/x","rote_id":"r"}"#),
+        Method::SaveDoctrine => one(r#"{"doctrine_id":"mine","title":"Mine"}"#),
+        Method::GetBeacon => vec![
+            String::from(r#"{"beacon_id":"b_00"}"#),
+            String::from(r#"{"beacon_id":"b_01"}"#),
+        ],
+        Method::EstimateRoute => [[6, 0], [0, 7], [30, 0]]
+            .iter()
+            .map(|[dx, dy]| {
+                format!(
+                    r#"{{"waypoints":[{{"voxel":{}}},{{"voxel":{}}}]}}"#,
+                    voxel(5, 5),
+                    voxel(*dx, *dy)
+                )
+            })
+            .collect(),
+        Method::GetSchema => one(r#"{"part":"playbook"}"#),
+        Method::InstantiateTemplate => one(r#"{"template_id":"opening","suggested":true}"#),
+        Method::VerifyPlan => of_each(r#","depth":"full""#),
+        Method::RenderPlan | Method::ResolveRefs | Method::NewRule | Method::SubmitPlan => {
+            of_each("")
+        }
+        Method::PatchPlan => of_each(r#","json_patch":"[]""#),
+        Method::SaveDraft => of_each(r#","label":"d""#),
+        Method::GetDraft => one(r#"{"draft_id":"d"}"#),
+        Method::SetValueText => {
+            of_each(r#","pointer":"/declarative/route/0/timeout_ms","typed":"5""#)
+        }
+        Method::ComposeWallBox => [[4, 0], [6, 0], [8, 0]]
+            .iter()
+            .map(|[dx, dy]| {
+                format!(
+                    r#"{{"beacon_id":"b_01","blueprint_id":"wall","corner_a":{},"corner_b":{}}}"#,
+                    voxel(*dx, *dy),
+                    voxel(*dx, dy + 2)
+                )
+            })
+            .collect(),
+        Method::ComposeBuildTarget => at(r#","beacon_id":"b_01","blueprint_id":"sentry""#),
+        Method::ComposeRecycleStructure => at(""),
+        Method::ComposeTurnSentry => at(r#","rotation_quarter_turns":1"#),
+        Method::ComposeTamper => at(r#","act":"strip_stake""#),
+        Method::PatchDoctrine => one(r#"{"json_patch":"[]","fingerprint":"0000000000000000"}"#),
+        Method::SetReady => one(r#"{"ready":false}"#),
+    };
+    Some(asks)
+}
+
+/// Take every `report_hash` out of `answer`: it is a hash over the whole frozen
+/// snapshot (`crates/verifier/src/hash.rs`), which says that something moved
+/// and never what.
+fn drop_report_hash(answer: &mut Json) {
+    match answer {
+        Json::Object(fields) => {
+            fields.retain(|(key, _)| key != "report_hash");
+            for (_, value) in fields {
+                drop_report_hash(value);
+            }
+        }
+        Json::Array(items) => items.iter_mut().for_each(drop_report_hash),
+        _ => {}
+    }
+}
+
+/// Every answer seat 0 is given in the Lull over `world`, by its question, but
+/// for the report hashes: of the methods `wanted` names, or of all with none.
+fn every_answer(
+    config: &pharmakos_sim::world::WorldConfig,
+    world: &World,
+    post: [i32; 3],
+    wanted: &[&str],
+) -> Vec<(String, String)> {
+    let saved = fogged_save_of(config, world);
+    let mut answers = Vec::new();
+    for raw in 1..200 {
+        let Ok(method) = Method::try_from(raw) else {
+            continue;
+        };
+        let name = method_wire_name(method);
+        if !wanted.is_empty() && !wanted.contains(&name.as_ref()) {
+            continue;
+        }
+        let Some(asks) = asks_of(method, post) else {
+            continue;
+        };
+        // A Lull of its own, so no answer rests on the question before it.
+        let mut surface = fogged_lull_from(config, &saved);
+        let token = support::seat_token(&mut surface, 0);
+        let mut left = FIRST_LULL_MS;
+        for params in asks {
+            let mut answer = call_in_lull(&mut surface, &token, &mut left, &name, &params);
+            drop_report_hash(&mut answer);
+            answers.push((format!("{name} {params}"), format!("{answer:?}")));
+        }
+    }
+    answers
+}
+
+/// Rule A's heart (`docs/design/sensing.md`): no answer a planning seat is given
+/// moves with ground, walls or buildings nobody told it of. Every method a seat
+/// may call is asked the same questions over two worlds, one of them changed
+/// where seat 0 has no eyes, and answers byte for byte alike.
+#[test]
+fn no_planning_answer_moves_with_the_unseen_world() {
+    let config = one_push();
+    let ([made, mut changed], [px, py]) = untold_worlds(&config);
+    let post = top_of(&made, [px, py]);
+    let [before, unseen] = [&made, &changed].map(|world| every_answer(&config, world, post, &[]));
+    assert_eq!(before.len(), unseen.len());
+    let mut served = std::collections::BTreeSet::new();
+    for ((asked, with), (_, without)) in unseen.iter().zip(&before) {
+        if with != without {
+            let at = with.bytes().zip(without.bytes()).position(|(a, b)| a != b);
+            let from = at.unwrap_or_default().saturating_sub(200);
+            let near = |answer: &str| answer.chars().skip(from).take(400).collect::<String>();
+            panic!("{asked}: {} is {}", near(with), near(without));
+        }
+        if !with.contains("\"error\"") {
+            served.insert(asked.split(' ').next().unwrap_or_default().to_owned());
+        }
+    }
+    for method in [
+        "get_map_summary",
+        "estimate_route",
+        "resolve_refs",
+        "verify_plan",
+        "render_plan",
+        "compose_wall_box",
+        "compose_build_target",
+        "get_view",
+    ] {
+        assert!(served.contains(method), "{method} was answered: {served:?}");
+    }
+    // The questions reach the changes: told of them, the seat is answered
+    // otherwise by each read that prices, places or shows ground.
+    changed.know_ground_directly(ME);
+    let reads = [
+        "get_map_summary",
+        "estimate_route",
+        "resolve_refs",
+        "compose_wall_box",
+        "compose_build_target",
+        "get_view",
+    ];
+    let before: std::collections::BTreeMap<_, _> = before.into_iter().collect();
+    let moved: std::collections::BTreeSet<String> = every_answer(&config, &changed, post, &reads)
+        .iter()
+        .filter(|(asked, told)| before.get(asked) != Some(told))
+        .filter_map(|(asked, _)| asked.split(' ').next().map(str::to_owned))
+        .collect();
+    for method in reads {
+        assert!(moved.contains(method), "{method}: {moved:?}");
+    }
+}
+
+/// What seat 0 asks of the vent named `vent`: where a Stake `covering` it and one
+/// `toward` it would stand, and which vent a Generator of its Stake there reads.
+fn asks_of_a_site(vent: &str, [x, y, z]: [i32; 3]) -> Vec<(&'static str, String)> {
+    let feature = format!(r#"{{"feature_id":"{vent}"}}"#);
+    let covering = format!(r#"{{"covering":{feature}}}"#);
+    let toward = format!(r#"{{"toward":{{"feature":{feature}}}}}"#);
+    let placing = |place: &str| {
+        let any = r#"{"covering": {"vent": {"rank": "NEAREST", "coverage": "ANY"}}}"#;
+        let playbook = covering_nearest("vent").replace(any, place);
+        assert!(playbook.contains(place), "it places there");
+        playbook
+    };
+    let route = |place: &str| {
+        let from = format!(r#"{{"voxel":{{"x":{x},"y":{y},"z":{z}}}}}"#);
+        let asks = format!(r#"{{"waypoints":[{from},{place}]}}"#);
+        ("estimate_route", asks)
+    };
+    let refs = |playbook: &str| {
+        let asks = format!(r#"{{"playbook_jsonc":{}}}"#, support::quote(playbook));
+        ("resolve_refs", asks)
+    };
+    vec![
+        route(&covering),
+        route(&toward),
+        refs(&placing(&covering)),
+        refs(&placing(&toward)),
+        refs(&visit("b_01", SWITCH_TO_BUILD_ON_NEAREST)),
+    ]
+}
+
+/// What was done, out of sight, to the site a Stake covering a vent would take.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Unseen {
+    Nothing,
+    /// Another seat's Stake stands on it.
+    Stake,
+    /// Another seat's Generator stands on the vent.
+    Generator,
+    /// Its ground was raised two voxels.
+    Heap,
+    /// Its ground was dug out two voxels.
+    Pit,
+}
+
+/// Lay `unseen` at `site`, or on the vent at `vent`, with `home` the Stake a
+/// Generator stands for.
+fn lay(world: &mut World, unseen: Unseen, [x, y]: [i32; 2], (vent, home): ([i32; 2], BeaconId)) {
+    let [_, _, top] = top_of(world, [x, y]);
+    match unseen {
+        Unseen::Nothing => {}
+        Unseen::Stake => {
+            let at = world.standing_point([x, y, 0]);
+            world
+                .place_beacon_directly(THEM, at, MandateKind::Build, PRIORITY_NORMAL)
+                .expect("room for a Stake");
+        }
+        Unseen::Generator => {
+            let at = world.standing_point([vent[0], vent[1], 0]);
+            world
+                .raise_structure(THEM, home, StructureKind::Generator, at)
+                .expect("room for a Generator");
+        }
+        Unseen::Heap => {
+            edit(world, [x, y, top + 1], Material::STONE);
+            edit(world, [x, y, top + 2], Material::STONE);
+        }
+        Unseen::Pit => {
+            edit(world, [x, y, top], Material::AIR);
+            edit(world, [x, y, top - 1], Material::AIR);
+        }
+    }
+    settle(world, 4);
+}
+
+/// Rule A for the places a seat's own steps choose: neither which site or vent,
+/// nor how high it lies, nor how long the walk there is said to take moves with
+/// a Stake, a Generator or ground out of the seat's sight. Told of it, the seat
+/// is answered otherwise.
+#[test]
+fn no_site_moves_with_what_stands_on_it_unseen() {
+    let config = one_push();
+    let mut plain = World::new(&config).expect("the world generates");
+    let (index, columns) = vents_out_of_sight(&plain).swap_remove(0);
+    let vent = plain.features().get(index).expect("a row").name();
+    // The middle of its footprint.
+    let [vx, vy] = *columns.get(columns.len() >> 1).expect("a column");
+    // A Stake of the seat's own by it, out of touch: a site must lie in a sphere.
+    let from = top_of(&plain, [vx + 14, vy]);
+    let at = plain.standing_point([vx + 14, vy, 0]);
+    plain
+        .place_beacon_directly(ME, at, MandateKind::Build, PRIORITY_NORMAL)
+        .expect("room for a Stake");
+    let [ex, ey] = core_column(&plain, THEM);
+    let at = plain.standing_point([ex + 8, ey, 0]);
+    let home = plain
+        .place_beacon_directly(THEM, at, MandateKind::Build, PRIORITY_NORMAL)
+        .expect("room for a Stake");
+    let answers = |world: &World| -> Vec<(&'static str, Json)> {
+        let mut surface = fogged_lull_over(&config, world);
+        let token = support::seat_token(&mut surface, 0);
+        let mut left = FIRST_LULL_MS;
+        asks_of_a_site(&vent, from)
+            .into_iter()
+            .map(|(method, params)| {
+                let answer = call_in_lull(&mut surface, &token, &mut left, method, &params);
+                (method, answer)
+            })
+            .collect()
+    };
+    let laid = |unseen: Unseen, site: [i32; 2], told: bool| {
+        let mut world = plain.clone();
+        lay(&mut world, unseen, site, ([vx, vy], home));
+        if told {
+            world.know_ground_directly(ME);
+            world.know_buildings_directly(ME);
+        }
+        answers(&world)
+    };
+    let before = laid(Unseen::Nothing, [vx, vy], false);
+    let (_, covering) = before.first().expect("the covering's estimate");
+    let legs = array_of(&result(covering, "estimate_route"), "legs");
+    let to = legs.last().and_then(|leg| leg.get("to")).expect("an end");
+    let to = to.get("voxel").expect("a voxel");
+    let axis = |key| i32::try_from(number(to, key)).expect("on the map");
+    let site = [axis("x"), axis("y")];
+    let known = laid(Unseen::Nothing, site, true);
+    for (unseen, asked) in [
+        (Unseen::Stake, "estimate_route"),
+        (Unseen::Generator, "resolve_refs"),
+        (Unseen::Heap, "estimate_route"),
+        (Unseen::Pit, "estimate_route"),
+    ] {
+        assert_eq!(laid(unseen, site, false), before, "{vent}: {unseen:?}");
+        let told = laid(unseen, site, true);
+        let moved = told
+            .iter()
+            .zip(&known)
+            .any(|((method, told), (_, known))| *method == asked && told != known);
+        assert!(moved, "{asked} answers for a {unseen:?} it was told of");
+    }
+}
+
+/// `resolve_refs` answers with the vent the sim's commander sets out for, over
+/// ground whose change nobody told its seat of: the nearest vent, buried unseen,
+/// until the seat is told, and then the next.
+#[test]
+fn the_sim_and_resolve_refs_pick_the_same_over_unseen_ground() {
+    let config = one_push();
+    let mut world = World::new(&config).expect("the world generates");
+    let [cx, cy] = core_column(&world, ME);
+    let mut vents: Vec<(i32, usize)> = world
+        .features()
+        .features()
+        .iter()
+        .enumerate()
+        .filter(|(_, feature)| feature.kind == pharmakos_sim::features::FeatureKind::Vent)
+        .map(|(index, feature)| {
+            let [x, y] = first_column(feature);
+            ((x - cx).abs().max((y - cy).abs()), index)
+        })
+        .collect();
+    vents.sort_unstable();
+    let [(_, nearest), (_, next), ..] = vents[..] else {
+        panic!("two vents: {vents:?}");
+    };
+    // A Stake by the next, so a beacon covering it has a sphere to stand in.
+    let [x, y] = first_column(world.features().get(next).expect("a row"));
+    let at = world.standing_point([x + 12, y, 0]);
+    world
+        .place_beacon_directly(ME, at, MandateKind::Build, PRIORITY_NORMAL)
+        .expect("room for a Stake");
+    let columns: Vec<[i32; 2]> = {
+        let feature = world.features().get(nearest).expect("a row");
+        feature.footprint.iter().map(|at| [at.x, at.y]).collect()
+    };
+    for column in columns {
+        let top = top_of(&world, column);
+        edit(&mut world, top, Material::STONE);
+    }
+    settle(&mut world, 4);
+    assert!(!world.feature_is_live(nearest), "nothing is open there");
+    let picked = |world: &World| -> (String, String) {
+        let mut surface = fogged_lull_over(&config, world);
+        let token = support::seat_token(&mut surface, 0);
+        let mut left = FIRST_LULL_MS;
+        let playbook = covering_nearest("vent");
+        let read = refs(&mut surface, &token, &mut left, &playbook);
+        let named = text_of(read.first().expect("the covering"), "feature_id");
+        let submitted = call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "submit_plan",
+            &format!(r#"{{"playbook_jsonc":{}}}"#, support::quote(&playbook)),
+        );
+        let _ = result(&submitted, "submit_plan");
+        let state = first_step_state(&mut surface);
+        (named, feature_name(&surface, state.bound_feature))
+    };
+    let [nearest, next] =
+        [nearest, next].map(|index| world.features().get(index).expect("a row").name());
+    let (named, bound) = picked(&world);
+    assert_eq!(named, bound);
+    assert_eq!(named, nearest, "nobody told it otherwise");
+    world.know_ground_directly(ME);
+    let (named, bound) = picked(&world);
+    assert_eq!(named, bound);
+    assert_eq!(named, next, "told");
+}
+
+/// The map summary's `live` of `vent`, and the codes the Ledger reports of a
+/// playbook that covers it by name.
+fn told_of_vent(surface: &mut Surface, vent: &str) -> (bool, Vec<String>) {
+    let token = support::seat_token(surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let summary = call_in_lull(surface, &token, &mut left, "get_map_summary", "{}");
+    let live = array_of(&result(&summary, "get_map_summary"), "features")
+        .into_iter()
+        .find(|feature| text_of(feature, "feature_id") == vent)
+        .and_then(|feature| feature.get("live").cloned())
+        == Some(Json::Bool(true));
+    let playbook = covering_nearest("vent").replace(
+        r#"{"vent": {"rank": "NEAREST", "coverage": "ANY"}}"#,
+        &format!(r#"{{"feature_id": "{vent}"}}"#),
+    );
+    assert!(playbook.contains(vent), "it names the vent");
+    let params = format!(
+        r#"{{"depth":"full","playbook_jsonc":{}}}"#,
+        support::quote(&playbook)
+    );
+    let answer = call_in_lull(surface, &token, &mut left, "verify_plan", &params);
+    let report = result(&answer, "verify_plan");
+    let codes = array_of(report.get("report").expect("a report"), "diagnostics")
+        .iter()
+        .map(|diagnostic| text_of(diagnostic, "code"))
+        .collect();
+    (live, codes)
+}
+
+/// The map summary and the Ledger hold a vent buried unseen open, as they did
+/// before, and tell a seat that looked.
+#[test]
+fn a_vent_buried_unseen_is_still_open_to_its_seat() {
+    let config = one_push();
+    let mut world = World::new(&config).expect("the world generates");
+    let (index, columns) = vents_out_of_sight(&world).swap_remove(0);
+    let vent = world.features().get(index).expect("a row").name();
+    let open = told_of_vent(&mut fogged_lull_over(&config, &world), &vent);
+    assert!(open.0, "open as the map was made");
+    for column in columns {
+        let top = top_of(&world, column);
+        edit(&mut world, top, Material::STONE);
+    }
+    settle(&mut world, 4);
+    assert!(!world.feature_is_live(index), "nothing is open there");
+    let unseen = told_of_vent(&mut fogged_lull_over(&config, &world), &vent);
+    assert_eq!(unseen, open);
+    world.know_ground_directly(ME);
+    let (live, codes) = told_of_vent(&mut fogged_lull_over(&config, &world), &vent);
+    assert!(!live, "its seat looked");
+    assert_ne!(codes, open.1, "and the Ledger says so");
+}
+
+/// The string literals of `table`, a crate's string table, its tests left out,
+/// one a line and in lower case.
+fn literals(table: &str) -> String {
+    let shipped = table.split("#[cfg(test)]").next().expect("a table");
+    let mut text = String::new();
+    for line in shipped.lines().map(str::trim) {
+        if line.starts_with("//") {
+            continue;
+        }
+        if let Some(open) = line.strip_suffix('\\') {
+            text.push_str(open);
+        } else {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    // A literal that runs on is on one line now, so its quotes pair on it.
+    text.replace("\\\"", "'")
+        .lines()
+        .flat_map(|line| line.split('"').skip(1).step_by(2))
+        .map(str::to_lowercase)
+        .collect::<Vec<String>>()
+        .join(
+            "
+",
+        )
+}
+
+/// No sentence a seat is told says that there is no way to a place: it says what
+/// the seat knows of (`docs/design/sensing.md`, section 5). Over the string
+/// tables a seat's sentences come from.
+#[test]
+fn no_answer_says_there_is_no_way() {
+    let known = [
+        "knows of no way",
+        "knew of no way",
+        "no route the seat knows of",
+    ];
+    let mut said = 0;
+    for (table, text) in [
+        ("the gateway's", include_str!("../src/strings.rs")),
+        (
+            "plan-core's",
+            include_str!("../../plan-core/src/strings.rs"),
+        ),
+        (
+            "the verifier's",
+            include_str!("../../verifier/src/strings.rs"),
+        ),
+    ] {
+        let mut text = literals(text);
+        for words in known {
+            said += text.matches(words).count();
+            text = text.replace(words, "");
+        }
+        for banned in [
+            "no way",
+            "no route",
+            "no path",
+            "reachable",
+            "be reached",
+            "none reaches",
+            "cannot reach",
+            "of that kind is live",
+        ] {
+            let at = text.find(banned);
+            assert_eq!(at, None, "{table} table says \"{banned}\"");
+        }
+    }
+    assert!(said >= 6, "the sentences that say it are there: {said}");
 }
