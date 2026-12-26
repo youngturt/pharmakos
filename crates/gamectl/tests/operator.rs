@@ -1979,8 +1979,9 @@ const SURVEY_MATCHES: [(u64, u32); 5] = [
 /// 2's Push.
 ///
 /// Moved from `(12, 2)` by M7's `sense1c-reads`: a scout scans the cell it walks
-/// to soonest, not the nearest by the line, and those two are told a round
-/// later, by the end of round 3's Push.
+/// to soonest, not the nearest by the line. Eleven of the twelve are told of a
+/// first enemy beacon by the end of round 3's or round 4's Push, and one in none
+/// of the five.
 const SURVEY_POSTS: (usize, usize) = (12, 0);
 
 /// Spec section 14's Survey post through the real gateway (S3's plan,
