@@ -713,3 +713,12 @@ and `W0708` and `W0709` that an Attack goes for the target its force walks to so
 `demo_*_verify` and `sighting_verify` goldens and the wizard's five reports moved by the version and the
 hash alone, and `save_round_one` by its snapshot's bytes too. A save stamped by `0.1.0-s4.20` does not resume, its verifier stamp
 refused.
+
+**The Sensor Spire has a name (`VERIFIER_VERSION` 0.1.0-s4.22; M7's `sense1d-contract`).** Every
+`report_hash` moved, by the version and by the rules hash (revision 23, the Sensor Spire's rows). The
+domain and the snapshot's encoding are unchanged. The words of two codes moved, in the catalogue and in
+one case each: `E0009` names both Spires as what can be queued (`e0009_a_queued_structure`), and
+`E0514` lists every kind a predicate can ask about, the Sentry and the Proving House among them
+(`e0514_a_predicate_about_a_wall`). No case is new. The gateway's `demo_*_verify`, `sighting_verify` and
+`save_round_one` goldens and the wizard's five reports moved by the version and the hashes alone. A save
+stamped by `0.1.0-s4.21` does not resume, its verifier stamp refused.

@@ -69,7 +69,7 @@
     "severity": "ERROR",
     "emitter": "structure",
     "message": "a `queue_structure` row for any blueprint but `resonance_spire` and `sensor_spire` has no effect until S4, with the capability catalogue and its licences; it is refused rather than ignored.",
-    "beginner": "Only the Resonance Spire and the Sensor Spire are queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+    "beginner": "Only the Resonance Spire and the Sensor Spire can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
   },
   {
     "code": "E0010",

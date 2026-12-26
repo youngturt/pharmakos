@@ -1517,7 +1517,8 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
             "a wall's box leaves the beacon's sphere, so nothing was written"
         }
         StepFailure::SpirePresent => {
-            "a Resonance Spire already stands or is going up at that beacon: one Spire per beacon"
+            "a Resonance Spire already stands or is going up at that beacon: one Resonance Spire \
+             per beacon"
         }
         StepFailure::NotLicensed => "the seat does not hold the licence that structure needs",
         StepFailure::NoStructureRoom => "the seat has no room for another structure",
@@ -4697,6 +4698,18 @@ mod tests {
             i64::from(StepFailure::RETIRED_NOT_OWN),
         ));
         assert!(unknown.contains("code 10"), "{unknown}");
+    }
+
+    /// The one-per-beacon rule is the Resonance Spire's alone, and the words
+    /// say so: a Sensor Spire has no such limit.
+    #[test]
+    fn a_second_spire_is_refused_in_the_resonance_spires_name() {
+        use pharmakos_sim::interpreter::StepFailure;
+        assert_eq!(
+            failure_reason(StepFailure::SpirePresent),
+            "a Resonance Spire already stands or is going up at that beacon: one Resonance Spire \
+             per beacon"
+        );
     }
 
     #[test]

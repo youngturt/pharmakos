@@ -688,6 +688,10 @@ three it did, first at the tick given:
 * `mortar-breaks-wall` at 4612, where a raid that is gathering looks for the way
   its charge would open on decision ticks, not on every tick.
 
+**M7's `sense1d-contract` moved no chain**, and not the determinism chain: no
+seat holds the Sensor Spire's licence, and a chain does not hold the rules hash.
+The nightly and the arena results moved by that hash alone (revision 23).
+
 `expand-east-segment` carries one more thing worth knowing before its chain is
 read. The playbook it seals **does not qualify against either seat's own frozen
 snapshot** on this map: `E0401` for `b_01`, which since S1 names each seat's own
