@@ -801,6 +801,121 @@ fn a_loss_nobody_told_of_moves_neither_score_nor_rank() {
     assert_eq!(recap.1, told.1);
 }
 
+/// The band the next BMI is forecast at is a rank as well: a loss of the seat's
+/// own that nobody told it of, and the fall of the Stakes ahead of it that
+/// nobody saw, move neither it nor the seat's place, in the Push or the recap.
+#[test]
+fn a_fall_nobody_told_of_moves_no_band() {
+    fn forecast(surface: &mut Surface, token: &Token) -> Json {
+        let answer = call(surface, token, "get_economy_forecast", "{}");
+        let told = result(&answer, "get_economy_forecast");
+        told.get("bmi_next_dollars").expect("a forecast").clone()
+    }
+    // Its own, which put it ahead.
+    let (mut surface, scene) = a_cut_off_gun(SHORT_PUSH_MS);
+    let token = seat_token(&mut surface, 0);
+    let ahead = forecast(&mut surface, &token);
+    begin(&mut surface);
+    step(&mut surface, 1);
+    lose_the_post(&mut surface, &scene);
+    assert_eq!(forecast(&mut surface, &token), ahead, "in the Push");
+    to_the_recap(&mut surface);
+    assert_eq!(forecast(&mut surface, &token), ahead, "in the recap");
+    assert!(surface.end_recap().expect("the recap ends"));
+    surface.open_lull().expect("the next Lull");
+    let behind = forecast(&mut surface, &token);
+    assert_ne!(behind, ahead, "the Lull settles it");
+
+    // The other seat's, which put the seat behind.
+    let (from, _) = a_cut_off_gun(SHORT_PUSH_MS);
+    let mut far = Vec::new();
+    let mut scene_of = || {
+        edited_from(&from, SHORT_PUSH_MS, |world| {
+            far = [POST + FAR, POST + FAR + 12, POST + FAR + 24]
+                .map(|d| stake(world, THEM, (d, 0), MandateKind::Build))
+                .to_vec();
+        })
+    };
+    // The same match twice, but for the fall.
+    let mut quiet = scene_of();
+    let mut fallen = scene_of();
+    let tokens = [&mut quiet, &mut fallen].map(|surface| {
+        let token = seat_token(surface, 0);
+        begin(surface);
+        step(surface, 1);
+        token
+    });
+    let [quiet_token, token] = &tokens;
+    let place = placed(&mut fallen, token);
+    assert_eq!(place.1, 2, "three Stakes behind");
+    assert_eq!(forecast(&mut fallen, token), behind);
+    placed(&mut quiet, quiet_token);
+    forecast(&mut quiet, quiet_token);
+    for one in far {
+        strike(&mut fallen, DamageTarget::Beacon(one), THEM, None);
+        step(&mut quiet, 1);
+    }
+    assert_eq!(audited(&fallen).1, 1, "ahead, as the world stands");
+    assert_eq!(placed(&mut fallen, token), place, "in the Push");
+    assert_eq!(forecast(&mut fallen, token), behind, "in the Push");
+    placed(&mut quiet, quiet_token);
+    forecast(&mut quiet, quiet_token);
+    // A tick's own calls.
+    step(&mut fallen, 1);
+    step(&mut quiet, 1);
+    for (method, asked) in [
+        ("get_status", "{}"),
+        ("get_briefing", "{}"),
+        ("get_economy_forecast", "{}"),
+        ("get_map_summary", "{}"),
+        ("list_beacons", "{}"),
+        ("get_beacon", r#"{"beacon_id":"b_00"}"#),
+        ("get_view", "{}"),
+    ] {
+        let told = result(&call(&mut fallen, token, method, asked), method);
+        let without = result(&call(&mut quiet, quiet_token, method, asked), method);
+        assert!(told == without, "{method} moved: {told:?}, not {without:?}");
+    }
+}
+
+/// A wall of the seat's own is its own knowledge, out of touch as in it: no
+/// Build target is anchored in the wall its map draws.
+#[test]
+fn no_target_stands_in_the_seats_own_wall_out_of_touch() {
+    let (surface, scene) = a_cut_off_gun(SHORT_PUSH_MS);
+    let mut wall = [0; 3];
+    let mut surface = edited_from(&surface, SHORT_PUSH_MS, |world| {
+        let [x, y, z] = out(world, POST + 2, 4).map(Fx::floor_voxels);
+        wall = [x, y, z];
+        for z in z..z + 3 {
+            world
+                .request_voxel_edit(VoxelEdit::Set {
+                    at: [x, y, z],
+                    material: Material::wall(ME, false).expect("a wall"),
+                    by: Some(ME),
+                })
+                .expect("the wall is filed");
+        }
+        steps(world, 2);
+    });
+    let [x, y, z] = wall;
+    let world = world_of(&surface);
+    let told = world.column_told(ME, x, y).expect("told of the ground");
+    assert_eq!(i32::from(told.top) + 1, z, "it was told of no wall there");
+    assert!(world.beacons().row_of(scene.post).is_ok(), "b_01 stands");
+    let token = seat_token(&mut surface, 0);
+    let mut ask = |x: i32| {
+        let asked = format!(
+            r#"{{"beacon_id":"b_01","blueprint_id":"sentry","at":{{"x":{x},"y":{y},"z":{z}}}}}"#
+        );
+        call(&mut surface, &token, "compose_build_target", &asked)
+    };
+    let refused = format!("{:?}", ask(x));
+    assert!(refused.contains("a wall stands"), "{refused}");
+    let beside = ask(x + 2);
+    assert!(beside.get("result").is_some(), "{beside:?}");
+}
+
 /// The Lull settles them: the seat knows its own again, and its place among the
 /// others.
 #[test]

@@ -6,11 +6,9 @@
 //!
 //! Spec section 12's Knowledge group, minus the four methods `gateway.proto`
 //! gives no request/response pair. Every one of them reads the **frozen
-//! planning snapshot or the live world through the fog filter** -- with one
-//! exception the design takes on purpose: `get_map_summary`'s features are
-//! unfogged in S1, as targeting's ranking is (decisions-log item 130 (3) (a)),
-//! and each seat-relative field in them is the asking seat's own -- and not
-//! one of them steps anything: `estimate_route` prices its legs through
+//! planning snapshot or the live world through the fog filter**, a seat's
+//! features as it was last told them ([`pharmakos_sim::world::World::known_to`]),
+//! and not one of them steps anything: `estimate_route` prices its legs through
 //! [`crate::routes::RouteAdapter`], which borrows the graph of the asking
 //! seat's own ground and has no `World` in its hand, and it answers only in a Lull
 //! (the owner's "Refuse in a Push", 2026-11-21), its `covering` and `toward`
@@ -1020,7 +1018,9 @@ impl Surface {
     /// * **`bmi_next_dollars`**, in every phase: the BMI at the band the seat
     ///   holds now (`gateway.proto`'s words) -- the sim's `economy::bmi_for`
     ///   at the sim's `economy::ladder_place` over every living seat's held
-    ///   value as the world stands ([`bmi_next`]). It is a prediction, not
+    ///   value ([`bmi_next`]): as the world stands in a Lull, and outside one as
+    ///   the seat was last told it, since its band is a rank (decisions-log item
+    ///   383 (14); [`super::standing::ToldStanding::ladder`]). It is a prediction, not
     ///   what the next settlement will pay: held value counts a structure
     ///   still going up at what it is worth so far, so spending in a Push can
     ///   move the seat's rank before the Ledger reads the ladder. Left
@@ -1101,7 +1101,17 @@ impl Surface {
             // An ended match settles nothing more.
             None
         } else {
-            bmi_next(host.world(), seat)?
+            let world = host.world();
+            let by_report =
+                crate::own::told_by_report(Viewer::Seat(seat), host.runner().phase(), &self.fog);
+            let ladder = if by_report {
+                let untold = self.held.untold_this_push(seat)?;
+                self.told_standing
+                    .ladder(world, &self.last_told, seat, untold)?
+            } else {
+                crate::surface::held_values(world)
+            };
+            bmi_next(world, ladder, seat)?
         };
         if let Some(bmi_next) = next {
             entries.push((
@@ -5411,9 +5421,9 @@ pub(super) enum Unpriced {
 
 /// The BMI at the band `seat` holds now: the sim's
 /// [`pharmakos_sim::economy::bmi_for`] at the sim's
-/// [`pharmakos_sim::economy::ladder_place`] over each living seat's held value
-/// as the world stands ([`crate::surface::held_values`]), the ladder the Ledger
-/// reads when it settles. A prediction: the ladder can move before the next
+/// [`pharmakos_sim::economy::ladder_place`] over `held`, each living seat's held
+/// value by seat index: as the world stands, the ladder the Ledger reads when it
+/// settles, or as the seat was last told it. A prediction: the ladder can move before the next
 /// settlement ([`Surface::get_economy_forecast`] says how). `None` for a seat
 /// out of the match, which is off the ladder and is paid nothing.
 ///
@@ -5421,8 +5431,11 @@ pub(super) enum Unpriced {
 ///
 /// [`crate::error::Code::Internal`] when the seat table does not hold the
 /// seat, or the sim's ladder read refuses a seat in the match.
-fn bmi_next(world: &pharmakos_sim::world::World, seat: SeatId) -> Result<Option<Money>, Error> {
-    let held = crate::surface::held_values(world);
+fn bmi_next(
+    world: &pharmakos_sim::world::World,
+    held: Vec<(SeatId, Option<Money>)>,
+    seat: SeatId,
+) -> Result<Option<Money>, Error> {
     let index = held
         .iter()
         .position(|(held, _)| *held == seat)

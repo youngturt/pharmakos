@@ -5150,8 +5150,8 @@ impl Surface {
     /// `covered_by`, the seat's own living beacon whose sphere holds the
     /// feature, the lowest when several do, as `b_NN` (decisions-log item
     /// 131 (4) (d): two of the verifier's three targeting lints read the last
-    /// two). The feature list is unfogged in S1, as targeting's ranking and
-    /// `get_map_summary.features` are (item 130 (3) (a)); `covered_by` names
+    /// two). Each is open or lost as the seat was last told, as targeting's
+    /// ranking and `get_map_summary.features` have it; `covered_by` names
     /// only the seat's own beacons, so another seat's coverage is in nobody's
     /// view. From M7's `sense2b` each carries the height its seat believes it
     /// stands at ([`believed_height`]), which `W0723` reads for a gun raised

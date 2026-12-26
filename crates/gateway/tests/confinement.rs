@@ -219,6 +219,17 @@ const SIM_FIXTURES: &[(&str, &str)] = &[
     ),
     ("scan_directly", "a Stake is scanned on site, by a visit"),
     ("set_kin_tag_directly", "a machine's mark is its beacon's"),
+    (
+        "compare_ground_directly",
+        "a seat's ground is compared as its sensors look",
+    ),
+    ("look_at_ground_directly", "ground is seen by a sensor"),
+    ("tell_ground_directly", "ground is told by a report"),
+    ("know_ground_directly", "ground is told by a report"),
+    (
+        "know_buildings_directly",
+        "a building is told of by a report",
+    ),
 ];
 
 /// Wildcard addresses: the half of "localhost only" a type cannot enforce.
@@ -3277,6 +3288,39 @@ fn the_fallback_scan_finds_what_it_looks_for() {
         found.iter().any(|(file, _)| file == "sha1.rs"),
         "the fallback scan no longer sees sha1.rs' kept read"
     );
+}
+
+/// Every fixture the sim offers is on the list of each crate that must not call
+/// one: a new `_directly` that a list lacks could be called from shipped code
+/// unseen (M7's `sense1c-reads`).
+#[test]
+fn every_sim_fixture_is_on_each_crates_list() {
+    let mut fixtures: Vec<String> = Vec::new();
+    for path in sources_of("sim") {
+        let source = std::fs::read_to_string(&path).expect("a source file reads");
+        fixtures.extend(source.lines().filter_map(|line| {
+            let (name, _) = line.trim().strip_prefix("pub fn ")?.split_once('(')?;
+            name.ends_with("_directly").then(|| name.to_owned())
+        }));
+    }
+    assert!(
+        fixtures
+            .iter()
+            .any(|name| name == "know_buildings_directly"),
+        "the scan no longer sees the sim's fixtures: {fixtures:?}"
+    );
+    for krate in ["gateway", "gamectl", "operator"] {
+        let list = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(krate)
+            .join("tests/confinement.rs");
+        let list = std::fs::read_to_string(&list).expect("a confinement test reads");
+        let missing: Vec<&String> = fixtures
+            .iter()
+            .filter(|name| !list.contains(&format!("\"{name}\"")))
+            .collect();
+        assert!(missing.is_empty(), "{krate}'s list lacks {missing:?}");
+    }
 }
 
 #[test]

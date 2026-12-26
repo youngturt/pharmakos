@@ -82,8 +82,7 @@
 //! target is written into, which for a beacon not yet placed (`place_beacon`)
 //! is centred at its site and may reach past every sphere the seat holds,
 //! and the structure tests inside it read the whole footprint, whose columns
-//! may lie just outside it. S1 is unfogged (item 108 (1)); S3's fog work
-//! bases these reads on the seat's knowledge.
+//! may lie just outside it. They read the buildings the seat knows of.
 //! [`Land::on_column`] cannot be that first test, because it picks a free
 //! column by reading structures. Inside the sphere the structure tests follow
 //! and answer `illegal_site`.

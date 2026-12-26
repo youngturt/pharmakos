@@ -727,8 +727,8 @@ pub enum NoPointAnchor {
 /// `compose_build_target` (S4's slice 1; decisions-log item 243), a planning
 /// read in a Lull, so the anchor it answers is judged by the checks the
 /// mandate applies, and what the seat was not told of is the Push's to find.
-/// It reads the seat's ground and the beacon and structure tables, and steps
-/// nothing.
+/// It reads the seat's ground, its own walls and the beacon and structure
+/// tables, and steps nothing.
 ///
 /// # Errors
 ///
@@ -754,13 +754,21 @@ pub fn point_anchor(
     if own_building_on(world, seat, x, y) {
         return Err(NoPointAnchor::OwnBuilding);
     }
-    if crate::voxels::Material::from_raw(told.material)
-        .wall_of()
-        .is_some()
-    {
+    let told_a_wall = crate::voxels::Material::from_raw(told.material).wall_of();
+    if told_a_wall.is_some() || own_wall_on(world, seat, x, y) {
         return Err(NoPointAnchor::Walled);
     }
     over(told.top).ok_or(NoPointAnchor::NoGround)
+}
+
+/// Whether a wall of `seat`'s own stands on the column `(x, y)`: its own
+/// knowledge, as its map draws it, wherever the wall is and whether or not a
+/// sensor in touch has looked at it since.
+fn own_wall_on(world: &World, seat: SeatId, x: i32, y: i32) -> bool {
+    ground_top(world, x, y)
+        .and_then(|z| world.voxels().get([x, y, z]))
+        .and_then(crate::voxels::Material::wall_of)
+        .is_some_and(|(owner, _)| owner == seat)
 }
 
 /// Whether a point Build target of `seat`'s still to be bought -- any

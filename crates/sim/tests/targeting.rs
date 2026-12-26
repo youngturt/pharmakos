@@ -2556,6 +2556,52 @@ fn a_site_built_on_unseen_is_chosen_and_refused_on_arrival() {
     assert_ne!(site_of(&mut built_on(true)), site, "told of it");
 }
 
+/// A ruin is nobody's and no look keeps one: a seat knows of it while a sensor
+/// in touch sees it, and not before.
+#[test]
+fn a_ruin_is_known_of_only_while_it_is_seen() {
+    let seat = SeatId::new(SEAT);
+    let mut world = world_at(SEED, 2, &[180_000]);
+    let core = *world.beacons().positions().get(1).expect("seat 1's core");
+    let [x, y] = column_of(core);
+    let post = world.standing_point([x, y - 12, 0]);
+    let column = [x, y - 16];
+    let at = world.standing_point([column[0], column[1], 0]);
+    let home = world
+        .place_beacon_directly(SeatId::new(1), post, MandateKind::Build, PRIORITY_NORMAL)
+        .expect("room for a Stake");
+    let left = world
+        .raise_structure(SeatId::new(1), home, StructureKind::Generator, at)
+        .expect("room for a Generator");
+    let mut runner = open(world, COVER);
+    runner
+        .world_mut()
+        .request_damage(DamageOrder {
+            target: DamageTarget::Beacon(home),
+            amount: pharmakos_sim::math::quantity::Damage::new(i64::from(i32::MAX))
+                .expect("a positive amount"),
+            by: SeatId::NEUTRAL,
+            source: None,
+        })
+        .expect("the damage queue took the order");
+    play(&mut runner, 3, |_, _| {});
+    let known = |runner: &Runner| {
+        let known = runner.world().known_to(seat);
+        known.buildings().iter().any(|one| one.column == column)
+    };
+    let structures = runner.world().structures();
+    let row = structures.row_of(left).expect("it stands").index();
+    let owner = structures.seats().get(row);
+    assert_eq!(owner, Some(&SeatId::NEUTRAL.raw()), "a ruin");
+    assert!(!known(&runner), "nobody saw it");
+    let world = runner.world_mut();
+    let commander = world.commander_of(seat).expect("a commander");
+    let beside = world.standing_point([x, y - 20, 0]);
+    assert!(world.place_unit_directly(commander, beside));
+    play(&mut runner, 2, |_, _| {});
+    assert!(known(&runner), "its commander sees it");
+}
+
 #[test]
 fn a_commander_afield_does_not_know_what_its_seat_was_told_since() {
     let world = world_at(SEED, 2, &[180_000]);

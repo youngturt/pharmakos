@@ -1787,7 +1787,8 @@ pub struct GetEconomyForecastResponse {
     #[prost(int32, tag="4")]
     pub headroom_kw_now: i32,
     /// The BMI the seat would be credited at the next settlement, at the band
-    /// it holds now, whole $ (decisions-log item 128, S1's plan's decision 12;
+    /// it holds now, or outside a Lull was last told it holds, whole $
+    /// (decisions-log items 128 and 383 (14), S1's plan's decision 12;
     /// the register's S1-46): a prediction, since held value counts a structure
     /// still going up at its worth so far and spending in a Push can move the
     /// rank (item 135 (2) (g)). Absent for a seat out of the match, which is off
@@ -5288,19 +5289,19 @@ pub enum Method {
     NewRule = 62,
     /// "compose_wall_box" — a wall's Build target from two map clicks: the box
     /// over the two corners' columns, its top the rules' minimum wall height over
-    /// the frozen ground, judged by the sim's own wall check against the beacon's
-    /// sphere (S3's `fixq`). PHASE_CLOSED outside a Lull: it reads the frozen
-    /// planning world, the true ground (fog over terrain is S4's), and steps
-    /// nothing (AGENTS.md section 3 rule 2). The calling seat's own beacons only.
+    /// the ground as the seat was last told it, judged by the sim's own wall
+    /// check against the beacon's sphere (S3's `fixq`). PHASE_CLOSED outside a
+    /// Lull: it reads the frozen planning world, and steps nothing (AGENTS.md
+    /// section 3 rule 2). The calling seat's own beacons only.
     ComposeWallBox = 63,
     /// "compose_build_target" — a Build target for a blueprint that stands on
     /// one column, from one map click: its anchor is the voxel over that
-    /// column's ground under any wall, judged by the sim's own check against the
+    /// column's ground as the seat was last told it, judged by the sim's own check against the
     /// beacon's sphere (S4's slice 1). A seat that does not
     /// draw the map, the built-in operator or an agent's, names a target on the
     /// ground through it. PHASE_CLOSED outside a Lull, as compose_wall_box is and
-    /// for its reasons: it reads the frozen planning world, the true ground, and
-    /// steps nothing (AGENTS.md section 3 rule 2). The calling seat's own beacons
+    /// for its reasons: it reads that ground and the seat's own walls, and steps
+    /// nothing (AGENTS.md section 3 rule 2). The calling seat's own beacons
     /// only.
     ComposeBuildTarget = 64,
     /// "compose_recycle_structure" — the visit that recycles one of the calling

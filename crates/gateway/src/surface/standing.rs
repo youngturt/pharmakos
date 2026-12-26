@@ -15,7 +15,8 @@
 //! * what it destroyed, but for the kills of this Push it was not told of.
 //!
 //! Its rank is that line's place among the other seats' as the Push opened, the
-//! last the seat was told of them. A seat that is out is on no standing, which
+//! last the seat was told of them, and so is its band on the BMI's ladder
+//! ([`ToldStanding::ladder`]). A seat that is out is on no standing, which
 //! everybody is told as it happens.
 //!
 //! Derived from the world tick by tick, never hashed and never saved, as
@@ -144,21 +145,7 @@ impl ToldStanding {
         let lines = final_audit(world)
             .lines
             .iter()
-            .map(|now| {
-                if now.seat == seat {
-                    return Ok(own);
-                }
-                self.opened
-                    .iter()
-                    .find(|line| line.seat == now.seat)
-                    .copied()
-                    .ok_or_else(|| {
-                        Error::internal(said!(
-                            "seat {} is audited and was not as the Push opened",
-                            now.seat.raw()
-                        ))
-                    })
-            })
+            .map(|now| self.told_of(now.seat, &own))
             .collect::<Result<Vec<AuditLine>, Error>>()?;
         let told = FinalAudit {
             lines,
@@ -166,6 +153,48 @@ impl ToldStanding {
             winners: Vec::new(),
         };
         Ok((own, told))
+    }
+
+    /// Every seat's held value as `seat` was last told it, by seat index and
+    /// `None` for a seat out of the match: the BMI's ladder, as
+    /// [`crate::surface::held_values`] reads it off the world.
+    ///
+    /// # Errors
+    ///
+    /// As [`ToldStanding::audit`].
+    pub(crate) fn ladder(
+        &self,
+        world: &World,
+        last_told: &LastTold,
+        seat: SeatId,
+        untold: Credits,
+    ) -> Result<Vec<(SeatId, Option<Money>)>, Error> {
+        let own = self.line(world, last_told, seat, untold)?;
+        crate::surface::held_values(world)
+            .into_iter()
+            .map(|(other, held)| match held {
+                None => Ok((other, None)),
+                Some(_) => Ok((other, Some(self.told_of(other, &own)?.held))),
+            })
+            .collect()
+    }
+
+    /// What the seat whose line is `own` was last told of `seat`'s: its own, or
+    /// the other's as the Push opened.
+    fn told_of(&self, seat: SeatId, own: &AuditLine) -> Result<AuditLine, Error> {
+        if seat == own.seat {
+            return Ok(*own);
+        }
+        self.opened
+            .iter()
+            .find(|line| line.seat == seat)
+            .copied()
+            .ok_or_else(|| {
+                Error::internal(said!(
+                    "seat {} is audited and was not as the Push opened",
+                    seat.raw()
+                ))
+            })
     }
 }
 
