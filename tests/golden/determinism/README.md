@@ -238,6 +238,13 @@ which a core's mining drone digs its first column and learns it: a drone's own
 word of the ground is hashed. The walks part from there, for a route is asked of
 the seat's ground at the fog price and not of the true ground.
 
+## What moved it (M7's `sense1c-reads`)
+
+**Which vents and seams each commander last heard were open is hashed**
+(`docs/design/targeting.md`, "What a read knows"), from the Push's opening, so the
+chain differs from tick 1. The match did not move: with that block and the told
+studies' left out of the hash, the chain before it holds to the last tick.
+
 ## What a diff means
 
 **The sim's behaviour changed.** That is all it can mean: the chain is a pure

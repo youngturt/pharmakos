@@ -51,10 +51,10 @@
       "beginner": "This playbook asks for more than a seal can hold. The game would refuse it when you submit, so it is refused here first."
     }
   ],
-  "report_hash": "RUOatnmAUOc=",
+  "report_hash": "R4vB3f7PQm4=",
   "rules_hash": "ew5zBKM5nac=",
   "plan_fingerprint": "S+n2E2CiFZg=",
-  "verifier_version": "0.1.0-s4.20",
+  "verifier_version": "0.1.0-s4.21",
   "size_units": 2,
   "size_budget": 128
 }

@@ -1835,8 +1835,8 @@ W0703  WARNING  schedule, conflicts and staleness  raised at: none at the skelet
   An enemy beacon is named only as an Attack target, where its age is checked.
 
 W0704  WARNING  schedule, conflicts and staleness  raised at: lint
-  {what} matches nothing on the map right now: {why}.
-  Unless the map changes before this step starts, it finds nothing and fails.
+  {what} matches nothing you know of right now: {why}.
+  Unless you learn of one before this step starts, it finds nothing and fails.
 
 W0705  WARNING  schedule, conflicts and staleness  raised at: lint
   an earlier step places a beacon, so {what} may read differently when this step starts than it does now.
@@ -1851,11 +1851,11 @@ W0707  WARNING  schedule, conflicts and staleness  raised at: estimate
   The game could not check this route's timing. That is a fault in the game, not in the playbook.
 
 W0708  WARNING  schedule, conflicts and staleness  raised at: semantics
-  {what}, and the reach window is {max} ms; with no seat named, the Attack hunts the enemy commander seen within it nearest its staging point when its force is ready to launch, and the force waits until there is one.
+  {what}, and the reach window is {max} ms; with no seat named, the Attack hunts, of the enemy commanders seen within it, the one its force walks to soonest from its staging point when it is ready to launch, and the force waits until there is one.
   This Attack beacon's raiders wait until your side has recently seen an enemy commander, then hunt the nearest one. Scouts help them find one sooner.
 
 W0709  WARNING  schedule, conflicts and staleness  raised at: semantics
-  {what}; the Attack raids the enemy beacon the seat knows of nearest its staging point when its force is ready to launch, and the force waits until there is one.
+  {what}; the Attack raids, of the enemy beacons the seat knows of, the one its force walks to soonest from its staging point when it is ready to launch, and the force waits until there is one.
   This Attack beacon's raiders wait until your side has seen an enemy beacon, then raid the nearest one it knows of. Scouts help them find one sooner.
 
 W0710  WARNING  schedule, conflicts and staleness  raised at: lint

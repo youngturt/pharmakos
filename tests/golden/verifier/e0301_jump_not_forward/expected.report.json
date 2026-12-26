@@ -12,10 +12,10 @@
       "beginner": "A jump can send the commander onward, never back. That is part of why a playbook always finishes."
     }
   ],
-  "report_hash": "oaJT/oS50/c=",
+  "report_hash": "A6UiKUWeyDg=",
   "rules_hash": "ew5zBKM5nac=",
   "plan_fingerprint": "+CZhrpMRCPw=",
-  "verifier_version": "0.1.0-s4.20",
+  "verifier_version": "0.1.0-s4.21",
   "size_units": 1,
   "size_budget": 128
 }

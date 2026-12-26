@@ -809,11 +809,12 @@ fn easy_is_first_told_of_an_enemy_stake_in_the_round_pinned() {
 }
 
 /// [`easy_is_first_told_of_an_enemy_stake_in_the_round_pinned`]'s rounds, by
-/// seed: round 5 on `0x0102030405060708` (4 until M7's `sense1c-walk`, from
-/// which units walk by the ground their seat knows), and on `0x00000000ca5caded`, the
-/// fixture file's own seed, no round of the six. Easy's two scouts live to
-/// the last Lull on both.
-const TOLD: (Option<u32>, Option<u32>) = (Some(5), None);
+/// seed: round 3 on `0x0102030405060708` (4 until M7's `sense1c-walk`, from
+/// which units walk by the ground their seat knows, and 5 until its
+/// `sense1c-reads`, from which a scout scans the cell it walks to soonest), and
+/// on `0x00000000ca5caded`, the fixture file's own seed, no round of the six.
+/// Easy's two scouts live to the last Lull on both.
+const TOLD: (Option<u32>, Option<u32>) = (Some(3), None);
 
 /// Easy's memo ([`pharmakos_operator::easy::Played::why`]) in a Lull that
 /// opens with scouts of its own still out, as a golden

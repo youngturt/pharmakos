@@ -54,10 +54,10 @@
       "beginner": "Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the gun reads it."
     }
   ],
-  "report_hash": "D+iV0blS/8s=",
+  "report_hash": "fadJkGJF7jw=",
   "rules_hash": "ew5zBKM5nac=",
   "plan_fingerprint": "sFqrXaosrs0=",
-  "verifier_version": "0.1.0-s4.20",
+  "verifier_version": "0.1.0-s4.21",
   "size_units": 2,
   "size_budget": 128
 }

@@ -1630,6 +1630,9 @@ fn duel_evidence(seat0: BuildSettings) -> (Vec<u64>, Vec<pharmakos_sim::Event>) 
 /// Re-blessed by M7's `sense1b3-news`: a look keeps its unit's kind, which is
 /// hashed; the hash moved and the duel did not (with the kind left out, the
 /// old values hold).
+/// Re-blessed by M7's `sense1c-reads`: which vents and seams each commander last
+/// heard were open is hashed; the hash moved and the duel did not (with the block
+/// left out, the old values hold).
 fn pinned_around(
     chain: &[u64],
     events: &[pharmakos_sim::Event],
@@ -1685,12 +1688,12 @@ fn a_mortar_duel_repairs_and_salvages() {
             &[EventKind::ShellLanded, EventKind::AssetRepaired]
         ),
         vec![
-            (120, 0x965f_cac3_1257_6fb1),
-            (121, 0xb89e_145d_0d86_372a),
-            (122, 0x14ba_83d6_d123_c224),
-            (181, 0x0ccf_4b87_6541_4f98),
-            (182, 0x44f5_5d9c_2406_7488),
-            (183, 0xcd17_3768_e895_4232)
+            (120, 0xe514_881b_af34_69dc),
+            (121, 0x9380_200e_9df8_eb8e),
+            (122, 0x4c3b_5406_faa5_8a68),
+            (181, 0x46c2_3827_dfd9_4c87),
+            (182, 0x7ac0_5884_82f1_0d2b),
+            (183, 0x969b_b79f_d83b_1455)
         ],
         "the duel's chain at its first shell and its first repair"
     );
@@ -1717,12 +1720,12 @@ fn a_mortar_duel_refills_its_craters() {
             &[EventKind::ShellLanded, EventKind::GroundRefilled]
         ),
         vec![
-            (120, 0x9e43_06fa_d256_386d),
-            (121, 0x0a5d_e2ec_2fbb_24cb),
-            (122, 0xb608_b23b_46af_ed63),
-            (141, 0xbded_470d_749f_089d),
-            (142, 0xc38a_cc56_6ab3_9cb1),
-            (143, 0x5aea_8672_61af_4f09)
+            (120, 0xa9c9_3baf_5ef0_e404),
+            (121, 0x7ef9_3ce0_3138_37e6),
+            (122, 0x6650_7b6b_79d1_48c6),
+            (141, 0xb319_ab47_cee1_d0de),
+            (142, 0x9fe1_acbe_718b_9c46),
+            (143, 0x4694_a14a_86ab_eb6e)
         ],
         "the duel's chain at its first shell and its first refill"
     );

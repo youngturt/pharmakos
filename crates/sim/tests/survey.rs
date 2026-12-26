@@ -525,8 +525,10 @@ const RENEWAL_TICK: u32 = 3_961;
 /// `sense1c-ground`: the seats' ground, the cells they saw and what the scout
 /// carries are hashed; the tick did not move. Re-blessed by M7's
 /// `sense1c-walk`: units walk by the ground their seat knows, round what it has
-/// never seen where that is cheaper; the tick did not move.
-const RENEWAL_HASH: u64 = 0x9e3e_4da5_d211_6fd5;
+/// never seen where that is cheaper; the tick did not move. Re-blessed by M7's
+/// `sense1c-reads`: which vents and seams each commander last heard were open is
+/// hashed; the tick did not move.
+const RENEWAL_HASH: u64 = 0x1421_67d9_dbd6_91aa;
 
 /// Fix pass 1, C1 (AGENTS.md section 4.8, the second place): a save and a
 /// restore with both of snapshot 16's columns filled. A Survey scout has

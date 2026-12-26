@@ -5,17 +5,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # `scenarios/` — what the scenario runner asserts on
 
-**`sealed-replay` is a chain this harness did not produce** (decisions-log item
-232). It is the chain a match played through the external seat wrote to its own
-`replay/` folder, committed unchanged, and the scenario replays that match from
-both seats' sealed files. It seats no operator, so it moves with the seed, the
-committed sealed files, the rules and the sim, and not with `crates/operator`
-or `library/`. A diff there means a replay of a kept match has parted from the
-match: say which rule moved it, as for every chain here. A re-bless also
-retires the claim that this is the match's chain, because it is then this
-harness's: the pull request that moves it either plays the match again through
-the external seat and commits that match's sealed files and chain, or changes
-the scenario's note and this paragraph to say the chain is the harness's own.
+**`sealed-replay` replays a kept match** (decisions-log item 232): one played
+through the external seat, from both seats' sealed files. Its chain was the one
+the match wrote to its own `replay/` folder, and is this harness's own since S4's
+rules moved it. It seats no operator, so it moves with the seed, the committed
+sealed files, the rules and the sim, and not with `crates/operator` or
+`library/`. Say which rule moved it, as for every chain here.
 
 **Filled by T11** (the first full-segment hash chain) and T15 (the runner);
 T18b added `against-easy` and T20 the demo scenario, `against-easy-three-rounds`:
@@ -677,6 +672,21 @@ Stake cut off from its core is handed the ground that Stake learnt (section 5).
   core, is recycled and its two drones leave with the ground it learnt. The charge
   is bought as the force gathers rather than at its launch, and the mortar shells
   on until the core hears that the raid is over.
+
+**M7's `sense1c-reads` moved every chain here, and the determinism chain, from
+tick 1.** The rule: which vents and seams each seat's commander last heard were
+open is hashed, and so is each Stake's study as its seat was last told it
+(`docs/design/targeting.md`, "What a read knows"). With those two blocks left out
+28 of the 31 chains hold, so in those the hash moved and the match did not. In
+three it did, first at the tick given:
+
+* `survey-keeps-a-core-fresh` at 401 and `against-easy-three-rounds` at 2581,
+  where a scout takes the cell it walks to soonest and not the nearest by the
+  line. The first one's events log moved with it: a refresh comes in round 2 and
+  two in round 3, and the area is reported surveyed at 25041, where it was not
+  before.
+* `mortar-breaks-wall` at 4612, where a raid that is gathering looks for the way
+  its charge would open on decision ticks, not on every tick.
 
 `expand-east-segment` carries one more thing worth knowing before its chain is
 read. The playbook it seals **does not qualify against either seat's own frozen
