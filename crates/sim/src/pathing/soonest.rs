@@ -13,17 +13,19 @@
 //! The walk a unit is served is that way with its corners cut
 //! ([`crate::pathing::route`], "Smoothing can only remove cost"), so it costs
 //! less than the way ranks at by no more than [`slack`]. Over ground the seat
-//! has not seen it may cost a little more, since the search prices an edge by
-//! its two ends and the walk by the step: by no more than one cluster's
-//! crossing. Where another place's walk may cost less than the first's, the
+//! has not seen it may cost more, since the search prices an edge by its two ends
+//! and the walk by the step, and an edge whose ends are seen may be walked round
+//! by seen ground: never more than the way's price at the fog price again
+//! ([`crate::pathing::estimate::FogPrice::most`]). Where another place's walk may cost less than the first's, the
 //! walks themselves are priced and decide; where none may, none is priced. So
 //! the answer is the place whose served walk costs least, ties to the lowest
 //! key.
 //!
 //! **Under a surcharge a rank bounds nothing**: the search charges an edge
-//! whole where either end lies in a zone, and a walk pays by the step. There
-//! only the straight line bounds a walk, and every place whose line may beat the
-//! best walk is priced.
+//! whole where either end lies in a zone, and a walk pays by the step. There a
+//! walk costs at least what it would with nothing to pay, so a search of the
+//! ground alone, with neither surcharge nor fog price, says the least each may
+//! cost, and every place whose least may beat the best walk is priced.
 //!
 //! [`take_soonest`] asks one question of a list, and its search stops at the
 //! answer. [`settle_ways`] finds the way to every place, for a caller that asks
@@ -54,6 +56,9 @@ pub(crate) struct Place {
     price: i32,
     /// What that way ranks at.
     rank: i32,
+    /// The least a walk to it costs over the ground alone, where the walker pays
+    /// a surcharge.
+    floor: i32,
     /// Whether no better way is left to find.
     settled: bool,
     /// What the served walk to it costs, once priced.
@@ -64,8 +69,10 @@ pub(crate) struct Place {
 const UNFOUND: i32 = i32::MAX;
 
 /// The most a way's rank lies over its served walk's cost, under no surcharge:
-/// a corner cut saves less than an eighth of a way, and `crossing`, the cost of
-/// one cluster's edge, for the bend to the first transition and from the last.
+/// an eighth of the way for its corners cut, and `crossing`, the cost of one
+/// cluster's edge, for the bend to the first transition and from the last.
+/// Measured and not derived: over 140,000 ways on generated, cratered and walled
+/// ground the most was an eighth and a third of `crossing`.
 /// `a_way_ranks_within_its_slack_of_the_walk` below holds it.
 const fn slack(rank: i32, crossing: i32) -> i32 {
     // A rank is a sum of positive steps.
@@ -117,6 +124,7 @@ impl Scratch {
                 node,
                 price: UNFOUND,
                 rank: UNFOUND,
+                floor: 0,
                 settled: false,
                 walk: None,
             });
@@ -162,6 +170,14 @@ pub(crate) fn settle_ways(
     scratch: &mut Scratch,
     start: Node,
 ) {
+    if !surcharge.is_none() {
+        let bare = Graph::clear(graph.surface, graph.clusters);
+        find_ways(&bare, Surcharge::NONE, scratch, start, Until::Every);
+        let crossing = crossing(graph);
+        for place in &mut scratch.places {
+            place.floor = place.rank.saturating_sub(slack(place.rank, crossing));
+        }
+    }
     find_ways(graph, surcharge, scratch, start, Until::Every);
 }
 
@@ -208,26 +224,26 @@ fn closest(
         .places
         .iter()
         .filter(asked)
-        .map(|place| (place.rank, place.key))
+        .map(|place| (place.rank, place.key, place.price))
         .min()
     else {
         return Ok(None);
     };
-    // The least a place's walk may cost: by the line, and by the way found where
-    // its rank bounds it.
+    // The least a place's walk may cost: by the line, and by the way found, or
+    // under a surcharge by the way over the ground alone.
     let least = |place: &Place| {
         let line = graph.surface.heuristic(start, place.node);
         if surcharge.is_none() {
             line.max(place.rank.saturating_sub(slack(place.rank, crossing)))
         } else {
-            line
+            line.max(place.floor)
         }
     };
     let index_of = |scratch: &Scratch, key: u64| scratch.places.iter().position(|p| p.key == key);
-    let (first_rank, first_key) = first;
+    let (_, first_key, first_price) = first;
     scratch.visits.add(scratch.places.len());
     // The most the first's walk may cost.
-    let most = first_rank.saturating_add(crossing);
+    let most = graph.price.most(first_price);
     let rivalled = scratch.places.iter().filter(asked).any(|place| {
         place.key != first_key
             && (!surcharge.is_none() || (least(place), place.key) < (most, first_key))
@@ -377,7 +393,7 @@ struct Search<'a> {
     left: usize,
     /// The least price of a place found and not settled.
     due: i32,
-    /// The least rank of a place settled.
+    /// The least that the walk to a place settled is sure to cost no more than.
     best: i32,
 }
 
@@ -401,9 +417,7 @@ impl Search<'_> {
             return self.left == 0;
         }
         let rank = self.graph.price.least(price);
-        self.best != UNFOUND
-            && rank.saturating_sub(slack(rank, self.crossing))
-                > self.best.saturating_add(self.crossing)
+        self.best != UNFOUND && rank.saturating_sub(slack(rank, self.crossing)) > self.best
     }
 
     /// Settle every place found at `price` or less.
@@ -417,7 +431,7 @@ impl Search<'_> {
             if place.price <= price {
                 place.settled = true;
                 self.left = self.left.saturating_sub(1);
-                self.best = self.best.min(place.rank);
+                self.best = self.best.min(self.graph.price.most(place.price));
             } else {
                 self.due = self.due.min(place.price);
             }
@@ -537,9 +551,11 @@ fn plus((price, rank): (i32, i32), (more, by): (i32, i32)) -> (i32, i32) {
 mod tests {
     use super::*;
     use crate::math::fixed::{Fx, Sq};
-    use crate::pathing::route::Zone;
+    use crate::pathing::estimate::{Fog, FogPrice};
+    use crate::pathing::route::{Zone, ZoneMask};
+    use crate::pathing::surface::Surface;
     use crate::runner::MatchSettings;
-    use crate::tables::SeatId;
+    use crate::tables::{ColumnBox, SeatId};
     use crate::{RulesTable, World, WorldConfig};
     use std::path::Path;
 
@@ -574,11 +590,22 @@ mod tests {
         world: &World,
         rounds: usize,
         surcharge: Surcharge<'_>,
-        mut check: impl FnMut(&Graph<'_>, &mut Scratch, Node, &[(Node, i64)]),
+        check: impl FnMut(&Graph<'_>, &mut Scratch, Node, &[(Node, i64)]),
     ) {
         let Some((graph, mut scratch)) = world.graph(SEAT).zip(world.new_scratch()) else {
             panic!("seat 0's graph and a scratch for it");
         };
+        asked_over(&graph, &mut scratch, rounds, surcharge, check);
+    }
+
+    /// [`asked`], over `graph`.
+    fn asked_over(
+        graph: &Graph<'_>,
+        scratch: &mut Scratch,
+        rounds: usize,
+        surcharge: Surcharge<'_>,
+        mut check: impl FnMut(&Graph<'_>, &mut Scratch, Node, &[(Node, i64)]),
+    ) {
         let mut dice: u64 = 0x9E37_79B9;
         let mut column = |from: Option<Node>| loop {
             dice ^= dice << 13;
@@ -598,12 +625,212 @@ mod tests {
                 .map(|_| {
                     let node = column(Some(start));
                     let ends = (start, node);
-                    let walk = walk_cost_charged(&graph, &mut scratch, ends, surcharge);
+                    let walk = walk_cost_charged(graph, scratch, ends, surcharge);
                     let walk = walk.unwrap_or_else(|error| panic!("{ends:?}: {error:?}"));
                     (node, walk.clear)
                 })
                 .collect();
-            check(&graph, &mut scratch, start, &places);
+            check(graph, scratch, start, &places);
+        }
+    }
+
+    /// What a seat has not seen of a map its scouts crossed: every column but
+    /// those within eight of a few straight walks.
+    fn scouted(surface: &Surface) -> Vec<bool> {
+        let [width, height, _] = surface.size();
+        let mut unseen: Vec<bool> = (0..surface.node_count()).map(|_| true).collect();
+        for (at, step) in [
+            ([20, 40], [3, 1]),
+            ([360, 30], [-2, 3]),
+            ([190, 370], [1, -3]),
+            ([30, 300], [3, -1]),
+            ([200, 190], [0, 3]),
+        ] {
+            for pace in 0..110 {
+                let [x, y] = [at[0] + step[0] * pace, at[1] + step[1] * pace];
+                for (dx, dy) in (-8..=8).flat_map(|dx| (-8..=8).map(move |dy| (dx, dy))) {
+                    let [x, y] = [x + dx, y + dy];
+                    if (0..width).contains(&x)
+                        && (0..height).contains(&y)
+                        && let Some(node) = surface.node_of(x, y)
+                        && let Some(column) = unseen.get_mut(crate::math::index::row(node))
+                    {
+                        *column = false;
+                    }
+                }
+            }
+        }
+        unseen
+    }
+
+    /// Over ground a seat has seen in strips the answer is still the place whose
+    /// served walk costs least, and each walk lies within its bounds.
+    #[test]
+    fn a_scouted_patchwork_moves_no_answer() {
+        for seed in [20, 99, 1234] {
+            let world = world_on(seed, true);
+            let Some((told, mut scratch)) = world.graph(SEAT).zip(world.new_scratch()) else {
+                panic!("seat 0's graph and a scratch for it");
+            };
+            let unseen = scouted(told.surface);
+            let graph = Graph {
+                price: FogPrice::of_rules(Fog::Unknown(&unseen), world.rules()),
+                ..told
+            };
+            let zones = threats([(70, 128), (180, 90), (128, 190)]);
+            for surcharge in [Surcharge::NONE, Surcharge::new(&zones, 4)] {
+                asked_over(
+                    &graph,
+                    &mut scratch,
+                    45,
+                    surcharge,
+                    |graph, scratch, start, places| {
+                        list(graph, scratch, start, places);
+                        settle_ways(graph, surcharge, scratch, start);
+                        for place in &scratch.places {
+                            let walk = walk_of(places, place.tag);
+                            let least = place.rank - slack(place.rank, crossing(graph));
+                            let least = if surcharge.is_none() {
+                                least
+                            } else {
+                                place.floor
+                            };
+                            assert!(i64::from(least) <= walk, "{least} for {walk}");
+                            let most = graph.price.most(place.price);
+                            let bounded = !surcharge.is_none() || walk <= i64::from(most);
+                            assert!(bounded, "{most} for {walk}");
+                        }
+                        let found = settled_soonest(graph, surcharge, scratch, start, |_| true);
+                        assert_eq!(found, least_of(places, |_| true), "from {start}");
+                        if surcharge.is_none() {
+                            list(graph, scratch, start, places);
+                            assert_eq!(take_soonest(graph, scratch, start), found);
+                        }
+                    },
+                );
+            }
+        }
+    }
+
+    /// Clusters of one map strung on one winding way, each walled but for a gap to
+    /// the next, the first [`HALF`] of them unseen but for the gaps and a way
+    /// round beside each.
+    fn winding(surface: &mut Surface, size: i32) -> (Vec<[i32; 2]>, Vec<bool>) {
+        let [width, height, _] = surface.size();
+        let [across, down] = [width, height].map(|side| side.div_euclid(size));
+        let middle = size.div_euclid(2);
+        let string: Vec<[i32; 2]> = (0..down)
+            .flat_map(|y| {
+                (0..across).map(move |x| [if y % 2 == 0 { x } else { across - 1 - x }, y])
+            })
+            .collect();
+        let mut unseen = Vec::new();
+        for node in 0..surface.node_count() {
+            let (x, y) = surface.coord_of(node);
+            let [cluster, inside] =
+                [i32::div_euclid, i32::rem_euclid].map(|part| [part(x, size), part(y, size)]);
+            let at = string.iter().position(|one| *one == cluster).unwrap_or(0);
+            let beside = |other: Option<&[i32; 2]>| {
+                other.is_some_and(|[nx, ny]| {
+                    let [dx, dy] = [nx - cluster[0], ny - cluster[1]];
+                    let edge = |d: i32| match d {
+                        0 => middle,
+                        1 => size - 1,
+                        _ => 0,
+                    };
+                    inside == [edge(dx), edge(dy)]
+                })
+            };
+            let gap = beside(string.get(at + 1)) || at > 0 && beside(string.get(at - 1));
+            let rim = inside.iter().any(|on| *on == 0 || *on == size - 1);
+            surface.set_top(node, if rim && !gap { 30 } else { 20 });
+            let round = inside[1] == middle - 7
+                || (middle - 7..=middle).contains(&inside[1])
+                    && [0, 1, size - 2, size - 1].contains(&inside[0]);
+            unseen.push(at < HALF && !(gap || round));
+        }
+        (string, unseen)
+    }
+
+    /// How many of [`winding`]'s clusters are half seen.
+    const HALF: usize = 20;
+
+    /// The way to one place runs through cluster after cluster whose gaps are seen
+    /// and whose middles are not, so its walk goes round in each and costs far more
+    /// than the way ranks at: the other place is the soonest, though its way ranks
+    /// after.
+    #[test]
+    fn walks_round_unseen_ground_add_up_and_are_priced() {
+        let world = world_on(20, true);
+        let Some((told, mut scratch)) = world.graph(SEAT).zip(world.new_scratch()) else {
+            panic!("seat 0's graph and a scratch for it");
+        };
+        let (mut surface, mut clusters) = (told.surface.clone(), told.clusters.clone());
+        let size = clusters.size();
+        let (string, unseen) = winding(&mut surface, size);
+        clusters.rebuild_all_served(&surface, &mut scratch);
+        let graph = Graph {
+            surface: &surface,
+            clusters: &clusters,
+            price: FogPrice::of_rules(Fog::Unknown(&unseen), world.rules()),
+        };
+        let middle = size.div_euclid(2);
+        let node = |at: usize, [dx, dy]: [i32; 2]| {
+            let node = string
+                .get(at)
+                .and_then(|[x, y]| surface.node_of(x * size + dx, y * size + dy));
+            node.unwrap_or_else(|| panic!("cluster {at} is on the map"))
+        };
+        let start = node(HALF, [middle, middle]);
+        let mut turned = 0;
+        for near in 0..HALF {
+            for far in HALF + 1..string.len() {
+                let ends = [node(near, [1, middle - 7]), node(far, [middle, middle])];
+                let places = ends.map(|end| {
+                    let walk =
+                        walk_cost_charged(&graph, &mut scratch, (start, end), Surcharge::NONE);
+                    (end, walk.unwrap_or_else(|error| panic!("{error:?}")).clear)
+                });
+                list(&graph, &mut scratch, start, &places);
+                settle_ways(&graph, Surcharge::NONE, &mut scratch, start);
+                let first = scratch
+                    .places
+                    .iter()
+                    // item 62: a key is unique in a list.
+                    .min_by_key(|place| (place.rank, place.key));
+                let least = least_of(&places, |_| true);
+                turned += i32::from(first.map(|place| place.tag) != least);
+                let found = settled_soonest(&graph, Surcharge::NONE, &mut scratch, start, |_| true);
+                assert_eq!(found, least, "{near} and {far}: {places:?}");
+                list(&graph, &mut scratch, start, &places);
+                assert_eq!(take_soonest(&graph, &mut scratch, start), least);
+            }
+        }
+        assert!(
+            turned > 0,
+            "a walk costs more than one its way ranks before"
+        );
+    }
+
+    /// The zones' columns laid out are the columns the zones hold.
+    #[test]
+    fn a_zone_mask_holds_what_its_zones_hold() {
+        let world = world_on(20, true);
+        let Some(graph) = world.graph(SEAT) else {
+            panic!("seat 0's graph");
+        };
+        let mut mask = ZoneMask::new(graph.surface.node_count());
+        let mut zones = threats([(2, 3), (380, 200), (128, 190)]).to_vec();
+        zones.extend(ColumnBox::new([300, 5], [340, 9]).map(Zone::Box));
+        // Laid out twice, so nothing of the first is left.
+        for zones in [threats([(60, 60), (90, 200), (250, 300)]).to_vec(), zones] {
+            let plain = Surcharge::new(&zones, 4);
+            assert!(mask.lay(graph.surface, &zones) > 0);
+            let laid = plain.laid_out(&mask);
+            for node in 0..graph.surface.node_count() {
+                let held = plain.holds(graph.surface, node);
+                assert_eq!(laid.holds(graph.surface, node), held, "{node}");
+            }
         }
     }
 
@@ -646,7 +873,7 @@ mod tests {
     }
 
     /// A served walk costs less than its way ranks at by no more than [`slack`],
-    /// and more by no more than one cluster's crossing.
+    /// and no more than the way's price at the fog price.
     #[test]
     fn a_way_ranks_within_its_slack_of_the_walk() {
         for (seed, mapped) in [(0xca5c_aded, true), (20, true), (99, false)] {
@@ -662,12 +889,9 @@ mod tests {
                     for place in scratch.places.iter().filter(|place| place.settled) {
                         let walk = walk_of(places, place.tag);
                         let saved = i64::from(place.rank) - walk;
-                        let over = i64::from(crossing(graph));
-                        assert!(
-                            (-over..=slack(place.rank)).contains(&saved),
-                            "{} for {walk}",
-                            place.rank
-                        );
+                        assert!(saved <= slack(place.rank), "{} for {walk}", place.rank);
+                        let most = graph.price.most(place.price);
+                        assert!(walk <= i64::from(most), "{most} for {walk}");
                         settled += 1;
                     }
                 },

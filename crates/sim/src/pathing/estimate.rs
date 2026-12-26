@@ -239,6 +239,14 @@ impl<'a> FogPrice<'a> {
         }
     }
 
+    /// The most the walk served along a way at `price` costs without it: an edge
+    /// is priced by its two ends and walked by the step, so where its ends are
+    /// seen and what lies between is not, the walk may go round by seen ground as
+    /// long as that is no dearer than the edge at the fog price.
+    pub(crate) fn most(self, price: i32) -> i32 {
+        fog_price(price, self.numerator, self.denominator)
+    }
+
     /// The least a way at `price` costs without it.
     pub(crate) fn least(self, price: i32) -> i32 {
         // The multiplier is at least one, so the product is at most `price`.

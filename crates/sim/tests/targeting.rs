@@ -1966,7 +1966,7 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
         "covering: {covering} = {resolve} for the resolve + {start} for the start + {bind} for the binding + {look} for the look + {seam} for the seam choice"
     );
     assert_eq!(
-        covering, 6_983,
+        covering, 7_148,
         "a covering resolution ranks every feature, walks and searches a spiral: {covering}"
     );
 }

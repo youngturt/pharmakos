@@ -4138,6 +4138,7 @@ const PLAIN_VECTORS: &[(&str, &str, &str, &str)] = &[
         "0",
         "`vec![0; room.words]` in SupportRule::with_room: a bit a voxel of the map",
     ),
+    ("src/pathing/route.rs", "ZoneMask", "words", PER_NODE),
     ("src/pathing/search.rs", "Scratch", "stamp", PER_NODE),
     ("src/pathing/search.rs", "Scratch", "closed", PER_NODE),
     ("src/pathing/search.rs", "Scratch", "g", PER_NODE),

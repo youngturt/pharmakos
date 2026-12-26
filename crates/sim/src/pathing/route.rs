@@ -70,6 +70,40 @@ pub enum Zone {
 }
 
 impl Zone {
+    /// The columns of `surface` outside which it holds none: the lowest and the
+    /// highest of each axis, the highest below the lowest where it holds none.
+    fn bounds(self, surface: &Surface) -> [[i32; 2]; 2] {
+        let [width, height, _] = surface.size();
+        let [low, high] = match self {
+            Zone::Disc { centre, limit } => {
+                let [x, y, _] = centre.map(crate::math::fixed::Fx::floor_voxels);
+                // The root of a Q32.32 square is Q16.16; one column more covers
+                // what both floors dropped.
+                // E7: cannot miss: a limit is a square, and the root of an i64's
+                // whole part fits an i32
+                let root = limit.raw().checked_isqrt().unwrap_or(0) >> 16;
+                // E7: cannot miss: as above
+                let reach = i32::try_from(root).unwrap_or(i32::MAX).saturating_add(1);
+                [
+                    [x.saturating_sub(reach), y.saturating_sub(reach)],
+                    [x.saturating_add(reach), y.saturating_add(reach)],
+                ]
+            }
+            Zone::Box(area) => {
+                [area.min_column(), area.max_column()].map(|corner| corner.map(i32::from))
+            }
+        };
+        let [low_x, low_y] = low;
+        let [high_x, high_y] = high;
+        [
+            [low_x.max(0), low_y.max(0)],
+            [
+                high_x.min(width.saturating_sub(1)),
+                high_y.min(height.saturating_sub(1)),
+            ],
+        ]
+    }
+
     /// Whether the column `node` stands on lies inside the zone.
     #[must_use]
     pub fn holds(self, surface: &Surface, node: Node) -> bool {
@@ -100,6 +134,63 @@ impl Zone {
 pub struct Surcharge<'a> {
     zones: &'a [Zone],
     multiplier: i32,
+    /// The columns the zones hold, where a walker that prices many walks under
+    /// one surcharge has had them laid out ([`ZoneMask`]).
+    mask: Option<&'a ZoneMask>,
+}
+
+/// The columns a list of zones holds, a bit each: one look a column, whatever
+/// the number of zones.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub(crate) struct ZoneMask {
+    words: Vec<u64>,
+}
+
+impl ZoneMask {
+    /// Room for a graph of `nodes` columns.
+    pub(crate) fn new(nodes: u32) -> ZoneMask {
+        let words = crate::math::index::row(nodes.div_ceil(u64::BITS));
+        ZoneMask {
+            words: vec![0; words],
+        }
+    }
+
+    /// Lay out the columns of `surface` that `zones` hold, and how many columns
+    /// it looked at.
+    pub(crate) fn lay(&mut self, surface: &Surface, zones: &[Zone]) -> usize {
+        self.words.fill(0);
+        let mut looked: usize = 0;
+        for zone in zones {
+            let [[low_x, low_y], [high_x, high_y]] = zone.bounds(surface);
+            for y in low_y..=high_y {
+                for x in low_x..=high_x {
+                    looked = looked.saturating_add(1);
+                    if let Some(node) = surface.node_of(x, y)
+                        && zone.holds(surface, node)
+                        && let Some(word) = self.words.get_mut(ZoneMask::word(node))
+                    {
+                        *word |= ZoneMask::bit(node);
+                    }
+                }
+            }
+        }
+        looked
+    }
+
+    /// Whether a zone holds the column `node`.
+    fn holds(&self, node: Node) -> bool {
+        self.words
+            .get(ZoneMask::word(node))
+            .is_some_and(|word| word & ZoneMask::bit(node) != 0)
+    }
+
+    fn word(node: Node) -> usize {
+        crate::math::index::row(node >> u64::BITS.trailing_zeros())
+    }
+
+    const fn bit(node: Node) -> u64 {
+        1 << (node % u64::BITS)
+    }
 }
 
 impl<'a> Surcharge<'a> {
@@ -107,12 +198,25 @@ impl<'a> Surcharge<'a> {
     pub const NONE: Surcharge<'static> = Surcharge {
         zones: &[],
         multiplier: 1,
+        mask: None,
     };
 
     /// A surcharge of `multiplier` inside `zones`.
     #[must_use]
     pub const fn new(zones: &'a [Zone], multiplier: i32) -> Surcharge<'a> {
-        Surcharge { zones, multiplier }
+        Surcharge {
+            zones,
+            multiplier,
+            mask: None,
+        }
+    }
+
+    /// This, its zones' columns read off `mask`, which was laid out for them.
+    pub(crate) const fn laid_out(self, mask: &'a ZoneMask) -> Surcharge<'a> {
+        Surcharge {
+            mask: Some(mask),
+            ..self
+        }
     }
 
     /// Whether it charges nothing.
@@ -124,7 +228,11 @@ impl<'a> Surcharge<'a> {
     /// Whether the column `node` stands on is surcharged.
     #[must_use]
     pub fn holds(self, surface: &Surface, node: Node) -> bool {
-        !self.is_none() && self.zones.iter().any(|zone| zone.holds(surface, node))
+        !self.is_none()
+            && match self.mask {
+                Some(mask) => mask.holds(node),
+                None => self.zones.iter().any(|zone| zone.holds(surface, node)),
+            }
     }
 
     /// What a step onto `to` costs that would cost `cost` ordinarily.

@@ -26,6 +26,7 @@
 use pharmakos_proto::gp;
 use pharmakos_proto::json;
 use pharmakos_sim::encoding::Enc;
+use pharmakos_sim::events::EventKind;
 use pharmakos_sim::features::FeatureKind;
 use pharmakos_sim::interpreter::state::{StepFailed, StepFailure};
 use pharmakos_sim::interpreter::{BeaconSpec, Filter, Plan, resolve_beacon_now};
@@ -2510,6 +2511,72 @@ fn a_playbook_full_of_nearests_costs_one_search_a_decision() {
     let few = spent(1, 4);
     assert_eq!(spent(64, 21), few, "each leaf costs its reading alone");
     assert!(few < 25_000, "one search and the walks it prices: {few}");
+}
+
+/// One read answers each mandate's `nearest` with a Stake of that mandate: a
+/// handler that asks after the hurt Stake of one and the whole ones of the
+/// others, in one condition, fires whichever is asked first.
+#[test]
+fn one_read_keeps_each_mandates_nearest_apart() {
+    let kinds = [
+        (MandateKind::Survey, "SURVEY"),
+        (MandateKind::Mine, "MINE"),
+        (MandateKind::Defend, "DEFEND"),
+    ];
+    for hurt in 0..kinds.len() {
+        for turn in 0..kinds.len() {
+            let mut world = world_of(SEED, 2);
+            for (at, (kind, _)) in (0_i32..).zip(kinds) {
+                let stake = quiet_stake(&mut world, [60 + 90 * at, 60], kind);
+                if usize::try_from(at) == Ok(hurt) {
+                    let order = DamageOrder {
+                        target: DamageTarget::Beacon(stake),
+                        amount: Damage::new(200).expect("a positive amount"),
+                        by: SeatId::NEUTRAL,
+                        source: None,
+                    };
+                    world.request_damage(order).expect("the order is filed");
+                }
+            }
+            let mut leaves: Vec<String> = (0..kinds.len())
+                .map(|at| {
+                    let op = if at == hurt { "LT" } else { "GE" };
+                    format!(
+                        r#"{{"beacon_hp_pct":{{"beacon":{{"nearest":{{"filter":{{"mandate":"{}"}}}}}},"pct":{{"op":"{op}","value":100}}}}}}"#,
+                        kinds[at].1
+                    )
+                })
+                .collect();
+            leaves.rotate_left(turn);
+            let text = format!(
+                concat!(
+                    r#"{{"schema_version":{{"major":1}},"#,
+                    r#""meta":{{"title":"apart","author_kind":"HUMAN"}},"#,
+                    r#""declarative":{{"route":[{{"label":"wait","hold":{{"ms":60000}}}}],"#,
+                    r#""handlers":[{{"id":"h","when":{{"all":{{"items":[{leaves}]}}}},"#,
+                    r#""body":[{{"label":"b","hold":{{"ms":1000}}}}],"resume":"CONTINUE","#,
+                    r#""cooldown_ms":5000,"max_fires":1}}]}},"#,
+                    r#""fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}},"kind":"PLAYBOOK"}}"#
+                ),
+                leaves = leaves.join(",")
+            );
+            let playbook: gp::v1::Playbook = json::decode(&text).expect("the playbook decodes");
+            let plan = Plan::compile(&playbook, &rules()).expect("the playbook compiles");
+            let mut runner = Runner::new(world).expect("a runner");
+            runner.seal_playbook(OURS, plan).expect("sealed");
+            assert!(runner.begin_push().expect("the Push begins"));
+            let mut fired = false;
+            for _ in 0..20 {
+                runner.step().expect("the tick runs").expect("in the Push");
+                fired |= runner
+                    .events()
+                    .to_vec()
+                    .iter()
+                    .any(|event| event.kind == EventKind::RuleFired);
+            }
+            assert!(fired, "{} is hurt, asked from {turn}", kinds[hurt].1);
+        }
+    }
 }
 
 /// Rule A for a hurt unit's retreat: the Stake with a repair drone it walks to

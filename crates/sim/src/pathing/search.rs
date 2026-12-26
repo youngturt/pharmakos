@@ -208,6 +208,8 @@ pub struct Scratch {
     pub(crate) abstract_path: Reserved<u32>,
     /// The places a walker chooses among ([`crate::pathing::soonest`]).
     pub(crate) places: Reserved<crate::pathing::soonest::Place>,
+    /// The columns a walker that chooses among places pays to cross.
+    pub(crate) zone_mask: crate::pathing::route::ZoneMask,
 
     // --- route assembly ---
     pub(crate) raw: Reserved<u32>,
@@ -451,6 +453,7 @@ impl Scratch {
             // The longest list is Survey's cells, one a cluster-sized square of
             // the map, or a table's rows, and a graph has more nodes than either.
             places: Reserved::with_capacity(a),
+            zone_mask: crate::pathing::route::ZoneMask::new(nodes),
             raw: Reserved::with_capacity(crate::math::index::row(crate::pathing::MAX_ROUTE_NODES)),
             leg: Reserved::with_capacity(square_cells),
             line: Reserved::with_capacity(crate::math::index::row(cluster_cells)),

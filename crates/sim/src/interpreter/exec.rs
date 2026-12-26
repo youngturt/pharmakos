@@ -2471,13 +2471,24 @@ fn read_beacon(
     units: &dyn crate::seams::Meter,
 ) -> Option<BeaconId> {
     world.with_scratch(|world, scratch| {
-        let multiplier = world.rules().attack().step_multiplier;
-        let walks = cond::Walks::of(world, seat, scratch)?;
-        resolve_beacon(
-            &view(world, seat, seat_index, state, units),
-            &mut walks.paying(Surcharge::new(zones, multiplier)),
-            spec,
-        )
+        let surcharge = Surcharge::new(zones, world.rules().attack().step_multiplier);
+        // One look a column for every walk priced, however many zones there are.
+        let mut mask = core::mem::take(&mut scratch.zone_mask);
+        if !surcharge.is_none()
+            && matches!(spec, BeaconSpec::Nearest(_))
+            && let Some(graph) = world.graph(seat)
+        {
+            units.rows(mask.lay(graph.surface, zones));
+        }
+        let found = cond::Walks::of(world, seat, scratch).and_then(|walks| {
+            resolve_beacon(
+                &view(world, seat, seat_index, state, units),
+                &mut walks.paying(surcharge.laid_out(&mask)),
+                spec,
+            )
+        });
+        scratch.zone_mask = mask;
+        found
     })
 }
 
