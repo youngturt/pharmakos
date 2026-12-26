@@ -3374,9 +3374,9 @@ impl World {
 
     /// A unit that survived its damage retreats once it is below its home
     /// beacon's `retreat_hp_pct` (decision 4): to the own live beacon whose
-    /// sphere holds a live own repair drone that it walks to soonest, else to its home, and the
-    /// retreat is announced. A commander never retreats this way: it has the
-    /// reflex (item 21's 20 % rule).
+    /// sphere holds a live own repair drone that it walks to soonest, else to
+    /// its home, and the retreat is announced. A commander never retreats this
+    /// way: it has the reflex (item 21's 20 % rule).
     fn consider_retreat(&mut self, unit: UnitId, row: Row) {
         let index = row.index();
         let (Some(kind), Some(seat), Some(hp), Some(home), Some(retreat), Some(at)) = (

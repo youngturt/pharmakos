@@ -1033,10 +1033,10 @@ impl Surface {
     /// ground under any wall, the ground [`Surface::compose_wall_box`] reads,
     /// inside the beacon's sphere by the Build mandate's own test, and clear of
     /// any wall the seat knows of. So the answer is a target the Build mandate
-    /// builds as far as the seat knows, or a refusal in words. The sim takes a target's voxel as it is
-    /// written and does not move it to the ground, so a seat that does not
-    /// draw the map (the built-in operator, an agent's) has no other way to
-    /// name one.
+    /// builds as far as the seat knows, or a refusal in words. The sim takes a
+    /// target's voxel as it is written and does not move it to the ground, so a
+    /// seat that does not draw the map (the built-in operator, an agent's) has
+    /// no other way to name one.
     ///
     /// **Only in a Lull** and **own beacons only**, as
     /// [`Surface::compose_wall_box`] is and for its reasons. It does not say

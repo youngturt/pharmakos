@@ -244,7 +244,8 @@ impl<'a> FogPrice<'a> {
         // The multiplier is at least one, so the product is at most `price`.
         price
             .checked_div(self.numerator)
-            // E7: rule: the loader refuses a multiplier of nought, and at no multiplier a price is its cost
+            // E7: rule: the loader refuses a multiplier of nought, and at no
+            // multiplier a price is its cost
             .map_or(price, |part| part.saturating_mul(self.denominator))
     }
 

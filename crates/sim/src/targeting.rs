@@ -47,20 +47,19 @@
 //!
 //! **The least cost of the walk the router serves from the origin to the
 //! feature, over the ground the seat knows. One it knows of no way to is
-//! skipped. Ties go to the lowest anchor y, then x.** The key is `(cost, y, x)`, the cost the integer cost of that
-//! walk ([`crate::pathing::estimate::walk_cost`]), near or far: the walk
-//! itself, not an estimate of it (lane `p3fix`, as the owner ruled in
-//! decisions-log item 168 (9); before the lane a far pair was ranked at the
-//! abstract estimate, which charges the unsmoothed refinement, and the order
-//! stepped where the near and far pricing met). The time a reader is shown
-//! adds the allowance per extra route the walk needs
-//! ([`crate::pathing::estimate::walk_ticks`]) and the fog price of the steps on
-//! ground its seat has never seen ([`crate::pathing::estimate::Fog`]), and the
-//! rank reads neither, so the two are not guaranteed monotone.
-//! It measures to
-//! the feature's anchor column, or, when that column cannot be stood on or is
-//! not connected to the origin, to the first standable connected footprint
-//! column in `(y, x)` order.
+//! skipped. Ties go to the lowest anchor y, then x.** The key is `(cost, y,
+//! x)`, the cost the integer cost of that walk
+//! ([`crate::pathing::estimate::walk_cost`]), near or far: the walk itself, not
+//! an estimate of it (lane `p3fix`, as the owner ruled in decisions-log item
+//! 168 (9); before the lane a far pair was ranked at the abstract estimate,
+//! which charges the unsmoothed refinement, and the order stepped where the
+//! near and far pricing met). The time a reader is shown adds the allowance per
+//! extra route the walk needs ([`crate::pathing::estimate::walk_ticks`]) and
+//! the fog price of the steps on ground its seat has never seen
+//! ([`crate::pathing::estimate::Fog`]), and the rank reads neither, so the two
+//! are not guaranteed monotone. It measures to the feature's anchor column, or,
+//! when that column cannot be stood on or is not connected to the origin, to
+//! the first standable connected footprint column in `(y, x)` order.
 //!
 //! [`Ranker`] finds them by **one search from the origin** and prices walks only
 //! where two rank too close to tell ([`crate::pathing::soonest`]), as every pick
@@ -868,10 +867,10 @@ pub(crate) mod metered {
         on || told_of(land, [x, y], |building| building.generator, meter)
     }
 
-    /// Whether a live Generator of any seat the land tells of, or a Build target of `seat`'s
-    /// (but `except`'s), stands on any column of the feature's footprint: one
-    /// unit a footprint column it tries, and the rows each column's two scans
-    /// read.
+    /// Whether a live Generator of any seat the land tells of, or a Build
+    /// target of `seat`'s (but `except`'s), stands on any column of the
+    /// feature's footprint: one unit a footprint column it tries, and the rows
+    /// each column's two scans read.
     pub(crate) fn vent_taken<M: Meter + ?Sized>(
         land: &Land<'_>,
         owner: (SeatId, Option<BeaconId>),

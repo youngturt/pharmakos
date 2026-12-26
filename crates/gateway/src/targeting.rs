@@ -44,18 +44,18 @@
 //! The **pick** is the sim's own `cover` or `on_vent_counted`, but
 //! `gp.api.v1.ResolvedRef` also lists every candidate in rank order (the
 //! chip's "now" and "next") and counts how many matched before reachability
-//! was asked (the recap's "3 matched, and your seat knew of no way to any"), and both of those need
-//! the pick's filter. The filters are the sim's public predicates --
-//! [`pharmakos_sim::targeting::matches_pick`] for a `covering` and
-//! [`pharmakos_sim::targeting::on_candidate`] for an `on {vent: NEAREST}` --
-//! and for a named or `covered {}` `on` the count is the one
+//! was asked (the recap's "3 matched, and your seat knew of no way to any"),
+//! and both of those need the pick's filter. The filters are the sim's public
+//! predicates -- [`pharmakos_sim::targeting::matches_pick`] for a `covering`
+//! and [`pharmakos_sim::targeting::on_candidate`] for an `on {vent: NEAREST}`
+//! -- and for a named or `covered {}` `on` the count is the one
 //! [`pharmakos_sim::targeting::on_vent_counted`] reports with its own
 //! sphere-first read. The ranking they feed is the sim's [`Ranker`], and the
 //! sphere test is the sim's [`Ground::in_sphere`]. Since S1's `fog` made them
-//! public, nothing here restates them (the `tgtw` lane's copies are gone).
-//! The module still checks itself as it answers: a "nearest" pick the listing
-//! lacks is refused as [`crate::error::Code::Internal`] rather than answered
-//! with a made-up travel, so a drift between the sim's pick and its own filter
+//! public, nothing here restates them (the `tgtw` lane's copies are gone). The
+//! module still checks itself as it answers: a "nearest" pick the listing lacks
+//! is refused as [`crate::error::Code::Internal`] rather than answered with a
+//! made-up travel, so a drift between the sim's pick and its own filter
 //! surfaces as an error and never as a wrong chip.
 
 use pharmakos_proto::gp::v1::location::Place;

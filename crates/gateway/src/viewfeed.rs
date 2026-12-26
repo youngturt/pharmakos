@@ -2133,8 +2133,8 @@ fn is_wall_of(material: Material, seat: SeatId) -> bool {
 ///
 /// A fill is dirt, which is what drones raise ground with; only its top was
 /// told. A cable of the seat's own that it was told lies bare is drawn as one,
-/// and one under the ground is [`draw_the_cable`]'s. A wall of its own is drawn where it stands and nowhere else, so one it was told of is
-/// left out here.
+/// and one under the ground is [`draw_the_cable`]'s. A wall of its own is drawn
+/// where it stands and nowhere else, so one it was told of is left out here.
 fn as_told(told: Column, seat: SeatId, made: Material, z: i32) -> Material {
     let (top, footing) = (i32::from(told.top), i32::from(told.footing));
     let material = Material::from_raw(told.material);

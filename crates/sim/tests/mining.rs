@@ -575,10 +575,10 @@ fn a_seam_choice_counts_its_ranking_and_a_kept_seam_its_dig_search() {
     // No playbook sealed, so a decision spends nothing but the seam upkeep:
     // seat 0's core holds no seam until its first decision, which asks every
     // feature's dig search and ranks the map's features (one unit each). One
-    // seam alone has work for it, so it looks for no way. From then on the core keeps its seam, and
-    // keeping it is that seam's dig search alone (dunit part 2: one unit a
-    // visit of each loop it runs; `mining.rs`'s own tests count every one of
-    // them, `a_seam_choice_charges_what_it_visits` and
+    // seam alone has work for it, so it looks for no way. From then on the core
+    // keeps its seam, and keeping it is that seam's dig search alone (dunit
+    // part 2: one unit a visit of each loop it runs; `mining.rs`'s own tests
+    // count every one of them, `a_seam_choice_charges_what_it_visits` and
     // `a_kept_seam_charges_its_dig_search`).
     let fixture = world(&[180_000]);
     let features = u32::try_from(fixture.features().len()).expect("a few");

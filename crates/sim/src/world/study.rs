@@ -55,13 +55,13 @@ impl World {
     }
 
     /// What the seat is told of the Stake `beacon`'s study (M5's `study4`;
-    /// `study.md` section 3.3), or `None` where the Stake holds no bench and no finished House
-    /// of its seat's is homed there (a House finished since the last study
-    /// pass opens its bench at the next): a Stake that studies nothing is
-    /// told nothing here, though its run may be counted for its network.
-    /// Its run and its standing are its last report's
-    /// ([`crate::tables::BeaconTable::studied`]; [`World::report_studies`]),
-    /// so a doubt its seat is not told of does not show in them. The Push's own
+    /// `study.md` section 3.3), or `None` where the Stake holds no bench and no
+    /// finished House of its seat's is homed there (a House finished since the
+    /// last study pass opens its bench at the next): a Stake that studies
+    /// nothing is told nothing here, though its run may be counted for its
+    /// network. Its run and its standing are its last report's
+    /// ([`crate::tables::BeaconTable::studied`]; [`World::report_studies`]), so
+    /// a doubt its seat is not told of does not show in them. The Push's own
     /// facts are as the last tick left them, by the open-bench test the
     /// Ledger's clean book uses. It steps and writes nothing.
     #[must_use]

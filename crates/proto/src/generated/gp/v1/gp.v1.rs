@@ -2749,10 +2749,11 @@ pub mod feature_ref {
     /// to the feature over the ground the seat knows (the walk itself, near or
     /// far, under no surcharge: the first of targeting's two measures,
     /// decisions-log item 168 (9) and item 169), with a candidate it knows of no
-    /// way to skipped and ties to the lowest anchor y, then x. The origin is the commander's column when the step starts (under
-    /// `covering`), the target beacon's anchor (under `on`; for an initial row,
-    /// the site `covering` chose), or, for a description a beacon holds, that
-    /// beacon's anchor (targeting.md, "Nearest").
+    /// way to skipped and ties to the lowest anchor y, then x. The origin is the
+    /// commander's column when the step starts (under `covering`), the target
+    /// beacon's anchor (under `on`; for an initial row, the site `covering`
+    /// chose), or, for a description a beacon holds, that beacon's anchor
+    /// (targeting.md, "Nearest").
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum Rank {

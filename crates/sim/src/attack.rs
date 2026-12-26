@@ -52,14 +52,15 @@
 //!   reach window the commander is lost. A target that moved or died is
 //!   decided **on arrival** (item 13): `NEAREST_KNOWN` retargets the nearest
 //!   enemy beacon the force holds a sighting of, of any age, by the walk from
-//!   where the force stands over the ground it knows, ties to the lowest id; `NONE` ends the attack. Raiding a
-//!   voxel, a raider stops to fire at any enemy the force sees in its reach,
-//!   and the attack ends once the force stands at the voxel with none left.
-//!   Where the force walks, whom it retargets and when it ends are decided by
-//!   what its raiders know, and by the orders it left with: a beacon told
-//!   something else while the force is in the field keeps those
-//!   ([`AttackRow::orders`]), its raiders' `roe` among them, until none of the
-//!   force is out of touch (`docs/design/sensing.md`, section 4.1).
+//!   where the force stands over the ground it knows, ties to the lowest id;
+//!   `NONE` ends the attack. Raiding a voxel, a raider stops to fire at any
+//!   enemy the force sees in its reach, and the attack ends once the force
+//!   stands at the voxel with none left. Where the force walks, whom it
+//!   retargets and when it ends are decided by what its raiders know, and by
+//!   the orders it left with: a beacon told something else while the force is
+//!   in the field keeps those ([`AttackRow::orders`]), its raiders' `roe` among
+//!   them, until none of the force is out of touch (`docs/design/sensing.md`,
+//!   section 4.1).
 //! * **Retreat** (`retreat`): fewer than `force_below_pct` of the launch force
 //!   alive, or `after_launch_ms` since the launch, ends the attack, as does a
 //!   force wiped out.
@@ -2023,11 +2024,12 @@ fn struck_in(world: &World, holder: Holder, asset: u32, seen: u32) -> bool {
 /// The enemy beacon `known` holds a look of, of any age, that a raider at `from`
 /// walks to soonest ([`soonest_known`]), ties to the lowest id, other than `not`
 /// when it names one, one those it reads see is gone, and one struck off since
-/// its look ([`Known::struck`]): `NEAREST_KNOWN`'s retarget, which excludes the lost target, and [`Aim::NearestKnownBeacon`]'s
-/// launch, which excludes nothing. A look's age does not bar it (M7's
-/// `reach1`, decisions-log item 355 (1)): a Stake stands still, and the raid
-/// decides on arrival whether it still stands (item 13). A commander's look
-/// still must be fresh ([`nearest_commander`]), since a commander moves.
+/// its look ([`Known::struck`]): `NEAREST_KNOWN`'s retarget, which excludes the
+/// lost target, and [`Aim::NearestKnownBeacon`]'s launch, which excludes
+/// nothing. A look's age does not bar it (M7's `reach1`, decisions-log item 355
+/// (1)): a Stake stands still, and the raid decides on arrival whether it still
+/// stands (item 13). A commander's look still must be fresh
+/// ([`nearest_commander`]), since a commander moves.
 fn nearest_known_beacon(
     world: &mut World,
     (post, home): (&Post, BeaconId),
@@ -2324,7 +2326,8 @@ fn press(world: &mut World, row: &mut AttackRow, post: &Post) {
                 (post, row.beacon),
                 Known::Force,
                 Some(row.target),
-                // E7: rule: a force with nobody left was found lost above, so its lead stands somewhere
+                // E7: rule: a force with nobody left was found lost above, so
+                // its lead stands somewhere
                 lead.unwrap_or(row.aim_at),
             ),
             Retarget::None | Retarget::Unset => None,

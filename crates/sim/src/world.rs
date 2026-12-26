@@ -2231,11 +2231,11 @@ impl World {
 
     /// Resolve a protect list into the world's protect scratch, with
     /// `resolve`, which reads the world, searches in its search scratch and
-    /// fills the protect scratch it is lent, emptied (lane `simroom`). **The scratch comes back by shape**: this
-    /// function takes it, calls `resolve` and puts it back before it returns,
-    /// whatever `resolve` answers, so no early return in the caller can lose
-    /// its room. The answer, on success, is the token
-    /// [`World::set_defend_settings`] takes to write the list.
+    /// fills the protect scratch it is lent, emptied (lane `simroom`). **The
+    /// scratch comes back by shape**: this function takes it, calls `resolve`
+    /// and puts it back before it returns, whatever `resolve` answers, so no
+    /// early return in the caller can lose its room. The answer, on success, is
+    /// the token [`World::set_defend_settings`] takes to write the list.
     ///
     /// # Errors
     ///

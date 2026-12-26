@@ -139,7 +139,8 @@ impl<'a> Surcharge<'a> {
 
     /// `cost`, surcharged.
     pub(crate) const fn charge(self, cost: i32) -> i32 {
-        // E7: rule: a surcharged step past `i32::MAX` is no step a route takes; the search compares it as the dearest
+        // E7: rule: a surcharged step past `i32::MAX` is no step a route takes;
+        // the search compares it as the dearest
         cost.saturating_mul(self.multiplier)
     }
 }
