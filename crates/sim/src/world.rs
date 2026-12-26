@@ -1845,7 +1845,7 @@ impl World {
                 (beacon_limit, config.rules.sensing().group_ground_room.get()),
                 grid.columns(),
             ),
-            known: crate::known::Known::with_room(known::known_room_of(beacon_limit)),
+            known: crate::known::Known::with_room(known::known_room_of(unit_ceiling, beacon_limit)),
             protect_scratch: Reserved::with_capacity(crate::math::index::row(
                 seat_beacon_limit_of(config.seats),
             )),
@@ -2162,7 +2162,7 @@ impl World {
         let seats = self.heard.rows().len();
         self.heard.reserve_rows(seats);
         self.known
-            .reserve_rows(known::known_room_of(self.beacon_limit));
+            .reserve_rows(known::known_room_of(self.unit_limit, self.beacon_limit));
         self.credit.reserve_rows(
             self.unit_limit
                 .saturating_add(self.beacon_limit)
@@ -2459,11 +2459,10 @@ impl World {
     ) -> Option<u32> {
         self.with_scratch(|world, scratch| {
             crate::targeting::soonest(
-                (&world.graph(seat)?, crate::pathing::route::Surcharge::NONE),
+                &world.graph(seat)?,
                 scratch,
                 crate::targeting::column_of(from),
                 |add| places(world, add),
-                &(),
             )
         })
     }

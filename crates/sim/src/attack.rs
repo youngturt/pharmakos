@@ -163,7 +163,6 @@ use crate::knowledge::{AssetId, AssetKind, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::{Damage, Hp, Money, Ms};
 use crate::pathing::graph::Graph;
-use crate::pathing::route::Surcharge;
 use crate::pathing::soonest::take_soonest;
 use crate::pathing::surface::{Node, Surface};
 use crate::picture::{Holder, Strike};
@@ -1915,7 +1914,7 @@ fn soonest_known(
                 scratch.add_place(&graph, start, node, (u64::from(seen.tie()), seen.asset));
             }
         });
-        take_soonest(&graph, Surcharge::NONE, scratch, start)
+        take_soonest(&graph, scratch, start)
     });
     world.take_up_the_force(post.seat);
     let Some(soonest) = soonest else {

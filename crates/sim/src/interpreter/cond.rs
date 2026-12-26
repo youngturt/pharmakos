@@ -67,10 +67,12 @@ use crate::math::quantity::{Ms, Tick};
 use crate::pathing::graph::Graph;
 use crate::pathing::route::Surcharge;
 use crate::pathing::search::{Misfit, Scratch};
+use crate::pathing::soonest::{settle_ways, settled_soonest};
 use crate::rules::RulesTable;
 use crate::sight::{Seer, Target};
 use crate::snapshot::Snapshot;
 use crate::tables::{BeaconId, SeatId, StructureKind, UnitKind};
+use crate::targeting::{popped, popped_since};
 use crate::world::World;
 
 use super::state::{NO_TICK, PlanState};
@@ -106,13 +108,58 @@ pub(crate) fn pinned_row(world: &crate::world::World, beacon: BeaconId) -> Optio
     }
 }
 
-/// What a `nearest` prices its walks by: the ground the seat knows, what the
-/// step in hand pays to keep clear of known threats, and the search's room.
+/// What one read's `nearest` selectors price their walks by: the ground the
+/// seat knows, what the step in hand pays to keep clear of known threats, and
+/// the search's room.
+///
+/// **One search a read, however many selectors ask.** A playbook may hold more
+/// than a thousand `nearest` leaves, each read every decision. The first that
+/// has a choice to make finds the commander's way to every own Stake that
+/// stands; the rest read what it found, and a filter asked twice is answered
+/// once. Nothing it read can move under it: the world is borrowed as long as it
+/// lives. So one belongs to one seat's read, from one place.
 #[derive(Debug)]
 pub(crate) struct Walks<'a> {
     graph: Graph<'a>,
     surcharge: Surcharge<'a>,
     scratch: &'a mut Scratch,
+    /// How much of the scratch's list of places is this read's.
+    found: Found,
+    /// The answers given, by [`Filter::slot`].
+    answers: [Answer; Filter::SLOTS],
+}
+
+/// What one filter was answered in a read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Answer {
+    /// Nothing has asked by it.
+    Unasked,
+    /// The Stake it names, or none.
+    Told(Option<BeaconId>),
+}
+
+/// How far one read's search for its seat's Stakes has gone.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Found {
+    /// Nothing asked yet.
+    Nothing,
+    /// The Stakes are on the list.
+    Stakes,
+    /// And the commander's way to each is found.
+    Ways,
+}
+
+impl Filter {
+    /// The filters there are: none, and one a mandate.
+    const SLOTS: usize = 7;
+
+    /// This filter's place among them.
+    fn slot(self) -> usize {
+        match self.mandate {
+            None => 0,
+            Some(kind) => usize::from(kind.id()).saturating_add(1),
+        }
+    }
 }
 
 impl<'a> Walks<'a> {
@@ -122,16 +169,27 @@ impl<'a> Walks<'a> {
         seat: SeatId,
         scratch: &'a mut Scratch,
     ) -> Option<Walks<'a>> {
-        Some(Walks {
-            graph: world.graph(seat)?,
-            surcharge: Surcharge::NONE,
-            scratch,
-        })
+        Some(Walks::over(world.graph(seat)?, scratch))
     }
 
-    /// These, for a step that pays `surcharge`.
+    /// Those over `graph`, with no surcharge.
+    const fn over(graph: Graph<'a>, scratch: &'a mut Scratch) -> Walks<'a> {
+        Walks {
+            graph,
+            surcharge: Surcharge::NONE,
+            scratch,
+            found: Found::Nothing,
+            answers: [Answer::Unasked; Filter::SLOTS],
+        }
+    }
+
+    /// These, for a step that pays `surcharge`: nothing found or answered yet,
+    /// since both turn on it.
     pub(crate) const fn paying(self, surcharge: Surcharge<'a>) -> Walks<'a> {
-        Walks { surcharge, ..self }
+        Walks {
+            surcharge,
+            ..Walks::over(self.graph, self.scratch)
+        }
     }
 }
 
@@ -887,7 +945,9 @@ pub(crate) fn resolve_beacon(
 /// and the snapshot holds no ground to draw a line over.
 ///
 /// `walk` is the ground a `nearest` prices its walks over, the seat's own
-/// ([`World::graph`]), and the caller's scratch to search it in.
+/// ([`World::graph`]), and the caller's scratch to search it in. No surcharge
+/// is priced, so a `move` that avoids known threats may choose another Stake
+/// in the Push than is answered here.
 ///
 /// # Errors
 ///
@@ -912,11 +972,7 @@ pub fn resolve_beacon_in(
         seat,
         from,
     };
-    let mut walks = Walks {
-        scratch,
-        surcharge: Surcharge::NONE,
-        graph: *graph,
-    };
+    let mut walks = Walks::over(*graph, scratch);
     Ok(resolve_on(&board, &mut walks, spec))
 }
 
@@ -950,15 +1006,14 @@ fn resolve_on<B: Board>(board: &B, walks: &mut Walks<'_>, spec: BeaconSpec) -> O
 /// commits (S2's `dfnd`). The same catalogue [`resolve_beacon`] answers
 /// with. The ranking's candidates and the scans it asks report to `meter`
 /// ([`crate::seams::Meter`]): a commit inside a decision passes the decision
-/// tally, any other caller `()`.
+/// tally, any other caller `()`. `walks` is the seat's, one for a whole list.
 pub(crate) fn resolve_beacon_for(
-    (world, scratch): (&World, &mut Scratch),
+    (world, walks): (&World, &mut Walks<'_>),
     seat: SeatId,
     spec: BeaconSpec,
     meter: &dyn crate::seams::Meter,
 ) -> Option<BeaconId> {
-    let mut walks = Walks::of(world, seat, scratch)?;
-    resolve_on(&SeatBoard { world, seat, meter }, &mut walks, spec)
+    resolve_on(&SeatBoard { world, seat, meter }, walks, spec)
 }
 
 /// Resolve a beacon reference for `seat` against the live world, as a decision
@@ -968,7 +1023,8 @@ pub(crate) fn resolve_beacon_for(
 #[must_use]
 pub fn resolve_beacon_now(world: &World, seat: SeatId, spec: BeaconSpec) -> Option<BeaconId> {
     let mut scratch = world.new_scratch()?;
-    resolve_beacon_for((world, &mut scratch), seat, spec, &())
+    let mut walks = Walks::of(world, seat, &mut scratch)?;
+    resolve_beacon_for((world, &mut walks), seat, spec, &())
 }
 
 /// Whether `beacon` took damage within the last `within_ms` game milliseconds:
@@ -1161,25 +1217,65 @@ fn admits<B: Board>(board: &B, filter: Filter, row: usize) -> bool {
 /// The own living beacon the commander walks to soonest over the ground its
 /// seat knows, what its step pays to avoid included, ties to the lowest beacon
 /// id. One it knows of no way to is skipped, and one admitted alone costs no
-/// search ([`crate::targeting::soonest`]).
+/// search. What the read has answered before is not worked out again
+/// ([`Walks`]).
 fn nearest<B: Board>(board: &B, walks: &mut Walks<'_>, filter: Filter) -> Option<BeaconId> {
-    let from = crate::targeting::column_of(board.commander_at()?);
-    let count = board.beacon_rows();
-    board.charge(count);
-    crate::targeting::soonest(
-        (&walks.graph, walks.surcharge),
-        walks.scratch,
-        from,
-        |add| {
-            for row in (0..count).filter(|row| admits(board, filter, *row)) {
-                if let (Some(id), Some(at)) = (board.row_id(row), board.row_at(row)) {
-                    add(crate::targeting::column_of(at), id);
-                }
+    board.charge(1);
+    if let Some(Answer::Told(answer)) = walks.answers.get(filter.slot()) {
+        return *answer;
+    }
+    let before = popped(walks.scratch);
+    let answer = find_nearest(board, walks, filter);
+    board.work().measured(popped_since(before, walks.scratch));
+    if let Some(slot) = walks.answers.get_mut(filter.slot()) {
+        *slot = Answer::Told(answer);
+    }
+    answer
+}
+
+/// [`nearest`], worked out from what the read has found so far.
+fn find_nearest<B: Board>(board: &B, walks: &mut Walks<'_>, filter: Filter) -> Option<BeaconId> {
+    let [x, y] = crate::targeting::column_of(board.commander_at()?);
+    let start = walks.graph.surface.node_of(x, y)?;
+    let Walks {
+        graph,
+        surcharge,
+        scratch,
+        found,
+        ..
+    } = walks;
+    if *found == Found::Nothing {
+        let count = board.beacon_rows();
+        board.charge(count);
+        scratch.clear_places();
+        for (tag, row) in (0_u32..).zip(0..count) {
+            if admits(board, Filter::default(), row)
+                && let (Some(id), Some(at)) = (board.row_id(row), board.row_at(row))
+                && let [x, y] = crate::targeting::column_of(at)
+                && let Some(node) = graph.surface.node_of(x, y)
+            {
+                scratch.add_place(graph, start, node, (u64::from(id), tag));
             }
-        },
-        board.work(),
-    )
-    .map(BeaconId::new)
+        }
+        *found = Found::Stakes;
+    }
+    let admitted = |tag: u32| admits(board, filter, crate::math::index::row(tag));
+    board.charge(scratch.place_count());
+    let mut open = scratch.place_tags().filter(|tag| admitted(*tag));
+    let (first, second) = (open.next()?, open.next());
+    drop(open);
+    let row = if second.is_none() {
+        first
+    } else {
+        if *found != Found::Ways {
+            settle_ways(graph, *surcharge, scratch, start);
+            *found = Found::Ways;
+        }
+        settled_soonest(graph, *surcharge, scratch, start, admitted)?
+    };
+    board
+        .row_id(crate::math::index::row(row))
+        .map(BeaconId::new)
 }
 
 /// The best own living beacon under `rank`, ties to the lowest beacon id.

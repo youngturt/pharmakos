@@ -474,20 +474,66 @@ impl World {
         ) else {
             return;
         };
+        self.tell(group, self.standing_now(asset, owner, None, at));
+    }
+
+    /// Tell `seat` of every standing Stake and structure of the other seats', as
+    /// if a sensor of its in touch saw each this tick. For a harness.
+    pub fn know_buildings_directly(&mut self, seat: SeatId) {
+        let mut looks: Vec<Look> = Vec::new();
+        let beacons = &self.beacons;
+        for (((id, owner), hp), at) in beacons
+            .ids()
+            .iter()
+            .zip(beacons.seats())
+            .zip(beacons.hit_points())
+            .zip(beacons.positions())
+        {
+            if let Ok(asset) = AssetId::of_beacon(crate::tables::BeaconId::new(*id))
+                && hp.is_alive()
+            {
+                looks.push(self.standing_now(asset, *owner, None, *at));
+            }
+        }
+        let structures = &self.structures;
+        for ((((id, owner), kind), hp), at) in structures
+            .ids()
+            .iter()
+            .zip(structures.seats())
+            .zip(structures.kinds())
+            .zip(structures.hit_points())
+            .zip(structures.positions())
+        {
+            if let Ok(asset) = AssetId::of_structure(crate::tables::StructureId::new(*id))
+                && hp.is_alive()
+            {
+                looks.push(self.standing_now(asset, *owner, Some(*kind), *at));
+            }
+        }
+        for look in looks {
+            if look.owner != seat.raw() && SeatId::new(look.owner).is_some() {
+                self.tell(Holder::Seat(seat), look);
+            }
+        }
+    }
+
+    /// A look, taken now, at `owner`'s Stake, or structure of `kind`, at `at`.
+    fn standing_now(&self, asset: AssetId, owner: u8, kind: Option<u8>, at: [Fx; 3]) -> Look {
         let now = self.tick.raw();
-        self.tell(
-            group,
-            Look {
-                asset: asset.raw(),
-                owner,
-                kind: crate::knowledge::AssetKind::Beacon.id(),
-                blueprint: crate::tables::NO_BLUEPRINT,
-                at,
-                seen: now,
-                told: now,
-                word: Word::Confirmed,
-            },
-        );
+        let what = match kind {
+            None => crate::knowledge::AssetKind::Beacon,
+            Some(_) => crate::knowledge::AssetKind::Structure,
+        };
+        Look {
+            asset: asset.raw(),
+            owner,
+            kind: what.id(),
+            blueprint: kind.unwrap_or(crate::tables::NO_BLUEPRINT),
+            at,
+            seen: now,
+            told: now,
+            word: Word::Confirmed,
+        }
     }
 
     /// What beacon `beacon`'s picture holds of `asset`, as an

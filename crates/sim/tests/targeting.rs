@@ -1958,14 +1958,15 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
     // Item 246 adds 4: the `on` column's "free" test reads the beacon rows
     // once its column holds no structure (one building per column). M7's
     // `sense1c-walk` adds 62: the walks are asked of seat 0's own graph, at the
-    // fog price. Its `sense1c-reads` takes 1,994 off: the features are ranked
+    // fog price. Its `sense1c-reads` takes 1,838 off: the features are ranked
     // by one search from the commander, and whether each is open is read from
-    // what it was told.
+    // what it was told. (156 of what is left is the search going one cluster's
+    // crossing further, for a walk that costs more than its way ranks at.)
     println!(
         "covering: {covering} = {resolve} for the resolve + {start} for the start + {bind} for the binding + {look} for the look + {seam} for the seam choice"
     );
     assert_eq!(
-        covering, 6_827,
+        covering, 6_983,
         "a covering resolution ranks every feature, walks and searches a spiral: {covering}"
     );
 }
@@ -2522,6 +2523,37 @@ fn a_commander_does_not_bind_to_a_vent_it_sees_is_buried() {
         .filter(|(_, at)| by_the_start_vent(column_of(*at)))
         .count();
     assert_eq!(covered, 0, "it covers another, or none");
+}
+
+/// Seat 0's commander sets off for the site it would take with nothing there,
+/// though another seat's Stake stands on it, and is refused where it arrives:
+/// what it was not told of moves no choice. Told of it, it goes elsewhere.
+#[test]
+fn a_site_built_on_unseen_is_chosen_and_refused_on_arrival() {
+    let seat = SeatId::new(SEAT);
+    let site_of = |runner: &mut Runner| {
+        play(runner, 20, |_, _| {});
+        commander_goes_to(runner.world())
+    };
+    let site = site_of(&mut open(world_at(SEED, 2, &[180_000]), COVER));
+    assert!(by_the_start_vent(site));
+    let built_on = |told: bool| {
+        let mut world = world_at(SEED, 2, &[180_000]);
+        let at = world.standing_point([site[0], site[1], 0]);
+        world
+            .place_beacon_directly(SeatId::new(1), at, MandateKind::Build, PRIORITY_NORMAL)
+            .expect("room for a Stake");
+        if told {
+            world.know_buildings_directly(seat);
+        }
+        open(world, COVER)
+    };
+    let mut unseen = built_on(false);
+    assert_eq!(site_of(&mut unseen), site);
+    let events = play(&mut unseen, 2_000, |_, _| {});
+    assert_eq!(failures(&events), vec![id(StepFailure::IllegalSite)]);
+    assert_eq!(count(&events, EventKind::BeaconPlaced), 0);
+    assert_ne!(site_of(&mut built_on(true)), site, "told of it");
 }
 
 #[test]

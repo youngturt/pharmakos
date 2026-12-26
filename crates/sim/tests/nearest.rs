@@ -2435,6 +2435,83 @@ fn nearest_is_the_soonest_walk_and_not_the_shortest_line() {
     }
 }
 
+/// A playbook that holds, with `handlers` handlers that never fire, each of
+/// `leaves` conditions on the `nearest` Stake of one mandate and then the next.
+fn watching(handlers: usize, leaves: usize) -> Plan {
+    let mandates = [
+        "{}",
+        r#"{"filter":{"mandate":"SURVEY"}}"#,
+        r#"{"filter":{"mandate":"MINE"}}"#,
+        r#"{"filter":{"mandate":"DEFEND"}}"#,
+    ];
+    let leaf = |at: usize| {
+        let nearest = mandates[at % mandates.len()];
+        format!(
+            r#"{{"beacon_hp_pct":{{"beacon":{{"nearest":{nearest}}},"pct":{{"op":"LT","value":0}}}}}}"#
+        )
+    };
+    let any = (0..leaves).map(leaf).collect::<Vec<_>>().join(",");
+    let handler = |at: usize| {
+        format!(
+            concat!(
+                r#"{{"id":"h{at}","when":{{"any":{{"items":[{any}]}}}},"#,
+                r#""body":[{{"label":"b{at}","hold":{{"ms":1000}}}}],"resume":"CONTINUE","#,
+                r#""cooldown_ms":5000,"max_fires":1}}"#
+            ),
+            at = at,
+            any = any
+        )
+    };
+    let handlers = (0..handlers).map(handler).collect::<Vec<_>>().join(",");
+    let route = r#"{"label":"wait","hold":{"ms":3600000}}"#;
+    let text = format!(
+        concat!(
+            r#"{{"schema_version":{{"major":1}},"#,
+            r#""meta":{{"title":"watching","author_kind":"HUMAN"}},"#,
+            r#""declarative":{{"route":[{route}],"handlers":[{handlers}]}},"#,
+            r#""fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}},"kind":"PLAYBOOK"}}"#
+        ),
+        route = route,
+        handlers = handlers
+    );
+    let playbook: gp::v1::Playbook = json::decode(&text).expect("the playbook decodes");
+    Plan::compile(&playbook, &rules()).expect("the playbook compiles")
+}
+
+/// However many conditions ask for the `nearest` Stake, a decision searches for
+/// its Stakes once: the most handlers a playbook holds, with the most leaves a
+/// condition does, spend on each leaf past the first few the reading of it and
+/// nothing else.
+#[test]
+fn a_playbook_full_of_nearests_costs_one_search_a_decision() {
+    let spent = |handlers: usize, leaves: usize| {
+        let mut world = world_of(SEED, 2);
+        let mandates = [MandateKind::Survey, MandateKind::Mine, MandateKind::Defend];
+        for (at, mandate) in (0_i32..18).zip(mandates.into_iter().cycle()) {
+            let [x, y] = [at % 6, at.div_euclid(6)];
+            quiet_stake(&mut world, [40 + 60 * x, 60 + 110 * y], mandate);
+        }
+        let mut runner = Runner::new(world).expect("a runner");
+        runner
+            .seal_playbook(OURS, watching(handlers, leaves))
+            .expect("a Lull takes a seal");
+        assert!(runner.begin_push().expect("the Push begins"));
+        loop {
+            runner.step().expect("the tick runs").expect("in the Push");
+            if runner.world().is_decision_tick() {
+                let units = runner.world().decision_work(0).expect("seat 0");
+                let units = units.expect("measured");
+                // What the handlers and the leaves cost to read: a unit a handler,
+                // one its `any`, one a leaf and one the answer each leaf takes.
+                return units - u64::try_from(handlers * (2 + 2 * leaves)).expect("few");
+            }
+        }
+    };
+    let few = spent(1, 4);
+    assert_eq!(spent(64, 21), few, "each leaf costs its reading alone");
+    assert!(few < 25_000, "one search and the walks it prices: {few}");
+}
+
 /// Rule A for a hurt unit's retreat: the Stake with a repair drone it walks to
 /// soonest.
 #[test]

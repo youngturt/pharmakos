@@ -182,7 +182,6 @@ use crate::knowledge::{AssetId, AssetKind, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::math::quantity::Ms;
 use crate::pathing::estimate::{PastTicks, ServedWalk, WalkError, ticks_of, walk_cost_in};
-use crate::pathing::route::Surcharge;
 use crate::pathing::soonest::take_soonest;
 use crate::pathing::surface::Node;
 use crate::pathing::{Speed, ticks_for_cost};
@@ -923,10 +922,10 @@ fn nearest_cell<M: crate::seams::Meter + ?Sized>(
         // Whether a cell is claimed reads the seat's scouts, so it is asked of
         // the first cell alone, and of them all only where that one is: a
         // second search is the most this takes.
-        let mut first = take_soonest(&graph, Surcharge::NONE, scratch, start);
+        let mut first = take_soonest(&graph, scratch, start);
         if first.is_some_and(|cell| !open(&cell)) {
             scratch.keep_places(|cell| open(&cell));
-            first = take_soonest(&graph, Surcharge::NONE, scratch, start);
+            first = take_soonest(&graph, scratch, start);
         }
         let to = first.and_then(point);
         meter.measured(crate::targeting::popped_since(before, scratch));

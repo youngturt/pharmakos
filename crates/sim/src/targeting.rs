@@ -110,7 +110,6 @@ use crate::known::Known;
 use crate::math::fixed::{Fx, Sq};
 use crate::pathing::estimate::{ServedWalk, WalkError, walk_cost_in};
 use crate::pathing::graph::Graph;
-use crate::pathing::route::Surcharge;
 use crate::pathing::search::{Misfit, Scratch, Unanswered};
 use crate::pathing::soonest::take_soonest;
 use crate::pathing::surface::{Node, Surface};
@@ -960,23 +959,21 @@ pub fn column_of(at: [Fx; 3]) -> [i32; 2] {
 }
 
 /// Of the places `places` names, each a column and an id, the one a walker at
-/// the column `from` reaches soonest over `graph`, paying `surcharge`, by its
-/// id: "nearest" for every choice but a feature's ([`Ranker`]). A place the
-/// graph knows of no way to is skipped, and `None` is none left. The lowest id
-/// wins a tie, and an id named twice is one place.
+/// the column `from` reaches soonest over `graph`, by its id: "nearest" of what
+/// a machine walks to. A place the graph knows of no way to is skipped, and
+/// `None` is none left. The lowest id wins a tie, and an id named twice is one
+/// place.
 ///
 /// One search from the walker, or none for a single place
-/// ([`crate::pathing::soonest`]); `work` is charged what it visits.
-pub(crate) fn soonest<M: crate::seams::Meter + ?Sized>(
-    (graph, surcharge): (&Graph<'_>, Surcharge<'_>),
+/// ([`crate::pathing::soonest`]).
+pub(crate) fn soonest(
+    graph: &Graph<'_>,
     scratch: &mut Scratch,
     from: [i32; 2],
     places: impl FnOnce(&mut dyn FnMut([i32; 2], u32)),
-    work: &M,
 ) -> Option<u32> {
     let [x, y] = from;
     let start = graph.surface.node_of(x, y)?;
-    let before = popped(scratch);
     scratch.clear_places();
     places(&mut |[x, y], id| {
         if let Some(node) = graph.surface.node_of(x, y)
@@ -985,9 +982,7 @@ pub(crate) fn soonest<M: crate::seams::Meter + ?Sized>(
             scratch.add_place(graph, start, node, (u64::from(id), id));
         }
     });
-    let found = take_soonest(graph, surcharge, scratch, start);
-    work.measured(popped_since(before, scratch));
-    found
+    take_soonest(graph, scratch, start)
 }
 
 /// One candidate of a [`Ranker`].
@@ -1128,7 +1123,7 @@ impl Ranker {
                 scratch.add_place(&ground.graph, origin, entry.goal, (key, tag));
             }
         }
-        let found = take_soonest(&ground.graph, Surcharge::NONE, scratch, origin);
+        let found = take_soonest(&ground.graph, scratch, origin);
         ground.charge_pops(before, scratch);
         let entry = live.get_mut(crate::math::index::row(found?))?;
         entry.emitted = true;

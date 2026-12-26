@@ -13,10 +13,13 @@ use crate::seams::Meter;
 use crate::tables::{SeatId, StructureKind};
 use crate::targeting::column_of;
 
-/// The most buildings a holder can know of that are not its seat's own: every
-/// structure and every Stake the tables hold.
-pub(super) fn known_room_of(beacon_limit: u32) -> usize {
-    crate::math::index::row(super::STRUCTURE_ROWS.saturating_add(beacon_limit))
+/// The most buildings a holder can know of that are not its seat's own: one a
+/// look its picture has room for, since it keeps a look at a building long gone
+/// beside one at what stands in its row now, and one a ruin in sight.
+pub(super) fn known_room_of(unit_ceiling: u32, beacon_limit: u32) -> usize {
+    crate::math::index::row(
+        super::sighting_room_of(unit_ceiling, beacon_limit).saturating_add(super::STRUCTURE_ROWS),
+    )
 }
 
 impl World {
@@ -204,5 +207,64 @@ impl World {
             }
         }
         self.heard.hear(seat, open);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::knowledge::{AssetId, AssetKind};
+    use crate::math::fixed::Fx;
+    use crate::picture::Word;
+    use crate::runner::MatchSettings;
+    use crate::tables::StructureId;
+    use crate::{RulesTable, WorldConfig};
+    use std::path::Path;
+
+    /// A picture full of looks at buildings, most of them long gone and their
+    /// rows used again, fits the room a tick has for it.
+    #[test]
+    fn a_picture_full_of_buildings_long_gone_fits_the_room() {
+        let rules = RulesTable::load(Path::new("../../rules/rules.v1.json"))
+            .unwrap_or_else(|error| panic!("the rules: {error}"));
+        let mut world = World::new(&WorldConfig {
+            match_seed: 20,
+            seats: 3,
+            match_settings: MatchSettings {
+                segment_lengths_ms: rules.segment_lengths_ms().to_vec(),
+                round_limit: 4,
+                first_round: None,
+            },
+            rules,
+        })
+        .unwrap_or_else(|error| panic!("a world: {error:?}"));
+        let seat = SeatId::new(0);
+        let holder = Holder::Seat(seat);
+        let most = world.sightings.per_seat();
+        for look in 0..most {
+            // A row of the structure table, and how often it was used before.
+            let (row, used) = (look % 128, look.div_euclid(128));
+            let asset = AssetId::of_structure(StructureId::new((used << 12) | row))
+                .unwrap_or_else(|error| panic!("an id: {error:?}"));
+            world.tell(
+                holder,
+                Look {
+                    asset: asset.raw(),
+                    owner: 1,
+                    kind: AssetKind::Structure.id(),
+                    blueprint: StructureKind::Generator.id(),
+                    at: [Fx::ZERO; 3],
+                    seen: 0,
+                    told: 0,
+                    word: Word::Confirmed,
+                },
+            );
+        }
+        let mut known = core::mem::replace(&mut world.known, Known::with_room(0));
+        let room = known.buildings.capacity();
+        world.fill_known(seat, holder, Openness::default(), &mut known, &());
+        let held = known.buildings.len();
+        assert_eq!(held, crate::math::index::row(most), "each look is known");
+        assert_eq!(known.buildings.capacity(), room, "and none grew it");
     }
 }

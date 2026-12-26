@@ -177,8 +177,9 @@ item 226 (5) made it the rule for everything a unit walks to, built in `sense1c-
   and never picks a target the commander knows of no way to. It is exact: no abstract estimate stands
   in for the walk.
 - **What ranks by it.** A vent or seam, for `covering`, `on` and a Mine beacon; the playbook's nearest
-  own beacon (`BeaconRef.nearest`), a `move`'s surcharge for known threats included; the Stake or the
-  commander an Attack launches at, from its staging point, and the Stake a force in the field
+  own beacon (`BeaconRef.nearest`), a `move`'s surcharge for known threats included in the Push (a
+  preview prices none, so a `move` that avoids threats may choose another Stake than `resolve_refs`
+  named); the Stake or the commander an Attack launches at, from its staging point, and the Stake a force in the field
   retargets, from where it stands; the Stake with a repair drone a hurt unit retreats to; the repair
   drone a hurt guard falls back to; the Stake a unit whose own is gone is homed to; and the cell a
   scout scans next.
@@ -212,8 +213,12 @@ item 226 (5) made it the rule for everything a unit walks to, built in `sense1c-
 - **Cost:** one search from the origin, whatever the number of candidates, which meets each by the way
   the router would take to it (`pathing::soonest`). What a way ranks at lies within a stated slack of
   the walk served along it, so walks themselves are priced only for candidates that rank within the
-  slack of the first, and decide between them; one candidate alone costs no search. Nothing is capped;
-  the work is bounded by the graph and the router's own search.
+  slack of the first, and decide between them; one candidate alone costs no search. Under a surcharge
+  a rank bounds no walk, since the search charges a whole edge where the walk pays by the step: there
+  only the straight line does, and every candidate whose line may beat the best walk is priced.
+  Conditions that ask for the nearest own beacon share one search a read, over every living Stake of
+  the seat, and each applies its filter to what it found, so what they cost does not grow with how
+  many ask. Nothing is capped; the work is bounded by the graph and the router's own search.
 - **Where it runs:** in the sim (the tick) and in the gateway (`resolve_refs`, `estimate_route`),
   which lend the host's pathing graph. The verifier does not rank (see Surfaces).
 - **Not in conditions in S1.** A condition reads every 250 ms, and re-ranking every evaluation

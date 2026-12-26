@@ -1929,15 +1929,15 @@ fn resolve_protected(
     units: &dyn crate::seams::Meter,
     beacons: &mut Vec<BeaconId>,
 ) -> Result<bool, StepFailure> {
+    let mut walks = cond::Walks::of(world, seat, scratch).ok_or(StepFailure::NoTarget)?;
     let mut escort = false;
     for entry in list {
         units.rows(1);
         match entry {
             crate::defend::Protect::Commander => escort = true,
             crate::defend::Protect::Beacon(spec) => {
-                let beacon =
-                    super::cond::resolve_beacon_for((world, &mut *scratch), seat, *spec, units)
-                        .ok_or(StepFailure::NoTarget)?;
+                let beacon = cond::resolve_beacon_for((world, &mut walks), seat, *spec, units)
+                    .ok_or(StepFailure::NoTarget)?;
                 // One unit an entry the duplicate test compares (dunit part 2).
                 let seen = beacons.iter().position(|held| *held == beacon);
                 crate::seams::Meter::rows(units, seen.map_or(beacons.len(), |at| at + 1));
