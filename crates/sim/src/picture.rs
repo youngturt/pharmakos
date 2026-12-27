@@ -403,11 +403,21 @@ pub struct Struck {
     pub asset: u32,
     /// Which looks of it are answered, and up to when.
     pub strike: Strike,
-    /// The tick the holder was last told of the contact, kept past the strike
-    /// for an enemy unit in a group's or a seat's picture, whose word may still
-    /// be a warning ([`crate::warning`]; M7's `sense1d-pulse`). `None` for any
-    /// other row.
-    pub told: Option<u32>,
+    /// The look the holder was last told of the contact by, kept past the
+    /// strike for an enemy unit in a group's or a seat's picture, whose word may
+    /// still be a warning ([`crate::warning`]; M7's `sense1d-pulse`). `None` for
+    /// any other row.
+    pub told: Option<Notice>,
+}
+
+/// When a holder was told of a contact, and when the look it was told by was
+/// taken. The later told is the greater.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Notice {
+    /// The tick the holder was told.
+    pub told: u32,
+    /// The tick the contact was seen on, at most `told`.
+    pub seen: u32,
 }
 
 /// What [`Blocks::write`] did with a look.
@@ -531,7 +541,7 @@ impl Blocks {
     pub const GROUP_STRIKE_HASH_TAG: u8 = 30;
     /// See [`Blocks::GROUP_STRIKE_HASH_TAG`].
     pub const UNIT_STRIKE_HASH_TAG: u8 = 31;
-    /// The hash tag of the ticks the groups were last told of what they struck
+    /// The hash tag of the looks the groups were last told by of what they struck
     /// off, after the warnings' 51 and 52 ([`crate::warning::WarningTable`]).
     pub const GROUP_STRUCK_TOLD_HASH_TAG: u8 = 53;
 
@@ -860,7 +870,7 @@ impl Blocks {
     /// goes ([`Look::struck`]), and the block remembers the strike, so an older
     /// look of the kind it answers does not come back. What of the strike a
     /// trusted look the block still keeps answers is not remembered
-    /// ([`Strike::beside`]). The latest `told` of the contact's strikes stays
+    /// ([`Strike::beside`]). The latest told of the contact's notices stays
     /// with its row. A full block's struck rows lose their own oldest first.
     pub fn strike(&mut self, b: usize, gone: Struck) {
         let Struck {
@@ -1053,10 +1063,10 @@ impl Blocks {
         }
     }
 
-    /// The hash block for the ticks these blocks' holders were last told of
+    /// The hash block for the looks these blocks' holders were last told by of
     /// what they struck off, under `tag` (M7's `sense1d-pulse`): nothing while
     /// no struck row keeps one, and otherwise the tag, how many do, and for each
-    /// in block and asset order its block, its asset and the tick.
+    /// in block and asset order its block, its asset and its [`Notice`].
     pub fn encode_struck_told(&self, enc: &mut Enc, tag: u8) {
         let rows = (0..self.blocks()).flat_map(|b| {
             // E7: cannot miss: a block index, which the table holds in a `u32` (`reserve`)
@@ -1075,7 +1085,8 @@ impl Blocks {
         for (block, asset, told) in rows {
             enc.u32(block);
             enc.u32(asset);
-            enc.u32(told);
+            enc.u32(told.told);
+            enc.u32(told.seen);
         }
     }
 
@@ -1289,7 +1300,7 @@ impl Pictures {
     /// The tag of the seats' strikes that answer one kind of look otherwise
     /// than the other, after [`Blocks::UNIT_STRIKE_HASH_TAG`].
     pub const SEAT_STRIKE_HASH_TAG: u8 = 32;
-    /// The tag of the ticks the seats were last told of what they struck off,
+    /// The tag of the looks the seats were last told by of what they struck off,
     /// after [`Blocks::GROUP_STRUCK_TOLD_HASH_TAG`].
     pub const SEAT_STRUCK_TOLD_HASH_TAG: u8 = 54;
 
@@ -1494,8 +1505,8 @@ impl Pictures {
             .encode_strikes(enc, Self::SEAT_STRIKE_HASH_TAG);
     }
 
-    /// The state hash's blocks for the ticks the groups and the seats were last
-    /// told of what they struck off (M7's `sense1d-pulse`;
+    /// The state hash's blocks for the looks the groups and the seats were last
+    /// told by of what they struck off (M7's `sense1d-pulse`;
     /// [`Blocks::encode_struck_told`]).
     pub fn encode_struck_told(&self, enc: &mut Enc) {
         self.groups
@@ -1575,7 +1586,6 @@ mod tests {
         }
     }
 
-    /// As [`look`], from a Stake below Vouched, with no trusted look beside it.
     /// A struck row that keeps no word of its contact.
     fn struck_by(asset: u32, strike: Strike) -> Struck {
         Struck {
@@ -1585,6 +1595,7 @@ mod tests {
         }
     }
 
+    /// As [`look`], from a Stake below Vouched, with no trusted look beside it.
     fn doubtful(asset: u32, seen: u32) -> Look {
         Look {
             at: [Fx::ZERO; 3],

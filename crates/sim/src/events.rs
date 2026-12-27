@@ -353,8 +353,9 @@ pub enum EventKind {
     ChargeLost,
     /// A seat earned a Ledger licence at the settlement (S3's `lic`; spec
     /// section 8, decision 6). `seat` is the seat, `value` the licence's
-    /// `gp.v1.Licence` wire value. Emitted in the tick
-    /// that opens the recap, after the settlement's `settled` lines.
+    /// `gp.v1.Licence` wire value, and `subject` the Stake or the building whose
+    /// loss earned it, for the Sensor Spire's (M7's `sense1d-pulse`). Emitted in
+    /// the tick that opens the recap, after the settlement's `settled` lines.
     LicenceAwarded,
     /// A seat's licence was voided because the seat was eliminated (S3's
     /// `lic`; spec section 8: "An eliminated seat's licences are voided").

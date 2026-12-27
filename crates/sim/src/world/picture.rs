@@ -20,7 +20,8 @@ use crate::holdfast::Grade;
 use crate::knowledge::AssetId;
 use crate::math::fixed::{Fx, Sq};
 use crate::picture::{
-    HOLDER_SEAT, Holder, Look, NO_HOLDER, NO_KEY, Reach, Strike, Struck, Word, Wrote,
+    Glimpse, HOLDER_SEAT, Holder, Look, NO_HOLDER, NO_KEY, Notice, Reach, Strike, Struck, Word,
+    Wrote,
 };
 use crate::tables::{SeatId, Sighted, UnitKind};
 
@@ -271,8 +272,8 @@ impl World {
 
     /// Strike `asset` off `holder` by `strike`: the place of each look it
     /// answers was seen empty (section 3.3, "Seen gone";
-    /// [`crate::picture::Blocks::strike`]). A group and a seat keep the tick
-    /// they were last told of a unit they strike off ([`World::told_of`]).
+    /// [`crate::picture::Blocks::strike`]). A group and a seat keep the look
+    /// they were last told of a unit by, past the strike ([`World::notices_of`]).
     pub(crate) fn strike_off(&mut self, holder: Holder, asset: u32, strike: Strike) {
         self.strike_off_told(
             holder,
@@ -291,7 +292,7 @@ impl World {
         let keeps =
             !matches!(holder, Holder::Unit(_)) && AssetId::new(asset).tag() == AssetId::TAG_UNIT;
         let told = if keeps {
-            gone.told.max(self.told_of(holder, asset))
+            gone.told.max(self.notices_of(holder, asset).max())
         } else {
             None
         };
@@ -332,12 +333,14 @@ impl World {
         }
     }
 
-    /// The tick `holder`, a group or a seat, was last told of `asset`, as far as
-    /// its picture keeps it: by the look it holds, by the trusted one beside it,
-    /// or by one it has since struck off. `None` for a contact it keeps no word
-    /// of.
-    #[must_use]
-    pub(crate) fn told_of(&self, holder: Holder, asset: u32) -> Option<u32> {
+    /// What `holder`, a group or a seat, was told of `asset`, as far as its
+    /// picture keeps it: by the look it holds, by the trusted one beside it, and
+    /// by the last one it has since struck off.
+    pub(crate) fn notices_of(
+        &self,
+        holder: Holder,
+        asset: u32,
+    ) -> impl Iterator<Item = Notice> + use<> {
         let look = self.look_in(holder, asset);
         let sure = look.as_ref().and_then(Look::trusted);
         let gone = match holder {
@@ -351,14 +354,17 @@ impl World {
                 .and_then(|_| self.pictures.groups.struck_row(row, asset)),
             Holder::Unit(_) => None,
         };
+        let of = |glimpse: Glimpse| Notice {
+            told: glimpse.told,
+            seen: glimpse.seen,
+        };
         [
-            look.map(|look| look.told),
-            sure.map(|sure| sure.told),
+            look.map(|look| of(look.glimpse())),
+            sure.map(of),
             gone.and_then(|gone| gone.told),
         ]
         .into_iter()
         .flatten()
-        .max()
     }
 
     /// The look `holder` keeps of `asset`.

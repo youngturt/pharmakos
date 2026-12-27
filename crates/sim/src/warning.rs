@@ -8,10 +8,11 @@
 //! A Stake or a licensed building falls **unwarned** when the shot that killed
 //! it was an enemy unit's and neither its seat nor its own group had been told
 //! of that unit within `verifier.reach_memory_ms`. The one word that does not
-//! count is the fallen thing's own: what it saw of its attacker itself. Its
-//! group's picture says when the group was last told and not by whom, so this
-//! table keeps, for each Stake and licensed building, each enemy unit in its
-//! own sight or lately out of it, with the last word anything else gave.
+//! count is the fallen thing's own: what it saw of its attacker itself, carried
+//! home by a unit or not. A picture says when a unit was seen and when its
+//! holder was told, and not whose eyes they were, so this table keeps, for each
+//! Stake and licensed building, each enemy unit in its own sight or lately out
+//! of it, with the last word anything else gave.
 //!
 //! The table is brought up to date once a decision interval, before that
 //! tick's looks are written ([`crate::world::World`]'s sightings), so a word
@@ -20,16 +21,20 @@
 //!
 //! - a unit that comes into sight takes the word the pictures hold then;
 //! - while it stays in sight nothing is a warning, whoever tells it;
-//! - once it is out of sight, a word told since is a warning again, and an older
-//!   one is taken for the thing's own look.
+//! - once it is out of sight, a word told since is a warning again, unless the
+//!   look it tells was taken between the first tick the thing had the unit in
+//!   sight and the tick it was found out of it: that look is taken for its own.
 //!
 //! A row goes once its unit has been out of sight for the whole memory, or
-//! when either of the two is gone. Which seats have lost something unwarned is
-//! kept until the settlement awards the licence ([`crate::licence`]).
+//! when either of the two is gone; whose look an older one was is forgotten
+//! with it. Which seats have lost something unwarned, and what, is kept until
+//! the settlement awards the licence ([`crate::licence`]).
 //!
 //! Both are hashed and saved whole.
 
 use crate::encoding::Enc;
+use crate::knowledge::AssetId;
+use crate::picture::Notice;
 use crate::reserved::Reserved;
 use crate::tables::SeatId;
 
@@ -40,6 +45,9 @@ pub struct WarningRow {
     pub watcher: u32,
     /// The enemy unit, as [`crate::knowledge::AssetId::raw`].
     pub unit: u32,
+    /// The first tick the unit was found in its sight, over every time it left
+    /// and came back since.
+    pub came: u32,
     /// The tick its group or its seat was last told of the unit by anything but
     /// its own sight, as of the last time the unit came into that sight. `None`
     /// for a unit nothing told of.
@@ -50,22 +58,38 @@ pub struct WarningRow {
 }
 
 impl WarningRow {
-    /// The last word of the unit that is not the watcher's own look, where the
-    /// pictures were last told of it on `pictured`.
+    /// The tick of the last word of the unit that is not the watcher's own look,
+    /// where the pictures were told of it by `pictured`.
     #[must_use]
-    pub fn word(&self, pictured: Option<u32>) -> Option<u32> {
-        match self.out {
-            Some(out) if pictured >= Some(out) => pictured,
-            _ => self.told,
-        }
+    pub fn word(&self, pictured: impl Iterator<Item = Notice>) -> Option<u32> {
+        let since = self.out.and_then(|out| {
+            let own = self.came..out;
+            pictured
+                .filter(|notice| notice.told >= out && !own.contains(&notice.seen))
+                .map(|notice| notice.told)
+                .max()
+        });
+        since.max(self.told)
     }
+}
+
+/// A seat that lost something unwarned since the last settlement, and what.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct UnwarnedRow {
+    /// The seat.
+    pub seat: u8,
+    /// The Stake or the licensed building it lost, as
+    /// [`crate::knowledge::AssetId::raw`]: the first of them, or the last whose
+    /// loss the seat knew of as it happened. The award names it, so that the
+    /// seat hears of the award no sooner than of the loss.
+    pub lost: u32,
 }
 
 /// Why [`WarningTable::restore`] refused what a snapshot holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WarningRefused {
-    /// The rows are not strictly ascending by watcher and unit, or the seats
-    /// not strictly ascending.
+    /// The rows are not strictly ascending by watcher and unit, or the unwarned
+    /// seats not strictly ascending.
     Ragged,
     /// More rows than the table's room.
     OverRoom {
@@ -96,7 +120,7 @@ pub struct WarningTable {
     /// The rows as the pass under way rebuilds them; empty between passes.
     next: Reserved<WarningRow>,
     /// The seats that lost something unwarned, ascending.
-    unwarned: Reserved<u8>,
+    unwarned: Reserved<UnwarnedRow>,
 }
 
 impl WarningTable {
@@ -138,14 +162,21 @@ impl WarningTable {
     /// The seats that lost something unwarned since the last settlement,
     /// ascending.
     #[must_use]
-    pub fn unwarned(&self) -> &[u8] {
+    pub fn unwarned(&self) -> &[UnwarnedRow] {
         &self.unwarned
+    }
+
+    /// Where `seat`'s row among the unwarned is, or would go.
+    fn unwarned_at(&self, seat: SeatId) -> Result<usize, usize> {
+        // item 62: a seat has one row, so the key is unique.
+        self.unwarned
+            .binary_search_by_key(&seat.raw(), |row| row.seat)
     }
 
     /// Whether `seat` lost something unwarned since the last settlement.
     #[must_use]
     pub fn is_unwarned(&self, seat: SeatId) -> bool {
-        self.unwarned.binary_search(&seat.raw()).is_ok()
+        self.unwarned_at(seat).is_ok()
     }
 
     /// The row of `unit` at `watcher`.
@@ -159,24 +190,32 @@ impl WarningTable {
         self.rows.get(at).copied()
     }
 
-    /// `seat` lost something unwarned.
-    pub(crate) fn note_unwarned(&mut self, seat: SeatId) {
-        if u32::from(seat.raw()) < self.seats
-            && let Err(at) = self.unwarned.binary_search(&seat.raw())
-        {
-            self.unwarned.insert(at, seat.raw());
+    /// `seat` lost `lost` unwarned, `known` where it knows of the loss as it
+    /// happens: one it knows of takes the place of the row it has
+    /// ([`UnwarnedRow::lost`]).
+    pub(crate) fn note_unwarned(&mut self, seat: SeatId, lost: AssetId, known: bool) {
+        if u32::from(seat.raw()) >= self.seats {
+            return;
+        }
+        let row = UnwarnedRow {
+            seat: seat.raw(),
+            lost: lost.raw(),
+        };
+        match self.unwarned_at(seat) {
+            Err(at) => self.unwarned.insert(at, row),
+            Ok(at) if known => {
+                if let Some(held) = self.unwarned.get_mut(at) {
+                    *held = row;
+                }
+            }
+            Ok(_) => {}
         }
     }
 
-    /// Whether `seat` lost something unwarned, which is forgotten.
-    pub(crate) fn take_unwarned(&mut self, seat: SeatId) -> bool {
-        match self.unwarned.binary_search(&seat.raw()) {
-            Ok(at) => {
-                self.unwarned.remove(at);
-                true
-            }
-            Err(_) => false,
-        }
+    /// What `seat` lost unwarned, which is forgotten, or `None` for nothing.
+    pub(crate) fn take_unwarned(&mut self, seat: SeatId) -> Option<AssetId> {
+        let at = self.unwarned_at(seat).ok()?;
+        Some(AssetId::new(self.unwarned.remove(at).lost))
     }
 
     /// Where the rows of `watcher` begin.
@@ -228,18 +267,24 @@ impl WarningTable {
         self.next.len()
     }
 
-    /// `watcher` has `unit` in its own sight, and `pictured` answers when the
-    /// pictures it reads were last told of the unit, asked only where the unit
-    /// has just come into sight.
-    pub(crate) fn see(&mut self, watcher: u32, unit: u32, pictured: impl FnOnce() -> Option<u32>) {
-        let told = match self.of(watcher, unit) {
-            Some(row) if row.out.is_none() => row.told,
-            Some(row) => row.word(pictured()),
-            None => pictured(),
+    /// `watcher` has `unit` in its own sight on tick `now`, and `pictured`
+    /// answers what the pictures it reads were told of the unit, asked only
+    /// where the unit has just come into sight.
+    pub(crate) fn see<Pictured: Iterator<Item = Notice>>(
+        &mut self,
+        (watcher, unit): (u32, u32),
+        now: u32,
+        pictured: impl FnOnce() -> Pictured,
+    ) {
+        let (came, told) = match self.of(watcher, unit) {
+            Some(row) if row.out.is_none() => (row.came, row.told),
+            Some(row) => (row.came, row.word(pictured())),
+            None => (now, pictured().map(|notice| notice.told).max()),
         };
         self.next.push(WarningRow {
             watcher,
             unit,
+            came,
             told,
             out: None,
         });
@@ -264,6 +309,7 @@ impl WarningTable {
             for row in &self.rows {
                 enc.u32(row.watcher);
                 enc.u32(row.unit);
+                enc.u32(row.came);
                 for tick in [row.told, row.out] {
                     enc.bool(tick.is_some());
                     if let Some(tick) = tick {
@@ -276,8 +322,9 @@ impl WarningTable {
             enc.u8(Self::UNWARNED_HASH_TAG);
             // E7: cannot miss: a count of seats, which are fewer than a `u32` holds
             enc.len(u32::try_from(self.unwarned.len()).unwrap_or(u32::MAX));
-            for seat in &self.unwarned {
-                enc.u8(*seat);
+            for row in &self.unwarned {
+                enc.u8(row.seat);
+                enc.u32(row.lost);
             }
         }
     }
@@ -290,7 +337,7 @@ impl WarningTable {
     pub fn restore(
         &mut self,
         rows: Vec<WarningRow>,
-        unwarned: Vec<u8>,
+        unwarned: Vec<UnwarnedRow>,
     ) -> Result<(), WarningRefused> {
         let ordered = rows
             .iter()
@@ -299,12 +346,15 @@ impl WarningTable {
         let seated = unwarned
             .iter()
             .zip(unwarned.iter().skip(1))
-            .all(|(seat, next)| seat < next);
+            .all(|(row, next)| row.seat < next.seat);
         if !ordered || !seated {
             return Err(WarningRefused::Ragged);
         }
-        if let Some(seat) = unwarned.iter().find(|seat| u32::from(**seat) >= self.seats) {
-            return Err(WarningRefused::Unseated { seat: *seat });
+        if let Some(row) = unwarned
+            .iter()
+            .find(|row| u32::from(row.seat) >= self.seats)
+        {
+            return Err(WarningRefused::Unseated { seat: row.seat });
         }
         // E7: rule: a count past a `u32` is past the room, which is one
         let held = u32::try_from(rows.len()).unwrap_or(u32::MAX);

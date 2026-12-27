@@ -693,10 +693,11 @@ seat holds the Sensor Spire's licence, and a chain does not hold the rules hash.
 The nightly and the arena results moved by that hash alone (revision 23).
 
 **M7's `sense1d-pulse` moved ten chains here, and not the determinism chain.** The
-rules: a Stake keeps which enemy units it has in its own sight, and when its seat or
-its group was told of each before that, so that a loss nobody warned of earns the
-Sensor Spire's licence at the settlement (`docs/design/sensing.md`, section 6); and a
-contact that is struck off keeps when it was last told. Nine first differ on the
+rules: a Stake keeps which enemy units it has in its own sight, when each first came
+into it, and when its seat or its group was told of each before that, so that a loss
+nobody warned of earns the Sensor Spire's licence at the settlement
+(`docs/design/sensing.md`, section 6); and a unit that is struck off keeps when it was
+last told, and when that look was taken. Nine first differ on the
 decision tick an enemy unit first stands in a Stake's sight:
 `survey-finds-the-enemy` at 3666, `survey-keeps-a-core-fresh` at 4031,
 `breach-at-a-corner` at 6081, `breach-and-raze` at 6086, `hunt-the-commander` at 6196,

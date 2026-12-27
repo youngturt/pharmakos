@@ -7,7 +7,7 @@
 
 use super::{STRUCTURE_TABLE_ROOM, World};
 use crate::knowledge::AssetId;
-use crate::picture::Holder;
+use crate::picture::{Holder, Notice};
 use crate::sight::Sensor;
 use crate::tables::{BeaconId, SeatId, StructureId, StructureKind, UnitId};
 use crate::warning::WarningTable;
@@ -71,8 +71,8 @@ impl World {
                 self.units_within(sensor.centre, sensor.radius, &mut found);
                 for row in &found {
                     if let Some(unit) = self.enemy_in_sight(&sensor, row.index()) {
-                        table.see(asset, unit.raw(), || {
-                            self.last_told(watcher.seat, watcher.holder, unit)
+                        table.see((asset, unit.raw()), now, || {
+                            self.pictured(watcher.seat, watcher.holder, unit)
                         });
                     }
                 }
@@ -145,11 +145,17 @@ impl World {
             .is_some_and(|hp| hp.is_alive())
     }
 
-    /// The tick `seat`, or the group `holder` is, was last told of `unit`, as
-    /// far as either picture keeps it ([`World::told_of`]).
-    fn last_told(&self, seat: SeatId, holder: Option<Holder>, unit: AssetId) -> Option<u32> {
-        let group = holder.and_then(|holder| self.told_of(holder, unit.raw()));
-        group.max(self.told_of(Holder::Seat(seat), unit.raw()))
+    /// What `seat`, and the group `holder` is, were told of `unit`, as far as
+    /// either picture keeps it ([`World::notices_of`]).
+    fn pictured(
+        &self,
+        seat: SeatId,
+        holder: Option<Holder>,
+        unit: AssetId,
+    ) -> impl Iterator<Item = Notice> + use<> {
+        let group = holder.map(|holder| self.notices_of(holder, unit.raw()));
+        self.notices_of(Holder::Seat(seat), unit.raw())
+            .chain(group.into_iter().flatten())
     }
 
     /// `fallen`, `seat`'s, was killed by a shot of `killer`'s, of the seat
@@ -190,13 +196,14 @@ impl World {
             }
             _ => return,
         };
-        let pictured = self.last_told(seat, holder, killer);
+        let pictured = self.pictured(seat, holder, killer);
         let word = match self.warnings.of(fallen.raw(), killer.raw()) {
             Some(row) => row.word(pictured),
-            None => pictured,
+            None => pictured.map(|notice| notice.told).max(),
         };
         if !word.is_some_and(|told| crate::attack::fresh(self, told)) {
-            self.warnings.note_unwarned(seat);
+            let known = matches!(holder, Some(Holder::Seat(_)));
+            self.warnings.note_unwarned(seat, fallen, known);
         }
     }
 

@@ -7279,14 +7279,18 @@ impl World {
     /// 7. **The settled rows are freed**, once nothing above reads them.
     /// 8. **The cable pass**, over the rows that are left: the joins, the
     ///    groups and their pictures hold until the next tick's end.
-    /// 9. **The commanders tell their seats**, on a tick that closed the
-    ///    segment, after the pass has rebuilt the seats' pictures; and what each
-    ///    Stake that reported this tick says of its study is kept
-    ///    ([`World::report_studies`]).
+    /// 9. **The Sensor Spires' times**, over the same rows
+    ///    ([`crate::sensor_spire::keep_pulses`]): one finished this tick begins
+    ///    its own, and one that is gone keeps none. The pulse itself is the last
+    ///    thing the programs phase does.
+    /// 10. **The commanders tell their seats**, on a tick that closed the
+    ///     segment, after the pass has rebuilt the seats' pictures; and what each
+    ///     Stake that reported this tick says of its study is kept
+    ///     ([`World::report_studies`]).
     ///
-    /// Outside a Push, only steps 1 and 8 run: `World::step` is the tick and runs
-    /// whatever phase it is in, and a world nobody opened a Push on is not
-    /// playing a segment (see [`crate::runner`]).
+    /// Outside a Push, only steps 1, 8 and 9 and the study reports of step 10 run:
+    /// `World::step` is the tick and runs whatever phase it is in, and a world
+    /// nobody opened a Push on is not playing a segment (see [`crate::runner`]).
     fn phase_match(&mut self) {
         self.report_sealed_units();
         let mut closed = false;

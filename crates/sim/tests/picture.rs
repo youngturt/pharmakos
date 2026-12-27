@@ -1801,7 +1801,7 @@ fn struck(s: &mut Snapshot, kinds: u8, trusted: u32, doubtful: u32) {
         struck_tick: vec![trusted],
         struck_doubtful: vec![doubtful],
         struck_kinds: vec![kinds],
-        struck_told: vec![None],
+        struck_told: vec![(0, 0, 0)],
         ..pharmakos_sim::snapshot::BlocksFile::default()
     };
 }

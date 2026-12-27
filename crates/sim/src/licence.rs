@@ -41,7 +41,7 @@
 //! The licence is earned by losing a Stake or a licensed building to an enemy
 //! unit that no word of came in time ([`crate::warning`]; M7's
 //! `sense1d-pulse`). The loss is noted as it happens, and the settlement awards
-//! the licence for it once, however many there were.
+//! the licence for it once, however many there were, and names the loss.
 //!
 //! # The check
 //!
@@ -49,6 +49,7 @@
 //! order ([`crate::world::World`]'s segment close), for every seat still in
 //! the match, and awards each licence a seat does not yet hold.
 
+use crate::knowledge::AssetId;
 use crate::reserved::Reserved;
 use pharmakos_proto::gp::v1::Licence;
 
@@ -250,7 +251,7 @@ impl LicenceTable {
 /// still in the match, in seat order, award the Resonance Spire's licence and
 /// then the Sensor Spire's, each if its trigger holds and the seat does not yet
 /// hold it, with one `licence_awarded` event per award (`seat` the seat, `value`
-/// the licence's wire value).
+/// the licence's wire value, `subject` the loss that earned the Sensor Spire's).
 ///
 /// Called inside the tick that opens the recap, after the Ledger's income
 /// ([`crate::world::World`]'s settlement), so the award is in that tick's
@@ -266,29 +267,38 @@ pub(crate) fn settle(world: &mut crate::world::World) {
         {
             let seat = SeatId::new(raw);
             if crate::power::tapped_vents(world, seat) >= vents.get() {
-                award_and_tell(world, seat, Licence::ResonanceSpire);
+                award_and_tell(world, seat, Licence::ResonanceSpire, None);
             }
-            if world.warnings_mut().take_unwarned(seat) {
-                award_and_tell(world, seat, Licence::SensorSpire);
+            if let Some(lost) = world.warnings_mut().take_unwarned(seat) {
+                award_and_tell(world, seat, Licence::SensorSpire, Some(lost));
             }
         }
         index = index.saturating_add(1);
     }
 }
 
-/// Award `licence` to `seat` at this round's settlement and tell it, unless the
-/// seat holds it.
-fn award_and_tell(world: &mut crate::world::World, seat: SeatId, licence: Licence) {
+/// Award `licence` to `seat` at this round's settlement and tell it, naming the
+/// loss that earned it where one did, unless the seat holds it.
+fn award_and_tell(
+    world: &mut crate::world::World,
+    seat: SeatId,
+    licence: Licence,
+    lost: Option<AssetId>,
+) {
     let tick = world.tick();
     let round = world.match_state().round();
     if world.licences_mut().award(seat, licence, round)
         && let Some(id) = id_of(licence)
     {
+        let line = crate::events::Emission::of(crate::events::EventKind::LicenceAwarded)
+            .seat(seat)
+            .value(i64::from(id));
         world.emit(
             tick,
-            crate::events::Emission::of(crate::events::EventKind::LicenceAwarded)
-                .seat(seat)
-                .value(i64::from(id)),
+            match lost {
+                Some(lost) => line.subject(lost),
+                None => line,
+            },
         );
     }
 }
@@ -541,7 +551,8 @@ mod tests {
         settle(&mut world);
         assert!(world.licences().holds(seat, Licence::ResonanceSpire));
         assert_eq!(world.licences().rows().len(), 1);
-        world.warnings_mut().note_unwarned(other);
+        let lost = AssetId::new(1);
+        world.warnings_mut().note_unwarned(other, lost, false);
         settle(&mut world);
         assert!(!world.licences().holds(seat, Licence::SensorSpire));
         assert!(world.licences().holds(other, Licence::SensorSpire));

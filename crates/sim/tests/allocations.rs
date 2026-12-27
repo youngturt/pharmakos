@@ -1083,10 +1083,9 @@ mod tick {
 
     /// Step `world` over the pulse of the post's Spire, which allocates nothing
     /// and tells the post's group of all `fielded` units. Returns its hash
-    /// after. The encoder has room for all the pulse tells, as a runner's comes
-    /// to have: its buffer is the caller's and no part of the tick.
+    /// after. The encoder is a runner's own size.
     fn a_counted_pulse(world: &mut World, post: &FieldPost, fielded: usize) -> u64 {
-        let mut enc = Enc::with_capacity(1024 * 1024);
+        let mut enc = Enc::with_capacity(64 * 1024);
         let (mut pulsed, before) = (0_usize, allocations());
         for _ in 0..PULSE_TICKS {
             world.step(&mut enc).expect("a tick of the segment");

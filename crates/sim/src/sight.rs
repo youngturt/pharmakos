@@ -1161,8 +1161,11 @@ mod tests {
 
     /// What a pulse costs, counted (M7's `sense1d-pulse`): a thing reads no
     /// ground, so however full the rooms are its looks are one distance each,
-    /// and a column reads itself and the four beside it. So a pulse of 48 reads
-    /// the ground at most 47 045 times, however far a line would have run.
+    /// and a column reads itself and the four beside it. So a pulse of 48 looks
+    /// over its columns in at most 47 045 heights, however far a line would have
+    /// run. Two smaller passes ask the same question of a column: each cell
+    /// never seen, of which the square holds at most 49 middles, and each column
+    /// already on a group's list.
     #[test]
     fn a_pulse_reads_no_line() {
         let ground = Counted(Cell::new(0));

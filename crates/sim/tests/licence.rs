@@ -749,6 +749,12 @@ fn a_stake_lost_to_a_raid_nobody_told_of_earns_the_spire() {
         feed.extend_from_slice(raid.runner.events());
         raid.runner.clear_events();
         assert_eq!(awards(&feed), vec![(0, sensor_spire_id())]);
+        let award = |event: &&Event| event.kind == EventKind::LicenceAwarded;
+        assert_eq!(
+            feed.iter().find(award).and_then(|event| event.subject),
+            AssetId::of_beacon(raid.post).ok(),
+            "it names the loss"
+        );
         let world = raid.runner.world();
         assert!(world.licences().holds(OURS, Licence::SensorSpire));
         assert!(world.warnings().unwarned().is_empty(), "taken");
@@ -842,6 +848,31 @@ fn its_own_earlier_sight_is_no_warning() {
     }
 }
 
+/// What the post saw of its attacker itself is no warning either once a unit
+/// that never saw the raid has carried it to the core, while the raid was out of
+/// the post's sight.
+#[test]
+fn its_own_sight_carried_home_is_no_warning() {
+    let mut raid = Raid::new(LONG);
+    let raider = AssetId::of_unit(raid.raider).expect("a unit's id").raw();
+    let told = |raid: &Raid| {
+        let looks = raid.runner.world().sightings();
+        looks.slot_of(OURS, raider).is_some()
+    };
+    raid.at(20, A_DECISION);
+    raid.away(A_DECISION);
+    let (post, middle) = (raid.post, raid.middle);
+    let walker = field(&mut raid.runner, OURS, post, UnitKind::Scout, middle);
+    raid.hold(&[(walker, middle)], A_DECISION);
+    assert!(!told(&raid), "the post tells its seat nothing");
+    let core = core_of(raid.runner.world(), OURS);
+    let [x, y, _] = at_of(raid.runner.world(), core).map(Fx::floor_voxels);
+    raid.hold(&[(walker, [x, y])], A_DECISION);
+    assert!(told(&raid), "carried home");
+    raid.at(20, A_DECISION);
+    assert!(raid.post_falls());
+}
+
 /// Whether `loses`, played on a fresh [`Raid`], leaves seat 0 having lost
 /// something unwarned.
 fn lost(loses: &dyn Fn(&mut Raid) -> bool) -> bool {
@@ -863,8 +894,30 @@ fn building(
         .expect("room for a building")
 }
 
-/// A raid a joined picket told of first, a wall broken, and a Stake lost to a
-/// gun earn nothing.
+/// Plant a charge of seat 1's in `column`, two voxels into the ground, and let
+/// it go off.
+fn a_charge_goes_off(raid: &mut Raid, [x, y]: [i32; 2]) {
+    let theirs = core_of(raid.runner.world(), THEIRS);
+    let world = raid.runner.world_mut();
+    let top = world.voxels().top_solid_z(x, y).expect("ground");
+    world
+        .plant_charge_directly(pharmakos_sim::attack::Charge {
+            beacon: theirs,
+            seat: THEIRS,
+            centre: [x, y, top - 2],
+            fires_at: world.tick().raw() + 1,
+        })
+        .expect("room for a charge");
+    raid.runner.clear_events();
+    for _ in 0..2 {
+        raid.runner.step().expect("the tick runs").expect("a tick");
+    }
+    let went_off = |event: &Event| event.kind == EventKind::ChargeDetonated;
+    assert!(raid.runner.events().iter().any(went_off), "it went off");
+}
+
+/// A raid a joined picket told of first, a wall a charge broke, and a Stake lost
+/// to a gun or to a charge earn nothing.
 #[test]
 fn a_told_raid_a_wall_and_a_gun_earn_nothing() {
     assert!(
@@ -903,14 +956,46 @@ fn a_told_raid_a_wall_and_a_gun_earn_nothing() {
                 .runner
                 .world()
                 .voxels()
-                .top_solid_z(x - 6, y)
+                .top_solid_z(x - 20, y)
                 .expect("ground");
-            let wall = [x - 6, y, z + 1];
+            let wall = [x - 20, y, z + 1];
             set_voxels(&mut raid.runner, &[(wall, Material::WALL_SEAT_0)]);
-            set_voxels(&mut raid.runner, &[(wall, Material::AIR)]);
-            raid.runner.world().warnings().is_unwarned(OURS)
+            a_charge_goes_off(raid, [x - 20, y]);
+            let world = raid.runner.world();
+            assert_eq!(world.voxels().get(wall), Some(Material::AIR), "it broke");
+            assert!(world.beacons().row_of(raid.post).is_ok(), "and no more");
+            world.warnings().is_unwarned(OURS)
         }),
         "a wall broken"
+    );
+    assert!(
+        !lost(&|raid| {
+            let [x, y] = raid.middle;
+            // As good as fallen, so that the charge is what brings it down.
+            let world = raid.runner.world_mut();
+            let row = world.beacons().row_of(raid.post).expect("it stands");
+            let hp = world.beacons().hit_points()[row.index()].raw();
+            world
+                .request_damage(DamageOrder {
+                    target: DamageTarget::Beacon(raid.post),
+                    amount: Damage::new(i64::from(hp) - 1).expect("a damage"),
+                    by: SeatId::NEUTRAL,
+                    source: None,
+                })
+                .expect("the damage queue has room");
+            raid.runner.step().expect("the tick runs").expect("a tick");
+            assert!(raid.runner.world().beacons().row_of(raid.post).is_ok());
+            a_charge_goes_off(raid, [x - 2, y]);
+            let shot = raid
+                .runner
+                .events()
+                .iter()
+                .find(|event| event.kind == EventKind::KillingShot)
+                .expect("the charge brought it down");
+            assert_eq!(shot.seat, Some(THEIRS));
+            raid.runner.world().warnings().is_unwarned(OURS)
+        }),
+        "to a charge"
     );
 }
 
@@ -1037,9 +1122,15 @@ fn a_seat_with_nothing_to_earn_notes_no_loss() {
     );
 }
 
+/// The save's bit of a warning that keeps a word, and of one whose unit is out
+/// of sight.
+const WARNED: u8 = 1;
+const OUT_OF_SIGHT: u8 = 2;
+
 /// A Push holding every kind of row the warnings keep: a unit in the post's sight, one
-/// out of it that a scout told of, and a seat that lost a building unwarned.
-fn a_full_save() -> (Runner, Snapshot) {
+/// out of it that a scout told of, and a seat that lost a building unwarned. And
+/// a second building the seat lost, which its row does not name.
+fn a_full_save() -> (Runner, Snapshot, u32) {
     let mut raid = Raid::new(LONG);
     let [x, y] = raid.middle;
     let theirs = core_of(raid.runner.world(), THEIRS);
@@ -1063,6 +1154,7 @@ fn a_full_save() -> (Runner, Snapshot) {
         .world_mut()
         .raise_structure(OURS, post, StructureKind::ResonanceSpire, at)
         .expect("room for a Spire");
+    let other = building(&mut raid, (OURS, post), StructureKind::SensorSpire, -4);
     raid.hold(&[(raider, [x - 60, y]), (second, [x - 10, y])], A_DECISION);
     raid.hold(
         &[(raider, [x - 20, y]), (second, [x, y - 70])],
@@ -1077,20 +1169,30 @@ fn a_full_save() -> (Runner, Snapshot) {
     );
     raid.hold(&[(raider, [x - 20, y]), (third, [x - 10, y])], A_DECISION);
     let killer = AssetId::of_unit(third).expect("a unit's id");
+    raid.runner
+        .world_mut()
+        .request_damage(DamageOrder {
+            target: DamageTarget::Structure(other),
+            amount: Damage::new(1_000_000).expect("a damage"),
+            by: THEIRS,
+            source: Some(killer),
+        })
+        .expect("the damage queue has room");
     assert!(raid.falls_to(DamageTarget::Structure(spire), THEIRS, killer));
     let save = Snapshot::capture(raid.runner.world()).expect("between ticks");
+    assert!(save.warnings.iter().any(|row| row.5 == WARNED && row.2 > 0));
+    assert!(save.warnings.iter().any(|row| row.5 & OUT_OF_SIGHT != 0));
+    let [spire, other] = [spire, other].map(|id| AssetId::of_structure(id).expect("an id"));
+    assert_eq!(save.unwarned, vec![(0, spire.raw())], "the first it lost");
     assert!(
-        save.warnings
+        save.pictures
+            .groups
+            .struck_told
             .iter()
-            .any(|row| row.2.is_some() && row.3.is_none())
-    );
-    assert!(save.warnings.iter().any(|row| row.3.is_some()));
-    assert_eq!(save.unwarned, vec![0]);
-    assert!(
-        save.pictures.groups.struck_told.iter().any(Option::is_some),
+            .any(|row| row.2 == 1),
         "a unit struck off, and when it was told of"
     );
-    (raid.runner, save)
+    (raid.runner, save, other.raw())
 }
 
 fn resumed(save: &Snapshot) -> Result<Runner, SnapshotError> {
@@ -1104,7 +1206,7 @@ fn resumed(save: &Snapshot) -> Result<Runner, SnapshotError> {
 /// and each moves the hash.
 #[test]
 fn the_warnings_round_trip_and_are_hashed() {
-    let (runner, save) = a_full_save();
+    let (runner, mut save, other) = a_full_save();
     let bytes = save.to_bytes().expect("encoding");
     let decoded = Snapshot::from_bytes(&bytes).expect("decoding");
     let mut back = pushes_of(LONG);
@@ -1119,17 +1221,22 @@ fn the_warnings_round_trip_and_are_hashed() {
             on.step(&mut enc).expect("a tick")
         );
     }
-    let changes: [Change; 5] = [
-        ("a warning's word", |s| s.warnings[0].2 = Some(1)),
+    let changes: [Change; 6] = [
+        ("when it came into sight", |s| s.warnings[0].2 -= 1),
+        ("a warning's word", |s| {
+            s.warnings[0].3 = 1;
+            s.warnings[0].5 |= WARNED;
+        }),
         ("when it was found out of sight", |s| {
-            s.warnings[0].3 = Some(1);
+            s.warnings[0].4 = s.tick;
+            s.warnings[0].5 |= OUT_OF_SIGHT;
         }),
         ("a warning", |s| {
             s.warnings.pop();
         }),
         ("an unwarned seat", |s| s.unwarned.clear()),
         ("a struck contact's word", |s| {
-            s.pictures.groups.struck_told.fill(None);
+            s.pictures.groups.struck_told.fill((0, 0, 0));
         }),
     ];
     let hash = runner.world().state_hash();
@@ -1142,6 +1249,10 @@ fn the_warnings_round_trip_and_are_hashed() {
             .unwrap_or_else(|error| panic!("{what}: {error}"));
         assert_ne!(world.state_hash(), hash, "{what} is hashed");
     }
+    save.unwarned[0].1 = other;
+    let mut world = pushes_of(LONG);
+    save.restore_into(&mut world).expect("it fell too");
+    assert_ne!(world.state_hash(), hash, "what it lost is hashed");
 }
 
 /// A change to a save, and what it is.
@@ -1158,7 +1269,7 @@ fn range(error: &SnapshotError) -> bool {
     matches!(error, SnapshotError::OutOfRange(_))
 }
 
-const BROKEN: [Broken; 14] = [
+const BROKEN: [Broken; 22] = [
     (
         "a warning twice",
         |s| s.warnings.insert(0, s.warnings[0]),
@@ -1199,22 +1310,73 @@ const BROKEN: [Broken; 14] = [
     ),
     (
         "a word not yet told",
-        |s| s.warnings[0].2 = Some(s.tick + 1),
+        |s| {
+            s.warnings[0].3 = s.tick + 1;
+            s.warnings[0].5 |= WARNED;
+        },
         range,
     ),
     (
         "found out of sight later than now",
-        |s| s.warnings[0].3 = Some(s.tick + 1),
+        |s| {
+            s.warnings[0].4 = s.tick + 1;
+            s.warnings[0].5 |= OUT_OF_SIGHT;
+        },
+        range,
+    ),
+    (
+        "come into sight later than now",
+        |s| s.warnings[0].2 = s.tick + 1,
+        range,
+    ),
+    (
+        "found out of sight as it came",
+        |s| {
+            s.warnings[0].4 = s.warnings[0].2;
+            s.warnings[0].5 |= OUT_OF_SIGHT;
+        },
+        range,
+    ),
+    (
+        "a word told after it was found out of sight",
+        |s| {
+            let (_, _, came, told, out, kept) = &mut s.warnings[0];
+            (*told, *out) = (s.tick, *came + 1);
+            *kept = WARNED | OUT_OF_SIGHT;
+        },
+        range,
+    ),
+    (
+        "a word the row says it does not keep",
+        |s| {
+            s.warnings[0].3 = 1;
+            s.warnings[0].5 = 0;
+        },
+        range,
+    ),
+    (
+        "a warning that keeps a third thing",
+        |s| s.warnings[0].5 |= 4,
         range,
     ),
     (
         "an unwarned seat twice",
-        |s| s.unwarned = vec![0, 0],
+        |s| s.unwarned.push(s.unwarned[0]),
         ragged,
     ),
     (
         "a seat the match has not got",
-        |s| s.unwarned = vec![2],
+        |s| s.unwarned[0].0 = 2,
+        range,
+    ),
+    (
+        "a loss of a unit",
+        |s| s.unwarned[0].1 = s.warnings[0].1,
+        range,
+    ),
+    (
+        "a loss of what still stands",
+        |s| s.unwarned[0].1 = s.warnings[0].0,
         range,
     ),
     (
@@ -1230,8 +1392,13 @@ const BROKEN: [Broken; 14] = [
         "a struck contact told of later than now",
         |s| {
             let tick = s.tick;
-            s.pictures.groups.struck_told.fill(Some(tick + 1));
+            s.pictures.groups.struck_told.fill((tick + 1, 1, 1));
         },
+        range,
+    ),
+    (
+        "a struck contact told of sooner than it was seen",
+        |s| s.pictures.groups.struck_told.fill((1, 2, 1)),
         range,
     ),
     (
@@ -1246,7 +1413,7 @@ const BROKEN: [Broken; 14] = [
 /// Every state of the warnings no run writes is refused, and nothing is written.
 #[test]
 fn a_restore_refuses_warnings_no_run_writes() {
-    let (_, save) = a_full_save();
+    let (_, save, _) = a_full_save();
     for (what, change, earned) in BROKEN {
         let mut broken = save.clone();
         change(&mut broken);
@@ -1260,23 +1427,25 @@ fn a_restore_refuses_warnings_no_run_writes() {
 /// The tables hold a row for every pair a match can make and refuse one more.
 #[test]
 fn a_restore_refuses_more_warnings_than_a_match_can_make() {
-    use pharmakos_sim::warning::{WarningRefused, WarningRow, WarningTable};
+    use pharmakos_sim::warning::{UnwarnedRow, WarningRefused, WarningRow, WarningTable};
     let row = |unit| WarningRow {
         watcher: 1 << 28,
         unit,
+        came: 0,
         told: None,
         out: None,
     };
+    let lost = |seat| UnwarnedRow { seat, lost: 1 };
     let mut table = WarningTable::with_room(2, 2);
-    assert_eq!(table.restore(vec![row(1), row(2)], vec![1]), Ok(()));
+    assert_eq!(table.restore(vec![row(1), row(2)], vec![lost(1)]), Ok(()));
     assert_eq!(
         table.restore(vec![row(1), row(2), row(3)], Vec::new()),
         Err(WarningRefused::OverRoom { rows: 3, room: 2 })
     );
     assert_eq!(
-        table.restore(Vec::new(), vec![2]),
+        table.restore(Vec::new(), vec![lost(2)]),
         Err(WarningRefused::Unseated { seat: 2 })
     );
     assert_eq!(table.rows().len(), 2, "a refused restore writes nothing");
-    assert_eq!(table.unwarned(), &[1]);
+    assert_eq!(table.unwarned(), &[lost(1)]);
 }

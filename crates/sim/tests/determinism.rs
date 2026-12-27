@@ -907,8 +907,8 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // not.
     // It moved from 7b0e7304a3399da7 with revision 23 (M7's
     // `sense1d-contract`): `structures.sensor_spire`, its build time and its
-    // pulse's two rows, and the note. Nothing earns its licence yet, so no
-    // chain moves for it.
+    // pulse's two rows, and the note. Nothing earned its licence then, so no
+    // chain moved for it.
     assert_eq!(
         hex(rules().rules_hash()),
         "2cd201e2634ab46c",

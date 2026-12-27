@@ -1764,9 +1764,9 @@ fn collapse_credits_the_blast() {
     assert_eq!(
         pinned,
         vec![
-            (CUT_TICK - 1, 0x9681_a336_45bd_34d5),
-            (CUT_TICK, 0x1272_94c7_e7ce_aba3),
-            (CUT_TICK + 1, 0x486b_8a6e_d6f7_e31a),
+            (CUT_TICK - 1, 0x6df9_6b3f_5d7b_b610),
+            (CUT_TICK, 0x9ce9_34a3_ef5a_4d71),
+            (CUT_TICK + 1, 0x12a6_0e40_2a5e_bdea),
         ],
         "the staged blast's chain at the cut"
     );
