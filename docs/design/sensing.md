@@ -415,8 +415,8 @@ the cable's are built in `sense1b3-news`.
   An enemy with the Spire in sight sees that it pulsed (ruled), and is not told what it found, who
   heard or when the next is; how far it reaches is the rules table's, the same for every Spire.
 - **The Sensor Spire's licence** (built in `sense1d-pulse`) is earned at a settlement by losing a
-  Stake, or a building that needs a licence, to a shot of an enemy **unit** that no word of came in
-  time. A gun's, a shell's or a charge's kill earns nothing, nor does a wall, a unit or any other
+  Stake, or a building that needs a licence, to a shot of an enemy **unit** when no word of that unit
+  came in time. A gun's, a shell's or a charge's kill earns nothing, nor does a wall, a unit or any other
   building lost, nor a building that falls with its Stake.
   *A word in time* is a look of that unit told to the seat, or to the lost thing's own group, within
   `verifier.reach_memory_ms` of the fall, by anything but the lost thing's own eyes: what was told
