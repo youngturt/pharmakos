@@ -258,6 +258,7 @@ pub const fn blueprint_title(kind: StructureKind) -> &'static str {
         StructureKind::Sentry => s::BLUEPRINT_SENTRY,
         StructureKind::Cable => s::BLUEPRINT_CABLE,
         StructureKind::ProvingHouse => s::BLUEPRINT_PROVING_HOUSE,
+        StructureKind::SensorSpire => s::BLUEPRINT_SENSOR_SPIRE,
     }
 }
 
@@ -273,15 +274,17 @@ pub const fn studied_licence_title(licence: Licence) -> Option<&'static str> {
         Licence::TargetChoice => Some(s::LICENCE_TARGET_CHOICE),
         Licence::KinTag => Some(s::LICENCE_KIN_TAG),
         Licence::KinNetwork => Some(s::LICENCE_KIN_NETWORK),
-        Licence::Unspecified | Licence::ResonanceSpire => None,
+        Licence::Unspecified | Licence::ResonanceSpire | Licence::SensorSpire => None,
     }
 }
 
-/// The licence a seat holds to queue `kind` (spec section 8): S3 has the
-/// one, the Resonance Spire's.
-const fn licence_for(kind: StructureKind) -> Option<Licence> {
-    match kind {
-        StructureKind::ResonanceSpire => Some(Licence::ResonanceSpire),
+/// The licence a seat must hold to queue `kind` (spec section 8), by the
+/// sim's own table ([`StructureKind::licence`]), with the words that lock the
+/// kind until it does; `None` for a kind no licence covers.
+fn licence_lock(kind: StructureKind) -> Option<(Licence, &'static str)> {
+    let words = match kind {
+        StructureKind::ResonanceSpire => s::VOCABULARY_NEEDS_SPIRE_LICENCE,
+        StructureKind::SensorSpire => s::VOCABULARY_NEEDS_SENSOR_SPIRE_LICENCE,
         StructureKind::Generator
         | StructureKind::Autocannon
         | StructureKind::Mortar
@@ -289,8 +292,9 @@ const fn licence_for(kind: StructureKind) -> Option<Licence> {
         | StructureKind::Wall
         | StructureKind::Sentry
         | StructureKind::Cable
-        | StructureKind::ProvingHouse => None,
-    }
+        | StructureKind::ProvingHouse => return None,
+    };
+    kind.licence().map(|licence| (licence, words))
 }
 
 /// Every kind of structure the sim defines ([`StructureKind::ALL`]), each
@@ -308,7 +312,7 @@ pub fn blueprints_by_slot() -> Vec<Blueprint> {
             title: blueprint_title(row.kind),
             build_target: row.build_target,
             queued: row.queued,
-            licence: licence_for(row.kind),
+            licence: row.kind.licence(),
             anchor: AnchorShape::of(row.anchor),
         })
         .collect()
@@ -1039,7 +1043,7 @@ fn steps() -> Result<Vec<Entry>, VocabularyError> {
 /// Every blueprint as a Build target may name it, from [`blueprints_by_slot`]:
 /// a kind the verifier refuses there is locked in its own sentence for
 /// `E0010`; every entry carries its [`AnchorShape`]. A licence locks no Build
-/// target: the one licensed kind, the Spire, is no Build target's.
+/// target: the licensed kinds, the two Spires, are no Build target's.
 ///
 /// # Errors
 ///
@@ -1078,11 +1082,10 @@ fn queue_blueprints(held: &[Licence], kinds: &[Blueprint]) -> Result<Vec<Entry>,
             let mut found = entry(kind.id, kind.title, Vec::new(), "");
             if !kind.queued {
                 found.locked = Some(Locked::new(Lock::NotHere, refusal("E0009")?));
-            } else if kind.licence.is_some_and(|licence| !held.contains(&licence)) {
-                found.locked = Some(Locked::new(
-                    Lock::Licence,
-                    s::VOCABULARY_NEEDS_SPIRE_LICENCE,
-                ));
+            } else if let Some((_, words)) =
+                licence_lock(kind.kind).filter(|(licence, _)| !held.contains(licence))
+            {
+                found.locked = Some(Locked::new(Lock::Licence, words));
             } else {
                 found.skeleton_json = kind.json();
             }
@@ -1114,7 +1117,7 @@ fn groups() -> Vec<Entry> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, vocabulary};
+    use super::{Entry, Lock, blueprints_by_slot, licence_lock, vocabulary};
 
     /// The id this crate spells for each kind is the one the verifier's table
     /// judges (S3's `vfy6`): the gateway's view names a structure by
@@ -1137,6 +1140,7 @@ mod tests {
 
     use pharmakos_proto::descriptor::schema;
     use pharmakos_proto::gp::v1::Licence;
+    use pharmakos_sim::tables::StructureKind;
 
     /// Each word is the schema's: a predicate is an arm of `Condition`, a
     /// mandate of `MandateSettings`, a step of `Step`, and each parameter's
@@ -1210,20 +1214,44 @@ mod tests {
         }
     }
 
-    /// The Resonance Spire is locked until the seat holds its licence, and
-    /// the predicates the verifier still refuses are locked in its words.
+    /// Every kind a licence unlocks is locked in words of its own, which name
+    /// it, until the seat holds that licence and no other; and the predicates
+    /// the verifier still refuses are locked in its words.
     #[test]
-    fn the_spire_waits_for_its_licence_and_a_refused_predicate_is_locked() {
-        let spire = |held: &[Licence]| {
+    fn a_licensed_kind_waits_for_its_licence_and_a_refused_predicate_is_locked() {
+        let queued = |held: &[Licence], id: &str| {
             vocabulary(held)
                 .expect("the vocabulary")
                 .queue_blueprints
                 .into_iter()
-                .find(|entry| entry.name == "resonance_spire")
-                .expect("the Spire")
+                .find(|entry| entry.name == id)
+                .expect("every kind is listed")
         };
-        assert!(spire(&[]).locked.is_some());
-        assert_eq!(spire(&[Licence::ResonanceSpire]).locked, None);
+        let mut licensed = Vec::new();
+        for kind in blueprints_by_slot() {
+            assert_eq!(kind.licence, kind.kind.licence());
+            assert_eq!(
+                licence_lock(kind.kind).map(|(licence, _)| licence),
+                kind.licence,
+                "{}: a licence and its lock's words",
+                kind.id
+            );
+            assert_eq!(kind.queued, kind.licence.is_some(), "{}", kind.id);
+            let Some(licence) = kind.licence else {
+                continue;
+            };
+            licensed.push(kind.id);
+            let others: Vec<Licence> = StructureKind::ALL
+                .into_iter()
+                .filter_map(StructureKind::licence)
+                .filter(|other| *other != licence)
+                .collect();
+            let lock = queued(&others, kind.id).locked.expect("locked");
+            assert_eq!(lock.lock, Lock::Licence, "{}", kind.id);
+            assert!(lock.reason.contains(kind.title), "{}", lock.reason);
+            assert_eq!(queued(&[licence], kind.id).locked, None, "{}", kind.id);
+        }
+        assert_eq!(licensed, ["resonance_spire", "sensor_spire"]);
         let words = vocabulary(&[]).expect("the vocabulary");
         for predicate in words.families.iter().flat_map(|family| &family.predicates) {
             if predicate.name.is_empty() {

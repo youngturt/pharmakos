@@ -69,10 +69,11 @@ pub struct BlueprintSlots {
 /// builds since S2's `site` lane lifted the base kit's refusal (`E0019`, kept
 /// in the catalogue and raised by nothing, decisions-log item 145 (5)); every
 /// other id is S4's capability catalogue's. S4's slice 1 adds the Sentry, a
-/// Build target that needs no licence. A queue may name the Resonance
-/// Spire, since S3's `lic` gave it an effect; its licence and its one per
-/// beacon are the semantic stage's (`E0507`, `E0513`).
-pub const BLUEPRINT_SLOTS: [BlueprintSlots; 9] = [
+/// Build target that needs no licence. A queue may name a structure a
+/// licence unlocks: the Resonance Spire, since S3's `lic` gave it an effect,
+/// and M7's Sensor Spire. The licence is the semantic stage's (`E0507`), and
+/// so is the Resonance Spire's one per beacon (`E0513`).
+pub const BLUEPRINT_SLOTS: [BlueprintSlots; 10] = [
     BlueprintSlots {
         kind: StructureKind::Generator,
         id: "generator",
@@ -103,7 +104,7 @@ pub const BLUEPRINT_SLOTS: [BlueprintSlots; 9] = [
     },
     BlueprintSlots {
         kind: StructureKind::ResonanceSpire,
-        id: pharmakos_sim::spire::SPIRE_BLUEPRINT,
+        id: "resonance_spire",
         build_target: false,
         queued: true,
         anchor: Anchor::VoxelOrFeature,
@@ -138,6 +139,14 @@ pub const BLUEPRINT_SLOTS: [BlueprintSlots; 9] = [
         queued: false,
         anchor: Anchor::VoxelOrFeature,
     },
+    // M7: fabricated beside its Stake once queued, as the Resonance Spire is.
+    BlueprintSlots {
+        kind: StructureKind::SensorSpire,
+        id: "sensor_spire",
+        build_target: false,
+        queued: true,
+        anchor: Anchor::VoxelOrFeature,
+    },
 ];
 
 impl BlueprintSlots {
@@ -167,6 +176,7 @@ pub const fn slots_for(kind: StructureKind) -> &'static BlueprintSlots {
         StructureKind::Sentry => &BLUEPRINT_SLOTS[6],
         StructureKind::Cable => &BLUEPRINT_SLOTS[7],
         StructureKind::ProvingHouse => &BLUEPRINT_SLOTS[8],
+        StructureKind::SensorSpire => &BLUEPRINT_SLOTS[9],
     }
 }
 
@@ -212,6 +222,7 @@ mod tests {
             assert_eq!(slots_of(row.id).map(|found| found.kind), Some(row.kind));
             assert_eq!(slots_of(row.id), Some(&row));
             assert_eq!(super::slots_for(row.kind), &row);
+            assert_eq!(row.id, row.kind.blueprint_id(), "the sim's own id");
         }
         assert_eq!(slots_of("death_ray").map(|found| found.kind), None);
         assert_eq!(slots_of("").map(|found| found.kind), None);

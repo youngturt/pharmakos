@@ -114,6 +114,32 @@ fn the_table_names_every_kind_the_sim_defines_once_in_its_order() {
     assert_eq!(slots_of("death_ray"), None);
 }
 
+/// The refusals that tell a player what may be named instead name every such
+/// kind: `E0009` each one a queue takes, `E0514` each one that stands as a
+/// structure. A kind the table adds is said in both, or this fails.
+#[test]
+fn the_refusals_name_every_kind_they_offer_instead() {
+    let words = |code: &str| {
+        let text = pharmakos_verifier::strings::text(code).expect("the code's words");
+        (text.message, text.beginner.to_lowercase())
+    };
+    let (queue, queue_beginner) = words("E0009");
+    let (_, asked_beginner) = words("E0514");
+    for row in BLUEPRINT_SLOTS {
+        let spoken = row.id.replace('_', " ");
+        assert_eq!(queue.contains(row.id), row.queued, "{}: {queue}", row.id);
+        assert_eq!(
+            queue_beginner.contains(&spoken),
+            row.queued,
+            "{}: {queue_beginner}",
+            row.id
+        );
+        if row.stands_as_a_structure() {
+            assert!(asked_beginner.contains(&spoken), "{}", row.id);
+        }
+    }
+}
+
 #[test]
 fn a_queue_row_is_refused_exactly_where_the_table_says() {
     let mut rows: Vec<String> = BLUEPRINT_SLOTS

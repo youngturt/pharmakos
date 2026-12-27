@@ -3986,7 +3986,7 @@ fn no_licence_queues_no_spire_and_an_unknown_licence_is_refused() {
         script.transcript
     );
     let mut unknown = licensed();
-    unknown.licences = vec!["sensor_spire"];
+    unknown.licences = vec!["no_such_licence"];
     let (_, played) = play(unknown);
     assert_eq!(
         played.refused.map(|refused| (refused.method, refused.code)),

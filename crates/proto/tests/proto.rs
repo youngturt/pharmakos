@@ -1233,9 +1233,19 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 22,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, and revision 21 M7's heights and sensing rows"
+        table.revision, 23,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, revision 21 M7's heights and sensing rows, revision 22 the kin line's second step, and revision 23 the Sensor Spire's rows"
     );
+    // Revision 23 (M7's `sense1d-contract`; `sensing.md`, section 6): the
+    // Sensor Spire starts at the Resonance Spire's own row and build time, and
+    // its pulse at 48 voxels and 60 s.
+    let built = table.structures.as_ref().expect("the structures block");
+    let spire = built.sensor_spire.as_ref().expect("the Sensor Spire's row");
+    assert_eq!((spire.cost_dollars, spire.hp, spire.draw_kw), (120, 500, 3));
+    assert_eq!(built.sensor_spire.as_ref(), built.resonance_spire.as_ref());
+    assert_eq!(built.sensor_spire_build_ms, built.resonance_spire_build_ms);
+    assert_eq!(built.sensor_spire_pulse_radius_voxels, 48);
+    assert_eq!(built.sensor_spire_pulse_period_ms, 60_000);
     // Revision 20 (M6's `tamp1`; decisions-log item 341): what each stripped
     // machine a scan has to mend adds to it.
     let scan = table.scan.as_ref().expect("the scan block");
@@ -1554,6 +1564,10 @@ fn every_s3_row_has_its_readme_line() {
         "structures.resonance_spire_sphere_bonus_voxels` 12",
         "licences.resonance_vents` 2",
         "structures.resonance_spire_build_ms` 60000",
+        // M7's Sensor Spire (revision 23).
+        "structures.sensor_spire_build_ms` 60000",
+        "structures.sensor_spire_pulse_radius_voxels` 48",
+        "structures.sensor_spire_pulse_period_ms` 60000",
     ] {
         let opening = format!("| `{row} |");
         let line = readme
@@ -2809,6 +2823,38 @@ fn the_s3_licence_wire_round_trips_in_its_documented_spellings() {
     assert_eq!(
         scope::from_wire_name("gp.v1.Licence", "resonance_spire").as_deref(),
         Some("RESONANCE_SPIRE")
+    );
+}
+
+/// **Every licence the schema names is one this build reads**, and each
+/// round-trips on the wire, so a value the schema adds cannot be left out of
+/// the doctrine's list, which the operator reads a held licence by.
+#[test]
+fn every_licence_the_schema_names_is_read_and_spelt_one_way() {
+    use pharmakos_proto::doctrine::Licence;
+    let named = pharmakos_proto::descriptor::schema()
+        .enumeration("gp.v1.Licence")
+        .expect("the licence enum");
+    let mut read = Vec::new();
+    for value in &named.values {
+        let licence = gp_v1::Licence::try_from(value.number).expect("a value the build names");
+        assert_eq!(licence.as_str_name(), value.name);
+        let wire = scope::wire_name("gp.v1.Licence", &value.name);
+        assert_eq!(
+            scope::from_wire_name("gp.v1.Licence", &wire).as_deref(),
+            Some(value.name.as_str())
+        );
+        if let Some(known) = Licence::of_wire(licence) {
+            assert_eq!(known.wire(), licence);
+            read.push(known);
+        } else {
+            assert_eq!(licence, gp_v1::Licence::Unspecified);
+        }
+    }
+    assert_eq!(read, Licence::ALL);
+    assert_eq!(
+        scope::wire_name("gp.v1.Licence", "SENSOR_SPIRE"),
+        "sensor_spire"
     );
 }
 

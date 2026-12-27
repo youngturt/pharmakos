@@ -214,7 +214,7 @@ impl Memo {
     /// two never fire on one; the commander's death (`commander_died`) is the
     /// first death; the Resonance Spire's licence (`licence_awarded`, whose
     /// value names it) is the first licence, since the memo tells how the
-    /// Spire's was earned, and a research licence (M5) sends none; and a gun opening fire (`fired_on_card`) on a unit of
+    /// Resonance Spire's was earned, and any other licence sends none; and a gun opening fire (`fired_on_card`) on a unit of
     /// its own seat, which the event's value names
     /// ([`crate::strings::CardFire`]), or a shell's blast holding the seat's
     /// own (`blast_hit_own`, M3; decisions-log item 301 (4)), is the friendly
@@ -319,8 +319,8 @@ mod tests {
         }
     }
 
-    /// M5: only the Spire's licence sends the first-licence memo, whose words
-    /// are the Spire's; a research licence the Ledger grants sends none.
+    /// M5: only the Resonance Spire's licence sends the first-licence memo,
+    /// whose words are its own; every other licence sends none.
     #[test]
     fn only_the_spires_licence_is_the_first_licence() {
         use pharmakos_proto::gp::v1::Licence;
@@ -342,14 +342,10 @@ mod tests {
             Memo::triggered_by(&awarded(Licence::ResonanceSpire), SeatId::new(0)),
             Some(Memo::FirstLicence)
         );
-        for licence in [
-            Licence::Arming,
-            Licence::ClearLine,
-            Licence::ClearBlast,
-            Licence::TargetChoice,
-            Licence::KinTag,
-            Licence::KinNetwork,
-        ] {
+        for licence in pharmakos_sim::licence::AWARDED {
+            if licence == Licence::ResonanceSpire {
+                continue;
+            }
             assert_eq!(
                 Memo::triggered_by(&awarded(licence), SeatId::new(0)),
                 None,

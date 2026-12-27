@@ -311,7 +311,8 @@ impl Gun {
             | StructureKind::ResonanceSpire
             | StructureKind::Wall
             | StructureKind::Cable
-            | StructureKind::ProvingHouse => None,
+            | StructureKind::ProvingHouse
+            | StructureKind::SensorSpire => None,
         }
     }
 

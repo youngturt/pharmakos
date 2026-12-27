@@ -11,6 +11,8 @@
 //!   the seal;
 //! * the sphere grows by the bonus row when the Spire is finished, and returns
 //!   to its base on the tick the Spire is destroyed;
+//! * M7's Sensor Spire goes the same way by a licence of its own, with no count
+//!   to limit it and no larger sphere;
 //! * every reader of the sphere's radius is named, as one that grows with a
 //!   Spire or one that keeps the base row (decision 6), and a reader in
 //!   neither list fails this file.
@@ -151,8 +153,15 @@ fn play_on(world: World, route: &str, ticks: u32, rules: &RulesTable) -> (Runner
 }
 
 fn licensed() -> World {
+    holding(&[Licence::ResonanceSpire])
+}
+
+/// The world with seat 0 rich and holding `licences`.
+fn holding(licences: &[Licence]) -> World {
     let mut world = world();
-    world.award_licence_directly(SEAT, Licence::ResonanceSpire, 1);
+    for licence in licences {
+        assert!(world.award_licence_directly(SEAT, *licence, 1));
+    }
     set_treasury(&mut world, RICH);
     world
 }
@@ -165,11 +174,21 @@ fn failures(feed: &[Event]) -> Vec<StepFailure> {
 }
 
 fn spires(world: &World) -> Vec<(bool, i32)> {
+    standing(world, StructureKind::ResonanceSpire)
+}
+
+/// What seat 0 draws, in kW.
+fn drawn(world: &World) -> i32 {
+    world.seats().draws()[world.seat_row(SEAT).expect("seated")].raw()
+}
+
+/// Each live structure of `kind`: whether it is going up, and its hit points.
+fn standing(world: &World, kind: StructureKind) -> Vec<(bool, i32)> {
     let structures = world.structures();
     (0..structures.ids().len())
         .filter(|row| {
             !structures.frees()[*row]
-                && structures.kinds()[*row] == StructureKind::ResonanceSpire.id()
+                && structures.kinds()[*row] == kind.id()
                 && structures.hit_points()[*row].is_alive()
         })
         .map(|row| {
@@ -413,7 +432,7 @@ fn every_other_blueprint_is_still_refused_at_the_seal() {
     match refused {
         Err(PlanError::NotAtThisStage { construct, .. }) => assert_eq!(
             construct,
-            "interface row `queue_structure` naming a blueprint other than `resonance_spire`"
+            "interface row `queue_structure` naming a blueprint no licence covers"
         ),
         other => panic!("an autocannon queue compiled: {other:?}"),
     }
@@ -496,6 +515,268 @@ fn a_grown_sphere_survives_a_save_and_a_restore() {
         restored.sphere_radius_of(core),
         saved.sphere_radius_of(core)
     );
+    assert_eq!(restored.state_hash(), saved.state_hash());
+}
+
+// ---------------------------------------------------------------------------
+// M7's Sensor Spire (`sense1d-contract`): the same queue by a licence of its
+// own, no count to limit it, and no larger sphere
+// ---------------------------------------------------------------------------
+
+/// The licence, the queue, the seal and the fabricator's time go together for
+/// every kind the sim defines: a kind with a licence and no build time would
+/// be paid for and never go up, and one queued with no licence would be free
+/// to every seat.
+#[test]
+fn a_kind_is_licensed_queued_and_fabricated_together_or_not_at_all() {
+    let rules = rules();
+    let mut licensed = Vec::new();
+    for kind in StructureKind::ALL {
+        let is = kind.licence().is_some();
+        assert_eq!(kind.is_capability(), is, "{kind:?}");
+        assert_eq!(rules.fabricator_ticks(kind).is_some(), is, "{kind:?}");
+        assert_eq!(
+            pharmakos_sim::spire::queued_kind(kind.blueprint_id()),
+            is.then_some(kind)
+        );
+        let plan = Plan::compile(&playbook(&queue_at_core("q", kind.blueprint_id())), &rules);
+        assert_eq!(plan.is_ok(), is, "{kind:?}: {:?}", plan.err());
+        licensed.extend(kind.licence());
+    }
+    assert_eq!(licensed, [Licence::ResonanceSpire, Licence::SensorSpire]);
+}
+
+/// Raised: queued on site and paid for at the queue, drawing while it goes up,
+/// and finished in its own row's time and not the Resonance Spire's, over a
+/// table that gives the two different times.
+#[test]
+fn a_licensed_seat_raises_a_sensor_spire_in_its_own_rows_time() {
+    for build_ms in [60_000_u32, 30_000] {
+        let mut message = rules().message().clone();
+        message
+            .structures
+            .as_mut()
+            .expect("a structures block")
+            .sensor_spire_build_ms = build_ms;
+        let rules = RulesTable::from_message(&message).expect("a whole number of ticks loads");
+        let build_ticks = rules
+            .fabricator_ticks(StructureKind::SensorSpire)
+            .expect("a build time")
+            .get();
+        assert_eq!(Some(build_ticks), build_ms.checked_div(50), "at 20 Hz");
+        let mut world = world_on(rules.clone());
+        assert!(world.award_licence_directly(SEAT, Licence::SensorSpire, 1));
+        set_treasury(&mut world, RICH);
+        let core = core(&world);
+        let base = world.sphere_radius_of(core);
+        let route = queue_at_core("sensor", "sensor_spire");
+        let (runner, feed) = play_on(world.clone(), &route, 2_400, &rules);
+        assert!(failures(&feed).is_empty(), "{feed:?}");
+        let told = |wanted: EventKind| {
+            let found: Vec<&Event> = feed.iter().filter(|event| event.kind == wanted).collect();
+            assert_eq!(found.len(), 1, "{wanted:?}: {feed:?}");
+            assert_eq!(found[0].value, i64::from(StructureKind::SensorSpire.id()));
+            found[0].tick.raw()
+        };
+        let queued = told(EventKind::StructureQueued);
+        let took = told(EventKind::StructureCompleted) - queued;
+        assert!(
+            took <= build_ticks && took.saturating_add(3) >= build_ticks,
+            "{build_ms} ms: it took {took} ticks of the row's {build_ticks}"
+        );
+        let raised = runner.world();
+        assert_eq!(
+            standing(raised, StructureKind::SensorSpire),
+            vec![(false, 500)]
+        );
+        assert_eq!(raised.sphere_radius_of(core), base, "no larger sphere");
+        assert!(!raised.spire_on(core), "it is no Resonance Spire");
+        assert_eq!(raised.beacons().grown(), world.beacons().grown());
+
+        // The tick after the queue it is going up, paid for and drawing.
+        let ticks = queued + 1;
+        let (runner, _) = play_on(world.clone(), &route, ticks, &rules);
+        let going_up = runner.world();
+        assert!(standing(going_up, StructureKind::SensorSpire)[0].0);
+        assert_eq!(
+            going_up.structure_cost(StructureKind::SensorSpire).raw(),
+            120
+        );
+        assert_eq!(treasury(going_up).raw(), RICH - 120);
+        let (before, _) = play_on(world.clone(), &route, ticks - 1, &rules);
+        assert_eq!(drawn(going_up) - drawn(before.world()), 3);
+    }
+}
+
+/// Each Spire is queued by its own licence: a seat that holds none, or only
+/// the other's, fails `not_licensed` and pays nothing.
+#[test]
+fn neither_spires_licence_stands_in_for_the_other() {
+    for (held, blueprint) in [
+        (&[][..], "sensor_spire"),
+        (&[Licence::ResonanceSpire][..], "sensor_spire"),
+        (&[Licence::SensorSpire][..], "resonance_spire"),
+    ] {
+        let route = queue_at_core("spire", blueprint);
+        let (runner, feed) = play(holding(held), &route, 1_200);
+        assert_eq!(
+            failures(&feed),
+            vec![StepFailure::NotLicensed],
+            "{blueprint} by {held:?}"
+        );
+        assert_eq!(treasury(runner.world()).raw(), RICH);
+    }
+}
+
+/// No count limits it: a second goes up at a Stake that has one, and one goes
+/// up at a Stake a Resonance Spire stands on, each on a column of its own; and
+/// only the Resonance Spire grows the sphere.
+#[test]
+fn a_stake_takes_a_sensor_spire_beside_any_other_spire() {
+    let radius = |voxels: i16| Fx::from_voxels(voxels);
+    for (first, grown) in [
+        (
+            StructureKind::SensorSpire,
+            radius(rules().sphere_radius_voxels()),
+        ),
+        (
+            StructureKind::ResonanceSpire,
+            radius(rules().grown_sphere_radius_voxels()),
+        ),
+    ] {
+        let route = [
+            queue_at_core("one", first.blueprint_id()),
+            queue_at_core("two", "sensor_spire"),
+        ]
+        .join(",");
+        let world = holding(&[Licence::ResonanceSpire, Licence::SensorSpire]);
+        let core = core(&world);
+        let (runner, feed) = play(world, &route, 3_000);
+        assert!(failures(&feed).is_empty(), "{first:?}: {feed:?}");
+        let world = runner.world();
+        let structures = world.structures();
+        let stand: Vec<(u8, [i32; 2])> = (0..structures.ids().len())
+            .filter(|row| {
+                StructureKind::from_id(structures.kinds()[*row])
+                    .is_some_and(StructureKind::is_capability)
+                    && !structures.building()[*row]
+            })
+            .map(|row| {
+                let at = structures.positions()[row];
+                (
+                    structures.kinds()[row],
+                    [at[0].floor_voxels(), at[1].floor_voxels()],
+                )
+            })
+            .collect();
+        let kinds: Vec<u8> = stand.iter().map(|(kind, _)| *kind).collect();
+        assert_eq!(kinds, [first.id(), StructureKind::SensorSpire.id()]);
+        assert_ne!(stand[0].1, stand[1].1, "a column each");
+        assert_eq!(world.sphere_radius_of(core), grown, "{first:?}");
+    }
+}
+
+/// Lost: destroyed, it is told so and draws nothing, and nobody raises it
+/// again until the seat queues another, by the licence it still holds; and the
+/// sphere, which it never grew, does not move.
+#[test]
+fn a_destroyed_sensor_spire_is_queued_again_by_the_same_licence() {
+    let route = [
+        queue_at_core("first", "sensor_spire"),
+        String::from(r#"{"label":"wait","hold":{"ms":90000}}"#),
+        queue_at_core("again", "sensor_spire"),
+    ]
+    .join(",");
+    let (mut runner, feed) = play(holding(&[Licence::SensorSpire]), &route, 1_600);
+    assert!(
+        feed.iter()
+            .any(|event| event.kind == EventKind::StructureCompleted),
+        "{feed:?}"
+    );
+    let core = core(runner.world());
+    let base = runner.world().sphere_radius_of(core);
+    let kilowatts = drawn(runner.world());
+    let structures = runner.world().structures();
+    let row = (0..structures.ids().len())
+        .find(|row| structures.kinds()[*row] == StructureKind::SensorSpire.id())
+        .expect("it stands");
+    let id = pharmakos_sim::tables::StructureId::new(structures.ids()[row]);
+    runner
+        .world_mut()
+        .request_damage(DamageOrder {
+            target: DamageTarget::Structure(id),
+            amount: Damage::new(1_000_000).expect("a damage"),
+            by: SeatId::new(1),
+            source: None,
+        })
+        .expect("room");
+    let mut after = Vec::new();
+    for tick in 0..1_900_u32 {
+        if runner.step().unwrap().is_none() {
+            break;
+        }
+        after.extend(
+            runner
+                .events()
+                .iter()
+                .filter(|event| event.seat == Some(SEAT))
+                .copied(),
+        );
+        runner.clear_events();
+        if tick == 0 {
+            let world = runner.world();
+            assert!(standing(world, StructureKind::SensorSpire).is_empty());
+            assert_eq!(world.sphere_radius_of(core), base);
+            assert_eq!(kilowatts - drawn(world), 3, "its draw goes with it");
+            assert!(world.licences().holds(SEAT, Licence::SensorSpire));
+        }
+    }
+    assert!(failures(&after).is_empty(), "{after:?}");
+    let ticks = |wanted: EventKind| -> Vec<u32> {
+        after
+            .iter()
+            .filter(|event| event.kind == wanted)
+            .map(|event| event.tick.raw())
+            .collect()
+    };
+    let (lost, queued) = (
+        ticks(EventKind::StructureDestroyed),
+        ticks(EventKind::StructureQueued),
+    );
+    assert_eq!((lost.len(), queued.len()), (1, 1), "{after:?}");
+    assert!(lost < queued, "queued by the seat, and not before");
+    assert_eq!(
+        standing(runner.world(), StructureKind::SensorSpire),
+        vec![(false, 500)],
+        "the second one, finished"
+    );
+}
+
+/// A Sensor Spire half built and the licence that bought it survive a save and
+/// a restore: the restored world hashes the same.
+#[test]
+fn a_sensor_spire_going_up_survives_a_save_and_a_restore() {
+    let route = queue_at_core("sensor", "sensor_spire");
+    let (runner, _) = play(holding(&[Licence::SensorSpire]), &route, 800);
+    let saved = runner.world().clone();
+    assert!(
+        standing(&saved, StructureKind::SensorSpire)[0].0,
+        "half built"
+    );
+    let bytes = Snapshot::capture(&saved)
+        .expect("a world between ticks")
+        .to_bytes()
+        .expect("encoding");
+    let mut restored = world();
+    Snapshot::from_bytes(&bytes)
+        .expect("decoding")
+        .restore_into(&mut restored)
+        .expect("restoring");
+    assert_eq!(
+        standing(&restored, StructureKind::SensorSpire),
+        standing(&saved, StructureKind::SensorSpire)
+    );
+    assert!(restored.licences().holds(SEAT, Licence::SensorSpire));
     assert_eq!(restored.state_hash(), saved.state_hash());
 }
 

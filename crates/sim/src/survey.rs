@@ -23,8 +23,8 @@
 //!   `vision_radius_voxels` row.
 //!
 //! Each sees what stands within its radius and in its line of sight over the
-//! ground (M7's `sense1a`; [`crate::sight`]). Sensor Spire reveals are S4's,
-//! and they join as one more sensor.
+//! ground (M7's `sense1a`; [`crate::sight`]). Sensor Spire reveals are
+//! `sense1d-pulse`'s.
 //!
 //! A unit is found through the broadphase grid, padded by the most a unit
 //! moves in a tick and tested at its current position ([`World::units_within`];

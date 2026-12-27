@@ -6,7 +6,7 @@
       "severity": "ERROR",
       "path": "/declarative/handlers/0/when/beacon_has_structure/blueprint_id",
       "message": "`wall` never stands as a structure in this build, so a predicate asking about one could never be true.",
-      "beginner": "Walls are built voxel by voxel, and nothing builds a Survey post yet, so neither can be asked about. Ask about a Generator, an autocannon, a mortar or a Resonance Spire."
+      "beginner": "Walls are built voxel by voxel, and nothing builds a Survey post yet, so neither can be asked about. Ask about a Generator, an autocannon, a mortar, a Sentry, a Proving House, a Resonance Spire or a Sensor Spire."
     },
     {
       "code": "I0003",
@@ -37,10 +37,10 @@
       ]
     }
   ],
-  "report_hash": "GhJywKPWiok=",
-  "rules_hash": "ew5zBKM5nac=",
+  "report_hash": "MTB0MyFdB7M=",
+  "rules_hash": "LNIB4mNKtGw=",
   "plan_fingerprint": "B4GvO+awjUU=",
-  "verifier_version": "0.1.0-s4.21",
+  "verifier_version": "0.1.0-s4.22",
   "size_units": 3,
   "size_budget": 128
 }

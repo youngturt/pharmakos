@@ -745,6 +745,10 @@ pub const KIN_TAG_LOCKED: &str = "needs the kin tag, which the Ledger grants on 
 /// The Resonance Spire's lock while the seat holds no licence.
 pub const VOCABULARY_NEEDS_SPIRE_LICENCE: &str = "needs the Resonance Spire licence, which the Ledger awards at a settlement where your \
      Generators run on two vents";
+/// The Sensor Spire's lock while the seat holds no licence. Nothing awards
+/// the licence in this build (M7's `sense1d-contract`).
+pub const VOCABULARY_NEEDS_SENSOR_SPIRE_LICENCE: &str =
+    "needs the Sensor Spire licence, which the Ledger does not award yet";
 
 /// The clock family.
 pub const FAMILY_CLOCK: &str = "Clock";
@@ -956,6 +960,8 @@ pub const LICENCE_KIN_TAG: &str = "Kin tag";
 pub const LICENCE_KIN_NETWORK: &str = "Kin on the network";
 /// `proving_house` (M5): the House that studies a line.
 pub const BLUEPRINT_PROVING_HOUSE: &str = "Proving House";
+/// The Sensor Spire (M7).
+pub const BLUEPRINT_SENSOR_SPIRE: &str = "Sensor Spire";
 /// Before a cable target's far end: "add a build target: Cable at `b_00`, to
 /// `b_01`".
 pub const CABLE_TO: &str = "to";
@@ -1131,6 +1137,8 @@ pub mod doctrine {
     pub const HOLDS_KIN_TAG: &str = "while you hold the kin tag";
     /// `licence_held` of kin on the network (M7).
     pub const HOLDS_KIN_NETWORK: &str = "while you hold kin on the network";
+    /// `licence_held` of the Sensor Spire (M7).
+    pub const SENSOR_SPIRE_LICENCE: &str = "while you hold the Sensor Spire's licence";
     /// `house_stands` of the judgement line (M5's `study3`).
     pub const HOUSE_STANDS_JUDGEMENT: &str =
         "while a Proving House of yours on the judgement line stands or is going up";

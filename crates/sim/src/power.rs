@@ -162,6 +162,8 @@ pub enum PowerRow {
     SentryIdle,
     /// `structures.proving_house` (M5).
     ProvingHouse,
+    /// `structures.sensor_spire` (M7).
+    SensorSpire,
 }
 
 impl PowerRow {
@@ -188,6 +190,7 @@ impl PowerRow {
             PowerRow::MortarIdle => "structures.mortar.idle_draw_kw",
             PowerRow::SentryIdle => "structures.sentry.idle_draw_kw",
             PowerRow::ProvingHouse => "structures.proving_house.draw_kw",
+            PowerRow::SensorSpire => "structures.sensor_spire.draw_kw",
         }
     }
 }
@@ -346,6 +349,8 @@ pub struct PowerRules {
     /// `structures.proving_house.draw_kw` (M5): the recorders and the bench
     /// run on heat while the House stands.
     pub house_draw: i32,
+    /// `structures.sensor_spire.draw_kw` (M7).
+    pub sensor_spire_draw: i32,
 }
 
 impl PowerRules {
@@ -425,6 +430,7 @@ impl PowerRules {
             mortar_idle_draw: idle(structures.mortar.as_ref(), PowerRow::MortarIdle)?,
             sentry_idle_draw: idle(structures.sentry.as_ref(), PowerRow::SentryIdle)?,
             house_draw: draw(structures.proving_house.as_ref(), PowerRow::ProvingHouse)?,
+            sensor_spire_draw: draw(structures.sensor_spire.as_ref(), PowerRow::SensorSpire)?,
         };
         let units = message
             .units
@@ -514,6 +520,7 @@ impl PowerRules {
             // the autocannon, nothing in the spec runs it off the bore.
             StructureKind::Sentry => self.sentry_draw,
             StructureKind::ProvingHouse => self.house_draw,
+            StructureKind::SensorSpire => self.sensor_spire_draw,
         }
     }
 
@@ -534,7 +541,8 @@ impl PowerRules {
             | StructureKind::ResonanceSpire
             | StructureKind::Wall
             | StructureKind::Cable
-            | StructureKind::ProvingHouse => self.structure_draw(kind),
+            | StructureKind::ProvingHouse
+            | StructureKind::SensorSpire => self.structure_draw(kind),
         }
     }
 }
@@ -1795,6 +1803,7 @@ fn try_swap(
 mod tests {
     use super::{PowerRow, PowerRules, PowerRulesError, PowerSum};
     use crate::rules::{RulesError, RulesTable};
+    use crate::tables::StructureKind;
 
     fn committed() -> RulesTable {
         let path = crate::default_rules_path()
@@ -1836,7 +1845,7 @@ mod tests {
                 PowerRow::Mortar
             )))
         );
-        let cases: [(PowerRow, Edit); 7] = [
+        let cases: [(PowerRow, Edit); 9] = [
             (PowerRow::Power, |m| m.power = None),
             (PowerRow::GeneratorOutput, |m| {
                 if let Some(power) = m.power.as_mut() {
@@ -1856,6 +1865,16 @@ mod tests {
             (PowerRow::ResonanceSpire, |m| {
                 if let Some(block) = m.structures.as_mut() {
                     block.resonance_spire = None;
+                }
+            }),
+            (PowerRow::ProvingHouse, |m| {
+                if let Some(block) = m.structures.as_mut() {
+                    block.proving_house = None;
+                }
+            }),
+            (PowerRow::SensorSpire, |m| {
+                if let Some(block) = m.structures.as_mut() {
+                    block.sensor_spire = None;
                 }
             }),
             (PowerRow::Units, |m| m.units = None),
@@ -1968,14 +1987,11 @@ mod tests {
             .units
             .unwrap_or_else(|| panic!("a units block"));
         let power = PowerRules::of(&rules);
-        let heaviest = i64::from(
-            power
-                .mortar_draw
-                .max(power.survey_post_draw)
-                .max(power.spire_draw)
-                .max(power.sentry_draw)
-                .max(power.house_draw),
-        );
+        let heaviest = StructureKind::ALL
+            .into_iter()
+            .map(|kind| i64::from(power.structure_draw(kind)))
+            .max()
+            .unwrap_or_else(|| panic!("a structure kind"));
         let fielded = i64::from(crate::world::UNIT_TABLE_ROOM)
             + 1
             + i64::from(units.starting_build_drones)

@@ -146,7 +146,7 @@ use crate::scope::{Ownership, Scope};
 /// a match on it and the strings go away.
 ///
 /// PLACEHOLDER: the blueprint catalogue as a typed list rather than strings — owner, S4, with licences.
-const BLUEPRINTS: [(&str, StructureKind); 7] = [
+const BLUEPRINTS: [(&str, StructureKind); 8] = [
     ("generator", StructureKind::Generator),
     ("autocannon", StructureKind::Autocannon),
     ("mortar", StructureKind::Mortar),
@@ -154,6 +154,7 @@ const BLUEPRINTS: [(&str, StructureKind); 7] = [
     ("resonance_spire", StructureKind::ResonanceSpire),
     ("sentry", StructureKind::Sentry),
     ("proving_house", StructureKind::ProvingHouse),
+    ("sensor_spire", StructureKind::SensorSpire),
 ];
 
 /// The one blueprint priced per voxel rather than per structure: a `wall`
@@ -438,6 +439,9 @@ impl Prices {
                     structures.proving_house.as_ref(),
                     "structures.proving_house",
                 ),
+                StructureKind::SensorSpire => {
+                    (structures.sensor_spire.as_ref(), "structures.sensor_spire")
+                }
             };
             let found = found.ok_or(RulesGap::MissingBlock(field))?;
             Ok(Cost {
@@ -1163,6 +1167,8 @@ pub fn project(
 
 #[cfg(test)]
 mod tests {
+    use pharmakos_sim::tables::StructureKind;
+
     use super::{Cost, Prices, ProjectionError, Tally, project, route_orders};
     use crate::scope::{KnownBeacon, KnownCable, Ownership, Scope};
     use pharmakos_proto::gp::v1::{BeaconRef, Location, Voxel, beacon_ref, location};
@@ -1401,6 +1407,27 @@ mod tests {
             Ok(Money::new(300)),
             "the committed House row"
         );
+        assert_eq!(
+            prices.blueprint("sensor_spire"),
+            Ok(super::Cost {
+                spend: Money::new(120),
+                draw: Kw::new(3),
+            }),
+            "the committed Sensor Spire row"
+        );
+    }
+
+    /// Every kind the sim defines is priced, by its row or by the voxel, so a
+    /// kind the sim adds cannot be ordered at no price.
+    #[test]
+    fn every_kind_the_sim_defines_is_priced() {
+        for kind in StructureKind::ALL {
+            let by_row = super::BLUEPRINTS
+                .iter()
+                .any(|(id, listed)| *listed == kind && *id == kind.blueprint_id());
+            let by_voxel = [super::WALL, super::CABLE].contains(&kind.blueprint_id());
+            assert!(by_row != by_voxel, "{kind:?}");
+        }
     }
 
     #[test]

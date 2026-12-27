@@ -112,6 +112,15 @@ impl Line {
             Line::Kin => &KIN_STEPS,
         }
     }
+
+    /// The line `licence` is a step of, or `None` for a licence no study
+    /// grants: a structure's.
+    #[must_use]
+    pub fn of_step(licence: Licence) -> Option<Line> {
+        Line::ALL
+            .into_iter()
+            .find(|line| line.steps().contains(&licence))
+    }
 }
 
 /// One step of the log's pace, in ticks.

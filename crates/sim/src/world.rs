@@ -3764,8 +3764,8 @@ impl World {
     }
 
     /// Queue a capability structure on `beacon`'s fabricator (spec section 8;
-    /// S3's plan, E4): the `queue_structure` row's commit. S3 accepts one
-    /// kind, the Resonance Spire ([`crate::spire::queued_kind`]).
+    /// S3's plan, E4): the `queue_structure` row's commit, for a kind a
+    /// licence covers ([`crate::spire::queued_kind`]).
     ///
     /// "Paid means yours" as a deploy has it: the checks run first and write
     /// nothing, then the `$` leaves the treasury and the structure goes into
@@ -3780,9 +3780,9 @@ impl World {
     /// The step failure the row fails with, each before anything is written:
     /// [`StepFailure::NotLicensed`] when the seat does not hold the licence
     /// (the verifier's `E0507` at plan time); [`StepFailure::SpirePresent`]
-    /// when a Spire already stands, or is going up, at the beacon (the
-    /// verifier's `E0513`, whose answer can go stale between the seal and the
-    /// commit); [`StepFailure::IllegalSite`] when no column of the beacon's
+    /// for a second Resonance Spire at a beacon where one stands or is going
+    /// up (the verifier's `E0513`, whose answer can go stale between the seal
+    /// and the commit); [`StepFailure::IllegalSite`] when no column of the beacon's
     /// sphere is free for it;
     /// [`StepFailure::NoStructureRoom`] when the seat's share of the structure
     /// table is full; [`StepFailure::Unaffordable`] when the treasury does not
@@ -3799,21 +3799,15 @@ impl World {
         kind: StructureKind,
         meter: &dyn crate::seams::Meter,
     ) -> Result<StructureId, StepFailure> {
-        let licence = match kind {
-            StructureKind::ResonanceSpire => pharmakos_proto::gp::v1::Licence::ResonanceSpire,
-            StructureKind::Generator
-            | StructureKind::Autocannon
-            | StructureKind::Mortar
-            | StructureKind::SurveyPost
-            | StructureKind::Wall
-            | StructureKind::Sentry
-            | StructureKind::Cable
-            | StructureKind::ProvingHouse => return Err(StepFailure::NotLicensed),
-        };
-        if !self.licences.holds(seat, licence) {
+        if !kind
+            .licence()
+            .is_some_and(|licence| self.licences.holds(seat, licence))
+        {
             return Err(StepFailure::NotLicensed);
         }
-        if self.spire_on_metered(beacon, meter) {
+        // Two Resonance Spires interfere with each other (spec section 8); no
+        // other kind has a count.
+        if kind == StructureKind::ResonanceSpire && self.spire_on_metered(beacon, meter) {
             return Err(StepFailure::SpirePresent);
         }
         let row = self
@@ -3891,7 +3885,7 @@ impl World {
     /// will not build on) and in no box one of the seat's wall targets will
     /// fill, and has no voxel `set` filed on it this tick (the owner's footing
     /// ruling of 2026-10-20, as `queue_target`). Its own column, beside the beacon rather than on it,
-    /// makes the Spire an asset of its own to aim at: a raider that met it on
+    /// makes it an asset of its own to aim at: a raider that met it on
     /// the beacon's column would always take the beacon first. `None` when no
     /// column of the sphere is free.
     fn capability_site(
@@ -3998,8 +3992,8 @@ impl World {
         if let Some(slot) = self.structures_mut().building_mut().get_mut(row) {
             *slot = false;
         }
-        // A finished Spire grows its beacon's sphere, and the beacon remembers
-        // it for its walls' ownership (decision 6; `BeaconTable::grown`).
+        // A finished Resonance Spire grows its beacon's sphere, and the beacon
+        // remembers it for its walls' ownership (decision 6; `BeaconTable::grown`).
         if kind == StructureKind::ResonanceSpire.id() {
             self.mark_grown(row);
         }
@@ -11560,7 +11554,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "7b0e7304a3399da7",
+            "2cd201e2634ab46c",
             "the committed table's rules hash is the one every golden names"
         );
     }

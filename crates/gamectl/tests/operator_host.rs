@@ -609,6 +609,96 @@ fn the_operator_reads_every_subtype_the_view_writes() {
     }
 }
 
+/// **Easy plans its round with a Sensor Spire in view** (M7's
+/// `sense1d-contract`), the enemy's and its own: a casual match in its opening
+/// Lull with one beside each core, which `get_view` lists to Easy's seat. The
+/// operator refuses an answer it cannot read rather than guess at it, so while
+/// it does not know the kind it refuses the whole Lull and seals nothing of
+/// its own.
+#[test]
+fn easy_plans_with_a_sensor_spire_in_view() {
+    use pharmakos_sim::math::fixed::Fx;
+    use pharmakos_sim::tables::StructureKind;
+    let rules = rules_json();
+    let config = pharmakos_sim::world::WorldConfig {
+        match_seed: 0xca5c_aded,
+        seats: 2,
+        rules: RulesTable::from_canonical_json(&rules).expect("a rules table"),
+        match_settings: pharmakos_sim::runner::MatchSettings {
+            segment_lengths_ms: vec![180_000],
+            round_limit: 3,
+            first_round: None,
+        },
+    };
+    let seats = [SeatId::new(0), SeatId::new(1)];
+    let mut world = pharmakos_sim::world::World::new(&config).expect("the world generates");
+    for seat in seats {
+        let row = world
+            .beacons()
+            .row_of_ordinal(seat, 0)
+            .expect("the seat's core");
+        let core =
+            pharmakos_sim::tables::BeaconId::new(*world.beacons().ids().get(row).expect("an id"));
+        let at = *world.beacons().positions().get(row).expect("a place");
+        world
+            .raise_structure(
+                seat,
+                core,
+                StructureKind::SensorSpire,
+                [at[0].saturating_add(Fx::from_voxels(1)), at[1], at[2]],
+            )
+            .expect("room for a Sensor Spire");
+    }
+    let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
+        .expect("a world between ticks")
+        .to_bytes()
+        .expect("it encodes");
+    let mut host = Host::open(&config, Some(root().join(LIBRARY_PATH))).expect("a match");
+    host.resume(&bytes).expect("the world resumes");
+    let mut surface = Surface::new(
+        "sensor-spire-in-view",
+        0xca5c_aded,
+        RulesTable::from_canonical_json(&rules).expect("a rules table"),
+        FogPolicy::casual(),
+        &seats,
+    )
+    .expect("a surface");
+    surface.attach(host).expect("attached");
+    surface.open_lull().expect("the opening Lull");
+    let token = seat_token(&mut surface, 1);
+
+    let mut cursor = String::new();
+    let mut seen = Vec::new();
+    loop {
+        let page = answered(
+            &mut surface,
+            &token,
+            "get_view",
+            Json::Object(vec![(String::from("cursor"), Json::String(cursor.clone()))]),
+        );
+        if let Some(Json::Array(entities)) = page.get("entities") {
+            seen.extend(
+                entities
+                    .iter()
+                    .filter(|entity| text_of(entity, "subtype") == "sensor_spire")
+                    .map(|entity| text_of(entity, "owner")),
+            );
+        }
+        match page.get("next_cursor") {
+            Some(Json::String(next)) if !next.is_empty() && *next != cursor && seen.len() < 2 => {
+                cursor.clone_from(next);
+            }
+            _ => break,
+        }
+    }
+    seen.sort();
+    assert_eq!(seen, ["seat.0", "seat.1"], "both in Easy's view");
+
+    let mut easy = pharmakos_operator::Easy::new(&rules).expect("the rules text reads");
+    let memo = memo_of(&mut easy, &mut surface, &token);
+    assert!(!memo.is_empty());
+}
+
 // ---------------------------------------------------------------------------
 // The round Easy is first told of an enemy Stake (M7's `sense3-scouts`)
 // ---------------------------------------------------------------------------

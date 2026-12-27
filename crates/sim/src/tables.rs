@@ -3429,11 +3429,14 @@ pub enum StructureKind {
     /// recorders that study one line at its Stake ([`crate::study`]).
     /// Unarmed, and ordinary: no licence raises it.
     ProvingHouse,
+    /// A Sensor Spire (M7; spec section 8): a licensed building that pulses,
+    /// as many at a beacon as its seat pays for.
+    SensorSpire,
 }
 
 impl StructureKind {
     /// Every kind, in ascending id order.
-    pub const ALL: [StructureKind; 9] = [
+    pub const ALL: [StructureKind; 10] = [
         StructureKind::Generator,
         StructureKind::Autocannon,
         StructureKind::Mortar,
@@ -3443,6 +3446,7 @@ impl StructureKind {
         StructureKind::Sentry,
         StructureKind::Cable,
         StructureKind::ProvingHouse,
+        StructureKind::SensorSpire,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -3458,22 +3462,43 @@ impl StructureKind {
             StructureKind::Sentry => 7,
             StructureKind::Cable => 8,
             StructureKind::ProvingHouse => 9,
+            StructureKind::SensorSpire => 10,
         }
     }
 
-    /// Whether it is a **capability** structure, earned by a licence and never
-    /// rebuilt automatically (spec section 8): of this build's kinds, the
-    /// Resonance Spire, one of spec section 8's three licensed structures. The
-    /// Generator, the base kit and the Survey post are ordinary.
+    /// The licence a seat must hold to queue it, or `None` for an ordinary
+    /// kind, which no licence covers (spec section 8). The one table: the
+    /// queue's compile and commit, the verifier's `E0507` and the vocabulary's
+    /// lock all read it.
     ///
-    /// PLACEHOLDER: which structure kinds are capability structures, the Resonance Spire alone — owner, at S4, with the capability catalogue.
+    /// PLACEHOLDER: which structure kinds are capability structures, the two Spires — owner, at S4, with the capability catalogue.
     /// The Survey post is spec section 6's in-world name for a Survey
-    /// beacon's post and earns no licence, so it is read as ordinary; no Build
-    /// target can name either before S4's catalogue, so the reading moves
-    /// nothing yet.
+    /// beacon's post and earns no licence, so it is read as ordinary; nothing
+    /// raises one yet, so the reading moves nothing.
+    #[must_use]
+    pub const fn licence(self) -> Option<pharmakos_proto::gp::v1::Licence> {
+        use pharmakos_proto::gp::v1::Licence;
+        match self {
+            StructureKind::ResonanceSpire => Some(Licence::ResonanceSpire),
+            StructureKind::SensorSpire => Some(Licence::SensorSpire),
+            StructureKind::Generator
+            | StructureKind::Autocannon
+            | StructureKind::Mortar
+            | StructureKind::SurveyPost
+            | StructureKind::Wall
+            | StructureKind::Sentry
+            | StructureKind::Cable
+            | StructureKind::ProvingHouse => None,
+        }
+    }
+
+    /// Whether it is a **capability** structure, earned by a licence
+    /// ([`StructureKind::licence`]) and never rebuilt automatically (spec
+    /// section 8). The Generator, the base kit and the Survey post are
+    /// ordinary.
     #[must_use]
     pub const fn is_capability(self) -> bool {
-        matches!(self, StructureKind::ResonanceSpire)
+        self.licence().is_some()
     }
 
     /// The kind an id names, or `None` for an id this build does not define.
@@ -3489,6 +3514,7 @@ impl StructureKind {
             7 => Some(StructureKind::Sentry),
             8 => Some(StructureKind::Cable),
             9 => Some(StructureKind::ProvingHouse),
+            10 => Some(StructureKind::SensorSpire),
             _ => None,
         }
     }
@@ -3508,6 +3534,7 @@ impl StructureKind {
             StructureKind::Sentry => "sentry",
             StructureKind::Cable => "cable",
             StructureKind::ProvingHouse => "proving_house",
+            StructureKind::SensorSpire => "sensor_spire",
         }
     }
 
@@ -3515,7 +3542,7 @@ impl StructureKind {
     /// predicate asking about one can ever be true (S3's `pred`, fix pass 1):
     /// a Generator, the base kit, the Sentry and the Proving House, which
     /// Build targets raise,
-    /// and the Resonance Spire, which a queue raises. A wall and a cable are
+    /// and the two Spires, which a queue raises. A wall and a cable are
     /// voxels and never a structure row, and nothing in this build raises a Survey post, so a
     /// predicate naming either is refused rather than false for ever. The
     /// verifier's `BlueprintSlots::stands_as_a_structure` and the vocabulary's
@@ -3528,7 +3555,8 @@ impl StructureKind {
             | StructureKind::Mortar
             | StructureKind::ResonanceSpire
             | StructureKind::Sentry
-            | StructureKind::ProvingHouse => true,
+            | StructureKind::ProvingHouse
+            | StructureKind::SensorSpire => true,
             StructureKind::SurveyPost | StructureKind::Wall | StructureKind::Cable => false,
         }
     }
