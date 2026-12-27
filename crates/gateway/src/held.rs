@@ -26,6 +26,7 @@
 
 use std::collections::BTreeMap;
 
+use pharmakos_proto::gp::v1::Licence;
 use pharmakos_sim::events::{CardSkipped, Event, EventKind, KillingShot};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::quantity::Tick;
@@ -69,6 +70,9 @@ pub enum Machine {
     Scout,
     /// The machine whose killing shot the credit is for.
     Shot,
+    /// None: the line is of a loss, its subject, and waits until the seat knows
+    /// of it.
+    Loss,
 }
 
 /// Whose part of a held line it is.
@@ -94,7 +98,7 @@ pub enum Part {
     reason = "one arm per sim event kind, which is the point: a kind added to the bus is placed here first"
 )]
 pub fn placing(event: &Event) -> Placing {
-    use Machine::{Force, Scout, Shot, Subject};
+    use Machine::{Force, Loss, Scout, Shot, Subject};
     let own_or = |own: bool| if own { Part::Own } else { Part::Enemy };
     match event.kind {
         EventKind::MatchStarted
@@ -158,7 +162,6 @@ pub fn placing(event: &Event) -> Placing {
         | EventKind::BeaconRecycled
         | EventKind::StructureRecycled
         | EventKind::Settled
-        | EventKind::LicenceAwarded
         | EventKind::LicenceVoided
         | EventKind::ProofEntered
         // The network's own state.
@@ -183,6 +186,15 @@ pub fn placing(event: &Event) -> Placing {
         | EventKind::RetreatAnnounced
         | EventKind::AttackLaunched
         | EventKind::BuildTargetBlocked => Placing::Held(Subject, Part::Own),
+        // The Sensor Spire's licence is earned by a loss, so its award would tell
+        // of one the seat has not heard of.
+        EventKind::LicenceAwarded => {
+            if event.value == i64::from(i32::from(Licence::SensorSpire)) {
+                Placing::Held(Loss, Part::Own)
+            } else {
+                Placing::Live
+            }
+        }
         EventKind::ReturnedFire
         | EventKind::ChallengeRead
         | EventKind::MarkPosted
@@ -639,9 +651,15 @@ impl HeldLines {
             return Ok(());
         }
         // A mark is never let go: it is what says why its Stake is in doubt,
-        // and a Stake holds one at most.
-        let goes =
-            |held: &HeldLine| held.seat == seat && held.event.kind != EventKind::MarkedAgainst;
+        // and a Stake holds one at most. Nor is an award, of which a seat waits
+        // for one at most: its reads keep the licence back while it is held.
+        let goes = |held: &HeldLine| {
+            held.seat == seat
+                && !matches!(
+                    held.event.kind,
+                    EventKind::MarkedAgainst | EventKind::LicenceAwarded
+                )
+        };
         let at = self
             .lines
             .iter()
@@ -752,6 +770,16 @@ impl HeldLines {
     pub(crate) fn tells_doubt(&self, world: &World, beacon: BeaconId) -> bool {
         world.beacons().is_in_doubt(beacon)
             && AssetId::of_beacon(beacon).is_ok_and(|stake| !self.holds_mark(stake))
+    }
+
+    /// Whether `seat` has been awarded `licence` and not told: a loss it has not
+    /// heard of earned it.
+    pub(crate) fn holds_award(&self, seat: SeatId, licence: Licence) -> bool {
+        self.lines.iter().any(|held| {
+            held.seat == seat
+                && held.event.kind == EventKind::LicenceAwarded
+                && held.event.value == i64::from(i32::from(licence))
+        })
     }
 
     /// Take the line held for the loss of `subject`, which the sim's own line
@@ -902,6 +930,18 @@ pub(crate) fn bearers_of(
         Machine::Scout => {
             let scout = event.knower?;
             own::unit_out(world, scout).map(|_| vec![Bearer::Unit(scout)])
+        }
+        Machine::Loss => {
+            let lost = event.subject?;
+            if !last_told.loss_untold(lost) {
+                return None;
+            }
+            // A Stake's fall may be told as the Push closes, a building's in the
+            // Lull.
+            Some(match lost.tag() {
+                AssetId::TAG_BEACON => vec![Bearer::Stake(BeaconId::new(lost.index()))],
+                _ => Vec::new(),
+            })
         }
         // Read from the shot's own line ([`crate::surface`]).
         Machine::Shot => None,

@@ -29,7 +29,7 @@ use pharmakos_proto::gp::api::v1::{
     Event as Line, GetBriefingResponse, GetRecapResponse, GetSegmentFeedResponse, GetViewResponse,
     RememberedContact,
 };
-use pharmakos_proto::gp::v1::Voxel;
+use pharmakos_proto::gp::v1::{Licence, Voxel};
 use pharmakos_proto::json::Json;
 use pharmakos_sim::attack::{Aim, AttackSettings, Phase};
 use pharmakos_sim::audit::{final_audit, line_of};
@@ -1675,7 +1675,9 @@ fn every_private_kind_is_placed() {
 }
 
 /// A kind whose value says whose the other thing was waits as an enemy's part
-/// where that is another seat, and as the seat's own state where it is not.
+/// where that is another seat, and as the seat's own state where it is not. A
+/// licence a loss earned waits for the loss, and any other is told as it is
+/// awarded.
 #[test]
 fn a_line_about_two_seats_is_placed_by_whose_the_other_is() {
     let own = Placing::Held(Machine::Subject, Part::Own);
@@ -1714,6 +1716,16 @@ fn a_line_about_two_seats_is_placed_by_whose_the_other_is() {
         (EventKind::FiredOnCard, fired(ME), own),
         (EventKind::MarkedAgainst, hand(THEM), enemy),
         (EventKind::MarkedAgainst, log, own),
+        (
+            EventKind::LicenceAwarded,
+            i64::from(i32::from(Licence::SensorSpire)),
+            Placing::Held(Machine::Loss, Part::Own),
+        ),
+        (
+            EventKind::LicenceAwarded,
+            i64::from(i32::from(Licence::ResonanceSpire)),
+            Placing::Live,
+        ),
     ] {
         let event = Event {
             tick: Tick::ZERO,

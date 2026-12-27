@@ -3166,3 +3166,110 @@ fn a_pulse_is_seen_by_who_sees_the_spire() {
     let names: Vec<&str> = said.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["kind", "text", "at"], "and nothing else is said");
 }
+
+/// A Sensor Spire's licence is earned by a loss, so its award is told no sooner
+/// than the loss (M7's `sense1d-pulse`; `sensing.md`, section 7). Where the
+/// Stake fell out of touch, the recap, the feed, the briefing and the editor's
+/// locks say nothing of it, and the next Lull tells both, the loss first. Where
+/// the seat knows of a loss that earned it, the recap tells it at once.
+#[test]
+fn an_award_is_told_no_sooner_than_the_loss_that_earned_it() {
+    /// What the raider takes: the post, a Resonance Spire of the post's, or a
+    /// Stake no cable ever joined.
+    #[derive(Clone, Copy, Debug)]
+    enum Lost {
+        Post,
+        Spire,
+        Alone,
+    }
+    const AWARD: &str = "licence_awarded";
+    // Whether the post is joined to the core, what is lost, in order, and
+    // whether the award is told at once.
+    let cases = [
+        (false, vec![Lost::Post], false),
+        (false, vec![Lost::Spire], false),
+        (true, vec![Lost::Post], true),
+        (true, vec![Lost::Spire], true),
+        (true, vec![Lost::Post, Lost::Alone], true),
+        (true, vec![Lost::Alone, Lost::Post], true),
+    ];
+    for (joined, falls, at_once) in cases {
+        let mut ids = None;
+        let (mut surface, scene) = cut_off_with(30_000, |world, scene| {
+            let place = out(world, FAR, -FAR);
+            let alone = world
+                .place_beacon_directly(ME, place, MandateKind::Build, PRIORITY_NORMAL)
+                .expect("room for a Stake");
+            let beside = out(world, POST, 4);
+            let spire = world
+                .raise_structure(ME, scene.ours, StructureKind::ResonanceSpire, beside)
+                .expect("room for a Spire");
+            let by = out(world, POST + 6, 0);
+            let raider = world.field_unit(THEM, scene.theirs, UnitKind::Raider, by);
+            ids = Some((alone, spire, raider.expect("room for a raider")));
+        });
+        let (alone, spire, raider) = ids.expect("the scene was made");
+        let raider = AssetId::of_unit(raider).expect("a unit's asset id");
+        let token = seat_token(&mut surface, 0);
+        let locks = |surface: &mut Surface| {
+            let answer = call(surface, &token, "get_vocabulary", "{}");
+            let Json::Object(mut fields) = result(&answer, "get_vocabulary") else {
+                panic!("the vocabulary is an object");
+            };
+            // The footer says which phase it is.
+            fields.retain(|(name, _)| name != "_status");
+            fields
+        };
+        let locked = locks(&mut surface);
+        begin(&mut surface);
+        if joined {
+            set_gap(&mut surface, &scene, true);
+        }
+        step(&mut surface, 14);
+        for lost in &falls {
+            let target = match lost {
+                Lost::Post => DamageTarget::Beacon(scene.ours),
+                Lost::Spire => DamageTarget::Structure(spire),
+                Lost::Alone => DamageTarget::Beacon(alone),
+            };
+            let host = surface.host_mut().expect("a hosted match");
+            host.file_damage(DamageOrder {
+                target,
+                amount: Damage::new(i64::from(i32::MAX)).expect("a positive amount"),
+                by: THEM,
+                source: Some(raider),
+            })
+            .expect("the damage queue took the order");
+            step(&mut surface, 1);
+        }
+        let case = format!("joined: {joined}, falls: {falls:?}");
+        let recap = |surface: &mut Surface| {
+            let answer = result(&call(surface, &token, "get_recap", "{}"), "get_recap");
+            let said = text_of(&answer, "prose").contains("Licence awarded: Sensor Spire.");
+            assert_eq!(answer.get("licences_awarded").is_some(), said, "{case}");
+            said
+        };
+
+        to_the_recap(&mut surface);
+        let told = lines(&mut surface, &token, AWARD).len();
+        assert_eq!(told, usize::from(at_once), "{case}");
+        assert_eq!(recap(&mut surface), at_once, "{case}");
+        let held = !briefing(&mut surface, &token).licences_held.is_empty();
+        assert_eq!(held, at_once, "{case}");
+        assert_eq!(locks(&mut surface) != locked, at_once, "{case}");
+
+        assert!(surface.end_recap().expect("the recap ends"));
+        surface.open_lull().expect("the next Lull");
+        let feed = whole_feed(&mut surface, &token).events;
+        let at = |kind: &str| feed.iter().rposition(|line| line.kind == kind);
+        let award = at(AWARD).expect("told by now");
+        let awards = feed.iter().filter(|line| line.kind == AWARD).count();
+        assert_eq!(awards, 1, "once, {case}");
+        if !at_once {
+            assert!(at("loss_reported").expect("the loss") < award, "{case}");
+        }
+        assert!(recap(&mut surface), "{case}");
+        assert_eq!(briefing(&mut surface, &token).licences_held.len(), 1);
+        assert_ne!(locks(&mut surface), locked, "{case}");
+    }
+}

@@ -216,8 +216,8 @@ impl Surface {
 
         // The licences this seat holds, ascending (decisions-log item 153 (3);
         // S3's plan, E2): its own, and left out while it holds none.
-        let held: Vec<Json> = licence_rows(world)?
-            .into_iter()
+        let licences = self.licences_told(seat)?;
+        let held: Vec<Json> = (licences.iter())
             .filter(|row| row.seat == seat)
             .map(|row| Json::String(licence_wire(row.licence)))
             .collect();
@@ -457,7 +457,8 @@ impl Surface {
             if let Some(all) = seat_tallies(host, facts)? {
                 entries.push((String::from("seat_tallies"), all));
             }
-            if let Some(awarded) = licence_line(host.world(), facts, seat, ended, &mut prose)? {
+            let licences = self.licences_told(seat)?;
+            if let Some(awarded) = licence_line(&licences, facts, seat, ended, &mut prose)? {
                 entries.push((String::from("licences_awarded"), awarded));
             }
         }
@@ -472,6 +473,18 @@ impl Surface {
         }
         entries.insert(0, (String::from("prose"), Json::String(prose)));
         Ok(Json::Object(entries))
+    }
+
+    /// Every row of the licence table but one `seat` was awarded and has not been
+    /// told of ([`crate::held::HeldLines::holds_award`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`licence_rows`].
+    pub(super) fn licences_told(&self, seat: SeatId) -> Result<Vec<LicenceHeld>, Error> {
+        let mut rows = licence_rows(self.host()?.world())?;
+        rows.retain(|row| row.seat != seat || !self.held.holds_award(seat, row.licence));
+        Ok(rows)
     }
 
     /// `seat`'s place on the displayed standing: as the world stands in a Lull,
@@ -5229,11 +5242,11 @@ fn leg_json(leg: &pharmakos_plan_core::travel::Leg) -> Result<Json, Error> {
 
 /// One row of the sim's licence table, read as the wire carries it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct LicenceHeld {
+pub(super) struct LicenceHeld {
     /// The seat holding it.
-    seat: SeatId,
+    pub(super) seat: SeatId,
     /// Which licence.
-    licence: pharmakos_proto::gp::v1::Licence,
+    pub(super) licence: pharmakos_proto::gp::v1::Licence,
     /// The round whose settlement awarded it, from 1.
     round: u32,
 }
@@ -5284,20 +5297,20 @@ fn licence_wire(licence: pharmakos_proto::gp::v1::Licence) -> String {
 /// settlement, "Licence awarded: Resonance Spire.", whichever rows the wire
 /// carries, and, once the match has ended, every award that stands with its
 /// seat and round ([`strings::licences_standing`]; S3's `probw`), so a client
-/// draws no licence rows of its own.
+/// draws no licence rows of its own. `rows` are those `seat` was told of
+/// ([`Surface::licences_told`]).
 ///
 /// # Errors
 ///
-/// As [`licence_rows`], and [`crate::error::Code::Internal`] for a licence the
-/// string table has no name for.
+/// [`crate::error::Code::Internal`] for a licence the string table has no name
+/// for.
 fn licence_line(
-    world: &pharmakos_sim::world::World,
+    rows: &[LicenceHeld],
     facts: &RecapFacts,
     seat: SeatId,
     ended: bool,
     prose: &mut String,
 ) -> Result<Option<Json>, Error> {
-    let rows = licence_rows(world)?;
     let this_settlement = |row: &LicenceHeld| row.seat == seat && row.round == facts.round;
     let title_of = |row: &LicenceHeld| {
         strings::licence_title(row.licence).ok_or_else(|| {
@@ -6597,9 +6610,10 @@ mod tests {
                 ),
             ])
         };
+        let rows = super::licence_rows(&world).expect("the licences");
         let line = |seat: u8, ended: bool| {
             let mut prose = String::new();
-            let told = super::licence_line(&world, &facts, SeatId::new(seat), ended, &mut prose)
+            let told = super::licence_line(&rows, &facts, SeatId::new(seat), ended, &mut prose)
                 .expect("a line");
             (told, prose)
         };

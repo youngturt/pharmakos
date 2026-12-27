@@ -416,11 +416,14 @@ the cable's are built in `sense1b3-news`.
   heard or when the next is; how far it reaches is the rules table's, the same for every Spire.
 - **The Sensor Spire's licence** (built in `sense1d-pulse`) is earned at a settlement by losing a
   Stake, or a building that needs a licence, to a shot of an enemy **unit** when no word of that unit
-  came in time. A gun's, a shell's or a charge's kill earns nothing, nor does a wall, a unit or any other
-  building lost, nor a building that falls with its Stake.
+  came in time. A gun's or a shell's kill earns nothing, and neither does a charge's, which is its Attack
+  Stake's and names no raider (decided); nor does a wall, a unit or any other building lost, nor a
+  building that falls with its Stake.
   *A word in time* is a look of that unit told to the seat, or to the lost thing's own group, within
   `verifier.reach_memory_ms` of the fall, by anything but the lost thing's own eyes: what was told
-  before the unit came into its sight, or while the unit was out of it. A picket, a gun, another
+  before the unit came into its sight, or while the unit was out of it. A look dated from the first tick
+  the lost thing had the unit in sight to the tick it lost it counts as its own, however late it is told
+  and whoever carries it home (decided). A picket, a gun, another
   Stake or a Spire's pulse that had it first is a warning, and so, for a building, is its own Stake.
   A scout that saw the raid and had not come home was none (decided; whether the lost thing's own
   sight should count is asked, `m7-plan-3.md` question 5).
@@ -535,6 +538,11 @@ the cable's are built in `sense1b3-news`.
     and the briefing's lines of study go by the last report too. The recap is still the Push's picture:
     its count of the seat's losses leaves out what the seat was not told, and the next Lull tells them.
   - Money and power stay live (items 111, 128 and 351), and so do the commander's own lines.
+  - The Sensor Spire's licence is earned by a loss, so its award is told no sooner than the loss (built in
+    `sense1d-pulse`; decided). Where the seat has not heard of the loss that earned it, the feed, the
+    recap, the briefing's licences and the editor's locks say nothing of the award, and the next Lull
+    tells the loss and then the award. Where it knows of any loss that earned it, it is told at the
+    settlement.
   - The seat's score and rank are as it was last told (item 383 (14); built in `sense1c-reads`): each of
     its own things counts at the worth it last reported until its loss is told, a kill of this Push
     counts once its line is told, and the other seats' scores are those of the last Lull. The Lull
