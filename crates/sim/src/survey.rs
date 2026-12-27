@@ -23,8 +23,9 @@
 //!   `vision_radius_voxels` row.
 //!
 //! Each sees what stands within its radius and in its line of sight over the
-//! ground (M7's `sense1a`; [`crate::sight`]). Sensor Spire reveals are
-//! `sense1d-pulse`'s.
+//! ground (M7's `sense1a`; [`crate::sight`]). A Sensor Spire's pulse looks by
+//! its radius alone, in its own time ([`look_by_pulse`];
+//! [`crate::sensor_spire`]).
 //!
 //! A unit is found through the broadphase grid, padded by the most a unit
 //! moves in a tick and tested at its current position ([`World::units_within`];
@@ -188,8 +189,7 @@ use crate::pathing::{Speed, ticks_for_cost};
 use crate::picture::{Glimpse, Holder, Look, Strike, Word, Wrote};
 use crate::reserved::Reserved;
 use crate::seams::MandateKind;
-use crate::sight::Sensor;
-use crate::sight::Target;
+use crate::sight::{Gaze, Sensor, Target};
 use crate::tables::{
     BeaconId, ColumnBox, NO_BLUEPRINT, SeatId, StructureId, TargetKind, UnitId, UnitKind,
 };
@@ -260,6 +260,9 @@ pub(crate) fn pack(cx: i32, cy: i32) -> Option<u32> {
 /// asset at the same place on the same tick.
 pub(crate) fn record_sightings(world: &mut World) {
     let tick = world.tick().raw();
+    // What each Stake's own sight says of a warning is read off the pictures
+    // before this tick's looks are in them ([`crate::warning`]).
+    world.keep_warnings();
     for row in 0..crate::math::index::row(world.units().len()) {
         let Some((sensor, home)) = world.survey_scout_sensor(row) else {
             continue;
@@ -283,11 +286,27 @@ pub(crate) fn record_sightings(world: &mut World) {
         };
         let scout = scout_at_walk(world, walked);
         let trust = world.word_at_walk(walked);
-        look_around(world, &sensor, (holder, trust), tick, &mut found, scout);
+        let told = (holder, trust);
+        look_around(world, (&sensor, Gaze::Sight), told, tick, &mut found, scout);
     }
     found.clear();
     *world.sight_rows_mut() = found;
     strike_what_is_gone(world, tick);
+}
+
+/// A Sensor Spire's pulse (M7's `sense1d-pulse`; `docs/design/sensing.md`,
+/// section 6): every enemy unit, Stake and structure within `sensor`'s radius,
+/// whatever stands between, is a look told to `holder` with the word `trust`,
+/// and then what `holder` still held to stand in the radius and does not is
+/// struck off, as any machine's look strikes it. Allocates nothing.
+pub(crate) fn look_by_pulse(world: &mut World, sensor: &Sensor, holder: Holder, trust: Word) {
+    let tick = world.tick().raw();
+    let gazing = (sensor, Gaze::Pulse);
+    let mut found = core::mem::take(world.sight_rows_mut());
+    look_around(world, gazing, (holder, trust), tick, &mut found, None);
+    found.clear();
+    *world.sight_rows_mut() = found;
+    strike_from(world, gazing, holder, tick);
 }
 
 /// The Survey scout at position `walked` of the sensor walk, if it is one's: its
@@ -326,11 +345,17 @@ fn strike_what_is_gone(world: &mut World, tick: u32) {
         let Some(holder) = world.holder_at_walk(next.saturating_sub(1)) else {
             continue;
         };
-        let mut struck: Option<u32> = None;
-        while let Some((asset, strike)) = gone_from(world, &sensor, holder, tick, struck) {
-            world.strike_off(holder, asset, strike);
-            struck = Some(asset);
-        }
+        strike_from(world, (&sensor, Gaze::Sight), holder, tick);
+    }
+}
+
+/// Strike off `holder`'s picture every look `sensor` disproves by `gaze`, in
+/// asset order.
+fn strike_from(world: &mut World, gazing: (&Sensor, Gaze), holder: Holder, tick: u32) {
+    let mut struck: Option<u32> = None;
+    while let Some((asset, strike)) = gone_from(world, gazing, holder, tick, struck) {
+        world.strike_off(holder, asset, strike);
+        struck = Some(asset);
     }
 }
 
@@ -340,7 +365,7 @@ fn strike_what_is_gone(world: &mut World, tick: u32) {
 /// own, by its own place and its own age ([`Look::disproved`]).
 fn gone_from(
     world: &World,
-    sensor: &Sensor,
+    (sensor, gaze): (&Sensor, Gaze),
     holder: Holder,
     tick: u32,
     after: Option<u32>,
@@ -348,7 +373,7 @@ fn gone_from(
     let limit = Sq::of_radius(sensor.radius);
     world.first_look(holder, after, |look| {
         look.disproved(tick, |glimpse| {
-            seen_empty(world, sensor, limit, &look, glimpse, tick)
+            seen_empty(world, (sensor, gaze), limit, &look, glimpse, tick)
         })
         .map(|strike| (look.asset, strike))
     })
@@ -367,10 +392,10 @@ fn gone_from(
 /// - the contact does not stand there ([`stands_at`]). A Stake whose word is
 ///   not trusted renews only the unconfirmed look of what it sees, and the
 ///   older trusted one of a thing still standing there is not disproved;
-/// - and the line to the place is clear.
+/// - and the line to the place is clear, for a pulse none being asked.
 fn seen_empty(
     world: &World,
-    sensor: &Sensor,
+    (sensor, gaze): (&Sensor, Gaze),
     limit: Sq,
     look: &Look,
     glimpse: &Glimpse,
@@ -387,7 +412,7 @@ fn seen_empty(
         && Sq::between(glimpse.at, sensor.centre) <= limit
         && !stands_at(world, look.asset, glimpse.at)
         && target_at(world, look, glimpse.at)
-            .is_some_and(|target| world.sensor_sees(sensor, target))
+            .is_some_and(|target| world.takes_in(gaze, sensor, target))
 }
 
 /// Whether `asset` stands in the column of `at` as a thing a sensor notes
@@ -454,7 +479,8 @@ fn seat_alive(world: &World, seat: SeatId) -> bool {
         .is_some_and(|index| world.seats().is_alive(index))
 }
 
-/// Everything of another seat's that `sensor` sees is told to `holder`, with
+/// Everything of another seat's that `sensor` takes in by `gaze` is told to
+/// `holder`, with
 /// the word its looks carry ([`World::word_at_walk`]); and, for a Survey
 /// scout's sensor (`scout`), what it brought in is reported when the holder
 /// is its seat ([`reported`]).
@@ -465,7 +491,7 @@ fn seat_alive(world: &World, seat: SeatId) -> bool {
 /// unit table.
 fn look_around(
     world: &mut World,
-    sensor: &Sensor,
+    (sensor, gaze): (&Sensor, Gaze),
     (holder, trust): (Holder, Word),
     tick: u32,
     found: &mut Vec<Row>,
@@ -473,7 +499,7 @@ fn look_around(
 ) {
     let seat = sensor.seat;
     let limit = Sq::of_radius(sensor.radius);
-    look_at_units(world, sensor, (holder, trust), tick, found, scout);
+    look_at_units(world, (sensor, gaze), (holder, trust), tick, found, scout);
 
     for at in 0..crate::math::index::row(world.beacons().len()) {
         let b = world.beacons();
@@ -489,7 +515,7 @@ fn look_around(
             && SeatId::new(owner).is_some()
             && hp.is_alive()
             && Sq::between(place, sensor.centre) <= limit
-            && world.sensor_sees(sensor, Target::beacon(world.rules(), place))
+            && world.takes_in(gaze, sensor, Target::beacon(world.rules(), place))
             && let Ok(id) = AssetId::of_beacon(BeaconId::new(id))
         {
             let seen = Seen {
@@ -522,7 +548,7 @@ fn look_around(
             && Sq::between(place, sensor.centre) <= limit
             && world
                 .structure_target(at)
-                .is_some_and(|target| world.sensor_sees(sensor, target))
+                .is_some_and(|target| world.takes_in(gaze, sensor, target))
             && let Ok(id) = AssetId::of_structure(StructureId::new(id))
         {
             let seen = Seen {
@@ -539,10 +565,10 @@ fn look_around(
     }
 }
 
-/// [`look_around`]'s units: every enemy unit `sensor` sees, noted.
+/// [`look_around`]'s units: every enemy unit `sensor` takes in, noted.
 fn look_at_units(
     world: &mut World,
-    sensor: &Sensor,
+    (sensor, gaze): (&Sensor, Gaze),
     (holder, trust): (Holder, Word),
     tick: u32,
     found: &mut Vec<Row>,
@@ -567,7 +593,7 @@ fn look_at_units(
             || !hp.is_alive()
             || !world
                 .unit_target(at)
-                .is_some_and(|target| world.sensor_sees(sensor, target))
+                .is_some_and(|target| world.takes_in(gaze, sensor, target))
         {
             continue;
         }

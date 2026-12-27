@@ -548,7 +548,8 @@ fn a_kind_is_licensed_queued_and_fabricated_together_or_not_at_all() {
 
 /// Raised: queued on site and paid for at the queue, drawing while it goes up,
 /// and finished in its own row's time and not the Resonance Spire's, over a
-/// table that gives the two different times.
+/// table that gives the two different times. Its pulses are counted from the
+/// tick it was finished (`sense1d-pulse`).
 #[test]
 fn a_licensed_seat_raises_a_sensor_spire_in_its_own_rows_time() {
     for build_ms in [60_000_u32, 30_000] {
@@ -579,7 +580,8 @@ fn a_licensed_seat_raises_a_sensor_spire_in_its_own_rows_time() {
             found[0].tick.raw()
         };
         let queued = told(EventKind::StructureQueued);
-        let took = told(EventKind::StructureCompleted) - queued;
+        let completed = told(EventKind::StructureCompleted);
+        let took = completed - queued;
         assert!(
             took <= build_ticks && took.saturating_add(3) >= build_ticks,
             "{build_ms} ms: it took {took} ticks of the row's {build_ticks}"
@@ -589,6 +591,13 @@ fn a_licensed_seat_raises_a_sensor_spire_in_its_own_rows_time() {
             standing(raised, StructureKind::SensorSpire),
             vec![(false, 500)]
         );
+        let counted: Vec<u32> = raised
+            .pulses()
+            .rows()
+            .iter()
+            .map(|row| row.finished)
+            .collect();
+        assert_eq!(counted, [completed], "its pulses' time begins");
         assert_eq!(raised.sphere_radius_of(core), base, "no larger sphere");
         assert!(!raised.spire_on(core), "it is no Resonance Spire");
         assert_eq!(raised.beacons().grown(), world.beacons().grown());
@@ -598,6 +607,7 @@ fn a_licensed_seat_raises_a_sensor_spire_in_its_own_rows_time() {
         let (runner, _) = play_on(world.clone(), &route, ticks, &rules);
         let going_up = runner.world();
         assert!(standing(going_up, StructureKind::SensorSpire)[0].0);
+        assert!(going_up.pulses().rows().is_empty(), "and keeps no time yet");
         assert_eq!(
             going_up.structure_cost(StructureKind::SensorSpire).raw(),
             120

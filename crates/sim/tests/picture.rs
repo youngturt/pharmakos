@@ -1801,12 +1801,13 @@ fn struck(s: &mut Snapshot, kinds: u8, trusted: u32, doubtful: u32) {
         struck_tick: vec![trusted],
         struck_doubtful: vec![doubtful],
         struck_kinds: vec![kinds],
+        struck_told: vec![None],
         ..pharmakos_sim::snapshot::BlocksFile::default()
     };
 }
 
 /// Strikes no run writes.
-const BROKEN_STRIKES: [Broken; 6] = [
+const BROKEN_STRIKES: [Broken; 7] = [
     ("a strike of nothing", |s| struck(s, 0, 0, 0), range),
     ("a strike of a third kind", |s| struck(s, 7, 5, 5), range),
     (
@@ -1832,6 +1833,14 @@ const BROKEN_STRIKES: [Broken; 6] = [
         |s| {
             struck(s, 3, 5, 5);
             s.pictures.seat_struck.struck_kinds.pop();
+        },
+        ragged,
+    ),
+    (
+        "a told column a row short",
+        |s| {
+            struck(s, 3, 5, 5);
+            s.pictures.seat_struck.struck_told.pop();
         },
         ragged,
     ),

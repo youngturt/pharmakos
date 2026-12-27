@@ -1752,6 +1752,10 @@ fn collapse_credits_the_blast() {
     // Re-blessed by M7's `sense1c-reads`: which vents and seams each commander
     // last heard were open is hashed; the hash moved and the run did not (with
     // the block left out, the old values hold).
+    // Re-blessed by M7's `sense1d-pulse`: the enemy units each Stake has in its
+    // own sight, and when a struck contact was last told, are hashed; the hash
+    // moved and the run did not (with the new blocks left out, the old values
+    // hold).
     let pinned: Vec<(u32, u64)> = first
         .iter()
         .copied()
@@ -1760,9 +1764,9 @@ fn collapse_credits_the_blast() {
     assert_eq!(
         pinned,
         vec![
-            (CUT_TICK - 1, 0x676e_15a1_03d9_ec1f),
-            (CUT_TICK, 0xc200_8bbb_dfc7_2b97),
-            (CUT_TICK + 1, 0xfd8a_97a6_8b9a_c171),
+            (CUT_TICK - 1, 0x9681_a336_45bd_34d5),
+            (CUT_TICK, 0x1272_94c7_e7ce_aba3),
+            (CUT_TICK + 1, 0x486b_8a6e_d6f7_e31a),
         ],
         "the staged blast's chain at the cut"
     );

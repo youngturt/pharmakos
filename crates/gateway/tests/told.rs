@@ -3091,3 +3091,78 @@ fn the_ledger_hears_the_oldest_stake_once_the_core_falls() {
         "the oldest speaks"
     );
 }
+
+/// A pulse is seen by whoever sees the Spire, an enemy too, and by nobody else:
+/// not the seat whose cut-off Stake it stands at, which has no news of it (M7's
+/// `sense1d-pulse`; decisions-log item 383 (13)). The line says whose Spire
+/// pulsed, where and when, the same words to both, and nothing of what the
+/// pulse found; and whoever is drawn the Spire is told how far one reaches.
+#[test]
+fn a_pulse_is_seen_by_who_sees_the_spire() {
+    const LINE: &str = "sensor_spire_pulsed";
+    let rows = support::rules().sensor_spire();
+    let period = rows.pulse_period_ticks.get();
+    let mut column = [0; 2];
+    // The first pulse falls just after the Push opens, and the Push outlasts the
+    // second. `near` puts the enemy's commander where it sees the Spire.
+    let mut pulsing = |near: bool| {
+        let (mut surface, scene) = cut_off_with(75_000, |world, scene| {
+            let at = out(world, POST, 3);
+            column = [at[0].floor_voxels(), at[1].floor_voxels()];
+            world
+                .raise_structure(ME, scene.ours, StructureKind::SensorSpire, at)
+                .expect("room for a Spire");
+            steps(world, period - 3);
+            if near {
+                let at = out(world, POST + 2, 4);
+                let walker = world.commander_of(THEM).expect("a commander");
+                assert!(world.place_unit_directly(walker, at));
+            }
+        });
+        let tokens = [0, 1].map(|seat| seat_token(&mut surface, seat));
+        begin(&mut surface);
+        step(&mut surface, 10);
+        (surface, scene, tokens)
+    };
+    let drawn_reach = |surface: &mut Surface, token: &Token| {
+        let spires = drawn(surface, token, "structure", ME);
+        assert_eq!(spires.len(), 1, "the Spire is drawn: {spires:?}");
+        spires[0].get("pulse_reach_voxels").cloned()
+    };
+    let reach = Some(Json::Number(rows.pulse_radius_voxels.to_string()));
+
+    let (mut surface, _, [mine, theirs]) = pulsing(false);
+    for (token, whose) in [(&mine, "its cut-off owner"), (&theirs, "an enemy far off")] {
+        assert!(lines(&mut surface, token, LINE).is_empty(), "{whose}");
+    }
+    assert!(drawn(&mut surface, &theirs, "structure", ME).is_empty());
+
+    let (mut surface, scene, [mine, theirs]) = pulsing(true);
+    let seen = lines(&mut surface, &theirs, LINE);
+    assert_eq!(seen.len(), 1, "the enemy sees it pulse: {seen:?}");
+    assert_eq!(at_of(&seen[0]), column, "at the Spire");
+    assert_eq!(drawn_reach(&mut surface, &theirs), reach);
+    assert!(
+        lines(&mut surface, &mine, LINE).is_empty(),
+        "and its owner has no news of it"
+    );
+
+    // The cable is made good, and its owner sees the next.
+    set_gap(&mut surface, &scene, true);
+    step(&mut surface, period);
+    let owned = lines(&mut surface, &mine, LINE);
+    assert_eq!(owned.len(), 1, "the second alone: {owned:?}");
+    assert_eq!(drawn_reach(&mut surface, &mine), reach);
+    let said = |line: &Json| {
+        let Json::Object(fields) = line else {
+            panic!("a line is an object: {line:?}");
+        };
+        let mut fields = fields.clone();
+        fields.retain(|(name, _)| name != "at_ms");
+        fields
+    };
+    assert_eq!(said(&seen[0]), said(&owned[0]), "the same words to both");
+    let said = said(&seen[0]);
+    let names: Vec<&str> = said.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["kind", "text", "at"], "and nothing else is said");
+}

@@ -1761,6 +1761,7 @@ const PLACED: &[(Placing, &[&str])] = &[
             "ground_refilled",
             "charge_planted",
             "charge_detonated",
+            "sensor_spire_pulsed",
         ],
     ),
     (

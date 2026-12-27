@@ -1102,16 +1102,14 @@ message RulesTable {
 
     // How far a Sensor Spire's pulse reaches, in voxels: twice the base
     // sphere, a proposal measured on nothing. The sim refuses it at load
-    // unless it is a voxel length of at least 1. Nothing reads it until
-    // `sense1d-pulse`.
+    // unless it is a voxel length of at least 1.
     //
     // PLACEHOLDER: the pulse's radius, 48 — owner, at S4's stage demo.
     uint32 sensor_spire_pulse_radius_voxels = 21;  // 48
 
     // How long a standing, finished Sensor Spire waits between two pulses, in
     // game milliseconds: a proposal measured on nothing. The sim refuses it at
-    // load unless it is a positive whole number of ticks. Nothing reads it
-    // until `sense1d-pulse`.
+    // load unless it is a positive whole number of ticks.
     //
     // PLACEHOLDER: the pulse's period, 60 s — owner, at S4's stage demo.
     uint32 sensor_spire_pulse_period_ms = 22;      // 60000

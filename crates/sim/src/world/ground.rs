@@ -25,7 +25,7 @@ use crate::knowledge::AssetId;
 use crate::math::fixed::Fx;
 use crate::picture::{Holder, NO_HOLDER};
 use crate::rules::RulesTable;
-use crate::sight::Sensor;
+use crate::sight::{Gaze, Sensor};
 use crate::tables::{BeaconId, SeatId, UnitId, UnitKind};
 use crate::terrain::GeneratedSurface;
 use crate::voxels::{CHUNK_EDGE_I32, VoxelStore};
@@ -383,13 +383,19 @@ impl World {
             {
                 continue;
             }
-            match holder {
-                Holder::Seat(_) => self.seat_looks(&sensor),
-                Holder::Unit(_) | Holder::Group(_) => self.list_looks(&sensor, holder),
-            }
-            self.look_at_cells(&sensor, holder);
+            self.take_in_the_ground(&sensor, holder, Gaze::Sight);
         }
         self.pictures.reach.clear();
+    }
+
+    /// `sensor` tells `holder` of the ground it takes in by `gaze`: the columns
+    /// that would be news to it, and the cells it and its seat have never seen.
+    pub(crate) fn take_in_the_ground(&mut self, sensor: &Sensor, holder: Holder, gaze: Gaze) {
+        match holder {
+            Holder::Seat(_) => self.seat_looks(sensor, gaze),
+            Holder::Unit(_) | Holder::Group(_) => self.list_looks(sensor, holder, gaze),
+        }
+        self.look_at_cells(sensor, holder, gaze);
     }
 
     /// Whether `seat` is a seat of the match still in it.
@@ -403,14 +409,14 @@ impl World {
 
     /// `sensor` tells its seat, as it sees it, of every column in its sight that
     /// stands otherwise than the seat was told.
-    fn seat_looks(&mut self, sensor: &Sensor) {
+    fn seat_looks(&mut self, sensor: &Sensor, gaze: Gaze) {
         let seat = sensor.seat;
         let [[x0, x1], [y0, y1]] = square(sensor);
         for y in y0..=y1 {
             let mut x = x0;
             while let Some(found) = self.grounds.next(Ask::Unheard, seat, y, x, x1) {
                 x = found.saturating_add(1);
-                if !sensor.sees_ground(&self.surface, found, y) {
+                if !gaze.takes_in_ground(sensor, &self.surface, found, y) {
                     continue;
                 }
                 if let Some(column) = self.grounds.grid().column(found, y) {
@@ -537,7 +543,7 @@ impl World {
     /// A list with no room left is asked for no more than one column a look: a
     /// unit's, whose rule is to learn no more, and a group's once every column
     /// it holds was seen on this tick.
-    fn list_looks(&mut self, sensor: &Sensor, holder: Holder) {
+    fn list_looks(&mut self, sensor: &Sensor, holder: Holder, gaze: Gaze) {
         if !self.claim_ground(holder) {
             return;
         }
@@ -557,7 +563,7 @@ impl World {
             if x < x0 || x > x1 || y < y0 || y > y1 {
                 continue;
             }
-            if held.seen < now && sensor.sees_ground(&self.surface, x, y) {
+            if held.seen < now && gaze.takes_in_ground(sensor, &self.surface, x, y) {
                 let row = self.as_seen_now(seat, held.column, [x, y]);
                 self.list_learns(holder, row, Word::Seen);
             }
@@ -572,7 +578,7 @@ impl World {
                 let known = self
                     .claimed(holder)
                     .is_some_and(|(blocks, b)| blocks.of(b, column).is_some());
-                if known || !sensor.sees_ground(&self.surface, found, y) {
+                if known || !gaze.takes_in_ground(sensor, &self.surface, found, y) {
                     continue;
                 }
                 let spent = match holder {
@@ -591,7 +597,7 @@ impl World {
 
     /// `sensor` marks for `holder` every cell whose middle column it sees the
     /// ground of, by one line, that neither the holder nor its seat has seen.
-    fn look_at_cells(&mut self, sensor: &Sensor, holder: Holder) {
+    fn look_at_cells(&mut self, sensor: &Sensor, holder: Holder, gaze: Gaze) {
         let [[x0, x1], [y0, y1]] = square(sensor);
         for [x, y] in middles([x0, x1], [y0, y1]) {
             let cell = crate::survey::cell_of([x, y]);
@@ -605,7 +611,7 @@ impl World {
                     Holder::Unit(b) => grounds.units.has_seen(b, cell),
                     Holder::Group(b) => grounds.groups.has_seen(b, cell),
                 };
-            if seen || !sensor.sees_ground(&self.surface, x, y) {
+            if seen || !gaze.takes_in_ground(sensor, &self.surface, x, y) {
                 continue;
             }
             match holder {

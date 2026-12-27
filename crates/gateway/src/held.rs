@@ -122,7 +122,8 @@ pub fn placing(event: &Event) -> Placing {
         | EventKind::AssetRepaired
         | EventKind::GroundRefilled
         | EventKind::ChargePlanted
-        | EventKind::ChargeDetonated => Placing::World,
+        | EventKind::ChargeDetonated
+        | EventKind::SensorSpirePulsed => Placing::World,
         // The commander's playbook, and its acts by hand.
         EventKind::PlanSealed
         | EventKind::StepStarted

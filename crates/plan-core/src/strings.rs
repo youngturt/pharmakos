@@ -745,10 +745,12 @@ pub const KIN_TAG_LOCKED: &str = "needs the kin tag, which the Ledger grants on 
 /// The Resonance Spire's lock while the seat holds no licence.
 pub const VOCABULARY_NEEDS_SPIRE_LICENCE: &str = "needs the Resonance Spire licence, which the Ledger awards at a settlement where your \
      Generators run on two vents";
-/// The Sensor Spire's lock while the seat holds no licence. Nothing awards
-/// the licence in this build (M7's `sense1d-contract`).
-pub const VOCABULARY_NEEDS_SENSOR_SPIRE_LICENCE: &str =
-    "needs the Sensor Spire licence, which the Ledger does not award yet";
+/// The Sensor Spire's lock while the seat holds no licence: how it is earned,
+/// what the Spire does, and what a second at one Stake adds (M7's
+/// `sense1d-pulse`).
+pub const VOCABULARY_NEEDS_SENSOR_SPIRE_LICENCE: &str = "needs the Sensor Spire licence, which the Ledger awards at a settlement once an enemy unit \
+     has taken a Stake or a licensed building of yours with no word of it in time; a second at one \
+     Stake pulses between the first one's pulses";
 
 /// The clock family.
 pub const FAMILY_CLOCK: &str = "Clock";

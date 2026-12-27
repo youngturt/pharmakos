@@ -1549,7 +1549,7 @@
         "title": "Sensor Spire",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "needs the Sensor Spire licence, which the Ledger does not award yet",
+        "locked": "needs the Sensor Spire licence, which the Ledger awards at a settlement once an enemy unit has taken a Stake or a licensed building of yours with no word of it in time; a second at one Stake pulses between the first one's pulses",
         "lock": "licence"
       }
     ],

@@ -3844,9 +3844,8 @@ pub enum Licence {
     /// spare it as they spare the friends the gun sees itself.
     KinNetwork = 7,
     /// Lets a seat queue `sensor_spire` at any of its beacons (spec section 8;
-    /// M7). Nothing earns it until `sense1d-pulse`, which awards it at a
-    /// settlement to a seat that lost a beacon or a licensed building to a unit
-    /// it had no word of.
+    /// M7). The Ledger awards it at a settlement to a seat that lost a beacon or
+    /// a licensed building to an enemy unit with no word of it in time.
     SensorSpire = 8,
 }
 impl Licence {
@@ -4121,9 +4120,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.Stake
         #[prost(message, tag="3")]
         SightingsStale(SightingsStale),
         /// The seat holds this licence (the Ledger's grant at a settlement): the
-        /// Resonance Spire's, or from M5's `study3` an alg or a part of a line
-        /// of study, which the Ledger grants as a step of that line
-        /// (`docs/design/study.md`, section 3.1: "an alg held").
+        /// Resonance Spire's, from M7 the Sensor Spire's, or from M5's `study3` an
+        /// alg or a part of a line of study, which the Ledger grants as a step of
+        /// that line (`docs/design/study.md`, section 3.1: "an alg held").
         #[prost(message, tag="4")]
         LicenceHeld(LicenceHeld),
         /// The seat's treasury, in whole $, as the playbook predicate reads it.
@@ -6146,8 +6145,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         pub sensor_spire_build_ms: u32,
         /// How far a Sensor Spire's pulse reaches, in voxels: twice the base
         /// sphere, a proposal measured on nothing. The sim refuses it at load
-        /// unless it is a voxel length of at least 1. Nothing reads it until
-        /// `sense1d-pulse`.
+        /// unless it is a voxel length of at least 1.
         ///
         /// PLACEHOLDER: the pulse's radius, 48 — owner, at S4's stage demo.
         ///
@@ -6156,8 +6154,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         pub sensor_spire_pulse_radius_voxels: u32,
         /// How long a standing, finished Sensor Spire waits between two pulses, in
         /// game milliseconds: a proposal measured on nothing. The sim refuses it at
-        /// load unless it is a positive whole number of ticks. Nothing reads it
-        /// until `sense1d-pulse`.
+        /// load unless it is a positive whole number of ticks.
         ///
         /// PLACEHOLDER: the pulse's period, 60 s — owner, at S4's stage demo.
         ///

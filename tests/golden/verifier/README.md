@@ -722,3 +722,10 @@ one case each: `E0009` names both Spires as what can be queued (`e0009_a_queued_
 (`e0514_a_predicate_about_a_wall`). No case is new. The gateway's `demo_*_verify`, `sighting_verify` and
 `save_round_one` goldens and the wizard's five reports moved by the version and the hashes alone. A save
 stamped by `0.1.0-s4.21` does not resume, its verifier stamp refused.
+
+**What a Stake was told of a raid, and when a Spire was finished, are kept (`SNAPSHOT_VERSION` 36; M7's
+`sense1d-pulse`).** Every `report_hash` moved, by the snapshot's encoding alone: the warnings, the seats
+that lost something unwarned, when a struck contact was last told, and when each Sensor Spire was
+finished. No other line of a report moved, and the verifier's version stands. The gateway's
+`demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved with
+it.

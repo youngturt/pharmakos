@@ -718,9 +718,8 @@ enum Licence {
   KIN_NETWORK = 7;
 
   // Lets a seat queue `sensor_spire` at any of its beacons (spec section 8;
-  // M7). Nothing earns it until `sense1d-pulse`, which awards it at a
-  // settlement to a seat that lost a beacon or a licensed building to a unit
-  // it had no word of.
+  // M7). The Ledger awards it at a settlement to a seat that lost a beacon or
+  // a licensed building to an enemy unit with no word of it in time.
   SENSOR_SPIRE = 8;
 }
 

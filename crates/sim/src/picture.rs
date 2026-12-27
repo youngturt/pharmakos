@@ -403,6 +403,11 @@ pub struct Struck {
     pub asset: u32,
     /// Which looks of it are answered, and up to when.
     pub strike: Strike,
+    /// The tick the holder was last told of the contact, kept past the strike
+    /// for an enemy unit in a group's or a seat's picture, whose word may still
+    /// be a warning ([`crate::warning`]; M7's `sense1d-pulse`). `None` for any
+    /// other row.
+    pub told: Option<u32>,
 }
 
 /// What [`Blocks::write`] did with a look.
@@ -506,6 +511,7 @@ const BLANK: Look = Look {
 const BLANK_STRUCK: Struck = Struck {
     asset: 0,
     strike: Strike::whole(0),
+    told: None,
 };
 
 impl Blocks {
@@ -525,6 +531,9 @@ impl Blocks {
     pub const GROUP_STRIKE_HASH_TAG: u8 = 30;
     /// See [`Blocks::GROUP_STRIKE_HASH_TAG`].
     pub const UNIT_STRIKE_HASH_TAG: u8 = 31;
+    /// The hash tag of the ticks the groups were last told of what they struck
+    /// off, after the warnings' 51 and 52 ([`crate::warning::WarningTable`]).
+    pub const GROUP_STRUCK_TOLD_HASH_TAG: u8 = 53;
 
     /// `blocks` blocks of `room` rows each, every one kept for nobody.
     #[must_use]
@@ -667,11 +676,17 @@ impl Blocks {
     /// What block `b` struck `asset` off by.
     #[must_use]
     pub fn struck_at(&self, b: usize, asset: u32) -> Option<Strike> {
+        self.struck_row(b, asset).map(|row| row.strike)
+    }
+
+    /// Block `b`'s struck row of `asset`.
+    #[must_use]
+    pub fn struck_row(&self, b: usize, asset: u32) -> Option<Struck> {
         let struck = self.struck(b);
         struck
             .binary_search_by_key(&asset, |row| row.asset)
             .ok()
-            .and_then(|at| struck.get(at).map(|row| row.strike))
+            .and_then(|at| struck.get(at).copied())
     }
 
     /// Write `look` into block `b`, holding it to at most `cap` looks (its
@@ -841,13 +856,18 @@ impl Blocks {
         }
     }
 
-    /// Strike `asset` off block `b` by `strike`: each look it answers goes
-    /// ([`Look::struck`]), and the block remembers the strike, so an older
+    /// Strike `gone.asset` off block `b` by `gone.strike`: each look it answers
+    /// goes ([`Look::struck`]), and the block remembers the strike, so an older
     /// look of the kind it answers does not come back. What of the strike a
     /// trusted look the block still keeps answers is not remembered
-    /// ([`Strike::beside`]). A full block's struck rows lose their own oldest
-    /// first.
-    pub fn strike(&mut self, b: usize, asset: u32, strike: Strike) {
+    /// ([`Strike::beside`]). The latest `told` of the contact's strikes stays
+    /// with its row. A full block's struck rows lose their own oldest first.
+    pub fn strike(&mut self, b: usize, gone: Struck) {
+        let Struck {
+            asset,
+            strike,
+            told,
+        } = gone;
         let Some(span) = self.span(b) else {
             return;
         };
@@ -880,6 +900,7 @@ impl Blocks {
             Ok(at) => {
                 if let Some(row) = block.get_mut(at) {
                     row.strike = row.strike.and(strike);
+                    row.told = row.told.max(told);
                 }
             }
             Err(mut at) => {
@@ -917,7 +938,11 @@ impl Blocks {
                     tail.rotate_right(1);
                 }
                 if let Some(row) = block.get_mut(at) {
-                    *row = Struck { asset, strike };
+                    *row = Struck {
+                        asset,
+                        strike,
+                        told,
+                    };
                 }
                 if let Some(n) = self.struck_len.get_mut(b) {
                     *n = n.saturating_add(1);
@@ -1025,6 +1050,32 @@ impl Blocks {
                     enc.u32(tick);
                 }
             }
+        }
+    }
+
+    /// The hash block for the ticks these blocks' holders were last told of
+    /// what they struck off, under `tag` (M7's `sense1d-pulse`): nothing while
+    /// no struck row keeps one, and otherwise the tag, how many do, and for each
+    /// in block and asset order its block, its asset and the tick.
+    pub fn encode_struck_told(&self, enc: &mut Enc, tag: u8) {
+        let rows = (0..self.blocks()).flat_map(|b| {
+            // E7: cannot miss: a block index, which the table holds in a `u32` (`reserve`)
+            let block = u32::try_from(b).unwrap_or(u32::MAX);
+            self.struck(b)
+                .iter()
+                .filter_map(move |row| Some((block, row.asset, row.told?)))
+        });
+        let held = rows.clone().count();
+        if held == 0 {
+            return;
+        }
+        enc.u8(tag);
+        // E7: cannot miss: a count of rows of a table counted in `u32`
+        enc.len(u32::try_from(held).unwrap_or(u32::MAX));
+        for (block, asset, told) in rows {
+            enc.u32(block);
+            enc.u32(asset);
+            enc.u32(told);
         }
     }
 
@@ -1238,6 +1289,9 @@ impl Pictures {
     /// The tag of the seats' strikes that answer one kind of look otherwise
     /// than the other, after [`Blocks::UNIT_STRIKE_HASH_TAG`].
     pub const SEAT_STRIKE_HASH_TAG: u8 = 32;
+    /// The tag of the ticks the seats were last told of what they struck off,
+    /// after [`Blocks::GROUP_STRUCK_TOLD_HASH_TAG`].
+    pub const SEAT_STRUCK_TOLD_HASH_TAG: u8 = 54;
 
     /// Pictures for `news.seats` seats of `seat_room` looks each,
     /// `news.beacons` beacon rows and `news.units` unit rows of `unit_room`
@@ -1439,6 +1493,16 @@ impl Pictures {
         self.seat_struck
             .encode_strikes(enc, Self::SEAT_STRIKE_HASH_TAG);
     }
+
+    /// The state hash's blocks for the ticks the groups and the seats were last
+    /// told of what they struck off (M7's `sense1d-pulse`;
+    /// [`Blocks::encode_struck_told`]).
+    pub fn encode_struck_told(&self, enc: &mut Enc) {
+        self.groups
+            .encode_struck_told(enc, Blocks::GROUP_STRUCK_TOLD_HASH_TAG);
+        self.seat_struck
+            .encode_struck_told(enc, Self::SEAT_STRUCK_TOLD_HASH_TAG);
+    }
 }
 
 /// The hash block for the unconfirmed looks among `rows`, each with who holds
@@ -1512,6 +1576,15 @@ mod tests {
     }
 
     /// As [`look`], from a Stake below Vouched, with no trusted look beside it.
+    /// A struck row that keeps no word of its contact.
+    fn struck_by(asset: u32, strike: Strike) -> Struck {
+        Struck {
+            asset,
+            strike,
+            told: None,
+        }
+    }
+
     fn doubtful(asset: u32, seen: u32) -> Look {
         Look {
             at: [Fx::ZERO; 3],
@@ -1598,7 +1671,7 @@ mod tests {
         blocks.claim(0, 1);
         blocks.write(0, look(3, 10), 4);
         blocks.write(0, doubtful(3, 25), 4);
-        blocks.strike(0, 3, Strike::whole(20));
+        blocks.strike(0, struck_by(3, Strike::whole(20)));
         assert_eq!(
             blocks.look_of(0, 3),
             Some(doubtful(3, 25)),
@@ -1612,7 +1685,7 @@ mod tests {
         );
         assert_eq!(blocks.write(0, doubtful(3, 18), 4), Wrote::Struck);
         // The strike came first here, and the doubtful look after it.
-        blocks.strike(0, 4, Strike::whole(20));
+        blocks.strike(0, struck_by(4, Strike::whole(20)));
         assert_eq!(blocks.write(0, doubtful(4, 21), 4), Wrote::New);
         assert_eq!(
             blocks.struck_at(0, 4),
@@ -1648,12 +1721,12 @@ mod tests {
                 blocks.claim(0, 1);
                 for (order, held) in [look(3, 10), doubtful(3, 20)].into_iter().enumerate() {
                     if order == at {
-                        blocks.strike(0, 3, strike);
+                        blocks.strike(0, struck_by(3, strike));
                     }
                     blocks.write(0, held, 4);
                 }
                 if at == 2 {
-                    blocks.strike(0, 3, strike);
+                    blocks.strike(0, struck_by(3, strike));
                 }
                 assert_eq!(blocks.look_of(0, 3), left, "{strike:?} at place {at}");
                 assert_eq!(blocks.struck_at(0, 3), Some(strike), "remembered");
@@ -1705,11 +1778,11 @@ mod tests {
             let mut blocks = Blocks::new(1, 4);
             blocks.claim(0, 1);
             if first {
-                blocks.strike(0, 3, Strike::whole(20));
+                blocks.strike(0, struck_by(3, Strike::whole(20)));
             }
             blocks.write(0, doubtful(3, 20), 4);
             if !first {
-                blocks.strike(0, 3, Strike::whole(20));
+                blocks.strike(0, struck_by(3, Strike::whole(20)));
             }
             assert_eq!(blocks.look_of(0, 3), None, "strike first: {first}");
             assert_eq!(blocks.struck_at(0, 3), Some(Strike::whole(20)));
@@ -1717,7 +1790,7 @@ mod tests {
         let mut blocks = Blocks::new(1, 4);
         blocks.claim(0, 1);
         blocks.write(0, look(3, 20), 4);
-        blocks.strike(0, 3, Strike::whole(20));
+        blocks.strike(0, struck_by(3, Strike::whole(20)));
         assert_eq!(blocks.look_of(0, 3), Some(look(3, 20)));
         assert_eq!(blocks.struck_at(0, 3), None);
     }
@@ -1728,8 +1801,8 @@ mod tests {
     fn a_trusted_look_ends_only_the_strikes_it_answers() {
         let mut blocks = Blocks::new(1, 4);
         blocks.claim(0, 1);
-        blocks.strike(0, 3, Strike::Trusted(10));
-        blocks.strike(0, 3, Strike::Doubtful(40));
+        blocks.strike(0, struck_by(3, Strike::Trusted(10)));
+        blocks.strike(0, struck_by(3, Strike::Doubtful(40)));
         assert_eq!(
             blocks.struck_at(0, 3),
             Some(Strike::Both {
@@ -1803,7 +1876,7 @@ mod tests {
         let mut blocks = Blocks::new(1, 4);
         blocks.claim(0, 1);
         blocks.write(0, look(3, 10), 4);
-        blocks.strike(0, 3, Strike::whole(20));
+        blocks.strike(0, struck_by(3, Strike::whole(20)));
         assert!(blocks.looks(0).is_empty());
         assert_eq!(blocks.struck_at(0, 3), Some(Strike::whole(20)));
         assert_eq!(
@@ -1819,7 +1892,7 @@ mod tests {
             "the fresher look ends the strike"
         );
         // A look newer than the strike is not struck.
-        blocks.strike(0, 3, Strike::whole(21));
+        blocks.strike(0, struck_by(3, Strike::whole(21)));
         assert_eq!(assets(&blocks, 0), [(3, 21)]);
     }
 
@@ -1839,9 +1912,9 @@ mod tests {
     fn full_struck_rows_lose_their_oldest() {
         let mut blocks = Blocks::new(1, 2);
         blocks.claim(0, 1);
-        blocks.strike(0, 5, Strike::whole(10));
-        blocks.strike(0, 1, Strike::whole(20));
-        blocks.strike(0, 3, Strike::whole(30));
+        blocks.strike(0, struck_by(5, Strike::whole(10)));
+        blocks.strike(0, struck_by(1, Strike::whole(20)));
+        blocks.strike(0, struck_by(3, Strike::whole(30)));
         let struck: Vec<(u32, u32)> = blocks
             .struck(0)
             .iter()
@@ -1857,7 +1930,7 @@ mod tests {
         blocks.write(0, look(1, 1), 4);
         blocks.claim(2, 6);
         blocks.write(2, look(8, 3), 4);
-        blocks.strike(2, 9, Strike::whole(5));
+        blocks.strike(2, struck_by(9, Strike::whole(5)));
         let columns = blocks.columns();
         let mut other = Blocks::new(3, 4);
         assert_eq!(other.restore(&columns), Ok(()));

@@ -292,6 +292,16 @@ pub fn gun_reach(
     Ok(Some(weapon_reach(weapon)))
 }
 
+/// How far a Sensor Spire's pulse reaches, in whole voxels, from the rules table
+/// (`structures.sensor_spire_pulse_radius_voxels`;
+/// `gp.api.v1.ViewEntity.pulse_reach_voxels`), and `None` for every other kind.
+#[must_use]
+pub fn pulse_reach(rules: &pharmakos_sim::rules::RulesTable, kind: StructureKind) -> Option<u32> {
+    let rows = rules.message().structures.as_ref();
+    rows.filter(|_| kind == StructureKind::SensorSpire)
+        .map(|structures| structures.sensor_spire_pulse_radius_voxels)
+}
+
 /// The core's gun's reach, and its blast where its row gives the weapon a
 /// shell, in whole voxels, from the rules table's `beacon.core_weapon`: what
 /// `gp.api.v1.ViewEntity.reach_voxels` and `blast_voxels` tell on a seat's

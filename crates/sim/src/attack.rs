@@ -1827,8 +1827,9 @@ pub(crate) fn sighting_of(world: &World, picture: Holder, asset: u32) -> Option<
         .map(|look| (look.at, look.seen))
 }
 
-/// Whether a sighting taken on `seen` is inside the reach window now.
-fn fresh(world: &World, seen: u32) -> bool {
+/// Whether a sighting taken on `seen`, or a word told then, is inside the reach
+/// window now.
+pub(crate) fn fresh(world: &World, seen: u32) -> bool {
     let age = Ms::from_ticks(world.tick().raw().saturating_sub(seen));
     age.raw() <= world.rules().attack().reach_memory.raw()
 }

@@ -52,6 +52,7 @@ mod picture;
 mod reports;
 mod study;
 mod tamper;
+mod warning;
 mod ways;
 
 /// An install row's turn: a voxel of the Sentry's column and its facing.
@@ -657,6 +658,13 @@ pub struct World {
     /// Which vents and seams each seat's commander holds to be open (M7's
     /// `sense1c-reads`; [`crate::known::Heard`]). Hashed.
     heard: crate::known::Heard,
+    /// What each Stake and licensed building has been told of the enemy units
+    /// that came into its sight, and the seats that lost one unwarned (M7's
+    /// `sense1d-pulse`; [`crate::warning`]). Hashed.
+    warnings: crate::warning::WarningTable,
+    /// When each standing Sensor Spire was finished (M7's `sense1d-pulse`;
+    /// [`crate::sensor_spire::PulseTable`]). Hashed.
+    pulses: crate::sensor_spire::PulseTable,
     /// Per-seat kill-credit counters, at most three per asset (item 17).
     /// Hashed **from the day it exists**, even though nothing fills it until
     /// combat lands at S2: a field that affects behaviour and is not hashed is
@@ -1503,6 +1511,8 @@ pub(crate) struct RestoredTables {
     pub(crate) last_reports: crate::reports::LastReports,
     pub(crate) fallen_stakes: crate::reports::FallenStakes,
     pub(crate) heard: crate::known::Heard,
+    pub(crate) warnings: crate::warning::WarningTable,
+    pub(crate) pulses: crate::sensor_spire::PulseTable,
     pub(crate) credit: CreditTable,
     pub(crate) shells: ShellTable,
     pub(crate) defend: crate::tables::DefendTable,
@@ -1772,6 +1782,8 @@ impl World {
             last_reports: last_reports_of(config.seats, unit_ceiling),
             fallen_stakes: fallen_stakes_of(config.seats),
             heard: crate::known::Heard::new(config.seats),
+            warnings: warning::warnings_of(config.seats, unit_ceiling, beacon_limit),
+            pulses: crate::sensor_spire::PulseTable::with_room(STRUCTURE_ROWS),
             credit: CreditTable::with_capacity(
                 unit_ceiling
                     .saturating_add(beacon_limit)
@@ -2021,6 +2033,17 @@ impl World {
         &mut self.licences
     }
 
+    /// When each standing Sensor Spire was finished ([`crate::sensor_spire`]).
+    #[must_use]
+    pub const fn pulses(&self) -> &crate::sensor_spire::PulseTable {
+        &self.pulses
+    }
+
+    /// As [`World::pulses`], to write ([`crate::sensor_spire::keep_pulses`]).
+    pub(crate) const fn pulses_mut(&mut self) -> &mut crate::sensor_spire::PulseTable {
+        &mut self.pulses
+    }
+
     /// Award `licence` to `seat` directly, at `round`: `true` when the row is
     /// new.
     ///
@@ -2033,6 +2056,10 @@ impl World {
         licence: pharmakos_proto::gp::v1::Licence,
         round: u32,
     ) -> bool {
+        if licence == pharmakos_proto::gp::v1::Licence::SensorSpire {
+            // Held now, so nothing is left for a settlement to award.
+            self.warnings.take_unwarned(seat);
+        }
         self.licences.award(seat, licence, round)
     }
 
@@ -2161,6 +2188,8 @@ impl World {
         self.fallen_stakes.reserve_rows();
         let seats = self.heard.rows().len();
         self.heard.reserve_rows(seats);
+        self.warnings.reserve_rows();
+        self.pulses.reserve_rows(STRUCTURE_ROWS);
         self.known
             .reserve_rows(known::known_room_of(self.unit_limit, self.beacon_limit));
         self.credit.reserve_rows(
@@ -6443,6 +6472,9 @@ impl World {
         // S3's `lic`: the fabricators raise the capability structures going
         // up, after the units' programs (E4).
         crate::spire::fabricate(self);
+        // M7's `sense1d-pulse`: then each Sensor Spire whose tick this is
+        // pulses.
+        crate::sensor_spire::pulse(self);
     }
 
     /// Advance every mover along the route it is following.
@@ -7276,6 +7308,7 @@ impl World {
         // Last, after the rows the tick freed are gone, in every phase a tick
         // runs: the joins hold until the next tick's end.
         self.cable_pass();
+        crate::sensor_spire::keep_pulses(self);
         if closed {
             // In a Lull a seat knows what its commander has seen (M7's
             // `sense1b`; ruled, question 3, item 351). After the pass above,
@@ -7827,6 +7860,7 @@ impl World {
     fn void_licences(&mut self, seat: SeatId) {
         let mut voided = core::mem::take(&mut self.voided);
         self.licences.void_seat(seat, &mut voided);
+        self.warnings.take_unwarned(seat);
         let tick = self.tick;
         for licence in &voided {
             self.emit(
@@ -8474,6 +8508,13 @@ impl World {
         // while it holds nothing (item 136's block rule).
         self.heard.encode(enc);
         self.encode_studied(enc);
+        // M7's `sense1d-pulse`: the warnings and the seats that lost something
+        // unwarned, the ticks the groups and the seats were last told of what
+        // they struck off, then when each Sensor Spire was finished, each
+        // writing nothing while it holds nothing (item 136's block rule).
+        self.warnings.encode(enc);
+        self.pictures.encode_struck_told(enc);
+        self.pulses.encode(enc);
     }
 
     /// The Stakes' last-scan block (M7's `sense1b3`): nothing while no Stake
@@ -9242,6 +9283,8 @@ impl World {
         self.fallen_stakes = restored.fallen_stakes;
         self.fallen_stakes_refused = 0;
         self.heard = restored.heard;
+        self.warnings = restored.warnings;
+        self.pulses = restored.pulses;
         // A count a seat of the restored match, none yet: as the decision
         // figures above, sized from the seats the file seats, so a seat the
         // restored table holds rows for has a count to file a forgotten
