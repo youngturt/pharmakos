@@ -326,11 +326,11 @@ Revision 23 (M7, the Sensor Spire; S4's plan, M7's `sense1d-contract`;
 other value: `structures.sensor_spire` (120 `$`, 500 HP, 3 `kW`, the Resonance
 Spire's own numbers), `sensor_spire_build_ms` 60 000, and the pulse's two,
 `sensor_spire_pulse_radius_voxels` 48 and `sensor_spire_pulse_period_ms`
-60 000, which are proposals measured on nothing and which nothing reads until
-`sense1d-pulse`. The radius loads only as a voxel length of at least 1, and
+60 000, which are proposals measured on nothing, read since `sense1d-pulse`.
+The radius loads only as a voxel length of at least 1, and
 each time only as a positive whole number of ticks. Each is a PLACEHOLDER, the
-owner's at S4's stage demo. Nothing earns the building's licence yet, so the
-rows move `rules_hash` and no chain. The revision's note also says two rows of
+owner's at S4's stage demo. Nothing earned the building's licence then, so the
+rows moved `rules_hash` and no chain. The revision's note also says two rows of
 revision 21 more exactly, at the values they had: `sensing.unit_strike_off_ms`
 is the age of a unit's last look, not a time its place is watched empty; and
 `sensing.ground_clusters_per_tick` places a tick are dealt in turn to the seats
@@ -506,8 +506,8 @@ so it is the first place the omission is visible.
 | `structures.cable_ms_per_voxel` 1000 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. A `cable` target's time per voxel of its run, in which the drone digs the trench, lays the cable and covers it; loaded only as a positive whole number of ticks |
 | `structures.sensor_spire` 120/500/3, sight 8 | `sensing.md` §6, spec §8 (revision 23) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The Resonance Spire's own cost, HP and draw. A licensed building with no count to limit it, which does not grow its beacon's sphere |
 | `structures.sensor_spire_build_ms` 60000 | `sensing.md` §6, spec §8 (revision 23) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sensor Spire takes to go up while its beacon's fabricator works on it, the Resonance Spire's own time; loaded only as a positive whole number of ticks |
-| `structures.sensor_spire_pulse_radius_voxels` 48 | `sensing.md` §6 (revision 23) | **PLACEHOLDER** — the pulse's radius, owner, at S4's stage demo: twice the base sphere, measured on nothing. Nothing reads it until `sense1d-pulse` |
-| `structures.sensor_spire_pulse_period_ms` 60000 | `sensing.md` §6 (revision 23) | **PLACEHOLDER** — the pulse's period, owner, at S4's stage demo: measured on nothing. Nothing reads it until `sense1d-pulse`; loaded only as a positive whole number of ticks |
+| `structures.sensor_spire_pulse_radius_voxels` 48 | `sensing.md` §6 (revision 23) | **PLACEHOLDER** — the pulse's radius, owner, at S4's stage demo: twice the base sphere, measured on nothing |
+| `structures.sensor_spire_pulse_period_ms` 60000 | `sensing.md` §6 (revision 23) | **PLACEHOLDER** — the pulse's period, owner, at S4's stage demo: measured on nothing; loaded only as a positive whole number of ticks |
 | `structures.mark_ms` 5000 | `holdfast.md` §§4, 6, 12 and 15, S4's plan step 4, item 267 (revision 13) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sentry's mark lasts once its contact goes unmarked; loaded only as a positive whole number of ticks |
 | `materials.cable_depth_voxels` 2 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How deep a cable lies below the ground's top as it lies when the column is laid, so only removing the ground to that depth cuts it; 0 is refused at load |
 | `structures.mortar.idle_draw_kw` 1, `structures.sentry.idle_draw_kw` 1 | `study.md` §5, decisions-log items 299 (5) and 302 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What a charged gun draws while the rote it runs holds no card that fires: the recorders and the sensor stay warm and the gun does not. At most the kind's `draw_kw`; the autocannon and the core's gun run off the bore and hold none (revision 14) |

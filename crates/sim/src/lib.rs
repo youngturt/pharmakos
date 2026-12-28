@@ -121,6 +121,7 @@ pub mod tamper;
 pub mod targeting;
 pub mod terrain;
 pub mod voxels;
+pub mod warning;
 pub mod world;
 
 // `fork` is behind the feature at the *module* level, not just the function, so

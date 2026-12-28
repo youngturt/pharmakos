@@ -404,9 +404,29 @@ the cable's are built in `sense1b3-news`.
   column (left to this milestone by item 290 (4)). It finds what its own eyes see, and what it has
   walked right up to; what ground or a wall hides from it it walks on to (decided). A cut told late has a line of its own
   (`cable_cut_found`), so the seat learns at once that a link is down and later where.
-- **The Sensor Spire.** Its pulse tells its own Stake's group. Its licence is earned by losing a beacon
-  or a licensed building to a unit the seat had no word of within memory: neither the lost thing's
-  group nor the seat had been told. A scout that saw the raid and had not come home was no warning.
+- **The Sensor Spire** (built in `sense1d-pulse`). Finished, at a lit Stake, it **pulses by itself**
+  each period, counted from the tick it was finished (ruled, item 383 (13)). A pulse asks the radius
+  alone. Every enemy unit, Stake and structure in it is a look, the ground in it is told, and a
+  contact whose place it finds empty is struck off as any machine's look strikes it (decided); all of
+  it goes to **its own Stake's group**, with that Stake's word (section 3.3). So a cut-off Spire tells
+  its seat nothing until its group is joined or visited. A pulse that comes due in the dark is missed,
+  and the next keeps its time (decided). Two Spires at one Stake each keep their own time, so the
+  second looks between the first one's pulses.
+  An enemy with the Spire in sight sees that it pulsed (ruled), and is not told what it found, who
+  heard or when the next is; how far it reaches is the rules table's, the same for every Spire.
+- **The Sensor Spire's licence** (built in `sense1d-pulse`) is earned at a settlement by losing a
+  Stake, or a building that needs a licence, to a shot of an enemy **unit** when no word of that unit
+  came in time. A gun's or a shell's kill earns nothing, and neither does a charge's, which is its Attack
+  Stake's and names no raider (decided); nor does a wall, a unit or any other building lost, nor a
+  building that falls with its Stake.
+  *A word in time* is a look of that unit told to the seat, or to the lost thing's own group, within
+  `verifier.reach_memory_ms` of the fall, by anything but the lost thing's own eyes: what was told
+  before the unit came into its sight, or while the unit was out of it. A look dated from the first tick
+  the lost thing had the unit in sight to the tick it lost it counts as its own, however late it is told
+  and whoever carries it home (decided). A picket, a gun, another
+  Stake or a Spire's pulse that had it first is a warning, and so, for a building, is its own Stake.
+  A scout that saw the raid and had not come home was none (decided; whether the lost thing's own
+  sight should count is asked, `m7-plan-3.md` question 5).
 
 ## 7. What is shown and told
 
@@ -518,6 +538,11 @@ the cable's are built in `sense1b3-news`.
     and the briefing's lines of study go by the last report too. The recap is still the Push's picture:
     its count of the seat's losses leaves out what the seat was not told, and the next Lull tells them.
   - Money and power stay live (items 111, 128 and 351), and so do the commander's own lines.
+  - The Sensor Spire's licence is earned by a loss, so its award is told no sooner than the loss (built in
+    `sense1d-pulse`; decided). Where the seat has not heard of the loss that earned it, the feed, the
+    recap, the briefing's licences and the editor's locks say nothing of the award, and the next Lull
+    tells the loss and then the award. Where it knows of any loss that earned it, it is told at the
+    settlement.
   - The seat's score and rank are as it was last told (item 383 (14); built in `sense1c-reads`): each of
     its own things counts at the worth it last reported until its loss is told, a kill of this Push
     counts once its line is told, and the other seats' scores are those of the last Lull. The Lull
@@ -581,7 +606,7 @@ the cable's are built in `sense1b3-news`.
 | `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then `sense1b2-marks` (built): marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`) and a cut-off Stake's last report after it falls. A report's word, the last reports, a homecoming line's age and an order bringing its target: `sense1b2` (built; it moves the chains because the last reports are hashed, no gun reads the word and it bars no mandate) | yes | two each |
 | `sense1b3` (planned in `m7-plan-3.md`, as are the rows below that name it) | seen gone for every machine (`sense1b3-gone`, the sim; built, item 371); carried news, the kind of a remembered unit, and the lines of the seat's machines out of touch (`sense1b3-news`, the sim and the gateway; built, item 375) | yes | two each |
 | `sense1c` (`m7-plan-3.md`) | the sim: a seat's ground (`sense1c-ground`, built, item 377), its graph and times quoted by it (`sense1c-graph`, built, item 381: section 5's fallback), walking by it and meeting what was not expected (`sense1c-walk`, built, item 384), the raid's rules (`sense1c-raid`, built), and rule A with openness (`sense1c-reads`) | yes | two each |
-| `sense1d` (`m7-plan-3.md`) | the Sensor Spire: its kind and licence in every reader (`sense1d-contract`), then the licence earned and the pulse (`sense1d-pulse`) | yes | two each |
+| `sense1d` (`m7-plan-3.md`) | the Sensor Spire: its kind and licence in every reader (`sense1d-contract`), then the licence earned and the pulse (`sense1d-pulse`, built) | yes | two each |
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
 | `sense2a` | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |
 | `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play (`sense3-spire`, `m7-plan-3.md`) | nightly | two |

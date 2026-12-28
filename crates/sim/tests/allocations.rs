@@ -1047,6 +1047,127 @@ mod tick {
         a_nearest_allocates_nothing(runner.world_mut());
     }
 
+    /// The ticks counted round a pulse, and how many of them come before it.
+    const PULSE_TICKS: u32 = 10;
+    const BEFORE_THE_PULSE: u32 = 5;
+
+    /// **A Sensor Spire's pulse allocates nothing** (M7's `sense1d-pulse`), in a
+    /// world played straight through and in one restored just before it, at its
+    /// most looks and with news of the ground to tell: every other seat's share
+    /// of the units stands in its reach, and a crater fell somewhere on each of
+    /// the ticks its Stake has stood. The two worlds hash alike after it.
+    #[test]
+    fn a_pulse_allocates_nothing() {
+        let mut enc = Enc::with_capacity(64 * 1024);
+        let mut straight = harness_runner();
+        warm_up(&mut straight, &mut enc);
+        let post = a_spire_in_the_field(&mut straight);
+        let rows = straight.world().rules().sensor_spire();
+        for step in 0..(rows.pulse_period_ticks.get() - BEFORE_THE_PULSE - 1) {
+            crater_at(straight.world_mut(), step + WARM_UP_TICKS);
+            straight.step().unwrap().expect("a tick of the segment");
+            straight.clear_events();
+        }
+        let fielded = fill_the_reach(straight.world_mut(), &post);
+        straight.step().unwrap().expect("a tick of the segment");
+        straight.clear_events();
+        let saved = pharmakos_sim::snapshot::Snapshot::capture(straight.world()).expect("a save");
+        let mut restored = harness_runner();
+        restored.restore(&saved).expect("the save restores");
+        assert_eq!(
+            a_counted_pulse(straight.world_mut(), &post, fielded),
+            a_counted_pulse(restored.world_mut(), &post, fielded),
+            "capacity is not state"
+        );
+    }
+
+    /// Step `world` over the pulse of the post's Spire, which allocates nothing
+    /// and tells the post's group of all `fielded` units. Returns its hash
+    /// after. The encoder is a runner's own size.
+    fn a_counted_pulse(world: &mut World, post: &FieldPost, fielded: usize) -> u64 {
+        let mut enc = Enc::with_capacity(64 * 1024);
+        let (mut pulsed, before) = (0_usize, allocations());
+        for _ in 0..PULSE_TICKS {
+            world.step(&mut enc).expect("a tick of the segment");
+            pulsed += world
+                .events()
+                .iter()
+                .filter(|event| {
+                    event.kind == pharmakos_sim::events::EventKind::SensorSpirePulsed
+                        && event.subject == Some(post.spire)
+                })
+                .count();
+            world.clear_events();
+        }
+        let allocated = allocations() - before;
+        assert_eq!(pulsed, 1, "one pulse inside the counted window");
+        let unit = pharmakos_sim::knowledge::AssetKind::Unit.id();
+        let looks = world.picture_looks(post.stake).into_iter();
+        let units = looks.filter(|look| look.kind == unit).count();
+        assert!(units >= fielded, "it found {units} of {fielded}");
+        assert_eq!(allocated, 0, "a pulse allocated {allocated} times");
+        world.state_hash()
+    }
+
+    /// A Stake of seat 0's in open ground, with a finished Sensor Spire beside
+    /// it.
+    struct FieldPost {
+        stake: pharmakos_sim::tables::BeaconId,
+        spire: pharmakos_sim::knowledge::AssetId,
+        /// The Stake's column.
+        column: [i32; 2],
+    }
+
+    fn a_spire_in_the_field(runner: &mut Runner) -> FieldPost {
+        use pharmakos_sim::seams::MandateKind;
+        use pharmakos_sim::tables::{PRIORITY_NORMAL, SeatId, StructureKind};
+        let world = runner.world_mut();
+        let [width, depth, _] = world.voxels().size();
+        let [x, y] = [width, depth].map(|side| i32::try_from(side >> 1).expect("a column"));
+        let at = world.standing_point([x, y, 0]);
+        let stake = world
+            .place_beacon_directly(SeatId::new(0), at, MandateKind::Survey, PRIORITY_NORMAL)
+            .expect("a Stake");
+        let at = world.standing_point([x - 2, y, 0]);
+        let spire = world
+            .raise_structure(SeatId::new(0), stake, StructureKind::SensorSpire, at)
+            .expect("a Spire");
+        FieldPost {
+            stake,
+            spire: pharmakos_sim::knowledge::AssetId::of_structure(spire).expect("its id"),
+            column: [x, y],
+        }
+    }
+
+    /// Every unit the other seats have room for, fielded in rows of twenty
+    /// within a pulse of `post` and outside its own sight. Returns how many.
+    fn fill_the_reach(world: &mut World, post: &FieldPost) -> usize {
+        use pharmakos_sim::tables::{BeaconId, SeatId, UnitKind};
+        let [x, y] = post.column;
+        let mut places = (28..44).flat_map(|east| (-10..10).map(move |north| (east, north)));
+        let mut fielded = 0;
+        let homes: Vec<(SeatId, BeaconId)> = world
+            .beacons()
+            .seats()
+            .iter()
+            .zip(world.beacons().ids())
+            .map(|(seat, id)| (SeatId::new(*seat), BeaconId::new(*id)))
+            .filter(|(seat, _)| *seat != SeatId::new(0))
+            .collect();
+        for (seat, home) in homes {
+            loop {
+                let (east, north) = places.next().expect("a place in reach");
+                let at = world.standing_point([x + east, y + north, 0]);
+                if world.field_unit(seat, home, UnitKind::Raider, at).is_none() {
+                    break;
+                }
+                fielded += 1;
+            }
+        }
+        assert!(fielded > 100, "the other seats' shares: {fielded}");
+        fielded
+    }
+
     /// One window of a runner's ticks: cratering and collapsing on each from
     /// `first` when `edit` holds, each tick's hash pushed to `chain`, which
     /// is reserved for every tick before any window, so this allocates

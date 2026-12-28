@@ -346,6 +346,59 @@ fn end(at: [Fx; 3], over: Height) -> Option<End> {
     })
 }
 
+/// How a sensor takes things in: by sight, or by a Sensor Spire's pulse, which
+/// asks its radius alone and no line (`sensing.md`, section 6).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Gaze {
+    /// Inside the radius and with a clear line ([`Sensor::sees`]).
+    Sight,
+    /// Inside the radius, whatever stands between.
+    Pulse,
+}
+
+impl Gaze {
+    /// Whether `sensor` takes in `target` over the ground `columns` are.
+    pub(crate) fn takes_in<C: Columns + ?Sized>(
+        self,
+        sensor: &Sensor,
+        columns: &C,
+        target: Target,
+    ) -> bool {
+        match self {
+            Gaze::Sight => sensor.sees(columns, target),
+            Gaze::Pulse => within(target.at, sensor.centre, sensor.radius),
+        }
+    }
+
+    /// Whether `sensor` takes in the ground of the column at `(x, y)`.
+    pub(crate) fn takes_in_ground<C: Columns + ?Sized>(
+        self,
+        sensor: &Sensor,
+        columns: &C,
+        x: i32,
+        y: i32,
+    ) -> bool {
+        match self {
+            Gaze::Sight => sensor.sees_ground(columns, x, y),
+            Gaze::Pulse => ground_place(columns, x, y)
+                .is_some_and(|(at, _)| within(at, sensor.centre, sensor.radius)),
+        }
+    }
+}
+
+/// The top of the open face of the column at `(x, y)` ([`open_face`]): as a
+/// place, and as the end of a line to it. `None` off the map and past a voxel
+/// length, which no map reaches.
+fn ground_place<C: Columns + ?Sized>(columns: &C, x: i32, y: i32) -> Option<([Fx; 3], End)> {
+    let face = open_face(columns, x, y)?;
+    let end = End {
+        x: i16::try_from(x).ok()?,
+        y: i16::try_from(y).ok()?,
+        height: i16::try_from(face.top).ok()?,
+    };
+    Some(([end.x, end.y, end.height].map(Fx::from_voxels), end))
+}
+
 impl Sensor {
     /// Whether this sensor sees `target`: inside its radius, asked first, and
     /// with no column between its eye and the target's top standing above
@@ -392,34 +445,16 @@ impl Sensor {
     /// way, a column at a time.
     #[must_use]
     pub fn sees_ground<C: Columns + ?Sized>(&self, columns: &C, x: i32, y: i32) -> bool {
-        let Some(face) = open_face(columns, x, y) else {
+        let Some((at, to)) = ground_place(columns, x, y) else {
             return false;
         };
-        let (Ok(cx), Ok(cy), Ok(cz)) =
-            (i16::try_from(x), i16::try_from(y), i16::try_from(face.top))
-        else {
-            return false;
-        };
-        let at = [
-            Fx::from_voxels(cx),
-            Fx::from_voxels(cy),
-            Fx::from_voxels(cz),
-        ];
         if !within(at, self.centre, self.radius) {
             return false;
         }
         let Some(from) = end(self.centre, self.eye) else {
             return false;
         };
-        line::clear(
-            |x, y| columns.surface_at(x, y),
-            from,
-            End {
-                x: cx,
-                y: cy,
-                height: cz,
-            },
-        )
+        line::clear(|x, y| columns.surface_at(x, y), from, to)
     }
 }
 
@@ -868,6 +903,12 @@ impl World {
         sensor.sees(self.land().heights, target)
     }
 
+    /// Whether `sensor` takes in `target` over the world's ground as it stands,
+    /// by `gaze` ([`Gaze`]).
+    pub(crate) fn takes_in(&self, gaze: Gaze, sensor: &Sensor, target: Target) -> bool {
+        gaze.takes_in(sensor, self.land().heights, target)
+    }
+
     /// What a line of sight is drawn to for the asset at `row` of its table,
     /// as it stands now: a unit or a structure of its kind, or a Stake. `None`
     /// for a row the table does not hold.
@@ -1066,9 +1107,10 @@ impl World {
 
 #[cfg(test)]
 mod tests {
-    use super::Spheres;
+    use super::{Columns, Gaze, Height, Sensor, SensorKind, Spheres, Target};
     use crate::math::fixed::Fx;
-    use crate::tables::SeatId;
+    use crate::tables::{SeatId, StructureKind};
+    use core::cell::Cell;
 
     fn at(x: i16, y: i16, z: i16) -> [Fx; 3] {
         [Fx::from_voxels(x), Fx::from_voxels(y), Fx::from_voxels(z)]
@@ -1105,5 +1147,55 @@ mod tests {
         assert_eq!(spheres.len(), 1);
         assert!(!spheres.is_empty());
         assert!(Spheres::default().is_empty());
+    }
+
+    /// Flat ground that counts how often it is asked.
+    struct Counted(Cell<u32>);
+
+    impl Columns for Counted {
+        fn surface_at(&self, _x: i32, _y: i32) -> i32 {
+            self.0.set(self.0.get().strict_add(1));
+            10
+        }
+    }
+
+    /// What a pulse costs, counted (M7's `sense1d-pulse`): a thing reads no
+    /// ground, so however full the rooms are its looks are one distance each,
+    /// and a column reads itself and the four beside it. So a pulse of 48 looks
+    /// over its columns in at most 47 045 heights, however far a line would have
+    /// run. Two smaller passes ask the same question of a column: each cell
+    /// never seen, of which the square holds at most 49 middles, and each column
+    /// already on a group's list.
+    #[test]
+    fn a_pulse_reads_no_line() {
+        let ground = Counted(Cell::new(0));
+        let spire = Sensor {
+            seat: SeatId::new(0),
+            centre: at(100, 100, 10),
+            radius: Fx::from_voxels(48),
+            eye: Height::PLACE,
+            kind: SensorKind::Structure(StructureKind::SensorSpire),
+        };
+        let mut things = 0_u32;
+        let mut columns = 0_u32;
+        for x in 52..=148_i16 {
+            for y in 52..=148_i16 {
+                let target = Target {
+                    at: at(x, y, 10),
+                    top: Height::PLACE,
+                };
+                things =
+                    things.strict_add(u32::from(Gaze::Pulse.takes_in(&spire, &ground, target)));
+            }
+        }
+        assert_eq!(ground.0.get(), 0, "a thing in reach reads no ground");
+        for x in 52..=148 {
+            for y in 52..=148 {
+                let taken = Gaze::Pulse.takes_in_ground(&spire, &ground, x, y);
+                columns = columns.strict_add(u32::from(taken));
+            }
+        }
+        assert_eq!(things, columns, "the same circle of things and of ground");
+        assert_eq!(ground.0.get(), 97 * 97 * 5);
     }
 }

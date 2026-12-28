@@ -386,7 +386,17 @@ use serde::{Deserialize, Serialize};
 /// report (`beacon_told_run` and `beacon_told_standing`,
 /// [`crate::study::Studied`]). A version-34 file is refused rather than read,
 /// by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 35;
+///
+/// **Version 36 is the Sensor Spire** (M7's `sense1d-pulse`;
+/// `docs/design/sensing.md`, section 6). It adds what each Stake and licensed
+/// building was told of the enemy units that came into its sight and the seats
+/// that lost one unwarned (`warnings` and `unwarned`,
+/// [`crate::warning::WarningTable`]), the look each group and each seat was
+/// last told of a unit by that it struck off ([`BlocksFile::struck_told`]), and when
+/// each Sensor Spire was finished (`spires_finished`,
+/// [`crate::sensor_spire::PulseTable`]). A version-35 file is refused rather
+/// than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 36;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
 /// was seen on, its top, its footing, its top's material and whether a vent or
@@ -567,6 +577,70 @@ pub type LastReportRow = (u32, u8, u8, u32, u32, [i32; 3], u8);
 /// it: the Stake, its seat, the tick it last reported, and where it stood
 /// (three raw Q16.16 coordinates; [`crate::reports::FallenStake`]).
 pub type FallenStakeRow = (u32, u8, u32, [i32; 3]);
+
+/// One row of the warnings as the snapshot carries it: the Stake or the
+/// structure, the enemy unit, the tick it first came into sight, the tick of
+/// the last word of it, the tick it was found out of sight, each of the two zero
+/// where the row keeps none, and which it keeps, bit 0 the first and bit 1 the
+/// second ([`crate::warning::WarningRow`]).
+pub type WarningFileRow = (u32, u32, u32, u32, u32, u8);
+
+/// A [`WarningFileRow`]'s bit for a word of the unit.
+const WARNED: u8 = 1;
+/// A [`WarningFileRow`]'s bit for a unit found out of sight.
+const OUT_OF_SIGHT: u8 = 2;
+
+/// The last look a holder was told of a contact by, as the snapshot carries it:
+/// the tick it was told, the tick the contact was seen, and whether one is kept,
+/// a byte; all zero where none is ([`crate::picture::Notice`]).
+pub type NoticeRow = (u32, u32, u8);
+
+/// The seat of the Stake or the licensed building `id` names, `None` once its
+/// table has let it go.
+///
+/// # Errors
+///
+/// [`SnapshotError::OutOfRange`] of `what` for an id that names neither.
+fn watched_seat(
+    id: crate::knowledge::AssetId,
+    (beacons, structures): (&BeaconTable, &StructureTable),
+    what: &'static str,
+) -> Result<Option<u8>, SnapshotError> {
+    use crate::knowledge::AssetId;
+    let (named, seat) = match id.tag() {
+        AssetId::TAG_BEACON => {
+            let row = beacons.row_of(crate::tables::BeaconId::new(id.index()));
+            let seat = row.ok().and_then(|row| beacons.seats().get(row.index()));
+            (given(beacons.ids(), id.index()), seat)
+        }
+        AssetId::TAG_STRUCTURE => {
+            let row = structures.row_of(crate::tables::StructureId::new(id.index()));
+            let licensed = row.is_err()
+                || row
+                    .ok()
+                    .and_then(|row| structures.kinds().get(row.index()))
+                    .and_then(|kind| crate::tables::StructureKind::from_id(*kind))
+                    .and_then(crate::tables::StructureKind::licence)
+                    .is_some();
+            let seat = row.ok().and_then(|row| structures.seats().get(row.index()));
+            (licensed && given(structures.ids(), id.index()), seat)
+        }
+        _ => (false, None),
+    };
+    named
+        .then(|| seat.copied())
+        .ok_or(SnapshotError::OutOfRange(what))
+}
+
+/// A row's optional tick `at` under `bit` of `kept`: `None` for a clear bit over
+/// a zero, and an error for a tick under a clear bit or later than `now`.
+fn kept_tick(kept: u8, bit: u8, at: u32, now: u32) -> Result<Option<u32>, ()> {
+    match (kept & bit != 0, at) {
+        (true, at) if at <= now => Ok(Some(at)),
+        (false, 0) => Ok(None),
+        _ => Err(()),
+    }
+}
 
 /// Whether the table whose rows last held `ids` has given `id`: its row holds
 /// that generation or a later one.
@@ -759,6 +833,10 @@ pub struct BlocksFile {
     /// Which kinds of look each struck row answers: bit 0 the trusted ones,
     /// bit 1 the unconfirmed (M7's `sense1b2`; [`crate::picture::Strike`]).
     pub struck_kinds: Vec<u8>,
+    /// The look the holder was last told of each struck contact by, where it
+    /// keeps one: a group and a seat do of a unit (M7's `sense1d-pulse`;
+    /// [`crate::picture::Struck::told`]).
+    pub struck_told: Vec<NoticeRow>,
     /// Each unconfirmed look, by its place among the looks above, ascending
     /// (M7's `sense1b2`).
     pub unconfirmed: Vec<UnconfirmedRow>,
@@ -786,6 +864,10 @@ impl BlocksFile {
         }
         for row in &columns.struck_rows {
             file.struck_asset.push(row.asset);
+            file.struck_told.push(match row.told {
+                Some(notice) => (notice.told, notice.seen, 1),
+                None => (0, 0, 0),
+            });
             let (trusted, doubtful) = (row.strike.trusted(), row.strike.doubtful());
             // E7: rule: the tick of a kind the row does not answer is written as zero, and its bit says so
             file.struck_tick.push(trusted.unwrap_or(0));
@@ -801,8 +883,8 @@ impl BlocksFile {
     /// The blocks' columns, checked for their lengths and for ticks not yet
     /// played: a look is seen and told no later than `tick`, and told no
     /// sooner than seen, and a contact is struck off no later than `tick`, by a
-    /// strike that answers something; and for the words of the unconfirmed
-    /// looks ([`words_of`]).
+    /// strike that answers something; for a notice kept of anything but a unit
+    /// a group or a seat struck off; and for the words of the unconfirmed looks ([`words_of`]).
     fn columns(
         &self,
         tick: u32,
@@ -818,6 +900,7 @@ impl BlocksFile {
             || self.struck_asset.len() != self.struck_tick.len()
             || self.struck_asset.len() != self.struck_doubtful.len()
             || self.struck_asset.len() != self.struck_kinds.len()
+            || self.struck_asset.len() != self.struck_told.len()
         {
             return Err(SnapshotError::Ragged(what));
         }
@@ -851,17 +934,27 @@ impl BlocksFile {
         }
         let mut struck_rows = Vec::with_capacity(self.struck_asset.len());
         let answers = self.struck_tick.iter().zip(&self.struck_doubtful);
-        for ((asset, kinds), (trusted, doubtful)) in self
+        for (((asset, kinds), told), (trusted, doubtful)) in self
             .struck_asset
             .iter()
             .zip(&self.struck_kinds)
+            .zip(&self.struck_told)
             .zip(answers)
         {
+            let of_a_unit =
+                crate::knowledge::AssetId::new(*asset).tag() == crate::knowledge::AssetId::TAG_UNIT;
+            let told = match *told {
+                (0, 0, 0) => None,
+                (told, seen, 1)
+                    if seen <= told && told <= tick && of_a_unit && what != "picture_units" =>
+                {
+                    Some(crate::picture::Notice { told, seen })
+                }
+                _ => return Err(SnapshotError::OutOfRange(what)),
+            };
             // The tick of a kind the row answers, and zero of one it does not.
-            let answered = |bit: u8, at: u32| match (kinds & bit != 0, at) {
-                (true, at) if at <= tick => Ok(Some(at)),
-                (false, 0) => Ok(None),
-                _ => Err(SnapshotError::OutOfRange(what)),
+            let answered = |bit: u8, at: u32| {
+                kept_tick(*kinds, bit, at, tick).map_err(|()| SnapshotError::OutOfRange(what))
             };
             let strike = crate::picture::Strike::of(
                 answered(STRUCK_TRUSTED, *trusted)?,
@@ -872,6 +965,7 @@ impl BlocksFile {
             struck_rows.push(crate::picture::Struck {
                 asset: *asset,
                 strike,
+                told,
             });
         }
         Ok(crate::picture::BlockColumns {
@@ -1563,6 +1657,16 @@ pub struct Snapshot {
     /// Each Stake's standing at its last report, one a beacon row
     /// ([`crate::study::StakeStanding::id`]; M7's `sense1c-reads`).
     pub beacon_told_standing: Vec<u8>,
+    /// What each Stake and licensed building was told of each enemy unit that
+    /// came into its sight, ascending by the two (M7's `sense1d-pulse`).
+    pub warnings: Vec<WarningFileRow>,
+    /// The seats that lost a Stake or a licensed building unwarned since the
+    /// last settlement, ascending, each with what it lost
+    /// ([`crate::warning::UnwarnedRow`]; M7's `sense1d-pulse`).
+    pub unwarned: Vec<(u8, u32)>,
+    /// Each standing Sensor Spire, by its structure id, ascending, and the tick
+    /// it was finished (M7's `sense1d-pulse`).
+    pub spires_finished: Vec<(u32, u32)>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -1813,6 +1917,9 @@ impl Default for Snapshot {
             heard_open: Vec::new(),
             beacon_told_run: Vec::new(),
             beacon_told_standing: Vec::new(),
+            warnings: Vec::new(),
+            unwarned: Vec::new(),
+            spires_finished: Vec::new(),
         }
     }
 }
@@ -2098,6 +2205,14 @@ pub enum SnapshotError {
         /// The most a seat keeps.
         room: u32,
     },
+    /// More warnings than there are pairs of a Stake or a building and a unit
+    /// in a match ([`crate::warning::WarningTable`]; M7's `sense1d-pulse`).
+    OverWarningRoom {
+        /// How many the snapshot holds.
+        rows: u32,
+        /// The room.
+        room: u32,
+    },
 }
 
 impl core::fmt::Display for SnapshotError {
@@ -2212,6 +2327,10 @@ impl core::fmt::Display for SnapshotError {
                 f,
                 "the snapshot holds the last reports of {rows} of seat {seat}'s fallen Stakes, \
                  and a seat of a match of its seat count keeps at most {room}"
+            ),
+            SnapshotError::OverWarningRoom { rows, room } => write!(
+                f,
+                "the snapshot holds {rows} warnings, and a match of its size keeps at most {room}"
             ),
         }
     }
@@ -2716,6 +2835,30 @@ impl Snapshot {
                 .iter()
                 .map(|told| told.standing.id())
                 .collect(),
+            warnings: world
+                .warnings()
+                .rows()
+                .iter()
+                .map(|row| {
+                    let bit = |kept: Option<u32>, bit: u8| if kept.is_some() { bit } else { 0 };
+                    let kept = bit(row.told, WARNED) | bit(row.out, OUT_OF_SIGHT);
+                    // E7: rule: a tick the row does not keep is written as zero, and its bit says so
+                    let (told, out) = (row.told.unwrap_or(0), row.out.unwrap_or(0));
+                    (row.watcher, row.unit, row.came, told, out, kept)
+                })
+                .collect(),
+            unwarned: world
+                .warnings()
+                .unwarned()
+                .iter()
+                .map(|row| (row.seat, row.lost))
+                .collect(),
+            spires_finished: world
+                .pulses()
+                .rows()
+                .iter()
+                .map(|row| (row.structure, row.finished))
+                .collect(),
             sighting_unconfirmed: unconfirmed_of(sightings.words().iter()),
             beacon_reported_at: beacons.reported_at().to_vec(),
             last_reports: world
@@ -3130,6 +3273,9 @@ impl Snapshot {
         let last_reports = self.restore_last_reports(world, seat_count, &units)?;
         let fallen_stakes = self.restore_fallen_stakes(seat_count, &beacons)?;
         let heard = self.restore_heard(seat_count, features.features().len())?;
+        let warnings =
+            self.restore_warnings(world, (&seats, &licences), &units, (&beacons, &structures))?;
+        let pulses = self.restore_pulses(&structures)?;
         let study = self.restore_study(seat_count, &beacons, &licences)?;
         let router = self.restore_router()?;
         let plan = self.restore_plan();
@@ -3152,6 +3298,8 @@ impl Snapshot {
             last_reports,
             fallen_stakes,
             heard,
+            warnings,
+            pulses,
             credit,
             shells,
             defend,
@@ -3809,6 +3957,171 @@ impl Snapshot {
                 }
             }
         })?;
+        Ok(table)
+    }
+
+    /// The seats that lost something unwarned (M7's `sense1d-pulse`), refused
+    /// where no run could have written them: a seat out of the match, or one that
+    /// holds the licence it would earn; and a loss of anything but a Stake or a
+    /// licensed building that has fallen.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`].
+    fn restore_unwarned(
+        &self,
+        (seats, licences): (&SeatTable, &crate::licence::LicenceTable),
+        (beacons, structures): (&BeaconTable, &StructureTable),
+    ) -> Result<Vec<crate::warning::UnwarnedRow>, SnapshotError> {
+        use crate::knowledge::AssetId;
+        const WHAT: &str = "unwarned";
+        let stands = |id: AssetId| match id.tag() {
+            AssetId::TAG_BEACON => beacons
+                .row_of(crate::tables::BeaconId::new(id.index()))
+                .is_ok_and(|row| beacons.stands(row.index())),
+            _ => structures
+                .row_of(crate::tables::StructureId::new(id.index()))
+                .ok()
+                .and_then(|row| structures.hit_points().get(row.index()))
+                .is_some_and(|hp| hp.is_alive()),
+        };
+        let earns = |seat: u8| {
+            let alive = seats
+                .seats()
+                .iter()
+                .position(|held| *held == seat)
+                .is_some_and(|index| seats.is_alive(index));
+            let licence = pharmakos_proto::gp::v1::Licence::SensorSpire;
+            alive && !licences.holds(SeatId::new(seat), licence)
+        };
+        self.unwarned
+            .iter()
+            .map(|&(seat, lost)| {
+                let fallen = AssetId::new(lost);
+                watched_seat(fallen, (beacons, structures), WHAT)?;
+                if !earns(seat) || stands(fallen) {
+                    return Err(SnapshotError::OutOfRange(WHAT));
+                }
+                Ok(crate::warning::UnwarnedRow { seat, lost })
+            })
+            .collect()
+    }
+
+    /// The warnings and the seats that lost something unwarned (M7's
+    /// `sense1d-pulse`), refused where no run could have written them: a row of
+    /// anything but a Stake or a licensed building and an enemy unit, each of an
+    /// id its table has given; a tick not yet played; a unit found out of sight
+    /// no later than it came, or no later than the last word before that; and
+    /// what [`Self::restore_unwarned`] refuses.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`], [`SnapshotError::OutOfRange`] and
+    /// [`SnapshotError::OverWarningRoom`].
+    fn restore_warnings(
+        &self,
+        world: &World,
+        (seats, licences): (&SeatTable, &crate::licence::LicenceTable),
+        units: &UnitTable,
+        (beacons, structures): (&BeaconTable, &StructureTable),
+    ) -> Result<crate::warning::WarningTable, SnapshotError> {
+        use crate::knowledge::AssetId;
+        const WHAT: &str = "warnings";
+        let mut rows = Vec::with_capacity(self.warnings.len());
+        for (at, of, came, told, out, kept) in &self.warnings {
+            let tick = |bit: u8, at: u32| {
+                kept_tick(*kept, bit, at, self.tick).map_err(|()| SnapshotError::OutOfRange(WHAT))
+            };
+            let (told, out) = (tick(WARNED, *told)?, tick(OUT_OF_SIGHT, *out)?);
+            let unit = AssetId::new(*of);
+            let owner = watched_seat(AssetId::new(*at), (beacons, structures), WHAT)?;
+            let raider = units
+                .row_of(crate::tables::UnitId::new(unit.index()))
+                .ok()
+                .and_then(|row| units.seats().get(row.index()).copied());
+            // It is found out of sight by a later pass than it came into it by,
+            // and its last word was read no later than it last came.
+            let in_order = out.is_none_or(|out| *came < out && told.is_none_or(|told| told < out));
+            if unit.tag() != AssetId::TAG_UNIT
+                || !given(units.ids(), unit.index())
+                || (owner.is_some() && owner == raider)
+                || *kept > WARNED | OUT_OF_SIGHT
+                || *came > self.tick
+                || !in_order
+            {
+                return Err(SnapshotError::OutOfRange(WHAT));
+            }
+            rows.push(crate::warning::WarningRow {
+                watcher: *at,
+                unit: *of,
+                came: *came,
+                told,
+                out,
+            });
+        }
+        let unwarned = self.restore_unwarned((seats, licences), (beacons, structures))?;
+        let mut table = world.warnings_room();
+        table.restore(rows, unwarned).map_err(|refused| {
+            use crate::warning::WarningRefused;
+            match refused {
+                WarningRefused::Ragged => SnapshotError::Ragged(WHAT),
+                WarningRefused::Unseated { .. } => SnapshotError::OutOfRange("unwarned"),
+                WarningRefused::OverRoom { rows, room } => {
+                    SnapshotError::OverWarningRoom { rows, room }
+                }
+            }
+        })?;
+        Ok(table)
+    }
+
+    /// When each standing Sensor Spire was finished (M7's `sense1d-pulse`),
+    /// refused for a row of anything but a finished Sensor Spire that stands,
+    /// for a tick not yet played, and, in a Push whose first tick is played,
+    /// for a standing Spire with no row.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`] and [`SnapshotError::OutOfRange`].
+    fn restore_pulses(
+        &self,
+        structures: &StructureTable,
+    ) -> Result<crate::sensor_spire::PulseTable, SnapshotError> {
+        use crate::sensor_spire::{PulseRow, PulseTable, stands};
+        const WHAT: &str = "spires_finished";
+        let timed = |id: u32| {
+            structures
+                .row_of(crate::tables::StructureId::new(id))
+                .is_ok_and(|row| stands(structures, row.index()))
+        };
+        if self
+            .spires_finished
+            .iter()
+            .any(|(id, finished)| !timed(*id) || *finished > self.tick)
+        {
+            return Err(SnapshotError::OutOfRange(WHAT));
+        }
+        let kept =
+            self.match_phase == MatchPhase::Push.id() && self.tick > self.match_segment_started;
+        let standing = (0..structures.ids().len())
+            .filter(|at| stands(structures, *at))
+            .count();
+        if kept && standing != self.spires_finished.len() {
+            return Err(SnapshotError::OutOfRange(WHAT));
+        }
+        let rows = self
+            .spires_finished
+            .iter()
+            .map(|(structure, finished)| PulseRow {
+                structure: *structure,
+                finished: *finished,
+            })
+            .collect();
+        let mut table = PulseTable::default();
+        // Each row names a structure of its own, so there are no more of them
+        // than the structure table has rows.
+        table
+            .restore(rows, crate::world::STRUCTURE_ROWS)
+            .map_err(|_| SnapshotError::Ragged(WHAT))?;
         Ok(table)
     }
 

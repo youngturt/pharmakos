@@ -1633,6 +1633,9 @@ fn duel_evidence(seat0: BuildSettings) -> (Vec<u64>, Vec<pharmakos_sim::Event>) 
 /// Re-blessed by M7's `sense1c-reads`: which vents and seams each commander last
 /// heard were open is hashed; the hash moved and the duel did not (with the block
 /// left out, the old values hold).
+/// Re-blessed by M7's `sense1d-pulse`: the enemy units each Stake has in its own
+/// sight, and when a struck contact was last told, are hashed; the hash moved
+/// and the duel did not (with the new blocks left out, the old values hold).
 fn pinned_around(
     chain: &[u64],
     events: &[pharmakos_sim::Event],
@@ -1688,12 +1691,12 @@ fn a_mortar_duel_repairs_and_salvages() {
             &[EventKind::ShellLanded, EventKind::AssetRepaired]
         ),
         vec![
-            (120, 0xe514_881b_af34_69dc),
-            (121, 0x9380_200e_9df8_eb8e),
-            (122, 0x4c3b_5406_faa5_8a68),
-            (181, 0x46c2_3827_dfd9_4c87),
-            (182, 0x7ac0_5884_82f1_0d2b),
-            (183, 0x969b_b79f_d83b_1455)
+            (120, 0x67cf_da35_3fb8_cc21),
+            (121, 0x881f_b041_b62a_93bf),
+            (122, 0xe4d6_9bc6_05d5_f912),
+            (181, 0x99eb_f113_a39a_5042),
+            (182, 0xdae6_998f_0dca_a1b2),
+            (183, 0x2485_682a_7408_4f95)
         ],
         "the duel's chain at its first shell and its first repair"
     );
@@ -1720,12 +1723,12 @@ fn a_mortar_duel_refills_its_craters() {
             &[EventKind::ShellLanded, EventKind::GroundRefilled]
         ),
         vec![
-            (120, 0xa9c9_3baf_5ef0_e404),
-            (121, 0x7ef9_3ce0_3138_37e6),
-            (122, 0x6650_7b6b_79d1_48c6),
-            (141, 0xb319_ab47_cee1_d0de),
-            (142, 0x9fe1_acbe_718b_9c46),
-            (143, 0x4694_a14a_86ab_eb6e)
+            (120, 0xaaf8_f5ea_0fe5_a518),
+            (121, 0x0307_f9f4_ccdd_c183),
+            (122, 0x1f12_e615_702f_58b3),
+            (141, 0x0a50_77a2_b21b_ebe2),
+            (142, 0xcf7b_7d4c_6eef_7ffc),
+            (143, 0xdcb5_cc48_6a8f_cf90)
         ],
         "the duel's chain at its first shell and its first refill"
     );

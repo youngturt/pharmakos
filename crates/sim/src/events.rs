@@ -353,8 +353,9 @@ pub enum EventKind {
     ChargeLost,
     /// A seat earned a Ledger licence at the settlement (S3's `lic`; spec
     /// section 8, decision 6). `seat` is the seat, `value` the licence's
-    /// `gp.v1.Licence` wire value. Emitted in the tick
-    /// that opens the recap, after the settlement's `settled` lines.
+    /// `gp.v1.Licence` wire value, and `subject` the Stake or the building whose
+    /// loss earned it, for the Sensor Spire's (M7's `sense1d-pulse`). Emitted in
+    /// the tick that opens the recap, after the settlement's `settled` lines.
     LicenceAwarded,
     /// A seat's licence was voided because the seat was eliminated (S3's
     /// `lic`; spec section 8: "An eliminated seat's licences are voided").
@@ -681,6 +682,12 @@ pub enum EventKind {
     /// `at` where it fell and `value` a [`NewsLine`] whose detail is its kind's
     /// id in its own table, 0 for a Stake. Private to the seat.
     LossReported,
+    /// A Sensor Spire pulsed (M7's `sense1d-pulse`; `docs/design/sensing.md`,
+    /// section 6). `seat` is its owner, `subject` the structure, `at` where it
+    /// stands and `value` how far the pulse reaches, in whole voxels, which is
+    /// the rules table's and the same for every one. It says nothing of what
+    /// the pulse found, of who was told, or of when the next is.
+    SensorSpirePulsed,
 }
 
 /// Where an `own_fire` value writes its machine ([`machine_bits`]).
@@ -873,7 +880,7 @@ pub fn machine_at(value: i64, shift: u32) -> Option<crate::rote::Machine> {
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 93] = [
+    pub const ALL: [EventKind; 94] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -967,6 +974,7 @@ impl EventKind {
         EventKind::HandReported,
         EventKind::CutFound,
         EventKind::LossReported,
+        EventKind::SensorSpirePulsed,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -1068,6 +1076,7 @@ impl EventKind {
             EventKind::HandReported => 92,
             EventKind::CutFound => 93,
             EventKind::LossReported => 94,
+            EventKind::SensorSpirePulsed => 95,
         }
     }
 
@@ -1168,6 +1177,7 @@ impl EventKind {
             92 => Some(EventKind::HandReported),
             93 => Some(EventKind::CutFound),
             94 => Some(EventKind::LossReported),
+            95 => Some(EventKind::SensorSpirePulsed),
             _ => None,
         }
     }
@@ -1271,6 +1281,7 @@ impl EventKind {
             EventKind::HandReported => "hand_reported",
             EventKind::CutFound => "cable_cut_found",
             EventKind::LossReported => "loss_reported",
+            EventKind::SensorSpirePulsed => "sensor_spire_pulsed",
         }
     }
 

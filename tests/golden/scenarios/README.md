@@ -692,6 +692,24 @@ three it did, first at the tick given:
 seat holds the Sensor Spire's licence, and a chain does not hold the rules hash.
 The nightly and the arena results moved by that hash alone (revision 23).
 
+**M7's `sense1d-pulse` moved ten chains here, and not the determinism chain.** The
+rules: a Stake keeps which enemy units it has in its own sight, when each first came
+into it, and when its seat or its group was told of each before that, so that a loss
+nobody warned of earns the Sensor Spire's licence at the settlement
+(`docs/design/sensing.md`, section 6); and a unit that is struck off keeps when it was
+last told, and when that look was taken. Nine first differ on the
+decision tick an enemy unit first stands in a Stake's sight:
+`survey-finds-the-enemy` at 3666, `survey-keeps-a-core-fresh` at 4031,
+`breach-at-a-corner` at 6081, `breach-and-raze` at 6086, `hunt-the-commander` at 6196,
+`breach-at-a-slant` at 6476, `enemy-known-rule` and `turn-the-sentry-to-a-sighting` at
+7821, and `spire-lost` at 21581. `raid-on-a-mortar` differs from 6996, where a contact
+is struck off. The other twenty-one have neither.
+
+With the new blocks left out of the hash, seven of the ten hold to the last tick. The
+three breaches differ there at 19200 alone, the second settlement: raiders took seat
+1's Stake with no word of them in time, and it is awarded the licence. No seat raises
+a Sensor Spire, so none pulses, and the nightly and the arena results did not move.
+
 `expand-east-segment` carries one more thing worth knowing before its chain is
 read. The playbook it seals **does not qualify against either seat's own frozen
 snapshot** on this map: `E0401` for `b_01`, which since S1 names each seat's own

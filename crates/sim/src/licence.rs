@@ -8,7 +8,8 @@
 //! conditions are checked at the settlement and announced in the recap." S3
 //! built the general mechanism with one entry, the Resonance Spire
 //! (decisions-log item 153 (3)); a later one is a new value of
-//! `gp.v1.Licence` and a new trigger beside [`settle`]'s one.
+//! `gp.v1.Licence` and a new trigger beside [`settle`]'s, as the Sensor Spire's
+//! is (M7).
 //!
 //! # The table
 //!
@@ -25,7 +26,7 @@
 //! so a chain whose seats earn nothing does not move for the table; carried in
 //! the snapshot from version 15 ([`crate::snapshot::SNAPSHOT_VERSION`]).
 //!
-//! # The trigger
+//! # The Resonance Spire's trigger
 //!
 //! Decision 6's reading of "Running Generators on 2 vents at a settlement":
 //! the licence is earned when, at the settlement, `licences.resonance_vents`
@@ -35,10 +36,20 @@
 //! homed to a dark beacon and a second Generator on a vent already tapped each
 //! count for nothing here, as they supply nothing there.
 //!
+//! # The Sensor Spire's trigger
+//!
+//! The licence is earned by losing a Stake or a licensed building to an enemy
+//! unit that no word of came in time ([`crate::warning`]; M7's
+//! `sense1d-pulse`). The loss is noted as it happens, and the settlement awards
+//! the licence for it once, however many there were, and names the loss.
+//!
+//! # The check
+//!
 //! The check runs once per settlement, after the Ledger's income, in seat
 //! order ([`crate::world::World`]'s segment close), for every seat still in
 //! the match, and awards each licence a seat does not yet hold.
 
+use crate::knowledge::AssetId;
 use crate::reserved::Reserved;
 use pharmakos_proto::gp::v1::Licence;
 
@@ -48,10 +59,9 @@ use crate::tables::SeatId;
 /// Resonance Spire's (S3, decisions-log item 153 (3)), awarded by [`settle`];
 /// every step of the study lines (M5's `study0`, decisions-log item 324),
 /// granted by the study's pass at the same settlement; and the Sensor Spire's
-/// (M7), which nothing awards until `sense1d-pulse`, so only a layout or a test
-/// grants it. The table's room is one row per seat per entry, so a licence a
-/// seat can hold and this list leaves out would fill the table past its room
-/// and refuse the save that holds it.
+/// (M7), awarded by [`settle`]. The table's room is one row per seat per entry,
+/// so a licence a seat can hold and this list leaves out would fill the table
+/// past its room and refuse the save that holds it.
 pub const AWARDED: [Licence; 8] = [
     Licence::ResonanceSpire,
     Licence::Arming,
@@ -238,18 +248,16 @@ impl LicenceTable {
 }
 
 /// The Ledger's licence check at a settlement (S3's plan, E2): for every seat
-/// still in the match, in seat order, award the Resonance Spire's licence if its
-/// trigger holds and the seat does not yet hold it, with one
-/// `licence_awarded` event per award (`seat` the seat, `value` the licence's
-/// wire value).
+/// still in the match, in seat order, award the Resonance Spire's licence and
+/// then the Sensor Spire's, each if its trigger holds and the seat does not yet
+/// hold it, with one `licence_awarded` event per award (`seat` the seat, `value`
+/// the licence's wire value, `subject` the loss that earned the Sensor Spire's).
 ///
 /// Called inside the tick that opens the recap, after the Ledger's income
 /// ([`crate::world::World`]'s settlement), so the award is in that tick's
 /// hash and in the frozen snapshot the next Lull plans against, exactly as the
 /// income is.
 pub(crate) fn settle(world: &mut crate::world::World) {
-    let tick = world.tick();
-    let round = world.match_state().round();
     let vents = world.rules().resonance_vents();
     let seats = crate::math::index::row(world.seats().len());
     let mut index: usize = 0;
@@ -258,21 +266,40 @@ pub(crate) fn settle(world: &mut crate::world::World) {
             && let Some(raw) = world.seats().seats().get(index).copied()
         {
             let seat = SeatId::new(raw);
-            if crate::power::tapped_vents(world, seat) >= vents.get()
-                && world
-                    .licences_mut()
-                    .award(seat, Licence::ResonanceSpire, round)
-                && let Some(id) = id_of(Licence::ResonanceSpire)
-            {
-                world.emit(
-                    tick,
-                    crate::events::Emission::of(crate::events::EventKind::LicenceAwarded)
-                        .seat(seat)
-                        .value(i64::from(id)),
-                );
+            if crate::power::tapped_vents(world, seat) >= vents.get() {
+                award_and_tell(world, seat, Licence::ResonanceSpire, None);
+            }
+            if let Some(lost) = world.warnings_mut().take_unwarned(seat) {
+                award_and_tell(world, seat, Licence::SensorSpire, Some(lost));
             }
         }
         index = index.saturating_add(1);
+    }
+}
+
+/// Award `licence` to `seat` at this round's settlement and tell it, naming the
+/// loss that earned it where one did, unless the seat holds it.
+fn award_and_tell(
+    world: &mut crate::world::World,
+    seat: SeatId,
+    licence: Licence,
+    lost: Option<AssetId>,
+) {
+    let tick = world.tick();
+    let round = world.match_state().round();
+    if world.licences_mut().award(seat, licence, round)
+        && let Some(id) = id_of(licence)
+    {
+        let line = crate::events::Emission::of(crate::events::EventKind::LicenceAwarded)
+            .seat(seat)
+            .value(i64::from(id));
+        world.emit(
+            tick,
+            match lost {
+                Some(lost) => line.subject(lost),
+                None => line,
+            },
+        );
     }
 }
 
@@ -514,15 +541,22 @@ mod tests {
         assert_eq!(named, AWARDED);
     }
 
-    /// Nothing earns the Sensor Spire's licence yet: a settlement that awards
-    /// the Resonance Spire's to a seat with every vent it asks for leaves the
-    /// Sensor Spire's unheld.
+    /// Two vents earn the Resonance Spire's licence and never the Sensor
+    /// Spire's, which a loss nothing told of earns, once, and which is the
+    /// losing seat's alone.
     #[test]
-    fn a_settlement_awards_no_sensor_spire() {
+    fn a_settlement_awards_the_sensor_spire_for_an_unwarned_loss_alone() {
         let (mut world, _, _) = two_taps();
+        let (seat, other) = (SeatId::new(0), SeatId::new(1));
         settle(&mut world);
-        let seat = SeatId::new(0);
         assert!(world.licences().holds(seat, Licence::ResonanceSpire));
         assert_eq!(world.licences().rows().len(), 1);
+        let lost = AssetId::new(1);
+        world.warnings_mut().note_unwarned(other, lost, false);
+        settle(&mut world);
+        assert!(!world.licences().holds(seat, Licence::SensorSpire));
+        assert!(world.licences().holds(other, Licence::SensorSpire));
+        assert!(world.warnings().unwarned().is_empty());
+        assert_eq!(world.licences().rows().len(), 2);
     }
 }

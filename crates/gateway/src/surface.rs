@@ -4407,7 +4407,11 @@ impl Surface {
             // S2's `atk`: a charge planted and a charge going off are things
             // in the world an opponent with eyes on the place sees.
             | EventKind::ChargePlanted
-            | EventKind::ChargeDetonated => Self::world_audience(event),
+            | EventKind::ChargeDetonated
+            // M7's `sense1d-pulse`: a pulse is seen by whoever has the Spire in
+            // sight, an enemy too (decisions-log item 383 (13)), and the line
+            // says nothing of what it found, of who was told or of the next.
+            | EventKind::SensorSpirePulsed => Self::world_audience(event),
             EventKind::PlanSealed
             | EventKind::StepStarted
             | EventKind::StepCompleted

@@ -238,23 +238,11 @@ impl Surface {
     ) -> Result<Json, Error> {
         let held: Vec<pharmakos_proto::gp::v1::Licence> = match subject.seat() {
             Some(seat) => self
-                .host()?
-                .world()
-                .licences()
-                .rows()
+                .licences_told(seat)?
                 .iter()
-                .filter(|row| row.seat == seat.raw())
-                .map(|row| {
-                    pharmakos_sim::licence::licence_of(row.licence).ok_or_else(|| {
-                        Error::internal(said!(
-                            "the licence table holds licence {} for seat {}, which this build \
-                             does not define",
-                            row.licence,
-                            row.seat
-                        ))
-                    })
-                })
-                .collect::<Result<Vec<_>, Error>>()?,
+                .filter(|row| row.seat == seat)
+                .map(|row| row.licence)
+                .collect(),
             None => Vec::new(),
         };
         // The seat's algs, for the alg lock on a library rote (M5's `study2`);

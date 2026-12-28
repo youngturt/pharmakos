@@ -3115,42 +3115,33 @@ impl World {
             }
         }
         if !left.is_alive() {
-            self.tell_killing_shot(target, group, owner, asset, index);
+            if let Some((by, firer)) = self.killing_shot(group) {
+                self.tell_killing_shot(target, (by, firer), owner, asset, index);
+                self.note_a_fall(asset, SeatId::new(owner), (by, firer));
+            }
             self.deaths.push(target);
         } else if let DamageTarget::Unit(unit) = target {
             self.consider_retreat(unit, row);
         }
     }
 
-    /// Tell the shot that killed `victim` (`owner`'s, in row `index` of
-    /// `target`'s table): a `killing_shot` line for the firer's seat (S4's
-    /// slice 1, the AI play harness's measures; decisions-log item 258).
+    /// The shot of `group` that killed what the group's damage was filed on: its
+    /// seat, and the asset that dealt it.
     ///
     /// The shot is the order of `group` of the largest amount that a seat's
     /// asset dealt, ties to the lowest seat and then the earliest filed: the
     /// group is in filing order, so a strictly larger amount or a lower seat
     /// is what replaces the one held (E12's rule for the attacker memory).
-    /// A group no seat's asset dealt into tells nothing: that death had no
-    /// shot. A collapse's damage carries no source (`support.rs`), so a death
-    /// under a fallen region tells none either.
-    ///
-    /// A line this cannot write because the world's own tables disagree (a
-    /// filed order gone from the queue, a victim row with no kind or no
-    /// place, an Attack row whose beacon has no row) is counted
-    /// ([`CombatDrop::KillingShotUntold`]), never written half-read.
-    fn tell_killing_shot(
-        &mut self,
-        target: DamageTarget,
-        group: &[u32],
-        owner: u8,
-        victim: AssetId,
-        index: usize,
-    ) {
+    /// `None` for a group no seat's asset dealt into: that death had no shot. A
+    /// collapse's damage carries no source (`support.rs`), so a death under a
+    /// fallen region has none either. Nor has one whose filed order is gone
+    /// from the queue, which is counted ([`CombatDrop::KillingShotUntold`]).
+    fn killing_shot(&mut self, group: &[u32]) -> Option<(SeatId, AssetId)> {
         let mut shot: Option<(i64, u8, AssetId)> = None;
         for at in group {
             let Some(order) = self.damage.get(crate::math::index::row(*at)).copied() else {
                 self.combat.drop(CombatDrop::KillingShotUntold);
-                return;
+                return None;
             };
             let Some(source) = order.source else {
                 continue;
@@ -3166,9 +3157,26 @@ impl World {
                 shot = Some((amount, order.by.raw(), source));
             }
         }
-        let Some((_, firer_seat, firer)) = shot else {
-            return;
-        };
+        shot.map(|(_, seat, source)| (SeatId::new(seat), source))
+    }
+
+    /// Tell the shot that killed `victim` (`owner`'s, in row `index` of
+    /// `target`'s table), `firer`'s ([`World::killing_shot`]): a `killing_shot`
+    /// line for the firer's seat (S4's slice 1, the AI play harness's measures;
+    /// decisions-log item 258).
+    ///
+    /// A line this cannot write because the world's own tables disagree (a
+    /// victim row with no kind or no place, an Attack row whose beacon has no
+    /// row) is counted ([`CombatDrop::KillingShotUntold`]), never written
+    /// half-read.
+    fn tell_killing_shot(
+        &mut self,
+        target: DamageTarget,
+        (firer_seat, firer): (SeatId, AssetId),
+        owner: u8,
+        victim: AssetId,
+        index: usize,
+    ) {
         let read = match target {
             DamageTarget::Unit(_) => self.units.kinds().get(index).copied().and_then(|kind| {
                 Some((
@@ -3199,7 +3207,7 @@ impl World {
             }
         };
         let (Some((victim_kind, at, pursuing)), Some(attacking)) =
-            (read, self.attacking(owner, firer_seat))
+            (read, self.attacking(owner, firer_seat.raw()))
         else {
             self.combat.drop(CombatDrop::KillingShotUntold);
             return;
@@ -3215,7 +3223,7 @@ impl World {
         self.emit(
             self.tick,
             Emission::of(EventKind::KillingShot)
-                .seat(SeatId::new(firer_seat))
+                .seat(firer_seat)
                 .subject(firer)
                 .at(Position::from_array(at))
                 .value(shot.value()),

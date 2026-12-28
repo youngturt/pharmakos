@@ -355,6 +355,9 @@ pub fn event_text(event: &Event) -> String {
         // What cut it is not said: nobody saw it happen.
         EventKind::CutFound => format!("The place where a cable of {seat} is cut was found."),
         EventKind::LossReported => loss_reported_line(event, &seat),
+        // M7's `sense1d-pulse`: the same words to its owner and to an enemy that
+        // sees it.
+        EventKind::SensorSpirePulsed => format!("A Sensor Spire of {seat} pulsed."),
         EventKind::BenchLost => format!(
             "A bench of {seat} on {} went with its last House: {} loose proof was lost, and its kept proof is banked.",
             line_name(event.value & 0xFF),
@@ -3304,6 +3307,15 @@ mod tests {
                 "The Ledger awarded seat 0 a licence: {}.",
                 pharmakos_plan_core::strings::LICENCE_ARMING
             )
+        );
+    }
+
+    /// A pulse says whose Spire it was and nothing it found.
+    #[test]
+    fn a_pulse_says_only_whose_it_was() {
+        assert_eq!(
+            event_text(&event(EventKind::SensorSpirePulsed, Some(1), 48)),
+            "A Sensor Spire of seat 1 pulsed."
         );
     }
 

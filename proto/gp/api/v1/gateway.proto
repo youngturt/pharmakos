@@ -2351,7 +2351,8 @@ enum Lock {
   // that refuses it there (`E0009`, `E0010`, `E0028`).
   LOCK_NOT_HERE = 2;
 
-  // A Ledger licence the seat does not hold: the Resonance Spire's.
+  // A Ledger licence the seat does not hold: the Resonance Spire's or the
+  // Sensor Spire's.
   LOCK_LICENCE = 3;
 
   // An alg the seat does not hold: the Ledger grants it on a line of study,
@@ -4142,6 +4143,16 @@ message ViewEntity {
   // seat's commander, in every other phase, and on everything else.
   optional int32 out_ms = 41;
 
+  // On a Sensor Spire, standing or going up: how far its pulse reaches, in
+  // whole voxels, from the rules table
+  // (`structures.sensor_spire_pulse_radius_voxels`; M7's `sense1d-pulse`), so a
+  // client draws a pulse as wide as it is, on the `sensor_spire_pulsed` line at
+  // the Spire's place, and never computes it. Every viewer that sees the Spire
+  // is told it, as a gun's `reach_voxels`: it is the same for every Spire and
+  // says nothing of when this one pulses or of what it found. Unset on
+  // everything else, a ruin included.
+  optional uint32 pulse_reach_voxels = 42;
+
   // A grade of holdfast (holdfast.md, section 6). Values are added at the
   // end as the ladder is built: Commissioned with S4's slice 3.
   enum Grade {
@@ -4177,7 +4188,8 @@ message ViewEntity {
       SHAPE_UNSPECIFIED = 0;
       // A plain block: the Generator.
       BLOCK = 1;
-      // A narrow upright: the autocannon, the Survey post, the Resonance Spire.
+      // A narrow upright: the autocannon, the Survey post, the Resonance Spire,
+      // the Sensor Spire.
       TOWER = 2;
       // A low bowl: the mortar.
       DISH = 3;

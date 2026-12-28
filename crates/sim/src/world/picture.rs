@@ -20,7 +20,8 @@ use crate::holdfast::Grade;
 use crate::knowledge::AssetId;
 use crate::math::fixed::{Fx, Sq};
 use crate::picture::{
-    HOLDER_SEAT, Holder, Look, NO_HOLDER, NO_KEY, Reach, Strike, Struck, Word, Wrote,
+    Glimpse, HOLDER_SEAT, Holder, Look, NO_HOLDER, NO_KEY, Notice, Reach, Strike, Struck, Word,
+    Wrote,
 };
 use crate::tables::{SeatId, Sighted, UnitKind};
 
@@ -143,6 +144,14 @@ impl World {
         }
     }
 
+    /// The word a look taken now carries from the structure in `row`: its home
+    /// Stake's ([`World::word_at_walk`]).
+    #[must_use]
+    pub(crate) fn word_of_structure_row(&self, row: usize) -> Word {
+        let before = self.beacons.len().saturating_add(self.units.len());
+        self.word_at_walk(crate::math::index::row(before).saturating_add(row))
+    }
+
     /// The seat whose holder `holder` is.
     #[must_use]
     pub(crate) fn seat_of_holder(&self, holder: Holder) -> Option<SeatId> {
@@ -263,8 +272,31 @@ impl World {
 
     /// Strike `asset` off `holder` by `strike`: the place of each look it
     /// answers was seen empty (section 3.3, "Seen gone";
-    /// [`crate::picture::Blocks::strike`]).
+    /// [`crate::picture::Blocks::strike`]). A group and a seat keep the look
+    /// they were last told of a unit by, past the strike ([`World::notices_of`]).
     pub(crate) fn strike_off(&mut self, holder: Holder, asset: u32, strike: Strike) {
+        self.strike_off_told(
+            holder,
+            Struck {
+                asset,
+                strike,
+                told: None,
+            },
+        );
+    }
+
+    /// [`World::strike_off`], of a row another picture kept, whose `told` moves
+    /// with it.
+    fn strike_off_told(&mut self, holder: Holder, gone: Struck) {
+        let Struck { asset, strike, .. } = gone;
+        let keeps =
+            !matches!(holder, Holder::Unit(_)) && AssetId::new(asset).tag() == AssetId::TAG_UNIT;
+        let told = if keeps {
+            gone.told.max(self.notices_of(holder, asset).max())
+        } else {
+            None
+        };
+        let gone = Struck { told, ..gone };
         match holder {
             Holder::Seat(seat) => {
                 let mut left = None;
@@ -285,7 +317,7 @@ impl World {
                     .claim(usize::from(seat.raw()), u32::from(seat.raw()));
                 self.pictures
                     .seat_struck
-                    .strike(usize::from(seat.raw()), asset, strike);
+                    .strike(usize::from(seat.raw()), Struck { strike, ..gone });
             }
             Holder::Group(row) | Holder::Unit(row) => {
                 let Some(key) = self.block_key(holder) else {
@@ -296,9 +328,43 @@ impl World {
                     _ => &mut self.pictures.units,
                 };
                 blocks.claim(row, key);
-                blocks.strike(row, asset, strike);
+                blocks.strike(row, gone);
             }
         }
+    }
+
+    /// What `holder`, a group or a seat, was told of `asset`, as far as its
+    /// picture keeps it: by the look it holds, by the trusted one beside it, and
+    /// by the last one it has since struck off.
+    pub(crate) fn notices_of(
+        &self,
+        holder: Holder,
+        asset: u32,
+    ) -> impl Iterator<Item = Notice> + use<> {
+        let look = self.look_in(holder, asset);
+        let sure = look.as_ref().and_then(Look::trusted);
+        let gone = match holder {
+            Holder::Seat(seat) => self
+                .pictures
+                .seat_struck
+                .struck_row(usize::from(seat.raw()), asset),
+            Holder::Group(row) => self
+                .block_key(holder)
+                .filter(|key| self.pictures.groups.is_for(row, *key))
+                .and_then(|_| self.pictures.groups.struck_row(row, asset)),
+            Holder::Unit(_) => None,
+        };
+        let of = |glimpse: Glimpse| Notice {
+            told: glimpse.told,
+            seen: glimpse.seen,
+        };
+        [
+            look.map(|look| of(look.glimpse())),
+            sure.map(of),
+            gone.and_then(|gone| gone.told),
+        ]
+        .into_iter()
+        .flatten()
     }
 
     /// The look `holder` keeps of `asset`.
@@ -1475,7 +1541,7 @@ impl World {
             };
             self.empty_holder(holder);
             for (_, gone) in gather_struck.iter().filter(|(k, _)| *k == key) {
-                self.strike_off(holder, gone.asset, gone.strike);
+                self.strike_off_told(holder, *gone);
             }
             for (_, look) in gather.iter().filter(|(k, _)| *k == key) {
                 self.tell(holder, *look);

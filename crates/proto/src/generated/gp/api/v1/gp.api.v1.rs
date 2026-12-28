@@ -4762,6 +4762,16 @@ pub struct ViewEntity {
     /// seat's commander, in every other phase, and on everything else.
     #[prost(int32, optional, tag="41")]
     pub out_ms: ::core::option::Option<i32>,
+    /// On a Sensor Spire, standing or going up: how far its pulse reaches, in
+    /// whole voxels, from the rules table
+    /// (`structures.sensor_spire_pulse_radius_voxels`; M7's `sense1d-pulse`), so a
+    /// client draws a pulse as wide as it is, on the `sensor_spire_pulsed` line at
+    /// the Spire's place, and never computes it. Every viewer that sees the Spire
+    /// is told it, as a gun's `reach_voxels`: it is the same for every Spire and
+    /// says nothing of when this one pulses or of what it found. Unset on
+    /// everything else, a ruin included.
+    #[prost(uint32, optional, tag="42")]
+    pub pulse_reach_voxels: ::core::option::Option<u32>,
 }
 /// Nested message and enum types in `ViewEntity`.
 pub mod view_entity {
@@ -4796,7 +4806,8 @@ pub mod view_entity {
             Unspecified = 0,
             /// A plain block: the Generator.
             Block = 1,
-            /// A narrow upright: the autocannon, the Survey post, the Resonance Spire.
+            /// A narrow upright: the autocannon, the Survey post, the Resonance Spire,
+            /// the Sensor Spire.
             Tower = 2,
             /// A low bowl: the mortar.
             Dish = 3,
@@ -5574,7 +5585,8 @@ pub enum Lock {
     /// The slot never takes the word: the verifier's own sentence for the code
     /// that refuses it there (`E0009`, `E0010`, `E0028`).
     NotHere = 2,
-    /// A Ledger licence the seat does not hold: the Resonance Spire's.
+    /// A Ledger licence the seat does not hold: the Resonance Spire's or the
+    /// Sensor Spire's.
     Licence = 3,
     /// An alg the seat does not hold: the Ledger grants it on a line of study,
     /// at a settlement, and never takes it back in a match.

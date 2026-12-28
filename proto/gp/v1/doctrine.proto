@@ -182,9 +182,9 @@ message SituationReading {
     SightingsStale sightings_stale = 3;
 
     // The seat holds this licence (the Ledger's grant at a settlement): the
-    // Resonance Spire's, or from M5's `study3` an alg or a part of a line
-    // of study, which the Ledger grants as a step of that line
-    // (`docs/design/study.md`, section 3.1: "an alg held").
+    // Resonance Spire's, from M7 the Sensor Spire's, or from M5's `study3` an
+    // alg or a part of a line of study, which the Ledger grants as a step of
+    // that line (`docs/design/study.md`, section 3.1: "an alg held").
     LicenceHeld licence_held = 4;
 
     // The seat's treasury, in whole $, as the playbook predicate reads it.

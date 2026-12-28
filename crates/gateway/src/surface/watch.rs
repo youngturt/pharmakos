@@ -822,6 +822,9 @@ struct Condition {
     /// it bursts one: on a standing or going-up autocannon or mortar, and on
     /// a seat's core (decisions-log items 299 and 307).
     reach: Option<(u32, Option<u32>)>,
+    /// How far a Sensor Spire's pulse reaches, whole voxels, on one that stands
+    /// or is going up (M7's `sense1d-pulse`).
+    pulse_reach: Option<u32>,
     /// How a structure or a wall is drawn.
     look: Option<Look>,
     /// A beacon's holdfast, as this viewer is told it (S4's slice 2).
@@ -2146,12 +2149,14 @@ fn cable_end<V: Vision>(
     }
 }
 
-/// What [`gun_of`] answers: the three fields of [`Condition`] a gun fills.
+/// What [`ranges_of`] answers: the fields of [`Condition`] a gun fills, and the
+/// one a Sensor Spire does.
 #[derive(Clone, Copy, Default)]
-struct Gun {
+struct Ranges {
     heading: Option<u32>,
     arc_reach: Option<u32>,
     reach: Option<(u32, Option<u32>)>,
+    pulse_reach: Option<u32>,
 }
 
 /// What a seat sees of a structure's gun: a Sentry's facing as the wire's
@@ -2160,23 +2165,25 @@ struct Gun {
 /// and 307), standing or going up, the viewer's own or another seat's in
 /// live vision alike, as a heading is of a unit (S2's plan's decision 5).
 /// Each is the rules table's or the sim's own, and says nothing of the rote
-/// the gun runs. A ruin has none: it faces nowhere and fires on nothing.
+/// the gun runs. A Sensor Spire's pulse's reach is told the same way (M7's
+/// `sense1d-pulse`). A ruin has none: it faces nowhere and fires on nothing.
 ///
 /// # Errors
 ///
 /// As [`visible_entities`].
-fn gun_of(world: &World, rotation: u8, kind: StructureKind) -> Result<Gun, Error> {
+fn ranges_of(world: &World, rotation: u8, kind: StructureKind) -> Result<Ranges, Error> {
     if kind == StructureKind::Sentry {
         let heading = view::facing_heading(rotation)?;
-        return Ok(Gun {
+        return Ok(Ranges {
             heading: Some(heading),
             arc_reach: Some(view::sentry_reach(world.rules())?),
-            reach: None,
+            ..Ranges::default()
         });
     }
-    Ok(Gun {
+    Ok(Ranges {
         reach: view::gun_reach(world.rules(), kind)?,
-        ..Gun::default()
+        pulse_reach: view::pulse_reach(world.rules(), kind),
+        ..Ranges::default()
     })
 }
 
@@ -2282,15 +2289,16 @@ fn visible_structures<V: Vision>(
         } else {
             String::from(name)
         };
-        let Gun {
+        let Ranges {
             heading,
             arc_reach,
             reach,
+            pulse_reach,
         } = if ruined {
-            Gun::default()
+            Ranges::default()
         } else {
             let rotation = column(structures.rotations().get(row), "structure", "rotation")?;
-            gun_of(world, rotation, kind)?
+            ranges_of(world, rotation, kind)?
         };
         let condition = Condition {
             hp,
@@ -2298,6 +2306,7 @@ fn visible_structures<V: Vision>(
             building,
             arc_reach,
             reach,
+            pulse_reach,
             look: Some(Look::of_structure(kind)),
             holdfast: None,
         };
@@ -2353,11 +2362,12 @@ fn reported_structures<V: Vision>(
     }
     for (id, (held, reported)) in told {
         let kind = structure_kind(held.kind)?;
-        let Gun {
+        let Ranges {
             heading,
             arc_reach,
             reach,
-        } = gun_of(reading.world, held.rotation, kind)?;
+            pulse_reach,
+        } = ranges_of(reading.world, held.rotation, kind)?;
         let handle = views.structure_handle(reading.viewer, id)?;
         let listed = entity(
             &handle,
@@ -2369,6 +2379,7 @@ fn reported_structures<V: Vision>(
                 heading,
                 arc_reach,
                 reach,
+                pulse_reach,
                 look: Some(Look {
                     shape: view::structure_shape(kind),
                     size: view::STRUCTURE_SIZE,
@@ -2976,6 +2987,12 @@ fn entity(
                 Json::Number(blast.to_string()),
             ));
         }
+    }
+    if let Some(reach) = condition.pulse_reach {
+        entries.push((
+            String::from("pulse_reach_voxels"),
+            Json::Number(reach.to_string()),
+        ));
     }
     if condition.building {
         entries.push((String::from("building"), Json::Bool(true)));
