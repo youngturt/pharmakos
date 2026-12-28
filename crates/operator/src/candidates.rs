@@ -189,19 +189,21 @@
 //! next Lull holds a fresh sighting, a raid is weighed and the Survey post is
 //! not. When the post stands and a Lull still holds no fresh sighting, the
 //! raid goes to the place the seat last saw the nearest enemy beacon
-//! (decisions-log item 278). The post's scouts are what keep that place
-//! true: a scout that has a remembered place in sight and finds nothing there
-//! makes the seat forget it (`crates/sim/src/survey.rs`'s re-check), so a
-//! place whose beacon is gone stops being raided once a scout passes it.
+//! (decisions-log item 278). The seat's machines are what keep that place
+//! true: any of them, a scout or not, that sees it empty strikes the look off
+//! (`crates/sim/src/survey.rs`'s `strike_what_is_gone`; decisions-log item
+//! 371), a unit in the field once it reports, so a place whose beacon is gone
+//! stops being raided once the seat has heard so.
 //!
 //! # The term that is zero at Easy, and why
 //!
 //! **Capability** is zero for every candidate. It is in the sum, with its
 //! weight, so a later stage fills a term rather than change a formula: no
-//! capability catalogue is on a wire until S4 to put a number on it. S3's one
-//! capability, the Resonance Spire, is not ranked here at all: once the seat
-//! holds its licence Easy funds it ahead of the ranking, as ruled
-//! ([`crate::compose::spire`]), so no capability points are invented for it. A placed beacon adds no draw (since
+//! capability catalogue is on a wire until S4 to put a number on it. Neither
+//! Spire is ranked here at all: once the seat holds its licence each is funded
+//! where its card stands, Easy's Resonance Spire ahead of the ranking, as
+//! ruled ([`crate::compose`]'s `Spire`), so no capability points are invented
+//! for either. A placed beacon adds no draw (since
 //! T14b a beacon is net zero through its own key-core, decisions-log item 113
 //! (5)), which S1's plan, decision 14, made the reading of the register's
 //! S1-14, so no goal is charged a kW shortfall.
@@ -1048,7 +1050,8 @@ fn post_beside_core(
 /// `reach1` and warns of it since, `W0720`), so exactly a round with no
 /// beacon to raid by name
 /// ([`raid_goals`]). An enemy commander in sight is no sighting this needs:
-/// it is never remembered, so it raids only while it is in sight.
+/// Easy reads no remembered commander, so it raids one only while it is in
+/// sight.
 pub(crate) fn sightings_stale(situation: &Situation, tuning: &Tuning) -> bool {
     !situation.beacons.iter().any(|beacon| {
         !beacon.own
@@ -1150,8 +1153,9 @@ type RaidKey = (bool, Option<i64>, u8, String);
 /// only as the place it was seen, below: its own rule, kept as built since
 /// the Ledger turned that refusal, `E0418`, into a warning, `W0720`, in M7's
 /// `reach1`), or an enemy commander the view shows now, which is
-/// a sighting of age 0 -- a remembered commander is on no seat-facing wire,
-/// so Easy raids only one it sees. One list, ordered by ground distance from
+/// a sighting of age 0 -- the view's `remembered` may hold one it does not
+/// show now, a list the operator does not read, so Easy raids only a commander
+/// it sees. One list, ordered by ground distance from
 /// the core, ties to the lowest seat, then a seat's commander before its
 /// beacons (its key's name is empty), then the beacon's name, cut at
 /// [`RAID_TARGETS_MAX`]. When the list is empty and a Survey post stands

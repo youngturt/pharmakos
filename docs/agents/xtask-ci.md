@@ -261,11 +261,11 @@ passing its suite, merges their outputs (a file two shards wrote must be byte-id
    `PLACEHOLDER` marker off the register's grammar (below; decisions-log item 137).
 10. **Scenarios** — the `scenario` step validates every committed scenario file and plays each with
     `gamectl scenario run` (map seed + playbooks + assertions on events and hashes). The
-    `screenshot` step renders fourteen shots (`SHOTS` in `xtask/src/main.rs`), the vista, the diagnostic
+    `screenshot` step renders fifteen shots (`SHOTS` in `xtask/src/main.rs`), the vista, the diagnostic
     rows, the wizard's first page, the ring, the lobby, the template list, Playtest mode, the rule list,
     the condition picker, a seat's own things out of touch, the test view, what a seat remembers of
-    the others, unconfirmed contacts and marked buildings, and a map half seen, the last eleven drawn
-    from committed fixtures with no host (decisions-log items 218, 374, 376 and 382), windowed under xvfb with lavapipe, on Linux only (in CI, the `vista screenshot (linux)` job), and
+    the others, unconfirmed contacts and marked buildings, a map half seen, and a Sensor Spire's pulse, the last twelve
+    drawn from committed fixtures with no host (decisions-log items 218, 374, 376, 382 and 391), windowed under xvfb with lavapipe, on Linux only (in CI, the `vista screenshot (linux)` job), and
     compares each with its PNG golden (skeleton-plan decision 22; decisions-log item 116 (6)(a) and
     (h)); `--headless` selects Godot's dummy renderer, which cannot take a screenshot, so the step uses
     it only for the import. The headless watch check (`godot/scripts/watch_check.gd`, run against a real

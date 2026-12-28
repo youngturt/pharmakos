@@ -71,7 +71,8 @@
 //! the seat knows of, an enemy beacon or an enemy commander in sight, scored
 //! alike (Raid an Enemy Beacon). And from S3 it queues the Resonance Spire
 //! at its core once its seat holds the licence, funded ahead of the round's
-//! ranked goals (S3's plan, `opr3`; [`easy`]'s plan), and it
+//! ranked goals (S3's plan, `opr3`; [`easy`]'s plan; a doctrine with the card
+//! queues the Sensor Spire there too, M7's `sense3-spire`), and it
 //! reaches past its first sphere with stepping stones placed `toward` a
 //! feature no site of its spheres covers (the register's S5-04). From S4's
 //! slice 1 it raises one Sentry beside its core, facing away from its
@@ -108,6 +109,7 @@ pub use compose::START_HERE_WHY;
 /// and hold the operator's price to it (`crates/gamectl/tests/pricing.rs`;
 /// [`Easy::on_site_ms`]).
 pub mod steps {
+    use pharmakos_proto::doctrine::SpireKind;
     use pharmakos_proto::json::Json;
 
     /// A tap: a Generator `on` a named vent added to a beacon's Build list.
@@ -122,10 +124,10 @@ pub mod steps {
         crate::compose::deepen_core(core)
     }
 
-    /// The Resonance Spire queued at the core.
+    /// A Spire of `kind` queued at the core.
     #[must_use]
-    pub fn spire(core: &str) -> Json {
-        crate::compose::spire_step(core)
+    pub fn spire(core: &str, kind: SpireKind) -> Json {
+        crate::compose::spire_step(core, kind)
     }
 
     /// The Sentry raised at the core, its Build target as the gateway's

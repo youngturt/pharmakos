@@ -24,15 +24,16 @@
 //! # The rules beyond the fields' own
 //!
 //! - **One of each engine play**: at most one card of each of
-//!   `raise_spire`, `raise_sentry`, `vouch`, `network`, `arm_guns`,
-//!   `underwrite` and `strip_sentry`, one `raise_house` card a line, one
-//!   `scan` card at the core or the benches and one at the Stakes in doubt,
-//!   since the engine raises one Spire and one Sentry at the core, writes one
-//!   network, arms the guns there once, pledges there once, countersigns once
-//!   a round, clears doubt once a round, strips one Sentry a round and raises
-//!   one House a line (M5's `study3`, M6's `tamp3`). A second would be a card
-//!   that never acts ([`DoctrineError::Twice`]).
-//! - **Only plays that offer candidates stand in a pool**: those nine offer
+//!   `raise_spire`, `raise_sensor_spire`, `raise_sentry`, `vouch`, `network`,
+//!   `arm_guns`, `underwrite` and `strip_sentry`, one `raise_house` card a
+//!   line, one `scan` card at the core or the benches and one at the Stakes
+//!   in doubt, since the engine raises one Spire of each kind and one Sentry
+//!   at the core, writes one network, arms the guns there once, pledges there
+//!   once, countersigns once a round, clears doubt once a round, strips one
+//!   Sentry a round and raises one House a line (M5's `study3`, M6's `tamp3`,
+//!   M7's `sense3-spire`). A second would be a card that never acts
+//!   ([`DoctrineError::Twice`]).
+//! - **Only plays that offer candidates stand in a pool**: those ten offer
 //!   none to rank ([`DoctrineError::NotInAPool`]).
 //! - **Each play takes its own sites**: `raise_house` the core or the
 //!   quietest vouched Stake, `scan` the core, every bench or the Stakes in
@@ -267,7 +268,7 @@ pub enum Reading {
     ThreatAtCore,
     /// What the seat knows of its enemies' beacons is stale or missing.
     SightingsStale,
-    /// The seat holds this licence: the Spire's, or an alg or a part of a
+    /// The seat holds this licence: a Spire's, or an alg or a part of a
     /// line of study (M5's `study3`).
     Holds(Licence),
     /// The treasury, in whole $.
@@ -453,8 +454,8 @@ impl Compare {
 /// A card's play outside a pool (`gp.v1.StewardPlay`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Play {
-    /// Queue the Spire at the core.
-    Spire,
+    /// Queue this Spire at the core.
+    Spire(SpireKind),
     /// A play that offers candidates, of which the card funds one.
     Lone(Lone),
     /// Raise the Sentry at the core, with the rote for each grade, lowest
@@ -483,6 +484,40 @@ pub enum Play {
     /// Strip an enemy Sentry the seat knows of, an outpost's before a
     /// core's (M6's `tamp3`).
     StripSentry,
+}
+
+/// Which Spire a card queues at the core: `raise_spire`'s or
+/// `raise_sensor_spire`'s (M7's `sense3-spire`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum SpireKind {
+    /// The Resonance Spire.
+    Resonance,
+    /// The Sensor Spire.
+    Sensor,
+}
+
+impl SpireKind {
+    /// Every kind, in the order the schema lists their plays.
+    pub const ALL: [SpireKind; 2] = [SpireKind::Resonance, SpireKind::Sensor];
+
+    /// The licence a seat queues it by.
+    #[must_use]
+    pub const fn licence(self) -> Licence {
+        match self {
+            SpireKind::Resonance => Licence::ResonanceSpire,
+            SpireKind::Sensor => Licence::SensorSpire,
+        }
+    }
+
+    /// Its blueprint, as a `queue_structure` row names it and the view spells
+    /// the structure's subtype.
+    #[must_use]
+    pub const fn blueprint(self) -> &'static str {
+        match self {
+            SpireKind::Resonance => "resonance_spire",
+            SpireKind::Sensor => "sensor_spire",
+        }
+    }
 }
 
 /// A kind of gun with no arc that a doctrine arms (`gp.v1.StewardPlay.GunRotes`).
@@ -1077,7 +1112,7 @@ struct SeenSentry {
 /// and reading.
 #[derive(Default)]
 struct Seen {
-    spire: Option<Place>,
+    spires: Vec<SpireKind>,
     sentry: Option<SeenSentry>,
     vouch: Option<(Place, Reading)>,
     network: Option<Place>,
@@ -1094,7 +1129,11 @@ impl Seen {
     /// kind.
     fn mark(&mut self, play: &Play, place: Place, when: Reading) -> Result<(), DoctrineError> {
         let taken = match play {
-            Play::Spire => self.spire.replace(place).is_some(),
+            Play::Spire(kind) => {
+                let twice = self.spires.contains(kind);
+                self.spires.push(*kind);
+                twice
+            }
             Play::Sentry(rotes) => self
                 .sentry
                 .replace(SeenSentry {
@@ -1275,7 +1314,8 @@ fn wired(play: &gp::StewardPlay, place: Place) -> Result<Wired<'_>, DoctrineErro
     };
     Ok(match play.play.as_ref() {
         None => return Err(DoctrineError::NoPlay(place)),
-        Some(Wire::RaiseSpire(_)) => Wired::Engine(Play::Spire),
+        Some(Wire::RaiseSpire(_)) => Wired::Engine(Play::Spire(SpireKind::Resonance)),
+        Some(Wire::RaiseSensorSpire(_)) => Wired::Engine(Play::Spire(SpireKind::Sensor)),
         Some(Wire::GuardCore(_)) => Wired::Offers(Goal::Guard, None),
         Some(Wire::SurveyPost(_)) => Wired::Offers(Goal::Survey, None),
         Some(Wire::Raid(raid)) => match named(raid.target, place)? {

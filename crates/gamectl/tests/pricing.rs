@@ -29,6 +29,7 @@ use pharmakos_gateway::serve::InProcessSeats;
 use pharmakos_gateway::surface::Surface;
 use pharmakos_gateway::token::Subject;
 use pharmakos_operator::Easy;
+use pharmakos_proto::doctrine::SpireKind;
 use pharmakos_proto::gp::v1::Step;
 use pharmakos_proto::json::Json;
 use pharmakos_sim::rules::RulesTable;
@@ -173,7 +174,8 @@ fn easy_prices_every_step_it_composes_as_the_verifier_does() {
     }
     steps.extend([
         pharmakos_operator::steps::tap("b_00", "vent_40_40"),
-        pharmakos_operator::steps::spire("b_00"),
+        pharmakos_operator::steps::spire("b_00", SpireKind::Resonance),
+        pharmakos_operator::steps::spire("b_00", SpireKind::Sensor),
         pharmakos_operator::steps::sentry(
             "b_00",
             pharmakos_proto::json::read(
@@ -205,6 +207,7 @@ fn easy_prices_every_step_it_composes_as_the_verifier_does() {
         "add_generator",
         "deepen_core",
         "queue_spire",
+        "queue_sensor_spire",
         "stone",
         "survey_post",
         "place_power",

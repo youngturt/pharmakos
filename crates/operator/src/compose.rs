@@ -13,11 +13,14 @@
 //! the Survey post -- is scored in the same terms ([`crate::candidates`]) and
 //! funded in score order from **one** budget: the share, the treasury and the
 //! kW headroom (the forecast's supply less its draw; S3's `opr3`, fix pass 2,
-//! item 2). Two things are funded ahead of that ranking. The Resonance Spire
-//! is, as ruled, once the licence is held (S3's plan, decisions 6 and 13).
-//! And a doctrine's card outside a pool is funded where the card stands, so
-//! the Survey post, which every shipped doctrine plays as a card of its own
-//! before its pool, comes before the pool's goals (M7's `sense3-scouts`).
+//! item 2). A doctrine's card outside its pool is funded where the card
+//! stands, so a card before the pool is funded ahead of that ranking. Easy's
+//! Resonance Spire is, as ruled, once the licence is held (S3's plan,
+//! decisions 6 and 13); Raider's and Sapper's is their last card, after the
+//! pool. The Survey post is, in every shipped doctrine (M7's
+//! `sense3-scouts`). A Sensor Spire's card would be funded the same way (M7's
+//! `sense3-spire`; no shipped doctrine holds one, decisions-log item 383
+//! (13)).
 //! The guard post was funded ahead too, in the round after a Push in which
 //! the commander died (S2's plan, decision 35), until the defeat rule: a seat
 //! whose Keybearer dies plans no further round (decisions-log items 235 and
@@ -106,6 +109,7 @@
 //! No lookahead of any kind: a goal is inserted on its own estimate, and
 //! nothing asks what the match would do with it (AGENTS.md section 3 rule 2).
 
+use pharmakos_proto::doctrine::SpireKind;
 use pharmakos_proto::json::Json;
 
 use crate::candidates::{Candidate, Goal, NoVent, RaidTarget, core_threat, route_index, tap_step};
@@ -154,7 +158,7 @@ pub(crate) struct Authored {
     /// Which claim, by its place in the round's claims
     /// ([`crate::doctrine::Round::by`] names its card).
     pub(crate) claim: usize,
-    /// The kind of goal it serves, for a walk's step; none for the Spire's
+    /// The kind of goal it serves, for a walk's step; none for a Spire's
     /// and the Sentry's.
     pub(crate) kind: Option<GoalKind>,
     /// Why, in one sentence of English.
@@ -165,20 +169,22 @@ pub(crate) struct Authored {
 /// numbering of the round's claims.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 struct Bys {
-    spire: Option<usize>,
     sentry: Option<usize>,
     post: Option<usize>,
     house: Option<usize>,
 }
 
-/// The Resonance Spire Easy queues at its core (S3's plan, `opr3`; decisions
-/// 6 and 13): once its seat holds the licence, while no Spire of the seat's
-/// stands or is going up, and while the grid's headroom carries the Spire's
-/// draw. It is **funded ahead of the ranking** (module docs, "One ranking"):
-/// its price and draw come out of the budget before any ranked candidate's,
-/// and its time out of the hold.
+/// A Spire queued at the core, by the card that raises its kind (S3's plan,
+/// `opr3`, decisions 6 and 13; M7's `sense3-spire`): once the seat holds that
+/// Spire's licence, while no Spire of that kind of the seat's stands or is
+/// going up, and while the grid's headroom carries its draw. It is **funded
+/// where its card stands** (module docs, "One ranking"), Easy's ahead of the
+/// ranking: its price and draw come out of the budget before any later
+/// claim's, and its time out of the hold.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Spire {
+    /// Which Spire.
+    pub(crate) kind: SpireKind,
     /// The core's `b_NN`, where it is queued.
     pub(crate) core: String,
     /// Game milliseconds it costs the route: one more visit at the core, its
@@ -190,43 +196,70 @@ pub(crate) struct Spire {
     pub(crate) draw_kw: i64,
 }
 
-/// The Spire Easy would queue this round, or `None`: no licence, no core, a
-/// view that did not complete (so a Spire already queued could not be seen),
-/// a Spire of the seat's in view, or a core whose sphere is grown past the
-/// base (a finished Spire stands on it). The treasury and the kW budget are
-/// the composition's to weigh ([`compose`]).
+/// The Spires the round's claims would queue, in the claims' order.
+pub(crate) fn spires(situation: &Situation, tuning: &Tuning, claims: &[Claim]) -> Vec<Spire> {
+    claims
+        .iter()
+        .filter_map(|claim| match claim {
+            Claim::Spire(kind) => spire(situation, tuning, *kind),
+            Claim::Walk(_) | Claim::Sentry | Claim::House(_) => None,
+        })
+        .collect()
+}
+
+/// The Spire of `kind` a card would queue this round, or `None`: no licence
+/// for that kind, no core, a view that did not complete (so a Spire already
+/// queued could not be seen), or a Spire of that kind of the seat's in view.
+/// The Resonance Spire's finished work shows on the core too, whose sphere it
+/// grows, so a core past the base radius queues no second one; the Sensor
+/// Spire grows nothing and is not read there. The treasury and the kW budget
+/// are the composition's to weigh ([`compose`]).
 ///
-/// One Spire per beacon is the sim's rule (`spire_present`, and the
-/// verifier's E0513), and Easy queues one only at its core, so any Spire of
-/// the seat's is the core's.
-pub(crate) fn spire(situation: &Situation, tuning: &Tuning) -> Option<Spire> {
-    if !situation.holds(pharmakos_proto::doctrine::Licence::ResonanceSpire)
+/// One Resonance Spire per beacon is the sim's rule (`spire_present`, and the
+/// verifier's E0513), and the operator queues one only at its core, so any of
+/// the seat's is the core's. A Sensor Spire has no such rule; its play raises
+/// one while none stands, as the schema says (`raise_sensor_spire`).
+fn spire(situation: &Situation, tuning: &Tuning, kind: SpireKind) -> Option<Spire> {
+    if !situation.holds(kind.licence())
         || !situation.view_complete()
-        || situation.own_spire_seen()
+        || situation.own_spire_seen(kind)
     {
         return None;
     }
     let core = situation.core()?;
-    if core.sphere_radius_voxels? != tuning.sphere_radius_voxels {
+    let grown = match kind {
+        SpireKind::Resonance => core.sphere_radius_voxels? != tuning.sphere_radius_voxels,
+        SpireKind::Sensor => false,
+    };
+    if grown {
         return None;
     }
+    let row = tuning.spire(kind);
     Some(Spire {
+        kind,
         core: core.id.clone(),
-        time_ms: crate::price::step_ms(&spire_step(&core.id), tuning)?,
-        cost_dollars: tuning.spire_cost_dollars,
-        draw_kw: tuning.spire_draw_kw,
+        time_ms: crate::price::step_ms(&spire_step(&core.id, kind), tuning)?,
+        cost_dollars: row.cost_dollars,
+        draw_kw: row.draw_kw,
     })
 }
 
-/// The label of the Spire's step ([`spire_step`]).
-const SPIRE_LABEL: &str = "queue_spire";
+/// The label of a Spire's step ([`spire_step`]), one a kind: a draft finds
+/// its parts by label.
+const fn spire_label(kind: SpireKind) -> &'static str {
+    match kind {
+        SpireKind::Resonance => "queue_spire",
+        SpireKind::Sensor => "queue_sensor_spire",
+    }
+}
 
-/// The step that queues the Resonance Spire at the core: one
+/// The step that queues a Spire of `kind` at the core: one
 /// `queue_structure` row, skipped rather than retried if it fails (the
-/// licence voided, the core gone, a Spire already going up).
-pub(crate) fn spire_step(core: &str) -> Json {
+/// licence voided, the core gone, no free column in its sphere, a Resonance
+/// Spire already going up).
+pub(crate) fn spire_step(core: &str, kind: SpireKind) -> Json {
     object(vec![
-        ("label", string(SPIRE_LABEL)),
+        ("label", string(spire_label(kind))),
         (
             "interface",
             object(vec![
@@ -235,7 +268,7 @@ pub(crate) fn spire_step(core: &str) -> Json {
                     "rows",
                     Json::Array(vec![object(vec![(
                         "queue_structure",
-                        object(vec![("blueprint_id", string("resonance_spire"))]),
+                        object(vec![("blueprint_id", string(kind.blueprint()))]),
                     )])]),
                 ),
             ]),
@@ -244,17 +277,21 @@ pub(crate) fn spire_step(core: &str) -> Json {
     ])
 }
 
-/// Why the Spire is queued.
+/// Why a Spire is queued.
 ///
 /// PLACEHOLDER: the wording is the operator's, in English, until the one string table exists — owner, S6
-pub(crate) fn spire_why(spire: &Spire, tuning: &Tuning, alone: bool) -> String {
+fn spire_why(spire: &Spire, alone: bool) -> String {
     format!(
-        "{} a Resonance Spire at the core {}, which your licence allows, for $ {} and {} kW \
+        "{} a {} at the core {}, which your licence allows, for $ {} and {} kW \
          of draw once it stands.",
         if alone { "Queue" } else { "Then queue" },
+        match spire.kind {
+            SpireKind::Resonance => "Resonance Spire",
+            SpireKind::Sensor => "Sensor Spire",
+        },
         spire.core,
         spire.cost_dollars,
-        tuning.spire_draw_kw
+        spire.draw_kw
     )
 }
 
@@ -364,12 +401,19 @@ impl<'a> Post<'a> {
     }
 }
 
+/// A Spire the round funds, with the claim it came from.
+#[derive(Clone, Copy)]
+struct Queued<'a> {
+    spire: &'a Spire,
+    claim: usize,
+}
+
 /// What one round funds.
 struct Funded<'a> {
     /// The post in front of the template's steps, if one is funded.
     post: Option<Post<'a>>,
-    /// The Spire queued at the core, if it is funded.
-    spire: Option<&'a Spire>,
+    /// The Spires queued at the core, in the claims' order: one of a kind.
+    spires: Vec<Queued<'a>>,
     /// The Sentry raised at the core, if it is funded: last, from what the
     /// rest leave ([`crate::sentry`]).
     sentry: Option<&'a Sentry>,
@@ -377,7 +421,7 @@ struct Funded<'a> {
     goals: Vec<Candidate>,
     /// The claim each of `goals` came from, in their order.
     goal_by: Vec<usize>,
-    /// The claims the post, the Spire and the Sentry came from.
+    /// The claims the post, the Sentry and the House came from.
     by: Bys,
 }
 
@@ -404,7 +448,7 @@ pub(crate) fn fundable(
                 declared,
                 std::slice::from_ref(*candidate),
                 &[Claim::Walk(EVERY_KIND)],
-                (None, None, None),
+                (&[], None, None),
                 fill,
             )
             .is_some_and(|funded| funded.post.is_some() || !funded.goals.is_empty())
@@ -413,9 +457,9 @@ pub(crate) fn fundable(
 }
 
 /// What the round adds beside its walks, each composed before it is funded:
-/// the Spire, the Sentry and the House (M5's `study3`).
+/// the Spires ([`spires`]), the Sentry and the House (M5's `study3`).
 pub(crate) type Additions<'a> = (
-    Option<&'a Spire>,
+    &'a [Spire],
     Option<&'a Sentry>,
     Option<&'a crate::house::House>,
 );
@@ -429,11 +473,11 @@ pub(crate) const EVERY_KIND: Walk = Walk {
 };
 
 /// Fund the round from one budget (module docs, "One ranking"), claim by
-/// claim in the doctrine's order ([`crate::doctrine::Round`]): the Spire
+/// claim in the doctrine's order ([`crate::doctrine::Round`]): each Spire
 /// where its card stands, each walk's top-k in rank order, its unwalked
 /// places cut again once it funds something, and the Sentry where its card
 /// stands, and the round's House where the card on its line stands (M5's
-/// `study3`). Easy's doctrine claims the Spire, the Survey post, one walk
+/// `study3`). Easy's doctrine claims the Resonance Spire, the Survey post, one walk
 /// over every other kind, the Sentry and its House, in that order. `None`
 /// when the headroom does not fit the arithmetic.
 fn fund<'a>(
@@ -442,7 +486,7 @@ fn fund<'a>(
     declared: &[Declared],
     evaluated: &'a [Candidate],
     claims: &[Claim],
-    (spire, sentry, house): Additions<'a>,
+    (spires, sentry, house): Additions<'a>,
     fill: i64,
 ) -> Option<Funded<'a>> {
     let defend = declared_template(declared, DEFEND_THE_CORE).is_some();
@@ -456,7 +500,7 @@ fn fund<'a>(
     };
     let mut funded = Funded {
         post: None,
-        spire: None,
+        spires: Vec::new(),
         sentry: None,
         goals: Vec::new(),
         goal_by: Vec::new(),
@@ -477,12 +521,15 @@ fn fund<'a>(
             // Its step is at the core the route opens at, so a seat shown no
             // core queues no Spire; its time comes out of the hold, as the
             // core's step's does, rather than the share.
-            Claim::Spire => {
-                funded.spire = spire
-                    .filter(|spire| core == Some(spire.core.as_str()))
-                    .filter(|spire| purse.spend(0, spire.cost_dollars, spire.draw_kw));
-                if funded.spire.is_some() {
-                    funded.by.spire = Some(index);
+            Claim::Spire(kind) => {
+                if let Some(spire) = spires.iter().find(|spire| spire.kind == *kind)
+                    && core == Some(spire.core.as_str())
+                    && purse.spend(0, spire.cost_dollars, spire.draw_kw)
+                {
+                    funded.spires.push(Queued {
+                        spire,
+                        claim: index,
+                    });
                 }
             }
             Claim::Walk(walk) => walk_claim(
@@ -774,24 +821,22 @@ const fn walk_of(post: Option<Post<'_>>) -> i64 {
 }
 
 /// What the hold gives up for what stands in front of the template's steps:
-/// the core's step, the walk to the core, the Spire's step, the Sentry's and
-/// the post's;
-/// `None` when the seat is shown a core but no candidate gave the walk to it.
+/// the core's step, the walk to the core, the Spires' steps, the Sentry's and
+/// the post's; `None` when the seat is shown a core but no candidate gave the walk to it.
 fn held_back(
     tuning: &Tuning,
     core: Option<&str>,
     lead: Option<i64>,
-    spire: Option<&Spire>,
+    spires: &[Queued<'_>],
     sentry: Option<&Sentry>,
     post: Option<Post<'_>>,
 ) -> Option<i64> {
     let (Some(core), Some(lead)) = (core, lead) else {
         return core.is_none().then_some(0);
     };
-    let spire_ms = match spire {
-        Some(spire) => spire.time_ms,
-        None => 0,
-    };
+    let spires_ms = spires
+        .iter()
+        .try_fold(0_i64, |all, queued| all.checked_add(queued.spire.time_ms))?;
     let post_ms = match post {
         Some(post) => post.candidate().time_ms,
         None => 0,
@@ -802,12 +847,12 @@ fn held_back(
     };
     crate::price::step_ms(&deepen_core(core), tuning)?
         .checked_add(lead)?
-        .checked_add(spire_ms)?
+        .checked_add(spires_ms)?
         .checked_add(sentry_ms)?
         .checked_add(post_ms)
 }
 
-/// Compose the round from every evaluated candidate and the Spire, or `None`
+/// Compose the round from every evaluated candidate and the Spires, or `None`
 /// when nothing is funded (module docs, "One ranking").
 pub(crate) fn compose(
     situation: &Situation,
@@ -821,7 +866,7 @@ pub(crate) fn compose(
     let core = situation.core().map(|core| core.id.clone());
     let Funded {
         post,
-        spire,
+        spires,
         sentry,
         goals,
         goal_by,
@@ -837,12 +882,12 @@ pub(crate) fn compose(
         .map(|candidate| candidate.lead_ms)
         .max();
     // The core's step goes in at route 0 as the patch's last operation, the
-    // Sentry's just before it, the Spire's before that and the post's before
+    // Sentry's just before it, the Spires' before that and the post's before
     // that, so every pointer above them is the template's; the removals are
     // applied to the patched text, where each step stands one further on for
     // each of them.
     let core_shift = usize::from(core.is_some())
-        .checked_add(usize::from(spire.is_some()))?
+        .checked_add(spires.len())?
         .checked_add(usize::from(sentry.is_some()))?;
     let post_step = match post {
         Some(post) => Some(post_step(situation, tuning, declared, post)?),
@@ -854,7 +899,7 @@ pub(crate) fn compose(
                 let template = declared_template(declared, first.goal.template())?;
                 let filled = Fill {
                     share_ms: fill,
-                    held_back: held_back(tuning, core.as_deref(), lead, spire, sentry, post)?,
+                    held_back: held_back(tuning, core.as_deref(), lead, &spires, sentry, post)?,
                     shift: core_shift.checked_add(usize::from(post.is_some()))?,
                     lead_back: lead_back(declared, &template.template_id, walk_of(post))?,
                 };
@@ -867,7 +912,7 @@ pub(crate) fn compose(
                 let goals = vec![guard.clone()];
                 let filled = Fill {
                     share_ms: fill,
-                    held_back: held_back(tuning, core.as_deref(), lead, spire, sentry, None)?,
+                    held_back: held_back(tuning, core.as_deref(), lead, &spires, sentry, None)?,
                     shift: core_shift,
                     lead_back: lead_back(declared, &template.template_id, 0)?,
                 };
@@ -887,7 +932,7 @@ pub(crate) fn compose(
                 return additions_alone(
                     situation,
                     tuning,
-                    (spire, sentry, survey),
+                    (&spires, sentry, survey),
                     by,
                     core.as_deref()?,
                     declared,
@@ -896,7 +941,7 @@ pub(crate) fn compose(
         };
     let template_id = goals.first()?.goal.template();
     let posted = front.as_ref().map(|(post, _)| *post);
-    let why = round_why(situation, tuning, &goals, posted, spire, sentry, fill)?;
+    let why = round_why(situation, tuning, &goals, posted, &spires, sentry, fill)?;
     let mut authored = goals_authored(&goals, &labels, &goal_by, fill);
     authored.extend(
         front
@@ -904,14 +949,14 @@ pub(crate) fn compose(
             .zip(by.post)
             .and_then(|((post, step), claim)| post_authored(post, step, claim, tuning, fill)),
     );
-    authored.extend(spire_authored(spire, by, tuning));
+    authored.extend(spires.iter().map(spire_authored));
     authored.extend(sentry_authored(sentry, by));
     patch.push(note_op(template, &with_seed(situation, &why)));
     front_steps(
         &mut patch,
         &mut removals,
         front,
-        spire,
+        &spires,
         sentry,
         core.as_deref(),
         core_shift,
@@ -984,14 +1029,14 @@ fn post_authored(
     })
 }
 
-/// The Spire's step, when a claim funded it.
-fn spire_authored(spire: Option<&Spire>, by: Bys, tuning: &Tuning) -> Option<Authored> {
-    Some(Authored {
-        label: String::from(SPIRE_LABEL),
-        claim: by.spire?,
+/// A funded Spire's step, as its claim wrote it.
+fn spire_authored(queued: &Queued<'_>) -> Authored {
+    Authored {
+        label: String::from(spire_label(queued.spire.kind)),
+        claim: queued.claim,
         kind: None,
-        line: spire_why(spire?, tuning, true),
-    })
+        line: spire_why(queued.spire, true),
+    }
 }
 
 /// The Sentry's step, when a claim funded it and the step carries a label,
@@ -1009,13 +1054,14 @@ fn sentry_authored(sentry: Option<&Sentry>, by: Bys) -> Option<Authored> {
 /// The steps in front of the template's, put in at route 0 one after another
 /// so each lands ahead of the last: the post's (with, for the guard, the
 /// removal that takes it out, last of all: the repair of last resort removes
-/// the goals inserted after the first before the guard), the Spire's, the
-/// Sentry's and the core's.
+/// the goals inserted after the first before the guard), the Spires', the
+/// last one's first so they stand in their claims' order, the Sentry's and
+/// the core's.
 fn front_steps(
     patch: &mut Vec<Json>,
     removals: &mut Vec<Vec<Json>>,
     front: Option<(Post<'_>, Json)>,
-    spire: Option<&Spire>,
+    spires: &[Queued<'_>],
     sentry: Option<&Sentry>,
     core: Option<&str>,
     core_shift: usize,
@@ -1034,8 +1080,8 @@ fn front_steps(
             );
         }
     }
-    if let Some(spire) = spire {
-        front_step(spire_step(&spire.core));
+    for queued in spires.iter().rev() {
+        front_step(spire_step(&queued.spire.core, queued.spire.kind));
     }
     if let Some(sentry) = sentry {
         front_step(sentry.step.clone());
@@ -1126,22 +1172,23 @@ fn survey_why(survey: &Candidate, tuning: &Tuning, fill: i64) -> String {
     )
 }
 
-/// A round whose only additions are the Spire and the Survey post, with no
-/// goal and no guard: the Safe Playbook template, its route filled with the
-/// template's own walk to safety, the core's dig depth, the Spire's step and
-/// the Survey post's, and its note Easy's. The safe playbook itself never
-/// adds either (spec section 14: it "leaves configurations untouched", never
-/// places, and a person's timeout must not spend their $), so this is Easy's
-/// own plan on that template's frame, submitted and reported as its own.
+/// A round whose only additions are the Spires, the Sentry and the Survey
+/// post, with no goal and no guard: the Safe Playbook template, its route
+/// filled with the template's own walk to safety, the core's dig depth, the
+/// Spires' steps, the Sentry's and the Survey post's, and its note Easy's.
+/// The safe playbook itself never adds any of them (spec section 14: it
+/// "leaves configurations untouched", never places, and a person's timeout
+/// must not spend their $), so this is Easy's own plan on that template's
+/// frame, submitted and reported as its own.
 fn additions_alone(
     situation: &Situation,
     tuning: &Tuning,
-    (spire, sentry, survey): (Option<&Spire>, Option<&Sentry>, Option<(&Candidate, &Json)>),
+    (spires, sentry, survey): (&[Queued<'_>], Option<&Sentry>, Option<(&Candidate, &Json)>),
     by: Bys,
     core: &str,
     declared: &[Declared],
 ) -> Option<Composed> {
-    if spire.is_none() && sentry.is_none() && survey.is_none() {
+    if spires.is_empty() && sentry.is_none() && survey.is_none() {
         return None;
     }
     let template = declared
@@ -1152,7 +1199,7 @@ fn additions_alone(
         return None;
     };
     let fill = fill_ms(situation)?;
-    let mut authored: Vec<Authored> = spire_authored(spire, by, tuning).into_iter().collect();
+    let mut authored: Vec<Authored> = spires.iter().map(spire_authored).collect();
     authored.extend(sentry_authored(sentry, by));
     if let (Some((survey, step)), Some(claim)) = (survey, by.post) {
         authored.extend(post_authored(
@@ -1166,9 +1213,9 @@ fn additions_alone(
     let mut route = vec![own.first()?.clone(), deepen_core(core)];
     let mut sentry_step = None;
     let mut why: Vec<String> = Vec::new();
-    if let Some(spire) = spire {
-        route.push(spire_step(&spire.core));
-        why.push(spire_why(spire, tuning, true));
+    for Queued { spire, .. } in spires {
+        why.push(spire_why(spire, why.is_empty()));
+        route.push(spire_step(&spire.core, spire.kind));
     }
     if let Some(sentry) = sentry {
         sentry_step = Some(format!("/declarative/route/{}", route.len()));
@@ -1320,14 +1367,14 @@ pub(crate) fn step_for(
 }
 
 /// Why the round is composed as it is: its first goal, counting the rest; the
-/// guard post beside them and its reason; the Spire; the Sentry; the Survey
+/// guard post beside them and its reason; the Spires; the Sentry; the Survey
 /// post. `None` with no goal.
 fn round_why(
     situation: &Situation,
     tuning: &Tuning,
     goals: &[Candidate],
     post: Option<Post<'_>>,
-    spire: Option<&Spire>,
+    spires: &[Queued<'_>],
     sentry: Option<&Sentry>,
     fill: i64,
 ) -> Option<String> {
@@ -1343,8 +1390,8 @@ fn round_why(
     if guard.is_some() || first.goal.template() == DEFEND_THE_CORE {
         why = format!("{why} {}", guard_reason(situation, tuning));
     }
-    if let Some(spire) = spire {
-        why = format!("{why} {}", spire_why(spire, tuning, false));
+    for queued in spires {
+        why = format!("{why} {}", spire_why(queued.spire, false));
     }
     if let Some(sentry) = sentry {
         why = format!("{why} {}", sentry_why(sentry));
@@ -1885,7 +1932,7 @@ mod tests {
     fn nothing<'a>() -> Funded<'a> {
         Funded {
             post: None,
-            spire: None,
+            spires: Vec::new(),
             sentry: None,
             goals: Vec::new(),
             goal_by: Vec::new(),
@@ -1959,7 +2006,7 @@ mod tests {
         };
         let named = Funded {
             post: None,
-            spire: None,
+            spires: Vec::new(),
             sentry: None,
             goals: vec![candidate(13, mine_on_it, 1_000, 0)],
             goal_by: Vec::new(),
@@ -1989,7 +2036,7 @@ mod tests {
         let far = candidate(5, stone("seam_5_5"), 1_000, 0);
         let funded = Funded {
             post: Some(Post::Guard(&post)),
-            spire: None,
+            spires: Vec::new(),
             sentry: None,
             goals: vec![first, far],
             goal_by: Vec::new(),

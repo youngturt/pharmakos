@@ -44,7 +44,7 @@ use pharmakos_operator::{
     NetworkRound, OverTraffic, PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread,
     StoodDown, StripRound, Submitted, SuretyRound, TapsUnread, Unarmed, Undrafted, Warning,
 };
-use pharmakos_proto::doctrine::{Gun, Line};
+use pharmakos_proto::doctrine::{Gun, Line, SpireKind};
 use pharmakos_proto::json::{Json, read, write};
 
 // ---------------------------------------------------------------------------
@@ -4136,6 +4136,372 @@ fn the_spire_is_never_in_the_safe_playbook_or_a_suggestion() {
 }
 
 // ---------------------------------------------------------------------------
+// The Sensor Spire (M7's `sense3-spire`)
+// ---------------------------------------------------------------------------
+
+/// The briefing's spelling of the Sensor Spire's licence.
+const SENSOR_LICENCE: &str = "sensor_spire";
+
+/// A card that raises each Spire, read always.
+const RESONANCE_CARD: &str =
+    r#"{"label": "reach", "when": {"always": {}}, "play": {"raise_spire": {}}}"#;
+const SENSOR_CARD: &str =
+    r#"{"label": "eyes", "when": {"always": {}}, "play": {"raise_sensor_spire": {}}}"#;
+
+/// A seat with nothing to place, the money and the headroom for both Spires
+/// exactly, and the licences held.
+fn at_the_price_of_both(licences: &[&'static str]) -> Script {
+    let mut world = Script::new(0);
+    world.licences = licences.to_vec();
+    world.treasury = 240;
+    world.supply = 10;
+    world.draw = 4;
+    world
+}
+
+/// A structure of `owner`'s beside the core.
+fn beside_the_core(owner: u8, subtype: &'static str) -> Entity {
+    Entity {
+        id: format!("s_{owner}_{subtype}"),
+        kind: "structure",
+        subtype,
+        owner,
+        at: [34, 32, GROUND],
+    }
+}
+
+/// The Spires a round queued, by blueprint, in the order its route visits
+/// them: the route written whole, or the steps put in front of a template's,
+/// each at route 0, so the last put in stands first.
+fn spires_queued(transcript: &[String]) -> Vec<String> {
+    if !transcript
+        .iter()
+        .any(|line| line.contains("queue_structure"))
+    {
+        return Vec::new();
+    }
+    let ops = composing_ops(transcript);
+    let steps: Vec<Json> = match op_value(&ops, "replace", "/declarative/route") {
+        Some(Json::Array(steps)) => steps,
+        _ => ops
+            .iter()
+            .rev()
+            .filter(|op| op.get("path").and_then(text) == Some("/declarative/route/0"))
+            .filter_map(|op| op.get("value").cloned())
+            .collect(),
+    };
+    steps
+        .iter()
+        .filter_map(|step| step.get("interface")?.get("rows"))
+        .filter_map(|rows| match rows {
+            Json::Array(rows) => rows.first(),
+            _ => None,
+        })
+        .filter_map(|row| row.get("queue_structure")?.get("blueprint_id"))
+        .filter_map(text)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A doctrine with the card, a seat with the licence, the money and the
+/// headroom: the Sensor Spire is queued at the core once, by one
+/// `queue_structure` row in an `interface` step of its own right after the
+/// core's dig depth, and the round is the seat's own and says why. Beside a
+/// goal it stands in front of the template's steps, and alone it fills the
+/// Safe Playbook template's frame.
+#[test]
+fn a_doctrine_with_the_card_raises_the_sensor_spire() {
+    let (script, played) = play_arm(
+        at_the_price_of_both(&[SENSOR_LICENCE]),
+        doctrine_of(SENSOR_CARD),
+    );
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    let ops = composing_ops(&script.transcript);
+    let Some(Json::Array(steps)) = op_value(&ops, "replace", "/declarative/route") else {
+        panic!("the route filled: {ops:#?}");
+    };
+    let labels: Vec<&str> = steps
+        .iter()
+        .filter_map(|step| step.get("label").and_then(text))
+        .collect();
+    assert_eq!(labels, ["to_safety", "deepen_core", "queue_sensor_spire"]);
+    let step = compact(steps.last().unwrap());
+    assert!(
+        step.contains(r#""beacon": { "beacon_id": "b_00" }"#)
+            && step.contains(r#""queue_structure": { "blueprint_id": "sensor_spire" }"#)
+            && step.contains(r#""on_fail": { "action": "SKIP" }"#),
+        "{step}"
+    );
+    let price = rules_row(&["structures", "sensor_spire", "cost_dollars"]);
+    let draw = rules_row(&["structures", "sensor_spire", "draw_kw"]);
+    assert!(
+        played.why.contains(&format!(
+            "Queue a Sensor Spire at the core b_00, which your licence allows, for $ {price} \
+             and {draw} kW of draw once it stands."
+        )),
+        "{}",
+        played.why
+    );
+
+    let mut rich = two_rich_seams();
+    rich.licences = vec![SENSOR_LICENCE];
+    let cards = format!(
+        r#"{SENSOR_CARD}, {{"when": {{"always": {{}}}}, "play": {{"cover_seam": {{"choose": {{"kind": "NEAREST"}}}}}}}}"#
+    );
+    let (script, played) = play_arm(rich, doctrine_of(&cards));
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    let ops = composing_ops(&script.transcript);
+    let front: Vec<&str> = ops
+        .iter()
+        .rev()
+        .filter(|op| op.get("path").and_then(text) == Some("/declarative/route/0"))
+        .filter_map(|op| op.get("value")?.get("label").and_then(text))
+        .collect();
+    assert_eq!(front, ["deepen_core", "queue_sensor_spire"]);
+    assert!(
+        played
+            .why
+            .contains("Then queue a Sensor Spire at the core b_00"),
+        "{}",
+        played.why
+    );
+}
+
+/// One case of [`one_spire_does_not_stop_the_other`].
+struct SpireCase {
+    what: &'static str,
+    licences: &'static [&'static str],
+    /// Each Spire in view, with the seat that owns it.
+    standing: &'static [(u8, &'static str)],
+    /// Whether the core's sphere is one a finished Resonance Spire has grown.
+    grown: bool,
+    /// The blueprints queued, the Resonance Spire's first.
+    queued: &'static [&'static str],
+}
+
+/// Neither Spire stands in for the other: not as a structure of the seat's,
+/// nor as a licence, nor as a grown core, which is the Resonance Spire's mark
+/// alone. A round raises whichever is missing, both when both are, in the
+/// cards' order; and another seat's Spires count for neither.
+#[test]
+fn one_spire_does_not_stop_the_other() {
+    const BOTH: &[&str] = &[SPIRE_LICENCE, SENSOR_LICENCE];
+    const RESONANCE: &str = "resonance_spire";
+    const SENSOR: &str = "sensor_spire";
+    let neither = SpireCase {
+        what: "neither stands",
+        licences: BOTH,
+        standing: &[],
+        grown: false,
+        queued: &[RESONANCE, SENSOR],
+    };
+    let cases = [
+        SpireCase {
+            what: "a Resonance Spire going up",
+            standing: &[(0, RESONANCE)],
+            queued: &[SENSOR],
+            ..neither
+        },
+        SpireCase {
+            what: "a Resonance Spire finished",
+            standing: &[(0, RESONANCE)],
+            grown: true,
+            queued: &[SENSOR],
+            ..neither
+        },
+        SpireCase {
+            what: "a grown core alone",
+            grown: true,
+            queued: &[SENSOR],
+            ..neither
+        },
+        SpireCase {
+            what: "a Sensor Spire",
+            standing: &[(0, SENSOR)],
+            queued: &[RESONANCE],
+            ..neither
+        },
+        SpireCase {
+            what: "both stand",
+            standing: &[(0, RESONANCE), (0, SENSOR)],
+            grown: true,
+            queued: &[],
+            ..neither
+        },
+        SpireCase {
+            what: "an enemy's of each",
+            standing: &[(1, RESONANCE), (1, SENSOR)],
+            ..neither
+        },
+        SpireCase {
+            what: "the Resonance Spire's licence alone",
+            licences: &[SPIRE_LICENCE],
+            queued: &[RESONANCE],
+            ..neither
+        },
+        SpireCase {
+            what: "the Sensor Spire's licence alone",
+            licences: &[SENSOR_LICENCE],
+            queued: &[SENSOR],
+            ..neither
+        },
+        neither,
+    ];
+    for case in cases {
+        let what = case.what;
+        for (first, second) in [(RESONANCE_CARD, SENSOR_CARD), (SENSOR_CARD, RESONANCE_CARD)] {
+            let mut world = at_the_price_of_both(case.licences);
+            for (owner, subtype) in case.standing {
+                world.entities.push(beside_the_core(*owner, subtype));
+            }
+            if case.grown {
+                world.radii.insert(String::from("b_00"), 36);
+            }
+            let (script, played) = play_arm(world, doctrine_of(&format!("{first}, {second}")));
+            let mut wanted = case.queued.to_vec();
+            if first == SENSOR_CARD {
+                wanted.reverse();
+            }
+            assert_eq!(spires_queued(&script.transcript), wanted, "{what}");
+            let own = if wanted.is_empty() {
+                Submitted::Safe
+            } else {
+                Submitted::Own
+            };
+            assert_eq!(played.submitted, own, "{what}: {}", played.why);
+        }
+    }
+}
+
+/// The play files nothing the Ledger would refuse or the match could not
+/// carry: no licence, one standing or going up, a view that could not show
+/// one, no core to stand it at, and a treasury or a headroom one short. At the
+/// price and the draw exactly it is queued.
+#[test]
+fn the_sensor_spire_is_queued_only_when_it_can_be() {
+    let world = || {
+        let mut world = at_the_price_of_both(&[SENSOR_LICENCE]);
+        world.treasury = rules_row(&["structures", "sensor_spire", "cost_dollars"]);
+        world.supply = world.draw + rules_row(&["structures", "sensor_spire", "draw_kw"]);
+        world
+    };
+    let (script, _) = play_arm(world(), doctrine_of(SENSOR_CARD));
+    assert_eq!(spires_queued(&script.transcript), ["sensor_spire"]);
+    let changed = |change: fn(&mut Script)| {
+        let mut world = world();
+        change(&mut world);
+        world
+    };
+    for (what, world) in [
+        ("no licence", changed(|w| w.licences.clear())),
+        (
+            "one standing",
+            changed(|w| w.entities.push(beside_the_core(0, "sensor_spire"))),
+        ),
+        (
+            "a view not whole",
+            changed(|w| w.paging = Paging::ViewNeverComplete),
+        ),
+        ("no core", changed(|w| w.beacons.clear())),
+        ("a dollar short", changed(|w| w.treasury -= 1)),
+        ("a kilowatt short", changed(|w| w.supply -= 1)),
+    ] {
+        let (script, played) = play_arm(world, doctrine_of(SENSOR_CARD));
+        assert!(
+            !script
+                .transcript
+                .iter()
+                .any(|line| line.contains("queue_structure")),
+            "{what}: {:#?}",
+            script.transcript
+        );
+        assert_ne!(played.submitted, Submitted::Own, "{what}");
+    }
+}
+
+/// Two Spires in one round spend from one purse: with a dollar or a kilowatt
+/// short of both, the card that stands first has its own and the other waits.
+#[test]
+fn both_spires_are_paid_from_one_purse() {
+    let mut poor = at_the_price_of_both(&[SPIRE_LICENCE, SENSOR_LICENCE]);
+    poor.treasury -= 1;
+    let mut dim = at_the_price_of_both(&[SPIRE_LICENCE, SENSOR_LICENCE]);
+    dim.supply -= 1;
+    for (what, world) in [("$", poor), ("kW", dim)] {
+        for (first, second, queued) in [
+            (RESONANCE_CARD, SENSOR_CARD, "resonance_spire"),
+            (SENSOR_CARD, RESONANCE_CARD, "sensor_spire"),
+        ] {
+            let steward = doctrine_of(&format!("{first}, {second}"));
+            let (script, _) = play_arm(world.clone(), steward);
+            assert_eq!(spires_queued(&script.transcript), [queued], "{what}");
+        }
+    }
+}
+
+/// Each Spire in front of the template's steps shifts them by one more, so
+/// the repair of last resort still takes out the second goal's step.
+#[test]
+fn a_repair_removes_the_right_step_behind_both_spires() {
+    let cards = format!(
+        r#"{RESONANCE_CARD}, {SENSOR_CARD}, {{"when": {{"always": {{}}}}, "pool": {{"order": "BEST_WORTH_FOR_TIME",
+             "cards": [{{"when": {{"always": {{}}}}, "play": {{"cover_seam": {{}}}}}}]}}}}"#
+    );
+    for (licences, step) in [
+        (Vec::new(), 2),
+        (vec![SENSOR_LICENCE], 3),
+        (vec![SPIRE_LICENCE, SENSOR_LICENCE], 4),
+    ] {
+        let mut world = two_rich_seams();
+        world.verify = Verify::NeverUnfixed;
+        world.treasury = 1_000;
+        world.licences = licences;
+        let (script, _) = play_arm(world, doctrine_of(&cards));
+        let removal = script
+            .transcript
+            .iter()
+            .filter_map(|line| line.strip_prefix("patch_plan "))
+            .nth(1)
+            .and_then(|params| read(params).ok())
+            .and_then(|params| params.get("json_patch").and_then(text).map(str::to_owned))
+            .expect("a second patch: the removal");
+        assert_eq!(
+            removal,
+            format!(r#"[{{"op":"remove","path":"/declarative/route/{step}"}}]"#)
+        );
+    }
+}
+
+/// No shipped doctrine holds the card (decisions-log item 383 (13)), so for
+/// Easy and every committed doctrine the Sensor Spire's licence changes no
+/// call of a round, its seals among them, and an earned Resonance Spire is
+/// still raised by its own card.
+#[test]
+fn easy_and_the_library_play_as_before() {
+    for file in SHIPPED_DOCTRINES {
+        let doctrine = doctrine_file(&library().join("..").join(file));
+        let steward = || Steward::of(&doctrine).expect("the doctrine is checked");
+        let plays = |licences: Vec<&'static str>| {
+            let mut world = licensed();
+            world.licences = licences;
+            play_arm(world, steward()).0.transcript
+        };
+        let before = plays(vec![SPIRE_LICENCE]);
+        assert_eq!(plays(vec![SPIRE_LICENCE, SENSOR_LICENCE]), before, "{file}");
+        assert_eq!(plays(vec![SENSOR_LICENCE]), plays(Vec::new()), "{file}");
+        assert!(
+            !before.iter().any(|line| line.contains("sensor_spire")),
+            "{file}"
+        );
+        assert_eq!(
+            spires_queued(&before),
+            ["resonance_spire"],
+            "{file}: its own Spire is raised"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Stepping stones (S3's `opr3`; the register's S5-04)
 // ---------------------------------------------------------------------------
 
@@ -5267,7 +5633,10 @@ fn the_spire_takes_its_priced_time_out_of_the_hold() {
     let with_spire = hold_of(licensed);
     let easy = Easy::new(&rules_json()).expect("the rules text reads");
     let spire = easy
-        .on_site_ms(&pharmakos_operator::steps::spire("b_00"))
+        .on_site_ms(&pharmakos_operator::steps::spire(
+            "b_00",
+            SpireKind::Resonance,
+        ))
         .expect("the Spire's step prices");
     assert!(spire > 0);
     assert_eq!(
@@ -5275,6 +5644,61 @@ fn the_spire_takes_its_priced_time_out_of_the_hold() {
         spire,
         "{unlicensed} and {with_spire}"
     );
+}
+
+/// Beside a goal, both Spires' steps stand in front of the template's in their
+/// cards' order, so the first card's is paid first in the Push; and both take
+/// their time out of the hold, each step's own price.
+#[test]
+fn both_spires_stand_in_their_cards_order_and_take_their_time_out_of_the_hold() {
+    let hold_with = |first: &str, second: &str, licences: Vec<&'static str>, queued: &[&str]| {
+        let cards = format!(
+            r#"{first}, {second},
+               {{"when": {{"always": {{}}}}, "play": {{"cover_vent": {{"choose": {{"kind": "NEAREST"}}}}}}}}"#
+        );
+        let mut world = Script::busy(0);
+        world.treasury = 10_000;
+        world.licences = licences;
+        let (script, played) = play_arm(world, doctrine_of(&cards));
+        assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+        assert_eq!(spires_queued(&script.transcript), queued);
+        match op_value(
+            &composing_ops(&script.transcript),
+            "replace",
+            "/declarative/route/1/hold/ms",
+        ) {
+            Some(Json::Number(ms)) => ms.parse::<i64>().expect("whole milliseconds"),
+            other => panic!("the hold, a number: {other:?}"),
+        }
+    };
+    let easy = Easy::new(&rules_json()).expect("the rules text reads");
+    let price = |kind| {
+        easy.on_site_ms(&pharmakos_operator::steps::spire("b_00", kind))
+            .expect("the Spire's step prices")
+    };
+    for (first, second, both) in [
+        (
+            RESONANCE_CARD,
+            SENSOR_CARD,
+            ["resonance_spire", "sensor_spire"],
+        ),
+        (
+            SENSOR_CARD,
+            RESONANCE_CARD,
+            ["sensor_spire", "resonance_spire"],
+        ),
+    ] {
+        let none = hold_with(first, second, Vec::new(), &[]);
+        let sensor = none - price(SpireKind::Sensor);
+        assert_eq!(
+            hold_with(first, second, vec![SENSOR_LICENCE], &["sensor_spire"]),
+            sensor
+        );
+        assert_eq!(
+            hold_with(first, second, vec![SPIRE_LICENCE, SENSOR_LICENCE], &both),
+            sensor - price(SpireKind::Resonance)
+        );
+    }
 }
 
 /// A begun chain whose stone no round's share carries is out of reach this

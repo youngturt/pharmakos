@@ -22,7 +22,7 @@
 
 use pharmakos_proto::doctrine::{
     Card, Checked, Choose, Compare, Entry, Goal, Grade, Gun, HouseSite, Licence, Line, Lone,
-    Member, Op, Place, Play, PoolOrder, Reading, ScanSite, card_name,
+    Member, Op, Place, Play, PoolOrder, Reading, ScanSite, SpireKind, card_name,
 };
 use pharmakos_proto::json::grammar::{Said, escaped};
 use pharmakos_proto::said;
@@ -157,7 +157,7 @@ fn card_row(card: &Card, off: bool) -> Row {
     let name_end = name.as_str().chars().count();
     let chooser = match card.play {
         Play::Lone(lone) => chosen(lone, name_end),
-        Play::Spire
+        Play::Spire(_)
         | Play::Sentry(_)
         | Play::Vouch
         | Play::Network
@@ -256,7 +256,8 @@ fn pool_words(order: PoolOrder) -> Said {
 /// A play outside a pool.
 fn play_words(play: &Play) -> Said {
     match play {
-        Play::Spire => Said::from(words::SPIRE),
+        Play::Spire(SpireKind::Resonance) => Said::from(words::SPIRE),
+        Play::Spire(SpireKind::Sensor) => Said::from(words::SENSOR_SPIRE),
         Play::Lone(lone) => lone_words(*lone),
         Play::Sentry(rotes) => sentry_words(rotes),
         Play::Vouch => Said::from(words::VOUCH),
@@ -603,6 +604,28 @@ mod tests {
                 "1, \"x\\\", \\\"y\\\\\": put the core and the Stake nearest it on your roll, \
                  joined by buried cable."
             ]
+        );
+    }
+
+    /// Each Spire's card names its Spire, and names no chooser (M7's
+    /// `sense3-spire`).
+    #[test]
+    fn each_spires_card_names_its_spire() {
+        let cards = r#"{"when": {"always": {}}, "play": {"raise_spire": {}}},
+                       {"label": "eyes", "when": {"licence_held": {"licence": "SENSOR_SPIRE"}},
+                        "play": {"raise_sensor_spire": {}}}"#;
+        assert_eq!(
+            sentences(cards),
+            [
+                "1: queue the Resonance Spire at the core.",
+                "2, \"eyes\": queue the Sensor Spire at the core, while you hold the Sensor \
+                 Spire's licence.",
+            ]
+        );
+        assert!(
+            rows(&checked(cards))
+                .iter()
+                .all(|row| row.chooser.is_none())
         );
     }
 

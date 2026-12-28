@@ -1048,6 +1048,8 @@ pub mod doctrine {
         "fund the cards below together, the one worth most for its time first";
     /// `raise_spire`.
     pub const SPIRE: &str = "queue the Resonance Spire at the core";
+    /// `raise_sensor_spire` (M7).
+    pub const SENSOR_SPIRE: &str = "queue the Sensor Spire at the core";
     /// `raise_sentry`, before its rotes.
     pub const SENTRY: &str = "raise a Sentry at the core";
     /// Between the Sentry and its rotes.

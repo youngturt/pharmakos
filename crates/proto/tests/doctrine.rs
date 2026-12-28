@@ -137,6 +137,13 @@ fn strip_card() -> StewardCard {
     ))
 }
 
+/// A `raise_sensor_spire` card (M7's `sense3-spire`).
+fn sensor_card() -> StewardCard {
+    play_card(steward_play::Play::RaiseSensorSpire(
+        steward_play::RaiseSensorSpire {},
+    ))
+}
+
 /// The judgement line, as the wire numbers it.
 fn judgement() -> i32 {
     pharmakos_proto::gp::v1::build_target::Line::Judgement.into()
@@ -594,6 +601,28 @@ fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
             DoctrineError::Twice(at(9, None)),
         ),
         (
+            "a second Sensor Spire",
+            |d| {
+                d.cards.push(sensor_card());
+                d.cards.push(sensor_card());
+            },
+            DoctrineError::Twice(at(10, None)),
+        ),
+        (
+            "a second Resonance Spire beside a Sensor Spire",
+            |d| {
+                d.cards.push(sensor_card());
+                let spire = d.cards[0].clone();
+                d.cards.push(spire);
+            },
+            DoctrineError::Twice(at(10, None)),
+        ),
+        (
+            "a Sensor Spire in a pool",
+            |d| pool(card(d, 2)).cards.push(sensor_card()),
+            DoctrineError::NotInAPool(at(3, Some(3))),
+        ),
+        (
             "a number no value names",
             |d| sentry(d).rotes[0].grade = 7,
             DoctrineError::UnknownValue(at(5, None), 7),
@@ -875,6 +904,61 @@ fn a_scan_of_each_kind_and_a_strip_are_taken() {
             (Reading::Always, Play::StripSentry),
         ]
     );
+}
+
+/// The `raise_sensor_spire` card goes to text and back whole, is read as the
+/// Sensor Spire's, and stands beside the Resonance Spire's card: one of each
+/// kind (M7's `sense3-spire`). A second one switched off is taken too.
+#[test]
+fn a_sensor_spire_card_round_trips_beside_the_resonance_spires() {
+    use pharmakos_proto::doctrine::{Entry, Licence, Play, SpireKind};
+    let mut doctrine = good();
+    doctrine.cards.push(sensor_card());
+    let mut spare = sensor_card();
+    spare.off = true;
+    doctrine.cards.push(spare);
+    let text = pharmakos_proto::json::encode(&doctrine).expect("written");
+    assert!(text.contains("\"raise_sensor_spire\""), "{text}");
+    let again: Doctrine = pharmakos_proto::json::decode(&text).expect("read back");
+    assert_eq!(again, doctrine);
+    let spires: Vec<(Place, SpireKind)> = check(&again)
+        .expect("taken")
+        .cards()
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Play(card) => match card.play {
+                Play::Spire(kind) => Some((card.place, kind)),
+                _ => None,
+            },
+            Entry::Pool { .. } => None,
+        })
+        .collect();
+    assert_eq!(
+        spires,
+        [
+            (at(1, None), SpireKind::Resonance),
+            (at(9, None), SpireKind::Sensor)
+        ]
+    );
+    assert_eq!(
+        SpireKind::ALL.map(|kind| (kind.licence(), kind.blueprint())),
+        [
+            (Licence::ResonanceSpire, "resonance_spire"),
+            (Licence::SensorSpire, "sensor_spire")
+        ]
+    );
+}
+
+/// A play the schema does not name is refused where the text is read, never
+/// stripped to a card with no play.
+#[test]
+fn a_play_the_schema_does_not_name_is_refused() {
+    let text = GOOD.replace("raise_spire", "raise_watch_spire");
+    assert_ne!(text, GOOD);
+    let refused = pharmakos_proto::json::decode::<Doctrine>(&text)
+        .expect_err("no such play")
+        .to_string();
+    assert!(refused.contains("raise_watch_spire"), "{refused}");
 }
 
 /// A Sentry's list holds exactly [`MAX_GRADE_ROTES`] rotes and is taken;
@@ -1184,6 +1268,7 @@ fn change_at_random(doctrine: &mut Doctrine, rng: &mut Seeded) {
         9 => {
             let plays = [
                 steward_play::Play::RaiseSpire(steward_play::RaiseSpire {}),
+                steward_play::Play::RaiseSensorSpire(steward_play::RaiseSensorSpire {}),
                 steward_play::Play::Vouch(steward_play::Vouch {
                     site: Some(steward_play::Site { kind: 1 }),
                 }),

@@ -705,6 +705,7 @@ fn kinds_of(row: &SeatRound) -> Vec<&'static str> {
             ("stone", "stone"),
             ("add_generator", "tap"),
             ("queue_spire", "spire"),
+            ("queue_sensor_spire", "sensor spire"),
         ]
         .iter()
         .find(|(prefix, _)| label.starts_with(prefix))

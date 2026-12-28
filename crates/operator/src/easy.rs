@@ -85,7 +85,7 @@
 //! | the commit | [`COMMIT_CALLS`]: at most two `submit_plan` (its own plan, then the safe one if the first was refused) and one `set_ready` |
 //! | the last seal ([`LAST_SEAL_CALLS`]) | one `get_draft` of the seat's last seal, the draft the gateway carries it into the Lull under ([`CARRIED_DRAFT_ID`]), when the last Push's feed counts a failed step of its own; the seat writes no draft; a built-in seat's only |
 //!
-//! The Resonance Spire costs no call: the licence is the briefing's, the
+//! A Spire costs no call: its licence is the briefing's, the
 //! core's radius `list_beacons`', and a Spire going up the view's, all fixed
 //! reads, and its step rides the composing `patch_plan`. Nor do the scans
 //! (M5's `study3`): the benches are the briefing's, a Stake's grade the
@@ -109,7 +109,7 @@ use pharmakos_proto::json::Json;
 
 use crate::candidates::{self, Candidate};
 use crate::compose::{self, Composed};
-use crate::doctrine::{Claim, Kind as GoalKind, Steward};
+use crate::doctrine::{Kind as GoalKind, Steward};
 use crate::draft::{Draft, Undrafted, Written};
 use crate::playbook::{self, Declared};
 use crate::safe::{self, SafePlan};
@@ -1057,11 +1057,7 @@ impl Easy {
         round.fundable = compose::fundable(situation, &self.tuning, &evaluated, &declared);
         // No share to fill (a segment length past the arithmetic) is no goal:
         // the composition then fails and the safe playbook is submitted.
-        let spire = if cards.claims.contains(&Claim::Spire) {
-            compose::spire(situation, &self.tuning)
-        } else {
-            None
-        };
+        let spires = compose::spires(situation, &self.tuning, &cards.claims);
         // Composed before funding, since its price is the gateway's answer;
         // funded last, from what the rest leave ([`crate::sentry`]). Its
         // ways include the site of every goal weighed, funded or not.
@@ -1077,7 +1073,7 @@ impl Easy {
                 &self.tuning,
                 &evaluated,
                 &cards.claims,
-                (spire.as_ref(), sentry, house.as_ref().ok()),
+                (&spires, sentry, house.as_ref().ok()),
                 &declared,
             )
         };

@@ -32,6 +32,7 @@
 //! row (S3's `opr3`, fix pass 2, item 4). `units.scout.draw_kw` is **not
 //! read**: no grid charges a scout at it.
 
+use pharmakos_proto::doctrine::SpireKind;
 use pharmakos_proto::gp::v1::rules_table::{
     Commander, Locomotion, StructureKind as StructureRow, Structures, UnitKind as UnitRow, Units,
     Weapon,
@@ -147,12 +148,10 @@ pub(crate) struct Tuning {
     /// (`power.kw_per_unit`; the Defend the Core template's
     /// `picket_scouts: 1`, as [`Tuning::guard_cost_dollars`] counts it).
     pub(crate) guard_draw_kw: i64,
-    /// `structures.resonance_spire.cost_dollars`: what queueing the Spire
-    /// takes from the treasury when the row commits.
-    pub(crate) spire_cost_dollars: i64,
-    /// `structures.resonance_spire.draw_kw`: what the Spire draws once it
-    /// stands.
-    pub(crate) spire_draw_kw: i64,
+    /// `structures.resonance_spire`'s price and draw ([`Tuning::spire`]).
+    resonance_spire: SpireRow,
+    /// `structures.sensor_spire`'s price and draw ([`Tuning::spire`]).
+    sensor_spire: SpireRow,
     /// `structures.sentry.cost_dollars`: what Easy's Sentry takes from the
     /// treasury when its target is paid for ([`crate::sentry`]).
     pub(crate) sentry_cost_dollars: i64,
@@ -493,24 +492,32 @@ fn walk_allowance_ms(repath_cap_per_tick: u32) -> Result<i64, RulesError> {
         .ok_or_else(|| RulesError(String::from("the walk's allowance does not fit")))
 }
 
-/// The rows queueing the Resonance Spire reads: its price and draw, which a
-/// table may state as zero.
-struct SpireRows {
-    cost_dollars: i64,
-    draw_kw: i64,
+/// What queueing a Spire costs, from its kind's row, which may state either
+/// as zero.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct SpireRow {
+    /// Whole $ taken from the treasury when the row commits.
+    pub(crate) cost_dollars: i64,
+    /// Whole kW drawn once it stands.
+    pub(crate) draw_kw: i64,
 }
 
-impl SpireRows {
+impl SpireRow {
     /// # Errors
     ///
-    /// [`RulesError`] for an absent Spire row or a time that is not positive.
-    fn read(row: Option<StructureRow>) -> Result<SpireRows, RulesError> {
-        let row = row.ok_or_else(|| {
-            RulesError(String::from(
-                "the rules text has no `structures.resonance_spire` row",
+    /// [`RulesError`] for a table without the row of `kind`.
+    fn read(kind: SpireKind, structures: &Structures) -> Result<SpireRow, RulesError> {
+        let row = match kind {
+            SpireKind::Resonance => structures.resonance_spire,
+            SpireKind::Sensor => structures.sensor_spire,
+        }
+        .ok_or_else(|| {
+            RulesError(format!(
+                "the rules text has no `structures.{}` row",
+                kind.blueprint()
             ))
         })?;
-        Ok(SpireRows {
+        Ok(SpireRow {
             cost_dollars: i64::from(row.cost_dollars),
             draw_kw: i64::from(row.draw_kw),
         })
@@ -586,7 +593,6 @@ impl Tuning {
             .build_drone
             .ok_or_else(|| missing("units.build_drone"))?;
         let scout = units.scout.ok_or_else(|| missing("units.scout"))?;
-        let spire = SpireRows::read(structures.resonance_spire)?;
         let sentry_row = structures
             .sentry
             .ok_or_else(|| missing("structures.sentry"))?;
@@ -644,8 +650,8 @@ impl Tuning {
                 .ore_yield_per_voxel_dollars
                 .ok_or_else(|| missing("economy.ore_yield_per_voxel_dollars"))?,
             seam_voxels: i64::from(economy.seam_voxels),
-            spire_cost_dollars: spire.cost_dollars,
-            spire_draw_kw: spire.draw_kw,
+            resonance_spire: SpireRow::read(SpireKind::Resonance, &structures)?,
+            sensor_spire: SpireRow::read(SpireKind::Sensor, &structures)?,
             sentry_cost_dollars: i64::from(sentry_row.cost_dollars),
             sentry_draw_kw: i64::from(sentry_row.draw_kw),
             sentry_range_voxels: i64::from(sentry_range),
@@ -658,6 +664,14 @@ impl Tuning {
             times: rates,
             threats,
         })
+    }
+
+    /// What queueing a Spire of `kind` costs, from that kind's own row.
+    pub(crate) const fn spire(&self, kind: SpireKind) -> SpireRow {
+        match kind {
+            SpireKind::Resonance => self.resonance_spire,
+            SpireKind::Sensor => self.sensor_spire,
+        }
     }
 
     /// An asset's threat (S2's plan, decision 12), in thousandths of a hit
@@ -748,6 +762,46 @@ mod tests {
     #[test]
     fn the_committed_rules_read() {
         assert!(Tuning::read(&committed()).is_ok());
+    }
+
+    /// Each Spire's price and draw come from its own row and move with it
+    /// alone, and a table without either row is refused by that row's name.
+    #[test]
+    fn each_spire_is_priced_from_its_own_row() {
+        let mut table: RulesTable = pharmakos_proto::json::decode(&committed()).unwrap();
+        let set = |table: &mut RulesTable, resonance: Option<u32>, sensor: Option<u32>| {
+            let structures = table.structures.as_mut().unwrap();
+            for (row, figure) in [
+                (&mut structures.resonance_spire, resonance),
+                (&mut structures.sensor_spire, sensor),
+            ] {
+                *row = row.take().zip(figure).map(|(mut row, figure)| {
+                    row.cost_dollars = figure;
+                    row.draw_kw = figure + 1;
+                    row
+                });
+            }
+        };
+        let read =
+            |table: &RulesTable| Tuning::read(&pharmakos_proto::json::encode(table).unwrap());
+        let full = table.clone();
+        set(&mut table, Some(70), Some(90));
+        let tuning = read(&table).unwrap();
+        let row = |cost_dollars, draw_kw| SpireRow {
+            cost_dollars,
+            draw_kw,
+        };
+        assert_eq!(tuning.spire(SpireKind::Resonance), row(70, 71));
+        assert_eq!(tuning.spire(SpireKind::Sensor), row(90, 91));
+        for (resonance, sensor, named) in [
+            (None, Some(90), "structures.resonance_spire"),
+            (Some(70), None, "structures.sensor_spire"),
+        ] {
+            let mut table = full.clone();
+            set(&mut table, resonance, sensor);
+            let refused = read(&table).unwrap_err();
+            assert!(refused.to_string().contains(named), "{refused}");
+        }
     }
 
     /// A Proving House (M5) and a Sensor Spire (M7) carry no gun in the

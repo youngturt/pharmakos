@@ -2246,6 +2246,208 @@ fn easy_queues_the_spire_once_through_the_real_verifier_and_the_sim() {
     );
 }
 
+/// One round of [`spires_match`]: how seat 0's round went, its sealed text,
+/// the feed's line for each step of its that failed in the Push, and its live
+/// Resonance and Sensor Spires after it.
+struct SpiresRound {
+    submitted: Submitted,
+    sealed: String,
+    failed: Vec<String>,
+    standing: [usize; 2],
+}
+
+/// A match whose seat 0 plays a doctrine of `cards` on its own token through
+/// the real gateway, Ledger and sim, from an opening world `prepare` has
+/// changed (its licences, its treasury, its core's areas).
+fn spires_match(
+    cards: &str,
+    rounds: u32,
+    prepare: impl Fn(&mut pharmakos_sim::World),
+) -> Vec<SpiresRound> {
+    use pharmakos_gateway::fog::Audience;
+    use pharmakos_sim::tables::StructureKind;
+    let rules = rules_json();
+    let table = || RulesTable::from_canonical_json(&rules).expect("a rules table");
+    let config = pharmakos_sim::WorldConfig {
+        match_seed: PROBATION_SEED,
+        seats: 2,
+        rules: table(),
+        match_settings: pharmakos_sim::MatchSettings {
+            segment_lengths_ms: vec![180_000],
+            round_limit: rounds,
+            first_round: None,
+        },
+    };
+    let mut world = pharmakos_sim::World::new(&config).expect("the world generates");
+    prepare(&mut world);
+    let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
+        .expect("a world between ticks")
+        .to_bytes()
+        .expect("it encodes");
+    let mut host = Host::open(&config, Some(root().join(LIBRARY_PATH))).expect("a match");
+    host.resume(&bytes).expect("the world resumes");
+    let mut surface = Surface::new(
+        &match_id("hosted-spires"),
+        PROBATION_SEED,
+        table(),
+        FogPolicy::fogged(),
+        &seat_ids(2),
+    )
+    .expect("a surface");
+    surface.attach(host).expect("attached");
+    surface.open_lull().expect("the opening Lull");
+    let token = in_process_token(&mut surface, 0);
+    let doctrine: pharmakos_proto::gp::v1::Doctrine = pharmakos_proto::json::decode(&format!(
+        r#"{{"schema_version": {{"major": 1}}, "id": "spires", "title": "Spires", "cards": [{cards}]}}"#
+    ))
+    .expect("the doctrine decodes");
+    let steward = pharmakos_operator::doctrine::Steward::of(&doctrine).expect("checked");
+    let mut easy = Easy::new(&rules).expect("the rules text").playing(steward);
+    let mut played = Vec::new();
+    for round in 1..=rounds {
+        let this = {
+            let mut bridged =
+                |method: &str, params: Json| call(&mut surface, &token, method, params);
+            easy.play(0, &mut bridged)
+        };
+        assert!(surface.begin_push().expect("the Push opens"));
+        let mut failed = Vec::new();
+        let mut read = 0_usize;
+        while let Some(report) = surface.step().expect("a tick") {
+            let events = surface.feed().events();
+            if events.len() < read {
+                read = 0;
+            }
+            failed.extend(
+                events
+                    .get(read..)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|event| {
+                        event.kind.to_string() == "step_failed"
+                            && matches!(event.audience, Audience::Private(seat) if seat.raw() == 0)
+                    })
+                    .map(|event| event.text.clone()),
+            );
+            read = events.len();
+            if report.segment_ended {
+                break;
+            }
+        }
+        let standing = |kind: StructureKind| {
+            pharmakos_sim::spire::facts_of(surface.host().expect("hosted").world().structures())
+                .filter(|facts| {
+                    !facts.free && facts.alive && facts.seat == 0 && facts.kind == kind.id()
+                })
+                .count()
+        };
+        played.push(SpiresRound {
+            submitted: this.submitted,
+            sealed: this.playbook_jsonc.unwrap_or_default(),
+            failed,
+            standing: [
+                standing(StructureKind::ResonanceSpire),
+                standing(StructureKind::SensorSpire),
+            ],
+        });
+        surface.end_recap().expect("the recap closes");
+        if round < rounds {
+            surface.open_lull().expect("the next Lull");
+        }
+    }
+    played
+}
+
+/// The two Spires' cards, the Sensor Spire's first.
+const SPIRE_CARDS: &str = r#"
+    {"label": "eyes", "when": {"always": {}}, "play": {"raise_sensor_spire": {}}},
+    {"label": "reach", "when": {"always": {}}, "play": {"raise_spire": {}}}"#;
+
+/// Seat 0 with `licences` and the money for both Spires.
+fn licensed_for(world: &mut pharmakos_sim::World, licences: &[pharmakos_proto::gp::v1::Licence]) {
+    let seat = SeatId::new(0);
+    for licence in licences {
+        assert!(world.award_licence_directly(seat, *licence, 1));
+    }
+    world.set_treasury(seat, pharmakos_sim::math::quantity::Money::new(1_000));
+}
+
+/// **The Sensor Spire's play through the real gateway, Ledger and sim** (M7's
+/// `sense3-spire`), beside the Resonance Spire's: a seat with both licences
+/// seals both in round 1, the Ledger takes the seal, the sim raises one of
+/// each, and no later round queues either again. With one licence the seat
+/// raises that Spire alone.
+#[test]
+fn both_spires_go_up_once_each_through_the_ledger_and_the_sim() {
+    use pharmakos_proto::gp::v1::Licence;
+    let steps = |round: &SpiresRound| {
+        ["queue_spire", "queue_sensor_spire"]
+            .map(|label| round.sealed.matches(&format!("\"{label}\"")).count())
+    };
+    for (licences, raised) in [
+        (&[Licence::ResonanceSpire, Licence::SensorSpire][..], [1, 1]),
+        (&[Licence::SensorSpire], [0, 1]),
+        (&[Licence::ResonanceSpire], [1, 0]),
+    ] {
+        let played = spires_match(SPIRE_CARDS, 3, |world| licensed_for(world, licences));
+        let [first, later @ ..] = played.as_slice() else {
+            panic!("three rounds");
+        };
+        assert_eq!(first.submitted, Submitted::Own, "{licences:?}");
+        assert_eq!(steps(first), raised, "{licences:?}: {}", first.sealed);
+        assert_eq!(first.standing, raised, "{licences:?}");
+        assert!(first.failed.is_empty(), "{licences:?}: {:?}", first.failed);
+        for round in later {
+            assert_eq!(steps(round), [0, 0], "{licences:?}: {}", round.sealed);
+            assert_eq!(round.standing, raised, "{licences:?}: no second");
+        }
+    }
+}
+
+/// A core whose whole sphere is a protected area has no legal place for a
+/// Spire. The Ledger takes the step, since a seal reads no ground for a
+/// queued structure's site; the step fails in the Push for want of a legal
+/// site, is skipped, and raises nothing.
+#[test]
+fn a_sensor_spire_with_no_place_to_stand_is_skipped() {
+    use pharmakos_proto::gp::v1::Licence;
+    let played = spires_match(SPIRE_CARDS, 1, |world| {
+        licensed_for(world, &[Licence::SensorSpire]);
+        let row = world
+            .beacons()
+            .row_of_ordinal(SeatId::new(0), 0)
+            .expect("the seat's core");
+        let core =
+            pharmakos_sim::tables::BeaconId::new(*world.beacons().ids().get(row).expect("an id"));
+        let at = *world.beacons().positions().get(row).expect("a place");
+        let corner = |by: i32| {
+            [at[0], at[1]]
+                .map(|axis| i16::try_from((axis.floor_voxels() + by).max(0)).expect("on the map"))
+        };
+        let area = pharmakos_sim::tables::ColumnBox::new(corner(-40), corner(40)).expect("a box");
+        world
+            .add_area(core, pharmakos_sim::tables::AreaKind::Protected, at, area)
+            .expect("room for an area");
+    });
+    let [round] = played.as_slice() else {
+        panic!("one round");
+    };
+    assert_eq!(round.submitted, Submitted::Own);
+    assert!(
+        round.sealed.contains("\"queue_sensor_spire\""),
+        "{}",
+        round.sealed
+    );
+    let [failed] = round.failed.as_slice() else {
+        panic!("one step fails: {:?}", round.failed);
+    };
+    assert!(
+        failed.starts_with("A step failed (illegal_site)"),
+        "{failed}"
+    );
+    assert_eq!(round.standing, [0, 0]);
+}
+
 /// The kW budget at its margin through the real verifier (fix pass 1, item
 /// 1): the same match on a rules text whose Spire draws all of round 3's
 /// headroom but 1 kW. Easy still queues it, nothing else it adds draws past

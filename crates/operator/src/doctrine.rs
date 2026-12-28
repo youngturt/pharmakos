@@ -31,7 +31,7 @@
 
 use pharmakos_proto::doctrine::{
     Card, Checked, Choose, Compare, Entry, Goal, Grade, Gun, HouseSite, Line, Lone, Member, Op,
-    Play, PoolOrder, Reading, ScanSite,
+    Play, PoolOrder, Reading, ScanSite, SpireKind,
 };
 pub use pharmakos_proto::doctrine::{DoctrineError, Place};
 use pharmakos_proto::gp::v1::Doctrine;
@@ -116,7 +116,7 @@ impl Steward {
                  Proving House once its own fire hits its own.",
             ),
             cards: vec![
-                Entry::Play(card(1, "the Spire", Play::Spire)),
+                Entry::Play(card(1, "the Spire", Play::Spire(SpireKind::Resonance))),
                 Entry::Play(card(2, "send scouts", Play::Lone(Lone::Survey))),
                 Entry::Pool {
                     place: Place {
@@ -395,7 +395,7 @@ pub(crate) struct Round {
 /// ([`pharmakos_proto::doctrine::card_name`]: `2.4, "cover seams"`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum ClaimCard {
-    /// One card: the Spire's, the Sentry's, or a lone card's walk.
+    /// One card: a Spire's, the Sentry's, or a lone card's walk.
     One(String),
     /// A pool's walk: for each kind it takes, the first of its true cards
     /// that offers that kind.
@@ -431,8 +431,8 @@ impl Round {
     fn take(&mut self, card: &Card) {
         let name = || named(card.place, &card.label);
         match &card.play {
-            Play::Spire => {
-                self.claims.push(Claim::Spire);
+            Play::Spire(kind) => {
+                self.claims.push(Claim::Spire(*kind));
                 self.by.push(ClaimCard::One(name()));
             }
             Play::Sentry(rotes) => {
@@ -501,8 +501,8 @@ impl Round {
 /// One claim on the round's purse.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Claim {
-    /// The Spire at the core.
-    Spire,
+    /// This Spire at the core.
+    Spire(SpireKind),
     /// A walk over the candidates of some kinds of goal.
     Walk(Walk),
     /// The Sentry at the core.
@@ -636,7 +636,7 @@ impl Kinds {
 
 #[cfg(test)]
 mod tests {
-    use super::{Claim, Gun, Kind, Kinds, Order, Reading, Steward, Walk};
+    use super::{Claim, Gun, Kind, Kinds, Order, Reading, SpireKind, Steward, Walk};
     use pharmakos_proto::gp::v1::Doctrine;
 
     /// The library's `easy.jsonc`, its whole-line comments left out, since
@@ -702,7 +702,7 @@ mod tests {
         assert_eq!(
             round.claims,
             vec![
-                Claim::Spire,
+                Claim::Spire(SpireKind::Resonance),
                 walk(&[Kind::Survey], Order::BestWorthForTime, true),
                 walk(
                     &[
@@ -837,7 +837,7 @@ mod tests {
             round.claims,
             vec![
                 walk(&[Kind::Mine], Order::Nearest, true),
-                Claim::Spire,
+                Claim::Spire(SpireKind::Resonance),
                 walk(&[Kind::Stone], Order::Richest, true),
                 walk(&[Kind::Generator], Order::BestWorthForTime, true),
             ]

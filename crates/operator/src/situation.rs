@@ -12,9 +12,10 @@
 //! can weigh it by its weapon's row (S2's plan, decision 12); the segment
 //! feed the Lull still holds says which of the seat's own route steps failed
 //! in the last Push; and capabilities are the briefing's
-//! `licences_held` since S3 (decisions-log item 153 (3)), whose one licence,
-//! the Resonance Spire's, is read with the core's sphere radius and the
-//! seat's own Spire in the view ([`crate::compose::spire`]).
+//! `licences_held` since S3 (decisions-log item 153 (3)): each Spire's
+//! licence is read with the seat's own Spires of that kind in the view, and
+//! the Resonance Spire's with the core's sphere radius too
+//! ([`crate::compose`]'s `spire`).
 //!
 //! Every member is read **typed** ([`crate::wire`]'s readers): absent is
 //! proto3's default, and a member of the wrong shape refuses the round's read
@@ -31,10 +32,13 @@
 //! the told one: a look is as old as what it saw, however late it came home.
 //! **An unconfirmed look bars no play**: it bars no mandate (section 3.3), and
 //! an operator that would not plan by one could not plan at all from a Stake
-//! it has not vouched. An [`Enemy`] carries no look: `get_view` lists what is
-//! in live vision and nothing remembered, so it is seen now, and
-//! `ViewEntity.unconfirmed` is another word, said of the Stakes that marked a
-//! unit.
+//! it has not vouched. An [`Enemy`] carries no look: it is read from the
+//! view's `entities`, which list what is in live vision, so it is seen now.
+//! What the seat remembers and does not see is the view's `remembered`, a list
+//! apart (decisions-log item 372) that the operator does not read: it reads
+//! remembered Stakes from `list_beacons` and remembered guns from the
+//! briefing's `known_guns`. `ViewEntity.unconfirmed` is another word, said of
+//! the Stakes that marked a unit, a structure or a Stake.
 //!
 //! # The features, by name
 //!
@@ -68,7 +72,7 @@
 
 use core::num::NonZeroU32;
 
-use pharmakos_proto::doctrine::{Licence, Line};
+use pharmakos_proto::doctrine::{Licence, Line, SpireKind};
 use pharmakos_proto::json::Json;
 
 use crate::easy::PAGES_MAX;
@@ -552,8 +556,8 @@ pub(crate) struct Situation {
     /// The template ids the library lists, ascending.
     pub(crate) templates: Vec<String>,
     /// The licences the briefing's `licences_held` holds (decisions-log item
-    /// 153 (3); S3's plan, E2): the Resonance Spire's, and from M5 the algs
-    /// and parts of the lines of study.
+    /// 153 (3); S3's plan, E2): the Resonance Spire's, from M5 the algs and
+    /// parts of the lines of study, and from M7 the Sensor Spire's.
     pub(crate) licences: Vec<Licence>,
     /// What the seat's own fire hit of its own in the last Push, shots and
     /// blast hits added (`GetBriefingResponse.own_fire`, M5's `study3`): 0 in
@@ -636,11 +640,14 @@ impl Situation {
         }
     }
 
-    /// True when a complete view shows a Resonance Spire of the seat's own,
+    /// True when a complete view shows a Spire of `kind` of the seat's own,
     /// finished or still going up: a queued Spire stands as a structure from
     /// the moment it is queued (`crates/sim/src/world.rs`' `queue_capability`).
-    pub(crate) fn own_spire_seen(&self) -> bool {
-        self.view.as_ref().is_some_and(|view| view.own_spire)
+    /// One kind is never read as the other.
+    pub(crate) fn own_spire_seen(&self, kind: SpireKind) -> bool {
+        self.view
+            .as_ref()
+            .is_some_and(|view| view.own_spires.contains(&kind))
     }
 
     /// The core's holdfast as a complete view tells the seat (S4's slice 2;
@@ -1215,7 +1222,8 @@ fn read_beacons(wire: &mut Wire<'_, '_>, own: &str) -> Result<Vec<Beacon>, Refus
 struct Seen {
     commander: Option<[i32; 3]>,
     enemies: Vec<Enemy>,
-    own_spire: bool,
+    /// The kind of each Spire of the seat's own, finished or going up.
+    own_spires: Vec<SpireKind>,
     standing_sentry: Option<StandingSentry>,
     own_structures: Vec<[i32; 3]>,
     /// Each gun with no arc of the seat's own and its danger area, as the
@@ -1258,7 +1266,7 @@ impl Situation {
             view: commander.map(|at| Seen {
                 commander: Some(at),
                 enemies: Vec::new(),
-                own_spire: false,
+                own_spires: Vec::new(),
                 standing_sentry: None,
                 own_structures: Vec::new(),
                 gun_areas: Vec::new(),
@@ -1486,7 +1494,7 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
     let mut seen = Seen {
         commander: None,
         enemies: Vec::new(),
-        own_spire: false,
+        own_spires: Vec::new(),
         standing_sentry: None,
         own_structures: Vec::new(),
         gun_areas: Vec::new(),
@@ -1539,7 +1547,7 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
 
 /// One entity of the seat's own the view shows, read into `seen`: its
 /// structures and each gun's area, its beacons' grades and pledges, its
-/// Spire, its Houses' lines (M5's `study3`), its Sentry and its commander.
+/// Spires, its Houses' lines (M5's `study3`), its Sentry and its commander.
 ///
 /// # Errors
 ///
@@ -1585,8 +1593,12 @@ fn read_own(
             });
         }
     }
-    if kind == Some("STRUCTURE") && subtype == "resonance_spire" {
-        seen.own_spire = true;
+    if kind == Some("STRUCTURE") {
+        seen.own_spires.extend(
+            SpireKind::ALL
+                .into_iter()
+                .filter(|spire| spire.blueprint() == subtype),
+        );
     }
     // Every House is told its line (`ViewEntity.line`, M5's
     // `study4a`): one that is not is an answer refused, never

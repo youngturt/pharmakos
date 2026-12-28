@@ -126,6 +126,12 @@ section collects what lands, and the next tag's own pull request renames it to t
   and tells that Stake, and every Stake it speaks with, all that stands within 48 voxels. An enemy
   that has your Spire in sight sees that it pulsed, and nothing of what it found. The computer
   opponents do not build one yet.
+- **You see and hear a Sensor Spire pulse** (decisions-log item 391). A Sensor Spire has a lamp on its
+  tower. When it pulses, a column of light stands over it and a ring goes out as far as the pulse
+  reaches, for your own and for any enemy's you can see. In the editor, a leg of the commander's
+  route over ground you have never seen is drawn in dashes.
+- **Your own doctrine can raise a Sensor Spire** (decisions-log item 392): a new play,
+  `raise_sensor_spire`, has your Steward's draft queue one at your core once you hold its licence.
 - **A match saved by an earlier build does not load** (decisions-log items 368, 375, 377, 378, 389 and
   390): the rules table is at revision 23 and the save's world has changed.
 
