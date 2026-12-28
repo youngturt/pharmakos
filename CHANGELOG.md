@@ -19,11 +19,11 @@ S4's seventh milestone build, sensing (decisions-log items 355 to 393). **Each m
 it sees itself or was told, and you see what you have been told.** News reaches you by buried cable,
 on foot, or as your commander sees it: a scout's find when the scout comes home, a cut-off Stake's
 when somebody visits. The map shows what you remember with its age, unseen ground lies under ash,
-and your machines walk by the ground your side knows. The first M7 lanes, line of sight and every
-gun and raider on its own eyes, were in `0.4.0-m6`. **A new building, the Sensor Spire**, looks over
-hills and walls once a minute; you earn its licence by losing a Stake to a raider nobody told you
-of in time. Unsigned zips for Windows x86_64 and Linux x86_64, published as a prerelease. It holds
-everything `0.4.0-m6` holds; S4 closes at `0.4.0`.
+and your machines walk by the ground your side knows. The first part of this work, line of sight and
+every gun and raider on its own eyes, was in `0.4.0-m6`. **A new building, the Sensor Spire**, looks
+over hills and walls once a minute; you earn its licence by losing a Stake to the shots of a raider
+nobody warned you of. Unsigned zips for Windows x86_64 and Linux x86_64, published as a prerelease.
+It holds everything `0.4.0-m6` holds; S4 closes at `0.4.0`.
 
 ### Saves and replays
 
@@ -59,10 +59,11 @@ older match before upgrading. Within this build, saves are at format version 17.
   in doubt, had is told as unconfirmed. In a Lull the briefing says how many of your units are still
   out and since when.
 - **In a Push, your machines out of touch are shown where they last reported** (decisions-log item
-  366), with how long ago, and so is a Stake cut off from your core. You learn that one was lost when
-  the news reaches you, at the latest in the next Lull. Your commander is always shown live, and so
-  are your `$` and `kW`. They are drawn under ash that thickens as the report ages (item 374), a
-  Stake cut off says how long there has been no word, and in a Lull a unit still out says so.
+  366), with how long ago, and so is a Stake cut off from your core. You learn that one was lost
+  when the news reaches you, at the latest in the next Lull, and so for all that fell with a Stake.
+  Your commander is always shown live, and so are your `$` and `kW`. They are drawn under ash that
+  thickens as the report ages (item 374), a Stake cut off says how long there has been no word, and
+  in a Lull a unit still out says so.
 - **What your side remembers is drawn on the map** (decisions-log item 376). A machine or a Stake you
   saw and lost stays where you last saw it, greyer the older the look, with how long ago it was seen
   and, where the news travelled, how long ago you were told. A contact nobody you trust has confirmed
@@ -75,18 +76,15 @@ older match before upgrading. Within this build, saves are at format version 17.
   shells the place a marked contact was last seen at, whether or not it is still there. A new
   reading, `structure_in_sight`, lets a gun mark an enemy building or Stake for a mortar; its card
   can do nothing else (`E0532`).
-- **A gun spares the friends it knows of** (decisions-log item 368): your units it can see, and your
-  commander always. A second step of the kin line, kin on the network, adds the tagged units that
-  Stakes cabled to the gun's can see.
-- **You learn that a cut-off Stake fell when the news reaches you** (decisions-log item 368), at the
-  latest in the next Lull, and so for all that fell with it.
+- **A gun told to spare your own spares the friends it knows of** (decisions-log item 368): a card
+  that asks for a clear line or a clear blast counts your units the gun itself can see, and your
+  commander always. A gun on its basic rote still fires on your own units. A second step of the kin
+  line, kin on the network, adds the tagged units that Stakes cabled to the gun's can see.
 - **What is seen to be gone leaves the map** (decisions-log item 371). Any of your machines that
   sees an old contact's place empty takes the contact off, not only a scout: a Stake or a building
-  at once, and a unit once your last look of it is a minute old.
-- **The game keeps for the map what you remember** (decisions-log item 372): each enemy unit,
-  Stake and building you were told of and do not see now, where and when it was last seen. Marked
-  buildings and Stakes are told as marked units are, and in a Lull a unit still out says for how
-  long.
+  at once, and a unit once your last look of it is a minute old. A machine out of touch takes it
+  off your map when its news reaches you.
+- **Marked buildings and Stakes are told as marked units are** (decisions-log item 372).
 - **News comes home with whoever saw it** (decisions-log item 375): a hand at work at your Stake,
   the place your cable was cut, a machine of yours lost out of sight. You learn at once that a
   cable is down, and where once somebody has seen it; the crew that mends it walks the run and
@@ -97,10 +95,11 @@ older match before upgrading. Within this build, saves are at format version 17.
   scanned when the scout is back in touch, not as it scans, and a scout that falls on the way takes
   what it scanned with it.
 - **A raid goes by what it knows, and its Stake by what it was told** (decisions-log item 386). A
-  raid carries a charge only where its Stake knows a wall closes the way, and waits for it before it
-  leaves. One that meets a wall nobody knew of comes home and says so, and the next raid brings the
-  charge. New orders reach a raid once all of it is back in touch. Your mortars shell a wall your
-  side knows to stand, seen or not.
+  raid carries a charge only where its Stake knows a wall closes the way, and waits for it before
+  it leaves. One that meets a wall nobody knew of comes home and says so, and the next raid brings
+  the charge, if its orders allow a breach. New orders reach a raid once all of it is back in
+  touch. For a raid that may breach, its Stake's mortars in range shell the wall in its way while
+  that Stake knows it to stand, seen or not.
 - **Your machines go to the place they walk to soonest** (decisions-log item 388). "Nearest" was
   often a straight line, and is now the shortest walk your side knows of, for your commander, a raid,
   a scout, a hurt unit and one whose Stake is gone. A vent buried or a site built on out of your
@@ -108,8 +107,8 @@ older match before upgrading. Within this build, saves are at format version 17.
   the band your next income is forecast at, are as you were last told them; the Lull settles them.
 - **Your machines walk by the ground your side knows** (decisions-log item 384). They no longer
   sense a wall or a pit nobody has seen. One that walks into it learns it, looks round for a way
-  on, turns back if a wall comes down, and stands and waits if it is shut in; your side hears of it
-  when the machine reports.
+  on, turns back if a wall comes down, and, if it is shut in, stands and waits, but for a raid or a
+  scout, which comes home to say so. Your side hears of it when the machine reports.
 - **Ground you have never seen lies under ash** (decisions-log item 382). It is greyer and darker
   than ground your side has looked at, with ash drifting over it, and it clears as your machines'
   news of it reaches you. What stands on it, and every word over it, is drawn as before.
@@ -129,19 +128,30 @@ older match before upgrading. Within this build, saves are at format version 17.
   (`W0723`). Its words on an old look say when the thing was seen and when you were told. Every
   warning about a gun now reads a gun raised in place of one your playbook recycles, and `W0723` one
   raised on a vent or a seam too (item 378).
+
+### The Sensor Spire
+
 - **The Sensor Spire** (decisions-log items 389 and 390): a new building that sees over hills and
-  walls. Lose a Stake, or a building that needs a licence, to an enemy unit nobody told you of in
-  time, and the next settlement awards you the Sensor Spire's licence; if you have not yet heard of
-  the loss, you are told of both in the Lull. Raised at a Stake with power, it pulses every minute
-  and tells that Stake, and every Stake it speaks with, all that stands within 48 voxels. An enemy
-  that has your Spire in sight sees that it pulsed, and nothing of what it found. The computer
-  opponents do not build one yet.
-- **You see and hear a Sensor Spire pulse** (decisions-log item 391). A Sensor Spire has a lamp on its
-  tower. When it pulses, a column of light stands over it and a ring goes out as far as the pulse
-  reaches, for your own and for any enemy's you can see. In the editor, a leg of the commander's
-  route over ground you have never seen is drawn in dashes.
+  walls. Lose a Stake, or a building that needs a licence, to an enemy unit's shot, with no word of
+  that unit from anyone else in the last three minutes, and the next settlement awards you the
+  Sensor Spire's licence (a loss to a gun, a mortar or a charge does not count); if you have not
+  yet heard of the loss, you are told of both in the Lull. Raised at a Stake with power, it pulses
+  every minute and tells that Stake, and every Stake it speaks with, all that stands within 48
+  voxels. An enemy that has your Spire in sight sees that it pulsed, and nothing of what it found.
+  The computer opponents do not build one yet.
+- **You see and hear a Sensor Spire pulse** (decisions-log item 391). A Sensor Spire has a lamp on
+  its tower. When it pulses, a column of light stands over it and a ring goes out as far as the
+  pulse reaches, for your own and for any enemy's you can see. In the editor, a leg of the
+  commander's route over ground you have never seen is drawn in dashes.
 - **Your own doctrine can raise a Sensor Spire** (decisions-log item 392): a new play,
   `raise_sensor_spire`, has your Steward's draft queue one at your core once you hold its licence.
+
+### For programs and testing
+
+- **A test switch for the Push view** (decisions-log item 366): a match started with `gamectl host
+  --unreported-view` lets the game client switch between what your side has been told and
+  everything its sensors see. It starts off.
+- Reports are verifier `0.1.0-s4.22`.
 
 ## 0.4.0-m6
 
