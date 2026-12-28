@@ -3965,8 +3965,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardCard".into() }f
 /// plays that offer candidates may stand in a pool: `guard_core`,
 /// `survey_post`, `raid`, `cover_seam`, `cover_vent`, `tap_vent` and
 /// `stepping_stone`. The engine's plays at the core (`raise_spire`,
-/// `raise_sentry`, `vouch`, `network`) offer none to rank, and one in a pool
-/// is refused at load.
+/// `raise_sensor_spire`, `raise_sentry`, `vouch`, `network`) offer none to
+/// rank, and one in a pool is refused at load.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StewardPool {
     /// How the pool's candidates are ranked. Required.
@@ -4167,7 +4167,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading".into
 /// "A play knows when it has nothing to do").
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StewardPlay {
-    #[prost(oneof="steward_play::Play", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16")]
+    #[prost(oneof="steward_play::Play", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17")]
     pub play: ::core::option::Option<steward_play::Play>,
 }
 /// Nested message and enum types in `StewardPlay`.
@@ -4291,7 +4291,7 @@ impl ::prost::Name for Site {
 const NAME: &'static str = "Site";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Site".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.Site".into() }}
-    /// Queue the Spire at the core.
+    /// Queue the Resonance Spire at the core.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct RaiseSpire {
     }
@@ -4299,6 +4299,14 @@ impl ::prost::Name for RaiseSpire {
 const NAME: &'static str = "RaiseSpire";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.RaiseSpire".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.RaiseSpire".into() }}
+    /// Queue the Sensor Spire at the core.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct RaiseSensorSpire {
+    }
+impl ::prost::Name for RaiseSensorSpire {
+const NAME: &'static str = "RaiseSensorSpire";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.RaiseSensorSpire".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.RaiseSensorSpire".into() }}
     /// Raise a Proving House.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct RaiseHouse {
@@ -4600,10 +4608,12 @@ const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Underwrite".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.Underwrite".into() }}
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Play {
-        /// Queue the Resonance Spire at the core: only while the seat holds the
-        /// licence, no Spire of the seat's stands or is going up, and the grid's
-        /// headroom carries its draw. Funded in its card's place, as every play
-        /// is. At most one card of a doctrine raises the Spire.
+        /// Queue the Resonance Spire at the core: only while the seat holds its
+        /// licence, no Resonance Spire of the seat's stands or is going up, and
+        /// the grid's headroom carries its draw. Funded in its card's place, as
+        /// every play is. At most one card of a doctrine raises it. The Sensor
+        /// Spire is `raise_sensor_spire`'s: neither play reads the other's Spire
+        /// or its licence.
         #[prost(message, tag="1")]
         RaiseSpire(RaiseSpire),
         /// Place a Defend post beside the core that guards it and the commander
@@ -4703,6 +4713,14 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Underwrite
         /// reads one round (`round`). At most one card of a doctrine strips.
         #[prost(message, tag="16")]
         StripSentry(StripSentry),
+        /// Queue the Sensor Spire at the core (M7's `sense3-spire`;
+        /// `docs/design/sensing.md`, section 6): only while the seat holds its
+        /// licence, no Sensor Spire of the seat's stands or is going up, and the
+        /// grid's headroom carries its draw. Funded in its card's place, as every
+        /// play is. At most one card of a doctrine raises it, and a doctrine may
+        /// raise both Spires, a card each.
+        #[prost(message, tag="17")]
+        RaiseSensorSpire(RaiseSensorSpire),
     }
 }
 impl ::prost::Name for StewardPlay {

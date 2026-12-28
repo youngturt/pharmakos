@@ -479,7 +479,7 @@ const KEPT_FALLBACKS: &[(&str, &str, usize, &str)] = &[
     ),
     (
         "src/easy.rs",
-        "(spire.as_ref(), sentry, house.as_ref().ok()),",
+        "(&spires, sentry, house.as_ref().ok()),",
         1,
         "the House's reason not to build is the round's, kept beside it \
          (`crate::house::funded`); composing funds only a House to build",

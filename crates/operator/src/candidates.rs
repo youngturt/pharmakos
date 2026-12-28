@@ -189,19 +189,21 @@
 //! next Lull holds a fresh sighting, a raid is weighed and the Survey post is
 //! not. When the post stands and a Lull still holds no fresh sighting, the
 //! raid goes to the place the seat last saw the nearest enemy beacon
-//! (decisions-log item 278). The post's scouts are what keep that place
-//! true: a scout that has a remembered place in sight and finds nothing there
-//! makes the seat forget it (`crates/sim/src/survey.rs`'s re-check), so a
-//! place whose beacon is gone stops being raided once a scout passes it.
+//! (decisions-log item 278). The seat's machines are what keep that place
+//! true: any of them, a scout or not, that sees it empty strikes the look off
+//! (`crates/sim/src/survey.rs`'s `strike_what_is_gone`; decisions-log item
+//! 371), a unit in the field once it reports, so a place whose beacon is gone
+//! stops being raided once the seat has heard so.
 //!
 //! # The term that is zero at Easy, and why
 //!
 //! **Capability** is zero for every candidate. It is in the sum, with its
 //! weight, so a later stage fills a term rather than change a formula: no
-//! capability catalogue is on a wire until S4 to put a number on it. S3's one
-//! capability, the Resonance Spire, is not ranked here at all: once the seat
-//! holds its licence Easy funds it ahead of the ranking, as ruled
-//! ([`crate::compose::spire`]), so no capability points are invented for it. A placed beacon adds no draw (since
+//! capability catalogue is on a wire until S4 to put a number on it. Neither
+//! Spire is ranked here at all: once the seat holds its licence each is funded
+//! where its card stands, Easy's Resonance Spire ahead of the ranking, as
+//! ruled ([`crate::compose`]'s `Spire`), so no capability points are invented
+//! for either. A placed beacon adds no draw (since
 //! T14b a beacon is net zero through its own key-core, decisions-log item 113
 //! (5)), which S1's plan, decision 14, made the reading of the register's
 //! S1-14, so no goal is charged a kW shortfall.

@@ -13,7 +13,7 @@
 //!
 //! **A part** is one route step a card of the doctrine wrote, found in the
 //! drafted text by the label the planner gave it, so a repair that took a
-//! step out leaves no part behind for it: the Spire's, the Sentry's, the
+//! step out leaves no part behind for it: each Spire's, the Sentry's, the
 //! post's, each goal a walk funded, the guns' and the network's. The core's
 //! dig depth is the engine's and the template's own steps are the library's;
 //! no card wrote them, so they are no part.

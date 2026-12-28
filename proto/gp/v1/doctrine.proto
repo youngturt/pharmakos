@@ -46,10 +46,11 @@
 //
 // A PLAY KNOWS WHEN IT HAS NOTHING TO DO. Each play is one engine word,
 // written once in Rust in the operator, with the preconditions of its own
-// kind built in: the Spire play queues nothing without the licence or with a
-// Spire standing, a guard post is not placed twice, a feature already
-// covered is not covered again. A card's `when` is the author's own gate on
-// top of that. `always` is the reading of a card the author does not gate.
+// kind built in: a Spire play queues nothing without its Spire's licence or
+// with a Spire of that kind standing, a guard post is not placed twice, a
+// feature already covered is not covered again. A card's `when` is the
+// author's own gate on top of that. `always` is the reading of a card the
+// author does not gate.
 //
 // THE THREE LOCKS (S4's plan, section 8; proposal section 3.2). A word's
 // level (may a doctrine use it at all) is this schema's: a reading or play
@@ -141,8 +142,8 @@ message StewardCard {
 // plays that offer candidates may stand in a pool: `guard_core`,
 // `survey_post`, `raid`, `cover_seam`, `cover_vent`, `tap_vent` and
 // `stepping_stone`. The engine's plays at the core (`raise_spire`,
-// `raise_sentry`, `vouch`, `network`) offer none to rank, and one in a pool
-// is refused at load.
+// `raise_sensor_spire`, `raise_sentry`, `vouch`, `network`) offer none to
+// rank, and one in a pool is refused at load.
 message StewardPool {
   // How the pool's candidates are ranked. Required.
   Order order = 1;
@@ -264,10 +265,12 @@ message SituationReading {
 // "A play knows when it has nothing to do").
 message StewardPlay {
   oneof play {
-    // Queue the Resonance Spire at the core: only while the seat holds the
-    // licence, no Spire of the seat's stands or is going up, and the grid's
-    // headroom carries its draw. Funded in its card's place, as every play
-    // is. At most one card of a doctrine raises the Spire.
+    // Queue the Resonance Spire at the core: only while the seat holds its
+    // licence, no Resonance Spire of the seat's stands or is going up, and
+    // the grid's headroom carries its draw. Funded in its card's place, as
+    // every play is. At most one card of a doctrine raises it. The Sensor
+    // Spire is `raise_sensor_spire`'s: neither play reads the other's Spire
+    // or its licence.
     RaiseSpire raise_spire = 1;
 
     // Place a Defend post beside the core that guards it and the commander
@@ -366,6 +369,14 @@ message StewardPlay {
     // Nothing is kept between rounds, so a card that means one strip a match
     // reads one round (`round`). At most one card of a doctrine strips.
     StripSentry strip_sentry = 16;
+
+    // Queue the Sensor Spire at the core (M7's `sense3-spire`;
+    // `docs/design/sensing.md`, section 6): only while the seat holds its
+    // licence, no Sensor Spire of the seat's stands or is going up, and the
+    // grid's headroom carries its draw. Funded in its card's place, as every
+    // play is. At most one card of a doctrine raises it, and a doctrine may
+    // raise both Spires, a card each.
+    RaiseSensorSpire raise_sensor_spire = 17;
   }
 
   // A choice among a play's candidates, for a card outside a pool. Inside a
@@ -426,8 +437,11 @@ message StewardPlay {
     }
   }
 
-  // Queue the Spire at the core.
+  // Queue the Resonance Spire at the core.
   message RaiseSpire {}
+
+  // Queue the Sensor Spire at the core.
+  message RaiseSensorSpire {}
 
   // Raise a Proving House.
   message RaiseHouse {

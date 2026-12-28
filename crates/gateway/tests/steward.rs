@@ -410,6 +410,53 @@ fn a_steward_saved_by_the_human_seat_is_listed_as_its_own() {
     );
 }
 
+/// The Sensor Spire's card, which no shipped doctrine holds (M7's
+/// `sense3-spire`), is a player's to add: the patch that adds it is taken and
+/// said in words, a second is refused and changes nothing, and the doctrine
+/// saved with it is listed and read back with the card.
+#[test]
+fn a_player_adds_the_sensor_spires_card_and_saves_it() {
+    use pharmakos_proto::doctrine::{Entry, Play, SpireKind};
+    let folder = library("sensor");
+    let mut surface = stewarded(Some(folder.clone()));
+    let add = r#"[{"op":"add","path":"/cards/-","value":
+        {"label":"eyes","when":{"always":{}},"play":{"raise_sensor_spire":{}}}}]"#;
+    let changed = patched(&mut surface, 0, add);
+    let words = "\"eyes\": queue the Sensor Spire at the core.";
+    let says = |cards: &[Json]| {
+        cards
+            .iter()
+            .filter(|card| matches!(card, Json::String(said) if said.ends_with(words)))
+            .count()
+    };
+    assert_eq!(says(&array_of(&changed, "prose")), 1, "{changed:?}");
+    assert_eq!(code(&patch(&mut surface, 0, add)), "INVALID_ARGUMENT");
+    assert_eq!(steward(&get(&mut surface, 0), "get_steward"), changed);
+
+    let saved = result(
+        &save(&mut surface, 0, "my.eyes", "My Eyes"),
+        "save_doctrine",
+    );
+    let summary = saved.get("doctrine").expect("its summary");
+    assert_eq!(says(&array_of(summary, "cards")), 1, "{summary:?}");
+    let written = folder.join("doctrines").join("my.eyes.jsonc");
+    let read = pharmakos_plan_core::library::doctrine_file(&written).expect("a doctrine file");
+    assert!(read.checked.cards().iter().any(
+        |entry| matches!(entry, Entry::Play(card) if card.play == Play::Spire(SpireKind::Sensor))
+    ));
+    let token = seat_token(&mut surface, 0);
+    let listed = result(
+        &call(&mut surface, &token, "get_vocabulary", "{}"),
+        "get_vocabulary",
+    );
+    let holding: Vec<String> = array_of(&listed, "doctrines")
+        .iter()
+        .filter(|doctrine| says(&array_of(doctrine, "cards")) == 1)
+        .map(|doctrine| text_of(doctrine, "id"))
+        .collect();
+    assert_eq!(holding, ["my.eyes"], "and no shipped doctrine holds it");
+}
+
 #[test]
 fn every_save_refusal_is_typed_and_writes_nothing() {
     let folder = library("refusals");

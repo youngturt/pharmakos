@@ -12,7 +12,7 @@
 //! own, finished or going up (a raised Sentry stands as a structure from the
 //! moment its target is paid for), the seat is shown its core, and the
 //! treasury and the grid's headroom carry the Sentry's price and draw. It is
-//! **funded last**, from what the round's ranked goals and the Spire leave
+//! **funded last**, from what the round's ranked goals and the Spires leave
 //! ([`crate::compose`]), so it never displaces a goal that earns; its time,
 //! one `add_build_target` row in a visit to the core, comes out of the hold
 //! as the core's other steps' does. One Sentry at the core is all Easy
@@ -262,7 +262,7 @@ pub enum SentryRound {
     /// core, `compose_build_target`), or answered one malformed.
     Refused(Refused),
     /// Its target was composed, and the round's budget, after its ranked
-    /// goals and the Spire, could not carry it.
+    /// goals and the Spires, could not carry it.
     Unfunded,
     /// Composed, and the round sealed no plan of its own: its safe playbook
     /// instead, or nothing.
