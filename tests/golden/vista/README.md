@@ -368,7 +368,7 @@ edges is veiled, with motes, and everything else is as described. Red-channel va
 touch **2112**, test view **2235**, last sightings **1856**, unconfirmed **1907**.
 
 `expected.pulse.png` is the shot M7's `sense4-spire` (pull request #449) added, from workflow run
-52230883476 at `5c52d5e2`, taken and looked at the same way; red-channel variance **1494**. It draws
+52248121079 at `5c8d2424`, taken and looked at the same way; red-channel variance **1494**. It draws
 `godot/fixtures/view_pulse.jsonl`, a page of a Push written by hand, over the same ground: a pale blue
 column of light over the seat's Sensor Spire and a ring of the same blue round it, held at three tenths
 of the reach the page sends. To the left is a Sensor Spire going up, its lamp see-through; to the right
