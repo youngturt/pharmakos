@@ -423,7 +423,7 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    motes that hang over a cell as thick as it is veiled, drifting on the frame's delta and held where
    they start in a still picture (`keep_still`); `vista.gd`'s `_veil` and `veiled_at`; and the check
    `client_check.gd`'s `_check_the_veil`, which cells are seen being the gateway's and the sim's; and,
-   from M7's `sense4-spire`, a Sensor Spire and its pulse, drawn and played as the gateway sent them:
+   from M7's `sense4-spire` (decisions-log item 391), a Sensor Spire and its pulse, drawn and played as the gateway sent them:
    `view.rs`'s `Entity::pulse_reach` with `pulse_reach_of`, whose refusals are of shape (a reach of
    zero, on anything but a structure, or beside a gun's own), and the bridge's `pulse_reach` key;
    `vista.gd`'s `_set_lamp`, `_lamp` and `_lamp_paint`, the lamp on each tower the view sends that
@@ -489,7 +489,7 @@ The text below was in AGENTS.md until its second slimming pass and is moved here
    decisions-log item 382), with the check `client_check.gd`'s `_check_the_veil`; and a Sensor
    Spire's lamp and its pulse, a column and a ring on the feed's line, as wide as the reach sent, and
    a route's leg over ground never seen in dashes, by the gateway's word on it (M7's
-   `sense4-spire`), with the checks `client_check.gd`'s `_check_the_pulse` and
+   `sense4-spire`, decisions-log item 391), with the checks `client_check.gd`'s `_check_the_pulse` and
    `_check_the_route_lines`. The
    client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
