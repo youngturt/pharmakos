@@ -1527,8 +1527,8 @@ static func chip_line(chip: Dictionary) -> String:
 	if now.is_empty():
 		return Strings.text("chip_nothing", {"step": Values.said(Strings.text("value_step"), chip.get("step", 0)), "failure": chip.get("failure", ""), "matched": chip.get("matched", 0)})
 	# The parts are joined, never added: a travel time is put into its frame as it came.
-	# A pick no route reaches (the gateway's `reachable`) has a travel time that means
-	# nothing, so the line says it is out of reach instead of drawing one.
+	# A pick the seat knows of no way to (the gateway's `reachable`) has a travel time that means
+	# nothing, so the line says so instead of drawing one.
 	var parts: PackedStringArray = []
 	if chip.get("reachable", false):
 		parts.append(Strings.text("chip_now", {"step": Values.said(Strings.text("value_step"), chip.get("step", 0)), "feature": feature_text(now), "travel": now.get("travel_text", "")}))
@@ -2561,11 +2561,7 @@ func _draw_route(route: Dictionary, has_text: bool, unchecked: String) -> void:
 	var texts: PackedStringArray = route.get("leg_texts", PackedStringArray())
 	if points.size() < 2:
 		return
-	mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
-	mesh.surface_set_color(ROUTE_COLOUR)
-	for point in points:
-		mesh.surface_add_vertex(_world(point))
-	mesh.surface_end()
+	vista.planned_route(mesh, points.map(_world), route.get("leg_unseen", []), ROUTE_COLOUR)
 	for index in legs.size():
 		if index + 1 >= points.size():
 			break

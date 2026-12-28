@@ -121,6 +121,11 @@ fn route_dictionary(route: &Route) -> VarDictionary {
         texts.push(text.as_str());
     }
     drawn.set(&"leg_texts".to_variant(), &texts.to_variant());
+    let mut unseen = VarArray::new();
+    for leg in &route.leg_unseen {
+        unseen.push(&leg.to_variant());
+    }
+    drawn.set(&"leg_unseen".to_variant(), &unseen.to_variant());
     drawn.set(&"reachable".to_variant(), &route.reachable.to_variant());
     drawn.set(&"readable".to_variant(), &route.readable.to_variant());
     drawn.set(&"current".to_variant(), &route.current.to_variant());

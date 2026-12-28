@@ -72,6 +72,13 @@
 # M7 (sense4-ground; docs/design/fog-brief.md, part 1): the ground of each cell the view says nobody of
 # the seat's has seen lies under a veil (`scripts/veil.gd`), and a cell newly seen clears as changed
 # ground fades, on the bridge's one clock.
+#
+# M7 (sense4-spire; docs/design/sensing.md, section 6): a structure the view sends a pulse's reach for
+# is a Sensor Spire and has a lamp on its tower, ashed or hollow as the tower is, which the Resonance
+# Spire of the same look has not. On the feed's line that one pulsed, a column of light stands where
+# the line says and a ring goes out from it to the reach the view sent; both are gone after
+# `PULSE_LASTS`. The line is the same to whoever sees the Spire, and nothing here says what a pulse
+# found.
 
 extends Node3D
 
@@ -211,6 +218,19 @@ const NEWS_RING_REACH := 14.0
 ## The band's outer edge for an inner edge of one voxel.
 const NEWS_RING_BAND := 1.08
 const NEWS_RING_COLOUR := Color(1.0, 0.92, 0.70)
+## A Sensor Spire's pulse (M7's sense4-spire): how long it lasts, on the wall clock, the share of that
+## the ring takes to go out to the reach, and its colour; the column's height and its width; how high
+## the ring's band stands, half of it under the Spire's own ground, so a slope hides little of it; and
+## the lamp on the Spire's tower: a ball in a hoop, in voxels.
+## PLACEHOLDER: the pulse's time, colour and sizes and the Spire's lamp — OWNER, at S6.
+const PULSE_LASTS := 2.0
+const PULSE_OUT := 0.7
+const PULSE_COLOUR := Color(0.62, 0.90, 1.0, 0.6)
+const PULSE_COLUMN := Vector2(1.0, 48.0)
+const PULSE_BAND := 4.0
+const LAMP_BALL := 0.35
+const LAMP_HOOP := Vector2(0.75, 0.9)
+const LAMP_LIFT := 0.35
 const ARC_LIFT := 0.12
 const ARC_HALF_TURN := PI / 4.0
 const ARC_SEGMENTS := 24
@@ -278,6 +298,17 @@ var _remembered := {}
 var _arriving := {}
 ## The rings going out from the Stakes news was told at: each `{node, share}`, `share` 0 to 1.
 var _news_rings: Array[Dictionary] = []
+
+## The Sensor Spires' pulses drawn now, by the voxel each was told at: `{node, share, reach}`, `share`
+## 0 to 1 and `reach` in voxels, 0 until the view has sent the Spire's.
+var _pulses := {}
+## The one mesh every pulse's column is drawn with, and the one every ring is, one voxel across.
+var _pulse_column: CylinderMesh = null
+var _pulse_ring: CylinderMesh = null
+## The two meshes every Sensor Spire's lamp shares, made with the first, and its paint by age step.
+var _lamp_ball: SphereMesh = null
+var _lamp_hoop: TorusMesh = null
+var _lamp_paints := {}
 
 ## The tag of each cable the view says the seat was not told is cut (M7's sense4-own), by its id.
 var _cable_tags := {}
@@ -378,13 +409,87 @@ func news_rings() -> Array:
 	return _news_rings.map(func(one: Dictionary) -> MeshInstance3D: return one["node"])
 
 
+## A Sensor Spire at `at` pulsed, as the bridge said (M7's sense4-spire): its column and its ring are
+## drawn from their start. One is drawn at a place, the latest.
+func spire_pulsed(at: Vector3i) -> void:
+	if _pulses.has(at):
+		(_pulses[at]["node"] as Node).queue_free()
+	if _pulse_column == null:
+		_pulse_column = _pulse_mesh(PULSE_COLUMN.x * 0.5, PULSE_COLUMN.y)
+		_pulse_ring = _pulse_mesh(1.0, PULSE_BAND)
+	var node := Node3D.new()
+	node.name = "Pulse"
+	node.position = Vector3(at.x + 0.5, at.z, at.y + 0.5)
+	for part in [["Column", _pulse_column, PULSE_COLUMN.y * 0.5], ["PulseRing", _pulse_ring, 0.0]]:
+		var shown := MeshInstance3D.new()
+		shown.name = part[0]
+		shown.mesh = part[1]
+		shown.position.y = part[2]
+		shown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(shown)
+	add_child(node)
+	_pulses[at] = {"node": node, "share": 0.0, "reach": 0}
+	_draw_pulse(at)
+
+
+## The pulses drawn now, by the voxel each was told at, for a check.
+func pulses() -> Dictionary:
+	var out := {}
+	for at in _pulses:
+		out[at] = _pulses[at]["node"]
+	return out
+
+
+## An upright tube of light of `radius` and `height`, open at both ends.
+static func _pulse_mesh(radius: float, height: float) -> CylinderMesh:
+	var tube := CylinderMesh.new()
+	tube.top_radius = radius
+	tube.bottom_radius = radius
+	tube.height = height
+	tube.cap_top = false
+	tube.cap_bottom = false
+	tube.radial_segments = DANGER_SEGMENTS
+	tube.rings = 1
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = PULSE_COLOUR
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	tube.material = paint
+	return tube
+
+
+## Draws the pulse at `at` as far as it has come: its ring out to the reach over the first `PULSE_OUT`
+## of its time, then both fading. The reach is the view's for the Sensor Spire standing there; until
+## it has sent one there is a column and no ring.
+func _draw_pulse(at: Vector3i) -> void:
+	var one: Dictionary = _pulses[at]
+	if one["reach"] == 0:
+		one["reach"] = _pulse_reach_at(at)
+	var share: float = one["share"]
+	var ring: MeshInstance3D = one["node"].get_node("PulseRing")
+	ring.visible = one["reach"] > 0
+	if ring.visible:
+		var out := maxf(float(one["reach"]) * minf(share / PULSE_OUT, 1.0), 1.0)
+		ring.scale = Vector3(out, 1.0, out)
+	_draw_share(one["node"], minf((1.0 - share) / (1.0 - PULSE_OUT), 1.0))
+
+
+## The reach the view sent for the Sensor Spire drawn at `at`, in voxels; 0 where it drew none.
+func _pulse_reach_at(at: Vector3i) -> int:
+	for id in _markers:
+		if _markers[id]["at"] == at and int(_markers[id]["pulse_reach"]) > 0:
+			return int(_markers[id]["pulse_reach"])
+	return 0
+
+
 ## How many contacts are still fading in, for a check.
 func arriving() -> int:
 	return _arriving.size()
 
 
 ## Moves what arrives on by `delta`, an infinite one to its end: the contacts fading in, the rings,
-## and the bridge's changed ground and veil.
+## the Sensor Spires' pulses, and the bridge's changed ground and veil.
 func _draw_arrivals(delta: float) -> void:
 	for id in _arriving.keys():
 		var share := minf(float(_arriving[id]) + delta / MARK_FADE, 1.0)
@@ -404,6 +509,14 @@ func _draw_arrivals(delta: float) -> void:
 		else:
 			(one["node"] as Node).queue_free()
 	_news_rings = going
+	for at in _pulses.keys():
+		var share := minf(float(_pulses[at]["share"]) + delta / PULSE_LASTS, 1.0)
+		if share < 1.0:
+			_pulses[at]["share"] = share
+			_draw_pulse(at)
+		else:
+			(_pulses[at]["node"] as Node).queue_free()
+			_pulses.erase(at)
 	bridge.view_fade(delta)
 	_veil.take(bridge.view_veil(), bridge)
 
@@ -884,6 +997,7 @@ func _show(entities: Array, snap: bool) -> void:
 				"arc": 0,
 				"reach": 0,
 				"blast": 0,
+				"pulse_reach": 0,
 				"look": entity.get("look", {}),
 				"title": String(entity.get("title", "")),
 				"building": entity.get("building", false),
@@ -909,6 +1023,8 @@ func _show(entities: Array, snap: bool) -> void:
 		_set_study(marker, entity)
 		_set_tampering(marker, entity)
 		_set_news(marker, entity)
+		# After the two it follows: an unconfirmed figure is hollow, and a last report's is ashed.
+		_set_lamp(marker, entity)
 		if snap:
 			marker["node"].position = goal
 	for id in _markers.keys():
@@ -1150,6 +1266,73 @@ func _set_danger(marker: Dictionary, entity: Dictionary) -> void:
 	marker["blast"] = blast
 	if reach > 0:
 		node.add_child(_danger(reach, blast))
+
+
+## Puts a lamp on the tower of a structure the view sends a pulse's reach for, a Sensor Spire (M7's
+## sense4-spire), see-through while it goes up, and takes it off when the view sends none. The lamp
+## follows its tower: under the same ash at a last report, and its hoop alone where the figure is
+## hollow. The bridge refuses a reach of zero, and one on anything but a structure.
+func _set_lamp(marker: Dictionary, entity: Dictionary) -> void:
+	var reach: int = 0
+	if entity.has("pulse_reach"):
+		var read: Variant = Values.int_of(entity["pulse_reach"])
+		if read is int:
+			reach = read
+		else:
+			push_warning(Values.unreadable_text(Strings.text("value_pulse_reach"), read))
+	var node: Node3D = marker["node"]
+	marker["pulse_reach"] = reach
+	var lamp := node.get_node_or_null("Lamp")
+	if reach == 0:
+		if lamp != null:
+			node.remove_child(lamp)
+			lamp.queue_free()
+		return
+	if lamp == null:
+		lamp = _lamp((node.get_node("Body") as Node3D).position)
+		if marker["building"]:
+			_draw_share(lamp, GOING_UP_ALPHA)
+		node.add_child(lamp)
+	(lamp.get_node("Ball") as Node3D).visible = not marker["tampering"].get("unconfirmed", false)
+	var paint := _lamp_paint(String((marker["news"] as Dictionary).get("last_report", {}).get("step", "")))
+	for part in lamp.get_children():
+		(part as MeshInstance3D).material_override = paint
+
+
+## A Sensor Spire's lamp over a tower whose middle is at `middle`: a ball in a hoop, of two meshes
+## every lamp shares.
+func _lamp(middle: Vector3) -> Node3D:
+	if _lamp_ball == null:
+		_lamp_ball = SphereMesh.new()
+		_lamp_ball.radius = LAMP_BALL
+		_lamp_ball.height = LAMP_BALL * 2.0
+		_lamp_ball.radial_segments = 16
+		_lamp_ball.rings = 8
+		_lamp_hoop = TorusMesh.new()
+		_lamp_hoop.inner_radius = LAMP_HOOP.x
+		_lamp_hoop.outer_radius = LAMP_HOOP.y
+		_lamp_hoop.rings = 24
+		_lamp_hoop.ring_segments = 8
+	var lamp := Node3D.new()
+	lamp.name = "Lamp"
+	lamp.position = Vector3(middle.x, middle.y * 2.0 + LAMP_LIFT, middle.z)
+	for part in [["Ball", _lamp_ball], ["Hoop", _lamp_hoop]]:
+		var shown := MeshInstance3D.new()
+		shown.name = part[0]
+		shown.mesh = part[1]
+		lamp.add_child(shown)
+	return lamp
+
+
+## The paint every lamp at one age step shares: lit where `step` is empty, and ashed as the tower is
+## at a last report's step.
+func _lamp_paint(step: String) -> StandardMaterial3D:
+	if not _lamp_paints.has(step):
+		var paint := StandardMaterial3D.new()
+		paint.albedo_color = Color(PULSE_COLOUR, 1.0).lerp(ASH_COLOUR, REPORT_ASH.get(step, 0.0))
+		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_lamp_paints[step] = paint
+	return _lamp_paints[step]
 
 
 ## A gun's danger area in the marker's own frame: a see-through sphere of `reach` voxels about
@@ -1777,6 +1960,26 @@ func planned_danger(mesh: ImmediateMesh, centre: Vector3, reach: Variant, blast:
 			for heading in [0.0, PI / 2.0]:
 				mesh.surface_add_vertex(centre + _on_sphere(heading, turn) * float(radius))
 				mesh.surface_add_vertex(centre + _on_sphere(heading, next) * float(radius))
+	mesh.surface_end()
+
+
+## The commander's route, as lines into `mesh` through `places` (world axes) in `colour`: a stretch the
+## gateway says crosses ground the seat has not seen (`unseen`, one word for each, as sent) in dashes,
+## since its time is a bound, and every other solid (M7's sense4-spire).
+func planned_route(mesh: ImmediateMesh, places: Array, unseen: Array, colour: Color) -> void:
+	var points := PackedVector3Array()
+	var colours := PackedColorArray()
+	for index in range(1, places.size()):
+		if index <= unseen.size() and unseen[index - 1]:
+			_dashes(points, colours, places[index - 1], places[index], colour)
+		else:
+			_line(points, colours, places[index - 1], places[index], colour)
+	if points.is_empty():
+		return
+	mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+	mesh.surface_set_color(colour)
+	for point in points:
+		mesh.surface_add_vertex(point)
 	mesh.surface_end()
 
 

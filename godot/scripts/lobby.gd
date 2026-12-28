@@ -24,9 +24,10 @@
 #
 # THE RECAP (S1's plan, task `ui`): in a recap and once the match has ended, the column
 # shows `get_recap`'s prose as the gateway wrote it - the settlement's line, the shortfall's
-# and why a step found nothing ("3 matched, none reachable") are its sentences; a refused read
-# shows the gateway's refusal as it came (a lost segment_ended, item 135 (1)). Whether it is
-# shown is a branch on the bridge's phase string, for display, as the speed label's is. Every button is a request to the bridge;
+# and why a step found nothing ("3 matched, and your seat knew of no way to any") are its
+# sentences; a refused read shows the gateway's refusal as it came (a lost segment_ended, item
+# 135 (1)). Whether it is shown is a branch on the bridge's phase string, for display, as the
+# speed label's is. Every button is a request to the bridge;
 # nothing here computes a time, a price or a rule, and nothing here can show more of the
 # map than the gateway sent (AGENTS.md section 3 rule 4).
 #
@@ -795,6 +796,8 @@ func _on_received(answer: Dictionary) -> void:
 		_forget()
 	for stake in answer.get("homecomings", []):
 		vista.news_came_home(stake)
+	for spire in answer.get("pulses", []):
+		vista.spire_pulsed(spire)
 	for row in answer.get("events", []):
 		_rows.append(event_text_of(row))
 	while _rows.size() > EVENT_ROWS:
