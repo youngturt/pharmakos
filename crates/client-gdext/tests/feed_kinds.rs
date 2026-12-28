@@ -4,11 +4,12 @@
 //! **The feed kinds the client names are the sim's** (the watch pass's W2 and W3,
 //! decisions-log items 281 and 282). The director's `RULES.events` names the feed kinds worth a
 //! look, the ear's `EVENT_SOUNDS` the kinds heard, and `pulse::PULSED` the one the vista draws a
-//! pulse on, by their spelling, the places the client branches on a feed kind's name; a misspelt or retired name would never match and
-//! would leave a kind unwatched or unheard without a word. The sim's event vocabulary is additive only
-//! and a shipped name never changes (AGENTS.md section 5), so every name the rules list must
-//! be one of `EventKind`'s, read here from the sim's source as text, as `tests/report_cap.rs`
-//! reads the verifier's: the client never links the sim (`CLIENT_WALL`).
+//! pulse on, by their spelling, the places the client branches on a feed kind's name; a misspelt
+//! or retired name would never match and would leave a kind unwatched or unheard without a word.
+//! The sim's event vocabulary is additive only and a shipped name never changes (AGENTS.md
+//! section 5), so every name the rules list must be one of `EventKind`'s, read here from the
+//! sim's source as text, as `tests/report_cap.rs` reads the verifier's: the client never links
+//! the sim (`CLIENT_WALL`).
 
 #![allow(
     clippy::expect_used,

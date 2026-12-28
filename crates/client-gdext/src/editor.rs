@@ -6209,7 +6209,8 @@ impl Editor {
     /// # Errors
     ///
     /// [`BridgeError::Rpc`] for a time or an axis that is present and not an integer (an
-    /// absent one is proto3's zero), or an axis outside an `i32`.
+    /// absent one is proto3's zero), an axis outside an `i32`, or a leg's `fogged` that is
+    /// neither true nor false.
     fn take_route(&mut self, result: &Json) -> Result<(), BridgeError> {
         let (answer, _) = split_footer(result);
         let reachable = matches!(answer.get("reachable"), Some(Json::Bool(true)));
