@@ -36,6 +36,10 @@ const NEEDLES: &[&str] = &["fog", "reveal", "unlock", "spectat"];
 /// exemption is the whole line, so a rule named `unlock` anywhere else still trips the scan.
 const MUTEX_RELEASE: &str = "_lock.unlock()";
 
+/// `gp.api.v1.Leg.fogged` by its wire name, which `src/editor.rs` reads, the gateway's word on one leg
+/// of a route, to draw the leg in dashes. The exemption is the quoted name in that one file.
+const LEG_WORD: (&str, &str) = ("editor.rs", "\"fogged\"");
+
 fn crate_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -88,7 +92,10 @@ fn offences(paths: &[PathBuf], gdscript: bool) -> Vec<String> {
     for path in paths {
         let text = fs::read_to_string(path).expect("a source file");
         for (number, line) in text.lines().enumerate() {
-            let code = without_comment(line, gdscript).to_ascii_lowercase();
+            let mut code = without_comment(line, gdscript).to_ascii_lowercase();
+            if path.ends_with(LEG_WORD.0) {
+                code = code.replace(LEG_WORD.1, "");
+            }
             if code.trim() == MUTEX_RELEASE {
                 continue;
             }

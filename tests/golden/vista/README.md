@@ -9,7 +9,7 @@ SPDX-License-Identifier: GPL-3.0-or-later AND (MIT OR Apache-2.0)
 the wizard's first page (T19's shots) were committed and compared by T20, when
 the `screenshot` step became required.
 
-Sixteen files, and none of them is compared by the `golden` step
+Seventeen files, and none of them is compared by the `golden` step
 (`xtask/src/golden.rs` lists `vista/` in `SELF_COMPARED_AREAS`):
 
 | File | Compared by | Re-baselined with |
@@ -18,7 +18,7 @@ Sixteen files, and none of them is compared by the `golden` step
 | `expected.rows.png` | the same | the same |
 | `expected.wizard.png` | the same | the same |
 | `expected.ring.png`, `expected.lobby.png`, `expected.templates.png`, `expected.playtest.png`, `expected.rule_list.png`, `expected.picker.png` | the same | the same |
-| `expected.out_of_touch.png`, `expected.test_view.png`, `expected.last_sightings.png`, `expected.unconfirmed.png`, `expected.veil.png` | the same | the same |
+| `expected.out_of_touch.png`, `expected.test_view.png`, `expected.last_sightings.png`, `expected.unconfirmed.png`, `expected.veil.png`, `expected.pulse.png` | the same | the same |
 | `expected.geometry.txt` | `crates/client-gdext/tests/vista_fixture.rs`, byte for byte, on every leg | `PHARMAKOS_BLESS_VISTA=1 cargo test -p pharmakos-client-gdext` |
 | `expected.events.txt` | `crates/client-gdext/tests/event_list.rs`, byte for byte, on every leg | the same |
 
@@ -105,7 +105,7 @@ north coordinates is nearest the camera).
 
 Decisions-log item 105 (5): every PNG golden here is rendered by CI's Linux
 run, never on a developer's machine. `cargo xtask screenshot` stages the
-extension, renders every shot (fourteen, from M7's `sense4-ground`) and only then checks them, so a shot whose
+extension, renders every shot (fifteen, from M7's `sense4-spire`) and only then checks them, so a shot whose
 golden is missing is still rendered, its `actual.*.png` is uploaded in the
 `vista screenshot (linux)` job's `vista-screenshot` artefact, and the step fails
 naming it. Each shot's size and red-channel variance goes out first, as a
@@ -366,6 +366,15 @@ The same lane re-rendered the four above from the same run, because their fixtur
 are seen, those round what each page shows: the ground in the top right corner and along the frame's
 edges is veiled, with motes, and everything else is as described. Red-channel variance: out of
 touch **2112**, test view **2235**, last sightings **1856**, unconfirmed **1907**.
+
+`expected.pulse.png` is the shot M7's `sense4-spire` (pull request #449) added, from workflow run
+52248121079 at `5c8d2424`, taken and looked at the same way; red-channel variance **1494**. It draws
+`godot/fixtures/view_pulse.jsonl`, a page of a Push written by hand, over the same ground: a pale blue
+column of light over the seat's Sensor Spire and a ring of the same blue round it, held at three tenths
+of the reach the page sends. To the left is a Sensor Spire going up, its lamp see-through; to the right
+a Resonance Spire, a tower with no lamp; in front an enemy's Sensor Spire, red under the same lamp.
+Behind are the seat's glowing Stake with its orange ring, and its commander. The pulse's look and the lamp
+are an art PLACEHOLDER for S6.
 
 ### What a diff in the PNG means
 

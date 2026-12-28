@@ -338,10 +338,11 @@ pub struct SeatTallyRow {
 /// The recap: the last `get_recap` answer's prose, as the gateway wrote it, and every seat's
 /// tally once the match is decided.
 ///
-/// The settlement's line, the shortfall's and why a step found nothing ("3 matched, none
-/// reachable") are all sentences of that prose (`econ`, decisions-log item 135 (1)); the
-/// client draws them and words none of them. The prose's own tally is the calling seat's;
-/// every seat's is on the answer's `seat_tallies` and nowhere in the prose (item 155 (3) 7).
+/// The settlement's line, the shortfall's and why a step found nothing ("3 matched, and your
+/// seat knew of no way to any") are all sentences of that prose (`econ`, decisions-log item 135
+/// (1)); the client draws them and words none of them. The prose's own tally is the calling
+/// seat's; every seat's is on the answer's `seat_tallies` and nowhere in the prose (item 155
+/// (3) 7).
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Recap {
     /// How many answers the recap has taken; zero before the first.
@@ -3000,8 +3001,16 @@ pub(crate) fn proto3_text<'a>(answer: &'a Json, name: &str) -> Result<&'a str, B
     }
 }
 
-/// The integer field `name` of an answer: proto3's canonical JSON leaves a zero out, so an
-/// absent field is 0, and anything but an integer is refused.
+/// The true-or-false field `name` of an answer: proto3's canonical JSON leaves a false out, so an
+/// absent field is false, and anything but a true or a false is refused.
+pub(crate) fn proto3_flag(answer: &Json, name: &str) -> Result<bool, BridgeError> {
+    match answer.get(name) {
+        None => Ok(false),
+        Some(Json::Bool(value)) => Ok(*value),
+        Some(_) => Err(BridgeError::Rpc(format!("`{name}` is no true or false"))),
+    }
+}
+
 fn object(entries: Vec<(&str, Json)>) -> Json {
     Json::Object(
         entries
@@ -3689,6 +3698,7 @@ mod tests {
                     ring: None,
                     arc: None,
                     danger: None,
+                    pulse_reach: None,
                     look: None,
                     title: String::new(),
                     building: false,
@@ -6002,7 +6012,7 @@ mod tests {
         )
         .expect("reads");
         let prose = "Round 1 ran 20 ticks. The match continues. A step found nothing: 3 \
-                     matched, none reachable.";
+                     matched, and your seat knew of no way to any.";
         let mut asked = 0;
         for step in 2..12_u64 {
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;

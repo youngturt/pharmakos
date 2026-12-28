@@ -84,6 +84,7 @@ use crate::homecoming::Homecomings;
 use crate::pacer::{WallClock, clock_text};
 use crate::panics::PanicCounter;
 use crate::playtest::{self, Another, CameraMove, ExportFailure, Recorder, Understood};
+use crate::pulse::Pulses;
 use crate::rig::{Answer, EventRow, LullLengths, MatchPreset, Phase, PresetCheck, Rig, Speaker};
 use crate::rules::{self, MesherRules};
 use crate::sound::Ear;
@@ -139,6 +140,8 @@ pub struct PharmakosBridge {
     /// The homecomings told in this Push (`crate::homecoming`): what the ear, the director and the
     /// vista's ring are each handed once.
     homecomings: Homecomings,
+    /// The Sensor Spires' pulses shown in this Push (`crate::pulse`).
+    pulses: Pulses,
     /// The veil over ground never seen (`crate::veil`).
     veil: crate::veil::Veil,
     /// The lobby's switch for how each round's Lull opens the editor (M4's `draft2`): kept
@@ -183,6 +186,7 @@ impl INode3D for PharmakosBridge {
             watching: crate::narrator::Watching::default(),
             ear: Ear::default(),
             homecomings: Homecomings::default(),
+            pulses: Pulses::default(),
             veil: crate::veil::Veil::default(),
             round_opens: crate::steward_draft::RoundOpens::default(),
         }
@@ -653,6 +657,7 @@ impl PharmakosBridge {
         self.narrator = crate::narrator::Narrator::default();
         self.watching = crate::narrator::Watching::default();
         self.homecomings = Homecomings::default();
+        self.pulses = Pulses::default();
         // Its ground is drawn at once, not faded in from the last match's.
         if let Some(mut renderer) = self.renderer.take() {
             let _ = self.panics.guard("fade_forget", || renderer.match_begun());
@@ -820,6 +825,7 @@ impl PharmakosBridge {
     /// Returns `phase`, `phase_changed`, `events` (new event-list rows, each a dictionary
     /// `{clock, kind, text, ledger, line}`: `event_row_dictionary`), `homecomings` (the voxel of
     /// each Stake news was brought to in a watched Push, once each: `crate::homecoming`),
+    /// `pulses` (the voxel of each Sensor Spire's pulse in one, once each: `crate::pulse`),
     /// `error` (the gateway's refusal, empty when there was none) and, for a `get_view`
     /// answer, `view`: what `view_apply` returns for the same result. An empty dictionary
     /// means the frame could not be read, and the reason is in the log. A `link` no connection
@@ -883,6 +889,7 @@ impl PharmakosBridge {
             let _ = self.panics.guard("sound_push", || {
                 self.ear.push_began();
                 self.homecomings.push_began();
+                self.pulses.push_began();
             });
         }
         let now = self.wall.now_us();
@@ -902,15 +909,17 @@ impl PharmakosBridge {
             self.narrator.rows(now, &events, hearing);
         });
         let stakes = self.news_came_home(now, &events, hearing);
+        let pulses = self.spires_pulsed(&events, hearing);
         let mut report = VarDictionary::new();
         report.set(&"phase".to_variant(), &phase.to_variant());
         report.set(&"phase_changed".to_variant(), &phase_changed.to_variant());
-        let mut rows = VarArray::new();
-        for row in &events {
-            rows.push(&event_row_dictionary(row).to_variant());
-        }
+        let rows: VarArray = events
+            .iter()
+            .map(|row| event_row_dictionary(row).to_variant())
+            .collect();
         report.set(&"events".to_variant(), &rows.to_variant());
         report.set(&"homecomings".to_variant(), &stakes.to_variant());
+        report.set(&"pulses".to_variant(), &pulses.to_variant());
         report.set(
             &"error".to_variant(),
             &text_or_empty(error.as_deref()).to_variant(),
@@ -2971,13 +2980,27 @@ impl PharmakosBridge {
             self.ear.homecomings(&homecomings);
             homecomings
         });
-        let mut stakes = VarArray::new();
-        for home in homecomings {
-            let [x, y, z] = home.stake;
-            stakes.push(&Vector3i::new(x, y, z).to_variant());
-        }
-        stakes
+        let stakes: Vec<[i32; 3]> = homecomings.iter().map(|home| home.stake).collect();
+        voxels(&stakes)
     }
+
+    /// The voxel of each Sensor Spire's pulse among `rows` to be drawn.
+    fn spires_pulsed(&mut self, rows: &[EventRow], hearing: bool) -> VarArray {
+        voxels(
+            &self
+                .panics
+                .guard_or("pulse_rows", Vec::new(), || self.pulses.rows(rows, hearing)),
+        )
+    }
+}
+
+/// Voxels in the sim's axes, as sent, as GDScript reads them.
+fn voxels(places: &[[i32; 3]]) -> VarArray {
+    let mut out = VarArray::new();
+    for [x, y, z] in places {
+        out.push(&Vector3i::new(*x, *y, *z).to_variant());
+    }
+    out
 }
 
 /// One event-list row as a dictionary: `clock`, `kind`, `text` as the feed sent them,
@@ -3148,6 +3171,14 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
         if let Some(blast) = danger.blast {
             dictionary.set(&"blast".to_variant(), &i64::from(blast).to_variant());
         }
+    }
+    // How far a Sensor Spire's pulse reaches, whole voxels, only where the view carried it (M7's
+    // `sense4-spire`): an absent key is "no Sensor Spire", never a pulse of a guessed size.
+    if let Some(reach) = entity.pulse_reach {
+        dictionary.set(
+            &"pulse_reach".to_variant(),
+            &i64::from(reach.get()).to_variant(),
+        );
     }
     // The look only where the view carried one (a structure, a wall, a ruin): `shape` by name
     // and its size in the SIM's axes as sent; a shape this build cannot name refused the page

@@ -67,6 +67,7 @@ fn recap_then_burst(continue_after: usize, latency: usize, seat_first: bool) -> 
         ring: None,
         arc: None,
         danger: None,
+        pulse_reach: None,
         look: None,
         title: String::new(),
         building: false,
