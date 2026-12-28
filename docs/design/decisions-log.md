@@ -4563,3 +4563,23 @@ Agenda:
   - **(3) No shipped doctrine holds the card**, as item 383 (13) ruled. Easy and the library play as before, which a test holds over all twelve committed doctrines; no chain and no result golden moved.
   - **(4) Known and left:** the Ledger reads no ground for a queued structure's site, for either Spire, so one with no legal place fails in the Push and is skipped.
   - **(5) Reviews.** Two AI reviews, which are not independent review: six findings, none major, all applied.
+- **Item 393, M7 closes: each machine senses for itself (`m7-close`, 2026-12-28).** `m7-plan-3.md`'s eighteen pull requests are built (items 368 to 392), and `sensing.md` is built but for gunfire heard (`sense5`), which M8 takes. The calls below are the main session's (the owner can veto).
+  - **(1) The certified runs**, owed since item 384 (8), were taken on `46937822`, `sense3-spire`'s head, on the owner's machine: three of each gate on Windows and three on WSL2, each with `PHARMAKOS_BENCH_CERTIFY=1`. Every one met its bar. The slowest single run decides:
+
+    | Gate | Bar | Windows, worst of three | WSL2, worst of three |
+    |---|---|---|---|
+    | G3' with raids, tick p99 / mean | 25 / 12.5 ms | 9.413 / 2.853 ms | 9.543 / 2.876 ms |
+    | the same, every playbook the `full_eval` shape at the size budget | 25 / 12.5 ms | 9.345 / 2.904 ms | 9.438 / 2.918 ms |
+    | with Sentries standing | 25 / 12.5 ms | 11.274 / 4.390 ms | 11.125 / 4.423 ms |
+    | with every gun on algs | 25 / 12.5 ms | 13.303 / 5.815 ms | 13.253 / 5.857 ms |
+    | G2, the worst repath p99 | 5 ms | 1.005 ms | 0.972 ms |
+    | P3, a one-leg estimate p99, worst on either system | 1 ms | 0.671 ms | |
+    | P1 QUICK p99, worst shape at 128 | 5 ms | 3.736 ms | 3.395 ms |
+    | P1 FULL p99, worst shape at 128 | 50 ms | 8.290 ms | 7.850 ms |
+    | The editor's end-to-end wait p99 | 50 ms | 9.396 ms | 8.842 ms |
+
+  - **(2) What they do not say.** The gate's loads hold no Sensor Spire, so a pulse's cost is item 390 (7)'s development figure alone. The figures near 25 ms in that item were development figures; they are not explained here, only not seen again. P3's accuracy, S2's own load and the published figures were not run again.
+  - **(3) What else ran.** The poll beside each run saw another project's idle demo server throughout (three processes, which used under 0.1 s of processor time over both legs) and, in three samples of one WSL2 P1 run, other short Python processes. The runs stand.
+  - **(4) The texts that `sensing.md` section 8 lists** were read once more. The spec's passages on reach, a mandate's perception, vision, the Spire's trigger and its pulse, and Attack's reach now say what M7 decided; the rest was already true.
+  - **(5) Left for M8:** `sense5`; radio carrying looks and news, the Spire's among them; and the orders that still reach a unit by no wire (item 386 (7)).
+  - **(6) With the owner, blocking nothing:** `m7-plan-3.md`'s question 5 (item 390 (3)).

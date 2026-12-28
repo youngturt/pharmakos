@@ -5,14 +5,15 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Sensing: what a machine sees, what a Stake knows, what a seat is told
 
-This is the design of S4's seventh milestone, M7 (`s4-plan.md` section 8.9). It settles what the
-owner's answers of 2026-12-14 (`decisions-log.md` item 337) left undefined, before M7's first lane.
-Each part says where it was built. The labels are `study.md`'s: **ruled** (the owner's answer, in item 337
-unless another is named), **decided** (the main session's, which the owner can veto), and **asked**
-(the owner's to answer; section 9's six were all answered as recommended on 2026-12-17, item
-351). Durations, heights and rooms are `PLACEHOLDER` rows for the lane that builds them, and none
-is tuned while balance is paused (item 227, point 35). The AI reviews of this note are not
-independent review.
+This is the design of S4's seventh milestone, M7 (`s4-plan.md` section 8.9), and it is **built**, but for
+gunfire heard (`sense5`), which M8 takes. It settles what the owner's answers of 2026-12-14
+(`decisions-log.md` item 337) left undefined; it was written before M7's first lane and kept true by
+each lane since, and section 8's table names what built each part.
+The labels are `study.md`'s: **ruled** (the owner's answer, in item 337 unless another is named),
+**decided** (the main session's, which the owner can veto), and **asked** (the owner's to answer; section
+9's six were all answered as recommended on 2026-12-17, item 351). Durations, heights and rooms are
+`PLACEHOLDER` rows for the lane that builds them, and none is tuned while balance is paused (item 227, point
+35). The AI reviews of this note are not independent review.
 
 ## 1. The rule in three sentences
 
@@ -626,10 +627,11 @@ and 4.8 ms (item 225). The heavier load since M5 read 15.4 and 6.2 ms, uncertifi
 counted from that: about 9 ms of p99 and 6 ms of mean. The repath's bar is 5 ms and the estimate's
 1 ms, certified at 0.91 and 0.49 ms.
 
-**Text that changes with it**, each in the lane that makes it false: `targeting.md` ("Nearest", and
-what reads the live world), `study.md` sections 3.4 and 3.7, `holdfast.md` sections 8, 11 and 18, the
-spec's passages on reach and on what conditions read, and the comments that state "no line of sight"
-as a rule (`rules.proto`, `rules.rs`, `survey.rs`).
+**Text that changed with it**, each in the lane that made it false, and read once more, line by line,
+when M7 closed (decisions-log item 393): `targeting.md` ("Nearest", and what reads the live world),
+`study.md` sections 3.4 and 3.7, `holdfast.md` sections 8, 11 and 18, the spec's passages on reach, sight
+and the Sensor Spire and on what conditions read, and the comments that stated "no line of sight" as a
+rule (`rules.proto`, `rules.rs`, `survey.rs`).
 
 ## 9. Asked of the owner, and answered
 
