@@ -422,7 +422,23 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    one decal that takes that layer alone, so nothing but the ground is under it, and the seeded ash
    motes that hang over a cell as thick as it is veiled, drifting on the frame's delta and held where
    they start in a still picture (`keep_still`); `vista.gd`'s `_veil` and `veiled_at`; and the check
-   `client_check.gd`'s `_check_the_veil`, which cells are seen being the gateway's and the sim's.
+   `client_check.gd`'s `_check_the_veil`, which cells are seen being the gateway's and the sim's; and,
+   from M7's `sense4-spire`, a Sensor Spire and its pulse, drawn and played as the gateway sent them:
+   `view.rs`'s `Entity::pulse_reach` with `pulse_reach_of`, whose refusals are of shape (a reach of
+   zero, on anything but a structure, or beside a gun's own), and the bridge's `pulse_reach` key;
+   `vista.gd`'s `_set_lamp` and `_lamp`, the lamp on each tower the view sends that reach for, which
+   tells it from a Resonance Spire; `pulse.rs`'s `Pulses` and `PULSED`, the place of each
+   `sensor_spire_pulsed` line as sent, once a Push (`once.rs`'s `Once`) and only from a Push watched
+   without skipping, never from a late line; the bridge's `pulses` key, handed by `lobby.gd`'s
+   `_on_received` to `vista.gd`'s `spire_pulsed`; `_draw_pulse`, `_pulse_mesh`, `_pulse_reach_at` and
+   `pulses`, the column of light at that place and the ring out to the reach the view sent for the
+   Spire standing there, no ring where it sent none, one pulse a place, moved on by `_draw_arrivals`
+   and ended by a still picture (`settle_markers`); `synth.rs`'s `swell` recipe and its row in
+   `sound.rs`'s `EVENT_SOUNDS`; `editor.rs`'s `Route::leg_unseen`, the gateway's word on each leg
+   (`gp.api.v1.Leg.fogged`), by which `vista.gd`'s `planned_route` draws a leg over ground the seat has
+   not seen in dashes and every other solid; and the checks `client_check.gd`'s `_check_the_pulse` and
+   `_check_the_route_lines`, when a Spire pulses, how far and what it finds being the sim's, and who is
+   told of it the gateway's.
 
 ## Moved from AGENTS.md (pass 2)
 
@@ -469,7 +485,11 @@ The text below was in AGENTS.md until its second slimming pass and is moved here
    Stake it was told at, a new mark's fade and changed ground's cross-fade (M7's `sense4-news`,
    decisions-log item 379), with the check `client_check.gd`'s `_check_news_arriving`; and ground
    never seen, veiled as the gateway sent it, no marker under the veil (M7's `sense4-ground`,
-   decisions-log item 382), with the check `client_check.gd`'s `_check_the_veil`. The
+   decisions-log item 382), with the check `client_check.gd`'s `_check_the_veil`; and a Sensor
+   Spire's lamp and its pulse, a column and a ring on the feed's line, as wide as the reach sent, and
+   a route's leg over ground never seen in dashes, by the gateway's word on it (M7's
+   `sense4-spire`), with the checks `client_check.gd`'s `_check_the_pulse` and
+   `_check_the_route_lines`. The
    client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry

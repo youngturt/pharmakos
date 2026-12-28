@@ -236,6 +236,17 @@ pub const BANK: &[Recipe] = &[
             noise(12_000, 210, 2, 30, 300),
         ],
     },
+    // A Sensor Spire's pulse: a low tone that swells and climbs, and its fifth after it.
+    Recipe {
+        name: "swell",
+        peak: 420,
+        seed: 0x5107_000a,
+        voices: &[
+            tone(Source::Sine, 131, 262, 0, 240, 900, 800),
+            tone(Source::Sine, 196, 392, 120, 240, 780, 450),
+            noise(6_000, 0, 200, 500, 200),
+        ],
+    },
 ];
 
 /// Why a recipe made no wave. The bank's own recipes make none of them (`tests`); the bridge
@@ -484,7 +495,7 @@ mod tests {
             .expect("a window")
     }
 
-    const PINNED: [(&str, u64); 9] = [
+    const PINNED: [(&str, u64); 10] = [
         ("shot", 0x1072_1ac3_6dbe_dda7),
         ("hit", 0x1b11_ceb3_07bc_fbb2),
         ("blast", 0xd61f_6450_6ba0_ce17),
@@ -494,6 +505,7 @@ mod tests {
         ("thunk", 0x233a_6de2_82c8_3444),
         ("zap", 0x90be_7ceb_59b2_eb91),
         ("knock", 0xe789_9072_fc9f_25f9),
+        ("swell", 0xea8f_210b_d704_66d9),
     ];
 
     /// Each sound's bytes, pinned: the waves are whole-number arithmetic, so they are the same
@@ -542,7 +554,7 @@ mod tests {
             }
         }
         assert!(recipe("none").is_none());
-        assert_eq!(BANK.len(), 9);
+        assert_eq!(BANK.len(), 10);
     }
 
     /// A kill is louder than a blast, a blast than a shot, and a shot than a hit.

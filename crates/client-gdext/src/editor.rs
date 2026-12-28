@@ -77,7 +77,7 @@ use pharmakos_proto::json::{self, Json};
 
 use crate::enums;
 use crate::error::BridgeError;
-use crate::rig::proto3_text;
+use crate::rig::{proto3_flag, proto3_text};
 use crate::rule_list::{self, ChipEditor, NameKind, RuleList};
 use crate::steward::{self, StewardList};
 use crate::steward_draft::{self, RoundOpens, StewardDraft};
@@ -717,6 +717,9 @@ pub struct Route {
     /// Each leg's travel as the player reads it, as the gateway rendered it, already labelled
     /// a bound for a fogged leg; empty for a leg it sent none for.
     pub leg_texts: Vec<String>,
+    /// Whether each leg crosses ground the seat has not seen, as the gateway answered
+    /// (`gp.api.v1.Leg.fogged`), so its travel is a bound: drawn in dashes.
+    pub leg_unseen: Vec<bool>,
     /// Whether the connectivity oracle found a route at all.
     pub reachable: bool,
     /// Whether this route describes the text on screen.
@@ -6227,6 +6230,7 @@ impl Editor {
                 route
                     .leg_texts
                     .push(proto3_text(leg, "travel_text")?.to_owned());
+                route.leg_unseen.push(proto3_flag(leg, "fogged")?);
                 // `gp.api.v1.Leg.to` is a `gp.v1.Location`, `{"voxel":{..}}`; the gateway
                 // at `main` writes the bare voxel `{"x":..}` there instead. Both spellings
                 // name the same voxel, so both are read; the disagreement is the gateway's
@@ -7891,6 +7895,7 @@ mod tests {
             ring: None,
             arc: None,
             danger: None,
+            pulse_reach: None,
             look: None,
             title: String::new(),
             building: false,
@@ -8364,6 +8369,7 @@ mod tests {
             ring: None,
             arc: None,
             danger: None,
+            pulse_reach: None,
             look: None,
             title: String::new(),
             building: false,
@@ -8394,6 +8400,31 @@ mod tests {
             vec![80_000, 4_000],
             "the raw figures stay as they came"
         );
+    }
+
+    /// Which legs cross ground the seat has not seen is the gateway's word on each leg (M7's
+    /// `sense4-spire`): one it does not say is seen, as proto3 leaves out a false, and one that is
+    /// no true or false refuses the answer.
+    #[test]
+    fn a_leg_over_ground_never_seen_is_the_gateways_word() {
+        let mut editor = loaded(EXPAND_EAST);
+        let route = |said: &str| {
+            read(&format!(
+                r#"{{"reachable":true,"ms":9,"legs":[{{"to":{{"voxel":{{"x":1,"y":2,"z":3}}}},"ms":5,"fogged":true}},{{"to":{{"voxel":{{"x":4,"y":2,"z":3}}}},"ms":4{said}}}]}}"#
+            ))
+        };
+        for (said, second) in [
+            ("", false),
+            (r#","fogged":false"#, false),
+            (r#","fogged":true"#, true),
+        ] {
+            editor.take_route(&route(said)).expect("reads");
+            assert_eq!(editor.route().leg_unseen, [true, second], "{said}");
+        }
+        for said in [r#","fogged":"yes""#, r#","fogged":1"#] {
+            let error = editor.take_route(&route(said)).expect_err(said);
+            assert!(matches!(error, BridgeError::Rpc(_)), "{said}: {error}");
+        }
     }
 
     /// The gateway's committed `render_plan` answer for the Expand & Mine demo: the rule list
@@ -11253,6 +11284,7 @@ mod tests {
             ring: None,
             arc: None,
             danger: None,
+            pulse_reach: None,
             look: None,
             title: String::new(),
             building: false,
@@ -11557,6 +11589,7 @@ mod tests {
             ring: None,
             arc: None,
             danger: None,
+            pulse_reach: None,
             look: None,
             title: String::new(),
             building: false,
@@ -11885,6 +11918,7 @@ mod tests {
             ring: None,
             arc: None,
             danger: None,
+            pulse_reach: None,
             look: None,
             title: String::new(),
             building: false,
@@ -11934,6 +11968,7 @@ mod tests {
             ring: None,
             arc: None,
             danger: None,
+            pulse_reach: None,
             look: None,
             title: String::new(),
             building: false,
@@ -11973,6 +12008,7 @@ mod tests {
             ring: None,
             arc: None,
             danger: None,
+            pulse_reach: None,
             look: None,
             title: String::new(),
             building: false,
@@ -13665,8 +13701,8 @@ mod tests {
     #[test]
     fn a_queue_row_names_an_entry_of_the_queues_own_list() {
         let mut editor = visit_editor();
-        // The golden's seat holds no licence, so the Spire is locked there too: lifted here, as
-        // a licence would.
+        // The golden's seat holds no licence, so both Spires are locked there too: one is lifted
+        // here, as its licence would.
         if let Some(words) = editor.vocabulary.as_mut() {
             for entry in &mut words.queue_blueprints {
                 if entry.name == "resonance_spire" {

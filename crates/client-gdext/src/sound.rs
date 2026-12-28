@@ -52,6 +52,8 @@ pub const EVENT_SOUNDS: &[(&str, &str)] = &[
     ("beacon_placed", "thunk"),
     ("cable_laid", "zap"),
     ("cable_cut", "zap"),
+    // PLACEHOLDER: the Sensor Spire's pulse's sound — OWNER, at S6.
+    ("sensor_spire_pulsed", "swell"),
 ];
 
 /// How many of each sound may play at once: the client pools that many players of it.
@@ -67,6 +69,7 @@ pub const VOICES: &[(&str, usize)] = &[
     ("thunk", 2),
     ("zap", 2),
     ("knock", 2),
+    ("swell", 2),
 ];
 
 /// The sound of news brought home, at the Stake it was told at.
@@ -296,6 +299,7 @@ mod tests {
             ring: None,
             arc: None,
             danger: None,
+            pulse_reach: None,
             look: None,
             title: String::new(),
             building,

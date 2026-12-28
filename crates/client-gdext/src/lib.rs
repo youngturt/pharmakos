@@ -131,6 +131,7 @@ pub mod opponents;
 pub mod pacer;
 pub mod panics;
 pub mod playtest;
+pub mod pulse;
 pub mod rig;
 pub mod rule_list;
 pub mod rules;

@@ -308,6 +308,7 @@ const SCRIPTS: &[&str] = &[
     "picker_shot.gd",
     "playtest.gd",
     "playtest_shot.gd",
+    "pulse_shot.gd",
     "ring_shot.gd",
     "rows.gd",
     "rows_shot.gd",
@@ -3425,6 +3426,7 @@ fn the_probation_fixtures_are_the_gateways_goldens() {
             "scenes/veil_shot.tscn",
             "res://fixtures/view_half_seen.jsonl",
         ),
+        ("scripts/pulse_shot.gd", "res://fixtures/view_pulse.jsonl"),
         (
             "scripts/templates_shot.gd",
             "res://fixtures/list_templates_guided.json",

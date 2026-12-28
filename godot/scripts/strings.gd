@@ -456,6 +456,7 @@ const TEXT := {
 	"value_arc": "A Sentry's arc reach",
 	"value_reach": "A gun's reach",
 	"value_blast": "A shell's blast",
+	"value_pulse_reach": "A Sensor Spire's pulse's reach",
 	"value_look": "A look's size",
 	"value_limit": "The gateway's message cap",
 	"value_unreadable": "{what} could not be read: the bridge sent {held}, past what this client's numbers hold.",
@@ -597,7 +598,7 @@ const TEXT := {
 	"route_whole_text": "Travel, as estimated: {text}",
 	"leg": "{ms} ms (raw)",
 	"route_whole": "Travel, as estimated: {ms} ms (the gateway sent no rendered figure)",
-	"route_none": "No route: the commander cannot get there.",
+	"route_none": "No route: your seat knows of no way there.",
 	# The gateway's sentence when a waypoint resolves to nothing (a `covering` that covers
 	# nothing), shown as it came: its answer about the route, not a refused call.
 	"route_found_nothing": "No route: {why}",
@@ -616,7 +617,7 @@ const TEXT := {
 	# One chip per vent or seam the playbook names or describes. Every number is the
 	# gateway's, as it came; a travel time is game milliseconds (strings.gd's `leg`).
 	"chip_now": "Step {step}: now {feature}, {travel}",
-	"chip_now_unreachable": "Step {step}: now {feature}, which no route reaches from where it is read",
+	"chip_now_unreachable": "Step {step}: now {feature}, and your seat knows of no way to it from where it is read",
 	"attack_heading": "Attack targets",
 	# The Build targets the text writes (S3's `fixp`): each blueprint as the file writes it.
 	"build_heading": "Build targets",

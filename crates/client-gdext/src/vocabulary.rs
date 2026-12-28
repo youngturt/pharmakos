@@ -1082,6 +1082,17 @@ mod tests {
             "{queue_locks:?}"
         );
         assert!(queue_locks.contains(&("wall", true)), "{queue_locks:?}");
+        // The Sensor Spire's row, by its title, with the gateway's sentence on its licence.
+        let sensor = entry(&words.queue_blueprints, "sensor_spire");
+        assert_eq!(sensor.title, "Sensor Spire");
+        assert!(
+            sensor
+                .locked
+                .as_ref()
+                .is_some_and(|locked| locked.reason.contains("the Sensor Spire licence")),
+            "{:?}",
+            sensor.locked
+        );
         let shapes: Vec<(&str, AnchorShape)> = words
             .blueprints
             .iter()

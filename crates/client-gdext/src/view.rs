@@ -259,6 +259,9 @@ pub struct Entity {
     /// `blast_voxels`; decisions-log items 299 and 307), on an autocannon, a mortar and a seat's
     /// core. `None` on everything else.
     pub danger: Option<Danger>,
+    /// How far a Sensor Spire's pulse reaches, whole voxels, as sent
+    /// (`ViewEntity.pulse_reach_voxels`): how wide its pulse is drawn. `None` on everything else.
+    pub pulse_reach: Option<NonZeroU32>,
     /// How a structure, a wall or a ruin is drawn (`ViewEntity.Look`, S3's `probw`): the
     /// primitive the gateway's one table names and its size in whole voxels, as sent. `None` on
     /// everything else, which the schema sends no look for.
@@ -1052,6 +1055,7 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         }
     };
     let (arc, danger) = reaches_of(entity, kind, heading).map_err(refused)?;
+    let pulse_reach = pulse_reach_of(entity, kind).map_err(refused)?;
     // A look is a structure's, a wall's (a structure entity) or a ruin's, and has a size: one
     // anywhere else, or with an edge of nothing, is drawn nowhere the gateway said.
     let look = match entity.look.as_ref() {
@@ -1091,6 +1095,7 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         ring,
         arc,
         danger,
+        pulse_reach,
         look,
         title: entity.title.clone(),
         building,
@@ -1430,6 +1435,31 @@ fn reaches_of(
         }
     }
     Ok((arc, danger))
+}
+
+/// How far a view entity's pulse reaches, as sent: a Sensor Spire's, which is a structure and
+/// no gun.
+///
+/// # Errors
+///
+/// Why the pulse is drawn nowhere the gateway said: a reach on anything but a structure, beside a
+/// gun's own reach, or of zero.
+fn pulse_reach_of(
+    entity: &ViewEntity,
+    kind: EntityKind,
+) -> Result<Option<NonZeroU32>, &'static str> {
+    let Some(reach) = entity.pulse_reach_voxels else {
+        return Ok(None);
+    };
+    if kind != EntityKind::Structure {
+        return Err("carries a pulse's reach and is no structure");
+    }
+    if entity.arc_reach_voxels.is_some() || entity.reach_voxels.is_some() {
+        return Err("carries a pulse's reach and a gun's reach both");
+    }
+    NonZeroU32::new(reach)
+        .map(Some)
+        .ok_or("has a pulse of reach zero")
 }
 
 /// Whether a view entity's marks and weapon fit its kind: a mark names a unit, a structure or a
@@ -2879,6 +2909,61 @@ mod tests {
             let error = decode_page(&with_entities(vec![refused])).expect_err(&id);
             assert!(matches!(error, BridgeError::View(_)), "{id}: {error}");
         }
+    }
+
+    /// A Sensor Spire's pulse's reach is carried as sent (M7's `sense4-spire`), on one going up and
+    /// one at its last report too; a reach on anything but a structure, beside a gun's, or of zero
+    /// refuses the page.
+    #[test]
+    fn a_spires_pulse_reach_is_carried_as_sent_and_one_out_of_place_is_refused() {
+        const BOTH: &str = "a pulse's reach and a gun's reach both";
+        const NO_STRUCTURE: &str = "a pulse's reach and is no structure";
+        use remembered_contact::AgeStep as Wire;
+        use view_entity::Kind;
+        let pulsing = |id: &str, kind, reach, set: fn(&mut ViewEntity)| {
+            let mut one = entity(id, kind, "seat.0");
+            one.pulse_reach_voxels = Some(reach);
+            set(&mut one);
+            one
+        };
+        let page = decode_page(&with_entities(vec![
+            pulsing("s_1", Kind::Structure, 48, |_| ()),
+            pulsing("s_2", Kind::Structure, 48, |one| one.building = Some(true)),
+            pulsing("s_3", Kind::Structure, 48, |one| {
+                reported(one, 5_000, Wire::Fresh);
+            }),
+            entity("s_4", Kind::Structure, "seat.0"),
+        ]))
+        .expect("decodes");
+        let reaches: Vec<Option<u32>> = page
+            .entities
+            .iter()
+            .map(|one| one.pulse_reach.map(NonZeroU32::get))
+            .collect();
+        assert_eq!(reaches, [Some(48), Some(48), Some(48), None]);
+
+        refused_for(vec![
+            (pulsing("s_5", Kind::Structure, 0, |_| ()), "reach zero"),
+            (
+                pulsing("s_6", Kind::Structure, 48, |one| {
+                    one.heading = Some(0);
+                    one.arc_reach_voxels = Some(16);
+                }),
+                BOTH,
+            ),
+            (
+                pulsing("s_7", Kind::Structure, 48, |one| {
+                    one.reach_voxels = Some(40);
+                }),
+                BOTH,
+            ),
+            (pulsing("u_1", Kind::Unit, 48, |_| ()), NO_STRUCTURE),
+            (pulsing("b_01", Kind::Beacon, 48, |_| ()), NO_STRUCTURE),
+            (
+                pulsing("r_1", Kind::Ruin, 48, |one| one.owner.clear()),
+                NO_STRUCTURE,
+            ),
+        ]);
     }
 
     /// A beacon's holdfast is carried as sent (S4's slice 2): the grade in force on every

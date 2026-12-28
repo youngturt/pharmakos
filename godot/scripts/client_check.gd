@@ -354,6 +354,8 @@ func _check_the_view(failures: Array[String]) -> void:
 	await _check_the_sound(failures)
 	await _check_news_arriving(failures)
 	await _check_the_veil(failures)
+	await _check_the_pulse(failures)
+	_check_the_route_lines(failures)
 	await _check_playtest_off_costs_nothing(failures)
 	await _check_a_lost_release_counts_the_next_turn(failures)
 	await _check_a_bad_link_keeps_the_rig(failures)
@@ -1007,13 +1009,18 @@ func _check_the_entry_list(stage: SubViewport, editor: CanvasLayer, failures: Ar
 	if rect.size.x > EditorPanel.PANEL_WIDTH or not Rect2(Vector2.ZERO, Vector2(OWNERS_WINDOW)).encloses(rect):
 		failures.append("the entry list %s is wider than %d or outside the window" % [rect, EditorPanel.PANEL_WIDTH])
 	var spire: Control = null
+	var sensor: Control = null
 	var open_row: Control = null
 	for row in editor.entry_rows():
 		var entry: Dictionary = blueprints[int(row.get_meta("entry"))]
 		if String(entry.get("name", "")) == "resonance_spire":
 			spire = row
+		elif String(entry.get("name", "")) == "sensor_spire":
+			sensor = row
 		elif String(entry.get("locked", "")) == "" and open_row == null:
 			open_row = row
+	if sensor == null or (sensor.get_child(0) as Button).text != "Sensor Spire":
+		failures.append("the entry list has no Sensor Spire: %s" % [sensor])
 	if spire == null or not spire.has_meta("locked") or not String(spire.get_meta("locked")).contains(String(blueprints[int(spire.get_meta("entry"))].get("locked", "?"))):
 		failures.append("the locked Resonance Spire's row does not show its sentence")
 	else:
@@ -3690,7 +3697,7 @@ func _check_the_logs(failures: Array[String]) -> void:
 
 
 ## **The match's sounds** (the watch pass's W3, decisions-log item 282): the lobby's sound node
-## has a pool for each of the bridge's nine sounds, as many players as its `voices` say, each an
+## has a pool for each of the bridge's ten sounds, as many players as its `voices` say, each an
 ## `AudioStreamWAV` of the bridge's samples on the SFX bus, and the SFX and Music buses are sent
 ## to Master, with a hard limiter on SFX. Outside a Push nothing is heard: two views through the
 ## bridge with a structure going up make no cue. Its rig answered with a Push footer, a third
@@ -3706,8 +3713,8 @@ func _check_the_sound(failures: Array[String]) -> void:
 	var sound: Node3D = lobby.sound()
 	var bridge: Node = lobby.vista.bridge
 	var bank: Array = bridge.sound_bank()
-	if bank.size() != 9 or sound.sounds().size() != 9:
-		failures.append("the sound bank holds %d sounds and the node plays %d, not 9" % [bank.size(), sound.sounds().size()])
+	if bank.size() != 10 or sound.sounds().size() != 10:
+		failures.append("the sound bank holds %d sounds and the node plays %d, not 10" % [bank.size(), sound.sounds().size()])
 	for entry in bank:
 		var name := String(entry["name"])
 		var players: Array = sound.players(name)
@@ -4040,6 +4047,136 @@ func _check_the_veil(failures: Array[String]) -> void:
 	print("[client-check] the veil: clear over the core, whole over ground never seen, %f half a second after it is" % half)
 	vista.queue_free()
 	await get_tree().process_frame
+
+
+## **A Sensor Spire's pulse** (M7's `sense4-spire`), through the lobby's own frames, in a Push. The view
+## alone draws no pulse, and puts a lamp on each Sensor Spire and on nothing else, the Resonance Spire
+## of the same look included. A feed line that a Spire pulsed, the seat's own or an enemy's, draws one
+## column at the place it gives and one ring that goes out to the reach the view sent for the Spire
+## there, and is heard there once; the two are drawn alike, and are gone when their time is over. A
+## line at a place where the view drew no Spire draws a column and no ring.
+func _check_the_pulse(failures: Array[String]) -> void:
+	var lobby: Node = LobbyScene.instantiate()
+	add_child(lobby)
+	await get_tree().process_frame
+	var vista: Node3D = lobby.vista
+	var bridge: Node = vista.bridge
+	# This check moves the frames by hand.
+	lobby.set_process(false)
+	vista.set_process(false)
+	vista.my_seat = "seat.0"
+	bridge.watch_begin()
+	bridge.watch_opened(0)
+	bridge.watch_opened(1)
+	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
+		vista.take_view(bridge.view_apply(line))
+	# One enemy Spire of another reach, so the ring is shown to follow what was sent.
+	var page := FileAccess.get_file_as_string("res://fixtures/view_pulse.jsonl")
+	var nearer := page.replace("\"pulse_reach_voxels\": 48}]", "\"pulse_reach_voxels\": 20}]")
+	vista.take_view(bridge.view_apply(nearer))
+	var lit := []
+	for one in vista.structures():
+		if vista.marker_node(one["id"]).has_node("Lamp"):
+			lit.append(one["id"])
+	if lit != ["s_1", "s_3", "s_4"] or not vista.pulses().is_empty():
+		failures.append("the pulse: a view lit a lamp on %s, not each Sensor Spire, and drew %d pulse(s)" % [lit, vista.pulses().size()])
+	var own := Vector3i(36, 190, 30)
+	var enemy := Vector3i(42, 196, 30)
+	var nobody := Vector3i(20, 170, 30)
+	var rows := [own, enemy, nobody].map(func(at: Vector3i) -> String: return "{\"at_ms\":61000,\"kind\":\"sensor_spire_pulsed\",\"text\":\"pulsed\",\"at\":{\"x\":%d,\"y\":%d,\"z\":%d}}" % [at.x, at.y, at.z])
+	var fed := [0]
+	var turn := func() -> void:
+		for frame in bridge.watch_outbox():
+			var answer := _answer(String(frame[1]), "").replace("\"phase\":\"lull\"", "\"phase\":\"push\"")
+			# The match moved, so the feed is asked again.
+			if "\"advance_push\"" in String(frame[1]):
+				var asked := RegEx.create_from_string("\"ms\": *([0-9]+)").search(String(frame[1])).get_string(1)
+				answer = answer.replace("\"result\":{", "\"result\":{\"advanced_ms\":%s," % asked)
+			if "\"get_segment_feed\"" in String(frame[1]):
+				answer = answer.replace("\"result\":{", "\"result\":{\"events\":[%s],\"next_cursor\":\"f\"," % ",".join(rows))
+				fed[0] += 1
+			lobby._on_received(bridge.watch_receive(int(frame[0]), answer))
+	for _frame in 240:
+		turn.call()
+		if not vista.pulses().is_empty():
+			break
+		await get_tree().process_frame
+	var drawn: Dictionary = vista.pulses()
+	if drawn.size() != 3 or not drawn.has_all([own, enemy, nobody]):
+		failures.append("the pulse: three lines drew pulses at %s (%s)" % [drawn.keys(), bridge.watch_state()])
+		lobby.queue_free()
+		return
+	var cues: Array = bridge.sound_cues()
+	if cues.size() != 3 or cues.any(func(cue: Dictionary) -> bool: return String(cue["sound"]) != "swell"):
+		failures.append("the pulse: the ear heard %s, not one swell at each" % [cues])
+	# Each ring's width at a share of its time: nothing much at first, then the reach sent.
+	var wide := func(at: Vector3i) -> float:
+		var ring: MeshInstance3D = drawn[at].get_node("PulseRing")
+		return ring.scale.x * (ring.mesh as CylinderMesh).top_radius if ring.visible else 0.0
+	# The rig's own polls brought pages with no Spire in them, so no ring is drawn until one has it.
+	var before: Array = [own, enemy, nobody].map(wide)
+	vista.take_view(bridge.view_apply(nearer))
+	vista._draw_arrivals(0.0)
+	var first: Array = [own, enemy, nobody].map(wide)
+	vista._draw_arrivals(vista.PULSE_LASTS * vista.PULSE_OUT * 0.5)
+	var half: Array = [own, enemy, nobody].map(wide)
+	vista._draw_arrivals(vista.PULSE_LASTS * vista.PULSE_OUT * 0.5)
+	var full: Array = [own, enemy, nobody].map(wide)
+	if before != [0.0, 0.0, 0.0] or first != [1.0, 1.0, 0.0] or not is_equal_approx(half[0], 24.0) or not is_equal_approx(half[1], 10.0) or not is_equal_approx(full[0], 48.0) or not is_equal_approx(full[1], 20.0) or full[2] != 0.0:
+		failures.append("the pulse: the rings are %s, then %s, %s and %s wide, not out to 48, 20 and nothing" % [before, first, half, full])
+	for at in drawn:
+		var node: Node3D = drawn[at]
+		var column: MeshInstance3D = node.get_node("Column")
+		if not node.position.is_equal_approx(Vector3(at.x + 0.5, at.z, at.y + 0.5)) or not column.visible or node.get_child_count() != 2 or column.mesh != drawn[own].get_node("Column").mesh:
+			failures.append("the pulse: at %s it is drawn at %s with %d parts, not as the seat's own is" % [at, node.position, node.get_child_count()])
+	# The same lines read again draw nothing new.
+	var read: int = fed[0]
+	for _frame in 240:
+		turn.call()
+		if fed[0] > read:
+			break
+		await get_tree().process_frame
+	if fed[0] == read or vista.pulses().size() != 3 or vista.pulses()[own] != drawn[own] or not bridge.sound_cues().is_empty():
+		failures.append("the pulse: the feed read again drew or sounded one twice")
+	# A second at one place while the first is drawn takes its place.
+	vista.spire_pulsed(own)
+	if vista.pulses().size() != 3 or vista.pulses()[own] == drawn[own]:
+		failures.append("the pulse: a second at one Spire is drawn beside the first")
+	vista._draw_arrivals(vista.PULSE_LASTS)
+	await get_tree().process_frame
+	if not vista.pulses().is_empty() or not vista.find_children("Pulse*", "Node3D", true, false).is_empty():
+		failures.append("the pulse: past its time %d are drawn" % vista.pulses().size())
+	# A Spire the view drops the reach of has no lamp.
+	vista.take_view(bridge.view_apply(page.replace(",\"pulse_reach_voxels\": 48", "")))
+	if vista.marker_node("s_1") == null or vista.marker_node("s_1").has_node("Lamp"):
+		failures.append("the pulse: a lamp stands where the view sends no reach")
+	print("[client-check] the pulse: a column and a ring at each line's place, %s voxels wide, gone after %.1f s" % [full, vista.PULSE_LASTS])
+	lobby.queue_free()
+	await get_tree().process_frame
+
+
+## **A route's lines** (M7's `sense4-spire`; decisions-log item 57): a leg the gateway says crosses
+## ground the seat has not seen is drawn in dashes, and every other solid. The first leg here runs
+## east and the second north, so each point says which leg it is of.
+func _check_the_route_lines(failures: Array[String]) -> void:
+	var vista: Node3D = VistaScene.instantiate()
+	add_child(vista)
+	vista.set_process(false)
+	var corner := Vector3(20.0, 0.0, 0.0)
+	var places := [Vector3.ZERO, corner, Vector3(20.0, 0.0, 30.0)]
+	var drawn := func(unseen: Array) -> Array:
+		var mesh := ImmediateMesh.new()
+		vista.planned_route(mesh, places, unseen, Color.WHITE)
+		var points: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var covered := [0.0, 0.0]
+		for index in range(0, points.size(), 2):
+			covered[1 if points[index + 1].z > 0.0 else 0] += points[index].distance_to(points[index + 1])
+		return [points.size(), covered[0] < 20.0 * 0.7, covered[1] < 30.0 * 0.7]
+	for case in [[[false, false], [false, false]], [[true, false], [true, false]], [[false, true], [false, true]]]:
+		var got: Array = drawn.call(case[0])
+		if [got[1], got[2]] != case[1] or (case[0] == [false, false] and got[0] != 4):
+			failures.append("a route whose legs are unseen as %s is drawn in dashes as %s, in %d points" % [case[0], [got[1], got[2]], got[0]])
+	vista.queue_free()
 
 
 ## **The narrator** (the watch pass's W4, decisions-log item 286): with nothing sent, nothing

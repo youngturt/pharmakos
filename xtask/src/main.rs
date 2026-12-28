@@ -526,7 +526,8 @@ struct Shot {
 /// `sense4-seen` two more, made the same way: what a seat remembers of the
 /// others in a Push, and unconfirmed contacts and marked buildings in a Lull;
 /// and its `sense4-ground` one, made the same way: a map half seen, the ground
-/// nobody has looked at under its veil.
+/// nobody has looked at under its veil; and its `sense4-spire` one, made the
+/// same way: a Sensor Spire's pulse on its way out, beside the other Spires.
 const SHOTS: &[Shot] = &[
     Shot {
         name: "vista",
@@ -624,6 +625,13 @@ const SHOTS: &[Shot] = &[
         scene: "res://scenes/veil_shot.tscn",
         golden: "tests/golden/vista/expected.veil.png",
         actual: "golden/vista/actual.veil.png",
+        min_variance: png::MIN_VARIANCE,
+    },
+    Shot {
+        name: "pulse",
+        scene: "res://scenes/pulse_shot.tscn",
+        golden: "tests/golden/vista/expected.pulse.png",
+        actual: "golden/vista/actual.pulse.png",
         min_variance: png::MIN_VARIANCE,
     },
 ];
@@ -8307,7 +8315,8 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
                 "test_view",
                 "last_sightings",
                 "unconfirmed",
-                "veil"
+                "veil",
+                "pulse"
             ]
         );
         // Each shot's scene is in the project, and the screenshot job uploads
