@@ -192,12 +192,13 @@ that is never hashed or saved. The last reports' room is a row for every unit an
 many lost units' as its share of the unit table (`LastReports::with_room`): a loss past it is
 refused (`LoseRefused::NoRoom`) and counted (decisions-log item 362). The fallen Stakes' last reports
 have, for each seat, its share of the beacon table (`FallenStakes::with_room`): one past it is
-refused (`FallenRefused`) and counted (decisions-log item 368). A restore refuses a save with
-a seat over its beacon share, its list room, its avoid-area room, its sighting room, its last
-reports' room or its fallen Stakes' room, or holding a charge no run plants
-(`SnapshotError::OverBeaconShare`, `OverListRoom`, `OverAvoidRoom`, `OverSightingRoom`,
-`OverReportRoom`, `OverFallenRoom`, `ChargeOutOfPlay`, `ChargesOverRoom`; decisions-log items 209,
-219, 362 and 368).
+refused (`FallenRefused`) and counted (decisions-log item 368). The warnings' room is a row for
+every unit beside every Stake and every structure (`WarningTable::with_room`; decisions-log item
+390). A restore refuses a save with a seat over its beacon share, its list room, its avoid-area room,
+its sighting room, its last reports' room or its fallen Stakes' room, with more warnings than their
+room, or holding a charge no run plants (`SnapshotError::OverBeaconShare`, `OverListRoom`, `OverAvoidRoom`, `OverSightingRoom`,
+`OverReportRoom`, `OverFallenRoom`, `OverWarningRoom`, `ChargeOutOfPlay`, `ChargesOverRoom`;
+decisions-log items 209, 219, 362, 368 and 390).
 
 ## From AGENTS.md: 4.9 The wall is a crate boundary
 

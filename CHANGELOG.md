@@ -119,8 +119,15 @@ section collects what lands, and the next tag's own pull request renames it to t
   (`W0723`). Its words on an old look say when the thing was seen and when you were told. Every
   warning about a gun now reads a gun raised in place of one your playbook recycles, and `W0723` one
   raised on a vent or a seam too (item 378).
-- **A match saved by an earlier build does not load** (decisions-log items 368, 375, 377 and 378): the
-  rules table is at revision 22 and the save's world has changed.
+- **The Sensor Spire** (decisions-log items 389 and 390): a new building that sees over hills and
+  walls. Lose a Stake, or a building that needs a licence, to an enemy unit nobody told you of in
+  time, and the next settlement awards you the Sensor Spire's licence; if you have not yet heard of
+  the loss, you are told of both in the Lull. Raised at a Stake with power, it pulses every minute
+  and tells that Stake, and every Stake it speaks with, all that stands within 48 voxels. An enemy
+  that has your Spire in sight sees that it pulsed, and nothing of what it found. The computer
+  opponents do not build one yet.
+- **A match saved by an earlier build does not load** (decisions-log items 368, 375, 377, 378, 389 and
+  390): the rules table is at revision 23 and the save's world has changed.
 
 ## 0.4.0-m6
 
