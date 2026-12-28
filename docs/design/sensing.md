@@ -64,9 +64,9 @@ do not. The form is decided.*
   the seat believes the feature stands at (built in `sense2b`).
 - **A radius still bounds sight**, asked first, so a target out of range costs nothing more. The Sensor
   Spire's pulse asks the radius alone (ruled).
-- **One function** asks it for a seat (`World::seen_by`, since `sight0`) and one for a sensor. Three other
-  places know today that sight is a radius, and change with them: the owned copy the fog filter reads, the
-  frozen snapshot's threat sum, and the key by which the gateway sends changed ground again.
+- **One function** asks it for a seat (`World::seen_by`, since `sight0`) and one for a sensor. Three
+  places outside the tick ask the same line: the owned copy the fog filter reads, the frozen snapshot's
+  threat sum, and the key by which the gateway sends changed ground again.
 - **What it costs** (measured, item 348). Lines to things are walked as they are asked: on the busiest
   decision tick of the gate's heaviest load, 12,000 for sightings took 0.54 ms and 4,600 for guns 0.14.
   Lines to the ground are not: every column in every sensor's radius is 7 to 15 ms. So a sensor is
@@ -154,12 +154,12 @@ falls first reports nothing. The rest is decided.*
 
 ### 3.3 The picture's form
 
-*Decided, but for one line.* One table holds every report, in place of today's sighting table: who
+*Decided, but for one line.* One table holds every report, in place of the old sighting table: who
 holds it (a group or a unit), the contact, its owner, kind and blueprint, where, the tick it was
 seen, the tick this holder was told, and whether it is unconfirmed.
 
 - **The fresher look wins**, by the tick it was seen, so a late report never replaces a newer one.
-  Today's table writes over a row without comparing, which is right only while every look is now.
+  The old table wrote over a row without comparing, which was right only while every look was of that tick.
 - **Unconfirmed** (ruled for Stakes below Vouched; by `study.md` section 3.7 for a Stake in doubt): a
   look only such a Stake had is unconfirmed to every other Stake and to the seat. It is shown as
   such, and no gun fires on it alone. It is no bar to a mandate: defenders still go out, scouts
@@ -606,13 +606,13 @@ the cable's are built in `sense1b3-news`.
 | `sight0` (built, item 348) | the one sight function, the walk that line of sight will ask, and the figures sections 2, 3.3 and 5 are set from | no | two |
 | `sense0` (built as `sense0a`, item 352) | the contract: eye and top heights and the sensing rows. The rest of it, `sense0b`, is dissolved into the lanes that first write or read each piece (item 353 (6)) | the rules hash | two |
 | `sense1a` (built, items 353 and 354) | the sim: line of sight, in every place section 2 names (part one), and every machine on its own eyes or its party's (part two) | yes | two each |
-| `reach1` (item 355 (1)) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`) | yes | two |
+| `reach1` (built, items 355 (1) and 356) | the verifier and the sim: a raid may go on an old look of a Stake, warned (`W0720`) | yes | two |
 | `sense1b` (part one built, item 357) | the sim: groups, reports, what a unit carries and the scouts' routing (item 227, point 32), and Easy cabling its core to its near Stakes: part one. Then `sense1b2-marks` (built): marks as places and on structures (`structure_in_sight`), kin on the network (`KIN_NETWORK`) and a cut-off Stake's last report after it falls. A report's word, the last reports, a homecoming line's age and an order bringing its target: `sense1b2` (built; it moves the chains because the last reports are hashed, no gun reads the word and it bars no mandate) | yes | two each |
 | `sense1b3` (planned in `m7-plan-3.md`, as are the rows below that name it) | seen gone for every machine (`sense1b3-gone`, the sim; built, item 371); carried news, the kind of a remembered unit, and the lines of the seat's machines out of touch (`sense1b3-news`, the sim and the gateway; built, item 375) | yes | two each |
-| `sense1c` (`m7-plan-3.md`) | the sim: a seat's ground (`sense1c-ground`, built, item 377), its graph and times quoted by it (`sense1c-graph`, built, item 381: section 5's fallback), walking by it and meeting what was not expected (`sense1c-walk`, built, item 384), the raid's rules (`sense1c-raid`, built), and rule A with openness (`sense1c-reads`) | yes | two each |
-| `sense1d` (`m7-plan-3.md`) | the Sensor Spire: its kind and licence in every reader (`sense1d-contract`), then the licence earned and the pulse (`sense1d-pulse`, built) | yes | two each |
-| `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
-| `sense2a` | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |
+| `sense1c` (`m7-plan-3.md`) | the sim: a seat's ground (`sense1c-ground`, built, item 377), its graph and times quoted by it (`sense1c-graph`, built, item 381: section 5's fallback), walking by it and meeting what was not expected (`sense1c-walk`, built, item 384), the raid's rules (`sense1c-raid`, built), and rule A with openness (`sense1c-reads`, built, item 388) | yes | two each |
+| `sense1d` (`m7-plan-3.md`) | the Sensor Spire: its kind and licence in every reader (`sense1d-contract`, built, item 389), then the licence earned and the pulse (`sense1d-pulse`, built, item 390) | yes | two each |
+| `sense2` (built; `sense2-wire`, item 363) | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
+| `sense2a` (built, item 369) | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |
 | `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play (`sense3-spire`, built, item 392) | nightly | two |
 | `sense4` (five lanes in `m7-plan-3.md`, all built: `sense4-own` built, item 374, and `sense4-seen` built, item 376, and `sense4-news` built, item 379, and `sense4-ground` built, item 382, and `sense4-spire` built, item 391, with the gateway's `sense2-seen` (built, item 372) and `sense2-ground` (built, item 380) sending what they draw) | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch's toggle, drawn as the gateway sends them; its entry in rule 4's list (`docs/agents/client-pieces.md`) | no | two |
 | `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; slips to M8 (`m7-plan-3.md`) | yes | two |
@@ -625,7 +625,8 @@ says so.
 **Gates.** The tick's bars are a p99 of 25 ms and a mean of 12.5 ms. Certified with raids: about 12.1
 and 4.8 ms (item 225). The heavier load since M5 read 15.4 and 6.2 ms, uncertified, and the room is
 counted from that: about 9 ms of p99 and 6 ms of mean. The repath's bar is 5 ms and the estimate's
-1 ms, certified at 0.91 and 0.49 ms.
+1 ms, certified at 0.91 and 0.49 ms. These are the figures the lanes were planned from; those certified
+at M7's close are in item 393 (1).
 
 **Text that changed with it**, each in the lane that made it false, and read once more, line by line,
 when M7 closed (decisions-log item 393): `targeting.md` ("Nearest", and what reads the live world),
