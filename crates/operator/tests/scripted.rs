@@ -5646,19 +5646,22 @@ fn the_spire_takes_its_priced_time_out_of_the_hold() {
     );
 }
 
-/// Both Spires' time comes out of the hold, each step's own price.
+/// Beside a goal, both Spires' steps stand in front of the template's in their
+/// cards' order, so the first card's is paid first in the Push; and both take
+/// their time out of the hold, each step's own price.
 #[test]
-fn both_spires_take_their_time_out_of_the_hold() {
-    let cards = format!(
-        r#"{RESONANCE_CARD}, {SENSOR_CARD},
-           {{"when": {{"always": {{}}}}, "play": {{"cover_vent": {{"choose": {{"kind": "NEAREST"}}}}}}}}"#
-    );
-    let hold_with = |licences: Vec<&'static str>| {
+fn both_spires_stand_in_their_cards_order_and_take_their_time_out_of_the_hold() {
+    let hold_with = |first: &str, second: &str, licences: Vec<&'static str>, queued: &[&str]| {
+        let cards = format!(
+            r#"{first}, {second},
+               {{"when": {{"always": {{}}}}, "play": {{"cover_vent": {{"choose": {{"kind": "NEAREST"}}}}}}}}"#
+        );
         let mut world = Script::busy(0);
         world.treasury = 10_000;
         world.licences = licences;
         let (script, played) = play_arm(world, doctrine_of(&cards));
         assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+        assert_eq!(spires_queued(&script.transcript), queued);
         match op_value(
             &composing_ops(&script.transcript),
             "replace",
@@ -5673,13 +5676,29 @@ fn both_spires_take_their_time_out_of_the_hold() {
         easy.on_site_ms(&pharmakos_operator::steps::spire("b_00", kind))
             .expect("the Spire's step prices")
     };
-    let none = hold_with(Vec::new());
-    let sensor = none - price(SpireKind::Sensor);
-    assert_eq!(hold_with(vec![SENSOR_LICENCE]), sensor);
-    assert_eq!(
-        hold_with(vec![SPIRE_LICENCE, SENSOR_LICENCE]),
-        sensor - price(SpireKind::Resonance)
-    );
+    for (first, second, both) in [
+        (
+            RESONANCE_CARD,
+            SENSOR_CARD,
+            ["resonance_spire", "sensor_spire"],
+        ),
+        (
+            SENSOR_CARD,
+            RESONANCE_CARD,
+            ["sensor_spire", "resonance_spire"],
+        ),
+    ] {
+        let none = hold_with(first, second, Vec::new(), &[]);
+        let sensor = none - price(SpireKind::Sensor);
+        assert_eq!(
+            hold_with(first, second, vec![SENSOR_LICENCE], &["sensor_spire"]),
+            sensor
+        );
+        assert_eq!(
+            hold_with(first, second, vec![SPIRE_LICENCE, SENSOR_LICENCE], &both),
+            sensor - price(SpireKind::Resonance)
+        );
+    }
 }
 
 /// A begun chain whose stone no round's share carries is out of reach this

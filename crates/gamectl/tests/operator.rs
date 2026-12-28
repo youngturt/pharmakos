@@ -2247,10 +2247,12 @@ fn easy_queues_the_spire_once_through_the_real_verifier_and_the_sim() {
 }
 
 /// One round of [`spires_match`]: how seat 0's round went, its sealed text,
-/// and its live Resonance and Sensor Spires after the Push.
+/// the feed's line for each step of its that failed in the Push, and its live
+/// Resonance and Sensor Spires after it.
 struct SpiresRound {
     submitted: Submitted,
     sealed: String,
+    failed: Vec<String>,
     standing: [usize; 2],
 }
 
@@ -2262,6 +2264,7 @@ fn spires_match(
     rounds: u32,
     prepare: impl Fn(&mut pharmakos_sim::World),
 ) -> Vec<SpiresRound> {
+    use pharmakos_gateway::fog::Audience;
     use pharmakos_sim::tables::StructureKind;
     let rules = rules_json();
     let table = || RulesTable::from_canonical_json(&rules).expect("a rules table");
@@ -2308,7 +2311,25 @@ fn spires_match(
             easy.play(0, &mut bridged)
         };
         assert!(surface.begin_push().expect("the Push opens"));
+        let mut failed = Vec::new();
+        let mut read = 0_usize;
         while let Some(report) = surface.step().expect("a tick") {
+            let events = surface.feed().events();
+            if events.len() < read {
+                read = 0;
+            }
+            failed.extend(
+                events
+                    .get(read..)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|event| {
+                        event.kind.to_string() == "step_failed"
+                            && matches!(event.audience, Audience::Private(seat) if seat.raw() == 0)
+                    })
+                    .map(|event| event.text.clone()),
+            );
+            read = events.len();
             if report.segment_ended {
                 break;
             }
@@ -2323,6 +2344,7 @@ fn spires_match(
         played.push(SpiresRound {
             submitted: this.submitted,
             sealed: this.playbook_jsonc.unwrap_or_default(),
+            failed,
             standing: [
                 standing(StructureKind::ResonanceSpire),
                 standing(StructureKind::SensorSpire),
@@ -2374,6 +2396,7 @@ fn both_spires_go_up_once_each_through_the_ledger_and_the_sim() {
         assert_eq!(first.submitted, Submitted::Own, "{licences:?}");
         assert_eq!(steps(first), raised, "{licences:?}: {}", first.sealed);
         assert_eq!(first.standing, raised, "{licences:?}");
+        assert!(first.failed.is_empty(), "{licences:?}: {:?}", first.failed);
         for round in later {
             assert_eq!(steps(round), [0, 0], "{licences:?}: {}", round.sealed);
             assert_eq!(round.standing, raised, "{licences:?}: no second");
@@ -2383,8 +2406,8 @@ fn both_spires_go_up_once_each_through_the_ledger_and_the_sim() {
 
 /// A core whose whole sphere is a protected area has no legal place for a
 /// Spire. The Ledger takes the step, since a seal reads no ground for a
-/// queued structure's site; the step fails in the Push, is skipped, and
-/// raises nothing.
+/// queued structure's site; the step fails in the Push for want of a legal
+/// site, is skipped, and raises nothing.
 #[test]
 fn a_sensor_spire_with_no_place_to_stand_is_skipped() {
     use pharmakos_proto::gp::v1::Licence;
@@ -2414,6 +2437,13 @@ fn a_sensor_spire_with_no_place_to_stand_is_skipped() {
         round.sealed.contains("\"queue_sensor_spire\""),
         "{}",
         round.sealed
+    );
+    let [failed] = round.failed.as_slice() else {
+        panic!("one step fails: {:?}", round.failed);
+    };
+    assert!(
+        failed.starts_with("A step failed (illegal_site)"),
+        "{failed}"
     );
     assert_eq!(round.standing, [0, 0]);
 }
