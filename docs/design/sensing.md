@@ -414,6 +414,9 @@ the cable's are built in `sense1b3-news`.
   second looks between the first one's pulses.
   An enemy with the Spire in sight sees that it pulsed (ruled), and is not told what it found, who
   heard or when the next is; how far it reaches is the rules table's, the same for every Spire.
+  A doctrine may hold one card that raises it at the core, `raise_sensor_spire` (built in
+  `sense3-spire`): once its seat holds the licence, and while the seat has no Sensor Spire standing or
+  going up (decided). No shipped doctrine holds the card (ruled, item 383 (13)).
 - **The Sensor Spire's licence** (built in `sense1d-pulse`) is earned at a settlement by losing a
   Stake, or a building that needs a licence, to a shot of an enemy **unit** when no word of that unit
   came in time. A gun's or a shell's kill earns nothing, and neither does a charge's, which is its Attack
@@ -609,7 +612,7 @@ the cable's are built in `sense1b3-news`.
 | `sense1d` (`m7-plan-3.md`) | the Sensor Spire: its kind and licence in every reader (`sense1d-contract`), then the licence earned and the pulse (`sense1d-pulse`, built) | yes | two each |
 | `sense2` | the gateway: the fog filter, briefing, recap, estimates and names from the seat's picture, with a report's times and flag, and `units_out`, on the wire | no | two |
 | `sense2a` | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |
-| `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play (`sense3-spire`, `m7-plan-3.md`) | nightly | two |
+| `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play (`sense3-spire`, built) | nightly | two |
 | `sense4` (five lanes in `m7-plan-3.md`, `sense4-own` built, item 374, and `sense4-seen` built, item 376, and `sense4-news` built, item 379, and `sense4-ground` built, item 382, with the gateway's `sense2-seen` (built, item 372) and `sense2-ground` (built, item 380) sending what they draw) | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch's toggle, drawn as the gateway sends them; its entry in rule 4's list (`docs/agents/client-pieces.md`) | no | two |
 | `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; slips to M8 (`m7-plan-3.md`) | yes | two |
 
