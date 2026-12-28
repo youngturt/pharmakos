@@ -46,7 +46,7 @@
 #     seat's own base, which the live view must show); the shots it took are said, sights
 #     apart from drifts. It is switched off at the recap and then answers no shot;
 #   * THE SOUNDS (the watch pass's W3, decisions-log item 282): the live client's bank holds the
-#     nine sounds, each a wave of samples; through round 1's Push the cues the bridge hears from
+#     ten sounds, each a wave of samples; through round 1's Push the cues the bridge hears from
 #     this seat's feed and view are drained and said by sound, every one names a sound of the
 #     bank, and every kind the ear hears that the feed placed was heard as its sound;
 #   * THE WIZARD, for every template `list_templates` lists (generic: no template is named
@@ -484,8 +484,8 @@ func _run() -> void:
 	var heard := {}
 	var bank: Array = vista.bridge.sound_bank()
 	var names := bank.map(func(entry: Dictionary) -> String: return String(entry["name"]))
-	if bank.size() != 9 or bank.any(func(entry: Dictionary) -> bool: return (entry["pcm"] as PackedByteArray).size() < 2000):
-		_failures.append("the live client's sound bank is not its nine waves: %s" % [names])
+	if bank.size() != 10 or bank.any(func(entry: Dictionary) -> bool: return (entry["pcm"] as PackedByteArray).size() < 2000):
+		_failures.append("the live client's sound bank is not its ten waves: %s" % [names])
 		_finish()
 		return
 	vista.bridge.sound_cues()
