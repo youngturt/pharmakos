@@ -11,7 +11,7 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
     a tick p99 of at most 25 ms and a mean of at most 12.5 ms) is certified by recorded runs on the
     owner's machine under Windows and WSL2 Linux, the slower deciding (S2's plan, section 5; `g3r`
     #147, re-certified on `tune2`'s rules by `demo2`, decisions-log item 151, and with raids on
-    `tune3`'s by the certifying runs of decisions-log item 223). Its CI alarm is
+    `tune3`'s by the certifying runs of decisions-log item 223, and again at M7's close, item 393). Its CI alarm is
     `cargo xtask g3-budget` (`xtask/src/g3.rs`, E18), which is not a step: it plays the segment once
     on a hosted runner and fails only at the gate's numbers doubled (a p99 over 50 ms or a mean over
     25 ms) or on any missing verdict, in the `g3 budget (ubuntu-24.04)` job, which is not required
@@ -19,7 +19,7 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
     5 ms and a one-leg estimate p99 of at most 1 ms) and P1 (QUICK at most 5 ms and FULL at most
     50 ms p99 at the playbook size budget, and the editor's end-to-end wait at most 50 ms p99,
     decisions-log item 162 (1)) are certified only the same way, by recorded runs on the owner's machine
-    under both systems (certified on 2026-11-27: decisions-log item 223), and their CI alarms are `cargo xtask
+    under both systems (certified on 2026-11-27, decisions-log item 223, and again on 2026-12-28, item 393), and their CI alarms are `cargo xtask
     p3-budget` and `cargo xtask p1-budget` (`xtask/src/budget.rs`, E12), not steps either, in the
     `authoring budgets (ubuntu-24.04)` job, which fails only at those numbers doubled or on any
     missing verdict (a bar or a plan that is not xtask's own is one), is not required, **can go
