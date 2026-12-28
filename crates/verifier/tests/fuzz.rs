@@ -178,6 +178,29 @@ const REFUSALS: [&str; 9] = [
     "E0009", "E0010", "E0011", "E0015", "E0016", "E0018", "E0115", "E0509", "E0516",
 ];
 
+/// The rows of a visit to the seat's core written to meet a code the draws seldom
+/// reach, since it asks several of them to agree: a second Resonance Spire at
+/// one beacon named by its handle (`E0513`), a wall too low (`E0512`), a raid
+/// on the nearest enemy beacon known (`W0709`, against [`stale_scope`]), a raid
+/// on one last seen long ago (`W0720`, against any other scope) and a gun
+/// raised behind an ordered wall (`W0723`, against [`armed_snapshot`]).
+const STAGED: [&str; 5] = [
+    r#"[{"queue_structure":{"blueprint_id":"resonance_spire"}},
+        {"queue_structure":{"blueprint_id":"resonance_spire"}}]"#,
+    r#"[{"add_build_target":{"target":{"blueprint_id":"wall",
+        "anchor":{"voxel":{"x":84,"y":12,"z":55}},
+        "wall_box":{"min":{"x":84,"y":12,"z":55},"max":{"x":86,"y":12,"z":55}}}}}]"#,
+    r#"[{"set_mandate":{"attack":{
+        "target":{"beacon":{"nearest":{"filter":{"side":"ENEMY_KNOWN"}}}},
+        "staging":{"x":90,"y":14,"z":55},"launch":{"force_size":2},
+        "retarget":"NONE","after_action":"RETURN_HOME","waves":1}}}]"#,
+    r#"[{"set_mandate":{"attack":{"target":{"beacon":{"beacon_id":"e_03"}},
+        "staging":{"x":90,"y":14,"z":55},"launch":{"force_size":2},
+        "retarget":"NONE","after_action":"RETURN_HOME","waves":1}}}]"#,
+    r#"[{"add_build_target":{"target":{"blueprint_id":"autocannon",
+        "anchor":{"voxel":{"x":79,"y":12,"z":55}}}}}]"#,
+];
+
 /// The coordinates at the ends of the field, so the walk and the semantics
 /// stage meet the values no map holds (S2's wire, the reviews of con4).
 const EXTREMES: [i32; 4] = [i32::MIN, -1, 0, i32::MAX];
@@ -187,6 +210,10 @@ const HELD: &[&str] = &["set_flag", "branch", "repeat", "dispatch", "team_id"];
 
 struct Shape {
     rng: StreamRng,
+    /// The [`STAGED`] visit that ends the route of one damaged run in eight.
+    /// It is drawn from a stream of its own, so the rest of the playbook is
+    /// what it would be without one.
+    staged: Option<&'static str>,
     /// When set, the generator damages nothing: every required block is there,
     /// every name is unique, every duration is positive, every voxel is on the
     /// map, every reference resolves, and it writes no construct the sim
@@ -216,9 +243,16 @@ struct Shape {
 
 impl Shape {
     fn new(index: u32) -> Shape {
+        let clean = index.is_multiple_of(4);
+        let drawn = StreamRng::new(FUZZ_SEED, Stream::Map, index, 0, 1).range_i32(0, 39);
         Shape {
             rng: StreamRng::new(FUZZ_SEED, Stream::Map, index, 0, 0),
-            clean: index.is_multiple_of(4),
+            staged: usize::try_from(drawn)
+                .ok()
+                .filter(|_| !clean)
+                .and_then(|drawn| STAGED.get(drawn))
+                .copied(),
+            clean,
             padded: matches!(index % 16, 4 | 7),
             quiet: false,
             labels: 0,
@@ -1259,6 +1293,12 @@ impl Shape {
                     ),
                 ]));
             }
+        }
+        if let Some(rows) = self.staged {
+            let step = format!(
+                r#"{{"label":"staged","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":{rows}}}}}"#
+            );
+            route.push(json::read(&step).unwrap_or_else(|error| panic!("{step}: {error}")));
         }
         // Now and then more handlers than the sim compiles (E0113).
         let handler_count = if self.damage(40) {
