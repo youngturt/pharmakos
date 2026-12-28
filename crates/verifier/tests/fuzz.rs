@@ -178,7 +178,7 @@ const REFUSALS: [&str; 9] = [
     "E0009", "E0010", "E0011", "E0015", "E0016", "E0018", "E0115", "E0509", "E0516",
 ];
 
-/// The rows of a visit to the seat's core that meets a code the draws seldom
+/// The rows of a visit to the seat's core written to meet a code the draws seldom
 /// reach, since it asks several of them to agree: a second Resonance Spire at
 /// one beacon named by its handle (`E0513`), a wall too low (`E0512`), a raid
 /// on the nearest enemy beacon known (`W0709`, against [`stale_scope`]), a raid
@@ -192,9 +192,11 @@ const STAGED: [&str; 5] = [
         "wall_box":{"min":{"x":84,"y":12,"z":55},"max":{"x":86,"y":12,"z":55}}}}}]"#,
     r#"[{"set_mandate":{"attack":{
         "target":{"beacon":{"nearest":{"filter":{"side":"ENEMY_KNOWN"}}}},
-        "staging":{"x":90,"y":14,"z":55},"launch":{"force_size":2}}}}]"#,
+        "staging":{"x":90,"y":14,"z":55},"launch":{"force_size":2},
+        "retarget":"NONE","after_action":"RETURN_HOME","waves":1}}}]"#,
     r#"[{"set_mandate":{"attack":{"target":{"beacon":{"beacon_id":"e_03"}},
-        "staging":{"x":90,"y":14,"z":55},"launch":{"force_size":2}}}}]"#,
+        "staging":{"x":90,"y":14,"z":55},"launch":{"force_size":2},
+        "retarget":"NONE","after_action":"RETURN_HOME","waves":1}}}]"#,
     r#"[{"add_build_target":{"target":{"blueprint_id":"autocannon",
         "anchor":{"voxel":{"x":79,"y":12,"z":55}}}}}]"#,
 ];
