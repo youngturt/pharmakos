@@ -13,10 +13,23 @@ milestone build inside stage N, `1.0.0` is v1, and between tags `main` carries t
 built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` share the
 `0.1.0-dev+skeleton` section.
 
-## 0.4.0-dev
+## 0.4.0-m7
 
-S4, Signals, in progress: builds from `main` between the `v0.4.0-m6` tag and S4's next tag. This
-section collects what lands, and the next tag's own pull request renames it to that tag's version.
+S4's seventh milestone build, sensing (decisions-log items 355 to 393). **Each machine acts on what
+it sees itself or was told, and you see what you have been told.** News reaches you by buried cable,
+on foot, or as your commander sees it: a scout's find when the scout comes home, a cut-off Stake's
+when somebody visits. The map shows what you remember with its age, unseen ground lies under ash,
+and your machines walk by the ground your side knows. The first M7 lanes, line of sight and every
+gun and raider on its own eyes, were in `0.4.0-m6`. **A new building, the Sensor Spire**, looks over
+hills and walls once a minute; you earn its licence by losing a Stake to a raider nobody told you
+of in time. Unsigned zips for Windows x86_64 and Linux x86_64, published as a prerelease. It holds
+everything `0.4.0-m6` holds; S4 closes at `0.4.0`.
+
+### Saves and replays
+
+A match saved by `0.4.0-m6` or earlier does not load in this build, and its private replay does not
+play back: the rules table is at revision 23 and the save's world has changed. Finish or abandon an
+older match before upgrading. Within this build, saves are at format version 17.
 
 ### Sight
 
@@ -35,9 +48,7 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **With fog on, you are shown what you have been told** (decisions-log item 361): what the Stakes
   that speak for you see, with everything cabled to them, and what your commander sees wherever it
   stands. What a scout or a cut-off Stake sees reaches the map, the feed, the briefing and the
-  Ledger when it is reported, and is shown from then as remembered, with its age. Your
-  own machines and Stakes out of touch, and a loss that only a scout or a cut-off Stake saw, are
-  told by the later entries below.
+  Ledger when it is reported, and is shown from then as remembered, with its age.
 - **An order brings what it names** (decisions-log item 362). When your commander orders a raid on a
   Stake or a commander it knows of, the raid's own Stake learns where that was seen, and when. The
   game also now keeps whether a report came from a Stake you have not vouched for, or one in doubt,
@@ -72,10 +83,10 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **What is seen to be gone leaves the map** (decisions-log item 371). Any of your machines that
   sees an old contact's place empty takes the contact off, not only a scout: a Stake or a building
   at once, and a unit once your last look of it is a minute old.
-- **The game now keeps for the map what you remember** (decisions-log item 372): each enemy unit,
+- **The game keeps for the map what you remember** (decisions-log item 372): each enemy unit,
   Stake and building you were told of and do not see now, where and when it was last seen. Marked
   buildings and Stakes are told as marked units are, and in a Lull a unit still out says for how
-  long. The map itself draws them in a later build.
+  long.
 - **News comes home with whoever saw it** (decisions-log item 375): a hand at work at your Stake,
   the place your cable was cut, a machine of yours lost out of sight. You learn at once that a
   cable is down, and where once somebody has seen it; the crew that mends it walks the run and
@@ -89,17 +100,16 @@ section collects what lands, and the next tag's own pull request renames it to t
   raid carries a charge only where its Stake knows a wall closes the way, and waits for it before it
   leaves. One that meets a wall nobody knew of comes home and says so, and the next raid brings the
   charge. New orders reach a raid once all of it is back in touch. Your mortars shell a wall your
-  side knows to stand, seen or not. Saves made before this do not resume.
+  side knows to stand, seen or not.
 - **Your machines go to the place they walk to soonest** (decisions-log item 388). "Nearest" was
   often a straight line, and is now the shortest walk your side knows of, for your commander, a raid,
   a scout, a hurt unit and one whose Stake is gone. A vent buried or a site built on out of your
   sight still looks open to you until somebody brings word. In a Push your own score and rank, and
   the band your next income is forecast at, are as you were last told them; the Lull settles them.
-  Saves made before this do not resume.
 - **Your machines walk by the ground your side knows** (decisions-log item 384). They no longer
   sense a wall or a pit nobody has seen. One that walks into it learns it, looks round for a way
   on, turns back if a wall comes down, and stands and waits if it is shut in; your side hears of it
-  when the machine reports. Saves made before this do not resume.
+  when the machine reports.
 - **Ground you have never seen lies under ash** (decisions-log item 382). It is greyer and darker
   than ground your side has looked at, with ash drifting over it, and it clears as your machines'
   news of it reaches you. What stands on it, and every word over it, is drawn as before.
@@ -132,8 +142,6 @@ section collects what lands, and the next tag's own pull request renames it to t
   route over ground you have never seen is drawn in dashes.
 - **Your own doctrine can raise a Sensor Spire** (decisions-log item 392): a new play,
   `raise_sensor_spire`, has your Steward's draft queue one at your core once you hold its licence.
-- **A match saved by an earlier build does not load** (decisions-log items 368, 375, 377, 378, 389 and
-  390): the rules table is at revision 23 and the save's world has changed.
 
 ## 0.4.0-m6
 
