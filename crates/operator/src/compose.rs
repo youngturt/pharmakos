@@ -13,13 +13,14 @@
 //! the Survey post -- is scored in the same terms ([`crate::candidates`]) and
 //! funded in score order from **one** budget: the share, the treasury and the
 //! kW headroom (the forecast's supply less its draw; S3's `opr3`, fix pass 2,
-//! item 2). Two things are funded ahead of that ranking. The Resonance Spire
-//! is, as ruled, once the licence is held (S3's plan, decisions 6 and 13).
-//! And a doctrine's card outside a pool is funded where the card stands, the
-//! Sensor Spire's among them (M7's `sense3-spire`; no shipped doctrine holds
-//! one, decisions-log item 383 (13)), so
-//! the Survey post, which every shipped doctrine plays as a card of its own
-//! before its pool, comes before the pool's goals (M7's `sense3-scouts`).
+//! item 2). A doctrine's card outside its pool is funded where the card
+//! stands, so a card before the pool is funded ahead of that ranking. Easy's
+//! Resonance Spire is, as ruled, once the licence is held (S3's plan,
+//! decisions 6 and 13); Raider's and Sapper's is their last card, after the
+//! pool. The Survey post is, in every shipped doctrine (M7's
+//! `sense3-scouts`). A Sensor Spire's card would be funded the same way (M7's
+//! `sense3-spire`; no shipped doctrine holds one, decisions-log item 383
+//! (13)).
 //! The guard post was funded ahead too, in the round after a Push in which
 //! the commander died (S2's plan, decision 35), until the defeat rule: a seat
 //! whose Keybearer dies plans no further round (decisions-log items 235 and
@@ -177,9 +178,9 @@ struct Bys {
 /// `opr3`, decisions 6 and 13; M7's `sense3-spire`): once the seat holds that
 /// Spire's licence, while no Spire of that kind of the seat's stands or is
 /// going up, and while the grid's headroom carries its draw. It is **funded
-/// where its card stands** (module docs, "One ranking"), ahead of the ranking
-/// in every shipped doctrine: its price and draw come out of the budget
-/// before any later claim's, and its time out of the hold.
+/// where its card stands** (module docs, "One ranking"), Easy's ahead of the
+/// ranking: its price and draw come out of the budget before any later
+/// claim's, and its time out of the hold.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Spire {
     /// Which Spire.

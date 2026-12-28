@@ -1050,7 +1050,8 @@ fn post_beside_core(
 /// `reach1` and warns of it since, `W0720`), so exactly a round with no
 /// beacon to raid by name
 /// ([`raid_goals`]). An enemy commander in sight is no sighting this needs:
-/// it is never remembered, so it raids only while it is in sight.
+/// Easy reads no remembered commander, so it raids one only while it is in
+/// sight.
 pub(crate) fn sightings_stale(situation: &Situation, tuning: &Tuning) -> bool {
     !situation.beacons.iter().any(|beacon| {
         !beacon.own
@@ -1152,8 +1153,9 @@ type RaidKey = (bool, Option<i64>, u8, String);
 /// only as the place it was seen, below: its own rule, kept as built since
 /// the Ledger turned that refusal, `E0418`, into a warning, `W0720`, in M7's
 /// `reach1`), or an enemy commander the view shows now, which is
-/// a sighting of age 0 -- a remembered commander is on no seat-facing wire,
-/// so Easy raids only one it sees. One list, ordered by ground distance from
+/// a sighting of age 0 -- the view's `remembered` may hold one it does not
+/// show now, a list the operator does not read, so Easy raids only a commander
+/// it sees. One list, ordered by ground distance from
 /// the core, ties to the lowest seat, then a seat's commander before its
 /// beacons (its key's name is empty), then the beacon's name, cut at
 /// [`RAID_TARGETS_MAX`]. When the list is empty and a Survey post stands

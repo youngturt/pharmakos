@@ -38,7 +38,7 @@
 //! apart (decisions-log item 372) that the operator does not read: it reads
 //! remembered Stakes from `list_beacons` and remembered guns from the
 //! briefing's `known_guns`. `ViewEntity.unconfirmed` is another word, said of
-//! the Stakes that marked a unit.
+//! the Stakes that marked a unit, a structure or a Stake.
 //!
 //! # The features, by name
 //!
