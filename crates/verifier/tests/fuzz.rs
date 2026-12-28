@@ -808,13 +808,25 @@ impl Shape {
                 ));
             }
             4 => {
-                let beacon = self.beacon_ref();
+                let mut beacon = self.beacon_ref();
                 let row = self.row();
+                let mut rows = vec![row.clone()];
+                // One damaged visit in six commits its row twice, at the
+                // seat's core by its handle: a second Resonance Spire at one
+                // beacon (E0513) is refused only at a beacon so named, which
+                // a damaged reference seldom is.
+                if self.damage(6) {
+                    beacon = Json::Object(vec![(
+                        "beacon_id".to_owned(),
+                        Json::String("b_01".to_owned()),
+                    )]);
+                    rows.push(row);
+                }
                 fields.push((
                     "interface".to_owned(),
                     Json::Object(vec![
                         ("beacon".to_owned(), beacon),
-                        ("rows".to_owned(), Json::Array(vec![row])),
+                        ("rows".to_owned(), Json::Array(rows)),
                     ]),
                 ));
             }
