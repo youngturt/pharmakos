@@ -4051,10 +4051,12 @@ func _check_the_veil(failures: Array[String]) -> void:
 
 ## **A Sensor Spire's pulse** (M7's `sense4-spire`), through the lobby's own frames, in a Push. The view
 ## alone draws no pulse, and puts a lamp on each Sensor Spire and on nothing else, the Resonance Spire
-## of the same look included. A feed line that a Spire pulsed, the seat's own or an enemy's, draws one
+## of the same look included; the lamp is see-through while its Spire goes up, under the tower's own
+## ash at a last report, and a hoop alone on an unconfirmed one. A feed line that a Spire pulsed, the seat's own or an enemy's, draws one
 ## column at the place it gives and one ring that goes out to the reach the view sent for the Spire
 ## there, and is heard there once; the two are drawn alike, and are gone when their time is over. A
-## line at a place where the view drew no Spire draws a column and no ring.
+## line at a place where the view drew no Spire draws a column and no ring. Both are whole until the
+## ring is out, and then fade.
 func _check_the_pulse(failures: Array[String]) -> void:
 	var lobby: Node = LobbyScene.instantiate()
 	add_child(lobby)
@@ -4080,6 +4082,19 @@ func _check_the_pulse(failures: Array[String]) -> void:
 			lit.append(one["id"])
 	if lit != ["s_1", "s_3", "s_4"] or not vista.pulses().is_empty():
 		failures.append("the pulse: a view lit a lamp on %s, not each Sensor Spire, and drew %d pulse(s)" % [lit, vista.pulses().size()])
+		lobby.queue_free()
+		return
+	# How a lamp is drawn: whether its ball and its hoop are, how see-through each is, and its colour.
+	var lamp_of := func(id: String) -> Array:
+		var ball: MeshInstance3D = vista.marker_node(id).get_node("Lamp/Ball")
+		var hoop: MeshInstance3D = vista.marker_node(id).get_node("Lamp/Hoop")
+		var paint := ball.material_override as StandardMaterial3D
+		return [ball.visible, hoop.visible, snappedf(ball.transparency, 0.01), snappedf(hoop.transparency, 0.01), paint.albedo_color if paint == hoop.material_override else null]
+	var lit_colour := Color(vista.PULSE_COLOUR, 1.0)
+	var whole := [true, true, 0.0, 0.0, lit_colour]
+	var rising: float = snappedf(1.0 - vista.GOING_UP_ALPHA, 0.01)
+	if lamp_of.call("s_1") != whole or lamp_of.call("s_4") != whole or lamp_of.call("s_3") != [true, true, rising, rising, lit_colour]:
+		failures.append("the pulse: the lamps are drawn %s and %s, and %s going up" % [lamp_of.call("s_1"), lamp_of.call("s_4"), lamp_of.call("s_3")])
 	var own := Vector3i(36, 190, 30)
 	var enemy := Vector3i(42, 196, 30)
 	var nobody := Vector3i(20, 170, 30)
@@ -4124,6 +4139,14 @@ func _check_the_pulse(failures: Array[String]) -> void:
 	var full: Array = [own, enemy, nobody].map(wide)
 	if before != [0.0, 0.0, 0.0] or first != [1.0, 1.0, 0.0] or not is_equal_approx(half[0], 24.0) or not is_equal_approx(half[1], 10.0) or not is_equal_approx(full[0], 48.0) or not is_equal_approx(full[1], 20.0) or full[2] != 0.0:
 		failures.append("the pulse: the rings are %s, then %s, %s and %s wide, not out to 48, 20 and nothing" % [before, first, half, full])
+	# Whole while the ring goes out, then fading.
+	var clear := func() -> Array:
+		return [drawn[own].get_node("Column").transparency, drawn[own].get_node("PulseRing").transparency]
+	var out: Array = clear.call()
+	vista._draw_arrivals(vista.PULSE_LASTS * (1.0 - vista.PULSE_OUT) * 0.5)
+	var fading: Array = clear.call()
+	if out.any(func(one: float) -> bool: return not is_zero_approx(one)) or fading.any(func(one: float) -> bool: return not is_equal_approx(one, 0.5)):
+		failures.append("the pulse: its column and ring are %s see-through with the ring out and %s halfway through the fade" % [out, fading])
 	for at in drawn:
 		var node: Node3D = drawn[at]
 		var column: MeshInstance3D = node.get_node("Column")
@@ -4146,6 +4169,16 @@ func _check_the_pulse(failures: Array[String]) -> void:
 	await get_tree().process_frame
 	if not vista.pulses().is_empty() or not vista.find_children("Pulse*", "Node3D", true, false).is_empty():
 		failures.append("the pulse: past its time %d are drawn" % vista.pulses().size())
+	# The lamp follows its tower: ashed at a last report, hollow while unconfirmed, and lit again after.
+	var told := page.replace("\"hp\": 500,\"max_hp\": 500,\"pulse_reach_voxels\": 48},{\"id\": \"s_2\"", "\"pulse_reach_voxels\": 48,\"last_report_age_ms\": 400000,\"age_step\": \"older\"},{\"id\": \"s_2\"")
+	told = told.replace("\"pulse_reach_voxels\": 48}]", "\"pulse_reach_voxels\": 48,\"marked_by\": [\"b_01\"],\"unconfirmed\": true}]")
+	vista.take_view(bridge.view_apply(told))
+	var ashed := [true, true, 0.0, 0.0, lit_colour.lerp(vista.ASH_COLOUR, vista.REPORT_ASH["older"])]
+	if not vista.marker_node("s_1").has_node("News/Outline") or not vista.marker_node("s_4").has_node("Hollow") or lamp_of.call("s_1") != ashed or lamp_of.call("s_4") != [false, true, 0.0, 0.0, lit_colour]:
+		failures.append("the pulse: the lamp at a last report is drawn %s and an unconfirmed one %s" % [lamp_of.call("s_1"), lamp_of.call("s_4")])
+	vista.take_view(bridge.view_apply(page))
+	if lamp_of.call("s_1") != whole or lamp_of.call("s_4") != whole:
+		failures.append("the pulse: once told and confirmed the lamps are drawn %s and %s" % [lamp_of.call("s_1"), lamp_of.call("s_4")])
 	# A Spire the view drops the reach of has no lamp.
 	vista.take_view(bridge.view_apply(page.replace(",\"pulse_reach_voxels\": 48", "")))
 	if vista.marker_node("s_1") == null or vista.marker_node("s_1").has_node("Lamp"):

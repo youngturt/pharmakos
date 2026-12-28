@@ -426,8 +426,9 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    from M7's `sense4-spire`, a Sensor Spire and its pulse, drawn and played as the gateway sent them:
    `view.rs`'s `Entity::pulse_reach` with `pulse_reach_of`, whose refusals are of shape (a reach of
    zero, on anything but a structure, or beside a gun's own), and the bridge's `pulse_reach` key;
-   `vista.gd`'s `_set_lamp` and `_lamp`, the lamp on each tower the view sends that reach for, which
-   tells it from a Resonance Spire; `pulse.rs`'s `Pulses` and `PULSED`, the place of each
+   `vista.gd`'s `_set_lamp`, `_lamp` and `_lamp_paint`, the lamp on each tower the view sends that
+   reach for, which tells it from a Resonance Spire, under the tower's own ash at a last report and
+   its hoop alone on an unconfirmed one; `pulse.rs`'s `Pulses` and `PULSED`, the place of each
    `sensor_spire_pulsed` line as sent, once a Push (`once.rs`'s `Once`) and only from a Push watched
    without skipping, never from a late line; the bridge's `pulses` key, handed by `lobby.gd`'s
    `_on_received` to `vista.gd`'s `spire_pulsed`; `_draw_pulse`, `_pulse_mesh`, `_pulse_reach_at` and

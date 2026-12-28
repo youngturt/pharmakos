@@ -74,10 +74,11 @@
 # ground fades, on the bridge's one clock.
 #
 # M7 (sense4-spire; docs/design/sensing.md, section 6): a structure the view sends a pulse's reach for
-# is a Sensor Spire and has a lamp on its tower, which the Resonance Spire of the same look has not. On
-# the feed's line that one pulsed, a column of light stands where the line says and a ring goes out
-# from it to the reach the view sent; both are gone after `PULSE_LASTS`. The line is the same to
-# whoever sees the Spire, and nothing here says what a pulse found.
+# is a Sensor Spire and has a lamp on its tower, ashed or hollow as the tower is, which the Resonance
+# Spire of the same look has not. On the feed's line that one pulsed, a column of light stands where
+# the line says and a ring goes out from it to the reach the view sent; both are gone after
+# `PULSE_LASTS`. The line is the same to whoever sees the Spire, and nothing here says what a pulse
+# found.
 
 extends Node3D
 
@@ -304,6 +305,10 @@ var _pulses := {}
 ## The one mesh every pulse's column is drawn with, and the one every ring is, one voxel across.
 var _pulse_column: CylinderMesh = null
 var _pulse_ring: CylinderMesh = null
+## The two meshes every Sensor Spire's lamp shares, made with the first, and its paint by age step.
+var _lamp_ball: SphereMesh = null
+var _lamp_hoop: TorusMesh = null
+var _lamp_paints := {}
 
 ## The tag of each cable the view says the seat was not told is cut (M7's sense4-own), by its id.
 var _cable_tags := {}
@@ -1014,11 +1019,12 @@ func _show(entities: Array, snap: bool) -> void:
 		_set_ring(marker, entity)
 		_set_arc(marker, entity)
 		_set_danger(marker, entity)
-		_set_lamp(marker, entity)
 		_set_holdfast(marker, entity)
 		_set_study(marker, entity)
 		_set_tampering(marker, entity)
 		_set_news(marker, entity)
+		# After the two it follows: an unconfirmed figure is hollow, and a last report's is ashed.
+		_set_lamp(marker, entity)
 		if snap:
 			marker["node"].position = goal
 	for id in _markers.keys():
@@ -1263,8 +1269,9 @@ func _set_danger(marker: Dictionary, entity: Dictionary) -> void:
 
 
 ## Puts a lamp on the tower of a structure the view sends a pulse's reach for, a Sensor Spire (M7's
-## sense4-spire), see-through while it goes up, and takes it off when the view sends none. The bridge
-## refuses a reach of zero, and one on anything but a structure.
+## sense4-spire), see-through while it goes up, and takes it off when the view sends none. The lamp
+## follows its tower: under the same ash at a last report, and its hoop alone where the figure is
+## hollow. The bridge refuses a reach of zero, and one on anything but a structure.
 func _set_lamp(marker: Dictionary, entity: Dictionary) -> void:
 	var reach: int = 0
 	if entity.has("pulse_reach"):
@@ -1275,40 +1282,57 @@ func _set_lamp(marker: Dictionary, entity: Dictionary) -> void:
 			push_warning(Values.unreadable_text(Strings.text("value_pulse_reach"), read))
 	var node: Node3D = marker["node"]
 	marker["pulse_reach"] = reach
-	var drawn := node.get_node_or_null("Lamp")
-	if reach > 0 and drawn == null:
-		var lamp := _lamp((node.get_node("Body") as Node3D).position)
+	var lamp := node.get_node_or_null("Lamp")
+	if reach == 0:
+		if lamp != null:
+			node.remove_child(lamp)
+			lamp.queue_free()
+		return
+	if lamp == null:
+		lamp = _lamp((node.get_node("Body") as Node3D).position)
 		if marker["building"]:
 			_draw_share(lamp, GOING_UP_ALPHA)
 		node.add_child(lamp)
-	elif reach == 0 and drawn != null:
-		node.remove_child(drawn)
-		drawn.queue_free()
+	(lamp.get_node("Ball") as Node3D).visible = not marker["tampering"].get("unconfirmed", false)
+	var paint := _lamp_paint(String((marker["news"] as Dictionary).get("last_report", {}).get("step", "")))
+	for part in lamp.get_children():
+		(part as MeshInstance3D).material_override = paint
 
 
-## A Sensor Spire's lamp over a tower whose middle is at `middle`: a lit ball in a hoop.
-static func _lamp(middle: Vector3) -> Node3D:
-	var ball := SphereMesh.new()
-	ball.radius = LAMP_BALL
-	ball.height = LAMP_BALL * 2.0
-	var hoop := TorusMesh.new()
-	hoop.inner_radius = LAMP_HOOP.x
-	hoop.outer_radius = LAMP_HOOP.y
-	hoop.rings = 24
-	hoop.ring_segments = 8
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color(PULSE_COLOUR, 1.0)
-	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+## A Sensor Spire's lamp over a tower whose middle is at `middle`: a ball in a hoop, of two meshes
+## every lamp shares.
+func _lamp(middle: Vector3) -> Node3D:
+	if _lamp_ball == null:
+		_lamp_ball = SphereMesh.new()
+		_lamp_ball.radius = LAMP_BALL
+		_lamp_ball.height = LAMP_BALL * 2.0
+		_lamp_ball.radial_segments = 16
+		_lamp_ball.rings = 8
+		_lamp_hoop = TorusMesh.new()
+		_lamp_hoop.inner_radius = LAMP_HOOP.x
+		_lamp_hoop.outer_radius = LAMP_HOOP.y
+		_lamp_hoop.rings = 24
+		_lamp_hoop.ring_segments = 8
 	var lamp := Node3D.new()
 	lamp.name = "Lamp"
 	lamp.position = Vector3(middle.x, middle.y * 2.0 + LAMP_LIFT, middle.z)
-	for part in [["Ball", ball], ["Hoop", hoop]]:
+	for part in [["Ball", _lamp_ball], ["Hoop", _lamp_hoop]]:
 		var shown := MeshInstance3D.new()
 		shown.name = part[0]
 		shown.mesh = part[1]
-		shown.mesh.material = paint
 		lamp.add_child(shown)
 	return lamp
+
+
+## The paint every lamp at one age step shares: lit where `step` is empty, and ashed as the tower is
+## at a last report's step.
+func _lamp_paint(step: String) -> StandardMaterial3D:
+	if not _lamp_paints.has(step):
+		var paint := StandardMaterial3D.new()
+		paint.albedo_color = Color(PULSE_COLOUR, 1.0).lerp(ASH_COLOUR, REPORT_ASH.get(step, 0.0))
+		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_lamp_paints[step] = paint
+	return _lamp_paints[step]
 
 
 ## A gun's danger area in the marker's own frame: a see-through sphere of `reach` voxels about
