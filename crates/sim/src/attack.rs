@@ -4162,6 +4162,23 @@ mod tests {
         assert_eq!(table.avoid().len(), 1);
     }
 
+    /// The room check charges a unit an Attack row and one an area of either list.
+    #[test]
+    fn the_avoid_room_check_charges_what_it_reads() {
+        use crate::seams::UnitTally;
+        let (mut world, post, _) = a_raid_out(60);
+        let rows = u64::try_from(world.attack().rows().len());
+        let rows = rows.unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(rows, 1);
+        world
+            .attack_mut()
+            .set_avoid(post, &[an_area(3), an_area(4)]);
+        let tally = UnitTally::new();
+        assert!(world.avoid_fits(post, 1, true, &tally));
+        let read = tally.read();
+        assert_eq!(read.unwrap_or_else(|error| panic!("{error}")), rows + 2);
+    }
+
     /// Lane `simroom`: the planted charges' room is stated, one a beacon row,
     /// and a plant past it is refused with a typed error, filing nothing and
     /// leaving the column's room as it was, so a plant never grows the column

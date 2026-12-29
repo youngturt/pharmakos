@@ -5181,7 +5181,7 @@ impl World {
     /// Attack beacons hold, and `written`, at most the room. Another seat's
     /// areas count for nothing. The test an Attack commit asks before it
     /// writes anything, as the Build lists' is ([`World::check_list_room`]);
-    /// one unit to `meter` an area it reads.
+    /// one unit to `meter` an area it reads and one an Attack row.
     ///
     /// A beacon whose force is out by orders of its own holds the longer of two
     /// lists, its own and the one the force left with
@@ -5202,6 +5202,7 @@ impl World {
         } else {
             crate::attack::areas_to_keep(self, beacon, meter)
         };
+        meter.rows(self.attack.rows().len());
         meter.rows(self.attack.avoid().len());
         meter.rows(self.attack.kept().len());
         let others = self
