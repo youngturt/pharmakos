@@ -735,3 +735,15 @@ it.
 areas a force in the field left with, what each Stake that has yet to hear takes its force to be, and the
 raiders each Stake has not heard are lost. No other line of a report moved, and the verifier's version stands. The gateway's `demo_*_verify`,
 `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved with it.
+
+**The forces that go on after their Stake fell or took another writ are kept (`SNAPSHOT_VERSION` 38; M8's
+`orders2`).** Every `report_hash` moved, by the snapshot's encoding alone: each such force, who is in it,
+what it left with, the place it walks home to, and which Stakes wait for one. No other line of a report
+moved, and the verifier's version stands. The gateway's `demo_*_verify`, `sighting_verify` and
+`save_round_one` goldens and the wizard's five reports moved with it.
+
+**The orders a guard, a scout or a drone left with are kept (`SNAPSHOT_VERSION` 39; M8's `orders3`).** Every
+`report_hash` moved, by the snapshot's encoding alone: each set of orders units in the field still go by,
+who goes by it, its probe areas and its protect list, and where each hurt unit goes. No other line of a
+report moved, and the verifier's version stands. The gateway's `demo_*_verify`, `sighting_verify` and
+`save_round_one` goldens and the wizard's five reports moved with it.
