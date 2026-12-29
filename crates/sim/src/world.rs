@@ -2828,7 +2828,7 @@ impl World {
         // First, by the writ and the settings as they stand: the raiders that do
         // not hear of the switch go on by them.
         if let Some(id) = id {
-            crate::attack::force::sever(self, BeaconId::new(id), meter);
+            crate::attack::force::sever(self, BeaconId::new(id), false, meter);
         }
         if let Some(slot) = self.beacons.mandates_mut().get_mut(row) {
             *slot = mandate.id();
@@ -2867,7 +2867,7 @@ impl World {
             // world.
             self.attack.close_metered(BeaconId::new(id), meter);
             if mandate == MandateKind::Attack {
-                self.attack.open_anew(BeaconId::new(id));
+                self.attack.open_anew(BeaconId::new(id), meter);
             }
         }
     }
@@ -7567,7 +7567,7 @@ impl World {
                 }
                 // Its raiders in the field go on by what they left with, and the
                 // ones at it hear, before they leave it.
-                crate::attack::force::sever(self, BeaconId::new(id), &());
+                crate::attack::force::sever(self, BeaconId::new(id), true, &());
                 // Every unit at the Stake stands in the field from here,
                 // with what its group knew: at the edge, while the group's
                 // picture is whole, and before the row can be freed.

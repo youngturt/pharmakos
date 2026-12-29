@@ -139,11 +139,19 @@ impl World {
         })
     }
 
-    /// Whose `unit` is, or was as it fell ([`World::party_of`]); `None` for one no
-    /// longer in the world. Two raiders of one party went out by the same orders.
+    /// Whose `unit` is ([`World::party_of`]); `None` for one no longer in the world. Two
+    /// living raiders of one party went out by the same orders.
     #[must_use]
     pub fn party_of_unit(&self, unit: crate::tables::UnitId) -> Option<Party> {
         self.party_of(self.units.row_of(unit).ok()?.index())
+    }
+
+    /// The record the unit in `row` is out by, if it is.
+    pub(crate) fn force_of_unit(&self, row: usize) -> Option<&crate::attack::Force> {
+        match self.party_of(row)? {
+            Party::Force(key) => self.attack.force(key),
+            Party::Stake(_) => None,
+        }
     }
 
     /// The Stake that counts the unit in `row` as its own: its home, or, for a

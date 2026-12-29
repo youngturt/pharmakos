@@ -419,7 +419,8 @@ pub(crate) fn evaluate(view: &View<'_>, walks: &mut Walks<'_>, condition: &Cond)
 }
 
 /// How many of the seat's own living units of `kind` `beacon` has: homed to it, or
-/// sent out by it ([`World::sender_of`]; `beacon_units_by_role`). Reads the seat's own unit rows only.
+/// sent out by it ([`World::sender_of`]; `beacon_units_by_role`). Reads the seat's
+/// own unit rows only.
 fn units_by_role(view: &View<'_>, beacon: BeaconId, kind: UnitKind) -> i64 {
     let units = view.world.units();
     let mut count: i64 = 0;

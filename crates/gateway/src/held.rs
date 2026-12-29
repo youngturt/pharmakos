@@ -912,8 +912,10 @@ pub(crate) fn bearers_of(
             // The sim names one in touch where there is one.
             own::unit_out(world, knower)?;
             // The ones out on the same raid, whether its Stake still holds the writ
-            // or stands.
-            let raid = world.party_of_unit(knower)?;
+            // or stands. Where none of them is left, nobody brings it.
+            let Some(raid) = world.party_of_unit(knower) else {
+                return Some(Vec::new());
+            };
             let units = world.units();
             let force: Vec<Bearer> = units
                 .ids()

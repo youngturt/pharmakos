@@ -211,26 +211,34 @@ fell or was given another writ. Nobody had told it. From here a raid that is out
 
 - **The force record.** When an Attack Stake falls or is given another writ, a new Attack among them, the
   raiders of it that do not hear become a force of their own. A record holds what they left with: the raid
-  as it stands, their orders, their avoid areas and the place of their Stake. The raiders that do hear, at a
-  Stake of its group or at the staging point while the force gathers there, are the Stake's as before.
+  as it stands, their orders, their avoid areas and the place of their Stake. The raiders that do hear are
+  the Stake's as before: the ones in touch with its group, and, of a new writ, the ones at the staging point
+  while the force gathers there, where a Stake gives its word (item 386 (7) keeps for the owner whether it
+  can at a point out of its reach).
 - **The force goes on by its record.** It fights, retreats, retargets, breaches and turns home as it
   would have, by what its own raiders see and know. Nothing new is launched from it, and no charge is
-  bought for it.
+  bought for it. A raider that hears and leaves it is no loss: the share of the force whose fall sends the
+  rest home is asked of the ones that go on.
 - **A raider leaves the force when it hears**, one by one: where its Stake stands, when it is in touch with
   that Stake's group. It is then that Stake's unit, under the writ that holds now. A charge that a raider
   carries as it leaves is announced lost.
 - **Its Stake fell.** Nobody at another Stake can tell a raider so but one that knows, and the seat knows
   what it lost. So a raider on its raid hears where it comes to a Stake that speaks for its seat, and one that
-  is done with its raid hears at any standing Stake of its seat. It is that Stake's unit from there. A force on
-  its way home walks to where its Stake stood. Once one of it sees that place, the whole force turns to the
-  Stake of its seat's that it walks to soonest, and to the next if that one falls first.
+  is done with its raid hears at any standing Stake of its seat. It is that Stake's unit from there. A staging
+  point tells nobody of a fall: no word comes there any more, so a force that gathers at one goes home to ask.
+- **The way home.** A force on its way home, and a hurt raider of it that retreats, walks to where its Stake
+  stood. Once one of the force sees that place with no Stake on it, the whole force turns to the Stake of its
+  seat's that it walks to soonest, and to the next once it sees that one gone too. Here it is taken to know
+  which of its seat's Stakes stand as it chooses, which is more than anybody told it. The plan said the
+  nearest "that it knows of", and no machine keeps such a list.
 - **What the Stake believes.** A Stake that was given another writ still takes itself to have the raiders it
   sent, as section 4.1 says: it fields nobody in their place, whether the new writ asks for raiders or for
   guards, until it hears that they fell or the Push closes.
 - **A Stake sends one force at a time.** Under a new Attack it launches nothing while a force it sent is
-  out, as far as it has heard. One that is shut in on its way home is not waited for.
+  out, as far as it has heard. Nobody tells it that one is shut in, so it waits for that one too.
 - **Until it is a Stake's again**, a raider of a fallen Stake draws its power from the nearest Stake of its
-  seat's that stands, as every unit does whose Stake fell. That Stake does not count it as its own.
+  seat's that stands, as every unit does whose Stake fell. That Stake does not count it towards the raiders
+  its writ asks for, and gives it no orders. The Lull's briefing lists it under that Stake.
 - **With no Stake left** the seat is out and its units disband, as before.
 - **Room.** A record has a living raider, so the unit table's room bounds the records. The avoid areas a record
   holds count towards the room its seat has for them, so keeping them never fails.

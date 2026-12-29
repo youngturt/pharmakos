@@ -1651,6 +1651,7 @@ fn commit_row_resolved(
             world.set_beacon_mandate_metered(row, *kind, units);
             if let Some(settings) = settings {
                 commit_row_resolved(world, row, seat, settings, bindings, slot, units, resolved)?;
+                crate::attack::all_have_heard(world, beacon, units);
             }
         }
         Row::Priority { priority } => world.set_beacon_priority(row, *priority),

@@ -1844,6 +1844,17 @@ pub(crate) fn areas_to_keep(
     }
 }
 
+/// The raiders of `beacon` that did not hear of the writ it was just given went out
+/// by records of their own, so the rest have heard all that came with it: none goes by
+/// orders of its own.
+pub(crate) fn all_have_heard(world: &mut World, beacon: BeaconId, meter: &dyn crate::seams::Meter) {
+    let attack = world.attack_mut();
+    if let Some(row) = attack.row_mut(beacon) {
+        row.orders = None;
+        attack.drop_kept(beacon, meter);
+    }
+}
+
 /// Keep nothing where what the Stake `beacon` holds now is what its force left
 /// with, or its force has no orders of its own. What it reads of the avoid areas
 /// is reported to `meter`.
@@ -1985,7 +1996,7 @@ fn force_of(world: &World, party: Party) -> u32 {
 /// Who of the force knows how its attack went, for its line's sake: its lowest-row
 /// living raider in touch with the seat, and otherwise its lead. `None` for a
 /// force with nobody left ([`crate::events::Event::knower`]).
-fn knower_of(world: &World, party: Party, seat: SeatId) -> Option<UnitId> {
+pub(crate) fn knower_of(world: &World, party: Party, seat: SeatId) -> Option<UnitId> {
     let in_touch = |unit: &u32| {
         let holder = world.holder_of_unit_row(crate::math::index::row(*unit));
         crate::sight::speaks_for(holder, seat)
@@ -2285,7 +2296,7 @@ impl Known {
     }
 }
 
-/// What each raider the force of `home` goes by the word of writes to, in
+/// What each raider that `party` goes by the word of writes to, in
 /// ascending unit row ([`World::speakers_of`]).
 fn holders_of(world: &World, party: Party) -> impl Iterator<Item = Holder> + '_ {
     world
@@ -3821,6 +3832,14 @@ impl AttackColumns {
     }
 
     /// Every row, each checked, once the columns are one length a row.
+    /// Whether any column of a planted charge holds a row.
+    fn holds_a_charge(&self) -> bool {
+        !self.charge_beacon.is_empty()
+            || !self.charge_seat.is_empty()
+            || !self.charge_at.is_empty()
+            || !self.charge_fires.is_empty()
+    }
+
     fn checked_rows(&self, live_on: &impl Fn(u32) -> bool) -> Result<Vec<AttackRow>, &'static str> {
         let n = self.beacon.len();
         let ragged = [

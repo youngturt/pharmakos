@@ -3485,7 +3485,20 @@ impl Snapshot {
         let made = |by: BeaconId| given(beacons.ids(), by.raw());
         let from_a_stake =
             |force: &crate::attack::Force| made(force.row.beacon) && made(force.bound);
-        if !attack.forces().iter().all(from_a_stake) {
+        // A Stake the table still holds is the force's seat's own.
+        let own = |force: &crate::attack::Force| {
+            [force.row.beacon, force.bound].iter().all(|by| {
+                beacons
+                    .row_of(*by)
+                    .ok()
+                    .is_none_or(|row| beacons.seats().get(row.index()) == Some(&force.seat.raw()))
+            })
+        };
+        if !attack
+            .forces()
+            .iter()
+            .all(|force| from_a_stake(force) && own(force))
+        {
             return Err(SnapshotError::OutOfRange("force_row"));
         }
         let raids = |(unit, key): &(u32, u32)| {
@@ -5167,7 +5180,7 @@ impl Snapshot {
             .restore(&mut table, self.tick, rules.map_last_voxel())
             .map_err(SnapshotError::OutOfRange)?;
         self.forces
-            .restore(&mut table, self.tick)
+            .restore(&mut table, self.tick, rules.map_last_voxel())
             .map_err(SnapshotError::OutOfRange)?;
         Ok(table)
     }
