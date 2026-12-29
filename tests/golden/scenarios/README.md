@@ -710,6 +710,26 @@ three breaches differ there at 19200 alone, the second settlement: raiders took 
 1's Stake with no word of them in time, and it is awarded the licence. No seat raises
 a Sensor Spire, so none pulses, and the nightly and the arena results did not move.
 
+**M8's `orders1` moved five chains here, and not the determinism chain.** The rule: a
+Stake takes its force to be where it last heard it was, and fields nobody in place of a
+raider it has not heard is lost (`docs/design/m8-plan.md`, section 2). What a Stake takes
+its force to be is hashed while it is not so, and so is each raider it has not heard is
+lost. In four the match is the one it was, and each chain is the old one again once the
+Stake hears, or the Push closes:
+
+* `breach-and-raze` from 6438 to 9599 and from 17375 to 19199, `breach-at-a-corner` from
+  6418 and from 17315, and `breach-at-a-slant` from 6828 and from 18121, each to the same
+  ticks: the first raid finds its way closed and the second ends at its target, both far
+  from the Stake, and the Push closes before a raider is home to say so;
+* `mortar-breaks-wall` from 7018 to 7155, where the raid ends in the field and its raider
+  is back in touch at 7156.
+
+`raid-on-a-mortar` is another match. Its chain differs from 5797, where the first of its
+raiders falls out of touch, to its end, and the match itself from 5851: the last has fallen
+at 5847, and the Stake used to order the next raider there, for losses nobody had told it
+of. No force here is told something new while it is out, so no list or
+threshold is kept, and the nightly and the arena results did not move.
+
 `expand-east-segment` carries one more thing worth knowing before its chain is
 read. The playbook it seals **does not qualify against either seat's own frozen
 snapshot** on this map: `E0401` for `b_01`, which since S1 names each seat's own

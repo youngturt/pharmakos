@@ -2237,11 +2237,12 @@ fn a_raider_shut_in_on_its_way_home_does_not_hold_up_the_next_raid() {
 }
 
 /// Built (section 4.1): a Stake's mortars shell on after the raid is over until a
-/// raider in touch tells it so. A force lost to the last tells nobody, and they
-/// shell on until the Stake has fielded another.
+/// raider in touch tells it so, or news that the last of the force fell does (M8's
+/// `orders1`). A force lost to the last with nobody to see it tells nobody, and
+/// they shell on until the Stake has fielded another.
 #[test]
 fn the_mortars_shell_on_until_the_stake_hears_that_the_raid_is_over() {
-    for lost in [false, true] {
+    for (lost, seen) in [(false, false), (true, false), (true, true)] {
         let (mut runner, post, raider, _) = walled_with(60, 3, true, |settings| AttackSettings {
             after: AfterAction::ReturnHome,
             retreat_ms: (!lost).then_some(40_000),
@@ -2255,6 +2256,8 @@ fn the_mortars_shell_on_until_the_stake_hears_that_the_raid_is_over() {
         });
         assert!(out && shells(runner.world()), "the raid is out");
         runner.world_mut().set_treasury(seat(0), Money::new(0));
+        let beside = unit_at(runner.world(), raider);
+        let scout = seen.then(|| unit(runner.world_mut(), seat(0), post, UnitKind::Scout, beside));
         if lost {
             let raider = DamageTarget::Unit(raider);
             hit(runner.world_mut(), raider, 1_000_000, seat(1));
@@ -2265,7 +2268,11 @@ fn the_mortars_shell_on_until_the_stake_hears_that_the_raid_is_over() {
         assert!(ended, "the raid is over");
         assert_eq!(ended_with(&log), Some(if lost { 3 } else { 2 }));
         let there = |world: &World, id| within(unit_at(world, id), home, 28);
-        if lost {
+        if let Some(scout) = scout {
+            assert!(shells(runner.world()), "the one that saw it is out too");
+            assert!(runner.world_mut().place_unit_directly(scout, home));
+            play(&mut runner, 12, &mut log);
+        } else if lost {
             play(&mut runner, 100, &mut log);
             assert!(shells(runner.world()), "nobody told the Stake");
             unit(runner.world_mut(), seat(0), post, UnitKind::Raider, home);

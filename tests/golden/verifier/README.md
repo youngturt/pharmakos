@@ -730,6 +730,12 @@ finished. No other line of a report moved, and the verifier's version stands. Th
 `demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved with
 it.
 
+**What a raid left with and what its Stake believes of it are kept (`SNAPSHOT_VERSION` 37; M8's
+`orders1`).** Every `report_hash` moved, by the snapshot's encoding alone: the threshold and the avoid
+areas a force in the field left with, what each Stake that has yet to hear takes its force to be, and the
+raiders each Stake has not heard are lost. No other line of a report moved, and the verifier's version stands. The gateway's `demo_*_verify`,
+`sighting_verify` and `save_round_one` goldens and the wizard's five reports moved with it.
+
 **The Ledger is told what is only rumour (`VERIFIER_VERSION` 0.1.0-s4.23, `REPORT_HASH_DOMAIN` `/12`;
 M8's `rumour0`).** Every `report_hash` moved, by the version (input 4) and by the domain, which went
 from `gp.api.v1/report/11` to `/12` because the seat's view gained the things it holds only
