@@ -53,7 +53,7 @@ Item 360 (4) rules that during a Push the commander and what it sees are drawn l
 
 **Why it matters.** The charter trusts a place by a hand's press, never by anything heard (`study.md` section 1.1). The spec also makes radio silence the reason orders are sealed and the commander walks (spec section 2). A voice that can be trusted therefore needs a reason the charter accepts, a price that keeps it rare, and a reason it still carries no order.
 
-**In every option, why it carries no order:** the Overwrite taught that the flaw was obeying, not only lying. So the charter forbids obeying anything heard, a true voice included, and a key-core answers only to a hand at it; the link brings words, never a hand (`study.md` section 1.4). The link may tell; it never orders. Orders stay sealed, and the commander still walks.
+**In every option, why it carries no order:** the Overwrite taught that the flaw was obeying: the words were true. So the charter forbids obeying anything heard, a true voice included, and a key-core answers only to a hand at it; the link brings words, never a hand (`study.md` section 1.4). The link may tell; it never orders. Orders stay sealed, and the commander still walks.
 
 - **(Recommended) The tally: pieces cut from one stock after the Overwrite, one of them in the key.**
   - *The story.* When the cells wrote the charter, the Ledger's works cut each charter's stock in pieces, like a tally stick. One piece is set in the press key when it is cut. The others the Ledger holds, and it issues one to a cell with the licence (question 4), to be raised in a spar.

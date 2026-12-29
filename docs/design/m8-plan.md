@@ -7,9 +7,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 This is the plan for S4's eighth milestone (`s4-plan.md` section 8.10), begun on the owner's word of
 2026-12-28 (decisions-log item 395). It comes from three surveys of `main` at `07f85c5f`: the sim, the
-layers outside it, and what every document says M8 owes. The design is `signals.md`, which is a
-**proposal awaiting the owner**. So the plan has two halves. Section 2 needs no answer and can start.
-Section 3 is the shape of the rest, and gets its lane sections once the owner has answered.
+layers outside it, and what every document says M8 owes. The design is `signals.md`, which the owner has
+ruled (item 396). Section 2 is the lanes that start first. Section 3 is the shape of the rest; each step
+gets its lane sections, and their review, before it starts.
 
 The main session's own calls are marked **decided; the owner can veto**. Every size is an estimate from
 reading, not a measurement. AI reviews of this plan are not independent review.
@@ -176,36 +176,33 @@ lanes are `crates/sim/**` and get determinism and cost, and true to items 337, 3
 - **Why it may come before the answers** (decided; the owner can veto): the spec settles the kind and
   its licence, and nothing in `signals.md` changes them.
 
-## 3. What waits for the owner
+## 3. The rest of M8, and M9
 
-`signals.md` section 9 holds five questions. If they are answered as recommended, the rest of M8 is
-this, each a playable step (sizes are estimated lines in the sim alone):
+The owner answered `signals.md`'s six questions with yes to each (item 396). Each step is playable.
+Sizes are estimated lines in the sim alone.
 
 | Step | What it adds | Size |
 |---|---|---|
-| **A. Ears** | The law of the air as one function, measured first with its lines over the ground; the heard table; gunfire heard (`sense5`); wedges and patches, and the speaker's signature; P7's bench | 1,500–2,500 |
-| **B. Voices** | The Mast's award and height, the key press, the signal book, whisper, call and shout, beams, the medium on every report, rolling go-codes; then the gateway, the Ledger, Easy and the drawing | 2,500–3,500 |
-| **C. The link** | Ends, pairing, the byte code, the stock and the thread, tallies, severing; then the same layers | 2,000–3,000 |
-| **D. The flying scout** | Last, as ruled, with its written fallback to S5 (item 360 (3)) | sized after B |
+| **A. Ears** | The one sum: loudness, gain at both ends, distance, ground and static, measured before anything is built on it. The three strengths. Wedges as sets of the map's 256 squares, and their crosses. The heard table, held by units as looks are. Gunfire heard (`sense5`). Survey and Defend go to look at a heard square, the sealed condition "a voice heard near me", and nothing fires. P7's bench | 2,000–3,000 |
+| **B. Voices** | The Mast's award and height; round aerials and dishes, set by hand; the key press; pages, with a bit for each beat used; murmur, call and shout; *at once*, *from cover* and *only at home*; rolling go-codes; the medium on every report; what falls with a Mast. In M8 a used beat may be silent or true; bait waits for M9. Then the gateway, the Ledger's rings, the recap's air page, `W` texts that say nothing is sent without a Mast, Easy and the drawing | 3,000–4,000 |
+| **C. The link** | Ends and pairings, with home as the hub; notches, one a second; the spar as a structure, with its licence and its draw; the 256 words as a closed list, with the held rows refused, and M9's words refused until M9 (`19`, `3C`, `3D`, `4C`, `4D`, `76` and row C); the say list; tallies, whose check number mixes in the notches spent; sure but rough sightings; severing. Then the same layers | 2,000–3,000 |
+| **D. The flying scout** | Last, as ruled, with its written fallback to S5 (item 360 (3)). Always round | sized after B |
 
-**M9, the contest,** would then hold learnt pages, false signatures, false reports, pages that turn to
-lies, dummy calls and static, and S4 would close after it as `v0.4.0`. If the owner keeps one milestone, those join M8 after
-C.
-
-Which answer blocks what: question 1 blocks A and B, question 2 blocks B, question 4 blocks C, question
-3 blocks only the contest, and question 5 only the order.
+**M9, the contest,** holds used beats read and copied, false reports and the bearing test, bait, false
+signatures at a price, static in its three ways, idle calls, and plain check-ins. S4 closes after it as `v0.4.0`.
 
 **Decided for all of it (the owner can veto):**
 
-- The law of the air is one pure function in the sim, of loudness, squared distance, the ground between
-  and static. The sim, the gateway and the Ledger call the same one, and the Ledger asks it only of
+- The sum is one pure function in the sim, of loudness, the gain at each end, squared distance, the
+  ground between and static. The sim, the gateway and the Ledger call the same one, and the Ledger asks it only of
   ground the seat knows.
 - Held proto numbers are filled by the step that builds them, not all at once, so no field is accepted
   that does nothing.
 - A broadcast's true sender is hashed state from the first step that sends one, so that false reports
   need no change of format later.
 - A speaker's true kind is kept apart from the signature it gives, from step A on, for the same reason.
-- A patch reaches the client as a message of its own, with no handle or owner. Its only kind is the
+- A report's claimed sender, its true sender and its bearing are three fields from step B on.
+- A crossed square reaches the client as a message of its own, with no handle or owner. Its only kind is the
   signature heard, and neither its order nor its count says more than the listener heard.
 - The gateway gets lanes of its own in B and C; section 8.10 names none.
 
@@ -214,19 +211,19 @@ Which answer blocks what: question 1 blocks A and B, question 2 blocks B, questi
 | Owed | Goes to | Waits for |
 |---|---|---|
 | Orders by no wire (item 386 (7)); `attack.rs`'s comment (item 393 (4)) | `orders1` to `orders3` | nothing |
-| Gunfire heard (`sense5`) | A | nothing, but it shares A's table |
-| The Mast; P7 | `mast0`, A, B | question 2, for what falls with a Mast |
-| Looks and news by radio, the Spire's among them (item 393 (5)) | B | question 1 |
-| Key press, signal book, rolling go-codes (ruled) | B | question 1 |
-| The kin tag as something heard; heard gunfire by radio | B | question 1 |
-| The link, tallies, severing | C | question 4 |
+| Gunfire heard (`sense5`) | A | nothing; it shares A's table |
+| The Mast; P7 | `mast0`, A, B | nothing |
+| Looks and news by radio, the Spire's among them (item 393 (5)) | B | A |
+| Key press, signal book, rolling go-codes (ruled) | B | A |
+| The kin tag as something heard; heard gunfire by radio | B | A |
+| The link, tallies, severing | C | B |
 | The flying scout | D | its name |
-| Overheard pages and Lapsed; false reports; static | M9 | questions 3 and 5 |
+| Overheard pages and Lapsed; false reports; static | M9 | C |
 | Outcast and casting out; surety on the air; refused orders as proof; `tamper.lapsed_percent` | M9 | `radio-brief.md` questions 7, 8 and 12, put again before M9 |
 | The radar lab | after S4 (proposed) | `radio-brief.md` question 13 |
 | Beacon capture and turning; the delegation into S5 | S4's close | the owner, as `s4-plan.md` has it |
 
-Moving a ruled item to M9 is part of question 5, and the owner's.
+The owner agreed to moving the contest to M9 (item 396 (1)).
 
 ## 4. The gates
 

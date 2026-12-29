@@ -20,7 +20,7 @@ Every option keeps what is ruled:
 - the kin mark cannot be forged (item 237 (1));
 - a received brevity code may wake a handler the seat itself sealed (item 138 (1); not yet built). It does so as a condition the handler waits on, under its own limits: item 138 (1) (h).
 
-The lore anchor is the spec's: the Overwrite taught the world that a machine that obeys what it hears can be turned by the wrong words on the air. Every option is data with a closed vocabulary, checked by the Ledger, never a script (AGENTS.md sections 2 and 11). Nothing here is built, and nothing is tuned while balance is paused (item 227, point 35).
+The lore anchor is the spec's: the Overwrite taught the world that a machine that obeys what it hears can be turned by a few words on the air. Every option is data with a closed vocabulary, checked by the Ledger, never a script (AGENTS.md sections 2 and 11). Nothing here is built, and nothing is tuned while balance is paused (item 227, point 35).
 
 **Kept as the spec and the plan have them (no question here).**
 - **The Radio Mast (the Signal spar):** its licence is earned by holding three or more beacons at a settlement. Its range grows with its height, with no line of sight, no relays and no static in this model. Destroying it silences the network (spec section 8).
