@@ -77,7 +77,8 @@ do not. The form is decided.*
   `docs/design/signals.md`'s, section 3, in `crates/sim/src/air.rs`). A sound asks a line only where
   ground between would change what is heard. At the most a match allows, 354 ears and a gun firing in
   every one of the map's 256 squares, one tick that asked for all of it would cost 6 ms, so shots are
-  gathered into squares and the ears take turns over a round of ten ticks: 0.65 ms on the dearest. The
+  gathered into squares and the ears take turns over a round of ten ticks: 0.67 ms on the dearest, and 0.87
+  with every line walked in full. The
   gate's heaviest round costs 0.04 ms there.
 
 ## 3. Who knows what

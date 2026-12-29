@@ -30,8 +30,8 @@
 //! A point's coordinates are `i16`s, so the line's own heights, scaled, are
 //! under 2^50 and every sum of them fits an `i64` with room to spare. The
 //! `saturating_` calls are the crate's way of writing arithmetic whose bound is
-//! known. One can saturate: a surface no map has, above 2^30, scaled on the
-//! longest line. It then still stands above the line, as it does unscaled.
+//! known, and none can saturate: a surface is scaled only when it stands
+//! between the line's two ends, and so is as small as they are.
 
 /// One end of a line of sight: a column, and a height over it.
 ///

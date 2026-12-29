@@ -189,17 +189,19 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   is built on it. The lane then tries, in order: fewer ears (one for each holder in every four squares),
   a longer round, and a shorter reach, the last of which is the owner's row. P7 is reported, not gated;
   the gate is step B's, when a Mast covers something, with its written fallback.
-- **Measured** (built; development figures on the owner's machine, P3's three seeds). The limits allow
-  more units than the table above says: 312 in a match of three seats, so 354 ears. At that ceiling,
-  17,500 lines of 1.1 to 1.4 million columns: 5.8 to 6.4 ms on one tick, and the dearest tick 1.18 to
-  1.30 ms in a round of five, over the bar. Fewer ears could not bring it under: one ear for each holder
-  in every four squares thins only a holder's own, and at the ceiling 312 of the 354 are units, each a
-  holder. **So the round is ten ticks**, half a second: 0.62 to 0.65 ms (**decided**, by the rule above).
-  The gate's heaviest round found 6 squares firing and 325 ears: 352 lines, 0.35 ms on one tick and
-  0.04 ms on the dearest of ten. Without gathering, 12.9 ms on one tick. A patch from one listener is
-  13.5 squares when faint, 7.5 when clear and 5.3 when plain, its own among them. P7 whole is 1.24 to
-  1.38 ms, over its bar, and one Mast raised at most 0.013 ms: step B rebuilds one Mast at a time, or
-  takes its written fallback.
+- **Measured** (built; development figures on the owner's machine, each the fastest of five warm runs, on
+  P3's three seeds). The limits allow more units than the table above says: 312 in a match of three seats,
+  so 354 ears. At that ceiling, 17,500 lines of 1.1 million columns: 6.2 to 6.3 ms on one tick, and the
+  dearest tick 1.23 to 1.31 ms in a round of five, over the bar. Fewer ears could not bring it under: one
+  ear for each holder in every four squares thins only a holder's own, and at the ceiling 312 of the 354
+  are units, each a holder. **So the round is ten ticks**, half a second: 0.64 to 0.67 ms (**decided**, by
+  the rule above), and 0.86 to 0.87 with every line walked in full, dearer than any map makes it. That is
+  hearing, cutting the patches and crossing them; `ears1` adds to it and times the whole. The gate's
+  heaviest round found 6 squares firing and 325 ears: 352 lines, 0.35 ms on one tick and 0.04 ms on the
+  dearest of ten. Without gathering, 12.9 ms on one tick. A patch from one listener is 13.5 squares when
+  faint, 7.5 when clear and 5.3 when plain, its own among them. P7 whole, a Mast's eye at its row's 1
+  voxel, is 1.14 to 1.25 ms, over its bar, and one Mast raised at most 0.012 ms: step B rebuilds one Mast
+  at a time, or takes its written fallback, and measures again once a Mast has its height.
 - **Acceptance:** `strength_is_exact_at_each_ring` (one raw unit either side);
   `ground_between_halves_the_reach`; `the_sum_is_the_same_from_both_ends`;
   `the_true_square_is_always_in_the_patch` (every square, every strength, a grid of listeners);
@@ -236,8 +238,10 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   - **The round.** Each holder listens over a round of ten ticks, half a second (`ears0` measured five and
     was over its bar): each ear on the tick its row gives, hearing every sound of the ten ticks before it,
     so each is heard exactly once.
-    The crosses are made in one pass as the round closes, and no reader sees a row before then;
-    what the round has gathered so far is state, hashed and saved with the holder's rows.
+    What an ear hears is crossed into its holder's rows on that tick, in the order of the ears' rows.
+    Nothing waits for the round to close (**decided**, from `ears0`'s review: at the ceiling the bench's
+    half-gathered round came to 16,000 rows, more state than everything kept). A reader part-way through a
+    round sees a patch that is true and may yet tighten.
   - **The heard table**, named `ears`, since `World::heard` is taken (`crates/sim/src/known.rs`).
     Section 2 has its row and its moves; it is `NewsBlocks` again, moved at the same calls.
   - **Leaving out** what the holder knows (section 2), from each holder's own list of squares fired from:
@@ -264,9 +268,12 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   Rows last heard more than three minutes ago are dropped. The counts of what made way are not hashed, as
   `sighting_room_of`'s are not. Every vector is a `Reserved<T>` that `crates/sim/tests/allocations.rs`
   knows. Capacity is never read.
-- **Cost a tick, worst case (estimate):** the listening 0.5 ms, by `ears0`'s measured ceiling; gathering
-  590 shots into 256 marks, small; hashing at most 300 × 16 + 42 × 64 + 3 × 128 = 7,872 rows of about 52
-  bytes, 410 KB, some 0.05 ms. The merge at a join is bounded by 42 × 64 rows. The lane prints the gate's
+- **Cost a tick, worst case (estimate):** the listening 0.7 ms, by `ears0`'s measured ceiling, which
+  crosses and counts patches and does **not** time what this lane adds to it: finding a noise's kept row,
+  leaving out what the holder fired, making way in a full room (usual at the ceiling, where a unit hears
+  some 50 squares and holds 16), telling the seat and raising the event. The lane times the whole of it
+  against `ears0`'s bar. Gathering 594 shots into 256 marks, small; hashing at most
+  312 × 16 + 42 × 64 + 3 × 128 = 8,064 rows of about 52 bytes, 420 KB, some 0.05 ms. The merge at a join is bounded by 42 × 64 rows. The lane prints the gate's
   p99 and mean before and after; the bar is 25 ms and M7 was certified at 13.3 (item 393).
 - **Acceptance** (`crates/sim/tests/ears.rs`, new):
   - `a_gun_out_of_sight_is_heard_as_a_patch_that_holds_it`;

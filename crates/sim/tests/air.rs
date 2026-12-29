@@ -370,6 +370,14 @@ fn a_map_that_does_not_cut_into_squares_is_refused() {
     ] {
         assert_eq!(grid.square_at(x, y).map(Square::raw), Some(square));
     }
+    // The column a square is heard from: its middle one, the higher of two.
+    let corners = |grid: Grid| {
+        let mut squares = Square::all().map(|square| grid.middle(square));
+        (squares.next(), squares.last())
+    };
+    assert_eq!(corners(grid), (Some((12, 12)), Some((372, 372))));
+    let odd = Grid::of(48, 80).expect("three columns by five");
+    assert_eq!(corners(odd), (Some((1, 2)), Some((46, 77))));
     for (x, y) in [(-1, 0), (0, -1), (384, 0), (0, 384)] {
         assert_eq!(grid.square_at(x, y), None);
         assert_eq!(Rose::of(grid, x, y, None), None);

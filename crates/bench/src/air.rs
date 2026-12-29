@@ -10,8 +10,8 @@
 //!   round that asks for the most lines is the one timed.
 //! * **The ceiling** ([`ceiling`]). As many ears as the limits allow, placed by
 //!   hand on the middle of the map, where a gun's whole reach is on it, with a
-//!   gun firing in every one of the 256 squares; and the same over ground that
-//!   hides nothing, where every line is walked to its end.
+//!   gun firing in every one of the 256 squares; and the same with every line walked to its end and none
+//!   of the walk's short answers open to it, which is dearer than any map.
 //! * **Without gathering** ([`ungathered`]). One sound for each shot, as many as
 //!   can be fired on one tick.
 //! * **P7** ([`coverage`]). 200 Masts and 42 Stakes on each of
@@ -553,7 +553,8 @@ fn most_ears(surface: &Surface, seed: u64) -> Result<Vec<Ear>, Error> {
 }
 
 /// The most ears there may be, and a gun firing in every square: on `seed`'s
-/// ground, and over ground that hides nothing.
+/// ground, and with every line walked to its end and its height worked out over
+/// every column, which no ground makes of every line.
 ///
 /// # Errors
 ///
@@ -567,8 +568,30 @@ pub fn ceiling(root: &Path, seed: u64) -> Result<[Listened; 2], Error> {
         .map(|square| fire_in(surface, grid, square))
         .collect::<Result<Vec<Fire>, Error>>()?;
     let stands = |x: i32, y: i32| surface.surface_at(x, y);
-    // The same read, and an answer that hides nothing.
-    let open = |x: i32, y: i32| std::hint::black_box(stands(x, y)).min(i32::from(i16::MIN));
+    // From a sound at 0 to an ear so high that the line clears a height of 1
+    // over the first column it enters: ground between its two ends, so the walk
+    // may take neither of its short answers.
+    let raised: Vec<Ear> = ears
+        .iter()
+        .map(|ear| Ear {
+            at: End {
+                height: 30_000,
+                ..ear.at
+            },
+            ..*ear
+        })
+        .collect();
+    let sunk: Vec<Fire> = fires
+        .iter()
+        .map(|fire| Fire {
+            from: End {
+                height: 0,
+                ..fire.from
+            },
+            ..*fire
+        })
+        .collect();
+    let open = |x: i32, y: i32| std::hint::black_box(stands(x, y)).clamp(1, 1);
     Ok([
         measure(
             "the ceiling, on the ground".to_owned(),
@@ -578,11 +601,11 @@ pub fn ceiling(root: &Path, seed: u64) -> Result<[Listened; 2], Error> {
             &fires,
         )?,
         measure(
-            "the ceiling, nothing hiding".to_owned(),
+            "the ceiling, every line in full".to_owned(),
             &open,
             grid,
-            &ears,
-            &fires,
+            &raised,
+            &sunk,
         )?,
     ])
 }
@@ -675,9 +698,12 @@ pub fn coverage(root: &Path, seed: u64) -> Result<Coverage, Error> {
     let (points, _) = graph.points(&mut draws, MASTS + STAKES)?;
     let ends = points
         .into_iter()
-        .map(|node| {
+        .enumerate()
+        .map(|(n, node)| {
             let (x, y) = surface.coord_of(node);
-            standing(surface, x, y, GUN_EYE)
+            // PLACEHOLDER: a Radio Mast's eye, 1 voxel, its rules row's until step B gives it a height — owner, at S4's close
+            let eye = if n < MASTS { UNIT_EYE } else { GUN_EYE };
+            standing(surface, x, y, eye)
         })
         .collect::<Result<Vec<End>, Error>>()?;
     let (masts, stakes) = ends
