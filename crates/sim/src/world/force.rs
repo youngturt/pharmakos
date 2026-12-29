@@ -5,7 +5,8 @@
 //! `docs/design/sensing.md`, section 5): its seat's, with what the force or the
 //! drone has learnt laid on it.
 //!
-//! The force is the living raiders of one Attack Stake. What each goes by
+//! The force is the living raiders of one Attack Stake, or of one that goes on
+//! without its Stake ([`crate::attack::force`]). What each goes by
 //! ([`super::ways::Overlay`]) is one word of the ground between them, the word
 //! seen last of each column. While one of the force is in the field, a raider at a
 //! Stake has no word in it: what that Stake has heard since reaches the others by
@@ -20,6 +21,7 @@
 //! never sets out for the far side of a wall it raised itself.
 
 use super::World;
+use crate::attack::Party;
 use crate::ground::{Column, GroundBlocks, GroundTables, Learnt};
 use crate::pathing::graph::Graph;
 use crate::pathing::meet::{Joins, Meeting, meeting};
@@ -126,10 +128,41 @@ fn latest_first(row: &Learnt) -> (core::cmp::Reverse<u32>, i16, i16, u8, bool) {
 }
 
 impl World {
-    /// Whether the unit in `row` is one of the force of the Stake `beacon`.
-    pub(super) fn raids_for(&self, row: usize, beacon: BeaconId) -> bool {
-        self.units.homes().get(row) == Some(&beacon)
-            && self.units.kinds().get(row) == Some(&UnitKind::Raider.id())
+    /// Whose the unit in `row` is: the force it is out with by a record of its own,
+    /// or the Stake it is homed to ([`crate::attack::force`]).
+    pub(crate) fn party_of(&self, row: usize) -> Option<Party> {
+        let unit = *self.units.ids().get(row)?;
+        let home = *self.units.homes().get(row)?;
+        Some(match self.attack.force_of(unit) {
+            Some(key) => Party::Force(key),
+            None => Party::Stake(home),
+        })
+    }
+
+    /// Whose `unit` is ([`World::party_of`]); `None` for one no longer in the world. Two
+    /// living raiders of one party went out by the same orders.
+    #[must_use]
+    pub fn party_of_unit(&self, unit: crate::tables::UnitId) -> Option<Party> {
+        self.party_of(self.units.row_of(unit).ok()?.index())
+    }
+
+    /// The record the unit in `row` is out by, if it is.
+    pub(crate) fn force_of_unit(&self, row: usize) -> Option<&crate::attack::Force> {
+        match self.party_of(row)? {
+            Party::Force(key) => self.attack.force(key),
+            Party::Stake(_) => None,
+        }
+    }
+
+    /// The Stake that counts the unit in `row` as its own: its home, or, for a
+    /// raider out by a record, the Stake that sent it, standing or not.
+    pub(crate) fn sender_of(&self, row: usize) -> Option<BeaconId> {
+        self.attack.sender_of(self.party_of(row)?)
+    }
+
+    /// Whether the unit in `row` lives and is of `party`.
+    pub(crate) fn is_of_party(&self, row: usize, party: Party) -> bool {
+        self.party_of(row) == Some(party)
             && self
                 .units
                 .hit_points()
@@ -137,26 +170,31 @@ impl World {
                 .is_some_and(|hp| hp.is_alive())
     }
 
-    /// The unit rows whose word the force of the Stake `beacon` goes by, ascending:
+    /// Whether the unit in `row` is one of the raiders of `party`.
+    pub(crate) fn raids_for(&self, row: usize, party: Party) -> bool {
+        self.units.kinds().get(row) == Some(&UnitKind::Raider.id()) && self.is_of_party(row, party)
+    }
+
+    /// The unit rows whose word the raiders of `party` go by, ascending:
     /// its raiders in the field, or all of them where none is.
-    pub(crate) fn speakers_of(&self, beacon: BeaconId) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn speakers_of(&self, party: Party) -> impl Iterator<Item = usize> + '_ {
         let rows = 0..crate::math::index::row(self.units.len());
         let out = rows
             .clone()
-            .any(|row| self.raids_for(row, beacon) && self.unit_in_the_field(row));
+            .any(|row| self.raids_for(row, party) && self.unit_in_the_field(row));
         rows.filter(move |row| {
-            self.raids_for(*row, beacon) && (!out || self.unit_in_the_field(*row))
+            self.raids_for(*row, party) && (!out || self.unit_in_the_field(*row))
         })
     }
 
-    /// Lay what the force of `beacon` has learnt over `seat`'s graph, which
+    /// Lay what the raiders of `party` have learnt over `seat`'s graph, which
     /// answers for that ground until [`World::take_up_the_force`]: whether a way
     /// joins two places of it and, where it is `walked`, what the walk costs.
-    pub(crate) fn lay_the_force(&mut self, seat: SeatId, beacon: BeaconId, walked: bool) {
+    pub(crate) fn lay_the_force(&mut self, seat: SeatId, party: Party, walked: bool) {
         let mut force = core::mem::take(&mut self.force_ground);
         force.clear();
         force.walked = walked;
-        for row in self.speakers_of(beacon) {
+        for row in self.speakers_of(party) {
             let Some(overlay) = self.overlay_of(row) else {
                 continue;
             };
@@ -325,15 +363,10 @@ impl World {
         self.force_ground.column(&self.grounds, seat, column)
     }
 
-    /// How `column` stands by the word of the force of `beacon`, of `seat`,
+    /// How `column` stands by the word of the raiders of `party`, of `seat`,
     /// asked for the one column.
-    pub(crate) fn column_to_the_force(
-        &self,
-        seat: SeatId,
-        beacon: BeaconId,
-        column: Node,
-    ) -> Column {
-        self.speakers_of(beacon)
+    pub(crate) fn column_to_the_force(&self, seat: SeatId, party: Party, column: Node) -> Column {
+        self.speakers_of(party)
             .filter_map(|row| self.overlay_of(row)?.last_word(&self.grounds, column))
             // item 62: the key holds the whole word.
             .min_by_key(latest_first)

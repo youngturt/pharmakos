@@ -915,3 +915,154 @@ fn a_commit_past_the_room_a_force_left_with_holds_is_refused() {
         assert!(resumed(&save, None).is_ok(), "and the match saves");
     }
 }
+
+/// Item 351's rule (section 3.4): the areas a raid left with are its own when its
+/// Stake is given other work, and it routes round them still.
+#[test]
+fn a_raid_that_outlives_its_writ_routes_round_the_areas_it_left_with() {
+    let mut raid = a_raid_told_nothing();
+    switch(&mut raid.runner, raid.post, MandateKind::Build);
+    let left = raid.runner.world().attack().left().to_vec();
+    assert_eq!(left, [(0, raid.across)]);
+    assert!(!crosses(&mut raid), "round the area it left with");
+}
+
+fn switch(runner: &mut Runner, post: BeaconId, to: MandateKind) {
+    let world = runner.world_mut();
+    let row = world.beacons().row_of(post).expect("a Stake").index();
+    world.switch_mandate_directly(row, to);
+}
+
+/// Section 3.4: a raider of a fallen Stake is homed to the nearest that stands, for
+/// its power, and that one does not count it as its own: it makes the raider its own
+/// writ asks for.
+#[test]
+fn a_stake_does_not_count_the_raiders_of_one_that_fell() {
+    let mut fixture = world(LONG);
+    let [x, y] = field(&fixture);
+    let (out, aim) = (on(&fixture, [x, y]), on(&fixture, [x - 30, y]));
+    let [cx, cy] = column(&fixture, core(&fixture, OURS));
+    let post = attack_stake(&mut fixture, [cx + 6, cy + 6], aim, &[]);
+    let there = on(&fixture, [cx + 6, cy + 6]);
+    let raider = fixture
+        .field_unit(OURS, post, UnitKind::Raider, there)
+        .expect("a raider");
+    let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+    let mut feed = Vec::new();
+    play(&mut runner, 2, &mut feed);
+    held(&mut runner, (raider, out), A_DECISION, &mut feed);
+    // The nearest to the raider once `post` is gone.
+    let near = [i32::midpoint(cx, x), i32::midpoint(cy, y)];
+    let next = attack_stake(runner.world_mut(), near, aim, &[]);
+    runner
+        .world_mut()
+        .request_damage(DamageOrder {
+            target: DamageTarget::Beacon(post),
+            amount: Damage::new(1_000_000).expect("a positive amount"),
+            by: THEIRS,
+            source: None,
+        })
+        .expect("the order is filed");
+    feed.clear();
+    held(&mut runner, (raider, out), A_WHILE, &mut feed);
+    let units = runner.world().units();
+    let home = units.homes()[units.row_of(raider).expect("alive").index()];
+    assert_eq!(home, next, "for its power");
+    assert_eq!(raiders_made(&feed), 1, "one of its own");
+}
+
+/// Section 3.4: under a new writ of guards too, a Stake takes itself to have the
+/// raider it has not heard is lost, and makes nobody in its place while one threat is
+/// in sight.
+#[test]
+fn a_stake_switched_to_defend_counts_the_raider_it_has_not_heard_is_lost() {
+    let made = |heard: bool| {
+        let (mut runner, post, raider, _) = if heard {
+            let (mut runner, post, raider, out) = a_raid_out(LONG);
+            let home = on(runner.world(), column(runner.world(), post));
+            held(&mut runner, (raider, home), 1, &mut Vec::new());
+            hurt(&mut runner, raider, 1_000_000);
+            play(&mut runner, 2, &mut Vec::new());
+            (runner, post, raider, out)
+        } else {
+            a_raid_lost(LONG)
+        };
+        assert!(runner.world().units().row_of(raider).is_err(), "it fell");
+        switch(&mut runner, post, MandateKind::Defend);
+        let world = runner.world_mut();
+        let [x, y] = column(world, post);
+        let at = on(world, [x + 4, y]);
+        let theirs = core(world, THEIRS);
+        let threat = world
+            .field_unit(THEIRS, theirs, UnitKind::Raider, at)
+            .expect("a threat");
+        let mut feed = Vec::new();
+        for _ in 0..A_WHILE {
+            let world = runner.world_mut();
+            if world.units().row_of(threat).is_err() || world.beacons().row_of(post).is_err() {
+                break;
+            }
+            held(&mut runner, (threat, at), 1, &mut feed);
+        }
+        raiders_made(&feed)
+    };
+    assert!(made(true) > 0, "it saw it fall, and wants a guard");
+    assert_eq!(made(false), 0, "nobody has told it");
+}
+
+/// A visit that gives a Stake the Attack writ anew reaches a raider at the staging
+/// point with all it says: the raider goes by the new settings, not by blank ones.
+#[test]
+fn a_raider_at_its_staging_point_takes_up_a_new_writ_whole() {
+    let mut fixture = world(LONG);
+    let [x, y] = field(&fixture);
+    let out = on(&fixture, [x, y]);
+    let [cx, cy] = column(&fixture, core(&fixture, OURS));
+    let post = attack_stake(&mut fixture, [cx + 6, cy + 6], out, &[]);
+    let settings = AttackSettings {
+        staging: Some(voxel(out)),
+        force_size: Some(2),
+        waves: 1,
+        aim: Aim::Voxel(voxel(on(&fixture, [x - 30, y]))),
+        ..AttackSettings::default()
+    };
+    assert!(fixture.set_attack(post, settings, &[]));
+    let raider = fixture
+        .field_unit(OURS, post, UnitKind::Raider, out)
+        .expect("a raider");
+    let [nx, ny, nz] = voxel(on(&fixture, [x - 10, y]));
+    let point = format!("{{\"x\":{nx},\"y\":{ny},\"z\":{nz}}}");
+    let text = format!(
+        concat!(
+            "{{\"schema_version\":{{\"major\":1}},",
+            "\"meta\":{{\"title\":\"anew\",\"author_kind\":\"HUMAN\"}},",
+            "\"declarative\":{{\"route\":[{{\"label\":\"anew\",",
+            "\"interface\":{{\"beacon\":{{\"beacon_id\":\"b_01\"}},",
+            "\"rows\":[{{\"set_mandate\":{{\"attack\":{{",
+            "\"target\":{{\"voxel\":{point}}},\"staging\":{point},",
+            "\"launch\":{{\"force_size\":2}}}}}}}}]}},",
+            "\"timeout_ms\":500000}}]}},",
+            "\"fallback\":{{\"hold\":{{\"at\":{{\"safest\":{{}}}}}}}},",
+            "\"kind\":\"PLAYBOOK\"}}"
+        ),
+        point = point,
+    );
+    let playbook: gp::v1::Playbook = pharmakos_proto::json::decode(&text).expect("a playbook");
+    let plan = Plan::compile(&playbook, &rules()).expect("it compiles");
+    let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
+    runner
+        .seal_playbook(OURS, plan)
+        .expect("a Lull takes a seal");
+    assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+    let mut feed = Vec::new();
+    while count(&feed, EventKind::RowCommitted) == 0 {
+        assert_eq!(count(&feed, EventKind::StepFailed), 0);
+        assert!(feed.len() < 10_000, "the visit commits");
+        held(&mut runner, (raider, out), 1, &mut feed);
+    }
+    let told = row(&runner, post);
+    assert_eq!(told.settings.staging, Some([nx, ny, nz]));
+    assert_eq!(told.orders, None, "it goes by all of the new writ");
+    assert!(runner.world().attack().forces().is_empty());
+}

@@ -1958,6 +1958,86 @@ mod tick {
         );
     }
 
+    /// **A raid that outlives its writ or its Stake allocates nothing** (M8's
+    /// `orders2`): the force's record, its raiders and the areas it left with, as many
+    /// as its seat's room holds, are written in rooms of their own, on the tick a
+    /// visit gives the Stake another writ and on the one the Stake falls.
+    #[test]
+    fn a_force_set_out_on_its_own_allocates_nothing() {
+        use pharmakos_sim::attack::{Aim, AttackSettings};
+        use pharmakos_sim::math::quantity::Damage;
+        use pharmakos_sim::seams::MandateKind;
+        use pharmakos_sim::tables::{ColumnBox, PRIORITY_NORMAL, SeatId, UnitKind};
+        use pharmakos_sim::world::{DamageOrder, DamageTarget};
+        for falls in [false, true] {
+            let rules = committed_rules();
+            let mut world = list_world(&rules);
+            let seat = SeatId::new(0);
+            let (_, [cx, cy]) = core_of(&world, 0);
+            let (_, [ox, oy]) = core_of(&world, 1);
+            let at = world.standing_point([cx + 6, cy + 6, 0]);
+            let post = world
+                .place_beacon_directly(seat, at, MandateKind::Attack, PRIORITY_NORMAL)
+                .expect("an Attack beacon");
+            let aim = world.standing_point([ox, oy, 0]);
+            let settings = AttackSettings {
+                aim: Aim::Voxel(
+                    aim.map(|axis| i16::try_from(axis.floor_voxels()).expect("a voxel")),
+                ),
+                force_size: Some(1),
+                waves: 1,
+                ..AttackSettings::default()
+            };
+            let lone = ColumnBox::new([1, 1], [2, 2]).expect("a box");
+            assert!(world.set_attack(post, settings, &[lone; SEAT_AVOID_ROOM]));
+            let raiders = [(); 3].map(|()| {
+                world
+                    .field_unit(seat, post, UnitKind::Raider, at)
+                    .expect("a raider")
+            });
+            let rows = vec!["{\"set_mandate\":{\"defend\":{}}}".to_owned()];
+            let playbook = visits(&[("b_01".to_owned(), rows)]);
+            let mut runner = pushing(world, &rules, &playbook);
+            for _ in 0..2 {
+                runner.step().unwrap().expect("in the Push");
+            }
+            let out = [i32::midpoint(cx, ox), i32::midpoint(cy, oy), 0];
+            let out = runner.world().standing_point(out);
+            for raider in raiders {
+                assert!(runner.world_mut().place_unit_directly(raider, out));
+            }
+            let allocated = if falls {
+                for _ in 0..LIST_LEAD {
+                    runner.step().unwrap().expect("in the Push");
+                    runner.clear_events();
+                }
+                runner
+                    .world_mut()
+                    .request_damage(DamageOrder {
+                        target: DamageTarget::Beacon(post),
+                        amount: Damage::new(1_000_000).expect("a positive amount"),
+                        by: SeatId::new(1),
+                        source: None,
+                    })
+                    .expect("the order is filed");
+                let before = allocations();
+                runner.step().unwrap().expect("in the Push");
+                allocations() - before
+            } else {
+                let window = list_window(&mut runner, 1);
+                assert_eq!((window.committed, window.failed.len()), (1, 0));
+                window.allocated
+            };
+            let attack = runner.world().attack();
+            assert_eq!(attack.forces().len(), 1, "falls: {falls}");
+            assert_eq!(
+                (attack.members().len(), attack.left().len()),
+                (3, SEAT_AVOID_ROOM)
+            );
+            assert_eq!(allocated, 0, "falls: {falls}: allocated {allocated} times");
+        }
+    }
+
     /// The list-settings rows one seat's beacons hold at most in a
     /// [`PROTECT_SEATS`]-seat match (`world::seat_list_room_of(2)`: its
     /// [`SEAT_BEACONS`] beacon rows times the per-beacon figure, 16).

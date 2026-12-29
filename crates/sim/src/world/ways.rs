@@ -208,7 +208,9 @@ impl World {
         for charge in &fired {
             let [x, y, _] = charge.centre;
             for row in 0..crate::math::index::row(self.units.len()) {
-                if !self.raids_for(row, charge.beacon) {
+                if self.units.kinds().get(row) != Some(&crate::tables::UnitKind::Raider.id())
+                    || self.sender_of(row) != Some(charge.beacon)
+                {
                     continue;
                 }
                 let out = matches!(self.holder_of_unit_row(row), Some(Holder::Unit(_)));

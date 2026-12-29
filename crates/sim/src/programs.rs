@@ -234,19 +234,8 @@ fn retreating(world: &mut World, unit: u32) -> bool {
     if !to.is_some() {
         return false;
     }
-    let destination = world
-        .beacons()
-        .row_of(to)
-        .ok()
-        .filter(|beacon| {
-            world
-                .beacons()
-                .hit_points()
-                .get(beacon.index())
-                .is_some_and(|hp| hp.is_alive())
-        })
-        .and_then(|beacon| world.beacons().positions().get(beacon.index()).copied());
-    let still_hurt = world.below_retreat(kind, hp, home);
+    let destination = world.retreat_point(row, to);
+    let still_hurt = world.below_retreat(row, (kind, hp), home);
     let refuge = match destination {
         Some(at) if still_hurt => Some(at),
         // The beacon walked to is gone: the next refuge, if the unit is
@@ -254,14 +243,10 @@ fn retreating(world: &mut World, unit: u32) -> bool {
         None if still_hurt => {
             world.take_up_the_drones();
             world
-                .retreat_beacon(SeatId::new(seat), here, home)
+                .retreat_beacon(SeatId::new(seat), here, (row, home))
                 .and_then(|beacon| {
                     world.set_retreat(unit, beacon);
-                    world
-                        .beacons()
-                        .row_of(beacon)
-                        .ok()
-                        .and_then(|row| world.beacons().positions().get(row.index()).copied())
+                    world.retreat_point(row, beacon)
                 })
         }
         _ => None,
@@ -278,8 +263,10 @@ fn retreating(world: &mut World, unit: u32) -> bool {
     // a refuge with none (home, when no beacon of the seat holds one), the
     // walk was the whole retreat and the unit goes back to its work.
     let retreat_to = world.units().retreats().get(row).copied();
-    let repaired_here =
-        retreat_to.is_some_and(|beacon| world.repairs_at(SeatId::new(seat), beacon));
+    let repaired_here = retreat_to.is_some_and(|beacon| {
+        crate::defend::live_beacon_at(world, beacon).is_some()
+            && world.repairs_at(SeatId::new(seat), beacon)
+    });
     if !repaired_here {
         world.set_retreat(unit, BeaconId::NONE);
         return false;

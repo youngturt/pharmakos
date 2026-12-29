@@ -233,7 +233,8 @@ impl Mandate for Defend {
         let eyes = world.picture_of_beacon(beacon)?;
         let threats =
             crate::defend::threats_in_sphere(world, eyes, centre, world.sphere_radius_of(beacon));
-        let guards = drones_homed(world, beacon, UnitKind::Raider);
+        let guards = drones_homed(world, beacon, UnitKind::Raider)
+            .saturating_add(crate::attack::raiders_unheard(world, beacon));
         if backlogged(world, threats, guards) {
             return Some(unit_request(
                 world,
@@ -356,14 +357,15 @@ fn backlogged(world: &World, work: u32, drones: u32) -> bool {
     work > drones.saturating_mul(threshold)
 }
 
-/// How many living units of `kind` are homed to `beacon`.
+/// How many living units of `kind` `beacon` has: those homed to it, and the raiders
+/// it sent under an earlier writ that are out ([`World::sender_of`]).
 fn drones_homed(world: &World, beacon: BeaconId, kind: UnitKind) -> u32 {
     let units = world.units();
     let count = crate::math::index::row(units.len());
     let mut total: u32 = 0;
     let mut row: usize = 0;
     while row < count {
-        let homed = units.homes().get(row).copied() == Some(beacon);
+        let homed = world.sender_of(row) == Some(beacon);
         let right = units.kinds().get(row).copied() == Some(kind.id());
         let alive = units.hit_points().get(row).is_some_and(|hp| hp.is_alive());
         if homed && right && alive {

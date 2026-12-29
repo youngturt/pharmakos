@@ -1799,6 +1799,19 @@ impl EventBus {
         self.seq = self.seq.saturating_add(1);
         true
     }
+
+    /// The raider `fallen` fell on `tick`, and `next` of its party, or nobody, is the
+    /// one left who knows how the raid went: each line of this tick that `fallen` was
+    /// to bring ([`Event::knower`]) is `next`'s.
+    pub(crate) fn hand_on(&mut self, tick: Tick, fallen: UnitId, next: Option<UnitId>) {
+        let lines = self.events.iter_mut().rev();
+        for event in lines.take_while(|event| event.tick == tick) {
+            let of_the_raid = matches!(event.kind, EventKind::AttackEnded | EventKind::ChargeLost);
+            if of_the_raid && event.knower == Some(fallen) {
+                event.knower = next;
+            }
+        }
+    }
 }
 
 /// What a `card_skipped` line's value holds ([`EventKind::CardSkipped`];

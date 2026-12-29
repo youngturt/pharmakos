@@ -118,6 +118,7 @@ use core::num::NonZeroU8;
 
 use super::{DamageDrop, DamageOrder, DamageTarget, World};
 use crate::arms::{Threat, WeaponRow};
+use crate::attack::Party;
 use crate::events::{ContactKind, Emission, EventKind};
 use crate::ids::Row;
 use crate::knowledge::{AssetId, Position};
@@ -390,9 +391,9 @@ struct Gun {
     /// The beacon it is homed to when that beacon is on the Defend writ: a
     /// guard (S2's `dfnd`).
     guarding: Option<BeaconId>,
-    /// The beacon it is homed to when that beacon is on the Attack writ: a
-    /// raider of its force (S2's `atk`).
-    raiding: Option<BeaconId>,
+    /// Whose raid it is on, when it is a raider on one: its Attack Stake's (S2's
+    /// `atk`), or a force's that goes on without its Stake (M8's `orders2`).
+    raiding: Option<Party>,
     /// What a gun is as a machine that runs a rote (S4's slice 1; every gun
     /// from M3): the beacon whose rote it runs, which machine it is and the
     /// way its arc faces. `None` for a unit, which has a rule of its own.
@@ -515,7 +516,7 @@ enum Rule {
     /// A raider of an Attack beacon's force (S2's `atk`; decision 14): its
     /// hunted commander or its weak point in range, then the raider's own
     /// rule.
-    Raid(BeaconId),
+    Raid(Party),
 }
 
 /// The distance between two points, Q16.16: the integer square root of their
@@ -851,10 +852,7 @@ impl World {
                 let mandate =
                     crate::seams::MandateKind::from_id(*self.beacons.mandates().get(row.index())?)?;
                 let raider = armament == Armament::Unit(UnitKind::Raider);
-                let guarding =
-                    (mandate == crate::seams::MandateKind::Defend && raider).then_some(home);
-                let raiding =
-                    (mandate == crate::seams::MandateKind::Attack && raider).then_some(home);
+                let (guarding, raiding) = self.party_of_gun(firer, raider.then_some(mandate));
                 // A machine that runs a rote has no rules of engagement:
                 // everything it does is on a card, and its beacon's setting
                 // neither holds its fire nor frees it (`holdfast.md`,
@@ -889,18 +887,40 @@ impl World {
         })
     }
 
+    /// The Stake a raider guards, and whose raid it is on: one or the other, or
+    /// neither. `mandate` is its home's, and `None` for any other gun.
+    fn party_of_gun(
+        &self,
+        firer: Firer,
+        mandate: Option<crate::seams::MandateKind>,
+    ) -> (Option<BeaconId>, Option<Party>) {
+        let Some((mandate, party)) = mandate.zip(self.party_of(firer.row.index())) else {
+            return (None, None);
+        };
+        if self.attack.raid_of(party).is_some() {
+            return (None, Some(party));
+        }
+        let guards = match party {
+            Party::Stake(home) if mandate == crate::seams::MandateKind::Defend => Some(home),
+            _ => None,
+        };
+        (guards, None)
+    }
+
     /// The rules of engagement of a unit homed to the Stake in beacon row `row`,
-    /// of `mandate`: the ones the Stake holds, or, for a raider of the Attack Stake
-    /// `raiding`, the ones its force goes by (`sensing.md`, section 4.1).
+    /// of `mandate`: the ones the Stake holds, or, for a raider of the party
+    /// `raiding`, the ones that goes by (`sensing.md`, sections 3.4 and 4.1).
     fn unit_roe(
         &self,
         row: usize,
-        raiding: Option<BeaconId>,
+        raiding: Option<Party>,
         mandate: crate::seams::MandateKind,
     ) -> Option<Roe> {
         let held = self.beacons.commons().get(row)?.roe;
-        let raid = raiding.and_then(|home| self.attack.row_of(home));
-        Roe::of_setting(raid.map_or(held, |raid| raid.force_roe(held)), mandate)
+        let Some(raid) = raiding.and_then(|party| self.attack.raid_of(party)) else {
+            return Roe::of_setting(held, mandate);
+        };
+        Roe::of_setting(raid.force_roe(held), crate::seams::MandateKind::Attack)
     }
 
     /// Whether `gun`'s own eyes see `target` (M7's `sense1a`).
@@ -2205,7 +2225,7 @@ impl World {
         }
         let rule = match (gun.guarding, gun.raiding) {
             (Some(home), _) => Rule::Guard(home),
-            (None, Some(home)) => Rule::Raid(home),
+            (None, Some(party)) => Rule::Raid(party),
             (None, None) => Rule::SitesThenAttackers,
         };
         let only = (gun.roe == Roe::Return).then_some(attackers);
@@ -2435,8 +2455,8 @@ impl World {
                     .or_else(|| self.nearest_unit(gun, range, None, rows)),
             },
             Rule::Guard(home) => self.guard_mark(gun, home, range, only, rows),
-            Rule::Raid(home) => self
-                .raid_mark(gun, home, range, only)
+            Rule::Raid(party) => self
+                .raid_mark(gun, party, range, only)
                 .or_else(|| self.choose(gun, Rule::SitesThenAttackers, only, rows)),
         }
     }
@@ -2446,12 +2466,12 @@ impl World {
     fn raid_mark(
         &self,
         gun: &Gun,
-        home: BeaconId,
+        party: Party,
         range: Fx,
         only: Option<&[(u8, u32)]>,
     ) -> Option<Mark> {
         let eyes = gun.eyes?;
-        let (asset, at) = crate::attack::raid_target(self, home, &eyes, range)?;
+        let (asset, at) = crate::attack::raid_target(self, party, &eyes, range)?;
         if !Self::may_target(gun.seat, asset, only) {
             return None;
         }
@@ -3238,11 +3258,12 @@ impl World {
         let Some(home) = self.units.homes().get(index).copied() else {
             return false;
         };
-        let raiding = self
-            .attack
-            .row_of(home)
+        let party = self.party_of(index);
+        let raiding = party
+            .and_then(|party| self.attack.raid_of(party))
             .is_some_and(|row| row.phase == crate::attack::Phase::Launched);
         let guarding = kind != UnitKind::Scout.id()
+            && party == Some(Party::Stake(home))
             && self
                 .defend
                 .row_of(home)
@@ -3270,18 +3291,25 @@ impl World {
         kind.and_then(NonZeroU8::new)
     }
 
-    /// Whether `seat` has an Attack beacon whose launched force is going
-    /// after `of`: one of its beacons or its commander, or a voxel inside the
+    /// Whether `seat` has a launched force, an Attack beacon's or one out by a
+    /// record of its own, that is going after `of`: one of its beacons or its commander, or a voxel inside the
     /// sphere of one of its live beacons. A force still gathering, and a
     /// unit answering fire, are not attacking. `None` for an Attack row whose
     /// beacon has no row: the tables disagreeing.
-    fn attacking(&self, seat: u8, of: u8) -> Option<bool> {
-        for row in self.attack.rows() {
+    pub(crate) fn attacking(&self, seat: u8, of: u8) -> Option<bool> {
+        let forces = self.attack.forces().iter();
+        let stakes = self.attack.rows().iter().map(|row| (row, None));
+        for (row, sent_by) in stakes.chain(forces.map(|force| (&force.row, Some(force.seat)))) {
             if row.phase != crate::attack::Phase::Launched {
                 continue;
             }
-            let at = self.beacons.row_of(row.beacon).ok()?;
-            if self.beacons.seats().get(at.index()).copied() != Some(seat) {
+            let owner = if let Some(seat) = sent_by {
+                seat.raw()
+            } else {
+                let at = self.beacons.row_of(row.beacon).ok()?;
+                self.beacons.seats().get(at.index()).copied()?
+            };
+            if owner != seat {
                 continue;
             }
             let aimed = if row.target == crate::attack::NO_TARGET {
@@ -3404,20 +3432,16 @@ impl World {
         if kind == UnitKind::Commander || retreat.is_some() {
             return;
         }
-        if !self.below_retreat(kind, hp, home) {
+        if !self.below_retreat(index, (kind, hp), home) {
             return;
         }
-        let Some(to) = self.retreat_beacon(SeatId::new(seat), at, home) else {
+        let Some(to) = self.retreat_beacon(SeatId::new(seat), at, (index, home)) else {
             return;
         };
         if let Some(slot) = self.units.retreats_mut().get_mut(index) {
             *slot = to;
         }
-        let point = self
-            .beacons
-            .row_of(to)
-            .ok()
-            .and_then(|beacon| self.beacons.positions().get(beacon.index()).copied());
+        let point = self.retreat_point(index, to);
         let mut emission = Emission::of(EventKind::RetreatAnnounced)
             .seat(SeatId::new(seat))
             .subject_of(AssetId::of_unit(unit))
@@ -3428,11 +3452,16 @@ impl World {
         self.emit(self.tick, emission);
     }
 
-    /// Whether `hp` of a `kind` homed to `home` is below the home's retreat
+    /// Whether `hp` of the `kind` in row `unit` homed to `home` is below the home's retreat
     /// threshold: `hp * 100 < pct * max`, in integers. A threshold of zero
     /// never retreats, and a home since freed has none. A raider's is the one its
     /// force goes by, as its `roe` is ([`crate::attack::AttackRow::orders`]).
-    pub(crate) fn below_retreat(&self, kind: UnitKind, hp: Hp, home: BeaconId) -> bool {
+    pub(crate) fn below_retreat(
+        &self,
+        unit: usize,
+        (kind, hp): (UnitKind, Hp),
+        home: BeaconId,
+    ) -> bool {
         let Ok(row) = self.beacons.row_of(home) else {
             return false;
         };
@@ -3441,9 +3470,9 @@ impl World {
         };
         let held = common.retreat_hp_pct;
         let raid = self
-            .attack
-            .row_of(home)
-            .filter(|_| kind == UnitKind::Raider);
+            .party_of(unit)
+            .filter(|_| kind == UnitKind::Raider)
+            .and_then(|party| self.attack.raid_of(party));
         let pct = raid.map_or(held, |raid| raid.force_retreat(held));
         if pct == 0 {
             return false;
@@ -3454,13 +3483,15 @@ impl World {
 
     /// Where a unit of `seat` at `from` retreats to (decision 4): the own live
     /// beacon whose sphere holds a live own repair drone that it walks to
-    /// soonest ([`World::soonest_from`]), ties to the lowest id, else its `home`
-    /// while that is alive.
+    /// soonest ([`World::soonest_from`]), ties to the lowest id, else its home
+    /// while that is alive. `unit` is its row and its home. A raider out by a record
+    /// goes to the Stake it takes for home, standing or not: it has heard of no other
+    /// (`docs/design/sensing.md`, section 3.4).
     pub(crate) fn retreat_beacon(
         &mut self,
         seat: SeatId,
         from: [Fx; 3],
-        home: BeaconId,
+        (unit, home): (usize, BeaconId),
     ) -> Option<BeaconId> {
         let refuge = self.soonest_from(seat, from, |world, add| {
             for (id, at) in world.living_beacons_of(seat) {
@@ -3472,12 +3503,18 @@ impl World {
         if let Some(id) = refuge {
             return Some(BeaconId::new(id));
         }
-        let home_row = self.beacons.row_of(home).ok()?;
-        self.beacons
-            .hit_points()
-            .get(home_row.index())
-            .is_some_and(|hp| hp.is_alive())
-            .then_some(home)
+        let home = self.force_of_unit(unit).map_or(home, |force| force.bound);
+        self.retreat_point(unit, home).map(|_| home)
+    }
+
+    /// Where the unit in row `unit` walks to retreat to the Stake `to`: where that
+    /// stands, or, for a raider out by a record that takes `to` for home, where it
+    /// stood. `None` once it is gone.
+    pub(crate) fn retreat_point(&self, unit: usize, to: BeaconId) -> Option<[Fx; 3]> {
+        crate::defend::live_beacon_at(self, to).or_else(|| {
+            let force = self.force_of_unit(unit)?;
+            (force.bound == to).then_some(force.place)
+        })
     }
 
     /// Whether a live repair drone of `seat`'s stands inside `beacon`'s
@@ -3606,7 +3643,7 @@ impl World {
     }
 
     /// The unit in `row`, `asset`, fell, where it wrote to `holder`. Where it was a
-    /// raider of an Attack Stake whose group it was not in touch with, that Stake
+    /// raider on a raid that was not in touch with the group of the Stake that sent it, that Stake
     /// takes itself to have it until it hears of the fall
     /// ([`crate::attack::AttackTable::unheard`]; M8's `orders1`).
     fn lose_a_raider(
@@ -3618,7 +3655,27 @@ impl World {
         if self.units.kinds().get(row) != Some(&UnitKind::Raider.id()) {
             return;
         }
-        let Some(home) = self.units.homes().get(row).copied() else {
+        let (Some(party), Some(seat)) = (self.party_of(row), self.units.seats().get(row)) else {
+            return;
+        };
+        let seat = SeatId::new(*seat);
+        let sender = self.attack.sender_of(party);
+        // A unit homed to a Stake of another writ is no raid's.
+        let raid = self.attack.raid_of(party).map(|_| seat);
+        let raids = raid.is_some();
+        crate::attack::force::lose_a_member(self, asset.index());
+        // What it alone was to tell of its raid on this tick, another of the raid
+        // tells. One in touch had told it.
+        if let Some(seat) = raid
+            && !crate::sight::speaks_for(holder, seat)
+        {
+            let next = crate::attack::knower_of(self, party, seat);
+            self.events
+                .hand_on(self.tick, UnitId::new(asset.index()), next);
+        }
+        // One that has fallen hears of nothing.
+        let stands = |home: &BeaconId| crate::defend::live_beacon_at(self, *home).is_some();
+        let Some(home) = sender.filter(|_| raids).filter(stands) else {
             return;
         };
         if holder.is_some() && holder == self.picture_of_beacon(home) {
@@ -3629,8 +3686,7 @@ impl World {
         let lost = attack.lose(home, asset, |by| self.seat_of_beacon(by) == seat);
         self.attack = attack;
         match lost {
-            // A unit homed to a Stake of another writ is no raid's.
-            Ok(()) | Err(crate::attack::LossRefused::NoRow) => {}
+            Ok(()) => {}
             Err(crate::attack::LossRefused::NoRoom) => self.count_loss_unwaited(),
         }
     }

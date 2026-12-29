@@ -16,6 +16,7 @@
 //! ([`World::regroup`]).
 
 use super::World;
+use crate::attack::Party;
 use crate::holdfast::Grade;
 use crate::knowledge::AssetId;
 use crate::math::fixed::{Fx, Sq};
@@ -786,6 +787,24 @@ impl World {
             && !self.stands_at_its_home(row)
     }
 
+    /// The Stake the unit in `row` stands at: the one it is counted at, or its home
+    /// where it stands in the reach of that ([`World::unit_in_touch`]).
+    pub(crate) fn stake_stood_at(&self, row: usize) -> Option<crate::tables::BeaconId> {
+        self.stake_in_row(self.pictures.at_stake(row)).or_else(|| {
+            let home = self.units.homes().get(row).copied();
+            home.filter(|_| self.stands_at_its_home(row))
+        })
+    }
+
+    /// The unit in `row` is homed to the Stake it stands at from here on.
+    pub(crate) fn home_where_it_stands(&mut self, row: usize) {
+        if let Some(stake) = self.stake_stood_at(row)
+            && let Some(home) = self.units.homes_mut().get_mut(row)
+        {
+            *home = stake;
+        }
+    }
+
     /// Whether the unit in `row` stands in the reach of its home now.
     fn stands_at_its_home(&self, row: usize) -> bool {
         let units = &self.units;
@@ -1176,9 +1195,11 @@ impl World {
     /// The asset unit row `row` is out to find, where its mandate names one:
     /// what it is handed first as it leaves its Stake (section 3.2).
     fn unit_target_asset(&self, row: usize) -> Option<u32> {
-        let home = *self.units.homes().get(row)?;
-        crate::attack::force_target_asset(self, home)
-            .or_else(|| crate::defend::quarry_asset(self, home))
+        let party = self.party_of(row)?;
+        crate::attack::force_target_asset(self, party).or_else(|| match party {
+            Party::Stake(home) => crate::defend::quarry_asset(self, home),
+            Party::Force(_) => None,
+        })
     }
 
     /// The commanders' looks, told to their seats (ruled, question 3; item

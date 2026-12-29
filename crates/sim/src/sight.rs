@@ -670,20 +670,17 @@ impl World {
             .is_some_and(|sensor| sensor.sees_ground(self.land().heights, x, y))
     }
 
-    /// Whether the party homed to `home` sees `target` (M7's `sense1a`;
-    /// `sensing.md`, section 4): one of the units homed there whose sensor is
-    /// on, an Attack beacon's force or a Defend beacon's guards and pickets.
+    /// Whether `party` sees `target` (M7's `sense1a`; `sensing.md`, section 4):
+    /// one of its living units whose sensor is on, an Attack beacon's force, one
+    /// that goes on without its Stake, or a Defend beacon's guards and pickets.
     /// What a party that has gone out follows and gives up by. It allocates
     /// nothing.
     #[must_use]
-    pub fn party_sees(&self, home: BeaconId, target: Target) -> bool {
+    pub fn party_sees(&self, party: crate::attack::Party, target: Target) -> bool {
         let surface = self.land().heights;
-        self.units()
-            .homes()
-            .iter()
-            .enumerate()
-            .filter(|(_, homed)| **homed == home)
-            .filter_map(|(row, _)| self.unit_sensor(row))
+        (0..crate::math::index::row(self.units().len()))
+            .filter(|row| self.is_of_party(*row, party))
+            .filter_map(|row| self.unit_sensor(row))
             .any(|sensor| sensor.sees(surface, target))
     }
 
