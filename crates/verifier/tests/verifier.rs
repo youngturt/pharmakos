@@ -907,11 +907,18 @@ const HOST_FAULT_CODES: &[&str] = &["W0707", "E0029", "E0030"];
 /// written true.
 const OTHER_RULES_CODES: &[&str] = &["W0712"];
 
+/// The codes no case here reaches because no fixture here holds what they
+/// read: `W0724`, a target the seat holds only unconfirmed looks of (M8's
+/// `rumour0`). `tests/sensing.rs` holds its cases, with a view that has such
+/// looks, and commits their reports beside these.
+const OTHER_VIEW_CODES: &[&str] = &["W0724"];
+
 #[test]
 fn every_emitted_code_has_a_case() {
     let mut seen: Vec<String> = HOST_FAULT_CODES
         .iter()
         .chain(OTHER_RULES_CODES)
+        .chain(OTHER_VIEW_CODES)
         .map(|code| (*code).to_owned())
         .collect();
     for case in cases() {
@@ -3964,6 +3971,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0721", Carries::Engine),
     ("W0722", Carries::Engine),
     ("W0723", Carries::Engine),
+    ("W0724", Carries::Engine),
     ("I0001", Carries::Engine),
     ("I0002", Carries::Engine),
     ("I0003", Carries::Engine),
