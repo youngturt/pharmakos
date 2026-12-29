@@ -9,6 +9,10 @@
 //! `w0722_a_mortar_on_marks_over_its_own_raid` and
 //! `w0723_a_wall_above_a_guns_eye`); this file holds the readings a case
 //! cannot.
+//!
+//! And which looks are only rumour (M8's `rumour0`; the same, section 3.3):
+//! `W0724`, whose own cases are here ([`RUMOURS`]), because no fixture of
+//! `tests/verifier.rs`'s holds an unconfirmed look.
 
 #![allow(
     clippy::expect_used,
@@ -34,7 +38,8 @@ use pharmakos_verifier::{
     FeatureKind, Input, KnownBeacon, KnownCable, KnownFeature, Limits, Ownership, Roll, Scope,
     ScopeError, Sighted, Sighting, StakeHoldfast, verify,
 };
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 type At = (i16, i16, i16);
 
@@ -291,6 +296,9 @@ const NEAREST: &str = r#"{"beacon":{"nearest":{"filter":{"side":"ENEMY_KNOWN"}}}
 const NAMED: &str = r#"{"beacon":{"beacon_id":"e_01"}}"#;
 const ANY_COMMANDER: &str = r#"{"enemy_commander":{}}"#;
 const ONE_COMMANDER: &str = r#"{"enemy_commander":{"seat":1}}"#;
+/// A place far from everything, as an Attack target.
+const FAR_VOXEL: &str = r#"{"voxel":{"x":330,"y":330,"z":40}}"#;
+
 /// Far from every gun here.
 const FAR: At = (330, 330, 40);
 
@@ -368,7 +376,9 @@ fn freshness(route: &str, scope: &Scope) -> Vec<String> {
     let quick = all(route, scope, &Frozen::default().bytes(), Depth::Quick);
     quick
         .into_iter()
-        .filter(|found| ["W0708", "W0709", "W0720", "W0721"].contains(&found.code.as_str()))
+        .filter(|found| {
+            ["W0708", "W0709", "W0720", "W0721", "W0724"].contains(&found.code.as_str())
+        })
         .map(|found| found.code)
         .collect()
 }
@@ -1413,4 +1423,341 @@ fn a_told_age_is_of_the_look_the_view_holds() {
     assert_eq!(told.clone().with_sighting(enemy_seen(901)), told);
     let fresher = told.with_sighting(enemy_seen(899));
     assert_eq!(fresher, scope().with_sighting(enemy_seen(899)));
+}
+
+// ---------------------------------------------------------------------------
+// W0724: a target the seat holds only unconfirmed looks of
+// ---------------------------------------------------------------------------
+
+/// `W0724`'s cases, each with its report committed at
+/// `tests/golden/verifier/<name>/expected.report.json`: its name and the
+/// target its raid names, against [`rumoured_scope`] and [`Frozen`]'s snapshot.
+const RUMOURS: [(&str, &str); 3] = [
+    ("w0724_a_raid_on_a_beacon_only_rumoured", NAMED),
+    ("w0724_a_raid_on_the_nearest_beacon_only_rumoured", NEAREST),
+    ("w0724_a_raid_on_a_commander_only_rumoured", ONE_COMMANDER),
+];
+
+fn beacon(id: &str) -> Sighted {
+    Sighted::Beacon(id.to_owned())
+}
+
+fn commander(seat: u8) -> Sighted {
+    Sighted::Commander(SeatId::new(seat))
+}
+
+/// [`scope`] with one look of each thing: what, how long ago, and whether the
+/// seat holds only unconfirmed looks of it.
+fn looked(looks: &[(Sighted, u32, bool)]) -> Scope {
+    looks.iter().fold(
+        scope().with_beacon(stake("e_02", FAR)),
+        |scope, (what, age_ms, rumour)| {
+            let scope = scope.with_sighting(Sighting {
+                what: what.clone(),
+                at: voxel(ENEMY),
+                age_ms: *age_ms,
+            });
+            if *rumour {
+                scope.with_unconfirmed(what).expect("it is sighted")
+            } else {
+                scope
+            }
+        },
+    )
+}
+
+/// The view [`RUMOURS`] are checked against: one enemy beacon in sight now and
+/// one enemy commander seen half a minute ago, each only by rumour.
+fn rumoured_scope() -> Scope {
+    looked(&[(beacon("e_01"), 0, true), (commander(1), 30_000, true)])
+}
+
+/// Each row of M8's plan (`docs/design/m8-plan.md`, `rumour0`), at the core:
+/// what the seat holds of the target, and what the Ledger says. A look's word
+/// and its age are two facts, so the warning stands beside whatever the age
+/// raises. A confirmed look kept beside a newer unconfirmed one reaches the
+/// view as a thing nothing is said of (the gateway's `tests/told.rs`).
+#[test]
+fn a_target_only_a_rumour_tells_of_is_warned() {
+    let old = window().saturating_add(1);
+    for (target, looks, expected, why) in [
+        // Named by its handle.
+        (
+            NAMED,
+            vec![(beacon("e_01"), 10, false)],
+            vec![],
+            "confirmed",
+        ),
+        (
+            NAMED,
+            vec![(beacon("e_01"), 10, true)],
+            vec!["W0724"],
+            "a rumour",
+        ),
+        (
+            NAMED,
+            vec![(beacon("e_01"), 0, true)],
+            vec!["W0724"],
+            "in sight, by a Stake whose word is unconfirmed",
+        ),
+        (
+            NAMED,
+            vec![(beacon("e_01"), old, true)],
+            vec!["W0720", "W0724"],
+            "an old rumour",
+        ),
+        (
+            NAMED,
+            vec![(beacon("e_01"), 10, false), (beacon("e_02"), 10, true)],
+            vec![],
+            "another beacon's rumour",
+        ),
+        // The nearest known.
+        (
+            NEAREST,
+            vec![(beacon("e_01"), 10, true), (beacon("e_02"), 10, true)],
+            vec!["W0724"],
+            "rumours alone",
+        ),
+        (
+            NEAREST,
+            vec![(beacon("e_01"), 10, true), (beacon("e_02"), old, false)],
+            vec![],
+            "one candidate confirmed, however old",
+        ),
+        (
+            NEAREST,
+            vec![(beacon("e_01"), old, true)],
+            vec!["W0720", "W0724"],
+            "an old rumour alone",
+        ),
+        (
+            NEAREST,
+            vec![(commander(1), 10, true)],
+            vec!["W0709"],
+            "a commander is no candidate",
+        ),
+        // One seat's commander.
+        (
+            ONE_COMMANDER,
+            vec![(commander(1), 10, false), (commander(2), 10, true)],
+            vec![],
+            "confirmed",
+        ),
+        (
+            ONE_COMMANDER,
+            vec![(commander(1), 10, true), (commander(2), 10, false)],
+            vec!["W0724"],
+            "a rumour",
+        ),
+        // The nearest commander, chosen from the looks inside the window.
+        (
+            ANY_COMMANDER,
+            vec![(commander(1), 10, true), (commander(2), 10, false)],
+            vec![],
+            "one candidate confirmed",
+        ),
+        (
+            ANY_COMMANDER,
+            vec![(commander(1), 10, true), (commander(2), old, false)],
+            vec!["W0724"],
+            "the confirmed one is too old to be chosen",
+        ),
+        (
+            ANY_COMMANDER,
+            vec![(commander(1), old, true)],
+            vec!["W0708"],
+            "none to choose, so the force waits for a later look",
+        ),
+        // A place rests on no look.
+        (
+            FAR_VOXEL,
+            vec![(beacon("e_01"), 10, true)],
+            vec![],
+            "a place",
+        ),
+    ] {
+        let scope = looked(&looks);
+        assert_eq!(
+            freshness(&visit("b_00", &raid(target, FAR)), &scope),
+            expected,
+            "{target}: {why}"
+        );
+    }
+}
+
+/// The words say what the seat was told, that the look is unconfirmed, and
+/// nothing of which Stake told it or why its word is not taken. The nearest
+/// known names no Stake and shows no place, since choosing one is the sim's.
+#[test]
+fn a_rumours_warning_says_no_more_than_the_seat_was_told() {
+    let scope = rumoured_scope();
+    for (target, named, member, placed) in [
+        (NAMED, "`e_01`", "beacon/beacon_id", true),
+        (NEAREST, "any enemy beacon", "beacon/nearest", false),
+        (ONE_COMMANDER, "seat 1's commander", "enemy_commander", true),
+        (
+            ANY_COMMANDER,
+            "any enemy commander seen recently",
+            "enemy_commander",
+            false,
+        ),
+    ] {
+        let route = visit("b_00", &raid(target, FAR));
+        let found = full("W0724", &route, &scope, &Frozen::default());
+        let found = only(&found);
+        assert_eq!(
+            found.message,
+            format!(
+                "your seat's only word of {named} is a rumour: unconfirmed, with no confirmed \
+                 look beside it. Being unconfirmed refuses nothing by itself, but the word \
+                 may be wrong, and the raid may find nothing there."
+            )
+        );
+        assert_eq!(
+            found.path,
+            format!("/declarative/route/0/interface/rows/0/set_mandate/attack/target/{member}")
+        );
+        let shown = if placed { vec![voxel(ENEMY)] } else { vec![] };
+        assert_eq!(found.map_refs, shown, "{target}");
+        assert!(found.suggestions.is_empty(), "whom to raid is the player's");
+    }
+}
+
+/// Once for one target, at the first row that names it; another target has a
+/// warning of its own.
+#[test]
+fn a_rumour_is_said_once_for_each_target() {
+    let route = [
+        visit("b_00", &raid(NAMED, FAR)),
+        visit("b_01", &raid(NAMED, FAR)),
+        visit("b_00", &raid(ONE_COMMANDER, FAR)),
+        placed(NAMED),
+    ]
+    .join(",");
+    let found = full("W0724", &route, &rumoured_scope(), &Frozen::default());
+    let steps: Vec<&str> = found
+        .iter()
+        .filter_map(|found| found.path.strip_prefix("/declarative/route/"))
+        .filter_map(|rest| rest.split('/').next())
+        .collect();
+    assert_eq!(steps, ["0", "2"], "{found:?}");
+}
+
+/// A target the sim chooses at a Stake that does not report to the seat is
+/// chosen from other looks than the seat's, so the seat's rumours say nothing
+/// of it; one the file names is brought by the order, rumour and all.
+#[test]
+fn at_a_stake_out_of_touch_only_a_named_target_is_a_rumour() {
+    for (target, expected) in [
+        (NEAREST, "W0721"),
+        (ANY_COMMANDER, "W0721"),
+        (NAMED, "W0724"),
+        (ONE_COMMANDER, "W0724"),
+    ] {
+        assert_eq!(
+            freshness(&visit("b_01", &raid(target, FAR)), &rumoured_scope()),
+            [expected],
+            "{target}"
+        );
+    }
+}
+
+/// A rumour refuses nothing. What is refused is a named commander last seen
+/// too long ago (`E0418`), as it is on a confirmed look, and the warning
+/// stands beside it.
+#[test]
+fn a_rumour_bars_no_raid_and_lets_none_through() {
+    let rules = rules();
+    let bytes = Frozen::default().bytes();
+    let old = window().saturating_add(1);
+    for rumour in [false, true] {
+        let scope = looked(&[(commander(1), old, rumour)]);
+        let text = playbook(&visit("b_00", &raid(ONE_COMMANDER, FAR)));
+        let input = Input::new(text.as_bytes(), &bytes, &scope, &rules).expect("the input");
+        let report = verify(&input, Depth::Quick);
+        assert!(!report.qualifies);
+        assert_eq!(coded("E0418", report.diagnostics.clone()).len(), 1);
+        assert_eq!(
+            coded("W0724", report.diagnostics).len(),
+            usize::from(rumour)
+        );
+    }
+}
+
+/// The word is of the look the view holds: it needs one, is hashed, says the
+/// same said twice, and goes when a fresher look takes that one's place.
+#[test]
+fn an_unconfirmed_word_is_of_the_look_the_view_holds() {
+    let what = beacon("e_01");
+    assert_eq!(
+        scope().with_unconfirmed(&what),
+        Err(ScopeError::NotSighted(what.clone()))
+    );
+    let seen = looked(&[(what.clone(), 900, false)]);
+    let rumour = seen.clone().with_unconfirmed(&what).expect("it is sighted");
+    assert!(rumour.only_unconfirmed(&what) && !seen.only_unconfirmed(&what));
+    assert!(!rumour.only_unconfirmed(&commander(1)), "never sighted");
+    assert_eq!(
+        rumour.clone().with_unconfirmed(&what),
+        Ok(rumour.clone()),
+        "one view has one encoding"
+    );
+
+    // No order the gateway may say them in reaches the view.
+    let both = [(what.clone(), 900, true), (commander(1), 40, true)];
+    let mut turned = both.clone();
+    turned.reverse();
+    assert_eq!(looked(&both), looked(&turned));
+
+    let hash = |scope: &Scope| {
+        let rules = rules();
+        let text = playbook(&visit("b_00", &raid(FAR_VOXEL, FAR)));
+        let bytes = Frozen::default().bytes();
+        let input = Input::new(text.as_bytes(), &bytes, scope, &rules).expect("the input");
+        verify(&input, Depth::Quick).report_hash
+    };
+    assert_ne!(hash(&rumour), hash(&seen), "the view is hashed");
+
+    // An older look changes nothing, and a fresher one has its own word.
+    assert_eq!(rumour.clone().with_sighting(enemy_seen(901)), rumour);
+    assert_eq!(
+        rumour.with_sighting(enemy_seen(899)),
+        looked(&[(what, 899, false)])
+    );
+}
+
+/// The committed reports of [`RUMOURS`], byte for byte, as `tests/verifier.rs`
+/// holds its cases' (`tests/golden/verifier/README.md`).
+#[test]
+fn every_rumour_case_has_its_committed_report() {
+    let target = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .parent()
+        .expect("CARGO_TARGET_TMPDIR always has a parent")
+        .join("golden")
+        .join("verifier");
+    let committed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden/verifier");
+    let (rules, scope, bytes) = (rules(), rumoured_scope(), Frozen::default().bytes());
+    let mut moved = Vec::new();
+    for (case, raided) in RUMOURS {
+        let text = playbook(&visit("b_00", &raid(raided, FAR)));
+        let input = Input::new(text.as_bytes(), &bytes, &scope, &rules).expect("the input");
+        let report = verify(&input, Depth::Full);
+        assert!(report.qualifies, "{case}: {:?}", report.diagnostics);
+        assert_eq!(coded("W0724", report.diagnostics.clone()).len(), 1);
+        let mut actual = pharmakos_proto::json::encode(&report).expect("a report encodes");
+        actual.push('\n');
+        let fresh = target.join(case);
+        fs::create_dir_all(&fresh).expect("the target directory");
+        fs::write(fresh.join("actual.report.json"), &actual).expect("the fresh report");
+        let expected = fs::read_to_string(committed.join(case).join("expected.report.json"));
+        if expected.ok().as_ref() != Some(&actual) {
+            moved.push(case);
+        }
+    }
+    assert!(
+        moved.is_empty(),
+        "reports moved, or are not committed: {moved:?}. A report that moved is a behaviour \
+         change; say which in the pull request, and see tests/golden/verifier/README.md."
+    );
 }

@@ -56,7 +56,9 @@
 //! none, and `W0720` while its freshest look is older than the window. At a
 //! Stake that does not report to the seat the sim reads neither of those
 //! looks, so there `W0721` stands in for both, and beside `W0708` (M7's
-//! `sense2a`). A `wall` target's
+//! `sense2a`). A target the seat holds only unconfirmed looks of, or one the
+//! sim chooses from such looks alone, is `W0724`, beside whatever its age
+//! raises: a rumour bars nothing (M8's `rumour0`). A `wall` target's
 //! box is required, unturned, anchored inside itself, tall enough and inside
 //! its beacon's sphere
 //! (`E0101`, `E0511`, `E0417`, `E0512`, `E0416`). The sim's handler ceiling is
@@ -544,10 +546,13 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// `0.1.0-s4.20`'s. `0.1.0-s4.22` knows the Sensor Spire (M7's
 /// `sense1d-contract`): it is queued, priced and asked about as the Resonance
 /// Spire is, and refused without its own licence (`E0507`). Its reports are not
-/// comparable with `0.1.0-s4.21`'s. `0.1.0-s4.24` knows the Radio Mast (M8's
-/// `mast0`): queued, priced and asked about as the Sensor Spire is, and refused
-/// without its own licence. Its reports are not comparable with
-/// `0.1.0-s4.23`'s.
+/// comparable with `0.1.0-s4.21`'s. `0.1.0-s4.23` reads which looks are only
+/// rumour (M8's `rumour0`): an Attack target the seat holds nothing but
+/// unconfirmed looks of is warned of (`W0724`), and still qualifies. Its
+/// reports are not comparable with `0.1.0-s4.22`'s. `0.1.0-s4.24` knows the
+/// Radio Mast (M8's `mast0`): queued, priced and asked about as the Sensor
+/// Spire is, and refused without its own licence. Its reports are not
+/// comparable with `0.1.0-s4.23`'s.
 pub const VERIFIER_VERSION: &str = "0.1.0-s4.24";
 
 /// Everything one verification is a function of, apart from the depth.

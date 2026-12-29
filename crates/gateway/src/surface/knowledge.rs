@@ -1780,7 +1780,10 @@ impl Surface {
     /// names (the register's S3-04; [`Surface::verifier_scope`]), and with how
     /// long ago the seat was told of it (M7's `sense2a`;
     /// `docs/design/sensing.md`, section 7): as it sees it, for one in sight,
-    /// and otherwise at the tick its report or its join came.
+    /// and otherwise at the tick its report or its join came. And with whether
+    /// it is only rumour (M8's `rumour0`; the same, section 3.3), by the word
+    /// `list_beacons` tells the same look with: one in sight by its sensors'
+    /// word now ([`HeldLook::live`]), and one remembered by the table's.
     ///
     /// # Errors
     ///
@@ -1803,9 +1806,11 @@ impl Surface {
         let mut out: Vec<VerifierLook> = Vec::new();
         let beacons = world.beacons();
         for row in 0..beacons.ids().len() {
-            if let Some((id, at, owner, Seen::Live { .. })) =
+            if let Some((id, at, owner, Seen::Live { told, .. })) =
                 self.live_beacon(viewer, &vision, row)?
             {
+                let asset = AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(id))
+                    .map_err(|_| Error::internal(said!("beacon {} has no asset id", id)))?;
                 out.push(VerifierLook {
                     sighting: pharmakos_verifier::Sighting {
                         what: pharmakos_verifier::Sighted::Beacon(handle(id)?),
@@ -1814,6 +1819,7 @@ impl Surface {
                     },
                     owner,
                     told_age_ms: 0,
+                    only_unconfirmed: told.unconfirmed && !holds_confirmed(world, seat, asset),
                 });
             }
         }
@@ -1843,6 +1849,8 @@ impl Surface {
                 },
                 owner: remembered.owner,
                 told_age_ms: remembered.told_age_ms,
+                only_unconfirmed: remembered.unconfirmed
+                    && !holds_confirmed(world, seat, remembered.asset),
             });
         }
         Ok(out)
@@ -1853,7 +1861,8 @@ impl Surface {
     ///
     /// # Errors
     ///
-    /// [`crate::error::Code::Internal`] when the unit table lacks a column.
+    /// [`crate::error::Code::Internal`] when the unit table lacks a column, or
+    /// a commander has no asset id.
     fn commanders_in_sight(
         &self,
         seat: SeatId,
@@ -1922,6 +1931,9 @@ impl Surface {
                         .top,
                 },
             ) {
+                let id = units.ids().get(row).copied().ok_or_else(|| missing("id"))?;
+                let asset = AssetId::of_unit(UnitId::new(id)).map_err(|_| missing("asset id"))?;
+                let told = HeldLook::live(self, seat, asset)?;
                 found.push(VerifierLook {
                     sighting: pharmakos_verifier::Sighting {
                         what: pharmakos_verifier::Sighted::Commander(owner),
@@ -1930,6 +1942,7 @@ impl Surface {
                     },
                     owner,
                     told_age_ms: 0,
+                    only_unconfirmed: told.unconfirmed && !holds_confirmed(world, seat, asset),
                 });
             }
         }
@@ -2692,6 +2705,19 @@ pub(crate) struct VerifierLook {
     /// Game milliseconds since the seat was told of it: never more than the
     /// look's own age.
     pub told_age_ms: u32,
+    /// Whether it is only rumour (M8's `rumour0`): unconfirmed, with no
+    /// confirmed look of the same thing kept beside it. Never why.
+    pub only_unconfirmed: bool,
+}
+
+/// Whether `seat`'s picture holds a confirmed look of `asset`: the look itself,
+/// or an older one kept beside a newer unconfirmed one
+/// (`docs/design/sensing.md`, section 3.3).
+fn holds_confirmed(world: &World, seat: SeatId, asset: AssetId) -> bool {
+    let table = world.sightings();
+    table
+        .slot_of(seat, asset.raw())
+        .is_some_and(|slot| table.trusted(slot).is_some())
 }
 
 /// Every sighting `seat` holds, in the table's own `(seat, asset)` order: only

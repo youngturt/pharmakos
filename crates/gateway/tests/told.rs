@@ -2889,15 +2889,26 @@ fn a_unit_still_out_in_a_lull_says_so_and_one_at_home_does_not() {
 // ---------------------------------------------------------------------------
 
 /// The Ledger's FULL diagnostics on a visit to `stake` that sets an Attack
-/// whose target is `target`, by code and words. Every one is a warning.
+/// whose target is the beacon `target`, by code and words. Every one is a
+/// warning.
 fn raid_from(
     surface: &mut Surface,
     token: &Token,
     stake: &str,
     target: &str,
 ) -> Vec<(String, String)> {
+    raid_on(surface, token, stake, &format!(r#"{{"beacon":{target}}}"#))
+}
+
+/// [`raid_from`], on any Attack target, written whole.
+fn raid_on(
+    surface: &mut Surface,
+    token: &Token,
+    stake: &str,
+    target: &str,
+) -> Vec<(String, String)> {
     let playbook = format!(
-        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"raid","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"raid","interface":{{"beacon":{{"beacon_id":"{stake}"}},"rows":[{{"set_mandate":{{"roe":"FREE_FIRE","attack":{{"target":{{"beacon":{target}}},"retarget":"NONE","staging":{{"x":0,"y":0,"z":40}},"launch":{{"segment_ms":0}},"after_action":"RETURN_HOME","waves":1}}}}}}]}},"on_fail":{{"action":"SKIP"}}}}]}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"raid","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"raid","interface":{{"beacon":{{"beacon_id":"{stake}"}},"rows":[{{"set_mandate":{{"roe":"FREE_FIRE","attack":{{"target":{target},"retarget":"NONE","staging":{{"x":0,"y":0,"z":40}},"launch":{{"segment_ms":0}},"after_action":"RETURN_HOME","waves":1}}}}}}]}},"on_fail":{{"action":"SKIP"}}}}]}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
     );
     let answer = result(
         &call(
@@ -2984,6 +2995,244 @@ fn the_scopes_told_ages_equal_the_seats_picture() {
         let found = raid_from(&mut surface, &token, "b_00", target);
         assert!(words_of(&found, "W0720").contains(&both), "{found:?}");
     }
+}
+
+/// The words of `W0724` where the Ledger raised it, which is once at most.
+fn rumour_in(found: &[(String, String)]) -> Option<String> {
+    found
+        .iter()
+        .any(|(code, _)| code == "W0724")
+        .then(|| words_of(found, "W0724").to_owned())
+}
+
+/// The one enemy Stake by its handle, and the nearest known: what the Ledger
+/// says of each at the core about its look being only rumour, and `None` where
+/// it says nothing.
+fn rumours(surface: &mut Surface, token: &Token) -> [Option<String>; 2] {
+    let handle = enemy_row(surface, token).beacon_id;
+    [format!(r#"{{"beacon_id":"{handle}"}}"#), NEAREST.to_owned()]
+        .map(|target| rumour_in(&raid_from(surface, token, "b_00", &target)))
+}
+
+/// [`cut_off`], its Stake joined to the core as the first Push opens, played to
+/// the next Lull. The Stake alone sees the enemy's, and its word is unconfirmed:
+/// it stands below Vouched or, with `doubted`, is Vouched and in doubt.
+fn joined_by_a_doubtful_stake(doubted: bool) -> (Surface, CutOff) {
+    let (mut surface, scene) = cut_off_with(PUSH_MS, |world, scene| {
+        if doubted {
+            assert!(world.press_directly(scene.ours, Press::Vouch));
+            assert!(world.doubt_directly(scene.ours));
+        }
+    });
+    begin(&mut surface);
+    set_gap(&mut surface, &scene, true);
+    next_lull(&mut surface);
+    (surface, scene)
+}
+
+/// `sensing.md`, section 3.3, and M8's `rumour0`: the Ledger is told what the
+/// seat's rows tell. A Stake only a raw Stake sees, now or from memory, is a
+/// rumour, and the report is word for word the same when the Stake that told it
+/// is in doubt instead: neither says why. It still qualifies ([`raid_on`]).
+#[test]
+fn the_ledger_warns_of_a_stake_only_a_rumour_tells_of() {
+    let told = [false, true].map(|doubted| {
+        let (mut surface, scene) = joined_by_a_doubtful_stake(doubted);
+        let token = seat_token(&mut surface, 0);
+        let row = enemy_row(&mut surface, &token);
+        assert_eq!((row.sighting_age_ms, row.unconfirmed), (Some(0), true));
+        let live = rumours(&mut surface, &token);
+
+        begin(&mut surface);
+        set_gap(&mut surface, &scene, false);
+        next_lull(&mut surface);
+        let row = enemy_row(&mut surface, &token);
+        assert!(row.sighting_age_ms > Some(0) && row.unconfirmed, "{row:?}");
+        assert_eq!(rumours(&mut surface, &token), live, "from memory");
+        live
+    });
+    assert_eq!(
+        told[0], told[1],
+        "below Vouched or in doubt, the same words"
+    );
+    let [Some(named), Some(nearest)] = &told[0] else {
+        panic!("both are warned: {told:?}");
+    };
+    assert!(named.contains("`e_01` is a rumour"), "{named}");
+    assert!(
+        nearest.contains("any enemy beacon is a rumour") && !nearest.contains("e_01"),
+        "{nearest}"
+    );
+}
+
+/// The same scene with a confirmed look of the Stake in the seat's picture,
+/// kept under the newer unconfirmed one: its row tells the newer, and the
+/// Ledger says nothing, in sight or from memory.
+#[test]
+fn a_confirmed_look_beside_a_rumour_quiets_the_ledger() {
+    let (mut surface, scene) = cut_off_with(LONG_PUSH_MS, |world, scene| {
+        let ours = scout(world, POST + 13, 0);
+        let post = out(world, POST, 1);
+        world.send_unit_directly(ours.raw(), post);
+        assert_eq!(column_of_beacon(world, scene.theirs), scene.their_column);
+    });
+    let token = seat_token(&mut surface, 0);
+    let asset = AssetId::of_beacon(scene.theirs).expect("an id");
+    for whole in [true, false] {
+        begin(&mut surface);
+        set_gap(&mut surface, &scene, whole);
+        next_lull(&mut surface);
+        let (look, _) = look_at(&surface, asset);
+        assert!(look.is_unconfirmed() && look.trusted().is_some());
+        let row = enemy_row(&mut surface, &token);
+        assert_eq!(
+            (row.sighting_age_ms == Some(0), row.unconfirmed),
+            (whole, true)
+        );
+        assert_eq!(rumours(&mut surface, &token), [None, None], "{whole}");
+    }
+}
+
+/// What the seat's own commander has in sight is confirmed, though all the
+/// seat's picture holds of it yet is a rumour: the look in sight speaks, and
+/// not the remembered one beside it.
+#[test]
+fn a_stake_the_commander_sees_is_no_rumour_to_the_ledger() {
+    let (mut before, scene) = joined_by_a_doubtful_stake(false);
+    begin(&mut before);
+    set_gap(&mut before, &scene, false);
+    next_lull(&mut before);
+    let mut surface = support::edited_from(&before, PUSH_MS, |world| {
+        let commander = world.commander_of(ME).expect("a commander");
+        let at = out(world, POST + 13, 0);
+        assert!(world.place_unit_directly(commander, at));
+    });
+    let token = seat_token(&mut surface, 0);
+    let (look, _) = look_at(&surface, AssetId::of_beacon(scene.theirs).expect("an id"));
+    assert!(look.is_unconfirmed() && look.trusted().is_none());
+    let row = enemy_row(&mut surface, &token);
+    assert_eq!((row.sighting_age_ms, row.unconfirmed), (Some(0), false));
+    assert_eq!(rumours(&mut surface, &token), [None, None]);
+}
+
+/// Too short for a commander to walk out of the Stake's sight, or back into it.
+const HUNT_MS: i32 = 1_000;
+
+/// [`cut_off`], with the enemy's commander where the Stake sees it; and that
+/// commander, with where it stood before.
+fn hunted_scene() -> (Surface, CutOff, UnitId, [Fx; 3]) {
+    let mut theirs = None;
+    let (surface, scene) = cut_off_with(HUNT_MS, |world, _| {
+        let commander = world.commander_of(THEM).expect("a commander");
+        let row = world.units().row_of(commander).expect("it stands").index();
+        theirs = Some((commander, world.units().positions()[row]));
+        let at = out(world, POST + 10, 0);
+        assert!(world.place_unit_directly(commander, at));
+    });
+    let (commander, home) = theirs.expect("the scene was made");
+    (surface, scene, commander, home)
+}
+
+/// Whether the enemy's commander is drawn in sight, and what the Ledger says at
+/// the core of a raid on it, named and not, about its look being only rumour:
+/// `None` where it says nothing.
+fn hunted(surface: &mut Surface) -> (bool, [Option<String>; 2]) {
+    let token = seat_token(surface, 0);
+    let said = [
+        r#"{"enemy_commander":{"seat":1}}"#,
+        r#"{"enemy_commander":{}}"#,
+    ]
+    .map(|target| rumour_in(&raid_on(surface, &token, "b_00", target)));
+    let drawn = drawn(surface, &token, "unit", THEM);
+    assert!(drawn.len() <= 1, "one commander: {drawn:?}");
+    (!drawn.is_empty(), said)
+}
+
+/// A named commander by the same rows: the enemy's, seen by a raw Stake alone,
+/// in sight and then from memory.
+#[test]
+fn the_ledger_warns_of_a_commander_only_a_rumour_tells_of() {
+    let (mut surface, scene, commander, home) = hunted_scene();
+    let asset = AssetId::of_unit(commander).expect("an id");
+    begin(&mut surface);
+    set_gap(&mut surface, &scene, true);
+    next_lull(&mut surface);
+    let (look, _) = look_at(&surface, asset);
+    assert!(look.is_unconfirmed() && look.trusted().is_none());
+    let (in_sight, live) = hunted(&mut surface);
+    assert!(in_sight, "in the Stake's sight");
+    let [Some(named), Some(any)] = &live else {
+        panic!("both are warned: {live:?}");
+    };
+    assert!(named.contains("seat 1's commander is a rumour"), "{named}");
+    assert!(
+        any.contains("any enemy commander seen recently is a rumour"),
+        "{any}"
+    );
+
+    let mut surface = support::edited_from(&surface, HUNT_MS, |world| {
+        assert!(world.place_unit_directly(commander, home));
+    });
+    begin(&mut surface);
+    next_lull(&mut surface);
+    let (look, _) = look_at(&surface, asset);
+    assert!(look.is_unconfirmed() && look.trusted().is_none());
+    assert_eq!(
+        hunted(&mut surface),
+        (false, live),
+        "gone home, from memory"
+    );
+}
+
+/// The enemy's commander in the raw Stake's sight and in the seat's own
+/// commander's too: that is confirmed, though all the seat's picture holds of
+/// it yet is a rumour.
+#[test]
+fn a_commander_the_commander_sees_is_no_rumour_to_the_ledger() {
+    let (mut before, scene, theirs, _) = hunted_scene();
+    begin(&mut before);
+    set_gap(&mut before, &scene, true);
+    next_lull(&mut before);
+    let mut surface = support::edited_from(&before, HUNT_MS, |world| {
+        let ours = world.commander_of(ME).expect("a commander");
+        let at = out(world, POST + 13, 0);
+        assert!(world.place_unit_directly(ours, at));
+    });
+    let (look, _) = look_at(&surface, AssetId::of_unit(theirs).expect("an id"));
+    assert!(look.is_unconfirmed() && look.trusted().is_none());
+    assert_eq!(hunted(&mut surface), (true, [None, None]));
+}
+
+/// The enemy's commander in the raw Stake's sight alone, with a confirmed look
+/// the seat's own commander took of it before kept under the newer one: the
+/// Ledger says nothing.
+#[test]
+fn a_confirmed_look_beside_a_commanders_rumour_quiets_the_ledger() {
+    let (opening, scene, theirs, _) = hunted_scene();
+    let mut home = None;
+    let mut before = support::edited_from(&opening, HUNT_MS, |world| {
+        let ours = world.commander_of(ME).expect("a commander");
+        let row = world.units().row_of(ours).expect("it stands").index();
+        home = Some((ours, world.units().positions()[row]));
+        let at = out(world, POST + 13, 0);
+        assert!(world.place_unit_directly(ours, at));
+    });
+    let (ours, home) = home.expect("the commander stands");
+    begin(&mut before);
+    next_lull(&mut before);
+    let asset = AssetId::of_unit(theirs).expect("an id");
+    let (look, _) = look_at(&before, asset);
+    assert!(!look.is_unconfirmed(), "its own commander saw it");
+
+    let mut surface = support::edited_from(&before, HUNT_MS, |world| {
+        assert!(world.place_unit_directly(ours, home));
+    });
+    begin(&mut surface);
+    set_gap(&mut surface, &scene, true);
+    next_lull(&mut surface);
+    let (look, _) = look_at(&surface, asset);
+    assert!(look.is_unconfirmed() && look.trusted().is_some());
+    assert_eq!(hunted(&mut surface), (true, [None, None]));
 }
 
 /// `W0721` is the sim's own grouping, whole, cut and joined again: the Ledger
