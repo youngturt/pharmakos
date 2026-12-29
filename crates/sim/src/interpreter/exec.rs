@@ -1645,7 +1645,7 @@ fn commit_row_resolved(
                     &TargetKind::ALL,
                     units,
                 )?;
-                avoid_room(world, beacon, settings, units)?;
+                avoid_room(world, beacon, settings, true, units)?;
                 walls_stand(world, seat, beacon, settings, units)?;
             }
             world.set_beacon_mandate_metered(row, *kind, units);
@@ -1792,7 +1792,7 @@ fn commit_row_resolved(
             }
             let replaced = replaced_kinds(spec);
             settings_room(world, beacon, spec, bindings, slot, &replaced.iter(), units)?;
-            avoid_room(world, beacon, spec, units)?;
+            avoid_room(world, beacon, spec, false, units)?;
             // Every wall the list names is checked against the ground first, so
             // a box that cannot stand writes nothing (decisions-log item 146
             // (4)).
@@ -1868,7 +1868,7 @@ fn commit_row_resolved(
             }
             // The Common settings the row names (S2's `fire`; decision 4), and
             // nothing it is silent about.
-            world.set_beacon_common(row, *roe, *retreat_hp_pct);
+            world.set_beacon_common(row, *roe, *retreat_hp_pct, units);
             // The Build settings the row names (S2's `site`), and nothing it is
             // silent about.
             if build.writes() {
@@ -2107,7 +2107,8 @@ where
 /// writes, in place of the beacon's (lane `simroom`): the same all-or-nothing
 /// test [`settings_room`] gives the Build lists, asked before anything is
 /// written, failing the step with the same reason. A row that names no avoid
-/// list, and any other row, passes; a cleared list writes none.
+/// list, and any other row, passes; a cleared list writes none. `switches` is for
+/// the settings a switch carries, whose force's own orders go with the old writ.
 ///
 /// # Errors
 ///
@@ -2117,6 +2118,7 @@ fn avoid_room(
     world: &World,
     beacon: BeaconId,
     spec: &Row,
+    switches: bool,
     units: &dyn crate::seams::Meter,
 ) -> Result<(), StepFailure> {
     let Row::Settings { attack, .. } = spec else {
@@ -2125,7 +2127,7 @@ fn avoid_room(
     let Some(list) = attack.as_ref().and_then(|edit| edit.avoid.as_ref()) else {
         return Ok(());
     };
-    if world.avoid_fits(beacon, list.len(), units) {
+    if world.avoid_fits(beacon, list.len(), switches, units) {
         Ok(())
     } else {
         Err(StepFailure::TargetsUnwritten)

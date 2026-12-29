@@ -476,6 +476,18 @@ pub(crate) fn ground_grid_of(rules: &RulesTable) -> Option<crate::ground::Grid> 
     crate::ground::Grid::new(rules.map_size_voxels(), rules.hpa_cluster_voxels())
 }
 
+/// How many raiders one seat's Attack Stakes may take themselves to have that
+/// have fallen, in a match of `seats` seats ([`crate::attack::AttackTable::unheard`];
+/// M8's `orders1`): its share of [`UNIT_TABLE_ROOM`], as its lost units' last
+/// reports have ([`crate::reports::LastReports`]). A table's ceiling, technically
+/// necessary because a row written inside a tick may not grow a column; the raider
+/// past it is taken for lost at once, and counted
+/// ([`crate::attack::AttackCounts::loss_unwaited`]).
+#[must_use]
+pub const fn seat_loss_room_of(seats: u32) -> u32 {
+    room_per_seat(UNIT_TABLE_ROOM, seats)
+}
+
 /// How many cables one seat may name in all in a match of `seats` seats (S4's
 /// slice 3): [`seat_beacon_limit_of`] times
 /// [`crate::cable::CABLES_PER_BEACON`], so one seat's cables never fill
@@ -2144,6 +2156,12 @@ impl World {
         self.attack_counts.plant_held = self.attack_counts.plant_held.saturating_add(1);
     }
 
+    /// Count a raider's fall its seat's Stakes had no room to wait for word of
+    /// ([`crate::attack::LossRefused::NoRoom`]).
+    pub(crate) const fn count_loss_unwaited(&mut self) {
+        self.attack_counts.loss_unwaited = self.attack_counts.loss_unwaited.saturating_add(1);
+    }
+
     /// **Every table's room, stated once**: the rows each table may hold, from
     /// the world's limits, reserved whatever the table holds now. `World::new`
     /// and every restore end here, so a table restored from a file has the
@@ -2205,6 +2223,7 @@ impl World {
         self.attack.reserve(
             self.beacon_limit,
             self.beacon_limit.saturating_mul(AVOID_AREAS_PER_BEACON),
+            (self.seats.len(), seat_loss_room_of(self.seats.len())),
         );
         self.protect_scratch
             .reserve_total(crate::math::index::row(seat_beacon_limit_of(
@@ -2235,13 +2254,12 @@ impl World {
     }
 
     /// Reserve the route zones for every avoid area and every threat zone,
-    /// so the pathing phase's list never grows inside a tick.
+    /// so the pathing phase's list never grows inside a tick: the areas the
+    /// Attack Stakes hold, and the ones their forces left with.
     fn reserve_route_zones(&mut self) {
-        let need = self
-            .attack
-            .avoid()
-            .len()
-            .max(self.attack.avoid_room())
+        let room = |areas: usize| areas.max(self.attack.avoid_room());
+        let need = room(self.attack.avoid().len())
+            .saturating_add(room(self.attack.kept().len()))
             .saturating_add(self.zone_base);
         self.route_zones
             .reserve(need.saturating_sub(self.route_zones.len()));
@@ -2989,7 +3007,7 @@ impl World {
         meter: &dyn crate::seams::Meter,
     ) {
         let hears = crate::attack::force_hears(self, beacon);
-        crate::attack::keep_the_orders(self, beacon);
+        crate::attack::keep_the_orders(self, beacon, meter);
         let Some(row) = self.attack.row_mut(beacon) else {
             return;
         };
@@ -3023,11 +3041,11 @@ impl World {
         if let Some(waves) = edit.waves {
             settings.waves = waves;
         }
-        crate::attack::settle_the_orders(self, beacon);
         if let Some(list) = edit.avoid.as_ref() {
             self.attack.set_avoid_metered(beacon, list, meter);
             self.reserve_route_zones();
         }
+        crate::attack::settle_the_orders(self, beacon, meter);
         if let Some(aim) = aim {
             self.bring_the_target(beacon, aim, meter);
         }
@@ -4390,10 +4408,19 @@ impl World {
     /// [`World::set_beacon_mine`] does. `roe` is named by a non-zero wire value
     /// (0 is `ROE_UNSPECIFIED`); `retreat_hp_pct` by its presence, so a
     /// written 0 turns the beacon's retreat off (decisions-log item 177 (3)).
-    pub(crate) fn set_beacon_common(&mut self, row: usize, roe: u8, retreat_hp_pct: Option<u8>) {
+    /// An Attack beacon's force in the field goes on by what it left with
+    /// ([`crate::attack::AttackRow::orders`]); what that reads of its avoid areas
+    /// is reported to `meter`.
+    pub(crate) fn set_beacon_common(
+        &mut self,
+        row: usize,
+        roe: u8,
+        retreat_hp_pct: Option<u8>,
+        meter: &dyn crate::seams::Meter,
+    ) {
         let id = self.beacons.ids().get(row).copied().map(BeaconId::new);
         if let Some(id) = id {
-            crate::attack::keep_the_orders(self, id);
+            crate::attack::keep_the_orders(self, id, meter);
         }
         if let Some(slot) = self.beacons.commons_mut().get_mut(row) {
             if roe != 0 {
@@ -4404,7 +4431,7 @@ impl World {
             }
         }
         if let Some(id) = id {
-            crate::attack::settle_the_orders(self, id);
+            crate::attack::settle_the_orders(self, id, meter);
         }
     }
 
@@ -5173,24 +5200,39 @@ impl World {
     /// Attack beacons hold, and `written`, at most the room. Another seat's
     /// areas count for nothing. The test an Attack commit asks before it
     /// writes anything, as the Build lists' is ([`World::check_list_room`]);
-    /// one unit to `meter` an area it reads.
+    /// one unit to `meter` an area it reads and one an Attack row.
+    ///
+    /// A beacon whose force is out by orders of its own holds the longer of two
+    /// lists, its own and the one the force left with
+    /// ([`crate::attack::AttackTable::kept`]). So the lists forces leave with are
+    /// inside the room as well, and a list is always kept whole: no list kept is
+    /// longer than what its beacon was counted for. `switches` is for a beacon that
+    /// takes the writ anew, whose force leaves nothing behind.
     pub(crate) fn avoid_fits(
         &self,
         beacon: BeaconId,
         written: usize,
+        switches: bool,
         meter: &dyn crate::seams::Meter,
     ) -> bool {
         let seat = self.seat_of_beacon(beacon);
-        let areas = self.attack.avoid();
-        meter.rows(areas.len());
-        let kept = areas
-            .iter()
-            .filter(|(by, _)| *by != beacon && self.seat_of_beacon(*by) == seat)
-            .count();
+        let kept = if switches {
+            0
+        } else {
+            crate::attack::areas_to_keep(self, beacon, meter)
+        };
+        meter.rows(self.attack.rows().len());
+        meter.rows(self.attack.avoid().len());
+        meter.rows(self.attack.kept().len());
+        let others = self
+            .attack
+            .areas_held(|by| by != beacon && self.seat_of_beacon(by) == seat);
         let Ok(room) = usize::try_from(seat_avoid_room_of(self.seats.len())) else {
             return false;
         };
-        kept.checked_add(written).is_some_and(|after| after <= room)
+        others
+            .checked_add(written.max(kept))
+            .is_some_and(|after| after <= room)
     }
 
     /// The seat that owns `beacon`, or [`SeatId::NEUTRAL`] for a row the table
@@ -6994,10 +7036,12 @@ impl World {
     /// The route surcharges of every unit waiting for a route, or for its turn
     /// to look for a way round (S2's `atk`;
     /// register S2-03): every Attack beacon's avoid areas, in the table's
-    /// order, then, for each commander walking an `AVOID_KNOWN_THREATS` step,
+    /// order, and after them the ones forces in the field left with
+    /// ([`crate::attack::AttackTable::force_avoid_span`]), then, for each commander walking an `AVOID_KNOWN_THREATS` step,
     /// its seat's known threats' reaches (decision 12); and each waiting
     /// unit's span of them. A raider of an Attack beacon routes round its
-    /// beacon's avoid areas. Nothing allocates: the list is reserved for the
+    /// beacon's avoid areas, or the ones it left with where its force has orders of
+    /// its own. Nothing allocates: the list is reserved for the
     /// armed rows of every seat and every avoid area a commit wrote.
     fn gather_route_zones(&mut self) {
         let mut zones = core::mem::take(&mut self.route_zones);
@@ -7006,6 +7050,7 @@ impl World {
             self.attack
                 .avoid()
                 .iter()
+                .chain(self.attack.kept())
                 .map(|(_, area)| crate::pathing::route::Zone::Box(*area)),
         );
         let count = self.units.len();
@@ -7084,11 +7129,10 @@ impl World {
             self.commander_threat_zones(seat, zones);
             return (start, at(zones.len()));
         }
-        if kind == UnitKind::Raider.id() && self.attack.row_of(home).is_some() {
-            let avoid = self.attack.avoid();
-            let start = avoid.partition_point(|(by, _)| by.raw() < home.raw());
-            let end = avoid.partition_point(|(by, _)| by.raw() <= home.raw());
-            return (at(start), at(end));
+        if kind == UnitKind::Raider.id()
+            && let Some(span) = self.attack.force_avoid_span(home)
+        {
+            return (at(span.start), at(span.end));
         }
         (0, 0)
     }
@@ -7320,6 +7364,9 @@ impl World {
             // seat's picture from the Stakes that speak for it now, and
             // would empty what had been told before it.
             self.commanders_tell_their_seats();
+            // And how its raids went (M8's `orders1`): its own is in what a
+            // seat knows in the Lull (item 351 (4)).
+            self.attack.tell_at_the_close();
         }
         // After the pass, whose joins a Stake's standing reads.
         self.report_studies(closed);
