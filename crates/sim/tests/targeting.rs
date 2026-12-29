@@ -1784,10 +1784,10 @@ fn a_committed_protect_list_counts_the_ranking_it_reads() {
         vec![
             b_00_rows(&world_at(SEED, 2, &[180_000])) + 1,
             0,
-            pick + 2 + 3 * unit_rows(),
+            pick + 2 + unit_rows(),
             1
         ],
-        "the step's start finds b_00 and reads its row; nothing while the commander walks and interfaces; at the commit who of its units does not hear, asked for the room, the writ and the settings, the pick, its one entry read and its one beacon written (no list held before, no target to clear); then the wait one node a decision"
+        "the step's start finds b_00 and reads its row; nothing while the commander walks and interfaces; at the commit who of its units does not hear, asked once, as the switch files by the old writ, the pick, its one entry read and its one beacon written (no list held before, no target to clear); then the wait one node a decision"
     );
 }
 

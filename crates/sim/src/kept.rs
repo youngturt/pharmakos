@@ -375,13 +375,15 @@ pub(crate) fn probes_to_keep(world: &World, beacon: BeaconId, meter: &dyn Meter)
 /// before those at the Stake leave it. What it reads is reported to `meter`.
 pub(crate) fn open(world: &mut World, beacon: BeaconId, meter: &dyn Meter) -> Option<u32> {
     // One that stands at the Stake hears what comes, on an older record or not.
+    if !world.kept().records().is_empty() {
+        meter.rows(world.units().ids().len());
+    }
     hear(world, |kept| kept.sender == beacon);
     let picture = world.picture_of_beacon(beacon)?;
     let row = world.beacons().row_of(beacon).ok()?.index();
     let beacons = world.beacons();
     let units = world.units().ids().len();
-    // The ones that hear, the ones that do not, and the ones that join.
-    meter.rows(units.saturating_mul(3));
+    meter.rows(units);
     if !(0..units).any(|row| does_not_hear(world, row, beacon, picture)) {
         return None;
     }
@@ -403,6 +405,7 @@ pub(crate) fn open(world: &mut World, beacon: BeaconId, meter: &dyn Meter) -> Op
         leg: guard.map_or(0, |row| row.leg),
     };
     let mut scouts = false;
+    meter.rows(units);
     for row in 0..units {
         if does_not_hear(world, row, beacon, picture)
             && let Some(id) = world.units().ids().get(row).copied()

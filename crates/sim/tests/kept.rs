@@ -232,9 +232,21 @@ struct Out {
 }
 
 impl Out {
-    /// A Stake with `mandate`, as `dress` leaves it, its units of `kinds` held in the
-    /// field through every visit that writes a row of `rows`.
+    /// [`Out::before`], played through every visit that writes a row of `rows`.
     fn with(
+        mandate: MandateKind,
+        kinds: &[UnitKind],
+        rows: &[String],
+        dress: impl Fn(&mut World, BeaconId),
+    ) -> Out {
+        let mut out = Out::before(mandate, kinds, rows, dress);
+        out.until_written(rows.len());
+        out
+    }
+
+    /// A Stake with `mandate`, as `dress` leaves it, its units of `kinds` in the field
+    /// and nothing of `rows` written yet.
+    fn before(
         mandate: MandateKind,
         kinds: &[UnitKind],
         rows: &[String],
@@ -271,7 +283,6 @@ impl Out {
             feed: Vec::new(),
         };
         play(&mut out.runner, A_DECISION, &mut out.feed);
-        out.until_written(rows.len());
         out
     }
 
@@ -792,11 +803,19 @@ fn the_areas_scouts_left_with_take_room() {
 fn a_visit_past_the_room_the_areas_left_with_hold_is_refused() {
     let room = usize::try_from(seat_list_room_of(2)).unwrap();
     let half = room >> 1;
-    for (rows, fits) in [(half, true), (half + 1, false)] {
+    // The threshold told is 40, and one that stands at it already changes nothing.
+    for (rows, stood, fits) in [(half, 0, true), (half + 1, 0, false), (half + 1, 40, true)] {
         let mut fixture = world();
         let [cx, cy] = column(&fixture, core(&fixture, OURS));
         let post = stake(&mut fixture, [cx + 6, cy + 6], MandateKind::Survey);
         fixture.set_scouts(post, 0);
+        fixture.set_common(
+            post,
+            Common {
+                roe: FREE_FIRE,
+                retreat_hp_pct: stood,
+            },
+        );
         let (at, one) = (on(&fixture, [cx + 6, cy + 6]), strip(&fixture, 10));
         for _ in 0..rows {
             fixture
@@ -827,7 +846,8 @@ fn a_visit_past_the_room_the_areas_left_with_hold_is_refused() {
         let row = world.beacons().row_of(post).expect("it stands").index();
         let told = world.beacons().commons()[row].retreat_hp_pct;
         if fits {
-            assert_eq!((world.kept().probes_held(OURS), told), (rows, 40));
+            let kept = if stood == 40 { 0 } else { rows };
+            assert_eq!((world.kept().probes_held(OURS), told), (kept, 40));
             assert_eq!(failed, []);
         } else {
             assert_eq!((world.kept().probes_held(OURS), told), (0, 0));
@@ -943,4 +963,71 @@ fn a_drone_no_way_leads_to_is_no_refuge() {
     hurt(&mut runner, DamageTarget::Unit(guard), 5);
     play(&mut runner, 2 * A_DECISION, &mut feed);
     assert_eq!(runner.world().kept().refuge_of(guard.raw()), None);
+}
+
+/// A Stake on a guard's protect list that fell is nothing to it: told its first orders
+/// again, the Stake has its guard back.
+#[test]
+fn a_fallen_stake_on_a_protect_list_keeps_nobody_on_a_record() {
+    let rows = ["HOLD_FIRE", "FREE_FIRE"].map(|roe| settings(&format!("\"roe\":\"{roe}\"")));
+    let other = std::cell::Cell::new(None);
+    let mut out = Out::before(
+        MandateKind::Defend,
+        &[UnitKind::Raider],
+        &rows,
+        |world, post| {
+            let core = core(world, OURS);
+            let [cx, cy] = column(world, core);
+            let more = stake(world, [cx - 14, cy], MandateKind::Mine);
+            other.set(Some(more));
+            assert!(world.set_defend(post, DefendSettings::default(), &[core, more]));
+        },
+    );
+    out.until_written(1);
+    let key = out.key_of(0).expect("on a record");
+    assert_eq!(out.runner.world().kept().protected_by(key).count(), 2);
+    let other = other.get().expect("placed");
+    hurt(&mut out.runner, DamageTarget::Beacon(other), 1_000_000);
+    out.until_written(2);
+    assert_eq!(
+        out.runner.world().defend().protected_by(out.post).count(),
+        1
+    );
+    assert_eq!(out.records(), []);
+}
+
+/// A hurt unit gives up a refuge it finds without a drone, though it hears nothing of
+/// that Stake's group there: it stands in its own Stake's reach.
+#[test]
+fn a_refuge_without_a_drone_is_given_up_at_the_place() {
+    let mut fixture = world();
+    let [cx, cy] = column(&fixture, core(&fixture, OURS));
+    // Two groups of one, the yard in reach of the guard's own Stake.
+    let (at, yard) = ([cx - 40, cy + 6], [cx - 68, cy + 6]);
+    let [post, mends] = [(at, MandateKind::Defend), (yard, MandateKind::Mine)].map(|(at, writ)| {
+        let at = on(&fixture, at);
+        fixture
+            .place_beacon_directly(OURS, at, writ, PRIORITY_NORMAL)
+            .expect("a Stake")
+    });
+    let drone = unit(&mut fixture, mends, UnitKind::RepairDrone);
+    let guard = unit(&mut fixture, post, UnitKind::Raider);
+    let beyond = on(&fixture, [yard[0] - 12, yard[1]]);
+    let away = on(&fixture, field(&fixture));
+    let place = on(&fixture, yard);
+    let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+    let mut feed = Vec::new();
+    let refuge = |runner: &Runner| runner.world().kept().refuge_of(guard.raw());
+    // It hears of the drone past the yard, out of its own Stake's reach.
+    held(&mut runner, &[(guard, beyond)], A_DECISION, &mut feed);
+    held(&mut runner, &[(guard, away)], A_DECISION, &mut feed);
+    let stake = mends;
+    assert_eq!(refuge(&runner), Some(Refuge { stake, place }));
+    hurt(&mut runner, DamageTarget::Unit(drone), 1_000_000);
+    hurt(&mut runner, DamageTarget::Unit(guard), 5);
+    held(&mut runner, &[(guard, away)], 2, &mut feed);
+    assert_eq!(refuge(&runner), Some(Refuge { stake, place }));
+    held(&mut runner, &[(guard, place)], 2 * A_DECISION, &mut feed);
+    assert_eq!(refuge(&runner), None);
 }
