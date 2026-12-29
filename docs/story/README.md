@@ -13,6 +13,8 @@ written by AI on the owner's direction (decisions-log item 396).
 |---|---|
 | `overwrite.md` | The night of the Overwrite, told by Tam Rooke, a fitter on the Marrow Level |
 | `nells-winter.md` | The first winter, told by the station at Hagg Top: the first who walked |
+| `the-gate.md` | The thaw that followed, told by Wyn, who carried words for Thackray of Aske: Ada Kell, who is ardent, and Thackray, who is not |
+| `one-over.md` | A tale the people of this world tell, about a town that is always one over |
 
 ## What a new scene, or a new rule, is held to
 
