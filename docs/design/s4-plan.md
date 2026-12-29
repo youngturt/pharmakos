@@ -767,6 +767,8 @@ fog-aware routing (AGENTS.md section 9, item 11).
 
 ### 8.10 M8: Signals, radio and the trust phase (tag `v0.4.0`, S4's close)
 
+*The lanes and sizes below are replaced by `m8-plan.md`, and the design is proposed in `signals.md` (decisions-log item 395).*
+
 **Goal.** Radio with the Signal spar (the spec's Radio Mast) and its licence trigger; marked
 contacts carry the medium that brought them, so a card can trust cable and doubt radio; every
 contact that arrives by radio is unconfirmed by the rule a Stake in doubt already follows, and radio
