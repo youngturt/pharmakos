@@ -736,6 +736,19 @@ areas a force in the field left with, what each Stake that has yet to hear takes
 raiders each Stake has not heard are lost. No other line of a report moved, and the verifier's version stands. The gateway's `demo_*_verify`,
 `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved with it.
 
+**The Ledger is told what is only rumour (`VERIFIER_VERSION` 0.1.0-s4.23, `REPORT_HASH_DOMAIN` `/12`;
+M8's `rumour0`).** Every `report_hash` moved, by the version (input 4) and by the domain, which went
+from `gp.api.v1/report/11` to `/12` because the seat's view gained the things it holds only
+unconfirmed looks of (`Scope::encode`; an empty list is bytes too). The snapshot's encoding and the
+rules hash are unchanged. No other line of a report that was here moved. The catalogue gains
+`W0724`, as does the docs reference. Three cases are new, `w0724_a_raid_on_a_beacon_only_rumoured`,
+`w0724_a_raid_on_the_nearest_beacon_only_rumoured` and `w0724_a_raid_on_a_commander_only_rumoured`:
+their playbooks and their view are in `crates/verifier/tests/sensing.rs` (`RUMOURS`), which writes
+and compares them, and not in `crates/verifier/tests/cases/`, whose fixtures hold no unconfirmed
+look. The gateway's `demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's
+five reports moved by the version and the hash alone. A save stamped by `0.1.0-s4.22` does not
+resume, its verifier stamp refused.
+
 **The forces that go on after their Stake fell or took another writ are kept (`SNAPSHOT_VERSION` 38; M8's
 `orders2`).** Every `report_hash` moved, by the snapshot's encoding alone: each such force, who is in it,
 what it left with, the place it walks home to, and which Stakes wait for one. No other line of a report

@@ -5133,8 +5133,9 @@ impl Surface {
     /// verifier's Attack freshness reads (`E0418`, `W0708`, `W0709` and,
     /// from M7's `reach1`, `W0720`), and nothing else. From M7's `sense2a`
     /// each says too how long ago the seat was told of it, where that is later
-    /// than it was taken, which those codes' words give beside its age. Every
-    /// one is a `report_hash` input.
+    /// than it was taken, which those codes' words give beside its age, and
+    /// from M8's `rumour0` whether the seat holds only unconfirmed looks of the
+    /// thing, which `W0724` reads. Every one is a `report_hash` input.
     ///
     /// # Enemy guns and grades (M6's `tamp2`)
     ///
@@ -5177,21 +5178,26 @@ impl Surface {
         let mut sighted: Vec<(String, SeatId)> = Vec::new();
         for look in self.verifier_sightings(seat)? {
             let what = look.sighting.what.clone();
-            let seen_age_ms = look.sighting.age_ms;
+            let fresher = scope
+                .sighting(&what)
+                .is_none_or(|held| look.sighting.age_ms < held.age_ms);
             if let pharmakos_verifier::Sighted::Beacon(handle) = &what {
                 sighted.push((handle.clone(), look.owner));
             }
             scope.push_sighting(look.sighting);
-            // The scope keeps the freshest look of one thing, so a remembered
-            // one of a thing in sight now is not the look it holds, and what
-            // the seat was told then is not said of the look it has now.
-            if scope
-                .sighting(&what)
-                .is_some_and(|held| held.age_ms == seen_age_ms)
-            {
+            // The scope keeps the freshest look of one thing, and of two as
+            // fresh the first, so a remembered one of a thing in sight now is
+            // not the look it holds, and neither when the seat was told of it
+            // nor its word is said of the look it has now.
+            if fresher {
                 scope
                     .set_told_age(&what, look.told_age_ms)
                     .map_err(|error| scope_refused(&error))?;
+                if look.only_unconfirmed {
+                    scope
+                        .set_unconfirmed(&what)
+                        .map_err(|error| scope_refused(&error))?;
+                }
             }
         }
         push_enemy_beacons(&sighted, &mut scope)?;

@@ -1470,6 +1470,16 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Lint),
     },
+    // M8's `rumour0` (`docs/design/sensing.md`, section 3.3): an Attack target
+    // the seat holds only unconfirmed looks of. An unconfirmed look bars no
+    // mandate, so it is a warning and never a refusal; the semantics stage
+    // reads the look's word where it reads its age.
+    Entry {
+        code: "W0724",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
     // --- I...: information ---------------------------------------------------
     Entry {
         code: "I0001",
