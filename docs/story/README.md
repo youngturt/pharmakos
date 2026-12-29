@@ -16,15 +16,23 @@ written by AI on the owner's direction (decisions-log item 396).
 
 ## What a new scene, or a new rule, is held to
 
+Most of this world is grey, and the grey needs edges. So 5 below stands beside 2 and 4, and is not
+softened by them.
+
 1. **There was no enemy.** The Overwrite was true words, lawfully spoken. People in the world may
    believe otherwise, and most do.
-2. **Nothing is settled by the teller.** Whether a choice was right depends on where it was made and
-   who paid. No story, and no line the game writes, rules on it.
+2. **Hard choices are not settled by the teller.** Where decent people could differ, whether a choice
+   was right depends on where it was made and who paid. No story, and no line the game writes, rules on
+   it. Cruelty for gain is not a hard choice.
 3. **Every choice has a consequence, and somebody carries it.** The best choice still costs.
 4. **People are mixed.** Good and bad, wise and stupid, lucky and not, often the same person in the
    same week. So are the minds.
-5. **Neither side owns its ideals.** Each is sure of itself. What it claims is found in the other and
+5. **Some people are not grey.** A few are ardent: they hold to something at real cost, when nobody is
+   looking, and do not trade it. A few are despicable: they know what they do to others and do it for
+   themselves. Both kinds stand under both banners, and the reader is left in no doubt which is which.
+   The ardent may still be wrong, or do harm. The despicable may be able, charming, brave or thanked.
+6. **Neither side owns its ideals.** Each is sure of itself. What it claims is found in the other and
    missing in its own.
-6. **What a side stands for moves to suit it.** The words change owners, and few notice.
-7. **Some forces do not ask.** Tide, cold, hunger, fear and crowds come in and go out. People act
+7. **What a side stands for moves to suit it.** The words change owners, and few notice.
+8. **Some forces do not ask.** Tide, cold, hunger, fear and crowds come in and go out. People act
    inside them.

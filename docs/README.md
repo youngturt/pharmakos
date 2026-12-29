@@ -46,6 +46,11 @@ the stage order and what each stage's definition of done is.
 | `6c-language-investigation.md` | The multi-agent investigation into a shared plan format and script language, which ended in the v1 simplification: JSONC data, no script runtime in the game. |
 | `review-agenda-draft5.md` | The draft-5 review agenda that drove the draft-6 rewrite. Historical. |
 
+## `story/`
+
+The world told as fiction, with what a new scene or rule is held to (`story/README.md`). Canon for the
+world (decisions-log item 396), and never a source of game rules by itself.
+
 ## Also in `docs/`
 
 Written by their own assignments, not by this index, and listed here so the tree reads

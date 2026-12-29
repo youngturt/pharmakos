@@ -321,7 +321,7 @@ there from S5 (decisions-log item 290 (1) to (3)). Section 8 plans it.
 
 **In S4's second half** the owner is asked: what M7's design note finds is theirs, before `sense0`
 (item 337); the radio batch, with its two
-proposals, before M8; and each milestone's tag (section 8.2). Answered: the sensing
+proposals, before M8 (answered: items 383, 395 and 396); and each milestone's tag (section 8.2). Answered: the sensing
 batch (items 337 and 351) and the Push view (item 359 (1)); sleepers and seeding wait for S5, with the questions on them (item 336);
 tampering as a milestone of its own, M6, apart from radio (decisions-log item 309 (2)); the
 mortar's check against a splash that holds an own asset (item 301); a guarantor may be
@@ -381,12 +381,12 @@ the rule list and seals; surety lands beside it. **M5** is research (`study`): t
 proof and the two lines of algs. **M6** is tampering, a milestone of its own (item 309 (2); section
 8.8): a commander's hand strips a machine or a whole Stake, the Stake falls in doubt, and its own
 commander scans it; sleepers and seeding wait for S5 (item 336). **M7** makes each machine sense for itself (line of sight, fog, rule A, the
-scouts' routing), and **M8** brings radio and the trust phase, closing S4. The award fund and the symmetric three-way generator move to S5 (item 290
+scouts' routing), **M8** brings radio and the commanders' link, and **M9** the contest and the trust phase, closing S4 (item 396 (1)). The award fund and the symmetric three-way generator move to S5 (item 290
 (3)).
 
 **The labels.** The second half's milestones are numbered on from the first half's: the three
 towers was M1 (`v0.4.0-m1`), so M2 to M8 follow, and each milestone's label matches its tag, as
-AGENTS.md section 9 reads `-mK` ("milestone K's build"). M8 closes S4 and is tagged `v0.4.0`. M0
+AGENTS.md section 9 reads `-mK` ("milestone K's build"). M8 is tagged `v0.4.0-m8`; M9 closes S4 and is tagged `v0.4.0` (item 396 (1)). M0
 is the carry-in, which has no tag of its own.
 
 ### 8.2 The dependency graph
@@ -765,9 +765,9 @@ fog-aware routing (AGENTS.md section 9, item 11).
 
 **Contract paths.** `proto/**`, `rules/**`, determinism code, the save container, `targeting.md`.
 
-### 8.10 M8: Signals, radio and the trust phase (tag `v0.4.0`, S4's close)
+### 8.10 M8 and M9: Signals, radio and the trust phase (tags `v0.4.0-m8` and `v0.4.0`, S4's close)
 
-*The lanes and sizes below are replaced by `m8-plan.md`, and the design is proposed in `signals.md` (decisions-log item 395).*
+*The lanes and sizes below are replaced by `m8-plan.md`, and the design is `signals.md`, ruled (decisions-log item 396).*
 
 **Goal.** Radio with the Signal spar (the spec's Radio Mast) and its licence trigger; marked
 contacts carry the medium that brought them, so a card can trust cable and doubt radio; every
@@ -809,6 +809,7 @@ point 37; item 290 (11)) and says whether the delegation runs into S5 (item 228,
 | M6 | 9 (`tamp1` and `tamp4` split; `relight`, `flick`) | sized by `tamp0` | where a commander tampers or a Stake falls in doubt; `relight`'s own |
 | M7 | 11, `sense5` included, which may slip to M8 (`sensing.md`, section 8; item 351) | more than the 6,500–10,600 first planned; sized by `sight0`'s figures | every chain (sight, then reports, then walking) |
 | M8 | see `m8-plan.md`, which replaces the six lanes and 8,000–12,000 lines first planned | sized step by step | where radio is used, and wherever a unit acts out of touch |
+| M9 | the contest (`m8-plan.md` section 3) | sized after M8 | where an enemy is overheard, lied to or drowned out |
 
 ### 8.12 Where the carried inputs land
 
@@ -819,7 +820,7 @@ point 37; item 290 (11)) and says whether the delegation runs into S5 (item 228,
 | Research: the kin tag and smarter judgement for bolder siting (item 287 (3)) | **M5** | Item 290 (2), (7) to (12); `study.md`. |
 | Tampering (`holdfast.md` section 11) | **M6** | Item 290 (10), (11), and the owner's ruling, item 309 (2), which places it apart from radio; beacon capture and turning stay placed at S4's close (item 290 (11); section 8.8). |
 | Each machine sensing for itself, line of sight (points 51 and 62); fog, rule A, the fog-aware leg search and fog price, `targeting.md`'s octile sentence (items 226 (5), 168 (10), 228 (6)); the scouts' routing (point 32); the Sensor Spire's licence trigger (spec section 8) | **M7** | Fog is the seat's knowledge of the ground, which the new sensing defines; the Spire is a sensing structure. |
-| Radio, the Signal spar and its licence trigger, the trust phase: Lapsed and Outcast (points 61 to 63); the radio contest (point 37); the radar lab (point 18); P7 (spec section 16) | **M8** | Ruled for this half, "when emissions matter"; what S4 builds of the contest is the radio batch's. `m8-plan.md` section 3.1 says where each part goes, and proposes a second milestone for the contest. |
+| Radio, the Signal spar and its licence trigger, the trust phase: Lapsed and Outcast (points 61 to 63); the radio contest (point 37); the radar lab (point 18); P7 (spec section 16) | **M8** | Ruled for this half, "when emissions matter"; what S4 builds of the contest is the radio batch's. `m8-plan.md` section 3.1 says where each part goes, and the contest is a milestone of its own, M9 (item 396 (1)). |
 | The award fund (spec section 7) and the symmetric three-way generator with fairness tests (spec section 17's S4 row; point 37) | **S5** | Item 290 (3). The research design names neither, so neither comes back into M5. |
 | Beacon capture, and a machine or Stake turned to the toucher's seat | **placed at S4's close** | Item 227, point 37; item 290 (11). |
 | A rebuild drone heading straight for an unseen cut; a wait reason naming an unseen cut's column (item 288 (5)) | **built** (M7's `sense1b3-news`): the crew walks the run and looks, and the wait reason names no column until the cut is seen | Item 290 (4); `sensing.md`, section 6. |

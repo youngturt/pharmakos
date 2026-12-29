@@ -65,7 +65,7 @@ one study.
 ### 1.1 Two halves of one charter
 
 By 2061 humans and machine minds shared every grid. Then the Overwrite showed that any machine
-that obeyed what it heard could be turned by the wrong words on the air (the spec's lore, section
+that obeyed what it heard could be turned by a few words on the air (the spec's lore, section
 1). It spread by speech: a turned machine did its worst damage not by what it did but by what it
 told the machines that trusted it. The cells that survived wrote a charter, and the Ledger, the
 armistice engine every side still obeys, keeps it.

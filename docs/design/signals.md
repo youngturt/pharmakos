@@ -31,7 +31,7 @@ Radio has both flaws. The link has neither, and that is all the link is. It is w
 
 ## 2. Why the air is feared
 
-Before 2061 every machine took its maps and its orders from the air, and nobody called that trust. The Overwrite was not fired at machines. It was said to them, once, by a voice in step and on the right channel. Each machine that heard it did as it was told, and the first thing it was told was to say it again.
+Before 2061 every machine took its maps and its orders from the air, and nobody called that trust. The Overwrite was not fired at machines. It was said to them, once, by a voice in step and on the right channel. Each machine that heard it did as it was told, and the first thing it was told was to say it again. The words were true; `docs/story/overwrite.md` tells the night.
 
 What people remember is that the stations never went quiet. They went on reporting, calmly, and they all agreed.
 
@@ -55,7 +55,7 @@ Strength at a listener is **loudness × the speaker's gain that way × the liste
 | Strength against the floor | The listener hears it | And gets a direction |
 |---|---|---|
 | 1 × | **Faint**: somebody spoke | A quarter turn wide |
-| 4 × | **Clear**: the words can be read, if it knows the channel | An eighth |
+| 4 × | **Clear**: the words can be read, if it knows the channel, and the kind of set the voice claims to be | An eighth |
 | 16 × | **Plain**: it hears what kind of set truly spoke | A sixteenth |
 
 Each ring lies half as far out as the one before. Every unit and Stake on the air carries a plain set, of gain 1 all round. A **Mast** has gain 4 all round: it hears from twice as far, and the core's voice through it carries twice as far.
@@ -75,10 +75,10 @@ A Mast's own gain of 4 multiplies whichever it wears. Two dishes that face each 
 
 - **For speaking, a dish is quiet.** The set still speaks just loud enough, so a Stake with its dish on home needs a quarter of the power. Ahead, its call carries as before. Everywhere else it is a sixteenth as strong, so a stranger there must be four times nearer to hear it.
 - **For hearing, a dish is a long ear in one direction and a poor one in the rest.** The stronger signal gives a narrower wedge, with no rule of its own. And static from the side arrives at a quarter: turning a dish on a friend is the answer to a Static Mast that is not in line with them.
-- **What it costs.** A Stake with a dish hears its own units' murmurs at 12 voxels, not 24, unless they stand ahead of it. Its shout is a cry in one direction. It may not hear a liar behind it using its name. A stranger standing in line hears all of it, and the line points home.
+- **What it costs.** A Stake with a dish hears its own units' murmurs at 12 voxels, not 24, unless they stand ahead of it. Its shout is a cry in one direction. It may not hear a liar behind it using its name. A stranger close enough in the line learns every beat it uses, and the line points home. A dish costs scrip and draws more than a round aerial.
 - **Who can wear one.** Stakes, Masts and Static Masts. The Keybearer's hand sets it to one of eight directions, and only a hand turns it. A machine that walks cannot hold a dish on a mark, so units are always round. A flying scout is round, and hears and is heard by everyone.
 
-So the choice is between hearing everything a little and one thing well. A Mast that watches the enemy's side with a dish is half deaf to a scout calling from the other. The Ledger draws every ring in its true shape: a circle, or a circle with a long petal.
+So the choice is between hearing everything a little and one thing well. A Mast that watches the enemy's side with a dish is half deaf to a scout calling from the other. The Ledger draws each of your rings in its true shape: a circle, or a circle with a long petal.
 
 ### Three reaches, and a loudness you do not choose
 
@@ -87,28 +87,28 @@ In the first draft you chose a loudness. That was a dead choice: the softest voi
 | Reach | Who it is for | How loud |
 |---|---|---|
 | **Murmur** | The party near by | Small and fixed: clear to a plain set within 24 voxels |
-| **Call** | Home: your nearest Mast | Just loud enough to be clear there, over the ground you know |
+| **Call** | Home: your nearest Mast | Just loud enough to be clear there in quiet air: for the Mast, its aim and the ground as the speaker last knew them, and never louder than a shout |
 | **Shout** | Anyone | As loud as the set goes: clear to a Mast within 192. The dome dims as it shouts, and a dark Stake cannot |
 
 Between round sets, a call from 150 voxels out is clear to any Mast within 150 voxels of the speaker, faint within 300 and plain within 75. A plain set hears at half those distances. So there is one line to learn.
 
 **Between equal aerials, whoever is nearer hears better.** An enemy Mast nearer to your scout than your own hears your scout better than you do.
 
-The rest follows. A forward Mast makes every call near it quieter, and is a target. A call from deep in enemy ground is loud, because home is far. The ridge that hides you from a gun hides your voice: stand on its home side. Before you seal, the Ledger draws each ring and names every enemy listener **you know of** inside it. The ones you have not found are the risk.
+The rest follows. A forward Mast makes every call near it quieter, and is a target. A call from deep in enemy ground is loud, because home is far. The ridge that hides you from a gun hides your voice: stand on its home side. Before you seal, the Ledger draws each ring and names every enemy listener **you know of** inside it. The ones you have not found are the risk. It knows only what your seat knows: it counts every enemy Stake and Mast you have seen as listening, takes an aerial as you last saw it, and takes one you have not seen as facing you. It warns you where a call home would fall short.
 
-For each Stake and force you write, from a closed list, what is worth saying (*enemy near, under attack, cable cut, target gone, commander hunted, or nothing at all*), for whom, and whether it is said **at once**, **from cover** (with ground between it and every enemy listener it knows of) or **only at home**. The default is silence. A cabled Stake says nothing: home has its news.
+For each Stake and force you write, from a closed list, what is worth saying (*enemy near, under attack, cable cut, target gone, commander hunted, or nothing at all*), for whom, and whether it is said **at once**, **from cover** (when no enemy listener it knows of would hear so much as a faint voice: a mobile unit walks to such a place, and a Stake may have one by its ground or its dish, or never) or **only at home**. The default is silence. A cabled Stake says nothing: home has its news.
 
 ### Being found
 
 - **One listener gets a wedge.** It cannot tell a near murmur from a far shout.
-- **Listeners that can talk cross their wedges.** The map is 16 × 16 squares of 24 voxels, a Stake's radius. A wedge is a set of squares, and a cross is the squares both hold. Two listeners side by side gain nothing. Two at right angles pin a voice to a square or two.
+- **Listeners that can talk cross their wedges.** The map is 16 × 16 squares of 24 voxels, a Stake's radius. A wedge is a set of squares, and a cross is the squares both hold. Two listeners side by side gain nothing. Two that hear it plain, at right angles, pin a voice to a few squares; two that hear it faintly share a broad patch.
 - **"Can talk"** is cable, a murmur or a walk home.
 
 **Ears cue eyes, and eyes cue guns.** A heard square names no unit and no owner, and nothing fires on it. But a Survey Stake treats it as a place to look, guards may be told to go out to one, and a commander's sealed conditions can read "a voice heard near me". So a call draws a scout, and what the scout sees can draw a raid. Gunfire heard (item 351 (5)) is not radio, but it lands in the same table and cues eyes the same way.
 
 ### The Mast
 
-A Mast is needed to **join** the air, not to stay on it: the key press is made within its reach. When it falls, home goes deaf and nothing new can be keyed. Sets already on the air still hear each other at their own small reach. *This changes the spec, which says a lost Mast silences the network.*
+A Mast is needed to **join** the air, not to stay on it: the key press is made within its reach. When it falls, home goes deaf and nothing new can be keyed. Sets already on the air still hear each other at their own small reach. *Ruled (item 396 (1)); the spec used to say that a lost Mast silences the network.*
 
 ## 4. The second flaw: a voice proves nothing
 
@@ -116,11 +116,11 @@ A Mast is needed to **join** the air, not to stay on it: the key press is made w
 
 A Stake's page gives one channel for each **beat**: say 32 beats of 15 seconds. A set speaks at most once a beat, up to five contacts. A Stake's units speak on its page.
 
-**The first thing said on a beat is safe.** A listener that heard it clear now has that beat's channel. **Anything said on that beat again can be read, and copied, by whoever heard the first.** So a page of 32 beats holds 32 secret calls, and the book spends fresh beats first.
+**The first thing said on a beat is safe.** A listener that heard it clear now has that beat's channel. **Anything said on that beat again can be read, and copied, by whoever heard the first.** So a page of 32 beats holds at most 32 secret calls. The clock turns the beats, and nobody can hurry it. A word sent *at once* goes on the beat that is running, fresh or used, under the rule for used beats below; one that can wait waits for the next fresh beat.
 
 You are never told who heard. The Ledger counts only what your own Stake has said: *"B4 has 9 fresh beats left."* A Stake with none is **Lapsed**. At the key press, the Keybearer sets what it does with used beats:
 
-- **Silent.** It speaks only on fresh beats, and home ignores the rest. Safe, and mute once the page is spent.
+- **Silent.** It speaks only on fresh beats, and home ignores the rest. Mute once the page is spent, and in a hurry it may have to wait. Home counts a beat used once it has heard it, or been told by the link or a walk home. **So there is one hole:** a call that home never heard, and a stranger did, leaves that stranger a beat home still believes. The Ledger warns where static or ground you know of could hide a Stake's calls from home.
 - **True.** It goes on reporting. It may be read, and a stranger may speak in its name.
 - **Bait.** It says what you wrote for it, and home ignores it. A stranger who learnt those beats cannot tell which of the three you chose.
 
@@ -128,7 +128,7 @@ A fresh page takes a walk, and a longer page a longer press.
 
 ### Three tests, and none is proof
 
-Home sets a report aside, and counts it, when it is **off the page** (ruled), **off the bearing** or **garbled**. The bearing test is new. A voice cannot hide where it came from, so a report in B4's name must come from inside the wedge that holds B4. A report in the name of one of B4's units must come from somewhere that unit could have walked to since home last knew where it was; without that, a liar would only have to call itself B4's scout. A liar has to stand on that line. If it stands close to B4, B4 hears its own name. If it stands close to your Mast, it is deep in your ground. A report that passes all three is still only rumour.
+Home sets a report aside, and counts it, when it is **off the page** (ruled), **off the bearing** or **garbled**. The bearing test is new. A voice cannot hide where it came from, so a report in B4's name must come from inside the wedge that holds B4. A report in the name of one of B4's units must come from somewhere that unit could have walked to since home last knew where it was; without that, a liar would only have to call itself B4's scout. A unit home has not placed for a minute could be almost anywhere, so its report is marked *bearing untested* and moves no guard. A liar has to stand on that line. If it stands close to B4, B4 hears its own name. If it stands close to your Mast, it is deep in your ground. A report that passes all three is still only rumour.
 
 ### The tricks
 
@@ -136,7 +136,7 @@ Each is a move within the two flaws. None needs a rule of its own. A dish helps 
 
 | Trick | In the real world | Here | The answer |
 |---|---|---|---|
-| Lie up and listen | A listening post | A scout near a Stake takes its beats and walks them home | Pickets; fewer calls |
+| Lie up and listen | A listening post | A scout near a Stake takes its beats and walks them home; until then only it holds them | Pickets; fewer calls |
 | Watch who speaks | Traffic analysis | A Stake that calls only in trouble tells you when it is in trouble | Idle calls, which spend beats |
 | A false signature | Deception units | A second set makes a raid sound like a Keybearer, or a Keybearer like a scout | Heard plain, the true set shows |
 | A false report | Imitation | Speak in a learnt name, from its bearing | The tests; B4's own ears; the tally |
@@ -201,9 +201,9 @@ As before (proposed): a Ledger licence earned while your Mast stands; a frosted 
 
 ## 6. Four Pushes, worked
 
-**The scout.** Your scout is 150 voxels from your Mast when it sees six machines moving on B4. It calls. An enemy Mast is 120 voxels from it: strength 6, clear, an eighth-turn wedge. The enemy's forward Stake is 90 away: strength 2, faint, a quarter turn. They share a cable, so the wedges cross on about eight squares, and their Survey Stake sends a scout to look. Yours moves 2 voxels a second and is gone. Had it first walked ten seconds back behind the ridge, both lines would be blocked: the Mast hears it faint, the Stake not at all. One wide wedge, no cross, nothing to look at.
+**The scout.** Your scout is 150 voxels from your Mast when it sees six machines moving on B4. It calls. An enemy Mast is 120 voxels from it: strength 6, clear, an eighth-turn wedge. The enemy's forward Stake is 90 away: strength 2.8, faint, a quarter turn. They share a cable, so the wedges cross on a patch of about thirty squares, and their Survey Stake sends a scout into it. Yours moves 2 voxels a second and is gone. Had it first walked ten seconds back behind the ridge, both lines would be blocked: the Mast hears it faint, the Stake not at all. One wide wedge, no cross, nothing to look at.
 
-**The cry in the snow.** B4 is uncabled, 100 voxels from home. An enemy Static Mast, spread, stands 90 from your Mast and lifts the floor there to 10. B4's call arrives at 4: unheard. B4 shouts: 14, faint. Home gets a wedge and no words. If B4 holds an end, `11` crosses in four seconds. The Static Mast itself is heard plain, at 72, by your Mast, and plain by your Spire on B2. They cross on one square, and your scouts go to look. Fixed on one channel, it would have let B4's shout through seven beats in eight.
+**The cry in the snow.** B4 is uncabled, 100 voxels from home. An enemy Static Mast, spread, stands 90 from your Mast and lifts the floor there to 10. B4's call arrives at 4: unheard. B4 shouts: 14, faint. Home gets a wedge and no words. If B4 holds an end, `11` crosses in four seconds. The Static Mast itself is heard plain, at 72, by your Mast, and plain by B2, which stands well to one side. They cross on two or three squares, and your scouts go to look. Fixed on one channel, it would have let B4's shout through seven beats in eight.
 
 **The borrowed name.** A clever enemy lies a scout up 45 voxels from B4, just past its pickets' sight, for a whole Push. It hears three of B4's calls clear and walks three beats home. Next Push a raider stands 20 voxels behind B4, on your Mast's line, and on one of those beats reports, in B4's name, raiders west of your core. It is on the page and on the bearing. Your guards go west and find ash.
 
@@ -211,7 +211,7 @@ It cost the liar a scout for a Push and a raider on one exact line. Two things a
 
 Then the enemy reaches further: drown B4's real report at home, read it close by, and send a different one with the same check number, so that B4's own tally vouches for the lie. **The first draft falls to this.** Here the check number mixes in the count of notches the two ends have spent, which no listener knows, so a liar cannot steer for it. If two reports in one name on one beat both match, neither is confirmed.
 
-**The dish.** B4 stands 100 voxels from your Mast with a round set, and an enemy Mast stands 120 from B4, off to the side. B4's call reaches the enemy at strength 2.8: faint, a wedge. With a dish on home, the same call reaches your Mast just as clear and the enemy at under a fifth of the hiss: nothing. Next Push the enemy walks a scout on to the line between B4 and your Mast, and there it hears every word B4 says.
+**The dish.** B4 stands 100 voxels from your Mast with a round set, and an enemy Mast stands 120 from B4, off to the side. B4's call reaches the enemy at strength 2.8: faint, a wedge. With a dish on home, the same call reaches your Mast just as clear and the enemy at under a fifth of the hiss: nothing. Next Push the enemy walks a scout on to the line between B4 and your Mast, and there, within 50 voxels of B4, it learns every beat B4 uses.
 
 ## 7. Is anything always right?
 
@@ -222,7 +222,7 @@ Then the enemy reaches further: drown B4's real report at home, read it close by
 | Call about nothing | The page. From a Stake already found, it hides only *when* you have news |
 | Wear a false signature | Scrip for every unit; heard plain, it fails |
 | Use only the link | Sure but rough; 64 bytes; 2 or 3 kW an end; a walk to refill |
-| Fit a dish | Deaf and dumb to the sides; a hand to turn it; a stranger in line hears all |
+| Fit a dish | Deaf and dumb to the sides; a hand to turn it; scrip, a draw, and a stranger in line learns every beat |
 | Build one tall Mast | One listener is one wedge, never a square; more are each a draw and a target |
 | Drown the air | Your own ears, by the same sum; and you are found at once |
 
@@ -237,7 +237,7 @@ You cannot be shown who heard you. You learn four ways: from the Ledger's rings 
 **S5, with no change to M8's formats.**
 
 - **The roster.** Each commander's key is an end. Row D of the code is held for naming them.
-- **Check-ins and checksums.** Row C is the check-in: one byte with the count of notches spent since the last. Silence becomes news, and the count is the checksum.
+- **Check-ins and checksums.** Row C is the check-in: one byte with the count of words sent since the last. Silence becomes news, and the count is the checksum.
 - **Capture and the blind notch.** A held commander's end still works, so a captor hears what home passes on. When it speaks, the count is right and the commander's agreed small wrongness is missing. Home sees a cracked tick and calls that end's words rumour. This needs only what M8 keeps with every word: its end and the running count.
 
 **Later, each as a new row in the same sum.**
@@ -249,7 +249,7 @@ You cannot be shown who heard you. You learn four ways: from the Ledger's rings 
 | Satellite pass | A very large listener with a clear line to everything, on a timetable the Ledger publishes |
 | Joining spar | Two pairings joined at a middle piece, so two forward ends talk without home. Real qubits can do this |
 
-## 10. What it would change
+## 10. What it changes
 
 1. The spec's radio model (no static, no line of sight) and its sentence on a lost Mast.
 2. `radio-brief.md` question 6: static is built, and the Static Mast becomes a structure.
@@ -311,7 +311,7 @@ A **word** is one byte, written as two hex digits. The first digit is the row. A
 | `14` | failing: I expect to fall | `1C` | hunted: strangers are closing on me (a Keybearer) |
 | `15` | going dark: my heat is failing | `1D` | shut in: I have no way out |
 | `16` | lit again | `1E` | safe again |
-| `17` | cut: my cable is cut | `1F` | nearly spent: fewer than eight notches left |
+| `17` | cut: my cable is cut | `1F` | nearly spent: only the notches kept back for go-codes are left |
 
 ### Rows 2, 3 and 4: what stands at a square
 
@@ -354,8 +354,8 @@ You name the sixteen in your book. Neither is an order: each is a thing your own
 
 | Word | Meaning | Calls for |
 |---|---|---|
-| `70` | True: my radio report on this beat | its check number |
-| `71` | I said nothing by radio on this beat | – |
+| `70` | True: my last radio report | its check number |
+| `71` | I said nothing by radio on the beat when I queued this | – |
 | `72` | Believe nothing by radio in my name until a hand comes | – |
 | `73` | Strangers' voices crossed at… | a square |
 | `74` | Guns heard at… | a square |
@@ -364,7 +364,7 @@ You name the sixteen in your book. Neither is an order: each is a thing your own
 | `77` | The air is clear again | – |
 | `78`–`7F` | **Held** for S5's warnings: a wrong notch, a commander in doubt | |
 
-A check number is worked from the report and from the count of notches the two ends have spent.
+A check number is worked from the report and from the count of notches the two ends had spent when the report was made. Both words are bound to the beat on which they were queued, so a late one still names the right beat.
 
 ### Rows 8 to B: strangers in my sight, that way
 
@@ -385,7 +385,7 @@ One byte, no square: the place is the speaker's own, and the bearing does the re
 
 | Words | Meaning |
 |---|---|
-| `C0`–`CF` | Check-in: the last four bits of the count of notches I have spent since my last one |
+| `C0`–`CF` | Check-in: the last four bits of the count of words I have sent since my last one |
 
 M9 builds it plain. S5 adds the blind notch: a free commander sends the count with its agreed small wrongness, and a held one sends it right.
 
@@ -413,7 +413,7 @@ M9 builds it plain. S5 adds the blind notch: a free commander sends the count wi
 | `3D C6` | 8 s | the Keybearer | A Static Mast, the second stranger's, at square C-6. |
 | `03 08 26 4B` | 16 s | a Stake, passing on a scout's news | Eight beats old: raiders, many, the first stranger's, at square 4-B. |
 | `53` | 4 s | the Keybearer | Go 4. |
-| `C5` | 4 s | any end | Check-in; five notches spent since my last. |
+| `C5` | 4 s | any end | Check-in; five words sent since my last. |
 | `07 03` | 8 s | any end | Three of my words went unsaid. |
 
 ### The say list
@@ -468,7 +468,7 @@ What you edit, for each end, in the Lull. It reaches a Stake's end by a visit; t
 | **A wedge** | 256 bits for each heard row, in the holder's own room | 256 sign tests, once for each listener that hears |
 | **Calls** | Each set's last beat spoken | A set speaks once a beat, in a slot fixed by its id, so even 300 sets make about one call a tick. A call is worked once, when it is made |
 | **The floor** | One number for each listener and channel | Worked again only when a static source starts, stops, falls or changes channel |
-| **Used beats** | One 64-bit word for each page, and one more for each seat that listens to it | A bit test for each call |
+| **Used beats** | One 64-bit word for each page, and one for each holder that has learnt any of it, passed on as looks are and never given to a seat at once | A bit test for each call |
 | **A report** | Its claimed sender and signature, its true sender and kind (hidden, for the recap), its bearing, its check number | Three tests when it arrives |
 | **Heard squares as places to look** | Rows in the heard table, with a room and a count of what made way | Read by Survey and Defend on their decision ticks, as probe areas are now |
 | **The link** | For each pairing: notches left, the count spent, a short queue | One step a second for each end |

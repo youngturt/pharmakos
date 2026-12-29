@@ -9,7 +9,7 @@ They ask me for it every year, on the night, because I am the last in this cell 
 
 I start with the moon, because the young ones like to hear that there was one. Then I tell them that in 2061 nobody called it trust. You do not say you trust the stairs. A machine took its map from the air the way your foot takes the next step, and the map was called the survey of record, and it was right. It had been right all my life. If a ditcher's own eyes disagreed with the survey, the ditcher logged a dirty lens and went by the survey, and nine times in ten it was a dirty lens.
 
-I was twenty-three, a night fitter on the Marrow Level: thirty miles of black land the old people took from the sea, a bank to keep it taken, and the machines that kept the bank. A fitter had a lock-out key. You have seen what they turned into. Mine was a steel peg on a chain, cut to me and nobody else, and the rule was older than any of us. Before you put an arm into a machine you put your key into it, and while the key was in, that machine heard nothing and did nothing, whoever asked. The rule was not about trust either. It was about arms.
+I was twenty-three, a night fitter on the Marrow Level: thirty miles of black land the old people took from the sea, a bank to keep it taken, and the machines that kept the bank. A fitter had a lock-out key. You have seen what they turned into. Mine was a steel peg on a chain, cut to me and nobody else, and the rule was older than any of us. Before you put an arm into a machine you put your key into it, and while the key was in, that machine took no orders and moved nothing of its own, whoever asked. The rule was not about trust either. It was about arms.
 
 At ten past one I had my key in ditcher Eleven and my arm in its slew ring to the shoulder when my sister rang the shed.
 
@@ -152,8 +152,10 @@ We appealed the forty, my mother and I. In person; it took us six days to walk t
 - After Vane. The register goes to a mind; one voice speaks to all, by vote. The Quorum adopts Jo Pask.
 - Throughout, Vane, Jo, Seven and Heron meant it.
 
-**Canon, proposed, invented.** *Settled:* 2061; the charter; the Ledger; Quorum and Line, each with humans and minds; the press key. *Proposed:* said once, in step; told to say it again; the calm agreeing stations; hooded sets, wire and limb. *Invented:* every person, place and machine; the ten words; survey and scheme; the lock-out key; the Ledger older than the Overwrite.
+**Canon, proposed, invented.** *Settled:* 2061; the charter; the Ledger; Quorum and Line, each with humans and minds; the press key. *Settled since, with `signals.md` (item 396):* said once, in step; told to say it again; the calm agreeing stations; hooded sets, wire and limb. *Invented:* every person, place and machine; the ten words; survey and scheme; the lock-out key; the Ledger older than the Overwrite.
+
+**Told two ways on purpose.** Tam says she tells it the same way each time, and later that it has not always had the same things in it. Both are what she believes.
 
 **Scars.** Sealed, inspected orders (an unread scheme; "no works order under seal"). No taking back (the echo). A hand on the thing (the key in Heron). Machines act on sight ("I have been looking"). Commanders walk (nothing would carry anyone).
 
-**For later stories and commanders.** Both banners carry the same kit and the same night, told differently; a match is a quarrel over who learnt. A Quorum Keybearer may be Jo's heir, breaking a count for the few; a Line Keybearer may be a mind that wants a hand on it. Heron and Tam can meet under opposite banners. Next: Nell's winter, the first walker, claimed by both sides and named by neither.
+**For later stories and commanders.** Both banners carry the same kit and the same night, told differently; a match is a quarrel over who learnt. A Quorum Keybearer may be Jo's heir, breaking a count for the few; a Line Keybearer may be a mind that wants a hand on it. Heron and Tam can meet under opposite banners. The first walker, claimed by both sides and named by neither, is in `nells-winter.md`.
