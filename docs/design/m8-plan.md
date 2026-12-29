@@ -179,7 +179,7 @@ lanes are `crates/sim/**` and get determinism and cost, and true to items 337, 3
 ## 3. The rest of M8, and M9
 
 The owner answered `signals.md`'s six questions with yes to each (item 396). Each step is playable.
-Sizes are estimated lines in the sim alone.
+Sizes are estimated lines in the sim alone. Step A's lanes are in `m8-plan-ears.md`.
 
 | Step | What it adds | Size |
 |---|---|---|
