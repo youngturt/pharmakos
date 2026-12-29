@@ -5226,6 +5226,29 @@ impl World {
         Ok(())
     }
 
+    /// Whether `beacon`'s seat has room for one target more, with the probe areas its
+    /// scouts are out by: the test [`World::check_list_room`] makes of a list.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::interpreter::StepFailure::TargetsUnwritten`] when it has none.
+    pub(crate) fn check_room_for_one(
+        &self,
+        beacon: BeaconId,
+        meter: &dyn crate::seams::Meter,
+    ) -> Result<(), crate::interpreter::StepFailure> {
+        meter.rows(self.kept.probe_count());
+        let left = self.kept.probes_held(self.seat_of_beacon(beacon));
+        self.check_list_room(
+            beacon,
+            None::<core::iter::Empty<BuildEntry>>,
+            left.saturating_add(1),
+            &core::iter::empty::<TargetKind>(),
+            meter,
+        )
+        .map_err(|_| crate::interpreter::StepFailure::TargetsUnwritten)
+    }
+
     /// Whether replacing `beacon`'s avoid list with a list of `written` areas
     /// keeps `beacon`'s **seat** inside its avoid-area room
     /// ([`seat_avoid_room_of`]; S3's `tune3`, E17): the areas the seat's other

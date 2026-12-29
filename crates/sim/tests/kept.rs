@@ -29,6 +29,7 @@ use pharmakos_sim::tables::{
     AreaKind, BeaconId, ColumnBox, Common, DefendSettings, PRIORITY_NORMAL, Pursue, SeatId, UnitId,
     UnitKind,
 };
+use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{DamageOrder, DamageTarget, World, WorldConfig, seat_list_room_of};
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
 use std::path::PathBuf;
@@ -518,7 +519,7 @@ fn a_unit_of_a_fallen_stake_goes_on_until_it_hears() {
 
     // It sees the place empty, and turns to the core.
     let [x, y] = pharmakos_sim::targeting::column_of(place);
-    let by = on(out.runner.world(), [x + 14, y + 14]);
+    let by = on(out.runner.world(), [x - 8, y]);
     held(
         &mut out.runner,
         &[(out.units[0].0, by)],
@@ -526,9 +527,7 @@ fn a_unit_of_a_fallen_stake_goes_on_until_it_hears() {
         &mut out.feed,
     );
     let core = core(out.runner.world(), OURS);
-    if let Some(kept) = out.records().first() {
-        assert_eq!(kept.bound, core, "the one that stands");
-    }
+    assert_eq!(out.records()[0].bound, core, "the one that stands");
     let at = on(out.runner.world(), column(out.runner.world(), core));
     held(
         &mut out.runner,
@@ -837,4 +836,111 @@ fn a_visit_past_the_room_the_areas_left_with_hold_is_refused() {
         let save = runner.capture().expect("between ticks");
         assert!(resumed(&save, None).is_ok(), "and the match saves");
     }
+}
+
+/// A target a visit adds takes room as a list does, the areas scouts left with counted.
+#[test]
+fn a_target_added_past_the_room_is_refused() {
+    let room = usize::try_from(seat_list_room_of(2)).unwrap();
+    for (rows, fits) in [(room - 1, true), (room, false)] {
+        let mut fixture = world();
+        let [cx, cy] = column(&fixture, core(&fixture, OURS));
+        let post = stake(&mut fixture, [cx + 6, cy + 6], MandateKind::Survey);
+        fixture.set_scouts(post, 0);
+        let (at, one) = (on(&fixture, [cx + 6, cy + 6]), strip(&fixture, 10));
+        for _ in 0..rows {
+            fixture
+                .add_area(post, AreaKind::Probe, at, one)
+                .expect("it fits");
+        }
+        let [x, y, z] = on(&fixture, [cx + 10, cy + 10]).map(Fx::floor_voxels);
+        let row = format!(
+            concat!(
+                "{{\"add_build_target\":{{\"target\":{{\"blueprint_id\":\"autocannon\",",
+                "\"anchor\":{{\"voxel\":{{\"x\":{x},\"y\":{y},\"z\":{z}}}}}}}}}}}"
+            ),
+            x = x,
+            y = y,
+            z = z,
+        );
+        let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
+        runner
+            .seal_playbook(OURS, visits(&[row]))
+            .expect("a Lull takes a seal");
+        assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+        let mut feed = Vec::new();
+        while count(&feed, EventKind::RowCommitted) + count(&feed, EventKind::StepFailed) == 0 {
+            assert!(feed.len() < 10_000, "the visit is decided");
+            play(&mut runner, 1, &mut feed);
+        }
+        assert_eq!(count(&feed, EventKind::RowCommitted) == 1, fits);
+        assert_eq!(runner.world().targets().beacons().len(), room);
+        let save = runner.capture().expect("between ticks");
+        assert!(resumed(&save, None).is_ok(), "and the match saves");
+    }
+}
+
+/// Probe areas a visit wrote to a Stake that surveys nothing go on no record: its
+/// scouts are pickets, and the match saves with them out.
+#[test]
+fn a_picket_out_of_touch_keeps_no_probe_areas() {
+    let one = strip(&world(), 10);
+    let rows = [probes(&[one]), settings("\"retreat_hp_pct\":40")];
+    let out = Out::with(MandateKind::Defend, &[UnitKind::Scout], &rows, |_, _| {});
+    let key = out.key_of(0).expect("on a record");
+    assert_eq!(out.runner.world().kept().probes_of(key).count(), 0);
+    let save = out.runner.capture().expect("between ticks");
+    assert!(resumed(&save, None).is_ok(), "the match saves");
+}
+
+/// A repair drone behind a wall nobody knows a way through is no refuge: a hurt unit
+/// goes on as where there is none.
+#[test]
+fn a_drone_no_way_leads_to_is_no_refuge() {
+    let mut fixture = world();
+    let [cx, cy] = column(&fixture, core(&fixture, OURS));
+    // A group of two, out of reach of each other and of the core, whose drones are not
+    // theirs to know of.
+    let yard = [cx - 70, cy + 6];
+    let [post, mends] = [
+        ([cx - 38, cy + 6], MandateKind::Defend),
+        (yard, MandateKind::Mine),
+    ]
+    .map(|(at, mandate)| {
+        let at = on(&fixture, at);
+        fixture
+            .place_beacon_directly(OURS, at, mandate, PRIORITY_NORMAL)
+            .expect("a Stake")
+    });
+    assert!(fixture.lay_cable_directly(OURS, post, mends), "laid");
+    unit(&mut fixture, mends, UnitKind::RepairDrone);
+    let guard = unit(&mut fixture, post, UnitKind::Raider);
+    let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+    let mut feed = Vec::new();
+    let half: i32 = 3;
+    for dy in -half..=half {
+        for dx in -half..=half {
+            if dx.abs() != half && dy.abs() != half {
+                continue;
+            }
+            let (x, y) = (yard[0] + dx, yard[1] + dy);
+            let top = runner.world().voxels().top_solid_z(x, y).expect("ground");
+            for z in (top + 1)..=(top + 8) {
+                let edit = VoxelEdit::Set {
+                    at: [x, y, z],
+                    material: Material::STONE,
+                    by: None,
+                };
+                while runner.world_mut().request_voxel_edit(edit).is_err() {
+                    play(&mut runner, 1, &mut feed);
+                }
+            }
+        }
+    }
+    play(&mut runner, 2 * A_DECISION, &mut feed);
+    runner.world_mut().know_ground_directly(OURS);
+    hurt(&mut runner, DamageTarget::Unit(guard), 5);
+    play(&mut runner, 2 * A_DECISION, &mut feed);
+    assert_eq!(runner.world().kept().refuge_of(guard.raw()), None);
 }

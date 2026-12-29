@@ -1066,3 +1066,50 @@ fn a_raider_at_its_staging_point_takes_up_a_new_writ_whole() {
     assert_eq!(told.orders, None, "it goes by all of the new writ");
     assert!(runner.world().attack().forces().is_empty());
 }
+
+/// So does one that gives the Stake another writ: the raider is on no record of the
+/// orders it had, or of blank ones (M8's `orders3`).
+#[test]
+fn a_raider_at_its_staging_point_takes_up_another_writ_whole() {
+    let mut fixture = world(LONG);
+    let [x, y] = field(&fixture);
+    let out = on(&fixture, [x, y]);
+    let [cx, cy] = column(&fixture, core(&fixture, OURS));
+    let post = attack_stake(&mut fixture, [cx + 6, cy + 6], out, &[]);
+    let settings = AttackSettings {
+        staging: Some(voxel(out)),
+        force_size: Some(2),
+        waves: 1,
+        aim: Aim::Voxel(voxel(on(&fixture, [x - 30, y]))),
+        ..AttackSettings::default()
+    };
+    assert!(fixture.set_attack(post, settings, &[]));
+    let raider = fixture
+        .field_unit(OURS, post, UnitKind::Raider, out)
+        .expect("a raider");
+    let text = concat!(
+        "{\"schema_version\":{\"major\":1},",
+        "\"meta\":{\"title\":\"anew\",\"author_kind\":\"HUMAN\"},",
+        "\"declarative\":{\"route\":[{\"label\":\"anew\",",
+        "\"interface\":{\"beacon\":{\"beacon_id\":\"b_01\"},",
+        "\"rows\":[{\"set_mandate\":{\"roe\":\"HOLD_FIRE\",\"defend\":{}}}]},",
+        "\"timeout_ms\":500000}]},",
+        "\"fallback\":{\"hold\":{\"at\":{\"safest\":{}}}},",
+        "\"kind\":\"PLAYBOOK\"}"
+    );
+    let playbook: gp::v1::Playbook = pharmakos_proto::json::decode(text).expect("a playbook");
+    let plan = Plan::compile(&playbook, &rules()).expect("it compiles");
+    let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
+    runner
+        .seal_playbook(OURS, plan)
+        .expect("a Lull takes a seal");
+    assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+    let mut feed = Vec::new();
+    while count(&feed, EventKind::RowCommitted) == 0 {
+        assert_eq!(count(&feed, EventKind::StepFailed), 0);
+        assert!(feed.len() < 10_000, "the visit commits");
+        held(&mut runner, (raider, out), 1, &mut feed);
+    }
+    assert!(runner.world().attack().forces().is_empty());
+    assert_eq!(runner.world().kept().records(), []);
+}

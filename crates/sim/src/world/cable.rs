@@ -307,6 +307,7 @@ impl World {
         if held {
             return Ok(None);
         }
+        self.check_room_for_one(beacon, meter)?;
         let near = self
             .beacons
             .row_of(ends[0])

@@ -885,7 +885,9 @@ fn rank_of(world: &World, unit: usize, kind: UnitKind, home: BeaconId) -> Option
         .zip(units.hit_points())
         .enumerate();
     for (row, ((of, homed), hp)) in rows {
-        if *of != kind.id() || *homed != home || !hp.is_alive() {
+        // One still out by orders its Stake has changed does none of its work.
+        if *of != kind.id() || *homed != home || !hp.is_alive() || world.kept_of_unit(row).is_some()
+        {
             continue;
         }
         if row == unit {

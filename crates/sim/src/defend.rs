@@ -932,12 +932,19 @@ fn fall_back(world: &mut World, unit: u32, seat: SeatId) -> bool {
     let told = world
         .touched_by(row)
         .and_then(|picture| repair_drone_for(world, (seat, picture), (here, to)));
-    let refuge = || {
-        world
-            .known_refuge(row, seat, here)
-            .map(|refuge| refuge.place)
+    // In touch it asks again on a decision tick, as it does for a drone, and goes by
+    // the answer between two.
+    let asks = world.is_decision_tick() || world.touched_by(row).is_none();
+    let refuge = |world: &mut World| {
+        let known = if asks {
+            world.known_refuge(row, seat, here)
+        } else {
+            let id = world.units().ids().get(row).copied()?;
+            world.kept().refuge_of(id)
+        };
+        known.map(|refuge| refuge.place)
     };
-    let Some(drone) = told.or_else(refuge) else {
+    let Some(drone) = told.or_else(|| refuge(world)) else {
         return false;
     };
     if crate::programs::within(here, drone, world.arrive_radius()) {

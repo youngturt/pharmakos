@@ -245,6 +245,11 @@ impl KeptTable {
         self.protected.retain(|(by, _)| *by != key);
     }
 
+    /// How many probe areas every record holds.
+    pub(crate) fn probe_count(&self) -> usize {
+        self.probes.len()
+    }
+
     /// The unit of raw id `unit` fell.
     pub(crate) fn lose(&mut self, unit: u32) {
         self.part(unit);
@@ -344,6 +349,13 @@ pub(crate) fn probes_to_keep(world: &World, beacon: BeaconId, meter: &dyn Meter)
     let Some(picture) = world.picture_of_beacon(beacon) else {
         return 0;
     };
+    // Another writ's scouts look at none, whatever a settings row wrote there.
+    let row = world.beacons().row_of(beacon);
+    if row.map(|row| world.beacons().mandates().get(row.index()))
+        != Ok(Some(&MandateKind::Survey.id()))
+    {
+        return 0;
+    }
     let units = world.units().ids().len();
     meter.rows(units);
     let any = (0..units).any(|row| {
@@ -368,7 +380,8 @@ pub(crate) fn open(world: &mut World, beacon: BeaconId, meter: &dyn Meter) -> Op
     let row = world.beacons().row_of(beacon).ok()?.index();
     let beacons = world.beacons();
     let units = world.units().ids().len();
-    meter.rows(units);
+    // The ones that hear, the ones that do not, and the ones that join.
+    meter.rows(units.saturating_mul(3));
     if !(0..units).any(|row| does_not_hear(world, row, beacon, picture)) {
         return None;
     }
@@ -394,7 +407,8 @@ pub(crate) fn open(world: &mut World, beacon: BeaconId, meter: &dyn Meter) -> Op
         if does_not_hear(world, row, beacon, picture)
             && let Some(id) = world.units().ids().get(row).copied()
         {
-            scouts |= kind_in(world, row) == Some(UnitKind::Scout);
+            scouts |=
+                kept.mandate == MandateKind::Survey && kind_in(world, row) == Some(UnitKind::Scout);
             world.kept_mut().join(id, key);
         }
     }
@@ -471,14 +485,17 @@ fn settle_one(world: &mut World, kept: &Kept, meter: &dyn Meter) {
     };
     let guard = world.defend().row_of(beacon).map(|row| read(row.settings));
     meter.rows(world.defend().protected().len());
+    // A Stake that fell is off the live list, and no guard on a record minds it.
+    let stands = |stake: &BeaconId| crate::defend::live_beacon_at(world, *stake).is_some();
     let guards = guard.is_some_and(|now| now != read(kept.guard))
         || !world
             .defend()
             .protected_by(beacon)
-            .eq(world.kept().protected_by(key));
+            .filter(stands)
+            .eq(world.kept().protected_by(key).filter(stands));
     meter.rows(world.targets().beacons().len());
-    let probes =
-        !crate::survey::probe_areas(world, Party::Stake(beacon)).eq(world.kept().probes_of(key));
+    let probes = kept.mandate == MandateKind::Survey
+        && !crate::survey::probe_areas(world, Party::Stake(beacon)).eq(world.kept().probes_of(key));
     meter.rows(world.units().ids().len());
     for row in 0..world.units().ids().len() {
         let Some(id) = world.units().ids().get(row).copied() else {
@@ -499,6 +516,7 @@ fn settle_one(world: &mut World, kept: &Kept, meter: &dyn Meter) {
         }
     }
     // Without a scout on it, nobody reads its areas.
+    meter.rows(world.units().ids().len());
     let scouts = (0..world.units().ids().len()).any(|row| {
         world.party_of(row) == Some(Party::Kept(key))
             && kind_in(world, row) == Some(UnitKind::Scout)
@@ -636,7 +654,8 @@ impl World {
     }
 
     /// The Stake of the group `holder` with a repair drone that a unit of `seat` at
-    /// `from` walks to soonest, ties to the lowest id.
+    /// `from` walks to soonest, ties to the lowest id; `None` where it knows no way to
+    /// one.
     pub(crate) fn refuge_in(
         &mut self,
         seat: SeatId,
@@ -647,24 +666,21 @@ impl World {
             let stake = BeaconId::new(id);
             world.picture_of_beacon(stake) == Some(holder) && world.repairs_at(seat, stake)
         };
-        let mut open = self
+        // Nothing to look for, and most groups have none.
+        if !self
             .living_beacons_of(seat)
-            .filter(|(id, _)| in_group(self, *id));
-        let first = open.next()?;
-        // One needs no search to choose.
-        let stake = if open.next().is_none() {
-            first.0
-        } else {
-            drop(open);
-            self.soonest_from(seat, from, |world, add| {
-                for (id, at) in world.living_beacons_of(seat) {
-                    if in_group(world, id) {
-                        add(crate::targeting::column_of(at), id);
-                    }
+            .any(|(id, _)| in_group(self, id))
+        {
+            return None;
+        }
+        // One it knows no way to is none.
+        let stake = self.soonest_from(seat, from, |world, add| {
+            for (id, at) in world.living_beacons_of(seat) {
+                if in_group(world, id) {
+                    add(crate::targeting::column_of(at), id);
                 }
-            })
-            .unwrap_or(first.0)
-        };
+            }
+        })?;
         let stake = BeaconId::new(stake);
         let place = crate::defend::live_beacon_at(self, stake)?;
         Some(Refuge { stake, place })
@@ -700,7 +716,7 @@ impl World {
 
     /// The refuge the unit in `row`, of `seat` and at `from`, knows of: in touch, its
     /// group's ([`World::hand_the_refuge`]); in the field, the one it left with, until
-    /// it sees that gone.
+    /// it sees that gone or stands there and finds no drone.
     pub(crate) fn known_refuge(
         &mut self,
         row: usize,
@@ -712,7 +728,8 @@ impl World {
             self.hand_the_refuge(row, holder);
         }
         let held = self.kept().refuge_of(unit)?;
-        if self.sees_it_gone(row, held) {
+        let there = crate::programs::within(from, held.place, self.arrive_radius());
+        if self.sees_it_gone(row, held) || (there && !self.repairs_at(seat, held.stake)) {
             self.kept_mut().set_refuge(unit, None);
             // The next one it hears of, if it stands where one is told.
             let holder = self.touched_by(row)?;
