@@ -2038,6 +2038,87 @@ mod tick {
         }
     }
 
+    /// And none where a Stake's scouts go on by the orders they left with (M8's
+    /// `orders3`): the record, who is on it, its probe areas and each scout's refuge
+    /// are written in rooms of their own, on the tick a visit gives the Stake another
+    /// writ and on the one the Stake falls.
+    #[test]
+    fn a_record_filed_for_scouts_in_the_field_allocates_nothing() {
+        use pharmakos_sim::math::quantity::Damage;
+        use pharmakos_sim::seams::MandateKind;
+        use pharmakos_sim::tables::{AreaKind, ColumnBox, PRIORITY_NORMAL, SeatId, UnitKind};
+        use pharmakos_sim::world::{DamageOrder, DamageTarget, seat_list_room_of};
+        for falls in [false, true] {
+            let rules = committed_rules();
+            let mut world = list_world(&rules);
+            let seat = SeatId::new(0);
+            let (_, [cx, cy]) = core_of(&world, 0);
+            let (_, [ox, oy]) = core_of(&world, 1);
+            let at = world.standing_point([cx + 6, cy + 6, 0]);
+            let post = world
+                .place_beacon_directly(seat, at, MandateKind::Survey, PRIORITY_NORMAL)
+                .expect("a Survey beacon");
+            world.set_scouts(post, 0);
+            let lone = ColumnBox::new([1, 1], [2, 2]).expect("a box");
+            let room = usize::try_from(seat_list_room_of(PROTECT_SEATS)).expect("a count");
+            for _ in 0..room {
+                world
+                    .add_area(post, AreaKind::Probe, at, lone)
+                    .expect("inside the room");
+            }
+            let scouts = [(); 3].map(|()| {
+                world
+                    .field_unit(seat, post, UnitKind::Scout, at)
+                    .expect("a scout")
+            });
+            world
+                .field_unit(seat, post, UnitKind::RepairDrone, at)
+                .expect("a drone");
+            let rows = vec!["{\"set_mandate\":{\"defend\":{}}}".to_owned()];
+            let playbook = visits(&[("b_01".to_owned(), rows)]);
+            let mut runner = pushing(world, &rules, &playbook);
+            for _ in 0..2 {
+                runner.step().unwrap().expect("in the Push");
+            }
+            let out = [i32::midpoint(cx, ox), i32::midpoint(cy, oy), 0];
+            let out = runner.world().standing_point(out);
+            for scout in scouts {
+                assert!(runner.world_mut().place_unit_directly(scout, out));
+            }
+            let allocated = if falls {
+                for _ in 0..LIST_LEAD {
+                    runner.step().unwrap().expect("in the Push");
+                    runner.clear_events();
+                }
+                runner
+                    .world_mut()
+                    .request_damage(DamageOrder {
+                        target: DamageTarget::Beacon(post),
+                        amount: Damage::new(1_000_000).expect("a positive amount"),
+                        by: SeatId::new(1),
+                        source: None,
+                    })
+                    .expect("the order is filed");
+                let before = allocations();
+                runner.step().unwrap().expect("in the Push");
+                allocations() - before
+            } else {
+                let window = list_window(&mut runner, 1);
+                assert_eq!((window.committed, window.failed.len()), (1, 0));
+                window.allocated
+            };
+            let kept = runner.world().kept();
+            assert_eq!(
+                (kept.records().len(), kept.members().len()),
+                (1, 3),
+                "falls: {falls}"
+            );
+            assert_eq!(kept.probes_held(seat), room);
+            assert!(kept.refuges().len() >= 3);
+            assert_eq!(allocated, 0, "falls: {falls}: allocated {allocated} times");
+        }
+    }
+
     /// The list-settings rows one seat's beacons hold at most in a
     /// [`PROTECT_SEATS`]-seat match (`world::seat_list_room_of(2)`: its
     /// [`SEAT_BEACONS`] beacon rows times the per-beacon figure, 16).

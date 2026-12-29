@@ -411,6 +411,8 @@ fn a_damaged_guard_walks_to_a_repair_drone() {
     let guard = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
     let mend_at = ground(&fixture, here, sphere() * 3, 0);
     let mender_home = beacon(&mut fixture, seat(0), mend_at, MandateKind::Build, 0);
+    // Its Stake knows of the drone.
+    assert!(fixture.lay_cable_directly(seat(0), post, mender_home));
     let drone = unit(
         &mut fixture,
         seat(0),

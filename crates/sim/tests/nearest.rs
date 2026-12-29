@@ -2635,12 +2635,13 @@ fn a_move_that_avoids_threats_goes_to_the_stake_clear_of_them() {
 }
 
 /// Rule A for a hurt unit's retreat: the Stake with a repair drone it walks to
-/// soonest.
+/// soonest, of the group whose sphere it stands in.
 #[test]
 fn a_hurt_unit_retreats_to_the_stake_it_walks_to_soonest() {
     let (mut world, choice) = walled_choice(true);
-    quiet_stake(&mut world, choice.near, MandateKind::Survey);
+    let near = quiet_stake(&mut world, choice.near, MandateKind::Survey);
     let soon = quiet_stake(&mut world, choice.soon, MandateKind::Survey);
+    assert!(world.lay_cable_directly(OURS, near, soon));
     let away = [choice.here[0], choice.here[1] - 60];
     let home = quiet_stake(&mut world, away, MandateKind::Survey);
     for at in [choice.near, choice.soon] {
@@ -2658,6 +2659,10 @@ fn a_hurt_unit_retreats_to_the_stake_it_walks_to_soonest() {
     };
     let mut runner = Runner::new(world).expect("a runner");
     runner.begin_push().expect("the Push begins");
+    // The cable is laid on the first tick, and joins the two from the next.
+    for _ in 0..2 {
+        runner.step().expect("the tick runs").expect("in the Push");
+    }
     let order = DamageOrder {
         target: DamageTarget::Unit(raider),
         amount: Damage::new((i64::from(hp(runner.world()).0) * 3) >> 2).expect("positive"),

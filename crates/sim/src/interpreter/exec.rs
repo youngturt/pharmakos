@@ -1653,6 +1653,7 @@ fn commit_row_resolved(
                 commit_row_resolved(world, row, seat, settings, bindings, slot, units, resolved)?;
                 crate::attack::all_have_heard(world, beacon, units);
             }
+            crate::kept::settle(world, beacon, units);
         }
         Row::Priority { priority } => world.set_beacon_priority(row, *priority),
         Row::KinTag { on } => world.set_beacon_kin_tag(seat, row, *on)?,
@@ -1798,6 +1799,9 @@ fn commit_row_resolved(
             // a box that cannot stand writes nothing (decisions-log item 146
             // (4)).
             walls_stand(world, seat, beacon, spec, units)?;
+            // The guards, the scouts and the drones out that do not hear go on by
+            // the orders as they stand (M8's `orders3`).
+            crate::kept::open(world, beacon, units);
             // The area lists the row names are emptied before anything is
             // written, so the rows they free are free for the Build list too:
             // the room test above counted them freed, and writing the targets
@@ -1891,6 +1895,7 @@ fn commit_row_resolved(
             if let Some(edit) = attack {
                 world.set_attack_settings(beacon, edit, aim, units);
             }
+            crate::kept::settle(world, beacon, units);
         }
     }
     Ok(())
@@ -2080,11 +2085,25 @@ where
         targets,
         protected,
         probes,
+        retreat_hp_pct,
         ..
     } = spec
     else {
         return Ok(());
     };
+    // The probe areas scouts are out by count as well, and with them the Stake's
+    // own where this row leaves some of its scouts out by those.
+    let changes = retreat_hp_pct.is_some()
+        || replaces
+            .clone()
+            .into_iter()
+            .any(|kind| kind == TargetKind::Probe);
+    let left = if changes {
+        crate::kept::probes_to_keep(world, beacon, units)
+    } else {
+        0
+    };
+    let held = world.kept().probes_held(world.seat_of_beacon(beacon));
     // A list the row is silent about writes no area; a cleared one writes
     // none either, and frees the beacon's rows through `replaces`.
     let written = |list: &Option<Vec<_>>| match list {
@@ -2093,6 +2112,7 @@ where
     };
     let areas = written(protected)
         .checked_add(written(probes))
+        .and_then(|areas| areas.checked_add(left)?.checked_add(held))
         .ok_or(StepFailure::TargetsUnwritten)?;
     let build = if targets.is_empty() {
         None

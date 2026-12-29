@@ -90,6 +90,7 @@ pub mod hash;
 pub mod holdfast;
 pub mod ids;
 pub mod interpreter;
+pub mod kept;
 pub mod knowledge;
 pub mod known;
 mod layout;

@@ -796,6 +796,12 @@ impl World {
         })
     }
 
+    /// The picture of the Stake the unit in `row` stands at, or `None` in the field.
+    pub(crate) fn touched_by(&self, row: usize) -> Option<Holder> {
+        self.stake_stood_at(row)
+            .and_then(|stake| self.picture_of_beacon(stake))
+    }
+
     /// The unit in `row` is homed to the Stake it stands at from here on.
     pub(crate) fn home_where_it_stands(&mut self, row: usize) {
         if let Some(stake) = self.stake_stood_at(row)
@@ -1105,8 +1111,10 @@ impl World {
     /// contacts its sealed plan's Attack orders name, in the plan's order: an
     /// order brings what it names (section 3.2;
     /// [`World::set_attack_settings`]). It is handed its news and the ground a
-    /// group cut off from its core learnt too ([`World::hand_the_ground`]).
+    /// group cut off from its core learnt too ([`World::hand_the_ground`]), and
+    /// where a repair drone of the group's stands ([`World::hand_the_refuge`]).
     fn hand_off(&mut self, row: usize, holder: Holder, now: u32) {
+        self.hand_the_refuge(row, holder);
         let room = crate::math::index::row(self.picture_cap(Holder::Unit(row)));
         let target = self.unit_target_asset(row);
         let mut moved = core::mem::take(&mut self.pictures.moved);
@@ -1199,6 +1207,11 @@ impl World {
         crate::attack::force_target_asset(self, party).or_else(|| match party {
             Party::Stake(home) => crate::defend::quarry_asset(self, home),
             Party::Force(_) => None,
+            Party::Kept(key) => self
+                .kept
+                .record(key)
+                .map(|kept| kept.quarry)
+                .filter(|quarry| *quarry != crate::tables::NO_QUARRY),
         })
     }
 

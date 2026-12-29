@@ -1657,6 +1657,14 @@ fn later_decisions(world: World, route: &str, ticks: u32) -> Vec<u64> {
     seen
 }
 
+/// The unit rows a commit reads each time it asks which of a Stake's units do not hear
+/// (M8's `orders3`): the ones these worlds start with, and the one made while the
+/// commander is at the Stake.
+fn unit_rows() -> u64 {
+    let world = world_at(SEED, 2, &[180_000]);
+    u64::try_from(world.units().ids().len()).unwrap() + 1
+}
+
 /// A row committing protected boxes writes each box once: one decision unit
 /// a box, at the commit (lane `dunit`, fix pass 1).
 #[test]
@@ -1682,8 +1690,13 @@ fn a_committed_row_counts_the_boxes_it_writes() {
     println!("boxes: {units:?}");
     assert_eq!(
         units,
-        vec![b_00_rows(&world_at(SEED, 2, &[180_000])) + 1, 0, 3 + 3, 1],
-        "the step's start finds b_00 and reads its one row; the walk and interface charge nothing; the commit writes its three boxes, each placed after the rows before it (0, 1 and 2 read, the protected list held none to clear); then the wait one node a decision"
+        vec![
+            b_00_rows(&world_at(SEED, 2, &[180_000])) + 1,
+            0,
+            3 + 3 + unit_rows(),
+            1
+        ],
+        "the step's start finds b_00 and reads its one row; the walk and interface charge nothing; the commit reads who of its units does not hear, then writes its three boxes, each placed after the rows before it (0, 1 and 2 read, the protected list held none to clear); then the wait one node a decision"
     );
 }
 
@@ -1771,10 +1784,10 @@ fn a_committed_protect_list_counts_the_ranking_it_reads() {
         vec![
             b_00_rows(&world_at(SEED, 2, &[180_000])) + 1,
             0,
-            pick + 2,
+            pick + 2 + 3 * unit_rows(),
             1
         ],
-        "the step's start finds b_00 and reads its row; nothing while the commander walks and interfaces; at the commit the pick, its one entry read and its one beacon written (no list held before, no target to clear); then the wait one node a decision"
+        "the step's start finds b_00 and reads its row; nothing while the commander walks and interfaces; at the commit who of its units does not hear, asked for the room, the writ and the settings, the pick, its one entry read and its one beacon written (no list held before, no target to clear); then the wait one node a decision"
     );
 }
 
