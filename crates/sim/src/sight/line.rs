@@ -76,8 +76,17 @@ pub fn clear(surface: impl Fn(i32, i32) -> i32, from: End, to: End) -> bool {
     let start = i64::from(from.height).saturating_mul(whole);
     let rise = i64::from(to.height).saturating_sub(i64::from(from.height));
     let height_at = |at: i64| start.saturating_add(rise.saturating_mul(at));
-    let hides =
-        |x: i32, y: i32, height: i64| i64::from(surface(x, y)).saturating_mul(whole) > height;
+    // Every height of the line lies between its two ends', so ground no higher
+    // than the lower hides nothing and ground above the higher hides it: only
+    // what stands between them needs the line's height there.
+    let (low, high) = (
+        i32::from(from.height.min(to.height)),
+        i32::from(from.height.max(to.height)),
+    );
+    let hides = |x: i32, y: i32, at: i64| {
+        let top = surface(x, y);
+        top > low && (top > high || i64::from(top).saturating_mul(whole) > height_at(at))
+    };
 
     let mut next_x = if along > 0 { deep } else { NEVER };
     let mut next_y = if across > 0 { wide } else { NEVER };
@@ -88,17 +97,17 @@ pub fn clear(surface: impl Fn(i32, i32) -> i32, from: End, to: End) -> bool {
         let leaves = next_x.min(next_y);
         // The line is straight, so it is lowest over a column where it enters
         // or where it leaves.
-        if (x, y) != (x0, y0) && hides(x, y, height_at(entered).min(height_at(leaves))) {
+        let lowest = if rise < 0 { leaves } else { entered };
+        if (x, y) != (x0, y0) && hides(x, y, lowest) {
             return false;
         }
         let (over_x, over_y) = (next_x == leaves, next_y == leaves);
-        if over_x && over_y {
-            let height = height_at(leaves);
-            if hides(x.saturating_add(step_x), y, height)
-                && hides(x, y.saturating_add(step_y), height)
-            {
-                return false;
-            }
+        if over_x
+            && over_y
+            && hides(x.saturating_add(step_x), y, leaves)
+            && hides(x, y.saturating_add(step_y), leaves)
+        {
+            return false;
         }
         if over_x {
             x = x.saturating_add(step_x);

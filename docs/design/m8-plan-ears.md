@@ -163,9 +163,12 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
     functions, one public type for each quantity (AGENTS.md section 4.1). It takes the map's size as an
     argument and refuses, typed, a map it cannot cut into 16 by 16 whole squares. Gain takes the
     aerial's shape and direction; step A passes 1.
-  - The line is `sight::line::clear` (`crates/sim/src/sight/line.rs`), unchanged. It is asked **last**,
+  - The line is `sight::line::clear` (`crates/sim/src/sight/line.rs`), its answers unchanged (built: it
+    no longer works out the line's height over ground that no height of it could change, which took a
+    third off the longest lines). It is asked **last**,
     and only where the answer can change: not when the sound would go unheard even over open
-    ground. Every other pair needs its line, since ground between always lowers the strength told.
+    ground, nor when it is so near that it is plain even with ground between. Every other pair needs
+    its line.
   - The bench, a hand-run ignored test on the pattern of `crates/bench/src/sensing.rs`, prints counted
     pairs, lines and columns, then time.
 - **Does not build:** a table, a rule row, a caller in the tick.
@@ -186,6 +189,17 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   is built on it. The lane then tries, in order: fewer ears (one for each holder in every four squares),
   a longer round, and a shorter reach, the last of which is the owner's row. P7 is reported, not gated;
   the gate is step B's, when a Mast covers something, with its written fallback.
+- **Measured** (built; development figures on the owner's machine, P3's three seeds). The limits allow
+  more units than the table above says: 312 in a match of three seats, so 354 ears. At that ceiling,
+  17,500 lines of 1.1 to 1.4 million columns: 5.8 to 6.4 ms on one tick, and the dearest tick 1.18 to
+  1.30 ms in a round of five, over the bar. Fewer ears could not bring it under: one ear for each holder
+  in every four squares thins only a holder's own, and at the ceiling 312 of the 354 are units, each a
+  holder. **So the round is ten ticks**, half a second: 0.62 to 0.65 ms (**decided**, by the rule above).
+  The gate's heaviest round found 6 squares firing and 325 ears: 352 lines, 0.35 ms on one tick and
+  0.04 ms on the dearest of ten. Without gathering, 12.9 ms on one tick. A patch from one listener is
+  13.5 squares when faint, 7.5 when clear and 5.3 when plain, its own among them. P7 whole is 1.24 to
+  1.38 ms, over its bar, and one Mast raised at most 0.013 ms: step B rebuilds one Mast at a time, or
+  takes its written fallback.
 - **Acceptance:** `strength_is_exact_at_each_ring` (one raw unit either side);
   `ground_between_halves_the_reach`; `the_sum_is_the_same_from_both_ends`;
   `the_true_square_is_always_in_the_patch` (every square, every strength, a grid of listeners);
@@ -219,8 +233,9 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
     a dark Stake's sphere still sees (`sight.rs:734`), and it does **not** hear, since hearing is a set
     with power. A structure has no ear. One ear for each holder in each square: its Stake first, else
     its lowest unit id. The rest would hear the same thing.
-  - **The round.** Each holder listens over a round of five ticks, the decision interval: each ear on the
-    tick its row gives, hearing every sound of the five ticks before it, so each is heard exactly once.
+  - **The round.** Each holder listens over a round of ten ticks, half a second (`ears0` measured five and
+    was over its bar): each ear on the tick its row gives, hearing every sound of the ten ticks before it,
+    so each is heard exactly once.
     The crosses are made in one pass as the round closes, and no reader sees a row before then;
     what the round has gathered so far is state, hashed and saved with the holder's rows.
   - **The heard table**, named `ears`, since `World::heard` is taken (`crates/sim/src/known.rs`).
@@ -263,7 +278,7 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
     two enemies, several squares at once, and the listener's rows and its feed are byte-identical;
   - `every_gun_sounds_the_same`: Sentry, mortar and raider in one square, one row;
   - `a_seat_out_of_touch_hears_its_own_raid`, and `a_gun_in_touch_is_left_out`, the second with a gun on
-    a five-tick cooldown on each of the five rounds;
+    a ten-tick cooldown on each of the round's ten ticks;
   - `a_scout_home_does_not_report_our_own_guns`, one with a gun that has since died;
   - `merging_is_the_same_in_every_order`; `rows_that_share_no_square_are_refused`;
   - `the_dearest_tick_is_within_the_bar`, as counted work;
@@ -405,7 +420,7 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
 
     It is true only when **every** square of a patch the commander holds has its middle within the
     radius: surely near, not perhaps near. A broad patch over the commander's head does not set it off.
-    "Now" means heard within the last round of five ticks, since a holder listens once a round.
+    "Now" means heard within the last round of ten ticks, since a holder listens once a round.
     It reads the commander's own picture, and at a Stake that Stake's too, as the other knowledge
     predicates do (`crates/sim/src/interpreter/cond.rs:506`).
   - **The Defend setting**, `DefendSettings` field 7 (held, `playbook.proto:2482`): "a guard goes to look

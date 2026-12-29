@@ -1,0 +1,117 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What M8's ears will cost ([`pharmakos_bench::air`] says what each figure
+//! is).
+//!
+//! `the_air_figures` is a check run by hand, never a step and never an alarm,
+//! in a release build on an idle machine:
+//!
+//! ```sh
+//! cargo test --release --locked -p pharmakos-bench --test air -- --ignored --nocapture \
+//!     --exact the_air_figures
+//! ```
+
+use pharmakos_bench::air::{
+    self, Listened, MASTS, SHOTS, STAKES, UNITS, coverage_line, listened_line,
+};
+use pharmakos_bench::p3::P3_SEEDS;
+use pharmakos_bench::quick::committed_rules;
+use pharmakos_bench::workspace_root;
+use pharmakos_sim::runner::MatchSettings;
+use pharmakos_sim::world::{World, WorldConfig};
+
+/// The gate's segment.
+const SEGMENT_MS: i32 = 480_000;
+
+#[test]
+#[ignore = "sizing figures for M8, run by hand (--release --ignored --exact)"]
+fn the_air_figures() {
+    let root = workspace_root();
+    println!();
+    println!(
+        "sizing figures that certify nothing, on {}",
+        std::env::consts::OS
+    );
+    for seed in P3_SEEDS {
+        for load in air::ceiling(&root, seed).expect("the ceiling") {
+            println!("{seed:#018x}, {}", listened_line(&load));
+        }
+    }
+    let shots = air::ungathered(&root, P3_SEEDS[0]).expect("the shots");
+    println!("{}", listened_line(&shots));
+    for seed in P3_SEEDS {
+        println!(
+            "{}",
+            coverage_line(&air::coverage(&root, seed).expect("P7"))
+        );
+    }
+    let (load, lines) = air::gate_load(&root, P3_SEEDS[0], SEGMENT_MS).expect("the segment");
+    println!("{}; {lines} lines over the segment", listened_line(&load));
+}
+
+/// Every figure is of something, and the ceiling is as heavy as its name says.
+#[test]
+fn a_short_air_run_measures_every_figure() {
+    let root = workspace_root();
+    let seed = P3_SEEDS[0];
+    let sound = |load: &Listened| {
+        let counts = load.counts;
+        assert!(
+            counts.lines > 0 && counts.columns > counts.lines,
+            "{load:?}"
+        );
+        assert!(counts.rows > 0 && counts.tight <= counts.rows, "{load:?}");
+        assert!(
+            load.together_ns > 0 && !load.dearest_ns.contains(&0),
+            "{load:?}"
+        );
+        assert!(listened_line(load).starts_with(&load.what));
+    };
+    let [ground, open] = air::ceiling(&root, seed).expect("the ceiling");
+    for load in [&ground, &open] {
+        sound(load);
+        assert_eq!((load.ears, load.sounds), (STAKES + UNITS, 256));
+        assert_eq!(load.counts.pairs, 354 * 256);
+    }
+    // A fifth of the map is in a gun's reach of every ear, and so asks a line.
+    assert!(ground.counts.lines > 16_000, "{ground:?}");
+    assert_eq!(ground.counts.lines, open.counts.lines);
+    assert!(open.counts.columns > ground.counts.columns, "{open:?}");
+    let shots = air::ungathered(&root, seed).expect("the shots");
+    assert!(shots.counts.lines > 2 * ground.counts.lines, "{shots:?}");
+
+    // The ceiling is an ordinary match's own.
+    let limits = [2, 3].map(|seats| {
+        let world = World::new(&WorldConfig {
+            match_seed: seed,
+            seats,
+            rules: committed_rules(&root).expect("the rules"),
+            match_settings: MatchSettings {
+                segment_lengths_ms: vec![SEGMENT_MS],
+                round_limit: 1,
+                first_round: None,
+            },
+        })
+        .expect("a world");
+        let units = usize::try_from(world.unit_limit()).expect("small");
+        (units, world.shot_room())
+    });
+    assert_eq!(limits.into_iter().max(), Some((UNITS, SHOTS)));
+
+    let covered = air::coverage(&root, seed).expect("P7");
+    assert_eq!(covered.pairs, u64::try_from(MASTS * STAKES).expect("small"));
+    assert!(
+        covered.covered > 0 && covered.covered < covered.pairs,
+        "{covered:?}"
+    );
+    assert!(
+        covered.one_lines > 0 && covered.one_lines <= 42,
+        "{covered:?}"
+    );
+    assert!(coverage_line(&covered).starts_with("P7 on"));
+
+    let (gate, lines) = air::gate_load(&root, seed, 60_000).expect("the segment");
+    sound(&gate);
+    assert!(lines >= gate.counts.lines);
+}

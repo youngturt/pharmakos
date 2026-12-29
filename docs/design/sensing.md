@@ -73,6 +73,12 @@ do not. The form is decided.*
   asked only about ground that stands otherwise than its seat believes, and the seats take turns at it,
   each on its own tick between two decisions;
   and whether a seat has ever seen a cell (16 columns square) is one line, to its middle.
+- **What hearing costs** (measured by M8's `ears0`, before anything hears; the sum is
+  `docs/design/signals.md`'s, section 3, in `crates/sim/src/air.rs`). A sound asks a line only where
+  ground between would change what is heard. At the most a match allows, 354 ears and a gun firing in
+  every one of the map's 256 squares, one tick that asked for all of it would cost 6 ms, so shots are
+  gathered into squares and the ears take turns over a round of ten ticks: 0.65 ms on the dearest. The
+  gate's heaviest round costs 0.04 ms there.
 
 ## 3. Who knows what
 
