@@ -158,6 +158,10 @@ const VFY6_CODES: [&str; 5] = ["E0209", "E0210", "E0420", "E0421", "E0506"];
 /// `W0722` and `W0723` against [`armed_snapshot`].
 const SENSE2A_CODES: [&str; 3] = ["W0721", "W0722", "W0723"];
 
+/// M8's `rumour0` code: the ten thousand runs reach it on a raid that names
+/// `e_04` or seat 1's commander, which [`scope_seen`] holds only by rumour.
+const RUMOUR0_CODE: &str = "W0724";
+
 /// The size the padded runs reach past: twice the committed budget, the most
 /// a later stage can choose (S3's plan, E24: never above 256), so the ten
 /// thousand cover any budget `tune3` sets.
@@ -1481,8 +1485,8 @@ fn commissioned_scope() -> Scope {
 }
 
 /// The fuzz scope with `e_01` and `e_02` seen `first` and `second` ms ago,
-/// and `e_03` and `e_04` past the window, or, given `None`, with no enemy
-/// beacon remembered.
+/// and `e_03` and `e_04` past the window, `e_04` only by rumour, or, given
+/// `None`, with no enemy beacon remembered.
 fn scope_seen(beacons: Option<(u32, u32)>) -> Scope {
     let scope = Scope::new(
         SeatId::new(0),
@@ -1522,7 +1526,9 @@ fn scope_seen(beacons: Option<(u32, u32)>) -> Scope {
                 Sighted::Beacon("e_03".to_owned()),
                 WINDOW.saturating_add(1),
             ))
-            .with_sighting(seen(Sighted::Beacon("e_04".to_owned()), u32::MAX)),
+            .with_sighting(seen(Sighted::Beacon("e_04".to_owned()), u32::MAX))
+            .with_unconfirmed(&Sighted::Beacon("e_04".to_owned()))
+            .unwrap_or_else(|error| panic!("the look just set is the view's: {error}")),
         None => scope,
     };
     scope
@@ -1532,6 +1538,8 @@ fn scope_seen(beacons: Option<(u32, u32)>) -> Scope {
             WINDOW.saturating_add(1),
         ))
         .with_sighting(seen(Sighted::Commander(SeatId::new(2)), u32::MAX))
+        .with_unconfirmed(&Sighted::Commander(SeatId::new(1)))
+        .unwrap_or_else(|error| panic!("the look just set is the view's: {error}"))
         .with_feature(feature(
             "vent_150_25",
             FeatureKind::Vent,
@@ -2620,6 +2628,7 @@ fn ten_thousand_playbooks_come_back_as_reports() {
     let mut s3: Vec<String> = Vec::new();
     let mut vfy6: Vec<String> = Vec::new();
     let mut sense2a: Vec<String> = Vec::new();
+    let mut rumoured = false;
     let mut applied: u32 = 0;
     let mut past: u32 = 0;
     let window = pharmakos_verifier::Limits::from_rules(&rules)
@@ -2651,6 +2660,7 @@ fn ten_thousand_playbooks_come_back_as_reports() {
         past = past.saturating_add(u32::from(report.size_units >= PADDED_PAST));
         for diagnostic in report.diagnostics {
             let code = diagnostic.code;
+            rumoured |= code == RUMOUR0_CODE;
             let list = if ["W0704", "W0705", "W0706"].contains(&code.as_str()) {
                 &mut lints
             } else if [
@@ -2715,6 +2725,8 @@ fn ten_thousand_playbooks_come_back_as_reports() {
     // And M7's `sense2a` three.
     sense2a.sort();
     assert_eq!(sense2a, SENSE2A_CODES, "the sense2a codes the run reached");
+    // And M8's `rumour0` one.
+    assert!(rumoured, "no generated raid named a target only rumoured");
     // Sizes at and past any budget a later stage can choose.
     assert!(
         past > 0,

@@ -1285,7 +1285,7 @@ gp.v1.TamperRow.Act
 
 ## Diagnostics
 
-167 codes. A code is language-neutral, append-only and never
+168 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1921,6 +1921,10 @@ W0722  WARNING  schedule, conflicts and staleness  raised at: lint
 W0723  WARNING  schedule, conflicts and staleness  raised at: lint
   {wall} stands at or above the eye of {gun}, and may hide what is behind it from there{more}.
   A gun looks from its own eye, and a wall as high as the eye hides what lies behind it. Build the wall lower, or put the gun on higher ground or in front of the wall.
+
+W0724  WARNING  schedule, conflicts and staleness  raised at: semantics
+  your seat's only word of {target} is a rumour: unconfirmed, with no confirmed look beside it. Being unconfirmed refuses nothing by itself, but the word may be wrong, and the raid may find nothing there.
+  What a Stake below Vouched, or one in doubt, tells you is unconfirmed. Send a scout or your commander to look first: what a unit sees for itself is confirmed.
 
 I0001  INFO  information  raised at: estimate
   the route is at least {found} ms of walking, between the places it names.

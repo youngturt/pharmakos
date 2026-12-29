@@ -24,10 +24,10 @@
       "beginner": "Unless you learn of one before this step starts, it finds nothing and fails."
     }
   ],
-  "report_hash": "0QzGDhcpBNw=",
+  "report_hash": "7SCA2oaBMQg=",
   "rules_hash": "LNIB4mNKtGw=",
   "plan_fingerprint": "/X+tSarcWeo=",
-  "verifier_version": "0.1.0-s4.22",
+  "verifier_version": "0.1.0-s4.23",
   "size_units": 1,
   "size_budget": 128
 }
