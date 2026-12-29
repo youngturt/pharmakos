@@ -29,7 +29,7 @@ Then the thaw.
 
 I do not know how to tell anyone who was not in those dales what the thaw was that year. Nothing had been let down all winter, because every gate was shut on a key, and it came at once. You could not hear yourself in Aske for water. Every beck was in the road. And each of our gates was a shut gate, with the water behind it coming up the face of the dam towards the lip.
 
-A lad from Hagg Top came down to Ada's gate in the second week of it, with a slate and a pair of pliers. The woman who walked had taught him. Ada let him put his arm in. He took a wire off, and told the gate to go on sight, and asked her to take her key out. She stood some time. Then she did. And the gate she had held shut for sixty-eight days opened itself a hand's breadth and let the water down the dale a little at a time, as much as the beck would bear, and went on doing it. It took an hour over what she could not have done in a year.
+A lad from Hagg Top came down to Ada's gate in the second week of it, with a slate and a pair of pliers. The woman who walked had taught him. Ada let him put his arm in. He took a wire off, and asked her to take her key out. She stood some time. Then she did. He told the gate to go on sight, and the gate she had held shut for sixty-eight days opened itself a hand's breadth and let the water down the dale a little at a time, as much as the beck would bear, and went on doing it. It took an hour over what she could not have done in a year.
 
 She watched it. She said it was right. She did not like it, and she did not say she did.
 
@@ -45,7 +45,7 @@ We went up to Hagg Top first. I waited at the wall. There was a set in there wit
 
 That was how you followed her. Where she had been, the wire was off and a slate hung by the set. At every station by then there were two papers pinned by the stove, the Register's sheet and our ration list, and most people had signed both.
 
-On the fourth day we passed under Cray. Cray gate was one of ours: Annie Dodd, eleven weeks on her chain, and a village of four hundred below the dam. The water was an arm's length under the lip. A walker had come to her with a slate the week before and she had sent him off. I had carried her that word myself: nobody touches a port but on Mr Thackray's say. Machines on their own sight, after what machines had done. Annie asked Ada whether she had done right. Ada looked at the lip a good while. Then she said you did not take your hand off because a stranger asked nicely. Annie cried, she was so glad to have it from her.
+On the fourth day we passed under Cray. Cray gate was one of ours: Annie Dodd, on her chain since the autumn, and a village of four hundred below the dam. The water was an arm's length under the lip. A walker had come to her with a slate the week before and she had sent him off. I had carried her that word myself: nobody touches a port but on Mr Thackray's say. Machines on their own sight, after what machines had done. Annie asked Ada whether she had done right. Ada looked at the lip a good while. Then she said you did not take your hand off because a stranger asked nicely. Annie cried, she was so glad to have it from her.
 
 We came up with the Isle woman at Tan Rigg on the ninth day. There is not much to tell. She was thin, and had a cough, and was showing a keeper's wife how to hang a slate. Ada said who she was, and that the key-holders at Aske wished to speak with her, and that she would not be hurt.
 
@@ -79,7 +79,7 @@ I saw them go, about eleven, by the bakehouse yard. I said nothing. I should lik
 
 At one he came and asked me straight where they were, and I had never once not answered him. He did not raise his voice. He sent Joss and two others up to Cray, and me to carry the lamp, to see that the Isle woman was kept from that port and that nobody was hurt.
 
-It is seven miles, and they had two hours of us. When we came over the dam Ada Kell was on her knees at the gate housing with her right arm in it to the shoulder. The woman's pliers have red handles; I could see that Ada had them. Annie stood at her key with both hands on it, as she should. The oldest rule a fitter has is that a key stays in while an arm is in, and Ada had asked her for nothing else. She had told Annie to hold, four days before, and she did not take it back. She only said, arm in, Annie. The Isle woman was at the port. The water was at the lip, and going over in one place as smooth as a sheet.
+It is seven miles, and they had two hours of us. When we came over the dam Ada Kell was on her knees at the gate housing with her right arm in it to the shoulder. The woman's pliers have red handles; I could see that Ada had them. Annie stood at her key with both hands on it, as she should. The oldest rule a fitter has is that a key stays in while an arm is in, and Ada had asked her for nothing else. She had told Annie to hold, a week before, and she did not take it back. She only said, arm in, Annie. The Isle woman was at the port. The water was at the lip, and going over in one place as smooth as a sheet.
 
 Joss saw a stranger at the port, as he had been told he would. He went to get between, and Annie held on, and he was a big lad, and he took her off her feet with the chain in her fist.
 
@@ -109,13 +109,13 @@ My mother died in the bed over the bakery, warm, at eighty-four. I do not know w
 
 ## Author's notes
 
-**Hidden truth.** Thackray knew the date the heat main would shut and had a rested fitter in his kitchen. He let a Register town freeze so that it would learn to need him. "Say we won't hurt her" was an instruction to his carrier; Ada made it a promise by writing it down. He keeps gates wired and keyed because on sight nobody needs a key. He never wanted the gates spilled by voice; he wanted the voice. He touches nobody and writes nothing. He ends stronger: on sight becomes his policy, Ada his saint, her key his relic. He is never found out in his lifetime (ruled: decisions-log item 397 (1)). Nell came partly because a fitter came for her, as her sister had not. Wyn could have shouted in time.
+**Hidden truth.** Thackray knew the date the heat main would shut and had a rested fitter in his kitchen. He let a Register town freeze so that it would learn to need him. "Say we won't hurt her" was an instruction to his carrier; Ada made it a promise by writing it down. He keeps gates wired and keyed because on sight nobody needs a key. He never wanted the gates spilled by voice; he wanted the voice. He strikes nobody and writes nothing. He ends stronger: on sight becomes his policy, Ada his saint, her key his relic. He is never found out in his lifetime (ruled: decisions-log item 397 (1)). Nell came partly because a fitter came for her, as her sister had not. Wyn could have shouted in time.
 
 **Settled, proposed, invented.** *Settled:* the two earlier stories. *Settled since, with `signals.md` (item 396):* slates, the wire and the limb. *Invented:* Thackray, Wyn, Ada Kell, Annie Dodd, Joss Batey, Peg Hird; Aske's ration list; Cray; "arm in"; a taken key hung on a wall, a seed for why a press key now dies with its bearer.
 
 **Who saw and said nothing.** Wyn, three times: the word "say", Peg in the kitchen, the arm. Peg Hird, who bided. The doctor and Joss at the table. Annie, who took an order for a kindness. Wyn's one useful silence, in the yard, lasted two hours.
 
-**Deliberate disagreements.** Top believed nobody could have reached the valve house; a fitter could. Top says they carried soup to her; Skelbeck stopped after the burying, and Aske took it over. Thackray says fourteen died; it was eleven.
+**Deliberate disagreements.** Mrs Garth spoke of the dale's one fitter; there was another, at Aske. She says they carried soup to her: true that night, but it fell off after the burying, and Aske took it over. Thackray says fourteen died; it was eleven.
 
 **What each shows about commanders.** *Ada:* a word is hers once her hand has written it. She holds when nobody is looking, and the same constancy locked Annie's gate; she pays for both and will not have it told prettily. *Thackray:* every skill of a commander but presence. He sends words, stays away, and lets the thing itself do the harm. The measure for later commanders: who is standing where the cost lands.
 

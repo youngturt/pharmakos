@@ -13,7 +13,7 @@ Half a day below the town, down the dry river, was a ford where some people kept
 
 The tallyman knew what a notch was. He had cut three hundred of them. He took the boots, and that night he filled a notch with wax.
 
-That was the first year. The second year the man from the ford came up with nothing under his arm and asked for a second night in the week, and got it for nothing, because by then they had him. It went on so. I tell you now, so that you need not wonder about it later.
+That was the first year. The second year the man from the ford came up with nothing under his arm and asked for a second notch, and got it for nothing, because by then they had him. It went on so. I tell you now, so that you need not wonder about it later.
 
 The first summer the water did not go round. It was a dipper short. You would think a dipper nothing. But every house knew that its own count was honest, so every house knew that some other house's was not. By midsummer people were sitting up at night to watch the cistern, and watching each other watch. Two sisters stopped speaking. A man marked his dipper with a file. It was a bad time and getting worse, and at last the whole street came to the tallyman's kitchen and asked him.
 
@@ -38,19 +38,19 @@ The first year it was Hale the carter.
 
 They were good to him. I would not have you think otherwise. It was no fault of his, and everybody said so; he had only been one too many all his life and never known it. They gave him seven days. He had the seat by the door and the first dipper every morning, and people who had not spoken to him in years brought eggs and sat with him. On the seventh day the whole street walked him to the gate, and wept, and meant it. At the gate the tallyman put a coat on him, a good one, from behind, so that he should not have to see whose hands. Then Hale went down the dry river, because there was nowhere else to go, and came to the ford. They had water for him there. It was a dipper a day.
 
-That night, in the town, the water went round. Nobody sat up. The two sisters made it up. People said afterwards that it was the best autumn they remembered. You could feel it in the street, they said: everyone who was left was ours. Each of them had stood in the line while the rhyme went by, and it had gone by.
+That night, in the town, the water went round. Nobody sat up. The two sisters made it up. People said afterwards that it was the best autumn they remembered. You could feel it in the street, they said: everyone who was left was ours. Each of them had stood in the line while the rhyme was said, and it had not stopped at them.
 
 The next summer the water was a dipper short.
 
 They knew what to do by then. The second year it was a girl of nine who kept geese. The third year it was the smith, and they were a long while without one. It became a day in the year, with its own bread. The children went on playing it.
 
-Now a rhyme has sixteen beats, and a street is as long as it is, and anyone can count sixteen down a line of doors. People did, in the spring, on their fingers, under the table. When a baby was born at the top of the street, the whole street below it did the sum again. So most years they knew by seed-time whose year it was. They said nothing, and they were very kind to that house.
+Now a rhyme has sixteen beats, and a street is as long as it is, and anyone can count sixteen down a line of heads. People did, in the spring, on their fingers, under the table. When a baby was born at the top of the street, the whole street below it did the sum again. So most years they knew by seed-time whose year it was. They said nothing, and they were very kind to that house.
 
 The fifteen heads nearest the tallyman's left hand were never in any danger. They were the ones who said most often that it was fair.
 
 The tallyman could count better than any of them. He knew by midwinter, and he was the kindest of all.
 
-The ninth year the sum came out at his sister's boy. That spring the tallyman found the lad a place as shepherd on the far hill, a good place, so there was one fewer standing in the street at midsummer, and *one* fell on the widow Marrin, next door down. He put the coat on her at the gate as he had on the others, and he was seen to weep.
+The ninth year the sum came out at his sister's boy. That spring the tallyman found the lad a place as shepherd on the far hill, a good place, with his dipper sent up to him, so there was one fewer standing in the street at midsummer, and *one* fell on the widow Marrin, next door down. He put the coat on her at the gate as he had on the others, and he was seen to weep.
 
 It went on a great many years. I have heard that the ford is a fair-sized town now. They have a cistern of their own down there, and a pole. They brought the rhyme with them. It was the one thing every one of them knew.
 
@@ -64,9 +64,9 @@ I have heard this told in two countries that are not on speaking terms. The rhym
 
 **What it is an allegory of.** A common thing sold by someone close, and the sale hidden by teaching the town that it has one too many. The crowd chooses by a rule with no reason in it because every reason has a defender. The relief is twofold: nobody is a thief any more, and each person has been passed over. What they get lasts a year. The thing sold is never named beyond "a notch". The seller and the scapegoat are bound by arithmetic: each notch he sells makes the one over, and the one over goes to drink the water that was sold.
 
-**How each side reads it.** The Line: the tallyman is the count itself, one man doing sums over people's heads; put your own thumb on the pole. The Quorum: the tallyman is the lone keeper nobody checked; had every hand counted the pole, it could not have happened. Both readings are sound. Neither side asks who in its own street stands in the first fifteen doors.
+**How each side reads it.** The Line: the tallyman is the count itself, one man doing sums over people's heads; put your own thumb on the pole. The Quorum: the tallyman is the lone keeper nobody checked; had every hand counted the pole, it could not have happened. Both readings are sound. Neither side asks who in its own street stands in the first fifteen places.
 
-**What it says without saying.** *Nell:* fed and honoured, walked to the gate, a coat put on from behind. *Thackray:* kind to next year's house, hands clean because the rhyme does it, buried well. *Wyn:* the people doing the sum under the table. *Ada:* absent. Nobody in the tale counts the pole or refuses to stand in the line. That gap is her shape.
+**What it says without saying.** *Nell:* fed and honoured, walked to the gate, a coat put on from behind. *Thackray:* kind to next year's house, hands clean because the rhyme does it, buried well. *Wyn:* the people doing the sum under the table. *Ada:* absent. Nobody but the tallyman counts the pole, and nobody refuses to stand in the line. That gap is her shape.
 
 **Settled and invented.** Nothing settled is touched. The tale is invented entire: grown up after the Overwrite, told as if older, at tables and to children; the rhyme is theirs to play.
 
@@ -75,7 +75,7 @@ I have heard this told in two countries that are not on speaking terms. The rhym
 - "One over", said drily when a tally will not balance.
 - "Count the pole", on a banner or a wall.
 - A commander at a key-core: "My own thumb on the notch."
-- An insult for the comfortable: "a fifteenth-door man".
+- An insult for the comfortable: "a fifteenth man".
 - Scratched under a Register sheet: "Whose left hand?"
 
 **Next scene, with Marian Orde in mind.** She keeps the Register's order of business, which is to say she decides where the count begins. A dale comes to ask, politely, that this year it begin at the other end of the street. She is gracious, she minutes the request in full, and she knows the tale better than they do.

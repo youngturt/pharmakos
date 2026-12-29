@@ -125,5 +125,5 @@ Nobody has carried the step up. Put the hood back when you go.
 - She leaves a walker behind her.
 
 **Next scenes.**
-1. *The fitter from the gate.* Six days with a hand on a key, then a spring spent following Nell north for the key-holders at Aske. What "we won't hurt her" turns out to mean, and whether she delivers her.
+1. *The fitter from the gate.* Written: `the-gate.md`.
 2. *The step.* A generation on, a Keybearer walks up to Hagg Top carrying the step by hand. Top must choose whether it wants the air back, and under whose banner.
