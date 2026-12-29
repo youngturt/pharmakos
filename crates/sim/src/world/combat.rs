@@ -3430,7 +3430,8 @@ impl World {
 
     /// Whether `hp` of a `kind` homed to `home` is below the home's retreat
     /// threshold: `hp * 100 < pct * max`, in integers. A threshold of zero
-    /// never retreats, and a home since freed has none.
+    /// never retreats, and a home since freed has none. A raider's is the one its
+    /// force goes by, as its `roe` is ([`crate::attack::AttackRow::orders`]).
     pub(crate) fn below_retreat(&self, kind: UnitKind, hp: Hp, home: BeaconId) -> bool {
         let Ok(row) = self.beacons.row_of(home) else {
             return false;
@@ -3438,12 +3439,17 @@ impl World {
         let Some(common) = self.beacons.commons().get(row.index()) else {
             return false;
         };
-        if common.retreat_hp_pct == 0 {
+        let held = common.retreat_hp_pct;
+        let raid = self
+            .attack
+            .row_of(home)
+            .filter(|_| kind == UnitKind::Raider);
+        let pct = raid.map_or(held, |raid| raid.force_retreat(held));
+        if pct == 0 {
             return false;
         }
         let max = i64::from(self.unit_max_hp(kind).raw());
-        i64::from(hp.raw()).saturating_mul(100)
-            < i64::from(common.retreat_hp_pct).saturating_mul(max)
+        i64::from(hp.raw()).saturating_mul(100) < i64::from(pct).saturating_mul(max)
     }
 
     /// Where a unit of `seat` at `from` retreats to (decision 4): the own live
@@ -3588,10 +3594,32 @@ impl World {
             DamageTarget::Beacon(_) => None,
         };
         let in_touch = crate::sight::speaks_for(holder, seat);
+        // Before the fall is told: whoever hears of it then tells the Stake.
+        if let (DamageTarget::Unit(_), Ok(asset)) = (target, asset) {
+            self.note_the_last_raider(index, asset);
+        }
         self.note_fallen(seat, asset, kind_id, at, (holder, in_touch));
         let salvage = crate::economy::percent_of(cost, self.rules.combat().salvage_percent);
         if salvage.raw() > 0 {
             self.leave_wreck(at, salvage);
+        }
+    }
+
+    /// The unit in `row`, `asset`, fell. Where it was the last raider of its
+    /// Stake's force, the Stake takes the force to be out until it hears of it
+    /// ([`crate::attack::AttackRow::unheard`]).
+    fn note_the_last_raider(&mut self, row: usize, asset: AssetId) {
+        if self.units.kinds().get(row) != Some(&UnitKind::Raider.id()) {
+            return;
+        }
+        let Some(home) = self.units.homes().get(row).copied() else {
+            return;
+        };
+        if crate::defend::homed(self, home, UnitKind::Raider)
+            .next()
+            .is_none()
+        {
+            self.attack.lose_the_last(home, asset);
         }
     }
 

@@ -278,9 +278,11 @@ impl Mandate for Attack {
             return Some(repair);
         }
         // Raiders on the work in hand (decision 13's reading): the force the
-        // launch waits on, fielded while it gathers.
+        // launch waits on, fielded while it gathers. By what the Stake has heard
+        // of it: one that has not heard its force is lost fields nobody for it
+        // (M8's `orders1`; `docs/design/sensing.md`, section 4.1).
         let row = world.attack().row_of(beacon)?;
-        if row.phase != crate::attack::Phase::Gathering {
+        if row.believed != crate::attack::Phase::Gathering {
             return None;
         }
         let wanted = row.settings.wanted_force();

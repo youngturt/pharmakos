@@ -185,7 +185,8 @@ impl World {
     /// winning; a hand at a Stake whose own group learns of it puts that Stake
     /// in doubt, unless the Stake was scanned since; and the seat is told what
     /// it did not know. News of a Stake that has fallen, or of a cut mended
-    /// since, is nothing.
+    /// since, is nothing. News of the fall of the last raider of a force reaches
+    /// the Stakes of `holder` that sent it ([`World::hear_of_the_loss`]).
     pub(super) fn learn(&mut self, holder: Holder, news: News, how: How) {
         let stands = match news.kind {
             NewsKind::HandSeen => self.stake_of(&news).is_some(),
@@ -210,8 +211,25 @@ impl World {
         match news.kind {
             NewsKind::HandSeen => self.learn_hand(holder, news, how, wrote),
             NewsKind::CableCut => self.tell_news(EventKind::CutFound, holder, news, how, wrote),
-            NewsKind::Lost => self.tell_news(EventKind::LossReported, holder, news, how, wrote),
+            NewsKind::Lost => {
+                self.hear_of_the_loss(holder, news.subject);
+                self.tell_news(EventKind::LossReported, holder, news, how, wrote);
+            }
         }
+    }
+
+    /// Each Attack Stake that goes by `holder`'s picture and waits for a force
+    /// whose last raider was `subject` has heard that it fell
+    /// ([`crate::attack::AttackRow::unheard`]; M8's `orders1`).
+    fn hear_of_the_loss(&mut self, holder: Holder, subject: u32) {
+        if !self.attack.is_unheard(subject) {
+            return;
+        }
+        let mut attack = core::mem::take(&mut self.attack);
+        attack.tell_the_loss(subject, |beacon| {
+            self.picture_of_beacon(beacon) == Some(holder)
+        });
+        self.attack = attack;
     }
 
     /// Whether the Stake `news` has a hand at is marked against for it, or was:
@@ -519,7 +537,10 @@ impl World {
     /// What fell this tick is told to every sensor of its seat's that saw the
     /// place, and kept by those out of touch. A seat that knows of it already,
     /// from its own thing or its own sensors, keeps the row beside them, so that
-    /// their word of it is no news when it comes home.
+    /// their word of it is no news when it comes home. It keeps it too for an
+    /// Attack Stake of its that waits for the force the fallen was the last of
+    /// ([`World::hear_of_the_loss`]) and is not joined to it, which hears of it once
+    /// it is.
     fn see_the_fallen(&mut self) {
         let mut fallen = core::mem::take(&mut self.pictures.news.fallen_now);
         for Fallen {
@@ -548,8 +569,12 @@ impl World {
             }
             let news_tables = &self.pictures.news;
             let carried = news_tables.groups.holds(news) || news_tables.units.holds(news);
-            if carried && (*in_touch || self.told_by(*seat, target)) {
-                self.write_news(picture, *news, true);
+            let waited_for = self.attack.is_unheard(news.subject);
+            if (carried || waited_for) && (*in_touch || self.told_by(*seat, target)) {
+                self.hear_of_the_loss(picture, news.subject);
+                if carried || self.attack.is_unheard(news.subject) {
+                    self.write_news(picture, *news, true);
+                }
             }
         }
         fallen.clear();

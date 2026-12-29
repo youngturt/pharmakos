@@ -396,7 +396,18 @@ use serde::{Deserialize, Serialize};
 /// each Sensor Spire was finished (`spires_finished`,
 /// [`crate::sensor_spire::PulseTable`]). A version-35 file is refused rather
 /// than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 36;
+///
+/// **Version 37 is what a raid leaves with and what its Stake believes of it**
+/// (M8's `orders1`; `docs/design/m8-plan.md`, section 2). It adds the rest of the
+/// orders a force in the field left with, the share of hit points its raiders
+/// retreat at and the avoid areas they route round, and what each Attack Stake
+/// that has yet to hear how its force stands takes it to be, with the raider
+/// whose fall it has not heard of ([`crate::attack::RaidColumns`]). A seat's
+/// avoid-area room counts, for each Stake, the longer of the list it holds and the
+/// one its force left with, and a file past it is refused
+/// ([`SnapshotError::OverAvoidRoom`]). A version-36 file is refused rather than
+/// read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 37;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
 /// was seen on, its top, its footing, its top's material and whether a vent or
@@ -2160,7 +2171,8 @@ pub enum SnapshotError {
     /// One of the match's seats holds more Attack avoid areas than its room,
     /// [`crate::world::seat_avoid_room_of`] of the snapshot's seat count,
     /// which play enforces at every Attack commit (`World::avoid_fits`; S3's
-    /// `tune3`, E17).
+    /// `tune3`, E17). A Stake is counted for the longer of its own list and the
+    /// one its force left with (M8's `orders1`).
     OverAvoidRoom {
         /// The seat: one of the match's.
         seat: u8,
@@ -3327,9 +3339,9 @@ impl Snapshot {
 
     /// Each of the match's seats keeps to its own rooms for the lists its
     /// beacons hold (S3's `tune3`, E17), counted as play counts them
-    /// (`World::check_list_room`, `World::avoid_fits`): a row is its beacon's
-    /// seat's. A row whose beacon the file does not hold is no seat's, and
-    /// the tables' own cross-checks refuse it.
+    /// (`World::check_list_room`, `World::avoid_fits`, which counts a list a
+    /// force left with too): a row is its beacon's seat's. A row whose beacon the
+    /// file does not hold is no seat's, and the tables' own cross-checks refuse it.
     ///
     /// # Errors
     ///
@@ -3366,7 +3378,9 @@ impl Snapshot {
                     room: list_room,
                 });
             }
-            let areas = held(seat, &mut attack.avoid().iter().map(|(by, _)| *by));
+            let areas = attack.areas_held(|by| seat_of(by) == Some(seat));
+            // E7: rule: a count past `u32` is past every room
+            let areas = u32::try_from(areas).unwrap_or(u32::MAX);
             if areas > avoid_room {
                 return Err(SnapshotError::OverAvoidRoom {
                     seat,

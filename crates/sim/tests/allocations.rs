@@ -1848,6 +1848,67 @@ mod tick {
         );
     }
 
+    /// **A visit that has a Stake keep the areas its force left with allocates
+    /// nothing**, however long the list (M8's `orders1`): the Stake's raid is out
+    /// of touch with a list that fills its seat's room, and the commander writes
+    /// the Stake one area in its place.
+    #[test]
+    fn keeping_the_areas_a_force_left_with_allocates_nothing() {
+        use pharmakos_sim::attack::{Aim, AttackSettings, Phase};
+        use pharmakos_sim::seams::MandateKind;
+        use pharmakos_sim::tables::{ColumnBox, PRIORITY_NORMAL, SeatId, UnitKind};
+        let rules = committed_rules();
+        let mut world = list_world(&rules);
+        let seat = SeatId::new(0);
+        let (_, [cx, cy]) = core_of(&world, 0);
+        let (_, [ox, oy]) = core_of(&world, 1);
+        let at = world.standing_point([cx + 6, cy + 6, 0]);
+        let post = world
+            .place_beacon_directly(seat, at, MandateKind::Attack, PRIORITY_NORMAL)
+            .expect("an Attack beacon");
+        let aim = world.standing_point([ox, oy, 0]);
+        let settings = AttackSettings {
+            aim: Aim::Voxel(aim.map(|axis| i16::try_from(axis.floor_voxels()).expect("a voxel"))),
+            force_size: Some(1),
+            waves: 1,
+            ..AttackSettings::default()
+        };
+        let lone = ColumnBox::new([1, 1], [2, 2]).expect("a box");
+        assert!(world.set_attack(post, settings, &[lone; SEAT_AVOID_ROOM]));
+        let raider = world
+            .field_unit(seat, post, UnitKind::Raider, at)
+            .expect("a raider");
+        let area = "{\"min\":{\"x\":1,\"y\":1,\"z\":0},\"max\":{\"x\":1,\"y\":1,\"z\":0}}";
+        let playbook = visits(&[(
+            "b_01".to_owned(),
+            vec![format!(
+                "{{\"set_mandate_settings\":{{\"attack\":{{\"avoid_areas\":[{area}]}}}}}}"
+            )],
+        )]);
+        let mut runner = pushing(world, &rules, &playbook);
+        for _ in 0..2 {
+            runner.step().unwrap().expect("in the Push");
+        }
+        let phase = |runner: &Runner| runner.world().attack().row_of(post).expect("a row").phase;
+        assert_eq!(phase(&runner), Phase::Launched);
+        let out = [i32::midpoint(cx, ox), i32::midpoint(cy, oy), 0];
+        let out = runner.world().standing_point(out);
+        assert!(runner.world_mut().place_unit_directly(raider, out));
+        let window = list_window(&mut runner, 1);
+        assert_eq!((window.committed, window.failed.len()), (1, 0));
+        assert_eq!(phase(&runner), Phase::Launched, "still out");
+        let attack = runner.world().attack();
+        assert_eq!(
+            (attack.avoid_of(post).count(), attack.kept_of(post).count()),
+            (1, SEAT_AVOID_ROOM)
+        );
+        assert_eq!(
+            window.allocated, 0,
+            "the ticks of a commit that keeps a full list allocated {} times",
+            window.allocated
+        );
+    }
+
     /// The list-settings rows one seat's beacons hold at most in a
     /// [`PROTECT_SEATS`]-seat match (`world::seat_list_room_of(2)`: its
     /// [`SEAT_BEACONS`] beacon rows times the per-beacon figure, 16).
