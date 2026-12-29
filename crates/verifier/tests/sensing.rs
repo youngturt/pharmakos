@@ -1610,8 +1610,8 @@ fn a_rumours_warning_says_no_more_than_the_seat_was_told() {
             found.message,
             format!(
                 "your seat's only word of {named} is a rumour: unconfirmed, with no confirmed \
-                 look beside it. That bars no raid, but the word may be wrong, and the raid may \
-                 find nothing there."
+                 look beside it. Being unconfirmed refuses nothing by itself, but the word \
+                 may be wrong, and the raid may find nothing there."
             )
         );
         assert_eq!(

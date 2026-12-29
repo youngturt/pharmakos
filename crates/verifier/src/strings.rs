@@ -1119,8 +1119,8 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "W0724",
         message: "your seat's only word of {target} is a rumour: unconfirmed, with no confirmed \
-                  look beside it. That bars no raid, but the word may be wrong, and the raid may \
-                  find nothing there.",
+                  look beside it. Being unconfirmed refuses nothing by itself, but the word may \
+                  be wrong, and the raid may find nothing there.",
         beginner: "What a Stake below Vouched, or one in doubt, tells you is unconfirmed. Send a \
                    scout or your commander to look first: what a unit sees for itself is \
                    confirmed.",
