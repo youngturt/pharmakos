@@ -1233,8 +1233,8 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 23,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, revision 21 M7's heights and sensing rows, revision 22 the kin line's second step, and revision 23 the Sensor Spire's rows"
+        table.revision, 24,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, revision 21 M7's heights and sensing rows, revision 22 the kin line's second step, revision 23 the Sensor Spire's rows, and revision 24 the Radio Mast's rows"
     );
     // Revision 23 (M7's `sense1d-contract`; `sensing.md`, section 6): the
     // Sensor Spire starts at the Resonance Spire's own row and build time, and
@@ -1246,6 +1246,9 @@ fn the_rules_table_carries_s3s_rows() {
     assert_eq!(built.sensor_spire_build_ms, built.resonance_spire_build_ms);
     assert_eq!(built.sensor_spire_pulse_radius_voxels, 48);
     assert_eq!(built.sensor_spire_pulse_period_ms, 60_000);
+    // Revision 24 (M8's `mast0`): the Radio Mast starts there too.
+    assert_eq!(built.radio_mast.as_ref(), built.resonance_spire.as_ref());
+    assert_eq!(built.radio_mast_build_ms, built.resonance_spire_build_ms);
     // Revision 20 (M6's `tamp1`; decisions-log item 341): what each stripped
     // machine a scan has to mend adds to it.
     let scan = table.scan.as_ref().expect("the scan block");
@@ -1568,6 +1571,8 @@ fn every_s3_row_has_its_readme_line() {
         "structures.sensor_spire_build_ms` 60000",
         "structures.sensor_spire_pulse_radius_voxels` 48",
         "structures.sensor_spire_pulse_period_ms` 60000",
+        // M8's Radio Mast (revision 24).
+        "structures.radio_mast_build_ms` 60000",
     ] {
         let opening = format!("| `{row} |");
         let line = readme
@@ -2855,6 +2860,10 @@ fn every_licence_the_schema_names_is_read_and_spelt_one_way() {
     assert_eq!(
         scope::wire_name("gp.v1.Licence", "SENSOR_SPIRE"),
         "sensor_spire"
+    );
+    assert_eq!(
+        scope::wire_name("gp.v1.Licence", "RADIO_MAST"),
+        "radio_mast"
     );
 }
 

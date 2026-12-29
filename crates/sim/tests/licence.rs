@@ -1028,6 +1028,7 @@ fn only_a_stake_or_a_licensed_building_counts() {
         (StructureKind::ProvingHouse, false),
         (StructureKind::ResonanceSpire, true),
         (StructureKind::SensorSpire, true),
+        (StructureKind::RadioMast, true),
     ] {
         assert_eq!(
             lost(&|raid| {

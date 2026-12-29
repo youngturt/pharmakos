@@ -1113,6 +1113,22 @@ message RulesTable {
     //
     // PLACEHOLDER: the pulse's period, 60 s — owner, at S4's stage demo.
     uint32 sensor_spire_pulse_period_ms = 22;      // 60000
+
+    // The Radio Mast (M8; spec section 8; docs/design/signals.md, section 3): a
+    // licensed building, queued on site as the Spires are. No count limits it,
+    // and it does not grow its beacon's sphere. It carries nothing yet, and
+    // nothing awards its licence. The numbers start at the Resonance Spire's
+    // own. Unarmed.
+    //
+    // PLACEHOLDER: the Mast's cost, hit points, draw and sight — owner, at S4's close.
+    StructureKind radio_mast = 23;            // 120 / 500 / 3; sees 8
+
+    // How long a Radio Mast takes to go up while its beacon's fabricator works
+    // on it, in game milliseconds, as `resonance_spire_build_ms` reads. The sim
+    // refuses it at load unless it is a positive whole number of ticks.
+    //
+    // PLACEHOLDER: the Mast's build time, 60 s — owner, at S4's close.
+    uint32 radio_mast_build_ms = 24;          // 60000
   }
 
   // The verifier's and the interpreter's limits (spec sections 10 and 11;

@@ -625,7 +625,8 @@ impl Machine {
             | StructureKind::Wall
             | StructureKind::Cable
             | StructureKind::ProvingHouse
-            | StructureKind::SensorSpire => None,
+            | StructureKind::SensorSpire
+            | StructureKind::RadioMast => None,
         }
     }
 
@@ -1696,6 +1697,7 @@ mod tests {
             pharmakos_proto::gp::v1::Licence::KinTag,
             pharmakos_proto::gp::v1::Licence::KinNetwork,
             pharmakos_proto::gp::v1::Licence::SensorSpire,
+            pharmakos_proto::gp::v1::Licence::RadioMast,
         ]);
         assert_eq!(held, Algs::NONE.with(Alg::ClearBlast));
         assert_eq!(held.iter().collect::<Vec<_>>(), [Alg::ClearBlast]);

@@ -23,10 +23,10 @@
       "beginner": "Tags on a beacon are kept, but nothing can pick a beacon by its tags yet."
     }
   ],
-  "report_hash": "LYyWodPAhtw=",
-  "rules_hash": "LNIB4mNKtGw=",
+  "report_hash": "Km0DdiykWIY=",
+  "rules_hash": "7X+oOL2VTuA=",
   "plan_fingerprint": "cO4euwP0OOM=",
-  "verifier_version": "0.1.0-s4.22",
+  "verifier_version": "0.1.0-s4.24",
   "size_units": 1,
   "size_budget": 128
 }

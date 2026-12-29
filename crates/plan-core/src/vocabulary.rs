@@ -259,6 +259,7 @@ pub const fn blueprint_title(kind: StructureKind) -> &'static str {
         StructureKind::Cable => s::BLUEPRINT_CABLE,
         StructureKind::ProvingHouse => s::BLUEPRINT_PROVING_HOUSE,
         StructureKind::SensorSpire => s::BLUEPRINT_SENSOR_SPIRE,
+        StructureKind::RadioMast => s::BLUEPRINT_RADIO_MAST,
     }
 }
 
@@ -274,7 +275,10 @@ pub const fn studied_licence_title(licence: Licence) -> Option<&'static str> {
         Licence::TargetChoice => Some(s::LICENCE_TARGET_CHOICE),
         Licence::KinTag => Some(s::LICENCE_KIN_TAG),
         Licence::KinNetwork => Some(s::LICENCE_KIN_NETWORK),
-        Licence::Unspecified | Licence::ResonanceSpire | Licence::SensorSpire => None,
+        Licence::Unspecified
+        | Licence::ResonanceSpire
+        | Licence::SensorSpire
+        | Licence::RadioMast => None,
     }
 }
 
@@ -285,6 +289,7 @@ fn licence_lock(kind: StructureKind) -> Option<(Licence, &'static str)> {
     let words = match kind {
         StructureKind::ResonanceSpire => s::VOCABULARY_NEEDS_SPIRE_LICENCE,
         StructureKind::SensorSpire => s::VOCABULARY_NEEDS_SENSOR_SPIRE_LICENCE,
+        StructureKind::RadioMast => s::VOCABULARY_NEEDS_RADIO_MAST_LICENCE,
         StructureKind::Generator
         | StructureKind::Autocannon
         | StructureKind::Mortar
@@ -1251,7 +1256,7 @@ mod tests {
             assert!(lock.reason.contains(kind.title), "{}", lock.reason);
             assert_eq!(queued(&[licence], kind.id).locked, None, "{}", kind.id);
         }
-        assert_eq!(licensed, ["resonance_spire", "sensor_spire"]);
+        assert_eq!(licensed, ["resonance_spire", "sensor_spire", "radio_mast"]);
         let words = vocabulary(&[]).expect("the vocabulary");
         for predicate in words.families.iter().flat_map(|family| &family.predicates) {
             if predicate.name.is_empty() {

@@ -431,7 +431,8 @@
                       "\"resonance_spire\"",
                       "\"sentry\"",
                       "\"proving_house\"",
-                      "\"sensor_spire\""
+                      "\"sensor_spire\"",
+                      "\"radio_mast\""
                     ],
                     "titles": [
                       "Generator",
@@ -440,7 +441,8 @@
                       "Resonance Spire",
                       "Sentry",
                       "Proving House",
-                      "Sensor Spire"
+                      "Sensor Spire",
+                      "Radio Mast"
                     ]
                   }
                 }
@@ -669,7 +671,8 @@
                       "\"resonance_spire\"",
                       "\"sentry\"",
                       "\"proving_house\"",
-                      "\"sensor_spire\""
+                      "\"sensor_spire\"",
+                      "\"radio_mast\""
                     ],
                     "titles": [
                       "Generator",
@@ -678,7 +681,8 @@
                       "Resonance Spire",
                       "Sentry",
                       "Proving House",
-                      "Sensor Spire"
+                      "Sensor Spire",
+                      "Radio Mast"
                     ]
                   }
                 }
@@ -1469,6 +1473,15 @@
         "locked": "This building cannot be made by a Build beacon in this build.",
         "lock": "not_here",
         "anchor_shape": "point"
+      },
+      {
+        "name": "radio_mast",
+        "title": "Radio Mast",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "This building cannot be made by a Build beacon in this build.",
+        "lock": "not_here",
+        "anchor_shape": "point"
       }
     ],
     "queue_blueprints": [
@@ -1477,7 +1490,7 @@
         "title": "Generator",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire and the Sensor Spire can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire, the Sensor Spire and the Radio Mast can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1485,7 +1498,7 @@
         "title": "Autocannon",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire and the Sensor Spire can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire, the Sensor Spire and the Radio Mast can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1493,7 +1506,7 @@
         "title": "Mortar",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire and the Sensor Spire can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire, the Sensor Spire and the Radio Mast can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1501,7 +1514,7 @@
         "title": "Survey post",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire and the Sensor Spire can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire, the Sensor Spire and the Radio Mast can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1517,7 +1530,7 @@
         "title": "Wall",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire and the Sensor Spire can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire, the Sensor Spire and the Radio Mast can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1525,7 +1538,7 @@
         "title": "Sentry",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire and the Sensor Spire can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire, the Sensor Spire and the Radio Mast can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1533,7 +1546,7 @@
         "title": "Cable",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire and the Sensor Spire can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire, the Sensor Spire and the Radio Mast can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1541,7 +1554,7 @@
         "title": "Proving House",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire and the Sensor Spire can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "locked": "Only the Resonance Spire, the Sensor Spire and the Radio Mast can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
         "lock": "not_here"
       },
       {
@@ -1550,6 +1563,14 @@
         "parameters": [],
         "skeleton_json": "",
         "locked": "needs the Sensor Spire licence, which the Ledger awards at a settlement once an enemy unit has taken a Stake or a licensed building of yours with no word of it in time; a second at one Stake pulses between the first one's pulses",
+        "lock": "licence"
+      },
+      {
+        "name": "radio_mast",
+        "title": "Radio Mast",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the Radio Mast licence, which the Ledger does not award yet",
         "lock": "licence"
       }
     ],

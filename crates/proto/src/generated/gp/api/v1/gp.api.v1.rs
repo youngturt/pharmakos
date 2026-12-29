@@ -4807,7 +4807,7 @@ pub mod view_entity {
             /// A plain block: the Generator.
             Block = 1,
             /// A narrow upright: the autocannon, the Survey post, the Resonance Spire,
-            /// the Sensor Spire.
+            /// the Sensor Spire, the Radio Mast.
             Tower = 2,
             /// A low bowl: the mortar.
             Dish = 3,

@@ -18,7 +18,7 @@
           "rows": [
             {
               "queue_structure": {
-                "blueprint_id": "radio_mast"
+                "blueprint_id": "relay_pylon"
               }
             }
           ]

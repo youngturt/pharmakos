@@ -164,6 +164,8 @@ pub enum PowerRow {
     ProvingHouse,
     /// `structures.sensor_spire` (M7).
     SensorSpire,
+    /// `structures.radio_mast` (M8).
+    RadioMast,
 }
 
 impl PowerRow {
@@ -191,6 +193,7 @@ impl PowerRow {
             PowerRow::SentryIdle => "structures.sentry.idle_draw_kw",
             PowerRow::ProvingHouse => "structures.proving_house.draw_kw",
             PowerRow::SensorSpire => "structures.sensor_spire.draw_kw",
+            PowerRow::RadioMast => "structures.radio_mast.draw_kw",
         }
     }
 }
@@ -351,6 +354,8 @@ pub struct PowerRules {
     pub house_draw: i32,
     /// `structures.sensor_spire.draw_kw` (M7).
     pub sensor_spire_draw: i32,
+    /// `structures.radio_mast.draw_kw` (M8).
+    pub radio_mast_draw: i32,
 }
 
 impl PowerRules {
@@ -431,6 +436,7 @@ impl PowerRules {
             sentry_idle_draw: idle(structures.sentry.as_ref(), PowerRow::SentryIdle)?,
             house_draw: draw(structures.proving_house.as_ref(), PowerRow::ProvingHouse)?,
             sensor_spire_draw: draw(structures.sensor_spire.as_ref(), PowerRow::SensorSpire)?,
+            radio_mast_draw: draw(structures.radio_mast.as_ref(), PowerRow::RadioMast)?,
         };
         let units = message
             .units
@@ -521,6 +527,7 @@ impl PowerRules {
             StructureKind::Sentry => self.sentry_draw,
             StructureKind::ProvingHouse => self.house_draw,
             StructureKind::SensorSpire => self.sensor_spire_draw,
+            StructureKind::RadioMast => self.radio_mast_draw,
         }
     }
 
@@ -542,7 +549,8 @@ impl PowerRules {
             | StructureKind::Wall
             | StructureKind::Cable
             | StructureKind::ProvingHouse
-            | StructureKind::SensorSpire => self.structure_draw(kind),
+            | StructureKind::SensorSpire
+            | StructureKind::RadioMast => self.structure_draw(kind),
         }
     }
 }
@@ -1845,7 +1853,7 @@ mod tests {
                 PowerRow::Mortar
             )))
         );
-        let cases: [(PowerRow, Edit); 9] = [
+        let cases: [(PowerRow, Edit); 10] = [
             (PowerRow::Power, |m| m.power = None),
             (PowerRow::GeneratorOutput, |m| {
                 if let Some(power) = m.power.as_mut() {
@@ -1875,6 +1883,11 @@ mod tests {
             (PowerRow::SensorSpire, |m| {
                 if let Some(block) = m.structures.as_mut() {
                     block.sensor_spire = None;
+                }
+            }),
+            (PowerRow::RadioMast, |m| {
+                if let Some(block) = m.structures.as_mut() {
+                    block.radio_mast = None;
                 }
             }),
             (PowerRow::Units, |m| m.units = None),

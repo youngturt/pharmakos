@@ -2612,7 +2612,7 @@ fn a_spire_is_licensed_by_the_seats_view_and_refused_by_e0507_alone() {
     let other = found_in(
         &one_visit(
             "b_01",
-            r#"{"queue_structure":{"blueprint_id":"radio_mast"}}"#,
+            r#"{"queue_structure":{"blueprint_id":"relay_pylon"}}"#,
         ),
         &fixture_scope(),
     );
@@ -4476,5 +4476,50 @@ fn the_field_is_the_rows(report: &VerifyReport, cap: u32, case: &str) {
             at_cap || past_budget,
             "{case}: {gap:?} left out with {listed} listed"
         );
+    }
+}
+
+/// **A Radio Mast without its licence is refused** (M8's `mast0`) by `E0507`
+/// alone, naming the licence, whichever other licence the seat holds; with it,
+/// two at one Stake are not.
+#[test]
+fn a_mast_without_the_licence_is_refused() {
+    let mast = r#"{"queue_structure":{"blueprint_id":"radio_mast"}}"#;
+    let text = one_visit("b_01", &format!("{mast},{mast}"));
+    let row = "/declarative/route/0/interface/rows/";
+    let at = |index: u8| format!("{row}{index}/queue_structure/blueprint_id");
+    for scope in [
+        fixture_scope(),
+        licensed_scope(),
+        fixture_scope()
+            .with_licence(Licence::SensorSpire)
+            .expect("the licence joins the view"),
+    ] {
+        let found = found_in(&text, &scope);
+        assert_eq!(with_code(&found, "E0507"), [at(0), at(1)], "{found:?}");
+        assert!(with_code(&found, "E0009").is_empty(), "{found:?}");
+    }
+    let rules = rules();
+    let snapshot = fixture_snapshot();
+    let scope = fixture_scope();
+    let input = Input::new(text.as_bytes(), &snapshot, &scope, &rules)
+        .unwrap_or_else(|error| panic!("assembling the input: {error}"));
+    let report = verify(&input, Depth::Full);
+    let said = report
+        .diagnostics
+        .iter()
+        .find(|found| found.code == "E0507")
+        .expect("E0507");
+    assert!(
+        said.message.contains("the Radio Mast licence"),
+        "{}",
+        said.message
+    );
+    let holding = fixture_scope()
+        .with_licence(Licence::RadioMast)
+        .expect("the licence joins the view");
+    let found = found_in(&text, &holding);
+    for code in ["E0507", "E0009", "E0513"] {
+        assert!(with_code(&found, code).is_empty(), "{code}: {found:?}");
     }
 }

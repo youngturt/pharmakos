@@ -617,8 +617,20 @@ fn the_operator_reads_every_subtype_the_view_writes() {
 /// its own.
 #[test]
 fn easy_plans_with_a_sensor_spire_in_view() {
+    easy_plans_with_one_in_view(pharmakos_sim::tables::StructureKind::SensorSpire);
+}
+
+/// **Easy plans its round with a Radio Mast in view** (M8's `mast0`), as with a
+/// Sensor Spire.
+#[test]
+fn easy_plans_with_a_radio_mast_in_view() {
+    easy_plans_with_one_in_view(pharmakos_sim::tables::StructureKind::RadioMast);
+}
+
+/// Easy plans its opening Lull with a `kind` beside each core, both of which
+/// `get_view` lists to it.
+fn easy_plans_with_one_in_view(kind: pharmakos_sim::tables::StructureKind) {
     use pharmakos_sim::math::fixed::Fx;
-    use pharmakos_sim::tables::StructureKind;
     let rules = rules_json();
     let config = pharmakos_sim::world::WorldConfig {
         match_seed: 0xca5c_aded,
@@ -644,10 +656,10 @@ fn easy_plans_with_a_sensor_spire_in_view() {
             .raise_structure(
                 seat,
                 core,
-                StructureKind::SensorSpire,
+                kind,
                 [at[0].saturating_add(Fx::from_voxels(1)), at[1], at[2]],
             )
-            .expect("room for a Sensor Spire");
+            .expect("room for the building");
     }
     let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
         .expect("a world between ticks")
@@ -656,7 +668,7 @@ fn easy_plans_with_a_sensor_spire_in_view() {
     let mut host = Host::open(&config, Some(root().join(LIBRARY_PATH))).expect("a match");
     host.resume(&bytes).expect("the world resumes");
     let mut surface = Surface::new(
-        "sensor-spire-in-view",
+        "building-in-view",
         0xca5c_aded,
         RulesTable::from_canonical_json(&rules).expect("a rules table"),
         FogPolicy::casual(),
@@ -680,7 +692,7 @@ fn easy_plans_with_a_sensor_spire_in_view() {
             seen.extend(
                 entities
                     .iter()
-                    .filter(|entity| text_of(entity, "subtype") == "sensor_spire")
+                    .filter(|entity| text_of(entity, "subtype") == kind.blueprint_id())
                     .map(|entity| text_of(entity, "owner")),
             );
         }

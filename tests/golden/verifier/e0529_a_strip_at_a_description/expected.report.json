@@ -26,10 +26,10 @@
       "beginner": "Your commander tampers with an enemy's machines, never your own. Pick a beacon of an enemy's that your side has seen."
     }
   ],
-  "report_hash": "GfRWkovDzqk=",
-  "rules_hash": "LNIB4mNKtGw=",
+  "report_hash": "/BYMIwtW1pM=",
+  "rules_hash": "7X+oOL2VTuA=",
   "plan_fingerprint": "2rk6ec3EQGU=",
-  "verifier_version": "0.1.0-s4.22",
+  "verifier_version": "0.1.0-s4.24",
   "size_units": 2,
   "size_budget": 128
 }

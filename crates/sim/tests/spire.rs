@@ -12,7 +12,7 @@
 //! * the sphere grows by the bonus row when the Spire is finished, and returns
 //!   to its base on the tick the Spire is destroyed;
 //! * M7's Sensor Spire goes the same way by a licence of its own, with no count
-//!   to limit it and no larger sphere;
+//!   to limit it and no larger sphere, and so does M8's Radio Mast;
 //! * every reader of the sphere's radius is named, as one that grows with a
 //!   Spire or one that keeps the base row (decision 6), and a reader in
 //!   neither list fails this file.
@@ -543,7 +543,14 @@ fn a_kind_is_licensed_queued_and_fabricated_together_or_not_at_all() {
         assert_eq!(plan.is_ok(), is, "{kind:?}: {:?}", plan.err());
         licensed.extend(kind.licence());
     }
-    assert_eq!(licensed, [Licence::ResonanceSpire, Licence::SensorSpire]);
+    assert_eq!(
+        licensed,
+        [
+            Licence::ResonanceSpire,
+            Licence::SensorSpire,
+            Licence::RadioMast
+        ]
+    );
 }
 
 /// Raised: queued on site and paid for at the queue, drawing while it goes up,
@@ -618,14 +625,20 @@ fn a_licensed_seat_raises_a_sensor_spire_in_its_own_rows_time() {
     }
 }
 
-/// Each Spire is queued by its own licence: a seat that holds none, or only
-/// the other's, fails `not_licensed` and pays nothing.
+/// Each licensed building is queued by its own licence: a seat that holds none,
+/// or only another's, fails `not_licensed` and pays nothing.
 #[test]
-fn neither_spires_licence_stands_in_for_the_other() {
+fn no_buildings_licence_stands_in_for_another() {
     for (held, blueprint) in [
         (&[][..], "sensor_spire"),
         (&[Licence::ResonanceSpire][..], "sensor_spire"),
         (&[Licence::SensorSpire][..], "resonance_spire"),
+        (&[][..], "radio_mast"),
+        (
+            &[Licence::ResonanceSpire, Licence::SensorSpire][..],
+            "radio_mast",
+        ),
+        (&[Licence::RadioMast][..], "sensor_spire"),
     ] {
         let route = queue_at_core("spire", blueprint);
         let (runner, feed) = play(holding(held), &route, 1_200);
@@ -1457,4 +1470,119 @@ fn the_grown_flag_survives_a_save_and_a_restore() {
         .expect("restoring");
     assert_eq!(restored.beacons().grown(), world.beacons().grown());
     assert_eq!(restored.state_hash(), world.state_hash());
+}
+
+// ---------------------------------------------------------------------------
+// M8's Radio Mast (`mast0`): the same queue by a licence of its own
+// ---------------------------------------------------------------------------
+
+/// Raised and lost: a seat granted the licence queues a Mast on site, pays for
+/// it at the queue, has it in its own row's time and draws for it; destroyed,
+/// it is told so, draws nothing and stays down, and the seat keeps the
+/// licence. It never moves the sphere. (Recycled: `tests/recycle.rs`.)
+#[test]
+fn a_licensed_seat_raises_a_radio_mast_and_loses_it() {
+    for build_ms in [60_000_u32, 30_000] {
+        let mut message = rules().message().clone();
+        message
+            .structures
+            .as_mut()
+            .expect("a structures block")
+            .radio_mast_build_ms = build_ms;
+        let rules = RulesTable::from_message(&message).expect("a whole number of ticks loads");
+        let build_ticks = rules.radio_mast_build_ticks().get();
+        assert_eq!(Some(build_ticks), build_ms.checked_div(50), "at 20 Hz");
+        assert_eq!(
+            rules.fabricator_ticks(StructureKind::RadioMast),
+            Some(rules.radio_mast_build_ticks())
+        );
+        let mut world = world_on(rules.clone());
+        assert!(world.award_licence_directly(SEAT, Licence::RadioMast, 1));
+        set_treasury(&mut world, RICH);
+        let core = core(&world);
+        let base = world.sphere_radius_of(core);
+        let route = queue_at_core("mast", "radio_mast");
+
+        let (mut runner, feed) = play_on(world.clone(), &route, 2_400, &rules);
+        assert!(failures(&feed).is_empty(), "{feed:?}");
+        let told = |wanted: EventKind| {
+            let found: Vec<&Event> = feed.iter().filter(|event| event.kind == wanted).collect();
+            assert_eq!(found.len(), 1, "{wanted:?}: {feed:?}");
+            assert_eq!(found[0].value, i64::from(StructureKind::RadioMast.id()));
+            found[0].tick.raw()
+        };
+        let queued = told(EventKind::StructureQueued);
+        let took = told(EventKind::StructureCompleted) - queued;
+        assert!(
+            took <= build_ticks && took.saturating_add(3) >= build_ticks,
+            "{build_ms} ms: it took {took} ticks of the row's {build_ticks}"
+        );
+        assert_eq!(
+            standing(runner.world(), StructureKind::RadioMast),
+            vec![(false, 500)]
+        );
+        assert_eq!(runner.world().sphere_radius_of(core), base);
+
+        // The tick after the queue: going up, paid for and drawing.
+        let (going_up, _) = play_on(world.clone(), &route, queued + 1, &rules);
+        assert!(standing(going_up.world(), StructureKind::RadioMast)[0].0);
+        assert_eq!(treasury(going_up.world()).raw(), RICH - 120);
+        let (before, _) = play_on(world, &route, queued, &rules);
+        assert_eq!(drawn(going_up.world()) - drawn(before.world()), 3);
+
+        let kilowatts = drawn(runner.world());
+        let structures = runner.world().structures();
+        let row = (0..structures.ids().len())
+            .find(|row| structures.kinds()[*row] == StructureKind::RadioMast.id())
+            .expect("it stands");
+        let id = pharmakos_sim::tables::StructureId::new(structures.ids()[row]);
+        runner
+            .world_mut()
+            .request_damage(DamageOrder {
+                target: DamageTarget::Structure(id),
+                amount: Damage::new(1_000_000).expect("a damage"),
+                by: SeatId::new(1),
+                source: None,
+            })
+            .expect("room");
+        let mut lost = 0_usize;
+        for tick in 0..200 {
+            if runner.step().expect("a tick").is_none() {
+                break;
+            }
+            lost += runner
+                .events()
+                .iter()
+                .filter(|event| event.kind == EventKind::StructureDestroyed)
+                .count();
+            runner.clear_events();
+            assert!(standing(runner.world(), StructureKind::RadioMast).is_empty());
+            if tick == 0 {
+                let after = drawn(runner.world());
+                assert_eq!(kilowatts - after, 3, "its draw goes with it");
+            }
+        }
+        assert_eq!(lost, 1);
+        assert!(runner.world().licences().holds(SEAT, Licence::RadioMast));
+    }
+}
+
+/// A build time that is nought or no whole number of ticks does not load.
+#[test]
+fn a_radio_masts_build_time_is_a_positive_whole_number_of_ticks() {
+    for ms in [0, 60_010] {
+        let mut message = rules().message().clone();
+        message
+            .structures
+            .as_mut()
+            .expect("a structures block")
+            .radio_mast_build_ms = ms;
+        let refused = RulesTable::from_message(&message)
+            .expect_err("refused")
+            .to_string();
+        assert!(
+            refused.contains("structures.radio_mast_build_ms"),
+            "{refused}"
+        );
+    }
 }

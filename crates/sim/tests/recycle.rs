@@ -623,12 +623,16 @@ fn a_spire_going_up_is_recycled_for_its_hit_points() {
     );
 }
 
-/// Either Spire, which no Build target raises, is recycled by the row like any
+/// Either Spire and a Radio Mast, which no Build target raises, is recycled by the row like any
 /// other structure of the beacon's: a queued capability structure was out of
 /// reach of every row before item 249.
 #[test]
-fn a_spire_is_recycled_by_the_row() {
-    for kind in [StructureKind::ResonanceSpire, StructureKind::SensorSpire] {
+fn a_licensed_building_is_recycled_by_the_row() {
+    for kind in [
+        StructureKind::ResonanceSpire,
+        StructureKind::SensorSpire,
+        StructureKind::RadioMast,
+    ] {
         a_whole_one_is_recycled(kind);
     }
 }

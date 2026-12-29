@@ -146,7 +146,7 @@ use crate::scope::{Ownership, Scope};
 /// a match on it and the strings go away.
 ///
 /// PLACEHOLDER: the blueprint catalogue as a typed list rather than strings — owner, S4, with licences.
-const BLUEPRINTS: [(&str, StructureKind); 8] = [
+const BLUEPRINTS: [(&str, StructureKind); 9] = [
     ("generator", StructureKind::Generator),
     ("autocannon", StructureKind::Autocannon),
     ("mortar", StructureKind::Mortar),
@@ -155,6 +155,7 @@ const BLUEPRINTS: [(&str, StructureKind); 8] = [
     ("sentry", StructureKind::Sentry),
     ("proving_house", StructureKind::ProvingHouse),
     ("sensor_spire", StructureKind::SensorSpire),
+    ("radio_mast", StructureKind::RadioMast),
 ];
 
 /// The one blueprint priced per voxel rather than per structure: a `wall`
@@ -441,6 +442,9 @@ impl Prices {
                 ),
                 StructureKind::SensorSpire => {
                     (structures.sensor_spire.as_ref(), "structures.sensor_spire")
+                }
+                StructureKind::RadioMast => {
+                    (structures.radio_mast.as_ref(), "structures.radio_mast")
                 }
             };
             let found = found.ok_or(RulesGap::MissingBlock(field))?;
@@ -1414,6 +1418,14 @@ mod tests {
                 draw: Kw::new(3),
             }),
             "the committed Sensor Spire row"
+        );
+        assert_eq!(
+            prices.blueprint("radio_mast"),
+            Ok(super::Cost {
+                spend: Money::new(120),
+                draw: Kw::new(3),
+            }),
+            "the committed Radio Mast row"
         );
     }
 

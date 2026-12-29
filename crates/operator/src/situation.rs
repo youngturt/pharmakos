@@ -397,6 +397,8 @@ pub(crate) enum StructureKind {
     ProvingHouse,
     /// `sensor_spire` (M7).
     SensorSpire,
+    /// `radio_mast` (M8).
+    RadioMast,
 }
 
 /// What an asset of another seat is, as the view names it.
@@ -445,6 +447,7 @@ impl Asset {
                 "cable" => StructureKind::Cable,
                 "proving_house" => StructureKind::ProvingHouse,
                 "sensor_spire" => StructureKind::SensorSpire,
+                "radio_mast" => StructureKind::RadioMast,
                 _ => return Err(unknown()),
             }),
             Some("BEACON") => Asset::Beacon,
@@ -2077,13 +2080,14 @@ mod tests {
         }
     }
 
-    /// The view's `proving_house` (M5) and `sensor_spire` (M7) are structures
-    /// the operator reads, never an answer it refuses as malformed.
+    /// The view's `proving_house` (M5), `sensor_spire` (M7) and `radio_mast`
+    /// (M8) are structures the operator reads, never an answer it refuses as malformed.
     #[test]
     fn the_later_structures_are_ones_the_operator_reads() {
         for (subtype, kind) in [
             ("proving_house", StructureKind::ProvingHouse),
             ("sensor_spire", StructureKind::SensorSpire),
+            ("radio_mast", StructureKind::RadioMast),
         ] {
             assert_eq!(
                 Asset::of(Some("STRUCTURE"), subtype).map_err(|error| error.code),
@@ -2120,7 +2124,7 @@ mod tests {
             );
             read = read.saturating_add(1);
         }
-        assert_eq!(read, 8, "a row for each kind but the wall and the cable");
+        assert_eq!(read, 9, "a row for each kind but the wall and the cable");
     }
 
     /// **A guarantor is told by a boolean** (M4's `sur3`): absent or `false`

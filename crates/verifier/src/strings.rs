@@ -108,12 +108,12 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     // message says what was written and when it starts working.
     Text {
         code: "E0009",
-        message: "a `queue_structure` row for any blueprint but `resonance_spire` and \
-                  `sensor_spire` has no effect until S4, with the capability catalogue and its \
-                  licences; it is refused rather than ignored.",
-        beginner: "Only the Resonance Spire and the Sensor Spire can be queued so far, each with \
-                   its licence; the other capability buildings come later in the game. Nothing \
-                   you wrote is dropped: take the row out yourself.",
+        message: "a `queue_structure` row for any blueprint but `resonance_spire`, \
+                  `sensor_spire` and `radio_mast` has no effect until S4, with the capability \
+                  catalogue and its licences; it is refused rather than ignored.",
+        beginner: "Only the Resonance Spire, the Sensor Spire and the Radio Mast can be queued so \
+                   far, each with its licence; the other capability buildings come later in the \
+                   game. Nothing you wrote is dropped: take the row out yourself.",
     },
     Text {
         code: "E0010",
@@ -640,7 +640,7 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   one could never be true.",
         beginner: "Walls are built voxel by voxel, and nothing builds a Survey post yet, so \
                    neither can be asked about. Ask about a Generator, an autocannon, a mortar, \
-                   a Sentry, a Proving House, a Resonance Spire or a Sensor Spire.",
+                   a Sentry, a Proving House, a Resonance Spire, a Sensor Spire or a Radio Mast.",
     },
     Text {
         code: "E0515",
@@ -2085,6 +2085,8 @@ pub fn freshest_enemy_beacon(id: &str) -> Said {
 pub const LICENCE_RESONANCE_SPIRE: &str = "Resonance Spire";
 /// E0507's `{licence}` for `gp.v1.Licence.SENSOR_SPIRE`.
 pub const LICENCE_SENSOR_SPIRE: &str = "Sensor Spire";
+/// E0507's `{licence}` for `gp.v1.Licence.RADIO_MAST`.
+pub const LICENCE_RADIO_MAST: &str = "Radio Mast";
 /// E0513's `{why}` for a second Spire queued at one beacon in one list.
 pub const SPIRE_QUEUED_EARLIER: &str = "already has a Resonance Spire queued earlier in this list";
 /// E0513's `{why}` for a beacon where the frozen snapshot holds a Spire.

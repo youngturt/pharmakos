@@ -57,13 +57,13 @@
 //! the sphere of the beacon whose mandate holds it (`E0416`), by the column
 //! test the view allows.
 //!
-//! # The two Spires' licences, and one Resonance Spire per beacon (S3's `vfy5`)
+//! # The licensed buildings' licences, and one Resonance Spire per beacon (S3's `vfy5`)
 //!
 //! A `queue_structure` row for a licensed blueprint — `resonance_spire` from
-//! S3, `sensor_spire` from M7 — needs its own licence in the seat's frozen view
+//! S3, `sensor_spire` from M7, `radio_mast` from M8 — needs its own licence in the seat's frozen view
 //! (`E0507`; spec section 8, decisions-log item 153 (3)). The licence is the seat's, so
 //! it is checked whichever beacon the visit names, a selector's included. No
-//! count limits the Sensor Spire; below, a Spire is a Resonance Spire. A second
+//! count limits the Sensor Spire or the Radio Mast; below, a Spire is a Resonance Spire. A second
 //! one at a beacon is refused at plan time twice over (`E0513`; S3's plan,
 //! E4): a second queue at one beacon named by its handle in one list (the
 //! route, or one handler's body), and a route's queue at a beacon where the
@@ -653,6 +653,7 @@ fn licence_of(kind: StructureKind) -> Option<(Licence, &'static str)> {
     let name = match kind {
         StructureKind::ResonanceSpire => strings::LICENCE_RESONANCE_SPIRE,
         StructureKind::SensorSpire => strings::LICENCE_SENSOR_SPIRE,
+        StructureKind::RadioMast => strings::LICENCE_RADIO_MAST,
         StructureKind::Generator
         | StructureKind::Autocannon
         | StructureKind::Mortar
@@ -2786,7 +2787,7 @@ mod tests {
             );
             names.extend(found.map(|(_, name)| name));
         }
-        assert_eq!(names, ["Resonance Spire", "Sensor Spire"]);
+        assert_eq!(names, ["Resonance Spire", "Sensor Spire", "Radio Mast"]);
     }
 
     #[test]

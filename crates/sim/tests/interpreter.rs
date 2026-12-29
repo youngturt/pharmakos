@@ -709,7 +709,7 @@ fn a_construct_this_build_cannot_execute_is_refused_rather_than_skipped() {
                 vec![gp::v1::InterfaceRow {
                     row: Some(gp::v1::interface_row::Row::QueueStructure(
                         gp::v1::QueueStructureRow {
-                            blueprint_id: "radio_mast".to_owned(),
+                            blueprint_id: "relay_pylon".to_owned(),
                         },
                     )),
                 }],
@@ -2002,7 +2002,7 @@ fn the_refusal_table_and_the_arms_agree() {
     let cases: Vec<(&str, String, String)> = vec![
         (
             "queue_structure",
-            interface(r#"{"queue_structure": {"blueprint_id": "radio_mast"}}"#),
+            interface(r#"{"queue_structure": {"blueprint_id": "relay_pylon"}}"#),
             String::new(),
         ),
         (

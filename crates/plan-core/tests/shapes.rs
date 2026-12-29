@@ -605,6 +605,7 @@ fn each_blueprint_is_offered_where_the_verifier_takes_it() {
             ("cable", true, false),
             ("proving_house", true, false),
             ("sensor_spire", false, true),
+            ("radio_mast", false, true),
         ]
     );
     // Each answer is the verifier's: a Build target of each kind its table
@@ -648,7 +649,7 @@ fn each_blueprint_is_offered_where_the_verifier_takes_it() {
         pharmakos_verifier::strings::text("E0010").map(|text| text.beginner)
     );
     assert_eq!(survey_post.lock, pharmakos_plan_core::shape::Lock::NotHere);
-    for spire in ["resonance_spire", "sensor_spire"] {
+    for spire in ["resonance_spire", "sensor_spire", "radio_mast"] {
         assert!(locked(spire).is_some(), "{spire}");
     }
     assert_eq!(locked("generator"), None);

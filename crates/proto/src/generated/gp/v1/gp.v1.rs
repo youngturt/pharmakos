@@ -784,11 +784,12 @@ pub struct QueueStructureRow {
     /// seams.proto's builtin ids — it becomes a nested enum when that contract
     /// is written.
     ///
-    /// Two are accepted, each for a seat that holds its licence:
+    /// Three are accepted, each for a seat that holds its licence:
     /// `resonance_spire` with `Licence.RESONANCE_SPIRE` (decisions-log item 153
-    /// (3); S3's plan, E4), one a beacon, and `sensor_spire` with
-    /// `Licence.SENSOR_SPIRE` (M7), as many as the seat pays for. The verifier and
-    /// the sim refuse every other id.
+    /// (3); S3's plan, E4), one a beacon, `sensor_spire` with
+    /// `Licence.SENSOR_SPIRE` (M7) and `radio_mast` with `Licence.RADIO_MAST`
+    /// (M8), as many of each as the seat pays for. The verifier and the sim
+    /// refuse every other id.
     #[prost(string, tag="1")]
     pub blueprint_id: ::prost::alloc::string::String,
 }
@@ -3847,6 +3848,10 @@ pub enum Licence {
     /// M7). The Ledger awards it at a settlement to a seat that lost a beacon or
     /// a licensed building to an enemy unit with no word of it in time.
     SensorSpire = 8,
+    /// Lets a seat queue `radio_mast` at any of its beacons (spec section 8; M8).
+    /// Nothing awards it yet: its trigger, three beacons held at a settlement,
+    /// comes with the first message a Mast carries.
+    RadioMast = 9,
 }
 impl Licence {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -3864,6 +3869,7 @@ impl Licence {
             Self::KinTag => "KIN_TAG",
             Self::KinNetwork => "KIN_NETWORK",
             Self::SensorSpire => "SENSOR_SPIRE",
+            Self::RadioMast => "RADIO_MAST",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3878,6 +3884,7 @@ impl Licence {
             "KIN_TAG" => Some(Self::KinTag),
             "KIN_NETWORK" => Some(Self::KinNetwork),
             "SENSOR_SPIRE" => Some(Self::SensorSpire),
+            "RADIO_MAST" => Some(Self::RadioMast),
             _ => None,
         }
     }
@@ -6179,6 +6186,26 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// 60000
         #[prost(uint32, tag="22")]
         pub sensor_spire_pulse_period_ms: u32,
+        /// The Radio Mast (M8; spec section 8; docs/design/signals.md, section 3): a
+        /// licensed building, queued on site as the Spires are. No count limits it,
+        /// and it does not grow its beacon's sphere. It carries nothing yet, and
+        /// nothing awards its licence. The numbers start at the Resonance Spire's
+        /// own. Unarmed.
+        ///
+        /// PLACEHOLDER: the Mast's cost, hit points, draw and sight — owner, at S4's close.
+        ///
+        /// 120 / 500 / 3; sees 8
+        #[prost(message, optional, tag="23")]
+        pub radio_mast: ::core::option::Option<StructureKind>,
+        /// How long a Radio Mast takes to go up while its beacon's fabricator works
+        /// on it, in game milliseconds, as `resonance_spire_build_ms` reads. The sim
+        /// refuses it at load unless it is a positive whole number of ticks.
+        ///
+        /// PLACEHOLDER: the Mast's build time, 60 s — owner, at S4's close.
+        ///
+        /// 60000
+        #[prost(uint32, tag="24")]
+        pub radio_mast_build_ms: u32,
     }
 impl ::prost::Name for Structures {
 const NAME: &'static str = "Structures";
