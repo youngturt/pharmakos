@@ -170,6 +170,7 @@ pub(crate) fn run(
         visit_vouched: std::collections::BTreeSet::new(),
         route_underwrites: Vec::new(),
         heard: None,
+        rumours_told: std::collections::BTreeSet::new(),
     };
     walk::walk(playbook, &mut visitor);
 
@@ -1050,6 +1051,30 @@ struct Semantics<'a> {
     /// The seat's Stakes that report to it, or may once a cable being laid is
     /// whole, for `W0721`; worked out at the first target that asks.
     heard: Option<std::collections::BTreeSet<String>>,
+    /// The Attack targets `W0724` has been said of, so it is said once for
+    /// each, at the first row that names it.
+    rumours_told: std::collections::BTreeSet<Quarry>,
+}
+
+/// What an Attack target asks for, as `W0724` counts targets.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Quarry {
+    /// The beacon or the commander the file names.
+    Named(Sighted),
+    /// The nearest known enemy beacon.
+    NearestBeacon,
+    /// The nearest enemy commander.
+    NearestCommander,
+}
+
+/// Whether the seat holds a look among `candidates` and no confirmed one of
+/// any of them, for `W0724` on a target the sim chooses. It counts words and
+/// ranks nothing.
+fn only_rumours<'a>(scope: &Scope, mut candidates: impl Iterator<Item = &'a Sighting>) -> bool {
+    candidates
+        .next()
+        .is_some_and(|first| scope.only_unconfirmed(&first.what))
+        && candidates.all(|seen| scope.only_unconfirmed(&seen.what))
 }
 
 /// The Stake that speaks for the seat, as the sim chooses it: its own standing
@@ -1566,6 +1591,11 @@ impl Semantics<'_> {
     /// than it was taken, the words give both times, and only the look's own
     /// is compared (`docs/design/sensing.md`, section 7).
     ///
+    /// **A look's word bars nothing** (the same, section 3.3), so a target the
+    /// seat holds only unconfirmed looks of qualifies as any other, and is
+    /// warned of (`W0724`; M8's `rumour0`): a fact of its own, said beside
+    /// whatever the look's age raises ([`Semantics::rumour`]).
+    ///
     /// **Freshness is a plan-time test** (spec section 6: "Freshness is a
     /// qualification test at plan time only; the target is pinned at the
     /// seal"), and spec section 10 takes it from the seat's one reach window.
@@ -1603,9 +1633,10 @@ impl Semantics<'_> {
                     );
                     return;
                 }
-                match self.scope.beacon_sighting(id) {
+                let freshest = self.scope.beacon_sighting(id);
+                match freshest {
                     None => self.out.emit(
-                        Diag::new("E0418", here)
+                        Diag::new("E0418", here.clone())
                             .arg("what", strings::never_sighted(id))
                             .arg("max", window)
                             .map_ref(known.at),
@@ -1614,99 +1645,162 @@ impl Semantics<'_> {
                     // look of one, warned of its age (item 355 (1)); it goes
                     // where the Stake was seen and decides there.
                     Some(sighting) if i64::from(sighting.age_ms) > window => self.out.emit(
-                        Diag::new("W0720", here)
+                        Diag::new("W0720", here.clone())
                             .arg("what", strings::id_sighted_ago(id, self.ages(sighting)))
                             .arg("max", window)
                             .map_ref(sighting.at),
                     ),
                     Some(_) => {}
                 }
+                self.named_rumour(here, freshest, strings::stake_named(id));
             }
             Some(attack_target::Target::EnemyCommander(commander)) => {
                 let here = pointer::child(&target_at, "enemy_commander");
-                // The owner's answer of 2026-10-26: unset, the target hunts
-                // the nearest enemy commander the seat has a fresh sighting
-                // of at launch, so it qualifies with or without one (below);
-                // set, that seat's commander only, and never the playbook's
-                // own seat or one
-                // past any match's (E0419). An age is compared and nothing is
-                // ranked: which commander is nearest is the sim's, at launch.
-                let named = commander.seat;
-                if let Some(seat) = named {
-                    let why = if seat == u32::from(self.scope.seat().raw()) {
-                        Some(strings::SEAT_IS_OWN)
-                    } else if u8::try_from(seat).is_err() {
-                        Some(strings::SEAT_PAST_ANY_MATCH)
-                    } else {
-                        None
-                    };
-                    if let Some(why) = why {
-                        self.out.emit(
-                            Diag::new("E0419", pointer::child(&here, "seat"))
-                                .arg("seat", seat)
-                                .arg("why", why),
-                        );
-                        return;
-                    }
-                }
-                let freshest = self
-                    .scope
-                    .commander_sightings()
-                    .filter(|seen| match (named, &seen.what) {
-                        (Some(seat), crate::Sighted::Commander(of)) => u32::from(of.raw()) == seat,
-                        (None, _) => true,
-                        (Some(_), crate::Sighted::Beacon(_)) => false,
-                    })
-                    .min_by_key(|seen| seen.age_ms);
-                let (never, subject) = match named {
-                    Some(seat) => (
-                        strings::commander_never_sighted(seat),
-                        strings::seats_commander(seat),
-                    ),
-                    None => (
-                        Said::from(strings::NO_COMMANDER_SIGHTED),
-                        Said::from(strings::THE_ENEMY_COMMANDER),
-                    ),
-                };
-                // Set, a seat with no fresh sighting is refused (`E0418`):
-                // the file names one commander, and the seat has not seen it.
-                // Unset, the owner's ruling of 2026-10-27 (S2's `vfy4`): the
-                // target is the nearest fresh sighting *at launch*, and the
-                // sim holds the force, counted, until one exists, so the file
-                // qualifies and says so (`W0708`). Same ages, same window;
-                // only the severity differs.
-                let code = if named.is_some() { "E0418" } else { "W0708" };
-                match freshest {
-                    None => self
-                        .out
-                        .emit(Diag::new(code, here).arg("what", never).arg("max", window)),
-                    Some(sighting) if i64::from(sighting.age_ms) > window => self.out.emit(
-                        Diag::new(code, here)
-                            .arg("what", strings::sighted_ago(subject, self.ages(sighting)))
-                            .arg("max", window)
-                            .map_ref(sighting.at),
-                    ),
-                    Some(_) => {}
-                }
-                if named.is_none() {
-                    self.commander_unheard(&target_at, carrier, holder);
-                }
+                self.attack_commander(here, commander.seat, window, carrier, holder);
             }
             Some(attack_target::Target::Voxel(_)) | None => {}
         }
     }
 
-    /// `W0721` on the nearest enemy commander, beside `W0708`: that is about
-    /// the seat's own looks, and the sim reads the group's.
-    fn commander_unheard(&mut self, target_at: &str, carrier: Carrier, holder: Holder<'_>) {
+    /// [`Semantics::attack`] on an enemy commander, `named` by its seat or
+    /// left unset for the nearest.
+    fn attack_commander(
+        &mut self,
+        here: String,
+        named: Option<u32>,
+        window: i64,
+        carrier: Carrier,
+        holder: Holder<'_>,
+    ) {
+        // The owner's answer of 2026-10-26: unset, the target hunts the
+        // nearest enemy commander the seat has a fresh sighting of at launch,
+        // so it qualifies with or without one (below); set, that seat's
+        // commander only, and never the playbook's own seat or one past any
+        // match's (E0419). An age is compared and nothing is ranked: which
+        // commander is nearest is the sim's, at launch.
+        if let Some(seat) = named {
+            let why = if seat == u32::from(self.scope.seat().raw()) {
+                Some(strings::SEAT_IS_OWN)
+            } else if u8::try_from(seat).is_err() {
+                Some(strings::SEAT_PAST_ANY_MATCH)
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                self.out.emit(
+                    Diag::new("E0419", pointer::child(&here, "seat"))
+                        .arg("seat", seat)
+                        .arg("why", why),
+                );
+                return;
+            }
+        }
+        let freshest = self
+            .scope
+            .commander_sightings()
+            .filter(|seen| match (named, &seen.what) {
+                (Some(seat), crate::Sighted::Commander(of)) => u32::from(of.raw()) == seat,
+                (None, _) => true,
+                (Some(_), crate::Sighted::Beacon(_)) => false,
+            })
+            .min_by_key(|seen| seen.age_ms);
+        let (never, subject) = match named {
+            Some(seat) => (
+                strings::commander_never_sighted(seat),
+                strings::seats_commander(seat),
+            ),
+            None => (
+                Said::from(strings::NO_COMMANDER_SIGHTED),
+                Said::from(strings::THE_ENEMY_COMMANDER),
+            ),
+        };
+        // Set, a seat with no fresh sighting is refused (`E0418`): the file
+        // names one commander, and the seat has not seen it. Unset, the
+        // owner's ruling of 2026-10-27 (S2's `vfy4`): the target is the
+        // nearest fresh sighting *at launch*, and the sim holds the force,
+        // counted, until one exists, so the file qualifies and says so
+        // (`W0708`). Same ages, same window; only the severity differs.
+        let code = if named.is_some() { "E0418" } else { "W0708" };
+        match freshest {
+            None => self.out.emit(
+                Diag::new(code, here.clone())
+                    .arg("what", never)
+                    .arg("max", window),
+            ),
+            Some(sighting) if i64::from(sighting.age_ms) > window => self.out.emit(
+                Diag::new(code, here.clone())
+                    .arg("what", strings::sighted_ago(subject, self.ages(sighting)))
+                    .arg("max", window)
+                    .map_ref(sighting.at),
+            ),
+            Some(_) => {}
+        }
+        match named {
+            Some(seat) => self.named_rumour(here, freshest, strings::seats_commander(seat)),
+            None => self.nearest_commander(here, window, carrier, holder),
+        }
+    }
+
+    /// The nearest enemy commander, whose own looks `W0708` has judged:
+    /// `W0721` beside it at a Stake that does not report to the seat, since the
+    /// sim reads the group's looks there and not the seat's; and otherwise
+    /// `W0724` when every look the sim may choose from is unconfirmed. A
+    /// commander moves, so those are the looks inside the reach window; with
+    /// none, the force waits for a later one, and `W0708` says so.
+    fn nearest_commander(
+        &mut self,
+        here: String,
+        window: i64,
+        carrier: Carrier,
+        holder: Holder<'_>,
+    ) {
         if let Some(stake) = self.hears_alone(carrier, holder) {
             self.out.emit(
-                Diag::new("W0721", pointer::child(target_at, "enemy_commander"))
+                Diag::new("W0721", here)
                     .arg("stake", stake)
                     .arg("target", strings::THE_NEAREST_ENEMY_COMMANDER)
                     .arg("known", strings::KNOWS_A_COMMANDER_SEEN_RECENTLY),
             );
+            return;
         }
+        let scope = self.scope;
+        let candidates = scope
+            .commander_sightings()
+            .filter(|seen| i64::from(seen.age_ms) <= window);
+        if only_rumours(scope, candidates) {
+            self.rumour(
+                here,
+                Quarry::NearestCommander,
+                strings::ANY_ENEMY_COMMANDER_SEEN_RECENTLY,
+                None,
+            );
+        }
+    }
+
+    /// `W0724` for a target the file names, given the seat's look of it if it
+    /// holds one: when it holds only unconfirmed ones, whatever their age.
+    fn named_rumour(&mut self, here: String, look: Option<&Sighting>, target: Said) {
+        let Some(look) = look else { return };
+        if self.scope.only_unconfirmed(&look.what) {
+            let quarry = Quarry::Named(look.what.clone());
+            self.rumour(here, quarry, target, Some(look.at));
+        }
+    }
+
+    /// `W0724` (M8's `rumour0`), once for one target however many rows name
+    /// it. It says that the look is unconfirmed and never why: which Stake told
+    /// it, and whether that one stands below Vouched or is in doubt, are not in
+    /// the view. No Fix: whom to raid, and whether to look again first, are the
+    /// player's.
+    fn rumour(&mut self, here: String, quarry: Quarry, target: impl Into<Said>, at: Option<Voxel>) {
+        if !self.rumours_told.insert(quarry) {
+            return;
+        }
+        let diag = Diag::new("W0724", here).arg("target", target);
+        self.out.emit(match at {
+            Some(at) => diag.map_ref(at),
+            None => diag,
+        });
     }
 
     /// How long ago the seat's look `sighting` was taken, and how long ago the
@@ -1761,7 +1855,10 @@ impl Semantics<'_> {
     /// `W0709` when the seat remembers no enemy beacon, and `W0720` when its
     /// freshest look of one is older than the reach window (M7's `reach1`);
     /// and `W0721` in place of both at a Stake that does not report to the
-    /// seat (M7's `sense2a`). Any other selector says nothing here.
+    /// seat (M7's `sense2a`). Beside either age, `W0724` when every look the
+    /// seat holds of an enemy beacon is unconfirmed (M8's `rumour0`), naming
+    /// none and placing none on the map, since which is nearest is the sim's.
+    /// Any other selector says nothing here.
     ///
     /// Advice, on the looks the sim chooses from. A machine that sees a
     /// beacon's place empty strikes its look off on the next decision tick
@@ -1800,29 +1897,29 @@ impl Semantics<'_> {
         // is ranked: the freshest sighting is read only to say how old
         // it is, and which beacon is nearest is the sim's (AGENTS.md
         // section 3 rule 2).
-        let freshest = self
-            .scope
-            .sightings()
-            .iter()
-            .filter_map(|seen| match &seen.what {
-                Sighted::Beacon(id)
-                    if self
-                        .scope
-                        .beacon(id)
-                        .is_none_or(|known| known.side != Ownership::Own) =>
-                {
-                    Some((id, seen))
-                }
-                Sighted::Beacon(_) | Sighted::Commander(_) => None,
-            })
-            .min_by_key(|(_, seen)| seen.age_ms);
-        match freshest {
+        let scope = self.scope;
+        let looks = || {
+            scope
+                .sightings()
+                .iter()
+                .filter_map(|seen| match &seen.what {
+                    Sighted::Beacon(id)
+                        if scope
+                            .beacon(id)
+                            .is_none_or(|known| known.side != Ownership::Own) =>
+                    {
+                        Some((id, seen))
+                    }
+                    Sighted::Beacon(_) | Sighted::Commander(_) => None,
+                })
+        };
+        match looks().min_by_key(|(_, seen)| seen.age_ms) {
             None => self
                 .out
-                .emit(Diag::new("W0709", here).arg("what", strings::NO_BEACON_SIGHTED)),
+                .emit(Diag::new("W0709", here.clone()).arg("what", strings::NO_BEACON_SIGHTED)),
             Some((id, sighting)) if i64::from(sighting.age_ms) > window => {
                 self.out.emit(
-                    Diag::new("W0720", here)
+                    Diag::new("W0720", here.clone())
                         .arg(
                             "what",
                             strings::sighted_ago(
@@ -1835,6 +1932,9 @@ impl Semantics<'_> {
                 );
             }
             Some(_) => {}
+        }
+        if only_rumours(scope, looks().map(|(_, seen)| seen)) {
+            self.rumour(here, Quarry::NearestBeacon, strings::ANY_ENEMY_BEACON, None);
         }
     }
 
