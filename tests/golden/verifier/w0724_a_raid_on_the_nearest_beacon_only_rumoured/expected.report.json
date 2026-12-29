@@ -1,0 +1,38 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "W0724",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/set_mandate/attack/target/beacon/nearest",
+      "message": "your seat's only word of any enemy beacon is a rumour: unconfirmed, with no confirmed look beside it. That bars no raid, but the word may be wrong, and the raid may find nothing there.",
+      "beginner": "What a Stake below Vouched, or one in doubt, tells you is unconfirmed. Send a scout or your commander to look first: what a unit sees for itself is confirmed."
+    },
+    {
+      "code": "W0716",
+      "severity": "WARNING",
+      "message": "`b_00` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.",
+      "beginner": "Commissioned works only where whole cable joins a Stake to another Stake on your roll. Lay a cable from this Stake to another one you commission."
+    },
+    {
+      "code": "W0716",
+      "severity": "WARNING",
+      "message": "`b_01` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.",
+      "beginner": "Commissioned works only where whole cable joins a Stake to another Stake on your roll. Lay a cable from this Stake to another one you commission."
+    },
+    {
+      "code": "W0716",
+      "severity": "WARNING",
+      "message": "`b_02` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.",
+      "beginner": "Commissioned works only where whole cable joins a Stake to another Stake on your roll. Lay a cable from this Stake to another one you commission."
+    }
+  ],
+  "report_hash": "J7yirsOMx+Y=",
+  "rules_hash": "LNIB4mNKtGw=",
+  "plan_fingerprint": "fm9qNU0eqE0=",
+  "verifier_version": "0.1.0-s4.23",
+  "size_units": 2,
+  "size_budget": 128
+}
+

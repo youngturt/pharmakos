@@ -707,7 +707,8 @@ reports' hashes, and no format version. M7's `sense1c-raid` moved the same to 34
 version. M7's `sense1c-reads` moved the stamp's `snapshot_version` to 35 and its
 `verifier_version`, the `snapshot` line and the reports' hashes, and no format version. M7's
 `sense1d-pulse` moved the stamp's `snapshot_version` to 36, the `snapshot` line and the reports'
-hashes, and no format version.
+hashes, and no format version. M8's `rumour0` moved the stamp's `verifier_version` and the
+reports' hashes, and no format version.
 
 A save file, whole: the stamp, the config line, the boundary, the snapshot and
 each seat's seal with the `plan_fingerprint` stamped beside it. A save is a format

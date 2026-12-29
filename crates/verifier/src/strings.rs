@@ -1116,6 +1116,15 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    behind it. Build the wall lower, or put the gun on higher ground or in front \
                    of the wall.",
     },
+    Text {
+        code: "W0724",
+        message: "your seat's only word of {target} is a rumour: unconfirmed, with no confirmed \
+                  look beside it. That bars no raid, but the word may be wrong, and the raid may \
+                  find nothing there.",
+        beginner: "What a Stake below Vouched, or one in doubt, tells you is unconfirmed. Send a \
+                   scout or your commander to look first: what a unit sees for itself is \
+                   confirmed.",
+    },
     // --- I...: information ---------------------------------------------------
     Text {
         code: "I0001",
@@ -2048,7 +2057,8 @@ pub fn id_sighted_ago(id: &str, ages: Ages) -> Said {
 /// W0721's `{stake}` for the Stake a `place_beacon` puts up.
 pub const THE_STAKE_PLACED: &str = "the Stake this step places";
 
-/// W0721's `{stake}` for a Stake a visit names: its handle, quoted.
+/// W0721's `{stake}` for a Stake a visit names, and W0724's `{target}` for one
+/// an Attack target names: its handle, quoted.
 #[must_use]
 pub fn stake_named(id: &str) -> Said {
     pharmakos_proto::said!("`{}`", pharmakos_proto::json::grammar::quoted(id))
@@ -2067,6 +2077,15 @@ pub const KNOWS_A_BEACON: &str = "know of one";
 /// W0721's `{known}` for an enemy commander, which moves: a raid on one waits
 /// for a look inside the reach window (item 356 (2)).
 pub const KNOWS_A_COMMANDER_SEEN_RECENTLY: &str = "know of one seen recently";
+
+/// W0724's `{target}` for the nearest known enemy beacon. It names none,
+/// since which one is nearest is the sim's.
+pub const ANY_ENEMY_BEACON: &str = "any enemy beacon";
+
+/// W0724's `{target}` for an enemy commander with no seat named, which the sim
+/// chooses from the looks inside the reach window. It names none, as
+/// [`ANY_ENEMY_BEACON`] does.
+pub const ANY_ENEMY_COMMANDER_SEEN_RECENTLY: &str = "any enemy commander seen recently";
 
 /// W0709's `{what}`: no enemy beacon has been sighted.
 pub const NO_BEACON_SIGHTED: &str = "the seat has no sighting of an enemy beacon";

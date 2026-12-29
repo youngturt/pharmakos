@@ -88,6 +88,13 @@
 //! setter of its own, so [`Sighting`]'s fields and every literal stay as they
 //! were. Every check compares the look's own age; the told one is only said.
 //!
+//! From M8's `rumour0` the view says too which things the seat holds only
+//! **unconfirmed** looks of ([`Scope::set_unconfirmed`]; `sensing.md`, section
+//! 3.3), by a setter of its own for the same reason. The view never says why:
+//! whether the Stake that told it stands below Vouched or is in doubt is no
+//! fact of the look. One check reads it, the warning on an Attack target that
+//! rests on such a look alone (`W0724`), and it bars nothing.
+//!
 //! # Names of Stakes that are gone (M7's `sense2a`)
 //!
 //! A `b_NN` the seat placed stays a name it may write after its Stake is gone,
@@ -373,8 +380,8 @@ pub enum ScopeError {
     /// The view holds no feature with this id: a feature's height is set after
     /// the feature it is about (M7's `sense2b`).
     UnknownFeature(String),
-    /// The view holds no sighting of this: a told age is set after the look it
-    /// is about (M7's `sense2a`).
+    /// The view holds no sighting of this: a told age (M7's `sense2a`) and an
+    /// unconfirmed word (M8's `rumour0`) are set after the look they are about.
     NotSighted(Sighted),
     /// A look the seat was told of before it was taken, which nothing can be
     /// (M7's `sense2a`; `docs/design/sensing.md`, section 7): the age it was
@@ -597,6 +604,9 @@ pub struct Scope {
     /// look was taken, in ascending [`Sighted`] order (M7's `sense2a`;
     /// [`Scope::set_told_age`]).
     told_ages: Vec<(Sighted, u32)>,
+    /// What the seat holds only unconfirmed looks of, ascending (M8's
+    /// `rumour0`; [`Scope::set_unconfirmed`]).
+    unconfirmed: Vec<Sighted>,
     /// The seat's own names whose Stakes are gone, ascending (M7's `sense2a`;
     /// [`Scope::set_gone`]).
     gone: Vec<String>,
@@ -655,6 +665,7 @@ impl Scope {
             commander: None,
             sightings: Vec::new(),
             told_ages: Vec::new(),
+            unconfirmed: Vec::new(),
             gone: Vec::new(),
             licences: Vec::new(),
             sphere_radii: Vec::new(),
@@ -968,8 +979,9 @@ impl Scope {
     /// smaller age, and on a tie the one already held): the seat's knowledge is
     /// its latest look, and keeping the freshest is the only rule under which
     /// the encoding does not depend on the order the gateway added them in.
-    /// The age a look was told at ([`Scope::set_told_age`]) is that look's, so
-    /// it goes with it when a fresher one takes its place.
+    /// The age a look was told at ([`Scope::set_told_age`]) and its word
+    /// ([`Scope::set_unconfirmed`]) are that look's, so they go with it when a
+    /// fresher one takes its place.
     pub fn push_sighting(&mut self, sighting: Sighting) {
         match self
             .sightings
@@ -984,6 +996,9 @@ impl Scope {
                         .binary_search_by(|(of, _)| of.cmp(&sighting.what))
                     {
                         self.told_ages.remove(told);
+                    }
+                    if let Ok(word) = self.unconfirmed.binary_search(&sighting.what) {
+                        self.unconfirmed.remove(word);
                     }
                     *slot = sighting;
                 }
@@ -1054,6 +1069,42 @@ impl Scope {
             .ok()
             .and_then(|index| self.told_ages.get(index))
             .map(|(_, told)| *told)
+    }
+
+    /// Say that the seat holds only unconfirmed looks of `what` (M8's
+    /// `rumour0`; `docs/design/sensing.md`, section 3.3): the look the view
+    /// holds is unconfirmed, and no confirmed one is kept beside it. A thing
+    /// nothing is said of has a confirmed look. Saying it twice says it once.
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeError::NotSighted`] for a thing the view holds no sighting of.
+    pub fn set_unconfirmed(&mut self, what: &Sighted) -> Result<(), ScopeError> {
+        if self.sighting(what).is_none() {
+            return Err(ScopeError::NotSighted(what.clone()));
+        }
+        // item 62: the key is what was seen, unique in the list.
+        if let Err(index) = self.unconfirmed.binary_search(what) {
+            self.unconfirmed.insert(index, what.clone());
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_unconfirmed`].
+    pub fn with_unconfirmed(mut self, what: &Sighted) -> Result<Scope, ScopeError> {
+        self.set_unconfirmed(what)?;
+        Ok(self)
+    }
+
+    /// Whether the seat holds only unconfirmed looks of `what`
+    /// ([`Scope::set_unconfirmed`]); `false` for a thing it holds none of.
+    #[must_use]
+    pub fn only_unconfirmed(&self, what: &Sighted) -> bool {
+        self.unconfirmed.binary_search(what).is_ok()
     }
 
     /// The sighting the view holds of `what`.
@@ -1773,6 +1824,14 @@ impl Scope {
         for (feature_id, z) in &self.feature_heights {
             encode_str(enc, "a feature's id", feature_id)?;
             enc.i32(*z);
+        }
+        // What the seat holds only unconfirmed looks of (M8's `rumour0`).
+        enc.len(length(
+            "the view's unconfirmed looks",
+            self.unconfirmed.len(),
+        )?);
+        for what in &self.unconfirmed {
+            encode_sighted(enc, what)?;
         }
         Ok(())
     }
