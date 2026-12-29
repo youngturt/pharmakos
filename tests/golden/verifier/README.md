@@ -732,6 +732,6 @@ it.
 
 **What a raid left with and what its Stake believes of it are kept (`SNAPSHOT_VERSION` 37; M8's
 `orders1`).** Every `report_hash` moved, by the snapshot's encoding alone: the threshold and the avoid
-areas a force in the field left with, and what each Stake that has yet to hear takes its force to be. No
-other line of a report moved, and the verifier's version stands. The gateway's `demo_*_verify`,
+areas a force in the field left with, what each Stake that has yet to hear takes its force to be, and the
+raiders each Stake has not heard are lost. No other line of a report moved, and the verifier's version stands. The gateway's `demo_*_verify`,
 `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved with it.

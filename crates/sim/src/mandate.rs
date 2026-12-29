@@ -279,14 +279,16 @@ impl Mandate for Attack {
         }
         // Raiders on the work in hand (decision 13's reading): the force the
         // launch waits on, fielded while it gathers. By what the Stake has heard
-        // of it: one that has not heard its force is lost fields nobody for it
+        // of it: a raider it has not heard is lost is one it takes itself to have,
+        // so nobody is fielded in its place
         // (M8's `orders1`; `docs/design/sensing.md`, section 4.1).
         let row = world.attack().row_of(beacon)?;
         if row.believed != crate::attack::Phase::Gathering {
             return None;
         }
         let wanted = row.settings.wanted_force();
-        let have = drones_homed(world, beacon, UnitKind::Raider);
+        let have = drones_homed(world, beacon, UnitKind::Raider)
+            .saturating_add(crate::attack::raiders_unheard(world, beacon));
         (have < wanted).then(|| unit_request(world, seat, beacon, UnitKind::Raider, Urgency::Units))
     }
 }

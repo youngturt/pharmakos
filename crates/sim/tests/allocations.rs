@@ -1909,6 +1909,55 @@ mod tick {
         );
     }
 
+    /// **A raider that falls out of touch allocates nothing** (M8's `orders1`): its
+    /// Stake keeps it among the ones it takes itself to have, in a room of its own.
+    #[test]
+    fn a_raider_lost_out_of_touch_allocates_nothing() {
+        use pharmakos_sim::math::quantity::Damage;
+        use pharmakos_sim::seams::MandateKind;
+        use pharmakos_sim::tables::{PRIORITY_NORMAL, SeatId, UnitKind};
+        use pharmakos_sim::world::{DamageOrder, DamageTarget};
+        let mut world = list_world(&committed_rules());
+        let (ours, theirs) = (SeatId::new(0), SeatId::new(1));
+        let (_, [cx, cy]) = core_of(&world, 0);
+        let (_, [ox, oy]) = core_of(&world, 1);
+        let at = world.standing_point([cx + 6, cy + 6, 0]);
+        let post = world
+            .place_beacon_directly(ours, at, MandateKind::Attack, PRIORITY_NORMAL)
+            .expect("an Attack beacon");
+        let out = world.standing_point([i32::midpoint(cx, ox), i32::midpoint(cy, oy), 0]);
+        let raiders = [(); 3].map(|()| {
+            world
+                .field_unit(ours, post, UnitKind::Raider, out)
+                .expect("a raider")
+        });
+        let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+        assert!(runner.begin_push().unwrap(), "a match opens in a Lull");
+        for _ in 0..LIST_LEAD {
+            runner.step().unwrap().expect("in the Push");
+            runner.clear_events();
+        }
+        for raider in raiders {
+            runner
+                .world_mut()
+                .request_damage(DamageOrder {
+                    target: DamageTarget::Unit(raider),
+                    amount: Damage::new(1_000_000).expect("a positive amount"),
+                    by: theirs,
+                    source: None,
+                })
+                .expect("the order is filed");
+        }
+        let before = allocations();
+        runner.step().unwrap().expect("in the Push");
+        let allocated = allocations() - before;
+        assert_eq!(runner.world().attack().unheard().len(), 3, "nobody saw");
+        assert_eq!(
+            allocated, 0,
+            "three raiders lost allocated {allocated} times"
+        );
+    }
+
     /// The list-settings rows one seat's beacons hold at most in a
     /// [`PROTECT_SEATS`]-seat match (`world::seat_list_room_of(2)`: its
     /// [`SEAT_BEACONS`] beacon rows times the per-beacon figure, 16).

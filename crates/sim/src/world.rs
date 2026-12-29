@@ -476,6 +476,18 @@ pub(crate) fn ground_grid_of(rules: &RulesTable) -> Option<crate::ground::Grid> 
     crate::ground::Grid::new(rules.map_size_voxels(), rules.hpa_cluster_voxels())
 }
 
+/// How many raiders one seat's Attack Stakes may take themselves to have that
+/// have fallen, in a match of `seats` seats ([`crate::attack::AttackTable::unheard`];
+/// M8's `orders1`): its share of [`UNIT_TABLE_ROOM`], as its lost units' last
+/// reports have ([`crate::reports::LastReports`]). A table's ceiling, technically
+/// necessary because a row written inside a tick may not grow a column; the raider
+/// past it is taken for lost at once, and counted
+/// ([`crate::attack::AttackCounts::loss_unwaited`]).
+#[must_use]
+pub const fn seat_loss_room_of(seats: u32) -> u32 {
+    room_per_seat(UNIT_TABLE_ROOM, seats)
+}
+
 /// How many cables one seat may name in all in a match of `seats` seats (S4's
 /// slice 3): [`seat_beacon_limit_of`] times
 /// [`crate::cable::CABLES_PER_BEACON`], so one seat's cables never fill
@@ -2144,6 +2156,12 @@ impl World {
         self.attack_counts.plant_held = self.attack_counts.plant_held.saturating_add(1);
     }
 
+    /// Count a raider's fall its seat's Stakes had no room to wait for word of
+    /// ([`crate::attack::LossRefused::NoRoom`]).
+    pub(crate) const fn count_loss_unwaited(&mut self) {
+        self.attack_counts.loss_unwaited = self.attack_counts.loss_unwaited.saturating_add(1);
+    }
+
     /// **Every table's room, stated once**: the rows each table may hold, from
     /// the world's limits, reserved whatever the table holds now. `World::new`
     /// and every restore end here, so a table restored from a file has the
@@ -2205,6 +2223,7 @@ impl World {
         self.attack.reserve(
             self.beacon_limit,
             self.beacon_limit.saturating_mul(AVOID_AREAS_PER_BEACON),
+            (self.seats.len(), seat_loss_room_of(self.seats.len())),
         );
         self.protect_scratch
             .reserve_total(crate::math::index::row(seat_beacon_limit_of(

@@ -401,12 +401,13 @@ use serde::{Deserialize, Serialize};
 /// (M8's `orders1`; `docs/design/m8-plan.md`, section 2). It adds the rest of the
 /// orders a force in the field left with, the share of hit points its raiders
 /// retreat at and the avoid areas they route round, and what each Attack Stake
-/// that has yet to hear how its force stands takes it to be, with the raider
+/// that has yet to hear where its force is takes it to be, with the raiders
 /// whose fall it has not heard of ([`crate::attack::RaidColumns`]). A seat's
 /// avoid-area room counts, for each Stake, the longer of the list it holds and the
 /// one its force left with, and a file past it is refused
-/// ([`SnapshotError::OverAvoidRoom`]). A version-36 file is refused rather than
-/// read, by the same rule.
+/// ([`SnapshotError::OverAvoidRoom`]), as is one past a seat's room of losses to
+/// hear of ([`SnapshotError::OverLossRoom`]). A version-36 file is refused rather
+/// than read, by the same rule.
 pub const SNAPSHOT_VERSION: u32 = 37;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
@@ -2182,6 +2183,18 @@ pub enum SnapshotError {
         /// count.
         room: u32,
     },
+    /// One of the match's seats has Attack Stakes that wait for word of more
+    /// raiders than its room, [`crate::world::seat_loss_room_of`] of the
+    /// snapshot's seat count ([`crate::attack::AttackTable::unheard`]; M8's
+    /// `orders1`): no run keeps so many, since the world refuses the one past it.
+    OverLossRoom {
+        /// The seat: one of the match's.
+        seat: u8,
+        /// How many fallen raiders the snapshot gives its Attack beacons.
+        rows: u32,
+        /// The most a seat keeps.
+        room: u32,
+    },
     /// One of the match's seats holds more sightings than its room
     /// ([`crate::tables::SightingTable::per_seat`]), which play never passes:
     /// a seat at its room forgets its stalest for each new sighting
@@ -2324,6 +2337,12 @@ impl core::fmt::Display for SnapshotError {
                 f,
                 "the snapshot gives seat {seat}'s Attack beacons {areas} avoid areas, past its \
                  room: a seat of a match of its seat count holds at most {room}"
+            ),
+            SnapshotError::OverLossRoom { seat, rows, room } => write!(
+                f,
+                "the snapshot has seat {seat}'s Attack beacons wait for word of {rows} fallen \
+                 raiders, past its room: a seat of a match of its seat count waits for at most \
+                 {room}"
             ),
             SnapshotError::OverSightingRoom { seat, rows, room } => write!(
                 f,
@@ -3244,6 +3263,7 @@ impl Snapshot {
 
         let targets = self.restore_targets(world)?;
         Self::check_list_rooms(&beacons, &targets, &attack, seat_count)?;
+        Self::check_losses(&units, &attack)?;
         let sightings = self.restore_sightings(world, seat_count)?;
         let credit = self.restore_credit(world)?;
 
@@ -3345,7 +3365,8 @@ impl Snapshot {
     ///
     /// # Errors
     ///
-    /// [`SnapshotError::OverListRoom`] and [`SnapshotError::OverAvoidRoom`].
+    /// [`SnapshotError::OverListRoom`], [`SnapshotError::OverAvoidRoom`] and
+    /// [`SnapshotError::OverLossRoom`].
     fn check_list_rooms(
         beacons: &BeaconTable,
         targets: &TargetTable,
@@ -3369,6 +3390,7 @@ impl Snapshot {
         };
         let list_room = crate::world::seat_list_room_of(seat_count);
         let avoid_room = crate::world::seat_avoid_room_of(seat_count);
+        let loss_room = crate::world::seat_loss_room_of(seat_count);
         for seat in (0..=u8::MAX).take(crate::math::index::row(seat_count)) {
             let rows = held(seat, &mut targets.beacons().iter().copied());
             if rows > list_room {
@@ -3388,8 +3410,43 @@ impl Snapshot {
                     room: avoid_room,
                 });
             }
+            let rows = held(seat, &mut attack.unheard().iter().map(|(by, _)| *by));
+            if rows > loss_room {
+                return Err(SnapshotError::OverLossRoom {
+                    seat,
+                    rows,
+                    room: loss_room,
+                });
+            }
         }
         Ok(())
+    }
+
+    /// Each raider an Attack Stake has not heard is lost
+    /// ([`crate::attack::AttackTable::unheard`]) is one the match made, and has
+    /// fallen.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`].
+    fn check_losses(
+        units: &UnitTable,
+        attack: &crate::attack::AttackTable,
+    ) -> Result<(), SnapshotError> {
+        let fell = |raider: u32| {
+            let unit = crate::knowledge::AssetId::new(raider).index();
+            let stands = units
+                .row_of(crate::tables::UnitId::new(unit))
+                .ok()
+                .and_then(|row| units.hit_points().get(row.index()))
+                .is_some_and(|hp| hp.is_alive());
+            given(units.ids(), unit) && !stands
+        };
+        if attack.unheard().iter().all(|(_, raider)| fell(*raider)) {
+            Ok(())
+        } else {
+            Err(SnapshotError::OutOfRange("raid_unheard"))
+        }
     }
 
     /// Every beacon's list settings, checked before anything is written.

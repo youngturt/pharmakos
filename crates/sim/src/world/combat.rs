@@ -3596,7 +3596,7 @@ impl World {
         let in_touch = crate::sight::speaks_for(holder, seat);
         // Before the fall is told: whoever hears of it then tells the Stake.
         if let (DamageTarget::Unit(_), Ok(asset)) = (target, asset) {
-            self.note_the_last_raider(index, asset);
+            self.lose_a_raider(index, asset, holder);
         }
         self.note_fallen(seat, asset, kind_id, at, (holder, in_touch));
         let salvage = crate::economy::percent_of(cost, self.rules.combat().salvage_percent);
@@ -3605,21 +3605,33 @@ impl World {
         }
     }
 
-    /// The unit in `row`, `asset`, fell. Where it was the last raider of its
-    /// Stake's force, the Stake takes the force to be out until it hears of it
-    /// ([`crate::attack::AttackRow::unheard`]).
-    fn note_the_last_raider(&mut self, row: usize, asset: AssetId) {
+    /// The unit in `row`, `asset`, fell, where it wrote to `holder`. Where it was a
+    /// raider of an Attack Stake whose group it was not in touch with, that Stake
+    /// takes itself to have it until it hears of the fall
+    /// ([`crate::attack::AttackTable::unheard`]; M8's `orders1`).
+    fn lose_a_raider(
+        &mut self,
+        row: usize,
+        asset: AssetId,
+        holder: Option<crate::picture::Holder>,
+    ) {
         if self.units.kinds().get(row) != Some(&UnitKind::Raider.id()) {
             return;
         }
         let Some(home) = self.units.homes().get(row).copied() else {
             return;
         };
-        if crate::defend::homed(self, home, UnitKind::Raider)
-            .next()
-            .is_none()
-        {
-            self.attack.lose_the_last(home, asset);
+        if holder.is_some() && holder == self.picture_of_beacon(home) {
+            return;
+        }
+        let seat = self.seat_of_beacon(home);
+        let mut attack = core::mem::take(&mut self.attack);
+        let lost = attack.lose(home, asset, |by| self.seat_of_beacon(by) == seat);
+        self.attack = attack;
+        match lost {
+            // A unit homed to a Stake of another writ is no raid's.
+            Ok(()) | Err(crate::attack::LossRefused::NoRow) => {}
+            Err(crate::attack::LossRefused::NoRoom) => self.count_loss_unwaited(),
         }
     }
 

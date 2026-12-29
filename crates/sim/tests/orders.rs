@@ -17,7 +17,7 @@
 )]
 
 use pharmakos_proto::gp;
-use pharmakos_sim::attack::{Aim, AttackRow, AttackSettings, NO_TARGET, Phase};
+use pharmakos_sim::attack::{Aim, AttackRow, AttackSettings, Phase};
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::events::{Event, EventKind};
 use pharmakos_sim::interpreter::{Plan, StepFailed, StepFailure};
@@ -33,6 +33,7 @@ use pharmakos_sim::tables::{
 use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{
     DamageOrder, DamageTarget, FileRefused, World, WorldConfig, seat_avoid_room_of,
+    seat_loss_room_of,
 };
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
 use std::path::PathBuf;
@@ -211,6 +212,15 @@ fn hurt(runner: &mut Runner, unit: UnitId, amount: i64) {
 
 fn row(runner: &Runner, post: BeaconId) -> AttackRow {
     *runner.world().attack().row_of(post).expect("an Attack row")
+}
+
+/// The raiders the Stake `post` has not heard are lost.
+fn unheard(runner: &Runner, post: BeaconId) -> Vec<u32> {
+    let waits = runner.world().attack().unheard().iter();
+    waits
+        .filter(|(by, _)| *by == post)
+        .map(|(_, raider)| *raider)
+        .collect()
 }
 
 fn kept(runner: &Runner, post: BeaconId) -> Vec<ColumnBox> {
@@ -412,6 +422,59 @@ fn a_raid_that_hears_takes_up_both() {
     assert_eq!(count(&feed, EventKind::RetreatAnnounced), 1, "it goes home");
 }
 
+/// The raid's end, in the field: the raider held where it was sent, still out of
+/// touch.
+fn end_in_the_field(raid: &mut Raid, feed: &mut Vec<Event>) {
+    held(&mut raid.runner, (raid.raider, raid.aim), 3, feed);
+    assert_eq!(count(feed, EventKind::AttackEnded), 1, "it arrives");
+    assert_eq!(row(&raid.runner, raid.post).phase, Phase::Gathering);
+}
+
+/// Decided (section 4.1): a raid that is over and out of touch still has nobody to
+/// tell it anything. It walks home round the areas it left with and by the
+/// threshold it left with, and takes up its Stake's once it is there.
+#[test]
+fn a_raid_over_in_the_field_goes_home_by_what_it_left_with() {
+    let mut raid = a_raid_told_nothing();
+    let mut feed = Vec::new();
+    end_in_the_field(&mut raid, &mut feed);
+    assert_eq!(kept(&raid.runner, raid.post), [raid.across]);
+    hurt(&mut raid.runner, raid.raider, 5);
+    held(&mut raid.runner, (raid.raider, raid.aim), 5, &mut feed);
+    assert_eq!(count(&feed, EventKind::RetreatAnnounced), 0, "no wire");
+
+    // Home is past the area from here. A save of it plays on alike.
+    let (raider, out) = (raid.raider, raid.out);
+    assert!(raid.runner.world_mut().place_unit_directly(raider, out));
+    let save = raid.runner.capture().expect("between ticks");
+    let mut copy = resumed(&save, Some(&raid.plan)).unwrap_or_else(|error| panic!("{error}"));
+    let ([lx, ly], [hx, hy]) = (raid.across.min_column(), raid.across.max_column());
+    let mut past = false;
+    for tick in 0..3_000 {
+        if past {
+            break;
+        }
+        play(&mut raid.runner, 1, &mut feed);
+        copy.step().expect("the tick runs").expect("in the Push");
+        let hashes = [&raid.runner, &copy].map(|runner| runner.world().state_hash());
+        assert_eq!(hashes[0], hashes[1], "tick {tick}");
+        let units = raid.runner.world().units();
+        let at = units.positions()[units.row_of(raider).expect("alive").index()];
+        let [x, y] = pharmakos_sim::targeting::column_of(at);
+        let inside = (i32::from(lx)..=i32::from(hx)).contains(&x)
+            && (i32::from(ly)..=i32::from(hy)).contains(&y);
+        assert!(!inside, "round the area it left with");
+        past = x > i32::from(hx);
+    }
+    assert!(past, "it walks home");
+    assert!(row(&raid.runner, raid.post).orders.is_some(), "still out");
+
+    let there = on(raid.runner.world(), column(raid.runner.world(), raid.post));
+    held(&mut raid.runner, (raid.raider, there), 2, &mut feed);
+    assert_eq!(row(&raid.runner, raid.post).orders, None, "it is told");
+    assert!(kept(&raid.runner, raid.post).is_empty());
+}
+
 /// An Attack Stake near the core whose one raider was sent out and is held in the
 /// field, in a match of Pushes `segment_ms` long.
 fn a_raid_out(segment_ms: i32) -> (Runner, BeaconId, UnitId, [Fx; 3]) {
@@ -448,7 +511,7 @@ fn asset(unit: UnitId) -> u32 {
     AssetId::of_unit(unit).expect("an id").raw()
 }
 
-/// Decided (item 393 (4)): the force is over, and its Stake, which nobody has told,
+/// Decided (item 386 (7), `m8-plan.md` section 2): the force is over, and its Stake, which nobody has told,
 /// takes it for launched and makes nobody in its place. One whose raider fell in
 /// its sight makes the next at once.
 #[test]
@@ -459,8 +522,8 @@ fn a_stake_fields_nobody_for_a_force_it_has_not_heard_is_lost() {
     let lost = row(&runner, post);
     assert_eq!(lost.phase, Phase::Gathering, "the force is over");
     assert_eq!(
-        (lost.believed, lost.unheard),
-        (Phase::Launched, asset(raider)),
+        (lost.believed, unheard(&runner, post)),
+        (Phase::Launched, vec![asset(raider)]),
         "and its Stake has not heard"
     );
     assert_eq!(raiders_made(&feed), 0);
@@ -474,7 +537,93 @@ fn a_stake_fields_nobody_for_a_force_it_has_not_heard_is_lost() {
     assert_eq!(raiders_made(&feed), 1, "it saw it fall");
 }
 
-/// Decided (item 393 (4)): the fabricator is freed when a raider of the force is
+/// Decided (the same rule): a Stake that has heard its raid is over takes itself to
+/// have the raider still out, whoever told it, and fields nobody for it when it
+/// falls unseen. So it does for one that falls on its way to a staging point.
+#[test]
+fn a_straggler_lost_unseen_is_not_replaced() {
+    let mut fixture = world(LONG);
+    let [x, y] = field(&fixture);
+    let (out, aim) = (on(&fixture, [x, y]), on(&fixture, [x - 30, y]));
+    let [cx, cy] = column(&fixture, core(&fixture, OURS));
+    let near = [cx + 6, cy + 6];
+    let post = attack_stake(&mut fixture, near, aim, &[]);
+    let pair = AttackSettings {
+        force_size: Some(2),
+        ..fixture.attack().row_of(post).expect("a row").settings
+    };
+    assert!(fixture.set_attack(post, pair, &[]));
+    let home = on(&fixture, near);
+    let [first, straggler] = [(); 2].map(|()| {
+        fixture
+            .field_unit(OURS, post, UnitKind::Raider, home)
+            .expect("a raider")
+    });
+    let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+    runner.clear_events();
+    let mut feed = Vec::new();
+    play(&mut runner, 2, &mut feed);
+    assert_eq!(count(&feed, EventKind::AttackLaunched), 1, "it launches");
+    let both = |runner: &mut Runner, places: [[Fx; 3]; 2], feed: &mut Vec<Event>| {
+        for _ in 0..A_DECISION {
+            for (unit, at) in [first, straggler].into_iter().zip(places) {
+                assert!(runner.world_mut().place_unit_directly(unit, at));
+            }
+            play(runner, 1, feed);
+        }
+    };
+    both(&mut runner, [out, out], &mut feed);
+    both(&mut runner, [aim, aim], &mut feed);
+    assert_eq!(count(&feed, EventKind::AttackEnded), 1, "it arrives");
+    both(&mut runner, [home, out], &mut feed);
+    let told = row(&runner, post);
+    assert_eq!(
+        (told.phase, told.believed),
+        (Phase::Gathering, Phase::Gathering)
+    );
+    hurt(&mut runner, straggler, 1_000_000);
+    play(&mut runner, A_WHILE, &mut feed);
+    assert_eq!(unheard(&runner, post), [asset(straggler)]);
+    assert_eq!(raiders_made(&feed), 0, "nobody told it");
+
+    // The one at home falls in its sight, and is replaced alone.
+    hurt(&mut runner, first, 1_000_000);
+    play(&mut runner, A_WHILE, &mut feed);
+    assert_eq!(unheard(&runner, post), [asset(straggler)]);
+    assert_eq!(raiders_made(&feed), 1, "the one it saw fall");
+}
+
+/// Decided (the same rule): so it does for a raider that never left on a raid, and
+/// falls unseen on its way to a staging point in the field.
+#[test]
+fn a_raider_lost_unseen_while_it_gathers_is_not_replaced() {
+    let mut fixture = world(LONG);
+    let [x, y] = field(&fixture);
+    let (out, aim) = (on(&fixture, [x, y]), on(&fixture, [x - 30, y]));
+    let [cx, cy] = column(&fixture, core(&fixture, OURS));
+    let post = attack_stake(&mut fixture, [cx + 6, cy + 6], aim, &[]);
+    let staged = AttackSettings {
+        staging: Some(voxel(on(&fixture, [x + 4, y + 10]))),
+        ..fixture.attack().row_of(post).expect("a row").settings
+    };
+    assert!(fixture.set_attack(post, staged, &[]));
+    let raider = fixture
+        .field_unit(OURS, post, UnitKind::Raider, out)
+        .expect("a raider");
+    let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+    runner.clear_events();
+    let mut feed = Vec::new();
+    held(&mut runner, (raider, out), A_DECISION, &mut feed);
+    assert_eq!(row(&runner, post).phase, Phase::Gathering);
+    hurt(&mut runner, raider, 1_000_000);
+    play(&mut runner, A_WHILE, &mut feed);
+    assert_eq!(unheard(&runner, post), [asset(raider)]);
+    assert_eq!(raiders_made(&feed), 0);
+}
+
+/// Decided (item 386 (7), `m8-plan.md` section 2): the fabricator is freed when a raider of the force is
 /// back in touch, when news of its loss reaches the Stake's group, and as the
 /// Push closes.
 #[test]
@@ -491,12 +640,13 @@ fn news_of_the_loss_frees_the_fabricator() {
     hurt(&mut runner, raider, 1_000_000);
     held(&mut runner, (scout, out), A_WHILE, &mut feed);
     assert_eq!(raiders_made(&feed), 0, "it is out too");
-    assert_eq!(row(&runner, post).unheard, asset(raider));
+    assert_eq!(unheard(&runner, post), [asset(raider)]);
     let there = on(runner.world(), column(runner.world(), home));
     held(&mut runner, (scout, there), A_DECISION, &mut feed);
     assert_eq!(count(&feed, EventKind::LossReported), 1, "the seat is told");
     let heard = row(&runner, post);
-    assert_eq!((heard.believed, heard.unheard), (heard.phase, NO_TARGET));
+    assert_eq!(heard.believed, heard.phase);
+    assert!(unheard(&runner, post).is_empty());
     play(&mut runner, A_WHILE, &mut feed);
     assert_eq!(raiders_made(&feed), 1, "news of it");
 
@@ -510,7 +660,8 @@ fn news_of_the_loss_frees_the_fabricator() {
     runner.clear_events();
     assert_eq!(raiders_made(&feed), 0);
     let known = row(&runner, post);
-    assert_eq!((known.believed, known.unheard), (known.phase, NO_TARGET));
+    assert_eq!(known.believed, known.phase);
+    assert!(unheard(&runner, post).is_empty());
     assert!(runner.end_recap().unwrap(), "the recap closes");
     assert_eq!(runner.begin_push(), Ok(true), "the next Push begins");
     let mut feed = Vec::new();
@@ -539,9 +690,16 @@ fn a_raider_home_tells_its_stake_the_raid_is_over() {
 }
 
 /// A Stake that no cable joins to its seat hears of a loss its seat knows of once
-/// one does.
+/// one does, or once a unit walks to it from the seat's Stakes with the news.
 #[test]
-fn a_stake_set_apart_hears_of_the_loss_once_it_is_joined() {
+fn a_stake_set_apart_hears_of_the_loss_once_it_is_told() {
+    for walks in [false, true] {
+        a_stake_set_apart_is_told(walks);
+    }
+}
+
+/// One case of it: by a scout that `walks` there, or by a cable.
+fn a_stake_set_apart_is_told(walks: bool) {
     let mut fixture = world(LONG);
     let [x, y] = field(&fixture);
     let (at, aim) = (on(&fixture, [x, y]), on(&fixture, [x - 30, y]));
@@ -558,26 +716,41 @@ fn a_stake_set_apart_hears_of_the_loss_once_it_is_joined() {
     let raider = fixture
         .field_unit(OURS, post, UnitKind::Raider, at)
         .expect("a raider");
+    let home = core(&fixture, OURS);
+    let there = on(&fixture, column(&fixture, home));
+    let scout = fixture
+        .field_unit(OURS, home, UnitKind::Scout, there)
+        .expect("a scout");
     let mut runner = Runner::new(fixture).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
     let mut feed = Vec::new();
     play(&mut runner, 2, &mut feed);
     assert_eq!(row(&runner, post).phase, Phase::Launched);
-    let home = core(runner.world(), OURS);
-    let there = on(runner.world(), column(runner.world(), home));
     held(&mut runner, (raider, there), A_DECISION, &mut feed);
     hurt(&mut runner, raider, 1_000_000);
-    play(&mut runner, A_DECISION, &mut feed);
-    let apart = row(&runner, post);
+    held(&mut runner, (scout, there), A_DECISION, &mut feed);
     assert_eq!(
-        (apart.believed, apart.unheard),
-        (Phase::Launched, asset(raider)),
+        (row(&runner, post).believed, unheard(&runner, post)),
+        (Phase::Launched, vec![asset(raider)]),
         "its seat saw it fall, and no cable tells the Stake"
     );
-    assert!(runner.world_mut().lay_cable_directly(OURS, home, post));
-    play(&mut runner, A_DECISION, &mut feed);
-    let joined = row(&runner, post);
-    assert_eq!((joined.believed, joined.unheard), (joined.phase, NO_TARGET));
+    if walks {
+        let away = on(runner.world(), [x + 70, y]);
+        held(&mut runner, (scout, away), A_DECISION, &mut feed);
+        assert_eq!(unheard(&runner, post), [asset(raider)], "on its way");
+        held(&mut runner, (scout, at), A_DECISION, &mut feed);
+    } else {
+        assert!(runner.world_mut().lay_cable_directly(OURS, home, post));
+        play(&mut runner, A_DECISION, &mut feed);
+    }
+    let told = row(&runner, post);
+    assert_eq!(told.believed, told.phase);
+    assert!(unheard(&runner, post).is_empty());
+    assert_eq!(
+        count(&feed, EventKind::LossReported),
+        0,
+        "the seat saw it fall, and is told nothing it knows"
+    );
 }
 
 /// `save` through its bytes, restored into a fresh runner whose seat 0 was sealed
@@ -609,7 +782,7 @@ fn a_save_in_mid_raid_restores_the_same() {
     for (at, (mut runner, post, plan)) in ours.into_iter().enumerate() {
         let before = row(&runner, post);
         assert_eq!(before.orders.is_some(), at == 0);
-        assert_eq!(before.unheard != NO_TARGET, at == 1);
+        assert_eq!(unheard(&runner, post).is_empty(), at == 0);
         let save = runner.capture().expect("between ticks");
         let mut copy = resumed(&save, plan.as_ref()).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(copy.world().attack(), runner.world().attack());
@@ -619,6 +792,38 @@ fn a_save_in_mid_raid_restores_the_same() {
             assert_eq!(one, other, "{at}: tick {tick}");
         }
     }
+}
+
+/// A save has a Stake wait only for word of raiders the match made that have
+/// fallen, each once and in order, and of no more than its seat's room.
+#[test]
+fn a_save_of_losses_no_run_writes_is_refused() {
+    let (runner, post, raider, _) = a_raid_lost(LONG);
+    let save = runner.capture().expect("between ticks");
+    let refused = |losses: Vec<u32>| {
+        let mut save = save.clone();
+        save.raid.unheard_by = vec![post.raw(); losses.len()];
+        save.raid.unheard = losses;
+        resumed(&save, None).err()
+    };
+    let out_of_range = Some(SnapshotError::OutOfRange("raid_unheard"));
+    let fallen = asset(raider);
+    assert_eq!(refused(vec![fallen]), None);
+    assert_eq!(refused(vec![fallen, fallen]), out_of_range);
+    let units = runner.world().units();
+    let lives = asset(UnitId::new(units.ids()[0]));
+    assert!(units.hit_points()[0].is_alive());
+    assert_eq!(refused(vec![lives]), out_of_range, "it lives");
+    assert_eq!(refused(vec![fallen + 1]), out_of_range, "never made");
+    let room = seat_loss_room_of(2);
+    assert_eq!(
+        refused((0..=room).collect()),
+        Some(SnapshotError::OverLossRoom {
+            seat: 0,
+            rows: room + 1,
+            room
+        })
+    );
 }
 
 /// The areas a force left with are held to its seat's room as the ones its Stakes
