@@ -582,7 +582,7 @@ fn every_schema_arm_is_in_the_vocabulary_or_excluded_with_its_reason() {
 }
 
 /// S3's `gwr` review, item 4: the verifier's answer per slot. The base kit
-/// and the Generator go in a Build target; the two Spires only in a
+/// and the Generator go in a Build target; the licensed buildings only in a
 /// queue, each with its licence; the Survey post in neither yet, so the
 /// vocabulary locks it in the verifier's own words.
 #[test]

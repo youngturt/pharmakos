@@ -1511,6 +1511,12 @@ fn a_licensed_seat_raises_a_radio_mast_and_loses_it() {
             assert_eq!(found[0].value, i64::from(StructureKind::RadioMast.id()));
             found[0].tick.raw()
         };
+        assert!(
+            feed.iter()
+                .all(|event| event.kind != EventKind::SensorSpirePulsed),
+            "a Mast never pulses: {feed:?}"
+        );
+        assert!(runner.world().pulses().rows().is_empty());
         let queued = told(EventKind::StructureQueued);
         let took = told(EventKind::StructureCompleted) - queued;
         assert!(

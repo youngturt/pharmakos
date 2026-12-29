@@ -4127,9 +4127,11 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.Stake
         #[prost(message, tag="3")]
         SightingsStale(SightingsStale),
         /// The seat holds this licence (the Ledger's grant at a settlement): the
-        /// Resonance Spire's, from M7 the Sensor Spire's, or from M5's `study3` an
-        /// alg or a part of a line of study, which the Ledger grants as a step of
-        /// that line (`docs/design/study.md`, section 3.1: "an alg held").
+        /// Resonance Spire's, from M7 the Sensor Spire's, from M8 the Radio Mast's
+        /// (which nothing grants yet, so a card reading it never plays), or from
+        /// M5's `study3` an alg or a part of a line of study, which the Ledger grants
+        /// as a step of that line (`docs/design/study.md`, section 3.1: "an alg
+        /// held").
         #[prost(message, tag="4")]
         LicenceHeld(LicenceHeld),
         /// The seat's treasury, in whole $, as the playbook predicate reads it.

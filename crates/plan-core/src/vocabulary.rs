@@ -1048,7 +1048,8 @@ fn steps() -> Result<Vec<Entry>, VocabularyError> {
 /// Every blueprint as a Build target may name it, from [`blueprints_by_slot`]:
 /// a kind the verifier refuses there is locked in its own sentence for
 /// `E0010`; every entry carries its [`AnchorShape`]. A licence locks no Build
-/// target: the licensed kinds, the two Spires, are no Build target's.
+/// target: the licensed kinds, the two Spires and the Radio Mast, are
+/// no Build target's.
 ///
 /// # Errors
 ///

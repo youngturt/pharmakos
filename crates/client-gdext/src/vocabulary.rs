@@ -1070,7 +1070,7 @@ mod tests {
         assert!(
             matches!(&compared.shape, ParameterShape::Choice { values, titles, .. } if values.first().map(String::as_str) == Some("\"LT\"") && titles.first().map(String::as_str) == Some("below"))
         );
-        // Each list as sent: the Queue's own, every kind but the two Spires locked by its rule; the
+        // Each list as sent: the Queue's own, every kind but the licensed ones locked by its rule; the
         // wall the one blueprint a box anchors; the three groups.
         let queue_locks: Vec<(&str, bool)> = words
             .queue_blueprints

@@ -460,7 +460,7 @@ fn a_number_no_enum_names_in_s3s_constructs_is_e0018() {
 
 /// S3's `vfy5` built the Spire's own checks (`E0507`, `E0513`) behind
 /// `E0009`, and S3's `lic` narrowed both sides together (S3's plan, E4 and
-/// R4): either Spire queued by a seat that holds its licence, where none stands,
+/// R4): a licensed building queued by a seat that holds its licence, where none stands,
 /// now compiles in the sim and qualifies at the verifier, and a queue for any
 /// other blueprint is still refused on both sides by the one table entry
 /// `E0009` answers.

@@ -560,7 +560,8 @@ pub(crate) struct Situation {
     pub(crate) templates: Vec<String>,
     /// The licences the briefing's `licences_held` holds (decisions-log item
     /// 153 (3); S3's plan, E2): the Resonance Spire's, from M5 the algs and
-    /// parts of the lines of study, and from M7 the Sensor Spire's.
+    /// parts of the lines of study, from M7 the Sensor Spire's, and from M8
+    /// the Radio Mast's.
     pub(crate) licences: Vec<Licence>,
     /// What the seat's own fire hit of its own in the last Push, shots and
     /// blast hits added (`GetBriefingResponse.own_fire`, M5's `study3`): 0 in

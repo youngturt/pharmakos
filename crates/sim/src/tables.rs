@@ -3554,7 +3554,9 @@ impl StructureKind {
     /// voxels and never a structure row, and nothing in this build raises a Survey post, so a
     /// predicate naming either is refused rather than false for ever. The
     /// verifier's `BlueprintSlots::stands_as_a_structure` and the vocabulary's
-    /// pickers say the same, and a test holds the three together.
+    /// pickers say the same, and a test holds the three together. A Radio Mast
+    /// is one a queue raises though nothing awards its licence yet, so a
+    /// question about one is false only until its trigger is built (M8).
     #[must_use]
     pub const fn can_stand_as_a_row(self) -> bool {
         match self {
