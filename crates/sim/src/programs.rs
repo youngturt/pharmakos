@@ -246,7 +246,7 @@ fn retreating(world: &mut World, unit: u32) -> bool {
                 .is_some_and(|hp| hp.is_alive())
         })
         .and_then(|beacon| world.beacons().positions().get(beacon.index()).copied());
-    let still_hurt = world.below_retreat(kind, hp, home);
+    let still_hurt = world.below_retreat(row, (kind, hp), home);
     let refuge = match destination {
         Some(at) if still_hurt => Some(at),
         // The beacon walked to is gone: the next refuge, if the unit is

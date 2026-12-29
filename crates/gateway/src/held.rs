@@ -911,17 +911,17 @@ pub(crate) fn bearers_of(
             };
             // The sim names one in touch where there is one.
             own::unit_out(world, knower)?;
-            let stake = event
-                .subject
-                .map(|subject| BeaconId::new(subject.index()))?;
+            // The ones out on the same raid, whether its Stake still holds the writ
+            // or stands.
+            let raid = world.party_of_unit(knower)?;
             let units = world.units();
             let force: Vec<Bearer> = units
                 .ids()
                 .iter()
                 .zip(units.kinds())
-                .zip(units.homes())
-                .filter(|((_, kind), home)| **kind == UnitKind::Raider.id() && **home == stake)
-                .map(|((id, _), _)| UnitId::new(*id))
+                .filter(|(_, kind)| **kind == UnitKind::Raider.id())
+                .map(|(id, _)| UnitId::new(*id))
+                .filter(|unit| world.party_of_unit(*unit) == Some(raid))
                 .filter(|unit| own::unit_stands(world, *unit))
                 .map(Bearer::Unit)
                 .collect();

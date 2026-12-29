@@ -837,9 +837,9 @@ impl World {
     /// force at, any other unit for where it walks.
     fn bound_for(&mut self, row: usize) -> Option<[Fx; 3]> {
         let raids = self.units.kinds().get(row) == Some(&UnitKind::Raider.id());
-        let home = self.units.homes().get(row).copied();
-        home.filter(|_| raids)
-            .and_then(|home| crate::attack::sent_at(self, home))
+        self.party_of(row)
+            .filter(|_| raids)
+            .and_then(|party| crate::attack::sent_at(self, party))
             .or_else(|| self.units.destinations().get(row).copied())
     }
 

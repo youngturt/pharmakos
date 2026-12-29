@@ -2221,7 +2221,7 @@ impl World {
         self.defend.reserve_protected(self.protect_room);
         self.explored.reserve_rows(self.explored_room);
         self.attack.reserve(
-            self.beacon_limit,
+            (self.beacon_limit, self.unit_limit),
             self.beacon_limit.saturating_mul(AVOID_AREAS_PER_BEACON),
             (self.seats.len(), seat_loss_room_of(self.seats.len())),
         );
@@ -2260,6 +2260,7 @@ impl World {
         let room = |areas: usize| areas.max(self.attack.avoid_room());
         let need = room(self.attack.avoid().len())
             .saturating_add(room(self.attack.kept().len()))
+            .saturating_add(room(self.attack.left().len()))
             .saturating_add(self.zone_base);
         self.route_zones
             .reserve(need.saturating_sub(self.route_zones.len()));
@@ -2824,6 +2825,11 @@ impl World {
         meter: &dyn crate::seams::Meter,
     ) {
         let id = self.beacons.ids().get(row).copied();
+        // First, by the writ and the settings as they stand: the raiders that do
+        // not hear of the switch go on by them.
+        if let Some(id) = id {
+            crate::attack::force::sever(self, BeaconId::new(id), meter);
+        }
         if let Some(slot) = self.beacons.mandates_mut().get_mut(row) {
             *slot = mandate.id();
         }
@@ -2861,7 +2867,7 @@ impl World {
             // world.
             self.attack.close_metered(BeaconId::new(id), meter);
             if mandate == MandateKind::Attack {
-                self.attack.open(BeaconId::new(id));
+                self.attack.open_anew(BeaconId::new(id));
             }
         }
     }
@@ -5207,7 +5213,8 @@ impl World {
     /// ([`crate::attack::AttackTable::kept`]). So the lists forces leave with are
     /// inside the room as well, and a list is always kept whole: no list kept is
     /// longer than what its beacon was counted for. `switches` is for a beacon that
-    /// takes the writ anew, whose force leaves nothing behind.
+    /// takes the writ anew: raiders that do not hear go on by the list they left with,
+    /// which counts beside the new one ([`crate::attack::force`]).
     pub(crate) fn avoid_fits(
         &self,
         beacon: BeaconId,
@@ -5216,14 +5223,18 @@ impl World {
         meter: &dyn crate::seams::Meter,
     ) -> bool {
         let seat = self.seat_of_beacon(beacon);
-        let kept = if switches {
-            0
+        let held = if switches {
+            written.saturating_add(crate::attack::force::areas_to_leave_with(
+                self, beacon, meter,
+            ))
         } else {
-            crate::attack::areas_to_keep(self, beacon, meter)
+            written.max(crate::attack::areas_to_keep(self, beacon, meter))
         };
         meter.rows(self.attack.rows().len());
         meter.rows(self.attack.avoid().len());
         meter.rows(self.attack.kept().len());
+        meter.rows(self.attack.left().len());
+        let left = self.attack.areas_left(seat);
         let others = self
             .attack
             .areas_held(|by| by != beacon && self.seat_of_beacon(by) == seat);
@@ -5231,7 +5242,8 @@ impl World {
             return false;
         };
         others
-            .checked_add(written.max(kept))
+            .checked_add(held)
+            .and_then(|after| after.checked_add(left))
             .is_some_and(|after| after <= room)
     }
 
@@ -7051,7 +7063,9 @@ impl World {
                 .avoid()
                 .iter()
                 .chain(self.attack.kept())
-                .map(|(_, area)| crate::pathing::route::Zone::Box(*area)),
+                .map(|(_, area)| area)
+                .chain(self.attack.left().iter().map(|(_, area)| area))
+                .map(|area| crate::pathing::route::Zone::Box(*area)),
         );
         let count = self.units.len();
         let mut unit: u32 = 0;
@@ -7115,10 +7129,9 @@ impl World {
             return (0, 0);
         }
         let index = crate::math::index::row(unit);
-        let (Some(kind), Some(seat), Some(home)) = (
+        let (Some(kind), Some(seat)) = (
             self.units.kinds().get(index).copied(),
             self.units.seats().get(index).copied(),
-            self.units.homes().get(index).copied(),
         ) else {
             return (0, 0);
         };
@@ -7130,7 +7143,8 @@ impl World {
             return (start, at(zones.len()));
         }
         if kind == UnitKind::Raider.id()
-            && let Some(span) = self.attack.force_avoid_span(home)
+            && let Some(party) = self.party_of(index)
+            && let Some(span) = self.attack.force_avoid_span(party)
         {
             return (at(span.start), at(span.end));
         }
@@ -7551,6 +7565,9 @@ impl World {
                     let holder = self.holder_of_beacon_row(index);
                     self.note_fallen(SeatId::new(seat), lost, 0, at, (holder, known));
                 }
+                // Its raiders in the field go on by what they left with, and the
+                // ones at it hear, before they leave it.
+                crate::attack::force::sever(self, BeaconId::new(id), &());
                 // Every unit at the Stake stands in the field from here,
                 // with what its group knew: at the edge, while the group's
                 // picture is whole, and before the row can be freed.
@@ -7654,7 +7671,11 @@ impl World {
     /// The living beacon of `seat`'s that a unit at `from` walks to soonest, ties
     /// to the lowest beacon id; where the seat knows of no way to any, the
     /// nearest by the line, since a unit has a home while its seat has a beacon.
-    fn nearest_living_beacon(&mut self, seat: SeatId, from: [Fx; 3]) -> Option<BeaconId> {
+    pub(crate) fn nearest_living_beacon(
+        &mut self,
+        seat: SeatId,
+        from: [Fx; 3],
+    ) -> Option<BeaconId> {
         self.soonest_from(seat, from, |world, add| {
             for (id, at) in world.living_beacons_of(seat) {
                 add(crate::targeting::column_of(at), id);
@@ -7885,6 +7906,7 @@ impl World {
                 crate::interpreter::exec::abandon_step(self, &mut interpreter, index);
                 self.interpreter = interpreter;
                 self.disband_units(SeatId::new(raw));
+                self.attack.dissolve_all_of(SeatId::new(raw));
                 self.forget_reports(SeatId::new(raw));
                 self.ruin_structures(None, Some(SeatId::new(raw)));
                 // Item 17: an eliminated seat's accrued kill credit is

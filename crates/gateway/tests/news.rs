@@ -1191,6 +1191,47 @@ fn an_attack_that_ended_afar_is_told_when_the_force_is_home() {
     );
 }
 
+/// A raid whose Stake fell goes on without it (`docs/design/sensing.md`, section
+/// 3.4), and is homed to another Stake meanwhile: how it went is still its raiders'
+/// to bring.
+#[test]
+fn an_attack_that_outlived_its_stake_is_told_when_a_raider_is_home() {
+    // They walk to where the post stood and on to the core.
+    let (mut surface, scene) = an_attack(2 * RAID_PUSH_MS, 2);
+    let token = seat_token(&mut surface, 0);
+    begin(&mut surface);
+    launched(&mut surface, &scene);
+    strike(&mut surface, DamageTarget::Beacon(scene.post), THEM, None);
+    let on_its_raid = |surface: &Surface| {
+        let forces = world_of(surface).attack().forces();
+        let [force] = forces else {
+            panic!("one force goes on: {forces:?}");
+        };
+        force.row.phase == Phase::Launched
+    };
+    assert!(on_its_raid(&surface));
+    strike(&mut surface, DamageTarget::Beacon(scene.theirs), THEM, None);
+    while on_its_raid(&surface) {
+        assert_eq!(step(&mut surface, 1), 1, "it finds the place empty");
+    }
+    assert_eq!(of_kind(&mut surface, &token, "attack_ended"), []);
+    let mut told = Vec::new();
+    while told.is_empty() {
+        assert_eq!(step(&mut surface, 5), 5, "a raider comes home in time");
+        told = of_kind(&mut surface, &token, "attack_ended");
+    }
+    let [line] = told.as_slice() else {
+        panic!("one end: {told:?}");
+    };
+    assert!(
+        line.seen_ms.is_some_and(|seen| seen < line.at_ms),
+        "{line:?}"
+    );
+    let core = core(world_of(&surface), ME);
+    let home = voxel(place_of_beacon(world_of(&surface), core));
+    assert_eq!(line.told_at, Some(home), "{line:?}");
+}
+
 /// A force with nobody left brings nothing: that its attack is over is the
 /// seat's own state, told in the Lull, and where its target was is not.
 #[test]

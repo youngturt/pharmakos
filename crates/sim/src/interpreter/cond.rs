@@ -418,20 +418,19 @@ pub(crate) fn evaluate(view: &View<'_>, walks: &mut Walks<'_>, condition: &Cond)
     }
 }
 
-/// How many of the seat's own living units of `kind` are homed to `beacon`
-/// (`beacon_units_by_role`). Reads the seat's own unit rows only.
+/// How many of the seat's own living units of `kind` `beacon` has: homed to it, or
+/// sent out by it ([`World::sender_of`]; `beacon_units_by_role`). Reads the seat's own unit rows only.
 fn units_by_role(view: &View<'_>, beacon: BeaconId, kind: UnitKind) -> i64 {
     let units = view.world.units();
     let mut count: i64 = 0;
-    for (((home, owner), unit), hp) in units
-        .homes()
-        .iter()
-        .zip(units.seats())
-        .zip(units.kinds())
-        .zip(units.hit_points())
-    {
+    let rows = units.seats().iter().zip(units.kinds());
+    for (row, ((owner, unit), hp)) in rows.zip(units.hit_points()).enumerate() {
         view.meter.rows(1);
-        if *home == beacon && *owner == view.seat.raw() && *unit == kind.id() && hp.is_alive() {
+        if view.world.sender_of(row) == Some(beacon)
+            && *owner == view.seat.raw()
+            && *unit == kind.id()
+            && hp.is_alive()
+        {
             // E7: rule: the count is at most the unit table's rows, a `u32`, far inside `i64`
             count = count.saturating_add(1);
         }

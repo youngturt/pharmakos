@@ -408,7 +408,16 @@ use serde::{Deserialize, Serialize};
 /// ([`SnapshotError::OverAvoidRoom`]), as is one past a seat's room of losses to
 /// hear of ([`SnapshotError::OverLossRoom`]). A version-36 file is refused rather
 /// than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 37;
+///
+/// **Version 38 is the forces that go on after their Stake fell or took another
+/// writ** (M8's `orders2`; `docs/design/sensing.md`, section 3.4). It adds each such
+/// force, who is in it, what it left with and the place it walks home to, and which
+/// Stakes wait for one ([`crate::attack::ForceColumns`]). The avoid areas those
+/// forces left with count towards their seat's room, and a file with a force that
+/// has no living raider is refused, as every record that no run writes is. The
+/// raiders a Stake has not heard are lost may now be of a Stake on another writ. A
+/// version-37 file is refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 38;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
 /// was seen on, its top, its footing, its top's material and whether a vent or
@@ -1528,6 +1537,8 @@ pub struct Snapshot {
     pub attack: crate::attack::AttackColumns,
     /// What an Attack row holds beside those columns (M7's `sense1c-raid`).
     pub raid: crate::attack::RaidColumns,
+    /// The forces out by a record of their own (M8's `orders2`).
+    pub forces: crate::attack::ForceColumns,
     /// S3's `lic` (version 15): each Ledger licence's seat, per row, ascending
     /// by seat then licence ([`crate::licence::LicenceTable`]).
     pub licence_seat: Vec<u8>,
@@ -1874,6 +1885,7 @@ impl Default for Snapshot {
             explored_at: Vec::new(),
             attack: crate::attack::AttackColumns::default(),
             raid: crate::attack::RaidColumns::default(),
+            forces: crate::attack::ForceColumns::default(),
             licence_seat: Vec::new(),
             licence_kind: Vec::new(),
             licence_round: Vec::new(),
@@ -2699,6 +2711,7 @@ impl Snapshot {
             explored_at: explored.explored_at().to_vec(),
             attack: crate::attack::AttackColumns::of(world.attack()),
             raid: crate::attack::RaidColumns::of(world.attack()),
+            forces: crate::attack::ForceColumns::of(world.attack()),
             licence_seat: world.licences().rows().iter().map(|row| row.seat).collect(),
             licence_kind: world
                 .licences()
@@ -3263,7 +3276,8 @@ impl Snapshot {
 
         let targets = self.restore_targets(world)?;
         Self::check_list_rooms(&beacons, &targets, &attack, seat_count)?;
-        Self::check_losses(&units, &attack)?;
+        Self::check_losses((&beacons, &units), &attack)?;
+        Self::check_forces((&beacons, &units), &attack)?;
         let sightings = self.restore_sightings(world, seat_count)?;
         let credit = self.restore_credit(world)?;
 
@@ -3400,7 +3414,9 @@ impl Snapshot {
                     room: list_room,
                 });
             }
-            let areas = attack.areas_held(|by| seat_of(by) == Some(seat));
+            let areas = attack
+                .areas_held(|by| seat_of(by) == Some(seat))
+                .saturating_add(attack.areas_left(SeatId::new(seat)));
             // E7: rule: a count past `u32` is past every room
             let areas = u32::try_from(areas).unwrap_or(u32::MAX);
             if areas > avoid_room {
@@ -3424,13 +3440,13 @@ impl Snapshot {
 
     /// Each raider an Attack Stake has not heard is lost
     /// ([`crate::attack::AttackTable::unheard`]) is one the match made, and has
-    /// fallen.
+    /// fallen, and the Stake stands.
     ///
     /// # Errors
     ///
     /// [`SnapshotError::OutOfRange`].
     fn check_losses(
-        units: &UnitTable,
+        (beacons, units): (&BeaconTable, &UnitTable),
         attack: &crate::attack::AttackTable,
     ) -> Result<(), SnapshotError> {
         let fell = |raider: u32| {
@@ -3442,10 +3458,54 @@ impl Snapshot {
                 .is_some_and(|hp| hp.is_alive());
             given(units.ids(), unit) && !stands
         };
-        if attack.unheard().iter().all(|(_, raider)| fell(*raider)) {
+        let stands = |by: BeaconId| {
+            let row = beacons.row_of(by).ok();
+            row.and_then(|row| beacons.hit_points().get(row.index()))
+                .is_some_and(|hp| hp.is_alive())
+        };
+        let can_be = |(by, raider): &(BeaconId, u32)| stands(*by) && fell(*raider);
+        if attack.unheard().iter().all(can_be) {
             Ok(())
         } else {
             Err(SnapshotError::OutOfRange("raid_unheard"))
+        }
+    }
+
+    /// Each force out by a record of its own ([`crate::attack::Force`]) was sent by a
+    /// Stake the match made, walks home to another such, and is of living raiders of
+    /// its seat.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`].
+    fn check_forces(
+        (beacons, units): (&BeaconTable, &UnitTable),
+        attack: &crate::attack::AttackTable,
+    ) -> Result<(), SnapshotError> {
+        let made = |by: BeaconId| given(beacons.ids(), by.raw());
+        let from_a_stake =
+            |force: &crate::attack::Force| made(force.row.beacon) && made(force.bound);
+        if !attack.forces().iter().all(from_a_stake) {
+            return Err(SnapshotError::OutOfRange("force_row"));
+        }
+        let raids = |(unit, key): &(u32, u32)| {
+            let row = units
+                .row_of(crate::tables::UnitId::new(*unit))
+                .ok()?
+                .index();
+            let seat = attack.force(*key)?.seat;
+            let alive = units.hit_points().get(row)?.is_alive();
+            let raider = *units.kinds().get(row)? == crate::tables::UnitKind::Raider.id();
+            Some(alive && raider && *units.seats().get(row)? == seat.raw())
+        };
+        if attack
+            .members()
+            .iter()
+            .all(|member| raids(member) == Some(true))
+        {
+            Ok(())
+        } else {
+            Err(SnapshotError::OutOfRange("force_member"))
         }
     }
 
@@ -5105,6 +5165,9 @@ impl Snapshot {
             .map_err(SnapshotError::OutOfRange)?;
         self.raid
             .restore(&mut table, self.tick, rules.map_last_voxel())
+            .map_err(SnapshotError::OutOfRange)?;
+        self.forces
+            .restore(&mut table, self.tick)
             .map_err(SnapshotError::OutOfRange)?;
         Ok(table)
     }

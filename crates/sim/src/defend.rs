@@ -520,7 +520,7 @@ fn guards_see(world: &World, home: BeaconId, post: &Post, target: Target) -> boo
             .picture_of_beacon(home)
             .is_some_and(|eyes| world.holder_sees(eyes, target))
     } else {
-        world.party_sees(home, target)
+        world.party_sees(crate::attack::Party::Stake(home), target)
     }
 }
 
@@ -753,13 +753,12 @@ fn next_leg(world: &World, row: &DefendRow, post: &Post) -> u8 {
 }
 
 /// The Defend row of the beacon `unit` is homed to, with the beacon as a
-/// post, or `None` when its home is no live Defend beacon.
+/// post, or `None` when its home is no live Defend beacon, and for a raider still
+/// out on a raid ([`crate::attack::force`]).
 fn post_of_unit(world: &World, unit: u32) -> Option<(DefendRow, Post)> {
-    let home = world
-        .units()
-        .homes()
-        .get(crate::math::index::row(unit))
-        .copied()?;
+    let crate::attack::Party::Stake(home) = world.party_of(crate::math::index::row(unit))? else {
+        return None;
+    };
     let row = *world.defend().row_of(home)?;
     let post = post_of(world, &row)?;
     Some((row, post))
