@@ -120,10 +120,10 @@ lanes are `crates/sim/**` and get determinism and cost, and true to items 337, 3
 
 | Case | What happens |
 |---|---|
-| Attack switched to another writ | The force fights on. A raider that comes in touch hears, and when all have heard they are the Stake's units under its new writ |
+| Attack switched to another writ | The force fights on. Each raider that comes in touch hears, and is then the Stake's unit under its new writ |
 | Attack switched to a new Attack | The same. The Stake launches no second force while the first is out |
 | Switched twice | The record is the one the force left with |
-| The Stake falls | The force fights on, then walks to the Stake it was homed to, sees it gone, and goes to the nearest of its seat's Stakes that it knows of |
+| The Stake falls | The force fights on, then walks to the Stake it was homed to, sees it gone, and goes to the nearest of its seat's Stakes that stand (as built: item 398 (3)) |
 | No Stake left | As built: the seat is out, and its units disband |
 
   Every record has a living raider, so the unit table's room bounds the list. A restore refuses a record
@@ -143,7 +143,7 @@ lanes are `crates/sim/**` and get determinism and cost, and true to items 337, 3
 | Site | Today | After |
 |---|---|---|
 | Guards: `roe`, radius (`defend.rs`, `post_of`), pursue, escort | Read live | As they left, until in touch |
-| Scouts: probe areas (`survey.rs`, `probe_areas`) | Read live | As they left; room is the Stake's own share of targets |
+| Scouts: probe areas (`survey.rs`, `probe_areas`) | Read live | As they left; they take room in the seat's list room (as built: item 398 (4)) |
 | Drones: Mine and Build settings | Read live | As they left. A drone inside its Stake's sphere is in touch, so this bites only outside it |
 | Any of them, when the writ is switched or the Stake falls | Sent home, or homed again, at once | By `orders2`'s rows |
 | `retreat_beacon` (`world/combat.rs`) | Picks by where repair drones truly stand | Picks by where the unit's own picture last had one, else its home |

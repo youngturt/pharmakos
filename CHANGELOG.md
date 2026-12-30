@@ -27,12 +27,14 @@ play back: the rules table is at revision 24 and the save's world has changed.
 
 - **Every machine out of touch goes by the orders it left with** (decisions-log item 398). A visit no
   longer changes a far-off guard, scout, drone or raider at once: it hears when it is back in touch.
-- **A raid outlives its Stake.** When the Stake that sent it falls or is given another writ, the raid
-  fights on, walks home, finds the place empty and turns to another of your Stakes.
+  A raid hears changed orders once all of it is, and a drone out of touch simply goes home.
+- **A raid outlives its Stake's writ, and its Stake.** Give the Stake another writ and its raiders
+  fight on by the orders they left with, and take up the new one as each hears. If the Stake falls,
+  they fight on, walk home, see the place empty and turn to another of your Stakes.
 - **A Stake waits for a raider it has not heard is lost**, sometimes to the end of the Push, before it
   builds another.
 - **A hurt unit goes to where it last heard of a repair drone**, which may have gone since.
-- **The Ledger warns when your only word of a target is a rumour** (`W0724`). It refuses nothing.
+- **The Ledger warns when your only word of an Attack target is unconfirmed** (`W0724`). It refuses nothing.
 
 ### Radio Mast
 
