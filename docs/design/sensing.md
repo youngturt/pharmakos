@@ -316,8 +316,7 @@ with M8's later lanes: this section is how one is kept and moved.*
   seat's. In a full room the one last heard longest ago makes way.
 - **A seat is told of a place.** When what it was told narrows a noise to `sensing.ear_tight_squares` squares or
   fewer, its feed has one line, once while that noise lasts, and one for two noises placed alike. The sim's event
-  names one of the squares, and has no other place and no subject; the words say only that gunfire was heard,
-  until `ears3` says where.
+  names one of the squares, and has no other place and no subject. The line names that square (section 7).
 
 ## 4. What acts on what
 
@@ -597,6 +596,21 @@ the cable's are built in `sense1b3-news`.
   as sure. In a Push and in a Lull alike, the mark of a Stake out of touch puts no row there and is named
   on nothing in sight. A mark made no later than the tick the seat struck its contact off puts no row
   there either (built in `sense1b3-news`).
+- **What was heard has a list of its own** in every view (built in M8's `ears3`; decided, the owner can veto).
+  A row is a patch of the map's squares, what it sounded like, how well it was heard, its age in steps and
+  whether it still goes on. It has no handle, owner, place or number.
+  - **Who is told:** the seat's own rows, and in a Push what its commander hears itself in the field. What
+    only another unit or a cut-off Stake heard is not there until it is told, unless the test switch is on,
+    which marks it. What a cut-off Stake's group handed the commander as it left waits for the Push's close.
+  - **What the list gives away is only what its rows say.** Sounds of one patch are one row, whatever
+    number there are, and the order is made of what is sent. No exact age is told, and "still goes on"
+    lasts as long as the silence that ends a noise, because the time between shots would tell one gun from
+    another.
+  - **In words**, a square is its column from the west and its row from the north, 0 to F: "Gunfire heard about
+    square C6." Told more than half a second after it was heard, the line gives both times. The recap has one
+    sentence, with the first place the feed named, and never says how much there was. The next briefing
+    lists what the seat still holds: a place by its square, a broad patch by the columns and rows it spans.
+    Nothing says that gunfire was missed.
 - **An age is told in steps as well as in milliseconds**: fresh, from a minute, from three minutes, and
   older, from five. The gateway names the step on a remembered contact, on the briefing's known guns and
   Stakes and beside each last report, so that the client draws it and compares nothing. The three
@@ -732,7 +746,7 @@ the cable's are built in `sense1b3-news`.
 | `sense2a` (built, item 369) | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |
 | `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play (`sense3-spire`, built, item 392) | nightly | two |
 | `sense4` (five lanes in `m7-plan-3.md`, all built: `sense4-own` built, item 374, and `sense4-seen` built, item 376, and `sense4-news` built, item 379, and `sense4-ground` built, item 382, and `sense4-spire` built, item 391, with the gateway's `sense2-seen` (built, item 372) and `sense2-ground` (built, item 380) sending what they draw) | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch's toggle, drawn as the gateway sends them; its entry in rule 4's list (`docs/agents/client-pieces.md`) | no | two |
-| `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; slipped to M8 (`m7-plan-3.md`), whose `ears1` built the hearing (3.6) | yes | two |
+| `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; slipped to M8 (`m7-plan-3.md`), whose `ears1` built the hearing (3.6) and `ears3` what a seat is told of it (7) | yes | two |
 
 `sense1a` to `sense1c` land in that order, `sense1b3` before `sense1c`, each playable: until
 `sense1b` a machine has its own eyes and the seat's picture still fills at once. Each explains its

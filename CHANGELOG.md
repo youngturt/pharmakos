@@ -39,8 +39,9 @@ play back: the rules table is at revision 25 and the save's world has changed.
 ### Gunfire is heard
 
 - **Your machines hear guns they cannot see**, and place them roughly. Two that hear the same gunfire place it
-  better than one. Your feed says so once it is narrowed to a few squares, and never whose guns they were: it may
-  be your own raid, out of touch. Nothing acts on it yet, and nothing ever fires on it.
+  better than one. Your feed names the square once it is narrowed to a few ("Gunfire heard about square C6."),
+  and never whose guns they were: it may be your own raid, out of touch. The recap says where you first heard
+  it, and the briefing lists the places you still hold. Nothing acts on it yet, and nothing ever fires on it.
 
 ### Radio Mast
 

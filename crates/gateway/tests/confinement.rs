@@ -2273,6 +2273,8 @@ fn no_handler_can_file_advice() {
 ///   it.
 /// * `offer_unreported_view` gives one token the switch. Only the host, as it
 ///   mints its own client's token, may call it.
+/// * What a unit or a Stake out of touch heard (M8's `ears3`) is read by the one
+///   module that gathers what was heard, and only the view asks for it.
 fn switch_strays(path: &str, text: &str) -> Vec<String> {
     let lines = code_lines(text);
     let mut strays = Vec::new();
@@ -2290,7 +2292,20 @@ fn switch_strays(path: &str, text: &str) -> Vec<String> {
                 "src/serve.rs" => within() == "mint_tokens",
                 _ => false,
             };
-        if sensors || offered {
+        // What a machine heard and did not report is asked beside the seat's own rows,
+        // and only the view is given it.
+        let ears = ([
+            "unit_heard",
+            "beacon_heard",
+            "commander_hears",
+            "machines_hold",
+        ]
+        .iter()
+        .any(|name| uses(line, name))
+            && path != "src/surface/heard.rs")
+            || (line.contains("Told::Everything") || line.contains("Told::InAPush"))
+                && !["src/surface/heard.rs", "src/surface/watch.rs"].contains(&path);
+        if sensors || offered || ears {
             strays.push(format!("{path}:{number}: {}", line.trim()));
         }
     }
@@ -2342,6 +2357,13 @@ fn only_the_test_switch_reads_what_a_seat_was_not_told() {
     let mint = "fn mint_tokens() {\n    surface.offer_unreported_view(handle);\n}\n";
     assert!(switch_strays("src/serve.rs", mint).is_empty());
     assert_eq!(switch_strays("src/headless.rs", mint).len(), 1);
+    for ears in [
+        "world.unit_heard(scout);\n",
+        "heard_by(world, seat, now, Told::Everything);\n",
+    ] {
+        assert_eq!(switch_strays("src/surface/knowledge.rs", ears).len(), 1);
+        assert!(switch_strays("src/surface/heard.rs", ears).is_empty());
+    }
 }
 
 /// A handler may **compile** a playbook and may not **seal** or step one.

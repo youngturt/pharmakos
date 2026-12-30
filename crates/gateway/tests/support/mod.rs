@@ -765,6 +765,13 @@ pub fn edited_from(
     use pharmakos_sim::runner::MatchSettings;
     use pharmakos_sim::tables::SeatId;
     let mut world = from.host().expect("hosted").world().clone();
+    let seats: Vec<SeatId> = world
+        .seats()
+        .seats()
+        .iter()
+        .copied()
+        .map(SeatId::new)
+        .collect();
     edit(&mut world);
     let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
         .expect("a world between ticks")
@@ -775,12 +782,12 @@ pub fn edited_from(
         SEED,
         rules(),
         pharmakos_gateway::fog::FogPolicy::fogged(),
-        &[SeatId::new(0), SeatId::new(1)],
+        &seats,
     )
     .expect("a match id");
     let config = pharmakos_sim::world::WorldConfig {
         match_seed: SEED,
-        seats: 2,
+        seats: u32::try_from(seats.len()).expect("a few seats"),
         rules: rules(),
         match_settings: MatchSettings {
             segment_lengths_ms: vec![segment_ms],

@@ -140,6 +140,7 @@
 //! reach for.
 
 pub mod control;
+mod heard;
 pub mod knowledge;
 pub mod last_push;
 pub mod plan_words;
@@ -583,6 +584,13 @@ pub struct Surface {
     /// The segment's reports told later than they were seen (M7's `sense2`),
     /// gathered as [`Surface::segment_sentry_fire`] is.
     segment_reports: Vec<LateReport>,
+    /// The first gunfire each seat was told of in the segment (M8's `ears3`),
+    /// gathered as [`Surface::segment_sentry_fire`] is.
+    segment_heard: Vec<heard::FirstHeard>,
+    /// The closed segment's, for the recap: beside its record and not in it, since
+    /// a save holds the feed these are read off again
+    /// ([`heard::first_of_feed`]). `None` where a resume had no feed to read.
+    recap_heard: Option<Vec<heard::FirstHeard>>,
     /// Each guarantor's own name, its ordinal, by its raw asset id: a
     /// guarantor's row is freed once its death settles, before the tick's
     /// surety pass tells its wards dropped ([`pharmakos_sim::world`]'s
@@ -1231,6 +1239,8 @@ impl Surface {
             segment_study: Vec::new(),
             segment_tampering: Vec::new(),
             segment_reports: Vec::new(),
+            segment_heard: Vec::new(),
+            recap_heard: None,
             guarantor_names: std::collections::BTreeMap::new(),
             recap_tick: None,
             kept_events: None,
@@ -1863,6 +1873,7 @@ impl Surface {
         self.segment_study.clear();
         self.segment_tampering.clear();
         self.segment_reports.clear();
+        self.segment_heard.clear();
         self.guarantor_names.clear();
         if let Some(host) = self.host.as_ref() {
             name_guarantors(host.world(), &mut self.guarantor_names);
@@ -3070,7 +3081,7 @@ impl Surface {
             let at_ms = Ms::from_ticks(event.tick.since(anchor));
             // A Survey's refreshes of one tick are one line a seat, not one a
             // sighting (item 155 (3) 6's flood): the first stands for the rest.
-            let times = report_times(&event, &refreshed, at_ms)?;
+            let times = self.times_told(&event, &refreshed, at_ms)?;
             let Some(text) = line_text(
                 &event,
                 &refreshed,
@@ -4123,6 +4134,63 @@ impl Surface {
             }
             _ => self.segment_reports.push(report),
         }
+        Ok(())
+    }
+
+    /// When what `event` tells was seen or heard, where that is not when it is told at
+    /// `at_ms`; gunfire is noted for the recap with it ([`Surface::note_heard`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`heard::times_of`], [`report_times`] and [`Surface::note_heard`].
+    fn times_told(
+        &mut self,
+        event: &pharmakos_sim::events::Event,
+        refreshed: &[Refreshes],
+        at_ms: Ms,
+    ) -> Result<Option<crate::strings::ReportTimes>, Error> {
+        use pharmakos_sim::events::EventKind;
+        match event.kind {
+            EventKind::SegmentEnded => {
+                self.recap_heard = Some(std::mem::take(&mut self.segment_heard));
+            }
+            EventKind::GunfireHeard => {
+                let times = heard::times_of(self.host()?.world(), event, at_ms)?;
+                self.note_heard(event, at_ms, times)?;
+                return Ok(times);
+            }
+            _ => {}
+        }
+        report_times(event, refreshed, at_ms)
+    }
+
+    /// Note the first gunfire a seat is told of for the recap, in the closed
+    /// segment's record where it is told in the closing tick after its end, as
+    /// [`Surface::note_late_report`] does.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for gunfire told to no seat or about no
+    /// square.
+    fn note_heard(
+        &mut self,
+        event: &pharmakos_sim::events::Event,
+        told: Ms,
+        times: Option<crate::strings::ReportTimes>,
+    ) -> Result<(), Error> {
+        let first = heard::FirstHeard {
+            seat: event
+                .seat
+                .ok_or_else(|| Error::internal("gunfire was heard by no seat"))?,
+            square: Some(heard::square_of(event)?),
+            told,
+            heard: times.map(|times| times.seen),
+        };
+        let kept = match self.recap_heard.as_mut() {
+            Some(kept) if self.recap_tick == Some(event.tick) => kept,
+            _ => &mut self.segment_heard,
+        };
+        heard::keep_first(kept, first);
         Ok(())
     }
 
@@ -7214,6 +7282,9 @@ fn line_text(
         _ => crate::strings::event_text(event),
     };
     Some(match times {
+        Some(times) if event.kind == EventKind::GunfireHeard => {
+            crate::strings::with_times_heard(&line, times)
+        }
         Some(times) => crate::strings::with_times(&line, times),
         None => line,
     })
