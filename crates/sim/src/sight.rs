@@ -337,7 +337,7 @@ pub(crate) fn speaks_for(holder: Option<Holder>, seat: SeatId) -> bool {
 /// it floors onto, and its height on the surface scale. `None` past an
 /// `i16`, which no table the sim loads reaches (`rules.rs`'s
 /// `height_room_of`) and which is seen by nobody, as a point off every map is.
-fn end(at: [Fx; 3], over: Height) -> Option<End> {
+pub(crate) fn end(at: [Fx; 3], over: Height) -> Option<End> {
     let [x, y, z] = at;
     Some(End {
         x: i16::try_from(x.floor_voxels()).ok()?,

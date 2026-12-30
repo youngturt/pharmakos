@@ -1901,6 +1901,7 @@ const PLACED: &[(Placing, &[&str])] = &[
             "hand_reported",
             "cable_cut_found",
             "loss_reported",
+            "gunfire_heard",
         ],
     ),
     (

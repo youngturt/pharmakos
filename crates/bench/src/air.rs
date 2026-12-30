@@ -14,6 +14,10 @@
 //!   of the walk's short answers open to it, which is dearer than any map.
 //! * **Without gathering** ([`ungathered`]). One sound for each shot, as many as
 //!   can be fired on one tick.
+//! * **The whole of it** ([`whole_ticks`], M8's `ears1`). The real ticks of a match at its
+//!   limits: everything the combat phase does to hear them, and the hashing of what was
+//!   heard. Once with every unit firing, spread over the map, and once with 42 Stakes
+//!   standing and most units at them, where each looks for another that listens for it.
 //! * **P7** ([`coverage`]). 200 Masts and 42 Stakes on each of
 //!   [`crate::p3::P3_SEEDS`]' ground, and the bit for each pair that says whether
 //!   the Mast hears the Stake's shout clearly: every pair, and one Mast raised.
@@ -38,9 +42,13 @@ use pharmakos_sim::air::{
     Aerial, Floor, Grid, Loudness, Patch, Rose, Shape, Sound, Square, Strength,
 };
 use pharmakos_sim::pathing::surface::Surface;
+use pharmakos_sim::rules::RulesTable;
+use pharmakos_sim::runner::{MatchSettings, Runner};
+use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::sight::SensorKind;
 use pharmakos_sim::sight::line::End;
-use pharmakos_sim::world::World;
+use pharmakos_sim::tables::{BeaconId, Common, PRIORITY_NORMAL, SeatId, UnitKind};
+use pharmakos_sim::world::{PHASE_ORDER, Phase, World, WorldConfig};
 
 use crate::error::Error;
 use crate::g3::layout::Quarters;
@@ -48,6 +56,7 @@ use crate::g3::segment::{GateLoad, open_gate};
 use crate::g3::stream::CRATERS_PER_SECOND;
 use crate::hosted;
 use crate::p3::{Draws, Graph};
+use crate::quick::committed_rules;
 use crate::stats::micros;
 
 /// How far a gun is heard faintly, in voxels: clear to 48 and plain to 24.
@@ -196,7 +205,7 @@ impl Rows {
                     let at = usize::try_from(left.trailing_zeros())
                         .map_err(|_| Error::Overflow("a square"))?;
                     left &= left - 1;
-                    let held = patches.get(at).map_or(0, |patch| patch.count());
+                    let held = patches.get(at).ok_or(Error::Overflow("a square"))?.count();
                     if held == 0 {
                         return Err(Error::Drift(
                             "two hearings of one sound crossed to nothing".to_owned(),
@@ -484,10 +493,10 @@ pub fn gate_load(root: &Path, seed: u64, segment_ms: i32) -> Result<(Listened, u
         let grid = grid_of(ground)?;
         for shot in world.shots() {
             let [x, y, _] = shot.at.map(pharmakos_sim::math::fixed::Fx::floor_voxels);
-            let square = i16::try_from(x)
-                .ok()
-                .zip(i16::try_from(y).ok())
-                .and_then(|(x, y)| grid.square_at(x, y))
+            let [x, y] = [i16::try_from(x), i16::try_from(y)];
+            let off = |_| Error::Overflow("a shot's place");
+            let square = grid
+                .square_at(x.map_err(off)?, y.map_err(off)?)
                 .ok_or_else(|| Error::Layout("a shot off the map".to_owned()))?;
             firing.insert(square);
             shots += 1;
@@ -528,6 +537,201 @@ pub fn gate_load(root: &Path, seed: u64, segment_ms: i32) -> Result<(Listened, u
     let (_, listened) =
         most.ok_or_else(|| Error::Empty("no gun fired in the segment".to_owned()))?;
     Ok((listened, all))
+}
+
+/// The ticks [`whole_ticks`] plays: eight rounds, inside a pair's life.
+const WHOLE_TICKS: usize = 80;
+
+/// Where the units of [`whole_ticks`] stand.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fought {
+    /// All in pairs over the map, firing, with a core a seat standing.
+    InTheField,
+    /// A third so, and the rest at [`STAKES`] Stakes that are cabled to nothing.
+    AtStakes,
+}
+
+/// What hearing costs the ticks of a match ([`whole_ticks`]).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Whole {
+    /// Where the units stood.
+    pub fought: Fought,
+    /// The units fielded.
+    pub units: usize,
+    /// The Stakes standing.
+    pub stakes: usize,
+    /// The shots fired over the ticks.
+    pub shots: usize,
+    /// The most squares on the noise board as a tick closed.
+    pub squares: usize,
+    /// The hearings that made way for want of room.
+    pub made_way: u64,
+    /// The dearest tick's hearing, each tick the fastest of [`RUNS`], in nanoseconds.
+    pub dearest_ns: u128,
+    /// Every tick's, together.
+    pub all_ns: u128,
+    /// The dearest tick's hashing of what was heard, likewise.
+    pub hash_ns: u128,
+}
+
+/// A match with every seat's whole share of units, as `fought` has them, on `seed`:
+/// everything the combat phase does to hear the tick's shots, timed again from the
+/// tables as they stood before it ([`World::hear_again`]), and what the tick's hash
+/// spends on them. The reports and hand-offs are in neither.
+///
+/// # Errors
+///
+/// When the match cannot be built or stepped, or hearing again ends otherwise.
+pub fn whole_ticks(root: &Path, seed: u64, fought: Fought) -> Result<Whole, Error> {
+    let (mut runner, units, stakes) = a_map_of_guns(root, seed, fought)?;
+    let world = runner.world_mut();
+    let mut whole = Whole {
+        fought,
+        units,
+        stakes,
+        shots: 0,
+        squares: 0,
+        made_way: 0,
+        dearest_ns: 0,
+        all_ns: 0,
+        hash_ns: 0,
+    };
+    let stepping =
+        |error: pharmakos_sim::world::TickError| refused("stepping a map of guns", &error);
+    let mut enc = pharmakos_sim::encoding::Enc::with_capacity(1 << 20);
+    for _ in 0..WHOLE_TICKS {
+        world.begin_tick().map_err(stepping)?;
+        for phase in PHASE_ORDER {
+            if phase == Phase::Combat {
+                let before = world.ears().clone();
+                world.run_phase(phase).map_err(stepping)?;
+                let after = world.ears().clone();
+                let mut best = u128::MAX;
+                for _ in 0..RUNS {
+                    let before = before.clone();
+                    let started = Instant::now();
+                    let heard = world.hear_again(before);
+                    best = best.min(started.elapsed().as_nanos());
+                    heard.map_err(stepping)?;
+                    if *world.ears() != after {
+                        return Err(Error::Drift("hearing again heard otherwise".to_owned()));
+                    }
+                }
+                whole.dearest_ns = whole.dearest_ns.max(best);
+                whole.all_ns += best;
+            } else if phase != Phase::Hash {
+                world.run_phase(phase).map_err(stepping)?;
+            }
+        }
+        whole.shots += world.shots().len();
+        world.end_tick(&mut enc).map_err(stepping)?;
+        world.clear_events();
+        whole.squares = whole.squares.max(world.ears().board().len());
+        whole.hash_ns = whole.hash_ns.max(fastest(|| {
+            enc.clear();
+            world.ears().encode(&mut enc);
+            Ok(())
+        })?);
+    }
+    whole.made_way = world.ears_dropped();
+    Ok(whole)
+}
+
+/// A refusal of the sim's, met while `during`.
+fn refused(during: &'static str, error: &impl std::fmt::Display) -> Error {
+    Error::Sim {
+        during,
+        reason: error.to_string(),
+    }
+}
+
+/// The match of [`whole_ticks`], in its Push, with how many units it fields and how
+/// many Stakes stand.
+fn a_map_of_guns(root: &Path, seed: u64, fought: Fought) -> Result<(Runner, usize, usize), Error> {
+    let mut rules = committed_rules(root)?.message().clone();
+    // Cores that power their seat's whole share of units.
+    let power = rules
+        .power
+        .as_mut()
+        .ok_or_else(|| Error::Rules("no power block".to_owned()))?;
+    power.core_surplus_kw = 1_000;
+    power.map_ceiling_kw = 10_000;
+    let mut world = World::new(&WorldConfig {
+        match_seed: seed,
+        seats: 3,
+        rules: RulesTable::from_message(&rules).map_err(|error| Error::Rules(error.to_string()))?,
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![480_000],
+            round_limit: 1,
+            first_round: None,
+        },
+    })
+    .map_err(|error| refused("building a map of guns", &error))?;
+    let at_will = Common {
+        roe: 3,
+        retreat_hp_pct: 0,
+    };
+    let mut homes = Vec::new();
+    for seat in [0, 1, 2].map(SeatId::new) {
+        let core = world
+            .beacons()
+            .row_of_ordinal(seat, 0)
+            .and_then(|row| world.beacons().ids().get(row).copied())
+            .map(BeaconId::new)
+            .ok_or_else(|| Error::Layout("a seat with no core".to_owned()))?;
+        world.set_common(core, at_will);
+        homes.push((seat, core));
+    }
+    let mut posts = Vec::new();
+    if fought == Fought::AtStakes {
+        let spots = (36..384)
+            .step_by(52)
+            .flat_map(|y| (36..384).step_by(52).map(move |x| (x, y)));
+        for ((x, y), (seat, _)) in spots.zip(homes.iter().cycle()).take(STAKES - homes.len()) {
+            let at = world.standing_point([x, y, 0]);
+            let post = world
+                .place_beacon_directly(*seat, at, MandateKind::Survey, PRIORITY_NORMAL)
+                .ok_or_else(|| Error::Layout("a Stake that cannot stand".to_owned()))?;
+            world.set_common(post, at_will);
+            posts.push((*seat, post, [x, y]));
+        }
+    }
+    let mut runner =
+        Runner::new(world).map_err(|error| refused("opening a map of guns", &error))?;
+    runner
+        .begin_push()
+        .map_err(|error| refused("opening the Push of a map of guns", &error))?;
+    // Two of the three seats to a knot, by turns, and as many knots as that makes.
+    let knots = (12..384)
+        .step_by(24)
+        .flat_map(|y| (12..384).step_by(24).map(move |x| (x, y)));
+    let pairs = homes.iter().zip(homes.iter().cycle().skip(1)).cycle();
+    let mut units = 0;
+    let knotted = match fought {
+        Fought::InTheField => usize::MAX,
+        Fought::AtStakes => 50,
+    };
+    for ((x, y), (one, other)) in knots.zip(pairs).take(knotted) {
+        for ((seat, home), beside) in [one, other].into_iter().zip(0_i32..) {
+            let at = runner.world().standing_point([x + beside, y, 0]);
+            let unit = runner
+                .world_mut()
+                .field_unit(*seat, *home, UnitKind::Raider, at);
+            units += usize::from(unit.is_some());
+        }
+    }
+    // Six round each Stake, where they stand at it.
+    let round = [[2, 0], [0, 2], [-2, 0], [0, -2], [2, 2], [-2, -2]];
+    for (seat, post, [x, y]) in &posts {
+        for [right, down] in round {
+            let at = runner.world().standing_point([x + right, y + down, 0]);
+            let unit = runner
+                .world_mut()
+                .field_unit(*seat, *post, UnitKind::Raider, at);
+            units += usize::from(unit.is_some());
+        }
+    }
+    Ok((runner, units, homes.len() + posts.len()))
 }
 
 /// The ears of the ceiling: [`STAKES`] and [`UNITS`] on the middle half of the
@@ -591,7 +795,10 @@ pub fn ceiling(root: &Path, seed: u64) -> Result<[Listened; 2], Error> {
             ..*fire
         })
         .collect();
-    let open = |x: i32, y: i32| std::hint::black_box(stands(x, y)).clamp(1, 1);
+    let open = |x: i32, y: i32| {
+        std::hint::black_box(stands(x, y));
+        1
+    };
     Ok([
         measure(
             "the ceiling, on the ground".to_owned(),
@@ -751,6 +958,25 @@ pub fn coverage(root: &Path, seed: u64) -> Result<Coverage, Error> {
     })
 }
 
+/// What hearing cost, in a line.
+#[must_use]
+pub fn whole_line(of: &Whole) -> String {
+    format!(
+        "{:?}, {} units and {} Stakes, {} shots over {WHOLE_TICKS} ticks, at most {} squares \
+         firing, {} hearings made way: hearing takes {} of the dearest tick and {} of all of \
+         them, and its hash {}",
+        of.fought,
+        of.units,
+        of.stakes,
+        of.shots,
+        of.squares,
+        of.made_way,
+        micros(of.dearest_ns),
+        micros(of.all_ns),
+        micros(of.hash_ns),
+    )
+}
+
 /// One load in words.
 #[must_use]
 pub fn listened_line(load: &Listened) -> String {
@@ -769,10 +995,10 @@ pub fn listened_line(load: &Listened) -> String {
         let tenths = squares
             .zip(heard)
             .and_then(|(squares, heard)| (squares * 10).checked_div(heard));
-        tenths.map_or_else(
-            || "none".to_owned(),
-            |tenths| format!("{}.{}", tenths.div_euclid(10), tenths.rem_euclid(10)),
-        )
+        match tenths {
+            Some(tenths) => format!("{}.{}", tenths.div_euclid(10), tenths.rem_euclid(10)),
+            None => "none".to_owned(),
+        }
     };
     format!(
         "{}: {} ears, {} sounds, {pairs} pairs, {lines} lines of {columns} columns; heard {heard:?} \

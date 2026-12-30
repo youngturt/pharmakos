@@ -4548,6 +4548,8 @@ impl Surface {
             // which its own machines saw.
             | EventKind::HandReported
             | EventKind::CutFound
+            // M8's `ears1`: what a seat's own machines heard.
+            | EventKind::GunfireHeard
             | EventKind::LossReported => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
@@ -8098,9 +8100,32 @@ mod tests {
         //
         // Plus M7's three of news brought home, `hand_reported`,
         // `cable_cut_found` and `loss_reported`: what a seat's own machines saw.
+        //
+        // Plus M8's `gunfire_heard`: what they heard.
         assert_eq!(
             private,
-            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1 + 3 + 5 + 1 + 2 + 2 + 3
+            13 + 9
+                + 2
+                + 1
+                + 3
+                + 3
+                + 2
+                + 3
+                + 1
+                + 1
+                + 3
+                + 1
+                + 4
+                + 1
+                + 3
+                + 1
+                + 3
+                + 5
+                + 1
+                + 2
+                + 2
+                + 3
+                + 1
         );
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),

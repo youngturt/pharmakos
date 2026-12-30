@@ -596,7 +596,7 @@ fn a_rules_table_that_cannot_make_a_map_is_an_error_and_not_a_panic() {
     };
 
     // An extent that is not a whole number of chunks.
-    let table = edited(&|m| m.map.get_or_insert_default().size_x = 300);
+    let table = edited(&|m| m.map.get_or_insert_default().size_x = 304);
     assert!(matches!(
         mapgen::generate(SEEDS[2], &table, 3),
         Err(pharmakos_sim::MapError::BadExtent { .. })

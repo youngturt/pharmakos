@@ -355,6 +355,8 @@ pub fn event_text(event: &Event) -> String {
         // What cut it is not said: nobody saw it happen.
         EventKind::CutFound => format!("The place where a cable of {seat} is cut was found."),
         EventKind::LossReported => loss_reported_line(event, &seat),
+        // Not whose guns: nobody knows.
+        EventKind::GunfireHeard => format!("The machines of {seat} heard gunfire."),
         // M7's `sense1d-pulse`: the same words to its owner and to an enemy that
         // sees it.
         EventKind::SensorSpirePulsed => format!("A Sensor Spire of {seat} pulsed."),

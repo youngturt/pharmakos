@@ -21,7 +21,7 @@ section collects what lands, and the next tag's own pull request renames it to t
 ### Saves and replays
 
 A match saved by `0.4.0-m7` or earlier does not load in this build, and its private replay does not
-play back: the rules table is at revision 24 and the save's world has changed.
+play back: the rules table is at revision 25 and the save's world has changed.
 
 ### Orders in the field
 
@@ -35,6 +35,12 @@ play back: the rules table is at revision 24 and the save's world has changed.
   builds another.
 - **A hurt unit goes to where it last heard of a repair drone**, which may have gone since.
 - **The Ledger warns when your only word of an Attack target is unconfirmed** (`W0724`). It refuses nothing.
+
+### Gunfire is heard
+
+- **Your machines hear guns they cannot see**, and place them roughly. Two that hear the same gunfire place it
+  better than one. Your feed says so once it is narrowed to a few squares, and never whose guns they were: it may
+  be your own raid, out of touch. Nothing acts on it yet, and nothing ever fires on it.
 
 ### Radio Mast
 

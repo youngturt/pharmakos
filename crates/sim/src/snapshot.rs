@@ -427,7 +427,13 @@ use serde::{Deserialize, Serialize};
 /// seat's list room, and a file past it is refused
 /// ([`SnapshotError::OverListRoom`]). A version-38 file is refused rather than read,
 /// by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 39;
+///
+/// **Version 40 is what the machines hear of guns firing** (M8's `ears1`;
+/// `docs/design/sensing.md`, section 3.6). It adds the squares that fire, each with
+/// its noise's number; what each unit, group and seat heard; and the squares each
+/// knows its own guns fired from ([`crate::ears::EarsFile`]). A version-39 file is
+/// refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 40;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
 /// was seen on, its top, its footing, its top's material and whether a vent or
@@ -1551,6 +1557,8 @@ pub struct Snapshot {
     pub forces: crate::attack::ForceColumns,
     /// The orders units in the field left with, and their refuges (M8's `orders3`).
     pub kept: crate::kept::KeptColumns,
+    /// What the machines heard of guns firing (M8's `ears1`).
+    pub ears: crate::ears::EarsFile,
     /// S3's `lic` (version 15): each Ledger licence's seat, per row, ascending
     /// by seat then licence ([`crate::licence::LicenceTable`]).
     pub licence_seat: Vec<u8>,
@@ -1899,6 +1907,7 @@ impl Default for Snapshot {
             raid: crate::attack::RaidColumns::default(),
             forces: crate::attack::ForceColumns::default(),
             kept: crate::kept::KeptColumns::default(),
+            ears: crate::ears::EarsFile::default(),
             licence_seat: Vec::new(),
             licence_kind: Vec::new(),
             licence_round: Vec::new(),
@@ -2726,6 +2735,7 @@ impl Snapshot {
             raid: crate::attack::RaidColumns::of(world.attack()),
             forces: crate::attack::ForceColumns::of(world.attack()),
             kept: crate::kept::KeptColumns::of(world.kept()),
+            ears: crate::ears::EarsFile::of(world.ears()),
             licence_seat: world.licences().rows().iter().map(|row| row.seat).collect(),
             licence_kind: world
                 .licences()
@@ -3333,6 +3343,23 @@ impl Snapshot {
             });
         }
         let pictures = self.restore_pictures(world, seat_count, &sightings)?;
+        let ears = self
+            .ears
+            .restore(
+                crate::world::ear_rooms_of(
+                    world.rules(),
+                    seat_count,
+                    world.beacon_limit(),
+                    world.unit_limit(),
+                ),
+                crate::ears::EarHolders {
+                    beacons: &self.beacon_id,
+                    units: &self.unit_id,
+                    tick: self.tick,
+                    tight: world.rules().sensing().ear_tight_squares.get(),
+                },
+            )
+            .map_err(|refused| SnapshotError::OutOfRange(refused.0))?;
         let grounds = self.restore_grounds(world, seat_count, made)?;
         let ways = self.restore_ways(world, seat_count, &units)?;
         let last_reports = self.restore_last_reports(world, seat_count, &units)?;
@@ -3366,6 +3393,7 @@ impl Snapshot {
             warnings,
             pulses,
             kept,
+            ears,
             credit,
             shells,
             defend,

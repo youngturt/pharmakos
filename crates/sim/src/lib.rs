@@ -81,6 +81,7 @@ pub mod cable;
 pub mod chunks;
 pub mod credit;
 pub mod defend;
+pub mod ears;
 pub mod economy;
 pub mod encoding;
 pub mod events;

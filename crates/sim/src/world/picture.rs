@@ -912,6 +912,7 @@ impl World {
                     self.pictures.units.reset(row, NO_KEY);
                 }
                 self.pictures.news.units.claim(row, NO_KEY);
+                self.drop_unit_ears(row);
                 self.grounds.units.claim(row, NO_KEY);
                 if let Some(at) = self.pictures.at_stake.get_mut(row) {
                     *at = NO_HOLDER;
@@ -998,6 +999,7 @@ impl World {
             self.pictures.units.reset(row, NO_KEY);
         }
         self.pictures.news.units.claim(row, NO_KEY);
+        self.drop_unit_ears(row);
         self.grounds.units.claim(row, NO_KEY);
     }
 
@@ -1022,11 +1024,13 @@ impl World {
             self.pictures.units.reset(row, id);
         }
         let mut news = self.take_unit_news(row);
+        let ears = self.take_unit_ears(row);
         let list = Carried {
             row,
             looks: &moved,
             struck: &struck,
             news: &news,
+            ears: &ears,
             scout: self
                 .units
                 .ids()
@@ -1066,6 +1070,7 @@ impl World {
         struck.clear();
         news.clear();
         self.pictures.news.moved = news;
+        self.put_carried_ears(ears);
         self.pictures.moved = moved;
         self.pictures.moved_struck = struck;
     }
@@ -1088,6 +1093,7 @@ impl World {
         for news in list.news {
             self.learn(holder, *news, super::news::How::Brought(stake));
         }
+        self.report_ears(holder, list.ears);
         self.report_ground(list.row, (holder, stake), list.scout);
     }
 
@@ -1161,6 +1167,7 @@ impl World {
         moved.clear();
         self.pictures.moved = moved;
         self.hand_news(row, holder);
+        self.hand_ears(row, holder);
         self.hand_the_ground(row, holder);
     }
 
@@ -1320,6 +1327,7 @@ impl World {
         self.pictures.moved = moved;
         self.pictures.moved_struck = struck;
         self.tell_seat_the_news(seat, holder, stake);
+        self.tell_seat_the_ears(seat, holder);
         self.tell_seat_the_ground(seat, holder, stake);
     }
 
@@ -1520,11 +1528,12 @@ impl World {
         let old = core::mem::take(&mut self.pictures.group_of);
         let mut gather = core::mem::take(&mut self.pictures.gather);
         let mut gather_struck = core::mem::take(&mut self.pictures.gather_struck);
-        let mut rebuilt = core::mem::take(&mut self.pictures.parent);
+        let mut rebuilt = core::mem::take(&mut self.pictures.rebuilt);
         gather.clear();
         gather_struck.clear();
         rebuilt.clear();
         self.pictures.news.gather.clear();
+        self.clear_gathered_ears();
         for row in 0..rows {
             let Some(new) = self.holder_in(next, row, false) else {
                 continue;
@@ -1560,6 +1569,7 @@ impl World {
                     gather_struck.push((key, *gone));
                 }
                 self.gather_news((key, new), source, &old);
+                self.gather_ears((key, new), source);
             }
         }
         self.move_grounds(&old, next);
@@ -1581,8 +1591,10 @@ impl World {
                 self.tell(holder, *look);
             }
             self.rebuild_news(key, holder);
+            self.rebuild_ears(key, holder);
         }
         self.pictures.news.gather.clear();
+        self.clear_gathered_ears();
         for row in 0..rows {
             // E7: cannot miss: a beacon row, which the table counts in `u32`
             let named = u32::try_from(row).unwrap_or(NO_HOLDER);
@@ -1592,6 +1604,7 @@ impl World {
             }
             if !held {
                 self.pictures.news.groups.claim(row, NO_KEY);
+                self.drop_group_ears(row);
             }
         }
         // A group that lost a Stake and kept its name was not rebuilt, and
@@ -1610,7 +1623,7 @@ impl World {
         rebuilt.clear();
         self.pictures.gather = gather;
         self.pictures.gather_struck = gather_struck;
-        self.pictures.parent = rebuilt;
+        self.pictures.rebuilt = rebuilt;
     }
 
     /// The holder a [`pack`]ed key names.
@@ -1633,6 +1646,7 @@ struct Carried<'a> {
     looks: &'a [Look],
     struck: &'a [Struck],
     news: &'a [crate::news::News],
+    ears: &'a super::ears::CarriedEars,
     /// The Survey scout whose report it is, whose looks land with their feed
     /// lines.
     scout: Option<crate::tables::UnitId>,

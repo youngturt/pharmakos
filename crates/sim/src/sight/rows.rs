@@ -7,10 +7,11 @@
 //! rooms and times. Nothing in the tick reads them yet: the `sense1` lanes do,
 //! each from the row its proto comment names.
 
-use core::num::NonZeroU32;
+use core::num::{NonZeroU16, NonZeroU32};
 
 use pharmakos_proto::gp;
 
+use crate::ears::ROUND_TICKS;
 use crate::rules::RulesError;
 
 /// One height a line of sight is drawn at, in whole voxels above the top
@@ -106,6 +107,26 @@ pub struct SensingRows {
     pub unit_ground_room: NonZeroU32,
     /// `group_ground_room`: the columns a cut-off group keeps.
     pub group_ground_room: NonZeroU32,
+    /// `gunfire_reach_voxels`: how far off gunfire is heard faintly, over open
+    /// ground and in quiet air ([`crate::air::Loudness::reaching`]).
+    pub gunfire_reach_voxels: NonZeroU16,
+    /// `gunfire_silence_ms`, in ticks: how long a square is silent before firing
+    /// from it is a new noise.
+    pub gunfire_silence_ticks: NonZeroU32,
+    /// `gunfire_anew_ms`, in ticks: how long a square fires before its firing is a
+    /// new noise.
+    pub gunfire_anew_ticks: NonZeroU32,
+    /// `ear_memory_ms`, in ticks: how long a hearing is kept after the last shot
+    /// heard.
+    pub ear_memory_ticks: NonZeroU32,
+    /// `unit_ear_room`: the hearings a unit keeps.
+    pub unit_ear_room: NonZeroU32,
+    /// `group_ear_room`: the hearings a group cut off from the core keeps.
+    pub group_ear_room: NonZeroU32,
+    /// `seat_ear_room`: the hearings a seat keeps.
+    pub seat_ear_room: NonZeroU32,
+    /// `ear_tight_squares`: a patch of at most so many squares is a place.
+    pub ear_tight_squares: NonZeroU32,
 }
 
 impl SensingRows {
@@ -137,6 +158,19 @@ impl SensingRows {
                     value: format!("{ms}; a wait is a positive time"),
                 })
         };
+        // Every machine has its turn to listen in a round, so a noise lasts one.
+        let round = |field: &str, ms: u32| {
+            let read = ticks(field, ms)?;
+            if read.get() < ROUND_TICKS {
+                return Err(RulesError::OutOfRange {
+                    field: format!("sensing.{field}"),
+                    value: format!(
+                        "{ms}; not every machine listens in less than {ROUND_TICKS} ticks"
+                    ),
+                });
+            }
+            Ok(read)
+        };
         Ok(SensingRows {
             group_room_per_stake: room("group_room_per_stake", sensing.group_room_per_stake)?,
             unit_room: room("unit_room", sensing.unit_room)?,
@@ -153,6 +187,24 @@ impl SensingRows {
             news_room: room("news_room", sensing.news_room)?,
             unit_ground_room: room("unit_ground_room", sensing.unit_ground_room)?,
             group_ground_room: room("group_ground_room", sensing.group_ground_room)?,
+            gunfire_reach_voxels: u16::try_from(sensing.gunfire_reach_voxels)
+                .ok()
+                .and_then(NonZeroU16::new)
+                .ok_or_else(|| RulesError::OutOfRange {
+                    field: "sensing.gunfire_reach_voxels".to_owned(),
+                    value: format!(
+                        "{}; gunfire is heard from 1 to {} voxels off",
+                        sensing.gunfire_reach_voxels,
+                        u16::MAX
+                    ),
+                })?,
+            gunfire_silence_ticks: round("gunfire_silence_ms", sensing.gunfire_silence_ms)?,
+            gunfire_anew_ticks: round("gunfire_anew_ms", sensing.gunfire_anew_ms)?,
+            ear_memory_ticks: round("ear_memory_ms", sensing.ear_memory_ms)?,
+            unit_ear_room: room("unit_ear_room", sensing.unit_ear_room)?,
+            group_ear_room: room("group_ear_room", sensing.group_ear_room)?,
+            seat_ear_room: room("seat_ear_room", sensing.seat_ear_room)?,
+            ear_tight_squares: room("ear_tight_squares", sensing.ear_tight_squares)?,
         })
     }
 }
@@ -190,6 +242,14 @@ mod tests {
                 news_room: n(8),
                 unit_ground_room: n(64),
                 group_ground_room: n(256),
+                gunfire_reach_voxels: NonZeroU16::new(96).unwrap_or_else(|| panic!("96")),
+                gunfire_silence_ticks: n(200),
+                gunfire_anew_ticks: n(1_200),
+                ear_memory_ticks: n(3_600),
+                unit_ear_room: n(16),
+                group_ear_room: n(64),
+                seat_ear_room: n(128),
+                ear_tight_squares: n(6),
             }
         );
         let gun = table
@@ -205,7 +265,7 @@ mod tests {
     #[test]
     fn the_rules_door_refuses_an_empty_room_or_a_time_of_nought() {
         type Damage = fn(&mut gp::v1::rules_table::Sensing);
-        let damages: [(Damage, &str); 11] = [
+        let damages: [(Damage, &str); 24] = [
             (
                 |s| s.group_room_per_stake = 0,
                 "sensing.group_room_per_stake",
@@ -226,6 +286,25 @@ mod tests {
             (|s| s.news_room = 0, "sensing.news_room"),
             (|s| s.unit_ground_room = 0, "sensing.unit_ground_room"),
             (|s| s.group_ground_room = 0, "sensing.group_ground_room"),
+            (
+                |s| s.gunfire_reach_voxels = 0,
+                "sensing.gunfire_reach_voxels",
+            ),
+            (
+                |s| s.gunfire_reach_voxels = 65_536,
+                "sensing.gunfire_reach_voxels",
+            ),
+            (|s| s.gunfire_silence_ms = 0, "sensing.gunfire_silence_ms"),
+            (|s| s.gunfire_silence_ms = 70, "sensing.gunfire_silence_ms"),
+            (|s| s.gunfire_silence_ms = 450, "sensing.gunfire_silence_ms"),
+            (|s| s.gunfire_anew_ms = 0, "sensing.gunfire_anew_ms"),
+            (|s| s.gunfire_anew_ms = 450, "sensing.gunfire_anew_ms"),
+            (|s| s.ear_memory_ms = 0, "sensing.ear_memory_ms"),
+            (|s| s.ear_memory_ms = 450, "sensing.ear_memory_ms"),
+            (|s| s.unit_ear_room = 0, "sensing.unit_ear_room"),
+            (|s| s.group_ear_room = 0, "sensing.group_ear_room"),
+            (|s| s.seat_ear_room = 0, "sensing.seat_ear_room"),
+            (|s| s.ear_tight_squares = 0, "sensing.ear_tight_squares"),
         ];
         for (damage, named) in damages {
             let mut message = committed();

@@ -31,8 +31,8 @@
 //! 2^76. The `saturating_` calls are the crate's way of writing arithmetic whose
 //! bound is known, and none of them can saturate.
 //!
-//! Pure functions over whole numbers: nothing here is state, and no tick calls
-//! it yet (M8's `ears0`).
+//! Pure functions over whole numbers: nothing here is state. What was heard is
+//! kept in [`crate::ears`].
 
 use core::fmt;
 
@@ -75,6 +75,11 @@ impl Loudness {
 /// four of them.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Gain(u32);
+
+impl Gain {
+    /// A plain round set's, every way ([`Aerial::SET`]).
+    pub const SET: Gain = Gain(4);
+}
 
 /// One of the eight directions a dish is set to, counted by eighths of a turn
 /// from the map's `x` axis toward its `y` axis.
@@ -186,6 +191,29 @@ pub enum Strength {
     Clear,
     /// At least 16 times it: a sixteenth.
     Plain,
+}
+
+impl Strength {
+    /// The strength's id in the hash and the snapshot. Never reused.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            Strength::Faint => 1,
+            Strength::Clear => 2,
+            Strength::Plain => 3,
+        }
+    }
+
+    /// The strength `id` names, or `None` for an id this build does not define.
+    #[must_use]
+    pub const fn from_id(id: u8) -> Option<Strength> {
+        match id {
+            1 => Some(Strength::Faint),
+            2 => Some(Strength::Clear),
+            3 => Some(Strength::Plain),
+            _ => None,
+        }
+    }
 }
 
 /// One sound on its way to one listener.
@@ -350,6 +378,15 @@ impl std::error::Error for UncutMap {}
 pub struct Square(u8);
 
 impl Square {
+    /// Square 0, at the map's origin.
+    pub const FIRST: Square = Square(0);
+
+    /// The square of this number: every number is one.
+    #[must_use]
+    pub const fn from_raw(raw: u8) -> Square {
+        Square(raw)
+    }
+
     /// Every square, in order.
     pub fn all() -> impl Iterator<Item = Square> {
         (0..=u8::MAX).map(Square)
@@ -482,6 +519,52 @@ impl Patch {
     #[must_use]
     pub fn is_empty(self) -> bool {
         self == Patch::EMPTY
+    }
+
+    /// It without `square`.
+    #[must_use]
+    pub fn without(self, square: Square) -> Patch {
+        let mut words = self.0;
+        for (word, gone) in words.iter_mut().zip(Patch::only(square).0) {
+            *word &= !gone;
+        }
+        Patch(words)
+    }
+
+    /// The squares it holds, ascending.
+    pub fn squares(self) -> impl Iterator<Item = Square> {
+        self.0
+            .into_iter()
+            .zip([0_u8, 64, 128, 192])
+            .flat_map(|(word, first)| {
+                // Each step clears the lowest bit set.
+                core::iter::successors(Some(word), |word| Some(word & word.wrapping_sub(1)))
+                    .take_while(|word| *word != 0)
+                    .filter_map(move |word| {
+                        // E7: cannot miss: a word that is not 0 has its lowest bit below 64
+                        let place = u8::try_from(word.trailing_zeros()).ok()?;
+                        Some(Square(first | place))
+                    })
+            })
+    }
+
+    /// The square of it nearest its middle, ties to the lowest number: the one to
+    /// name where only one can be. `None` when it holds none.
+    #[must_use]
+    pub fn middle(self) -> Option<Square> {
+        // The middle is the sums over the count, so each distance is taken that many
+        // times as long, and nothing is divided.
+        let place = |square: Square| (u64::from(square.0 & 15), u64::from(square.0 >> 4));
+        let count = u64::from(self.count());
+        let (along, down) = self.squares().map(place).fold((0_u64, 0_u64), |sum, at| {
+            (sum.0.saturating_add(at.0), sum.1.saturating_add(at.1))
+        });
+        // item 62: the key ends in the square's own number
+        self.squares().min_by_key(|square| {
+            let (x, y) = place(*square);
+            let off = |at: u64, sum: u64| at.saturating_mul(count).abs_diff(sum).saturating_pow(2);
+            (off(x, along).saturating_add(off(y, down)), *square)
+        })
     }
 
     /// How many squares it holds.

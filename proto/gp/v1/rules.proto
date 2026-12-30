@@ -1529,5 +1529,44 @@ message RulesTable {
     //
     // PLACEHOLDER: a group's ground room, 256 — owner, at S4's stage demo.
     uint32 group_ground_room = 9;             // 256
+
+    // How far off a machine hears gunfire faintly, over open ground and in quiet
+    // air (section 3.6): half as far it is clear, a quarter as far plain, and half
+    // of each with ground between. Every gun is as loud.
+    //
+    // PLACEHOLDER: the loudness of gunfire, four times a base sphere — owner, at S4's stage demo.
+    uint32 gunfire_reach_voxels = 10;         // 96
+
+    // How long a square is silent before firing from it is a new noise.
+    //
+    // PLACEHOLDER: the silence that ends a noise, 10 s — owner, at S4's stage demo.
+    uint32 gunfire_silence_ms = 11;           // 10000
+
+    // How long a square fires before its firing is a new noise, so a long fight is
+    // news once so often and not once a shot.
+    //
+    // PLACEHOLDER: how long one noise lasts, a minute — owner, at S4's stage demo.
+    uint32 gunfire_anew_ms = 12;              // 60000
+
+    // How long a hearing is kept after the last shot heard.
+    //
+    // PLACEHOLDER: how long a hearing is kept, three minutes — owner, at S4's stage demo.
+    uint32 ear_memory_ms = 13;                // 180000
+
+    // The noises a unit, a group cut off from the core and a seat keep. In a full
+    // room the one last heard longest ago makes way.
+    //
+    // PLACEHOLDER: a unit's room for noises, 16 — owner, at S4's stage demo.
+    uint32 unit_ear_room = 14;                // 16
+    // PLACEHOLDER: a group's room for noises, 64 — owner, at S4's stage demo.
+    uint32 group_ear_room = 15;               // 64
+    // PLACEHOLDER: a seat's room for noises, 128 — owner, at S4's stage demo.
+    uint32 seat_ear_room = 16;                // 128
+
+    // A noise that may have come from at most so many of the map's 256 squares
+    // came from a place: its seat is told of it, and a scout goes to look.
+    //
+    // PLACEHOLDER: how few squares are a place, 6 — owner, at S4's stage demo.
+    uint32 ear_tight_squares = 17;            // 6
   }
 }
