@@ -138,13 +138,13 @@ const fn mix(seed: u64, n: u64) -> u64 {
 
 /// A counter-based stream of draws.
 #[derive(Clone, Copy, Debug)]
-struct Draws {
+pub(crate) struct Draws {
     seed: u64,
     next: u64,
 }
 
 impl Draws {
-    const fn new(seed: u64, salt: u64) -> Draws {
+    pub(crate) const fn new(seed: u64, salt: u64) -> Draws {
         Draws {
             seed: seed ^ salt,
             next: 0,
@@ -152,7 +152,7 @@ impl Draws {
     }
 
     /// A value below `limit`, which is positive.
-    fn below(&mut self, limit: i32) -> Result<i32, Error> {
+    pub(crate) fn below(&mut self, limit: i32) -> Result<i32, Error> {
         let bound = u64::try_from(limit).map_err(|_| Error::Overflow("a draw's bound"))?;
         let value = mix(self.seed, self.next)
             .checked_rem(bound)
@@ -253,6 +253,11 @@ impl Graph {
         })
     }
 
+    /// The ground the graph was built over.
+    pub(crate) const fn surface(&self) -> &Ground {
+        &self.surface
+    }
+
     /// The graph's facts.
     #[must_use]
     pub fn facts(&self) -> GraphFacts {
@@ -290,7 +295,11 @@ impl Graph {
 
     /// `count` columns of the largest component, from `draws`, and the draws
     /// it took past them.
-    fn points(&self, draws: &mut Draws, count: usize) -> Result<(Vec<Node>, u64), Error> {
+    pub(crate) fn points(
+        &self,
+        draws: &mut Draws,
+        count: usize,
+    ) -> Result<(Vec<Node>, u64), Error> {
         let (giant, _) = self.giant()?;
         let size = self.surface.size();
         let budget = u64::try_from(count)

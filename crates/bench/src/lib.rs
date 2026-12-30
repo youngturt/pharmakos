@@ -25,6 +25,7 @@
 //! | [`kinds`] | A decision tick's ns per counted unit, kind by kind, and whether the kinds agree |
 //! | [`hosted`] | A bench match, hosted as `gamectl scenario run` hosts one, the gate's layout placed in its lobby |
 //! | [`sensing`] | What M7's sensing will cost: lines of sight, reports by holder and patched walks, run by hand to size it |
+//! | [`air`] | What M8's ears will cost: sounds heard by every unit and Stake, and what 200 Radio Masts cover (P7), run by hand to size them |
 //! | [`heap`] | What a counting global allocator tells the G3′ segment |
 //! | [`provenance`] | The commit a certifying run was built from, and a cut run's call count |
 //! | [`stats`] | Nearest-rank percentiles, means, and how a duration is written |
@@ -69,6 +70,7 @@
 //! Never shipped: `publish = false`, and `cargo xtask package` builds the
 //! client library and `gamectl` alone.
 
+pub mod air;
 pub mod certify;
 pub mod decision;
 pub mod error;
