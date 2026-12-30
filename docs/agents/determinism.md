@@ -176,29 +176,37 @@ clone keeps the original's room and which a restore gives its room again
 fails on a plain `Vec`, `VecDeque`, `String` or `Box<[T]>` it is not told the bound of, and on a
 `Reserved` field whose room no impl of its own type states (a struct literal's `with_capacity`, a
 `vec![v; n]` buffer, or `reserve` or `reserve_total` on the field;
-`the_room_check_finds_every_reserved_vector_given_no_room` is its must-trip test). Capacity is
-never state: nothing in the sim branches on it (decisions-log item 201). A list a commit can grow has
-its room stated in the source and a typed refusal past it: the Defend protect list's
-`protect_room_of`; each seat's own list-settings and Attack avoid-area rooms, `seat_list_room_of` and
-`seat_avoid_room_of` (the seat's beacon rows times `TARGETS_PER_BEACON` and `AVOID_AREAS_PER_BEACON`),
-so one seat's lists never fill another's, a commit past its own seat's room writing nothing and
-failing `targets_unwritten`, and `crates/sim/tests/list_rooms.rs` holding each room, and the
-interpreter's `MAX_ROUTE_STEPS`, to at least the committed size budget, and `MAX_HANDLERS` to at
-least half the budget (the working handlers a budget can hold); and planted
-charges, one a beacon row (`PlantRefused::Full`, the carrier keeping its charge). The sighting table's
-room is every asset the world's tables can hold alive at once (`sighting_room_of`): a seat forgets
-its stalest sighting for room, by age alone, and the world counts what each seat forgets, a count
-that is never hashed or saved. The last reports' room is a row for every unit and, for each seat, as
-many lost units' as its share of the unit table (`LastReports::with_room`): a loss past it is
-refused (`LoseRefused::NoRoom`) and counted (decisions-log item 362). The fallen Stakes' last reports
-have, for each seat, its share of the beacon table (`FallenStakes::with_room`): one past it is
-refused (`FallenRefused`) and counted (decisions-log item 368). The warnings' room is a row for
+`the_room_check_finds_every_reserved_vector_given_no_room` is its must-trip test). Capacity is never
+state: nothing in the sim branches on it (decisions-log item 201). A list a commit can grow has its
+room stated in the source and a typed refusal past it: the Defend protect list's `protect_room_of`;
+each seat's own list-settings and Attack avoid-area rooms, `seat_list_room_of` and
+`seat_avoid_room_of` (the seat's beacon rows times `TARGETS_PER_BEACON` and
+`AVOID_AREAS_PER_BEACON`), so one seat's lists never fill another's, a commit past its own seat's
+room writing nothing and failing `targets_unwritten`, and `crates/sim/tests/list_rooms.rs` holding
+each room, and the interpreter's `MAX_ROUTE_STEPS`, to at least the committed size budget, and
+`MAX_HANDLERS` to at least half the budget (the working handlers a budget can hold); and planted
+charges, one a beacon row (`PlantRefused::Full`, the carrier keeping its charge). The sighting
+table's room is every asset the world's tables can hold alive at once (`sighting_room_of`): a seat
+forgets its stalest sighting for room, by age alone, and the world counts what each seat forgets, a
+count that is never hashed or saved. The last reports' room is a row for every unit and, for each
+seat, as many lost units' as its share of the unit table (`LastReports::with_room`): a loss past it
+is refused (`LoseRefused::NoRoom`) and counted (decisions-log item 362). The fallen Stakes' last
+reports have, for each seat, its share of the beacon table (`FallenStakes::with_room`): one past it
+is refused (`FallenRefused`) and counted (decisions-log item 368). The warnings' room is a row for
 every unit beside every Stake and every structure (`WarningTable::with_room`; decisions-log item
-390). A restore refuses a save with a seat over its beacon share, its list room, its avoid-area room,
-its sighting room, its last reports' room or its fallen Stakes' room, with more warnings than their
-room, or holding a charge no run plants (`SnapshotError::OverBeaconShare`, `OverListRoom`, `OverAvoidRoom`, `OverSightingRoom`,
-`OverReportRoom`, `OverFallenRoom`, `OverWarningRoom`, `ChargeOutOfPlay`, `ChargesOverRoom`;
-decisions-log items 209, 219, 362, 368 and 390).
+390). The avoid and probe areas that units in the field still go by count in the same rooms: a Stake
+is counted for the longer of its live and its kept avoid areas, with the areas of each force that
+outlived its writ beside them, and kept probe areas take room in the seat's list room. A record of
+kept orders, a raid's or another unit's, has a living unit, so the records have a row for every unit,
+as the units' refuges do, and a kept protect list has a room of its own (`KeptTable::reserve`;
+decisions-log item 398). The raiders a Stake has not heard are lost have, for each seat, its share of
+the unit table (`seat_loss_room_of`): past it the Stake takes the raider for lost at once, and the
+world counts it (item 398). A restore refuses a save with a seat over its beacon share, its list
+room, its avoid-area room, its loss room, its sighting room, its last reports' room or its fallen
+Stakes' room, with more warnings than their room, or holding a charge no run plants
+(`SnapshotError::OverBeaconShare`, `OverListRoom`, `OverAvoidRoom`, `OverSightingRoom`,
+`OverReportRoom`, `OverFallenRoom`, `OverWarningRoom`, `OverLossRoom`, `ChargeOutOfPlay`,
+`ChargesOverRoom`; decisions-log items 209, 219, 362, 368, 390 and 398).
 
 ## From AGENTS.md: 4.9 The wall is a crate boundary
 

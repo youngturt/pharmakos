@@ -178,7 +178,8 @@ seen, the tick this holder was told, and whether it is unconfirmed.
   goes with it wherever it is told, reported or handed; it never changes afterwards, so a Stake vouched
   later is trusted for its later looks alone. The trusted look keeps its place and both its ticks. Each
   of the two is kept by the fresher-wins rule on its own, whatever order they come in; a trusted look
-  no older than the unconfirmed one stands alone, and two of one tick are one trusted look.
+  no older than the unconfirmed one stands alone, and two of one tick are one trusted look. The Ledger
+  warns of an Attack target the seat holds only unconfirmed looks of (`W0724`; M8's `rumour0`).
 - **Seen gone.** *Ruled (question 6; item 351):* any machine that sees an old contact's place empty
   strikes it off, a Stake or a building at once and a unit after a minute. Built in `sense1b3-gone`
   (decided there): the minute is the age of the look, not a watch kept on the place, so a unit that has
