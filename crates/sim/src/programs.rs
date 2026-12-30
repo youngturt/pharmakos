@@ -149,6 +149,8 @@ pub fn program_for(kind: UnitKind) -> Option<&'static dyn Program> {
 /// tick are added in row order. A freed row has no hit points and no home, so
 /// no program drives it.
 pub(crate) fn run_all(world: &mut World) {
+    // Who is still out by orders its Stake has changed since (M8's `orders3`).
+    crate::kept::update(world);
     // Every Defend beacon's quarry and picket leg first, so each of its
     // guards and pickets reads one answer this tick (S2's `dfnd`).
     crate::defend::update(world);
@@ -190,6 +192,12 @@ fn drive(world: &mut World, unit: u32) {
         // `sense1c-walk`). It stays laid until another drone's is, or a scout's
         // program asks a way ([`ScoutProgram`]); a raider's asks none.
         if kind.is_some_and(is_a_drone) {
+            // Its work is at its Stake, so one that is still out by orders the Stake
+            // has changed goes there, and hears.
+            if world.kept_of_unit(row).is_some() {
+                idle_at_home(world, unit);
+                return;
+            }
             world.lay_the_drones(row);
         }
         program.run(world, unit);
@@ -608,7 +616,9 @@ pub(crate) fn idle_at_home(world: &mut World, unit: u32) {
     let Some(me) = me(world, row) else {
         return;
     };
-    let Some(site) = home_site(world, &me) else {
+    // One out by a record walks to where it takes its Stake to stand.
+    let bound = world.bound_of_unit(row).map(|(_, place)| place);
+    let Some(site) = bound.or_else(|| home_site(world, &me)) else {
         return;
     };
     if within(me.here, site, world.arrive_radius()) {

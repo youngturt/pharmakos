@@ -957,6 +957,7 @@ impl AttackTable {
     #[must_use]
     pub fn force_avoid_span(&self, party: Party) -> Option<core::ops::Range<usize>> {
         let beacon = match party {
+            Party::Kept(_) => return None,
             Party::Stake(beacon) => beacon,
             Party::Force(key) => {
                 let left = self.left_span(key);
@@ -3077,7 +3078,7 @@ pub(crate) fn run_raider(world: &mut World, unit: u32) -> bool {
             }
         }
         Phase::Returning => match party {
-            Party::Stake(_) => crate::programs::idle_at_home(world, unit),
+            Party::Stake(_) | Party::Kept(_) => crate::programs::idle_at_home(world, unit),
             Party::Force(key) => match force::home_of(world, key) {
                 Some(place) if !crate::programs::within(here, place, radius) => {
                     crate::defend::steer(world, unit, place);

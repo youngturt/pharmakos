@@ -52,6 +52,7 @@
 
 use crate::chunks::ChunkDigests;
 use crate::encoding::digest;
+use crate::knowledge::AssetId;
 use crate::mapgen::{self, MapError};
 use crate::math::fixed::{Angle, Fx};
 use crate::math::quantity::{Hp, Kw, Money, Tick};
@@ -417,7 +418,16 @@ use serde::{Deserialize, Serialize};
 /// has no living raider is refused, as every record that no run writes is. The
 /// raiders a Stake has not heard are lost may now be of a Stake on another writ. A
 /// version-37 file is refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 38;
+///
+/// **Version 39 is the orders a guard, a scout or a drone left with, and where a hurt
+/// unit goes** (M8's `orders3`; `docs/design/sensing.md`, section 3.5). It adds each
+/// set of orders units in the field still go by, who goes by it, its probe areas and
+/// its protect list, and each unit's refuge, the Stake where it last heard of a
+/// repair drone ([`crate::kept::KeptColumns`]). The probe areas count towards their
+/// seat's list room, and a file past it is refused
+/// ([`SnapshotError::OverListRoom`]). A version-38 file is refused rather than read,
+/// by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 39;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
 /// was seen on, its top, its footing, its top's material and whether a vent or
@@ -1539,6 +1549,8 @@ pub struct Snapshot {
     pub raid: crate::attack::RaidColumns,
     /// The forces out by a record of their own (M8's `orders2`).
     pub forces: crate::attack::ForceColumns,
+    /// The orders units in the field left with, and their refuges (M8's `orders3`).
+    pub kept: crate::kept::KeptColumns,
     /// S3's `lic` (version 15): each Ledger licence's seat, per row, ascending
     /// by seat then licence ([`crate::licence::LicenceTable`]).
     pub licence_seat: Vec<u8>,
@@ -1886,6 +1898,7 @@ impl Default for Snapshot {
             attack: crate::attack::AttackColumns::default(),
             raid: crate::attack::RaidColumns::default(),
             forces: crate::attack::ForceColumns::default(),
+            kept: crate::kept::KeptColumns::default(),
             licence_seat: Vec::new(),
             licence_kind: Vec::new(),
             licence_round: Vec::new(),
@@ -2712,6 +2725,7 @@ impl Snapshot {
             attack: crate::attack::AttackColumns::of(world.attack()),
             raid: crate::attack::RaidColumns::of(world.attack()),
             forces: crate::attack::ForceColumns::of(world.attack()),
+            kept: crate::kept::KeptColumns::of(world.kept()),
             licence_seat: world.licences().rows().iter().map(|row| row.seat).collect(),
             licence_kind: world
                 .licences()
@@ -3275,7 +3289,12 @@ impl Snapshot {
         let holdfast = self.restore_holdfast(crate::math::index::row(seat_count))?;
 
         let targets = self.restore_targets(world)?;
-        Self::check_list_rooms(&beacons, &targets, &attack, seat_count)?;
+        let kept = self
+            .kept
+            .restore(world.rules().map_last_voxel())
+            .map_err(SnapshotError::OutOfRange)?;
+        Self::check_kept((&beacons, &units), &attack, &kept)?;
+        Self::check_list_rooms(&beacons, &targets, (&attack, &kept), seat_count)?;
         Self::check_losses((&beacons, &units), &attack)?;
         Self::check_forces((&beacons, &units), &attack)?;
         let sightings = self.restore_sightings(world, seat_count)?;
@@ -3346,6 +3365,7 @@ impl Snapshot {
             heard,
             warnings,
             pulses,
+            kept,
             credit,
             shells,
             defend,
@@ -3384,7 +3404,7 @@ impl Snapshot {
     fn check_list_rooms(
         beacons: &BeaconTable,
         targets: &TargetTable,
-        attack: &crate::attack::AttackTable,
+        (attack, kept): (&crate::attack::AttackTable, &crate::kept::KeptTable),
         seat_count: u32,
     ) -> Result<(), SnapshotError> {
         let seat_of = |beacon: BeaconId| {
@@ -3406,7 +3426,9 @@ impl Snapshot {
         let avoid_room = crate::world::seat_avoid_room_of(seat_count);
         let loss_room = crate::world::seat_loss_room_of(seat_count);
         for seat in (0..=u8::MAX).take(crate::math::index::row(seat_count)) {
-            let rows = held(seat, &mut targets.beacons().iter().copied());
+            // E7: rule: a count past `u32` is past every room
+            let left = u32::try_from(kept.probes_held(SeatId::new(seat))).unwrap_or(u32::MAX);
+            let rows = held(seat, &mut targets.beacons().iter().copied()).saturating_add(left);
             if rows > list_room {
                 return Err(SnapshotError::OverListRoom {
                     seat,
@@ -3520,6 +3542,65 @@ impl Snapshot {
         } else {
             Err(SnapshotError::OutOfRange("force_member"))
         }
+    }
+
+    /// Each record of the orders units left with ([`crate::kept::Kept`]) was given by a
+    /// Stake the match made, names no other kind of thing, and is gone by by living
+    /// units of its seat that no force has and that are no commander. Each refuge is a
+    /// Stake the match made and is known by a living unit.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`].
+    fn check_kept(
+        (beacons, units): (&BeaconTable, &UnitTable),
+        attack: &crate::attack::AttackTable,
+        kept: &crate::kept::KeptTable,
+    ) -> Result<(), SnapshotError> {
+        // A Stake the table still holds is the seat's own.
+        let own = |by: BeaconId, seat: Option<u8>| {
+            given(beacons.ids(), by.raw())
+                && beacons.row_of(by).ok().is_none_or(|row| {
+                    seat.is_none() || beacons.seats().get(row.index()).copied() == seat
+                })
+        };
+        let living = |unit: u32| {
+            let row = units.row_of(crate::tables::UnitId::new(unit)).ok()?.index();
+            let alive = units.hit_points().get(row)?.is_alive();
+            let follows = *units.kinds().get(row)? != crate::tables::UnitKind::Commander.id();
+            units.seats().get(row).copied().filter(|_| alive && follows)
+        };
+        for row in kept.records() {
+            let seat = Some(row.seat.raw());
+            let asset = AssetId::new(row.quarry);
+            let quarry = row.quarry == crate::tables::NO_QUARRY
+                || (asset.tag() == AssetId::TAG_UNIT && given(units.ids(), asset.index()));
+            if !own(row.sender, seat) || !own(row.bound, seat) || !quarry {
+                return Err(SnapshotError::OutOfRange("kept_row"));
+            }
+            let mut before: Vec<u32> = Vec::new();
+            for stake in kept.protected_by(row.key) {
+                if !own(stake, seat) || before.contains(&stake.raw()) {
+                    return Err(SnapshotError::OutOfRange("kept_protected"));
+                }
+                before.push(stake.raw());
+            }
+        }
+        let follows = |(unit, key): &(u32, u32)| {
+            let seat = kept.record(*key).map(|row| row.seat.raw());
+            living(*unit) == seat && seat.is_some() && attack.force_of(*unit).is_none()
+        };
+        if !kept.members().iter().all(follows) {
+            return Err(SnapshotError::OutOfRange("kept_member"));
+        }
+        let knows = |(unit, refuge): &(u32, crate::kept::Refuge)| {
+            let seat = living(*unit);
+            seat.is_some() && own(refuge.stake, seat)
+        };
+        if !kept.refuges().iter().all(knows) {
+            return Err(SnapshotError::OutOfRange("kept_refuge"));
+        }
+        Ok(())
     }
 
     /// Every beacon's list settings, checked before anything is written.

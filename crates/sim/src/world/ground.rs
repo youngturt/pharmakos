@@ -16,6 +16,7 @@
 //! ([`crate::pathing::graph`]).
 
 use super::{World, graphs_for};
+use crate::attack::Party;
 use crate::events::{Emission, EventKind};
 use crate::ground::{
     Ask, Column, Grid, GroundBlocks, GroundList, GroundRooms, GroundTables, Learnt, Made,
@@ -646,12 +647,12 @@ impl World {
         }
     }
 
-    /// The Survey scout in unit row `row`, homed to `home`, explored the cell
+    /// The Survey scout in unit row `row`, of `party`, explored the cell
     /// `cell` on this tick. Its holder knows it, and while that is not the
     /// picture its Stake scans by, so does the scout, which would otherwise
     /// scan the cell again once it left. `true` when its seat learnt by it of a
     /// cell it had not explored.
-    pub(crate) fn mark_explored(&mut self, row: usize, home: BeaconId, cell: u32) -> bool {
+    pub(crate) fn mark_explored(&mut self, row: usize, party: Party, cell: u32) -> bool {
         let now = self.tick.raw();
         let (Some(holder), Some(number)) = (
             self.holder_of_unit_row(row),
@@ -667,7 +668,7 @@ impl World {
         if let Holder::Seat(seat) = holder {
             return self.explored.tell(seat, cell, now);
         }
-        if self.picture_of_beacon(home) != Some(holder) && self.claim_ground(Holder::Unit(row)) {
+        if self.picture_of_party(party) != Some(holder) && self.claim_ground(Holder::Unit(row)) {
             self.grounds.unit_explores(row, number, now);
         }
         false
@@ -691,11 +692,11 @@ impl World {
             Holder::Group(group) => self.list_explored(Source::Group(group), cell),
             Holder::Seat(_) | Holder::Unit(_) => None,
         };
-        let home = self.units.homes().get(row).copied();
+        let party = self.party_of(row);
         [
             told,
             self.list_explored(Source::Unit(row), cell),
-            group(home.and_then(|home| self.picture_of_beacon(home))),
+            group(party.and_then(|party| self.picture_of_party(party))),
             group(self.holder_of_unit_row(row)),
         ]
         .into_iter()
@@ -709,28 +710,24 @@ impl World {
         blocks.explored_on(b, self.grounds.grid().cell_number(cell)?)
     }
 
-    /// Whether a living scout of `home`, but for the one in unit row `row`,
+    /// Whether a living scout of `party`, but for the one in unit row `row`,
     /// explored the cell `cell` and is still to tell it.
-    pub(crate) fn carried_by_another(&self, home: BeaconId, row: usize, cell: u32) -> bool {
-        self.units
-            .homes()
-            .iter()
-            .zip(self.units.hit_points())
-            .enumerate()
-            .filter(|(other, (of, hp))| *other != row && **of == home && hp.is_alive())
-            .any(|(other, _)| self.list_explored(Source::Unit(other), cell).is_some())
+    pub(crate) fn carried_by_another(&self, party: Party, row: usize, cell: u32) -> bool {
+        (0..self.units.ids().len())
+            .filter(|other| *other != row && self.is_of_party(*other, party))
+            .any(|other| self.list_explored(Source::Unit(other), cell).is_some())
     }
 
     /// Whether the scout in unit row `row` explored a cell later than the
-    /// picture its Stake `home` scans by, or its seat, knows of.
-    pub(crate) fn carries_explored(&self, row: usize, home: BeaconId) -> bool {
+    /// picture its `party` scans by, or its seat, knows of.
+    pub(crate) fn carries_explored(&self, row: usize, party: Party) -> bool {
         let Some((blocks, b)) = self.blocks_of(Source::Unit(row)) else {
             return false;
         };
         let Some(seat) = self.units.seats().get(row).copied().map(SeatId::new) else {
             return false;
         };
-        let group = match self.picture_of_beacon(home) {
+        let group = match self.picture_of_party(party) {
             Some(Holder::Group(row)) => self.blocks_of(Source::Group(row)),
             _ => None,
         };
@@ -868,11 +865,8 @@ impl World {
     /// cells it explored while the picture its Stake scans by knows less.
     pub(super) fn ground_reported(&mut self, row: usize) {
         let keeps = self
-            .units
-            .homes()
-            .get(row)
-            .copied()
-            .is_some_and(|home| self.carries_explored(row, home));
+            .party_of(row)
+            .is_some_and(|party| self.carries_explored(row, party));
         self.grounds.unit_told(row, keeps);
         self.begin_again(row);
     }
@@ -963,14 +957,14 @@ impl World {
         (stake, scout): (Option<BeaconId>, Option<UnitId>),
     ) {
         if self.grounds.any_fresh()
-            && crate::survey::any_probed(self, home, |cell| {
+            && crate::survey::any_probed(self, Party::Stake(home), |cell| {
                 self.grounds
                     .grid()
                     .cell_number(cell)
                     .is_some_and(|cell| self.grounds.is_fresh(cell))
             })
         {
-            crate::survey::report_surveyed(self, (seat, home), here, (stake, scout));
+            crate::survey::report_surveyed(self, (seat, Party::Stake(home)), here, (stake, scout));
         }
     }
 

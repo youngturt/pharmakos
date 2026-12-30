@@ -906,6 +906,8 @@ const GROWS: &[&str] = &[
     "sim:targeting.rs::on_candidate",
     "sim:interpreter/exec.rs::site_is_legal",
     "sim:interpreter/exec.rs::site_seems_legal",
+    // The sphere a guard, a scout or a drone in the field took its Stake to have.
+    "sim:kept.rs::open",
     // The sphere's place in the sensor seam's sphere output.
     "sim:sight.rs::beacon_sensor",
     "sim:sight.rs::spheres",

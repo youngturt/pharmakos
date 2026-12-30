@@ -30,13 +30,17 @@ use crate::seams::Meter;
 /// No force: the raiders of a row are its Stake's ([`AttackRow::force`]).
 pub const NO_FORCE: u32 = NO_CARRIER;
 
-/// Whose raiders: the ones a Stake has, or a force that goes by a record of its own.
+/// Whose a unit is: a Stake's, a force's that goes by a record of its own, or a
+/// record's of the orders it left with.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Party {
-    /// The raiders of a Stake that go by its writ.
+    /// The units of a Stake that go by its writ.
     Stake(BeaconId),
     /// The force of this key ([`Force::key`]).
     Force(u32),
+    /// The units on the record of this key ([`crate::kept::Kept::key`]), none of
+    /// which raids.
+    Kept(u32),
 }
 
 /// A force out by a record of its own.
@@ -145,6 +149,7 @@ impl AttackTable {
         match party {
             Party::Stake(beacon) => self.row_of(beacon),
             Party::Force(key) => self.force(key).map(|force| &force.row),
+            Party::Kept(_) => None,
         }
     }
 
@@ -153,15 +158,18 @@ impl AttackTable {
         match party {
             Party::Stake(beacon) => self.row_mut(beacon),
             Party::Force(key) => self.force_mut(key).map(|force| &mut force.row),
+            Party::Kept(_) => None,
         }
     }
 
-    /// The Stake that sent `party`, standing or not.
+    /// The Stake that sent `party` on its raid, standing or not; `None` for one that
+    /// is on none.
     #[must_use]
     pub fn sender_of(&self, party: Party) -> Option<BeaconId> {
         match party {
             Party::Stake(beacon) => Some(beacon),
             Party::Force(key) => self.force(key).map(|force| force.row.beacon),
+            Party::Kept(_) => None,
         }
     }
 

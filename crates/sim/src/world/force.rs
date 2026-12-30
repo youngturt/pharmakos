@@ -128,15 +128,15 @@ fn latest_first(row: &Learnt) -> (core::cmp::Reverse<u32>, i16, i16, u8, bool) {
 }
 
 impl World {
-    /// Whose the unit in `row` is: the force it is out with by a record of its own,
-    /// or the Stake it is homed to ([`crate::attack::force`]).
+    /// Whose the unit in `row` is: the force it is out with by a record of its own
+    /// ([`crate::attack::force`]), the record of the orders it left with
+    /// ([`crate::kept`]), or the Stake it is homed to.
     pub(crate) fn party_of(&self, row: usize) -> Option<Party> {
         let unit = *self.units.ids().get(row)?;
         let home = *self.units.homes().get(row)?;
-        Some(match self.attack.force_of(unit) {
-            Some(key) => Party::Force(key),
-            None => Party::Stake(home),
-        })
+        let kept = || self.kept.key_of(unit).map(Party::Kept);
+        let force = self.attack.force_of(unit).map(Party::Force);
+        Some(force.or_else(kept).unwrap_or(Party::Stake(home)))
     }
 
     /// Whose `unit` is ([`World::party_of`]); `None` for one no longer in the world. Two
@@ -146,22 +146,23 @@ impl World {
         self.party_of(self.units.row_of(unit).ok()?.index())
     }
 
-    /// The record the unit in `row` is out by, if it is.
-    pub(crate) fn force_of_unit(&self, row: usize) -> Option<&crate::attack::Force> {
-        match self.party_of(row)? {
-            Party::Force(key) => self.attack.force(key),
-            Party::Stake(_) => None,
-        }
-    }
-
-    /// The Stake that counts the unit in `row` as its own: its home, or, for a
-    /// raider out by a record, the Stake that sent it, standing or not.
+    /// The Stake that counts the unit in `row` as its own: its home, or, for one out
+    /// by a record, the Stake that sent it, standing or not.
     pub(crate) fn sender_of(&self, row: usize) -> Option<BeaconId> {
-        self.attack.sender_of(self.party_of(row)?)
+        match self.party_of(row)? {
+            Party::Kept(key) => self.kept.record(key).map(|kept| kept.sender),
+            party => self.attack.sender_of(party),
+        }
     }
 
     /// Whether the unit in `row` lives and is of `party`.
     pub(crate) fn is_of_party(&self, row: usize, party: Party) -> bool {
+        // Most are not, and the home says so for one lookup.
+        if let Party::Stake(home) = party
+            && self.units.homes().get(row) != Some(&home)
+        {
+            return false;
+        }
         self.party_of(row) == Some(party)
             && self
                 .units

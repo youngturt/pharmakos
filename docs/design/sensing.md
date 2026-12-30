@@ -243,6 +243,40 @@ fell or was given another writ. Nobody had told it. From here a raid that is out
 - **Room.** A record has a living raider, so the unit table's room bounds the records. The avoid areas a record
   holds count towards the room its seat has for them, so keeping them never fails.
 
+### 3.5 A guard, a scout or a drone whose orders change while it is out
+
+*Decided for M8's `orders3` (the owner can veto), under the rule of 3.4.*
+
+Each of these goes by its Stake's settings as they stand now, wherever it is. From here it goes by the ones
+it left with, until it hears.
+
+- **One record for each set of orders.** A raid hears as one, and guards, scouts and drones hear one by one. So
+  a Stake whose orders change twice may have units out by the first set and by the second. When a Stake's orders
+  change, its units that do not hear, and that went by them until now, go on by a record of those orders. A unit
+  that is on a record already stays on it. A record goes when its last unit has heard or fallen.
+- **What opens one:** a visit that changes a setting such a unit goes by, another writ, or the Stake's fall. A
+  visit that changes nothing it goes by opens none.
+- **What it holds:** the writ, its rules of engagement and retreat threshold, the place of the Stake, and what
+  the writ's own units read. For guards that is the engagement radius, pursue, escort and the protect list. For
+  scouts it is the probe areas.
+- **Guards on a record** choose their own quarry by it, from what they see themselves, and do not share the one
+  that the Stake's other guards are after. They escort the commander only while one of them sees it.
+- **Scouts on a record** share out its areas among themselves, by what they carry and what their Stake's group
+  knows.
+- **A drone on a record goes home and does nothing else.** Its work is its Stake's, and it is in touch anywhere
+  in that Stake's sphere and as near as its pickets walk, so this reaches only one past that.
+- **Who hears, and when.** While its Stake stands, a unit hears at any Stake of that one's group. Once the Stake
+  has fallen, it hears at a Stake that speaks for its seat, which knows what the seat lost, or at the Stake it
+  has turned to for home. It is that Stake's unit from there. The way home is 3.4's.
+- **Where a hurt unit goes.** Each unit knows one refuge: the Stake with a repair drone, of the group it last
+  stood with, that it walks to soonest. It retreats there, though the drone may have fallen since, and to its
+  home where it knows of none. Where that group had no drone it keeps the refuge it knew, unless that was one of
+  the same group's, which would know. It gives the refuge up once it sees no Stake there, or, for one that falls
+  back to be mended, once it stands there and finds no drone. In touch, it goes by where its group's drones
+  stand now.
+- **The room** is one record for each unit at most, since each has one unit or more. The probe areas the records
+  hold count towards their seat's room for lists: a visit that would pass it with them writes nothing and fails.
+
 ## 4. What acts on what
 
 *Decided, but for the rows marked.*

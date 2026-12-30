@@ -1017,22 +1017,19 @@ impl World {
     /// The unit in `row` as a **Survey scout**'s sensor, with the Survey
     /// beacon it is homed to (S2's `surv`): a living scout whose sensor is on
     /// ([`World::sensor_at`]'s rule for a unit) and whose home is a living
-    /// beacon carrying the Survey writ. A Defend beacon's pickets are scouts
+    /// beacon carrying the Survey writ, or that is still out by such a writ
+    /// ([`crate::survey::is_survey_scout`]), with whose it is. A Defend beacon's pickets are scouts
     /// too, and are not this: they warn, they do not survey.
     ///
     /// The Survey half of this module: [`crate::survey`] marks the explored
     /// cells and files its reports through this sensor, and only through it.
-    pub(crate) fn survey_scout_sensor(&self, row: usize) -> Option<(Sensor, BeaconId)> {
+    pub(crate) fn survey_scout_sensor(&self, row: usize) -> Option<(Sensor, crate::attack::Party)> {
         let sensor = self.unit_sensor(row)?;
         if sensor.kind != SensorKind::Unit(UnitKind::Scout) {
             return None;
         }
-        let home = *self.units().homes().get(row)?;
-        let beacon = self.beacons().row_of(home).ok()?.index();
-        let survey = self.beacons().mandates().get(beacon).copied()?
-            == crate::seams::MandateKind::Survey.id();
-        let alive = self.beacons().hit_points().get(beacon)?.is_alive();
-        (survey && alive).then_some((sensor, home))
+        let party = self.party_of(row)?;
+        crate::survey::is_survey_scout(self, row).then_some((sensor, party))
     }
 
     /// The live view's output of the sensor interface: every sensor, owned

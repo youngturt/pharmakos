@@ -1653,6 +1653,7 @@ fn commit_row_resolved(
                 commit_row_resolved(world, row, seat, settings, bindings, slot, units, resolved)?;
                 crate::attack::all_have_heard(world, beacon, units);
             }
+            crate::kept::settle(world, beacon, units);
         }
         Row::Priority { priority } => world.set_beacon_priority(row, *priority),
         Row::KinTag { on } => world.set_beacon_kin_tag(seat, row, *on)?,
@@ -1723,6 +1724,7 @@ fn commit_row_resolved(
                     let eyes = world.commander_picture(seat);
                     crate::site::check_wall(world, beacon, wall, eyes, units)?;
                 }
+                world.check_room_for_one(beacon, units)?;
                 world
                     .add_bound_target_metered(
                         beacon,
@@ -1772,6 +1774,7 @@ fn commit_row_resolved(
             // The Attack target and the protect list, resolved before anything
             // is written ([`resolve_settings`]), here or, on the switch path,
             // before the switch.
+            let switches = resolved.is_some();
             let Resolved { aim, guarded } = match resolved {
                 Some(resolved) => resolved,
                 None => resolve_settings(world, seat, spec, units)?,
@@ -1798,6 +1801,12 @@ fn commit_row_resolved(
             // a box that cannot stand writes nothing (decisions-log item 146
             // (4)).
             walls_stand(world, seat, beacon, spec, units)?;
+            // The guards, the scouts and the drones out that do not hear go on by
+            // the orders as they stand (M8's `orders3`). A switch has seen to that,
+            // before it cleared them.
+            if !switches {
+                crate::kept::open(world, beacon, units);
+            }
             // The area lists the row names are emptied before anything is
             // written, so the rows they free are free for the Build list too:
             // the room test above counted them freed, and writing the targets
@@ -1891,6 +1900,7 @@ fn commit_row_resolved(
             if let Some(edit) = attack {
                 world.set_attack_settings(beacon, edit, aim, units);
             }
+            crate::kept::settle(world, beacon, units);
         }
     }
     Ok(())
@@ -2080,11 +2090,36 @@ where
         targets,
         protected,
         probes,
+        retreat_hp_pct,
         ..
     } = spec
     else {
         return Ok(());
     };
+    // The probe areas scouts are out by count as well, and with them the Stake's
+    // own where this row leaves some of its scouts out by those.
+    let row = world.beacons().row_of(beacon);
+    let now = row
+        .ok()
+        .and_then(|row| world.beacons().commons().get(row.index()))
+        .map(|common| common.retreat_hp_pct);
+    // A switch replaces every list, whatever it names, and files by the old writ.
+    let switches = TargetKind::ALL
+        .into_iter()
+        .all(|kind| replaces.clone().into_iter().any(|gone| gone == kind));
+    let changes = switches
+        || retreat_hp_pct.is_some_and(|told| now != Some(told))
+        || probes.as_ref().is_some_and(|list| {
+            !crate::survey::probe_areas(world, crate::attack::Party::Stake(beacon))
+                .eq(list.iter().map(|(_, area)| *area))
+        });
+    let left = if changes {
+        crate::kept::probes_to_keep(world, beacon, units)
+    } else {
+        0
+    };
+    units.rows(world.kept().probe_count());
+    let held = world.kept().probes_held(world.seat_of_beacon(beacon));
     // A list the row is silent about writes no area; a cleared one writes
     // none either, and frees the beacon's rows through `replaces`.
     let written = |list: &Option<Vec<_>>| match list {
@@ -2093,6 +2128,7 @@ where
     };
     let areas = written(protected)
         .checked_add(written(probes))
+        .and_then(|areas| areas.checked_add(left)?.checked_add(held))
         .ok_or(StepFailure::TargetsUnwritten)?;
     let build = if targets.is_empty() {
         None

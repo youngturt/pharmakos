@@ -79,7 +79,9 @@
 //! every choice is a total order (AGENTS.md section 4.6).
 
 use crate::arms::{Threat, WeaponRow};
+use crate::attack::Party;
 use crate::ids::Row;
+use crate::kept::Kept;
 use crate::knowledge::AssetId;
 use crate::math::fixed::{Fx, Sq};
 use crate::picture::Holder;
@@ -335,9 +337,12 @@ pub(crate) fn repairs_in_sphere<M: crate::seams::Meter + ?Sized>(
         })
 }
 
-/// A Defend beacon as [`update`] and the programs read it.
+/// A Defend beacon as [`update`] and the programs read it, or a record of its orders
+/// that guards and pickets are still out by ([`crate::kept`]).
 #[derive(Clone, Copy, Debug)]
 struct Post {
+    /// Whose guards and pickets.
+    party: Party,
     seat: SeatId,
     centre: [Fx; 3],
     /// The sphere's radius.
@@ -375,6 +380,7 @@ fn post_of(world: &World, row: &DefendRow) -> Option<Post> {
     let roe = Roe::of_setting(beacons.commons().get(at)?.roe, MandateKind::Defend)?;
     let sphere = world.sphere_radius_of(row.beacon);
     Some(Post {
+        party: Party::Stake(row.beacon),
         seat,
         centre,
         sphere,
@@ -383,11 +389,49 @@ fn post_of(world: &World, row: &DefendRow) -> Option<Post> {
     })
 }
 
-/// Bring every Defend beacon's quarry and picket leg up to date: the first
-/// thing the programs phase does, so every guard and picket of a beacon reads
-/// one answer this tick.
+/// The record `kept` as its guards and pickets read it: the row its Stake held as it
+/// changed, and the post, which is where they take their Stake to stand. `None` for a
+/// record of another writ.
+fn post_of_a_record(kept: &Kept) -> Option<(DefendRow, Post)> {
+    if kept.mandate != MandateKind::Defend {
+        return None;
+    }
+    let row = DefendRow {
+        beacon: kept.sender,
+        settings: kept.guard,
+        quarry: kept.quarry,
+        leg: kept.leg,
+    };
+    let post = Post {
+        party: Party::Kept(kept.key),
+        seat: kept.seat,
+        centre: kept.place,
+        sphere: kept.sphere,
+        engage: engagement(kept.sphere, kept.guard.engagement_reading()),
+        roe: Roe::of_setting(kept.common.roe, MandateKind::Defend)?,
+    };
+    Some((row, post))
+}
+
+/// The orders the guards and pickets of `party` go by; `None` for a party of none.
+fn orders_of(world: &World, party: Party) -> Option<(DefendRow, Post)> {
+    match party {
+        Party::Stake(home) => {
+            let row = *world.defend().row_of(home)?;
+            let post = post_of(world, &row)?;
+            Some((row, post))
+        }
+        Party::Kept(key) => post_of_a_record(world.kept().record(key)?),
+        Party::Force(_) => None,
+    }
+}
+
+/// Bring every Defend beacon's quarry and picket leg up to date, and then those of
+/// each record of a Defend writ: the first thing the programs phase does, so every
+/// guard and picket of a beacon reads one answer this tick.
 pub(crate) fn update(world: &mut World) {
-    if world.defend().rows().is_empty() {
+    let of_defend = |kept: &Kept| kept.mandate == MandateKind::Defend;
+    if world.defend().rows().is_empty() && !world.kept().records().iter().any(of_defend) {
         return;
     }
     // The attacker set `RETURN_FIRE` answers from, read once per tick into
@@ -404,6 +448,19 @@ pub(crate) fn update(world: &mut World) {
         let quarry = choose_quarry(world, &row, &post, &attackers);
         let leg = next_leg(world, &row, &post);
         if let Some(slot) = world.defend_mut().row_mut(row.beacon) {
+            slot.quarry = quarry;
+            slot.leg = leg;
+        }
+    }
+    let mut index: usize = 0;
+    while let Some(kept) = world.kept().records().get(index).copied() {
+        index = index.saturating_add(1);
+        let Some((row, post)) = post_of_a_record(&kept) else {
+            continue;
+        };
+        let quarry = choose_quarry(world, &row, &post, &attackers);
+        let leg = next_leg(world, &row, &post);
+        if let Some(slot) = world.kept_mut().record_mut(kept.key) {
             slot.quarry = quarry;
             slot.leg = leg;
         }
@@ -509,19 +566,50 @@ fn quarry_at(
     (alive && enemy(seat, owner) && sees(target)).then_some(target.at)
 }
 
-/// Whether the guards of the Defend beacon `home` keep sight of `target`
+/// Whether the guards of `post` keep sight of `target`
 /// (M7's `sense1a` and `sense1b`; `sensing.md`, section 4): inside its
 /// sphere, by what its group's sensors see now; past it, once they are out,
 /// only by what one of its guards or pickets itself sees
-/// ([`World::party_sees`]).
-fn guards_see(world: &World, home: BeaconId, post: &Post, target: Target) -> bool {
-    if Sq::between(target.at, post.centre) <= Sq::of_radius(post.sphere) {
-        world
-            .picture_of_beacon(home)
-            .is_some_and(|eyes| world.holder_sees(eyes, target))
-    } else {
-        world.party_sees(crate::attack::Party::Stake(home), target)
+/// ([`World::party_sees`]). Guards on a record are out of touch with that group, and
+/// see for themselves everywhere.
+fn guards_see(world: &World, post: &Post, target: Target) -> bool {
+    match post.party {
+        Party::Stake(home) if Sq::between(target.at, post.centre) <= Sq::of_radius(post.sphere) => {
+            world
+                .picture_of_beacon(home)
+                .is_some_and(|eyes| world.holder_sees(eyes, target))
+        }
+        party => world.party_sees(party, target),
     }
+}
+
+/// Where the commander the guards of `post` escort stands, while it is inside the
+/// sphere, and, for guards on a record, one of them sees it.
+fn escorted(world: &World, row: &DefendRow, post: &Post) -> Option<[Fx; 3]> {
+    if !row.settings.escort {
+        return None;
+    }
+    commander_at(world, post.seat)
+        .filter(|at| Sq::between(*at, post.centre) <= Sq::of_radius(post.sphere))
+        .filter(|at| {
+            matches!(post.party, Party::Stake(_))
+                || world.party_sees(
+                    post.party,
+                    Target::unit(world.rules(), UnitKind::Commander, *at),
+                )
+        })
+}
+
+/// The Stakes the guards of `post` protect, in list order.
+fn protected_by(world: &World, post: &Post) -> impl Iterator<Item = BeaconId> {
+    let (stake, key) = match post.party {
+        Party::Stake(home) => (Some(home), None),
+        Party::Kept(key) => (None, Some(key)),
+        Party::Force(_) => (None, None),
+    };
+    let held = stake.map(|home| world.defend().protected_by(home));
+    let left = key.map(|key| world.kept().protected_by(key));
+    held.into_iter().flatten().chain(left.into_iter().flatten())
 }
 
 /// The centres guards intercept threats near, in tier order (see the module
@@ -534,14 +622,12 @@ fn for_each_tier<F: FnMut([Fx; 3]) -> bool>(
     mut each: F,
 ) {
     let inside = |at: [Fx; 3]| Sq::between(at, post.centre) <= Sq::of_radius(post.sphere);
-    if row.settings.escort
-        && let Some(at) = commander_at(world, post.seat)
-        && inside(at)
+    if let Some(at) = escorted(world, row, post)
         && each(at)
     {
         return;
     }
-    for protected in world.defend().protected_by(row.beacon) {
+    for protected in protected_by(world, post) {
         let Some(at) = live_beacon_at(world, protected) else {
             continue;
         };
@@ -604,7 +690,7 @@ fn choose_quarry(world: &World, row: &DefendRow, post: &Post, attackers: &[(u8, 
     // and chosen by what the guards keep sight of ([`guards_see`]): a quarry
     // they lose is dropped, and is chosen again below only where they see it.
     if let Some(at) = quarry_at(world, post.seat, row.quarry, |target| {
-        guards_see(world, row.beacon, post, target)
+        guards_see(world, post, target)
     }) && allowed(AssetId::new(row.quarry))
     {
         let keep = match pursue {
@@ -624,7 +710,7 @@ fn choose_quarry(world: &World, row: &DefendRow, post: &Post, attackers: &[(u8, 
                 world,
                 post.seat,
                 (centre, post.engage),
-                |target| guards_see(world, row.beacon, post, target),
+                |target| guards_see(world, post, target),
                 |asset, at, threat| {
                     let is_armed = threat > Threat::NONE;
                     if is_armed != armed || !near(centre, at) || !held_in(at) || !allowed(asset) {
@@ -655,35 +741,23 @@ fn choose_quarry(world: &World, row: &DefendRow, post: &Post, attackers: &[(u8, 
     NO_QUARRY
 }
 
-/// The engagement zone of a live Defend beacon: its centre and its engagement
-/// radius, or `None` for a beacon with no Defend row. A guard's fallback fire
+/// The engagement zone of the guards of `party`: its centre and its engagement
+/// radius, or `None` for a party with no Defend orders. A guard's fallback fire
 /// is held to it (decision 21: guards engage "enemy units inside the
 /// engagement radius").
 #[must_use]
-pub(crate) fn engagement_zone(world: &World, home: BeaconId) -> Option<([Fx; 3], Fx)> {
-    let row = world.defend().row_of(home)?;
-    let post = post_of(world, row)?;
+pub(crate) fn engagement_zone(world: &World, party: Party) -> Option<([Fx; 3], Fx)> {
+    let (_, post) = orders_of(world, party)?;
     Some((post.centre, post.engage))
 }
 
-/// The living units of `kind` homed to `beacon`, in ascending row: a beacon's
-/// guards or its pickets.
-pub(crate) fn homed(
-    world: &World,
-    beacon: BeaconId,
-    kind: UnitKind,
-) -> impl Iterator<Item = u32> + '_ {
-    let units = world.units();
-    units
-        .homes()
-        .iter()
-        .zip(units.kinds())
-        .zip(units.hit_points())
-        .zip(Row::all())
-        .filter(move |(((home, unit_kind), hp), _)| {
-            **home == beacon && **unit_kind == kind.id() && hp.is_alive()
-        })
-        .map(|(_, row)| row.raw())
+/// The pickets of `party`, in ascending row.
+fn pickets_of(world: &World, party: Party) -> impl Iterator<Item = u32> + '_ {
+    (0_u32..)
+        .zip(world.units().kinds())
+        .filter(|(_, kind)| **kind == UnitKind::Scout.id())
+        .filter(move |(row, _)| world.is_of_party(crate::math::index::row(*row), party))
+        .map(|(row, _)| row)
 }
 
 /// The ring point picket `k` of `n` walks to on leg `leg`, or `None` when the
@@ -722,25 +796,23 @@ fn picket_point(world: &World, post: &Post, leg: u8, k: usize, n: usize) -> Opti
 /// at its point (a picket whose point is off the map counts as standing
 /// there, so the patrol walks past it), unchanged otherwise.
 fn next_leg(world: &World, row: &DefendRow, post: &Post) -> u8 {
-    let n = homed(world, row.beacon, UnitKind::Scout).count();
+    let n = pickets_of(world, post.party).count();
     if n == 0 {
         return row.leg;
     }
-    let arrived = homed(world, row.beacon, UnitKind::Scout)
-        .enumerate()
-        .all(|(k, unit)| {
-            let here = world
-                .units()
-                .positions()
-                .get(crate::math::index::row(unit))
-                .copied();
-            match (picket_point(world, post, row.leg, k, n), here) {
-                (Some(point), Some(here)) => {
-                    crate::programs::within(here, point, world.arrive_radius())
-                }
-                _ => true,
+    let arrived = pickets_of(world, post.party).enumerate().all(|(k, unit)| {
+        let here = world
+            .units()
+            .positions()
+            .get(crate::math::index::row(unit))
+            .copied();
+        match (picket_point(world, post, row.leg, k, n), here) {
+            (Some(point), Some(here)) => {
+                crate::programs::within(here, point, world.arrive_radius())
             }
-        });
+            _ => true,
+        }
+    });
     if arrived {
         row.leg
             .saturating_add(1)
@@ -752,16 +824,11 @@ fn next_leg(world: &World, row: &DefendRow, post: &Post) -> u8 {
     }
 }
 
-/// The Defend row of the beacon `unit` is homed to, with the beacon as a
-/// post, or `None` when its home is no live Defend beacon, and for a raider still
-/// out on a raid ([`crate::attack::force`]).
+/// The Defend orders `unit` goes by, its home's or a record's, or `None` when its home
+/// is no live Defend beacon, and for a raider still out on a raid
+/// ([`crate::attack::force`]).
 fn post_of_unit(world: &World, unit: u32) -> Option<(DefendRow, Post)> {
-    let crate::attack::Party::Stake(home) = world.party_of(crate::math::index::row(unit))? else {
-        return None;
-    };
-    let row = *world.defend().row_of(home)?;
-    let post = post_of(world, &row)?;
-    Some((row, post))
+    orders_of(world, world.party_of(crate::math::index::row(unit))?)
 }
 
 /// Walk `unit` towards `to`, re-sending it only when its destination is not
@@ -794,8 +861,13 @@ fn damaged(world: &World, unit: u32) -> bool {
     hp < world.rules().unit(kind).hp
 }
 
-/// `seat`'s live repair drones, each its row and where it stands, by row.
-fn repair_drones(world: &World, seat: SeatId) -> impl Iterator<Item = (u32, [Fx; 3])> + '_ {
+/// `seat`'s live repair drones that stand at a Stake of the group `picture`, each its
+/// row and where it stands, by row: the ones that group knows of.
+fn repair_drones(
+    world: &World,
+    seat: SeatId,
+    picture: Holder,
+) -> impl Iterator<Item = (u32, [Fx; 3])> + '_ {
     let units = world.units();
     (0_u32..)
         .zip(units.kinds())
@@ -806,21 +878,22 @@ fn repair_drones(world: &World, seat: SeatId) -> impl Iterator<Item = (u32, [Fx;
             **kind == UnitKind::RepairDrone.id() && **owner == seat.raw() && hp.is_alive()
         })
         .map(|((((row, _), _), _), at)| (row, *at))
+        .filter(move |(row, _)| world.touched_by(crate::math::index::row(*row)) == Some(picture))
 }
 
 /// Where the repair drone stands that a damaged unit at `here`, walking to `to`,
-/// falls back to: of its seat's living, the one it walks to soonest
+/// falls back to: of the ones the group `picture` knows of, the one it walks to soonest
 /// ([`World::soonest_from`]), ties to the lowest row. It is chosen on a decision
 /// tick; between two the unit keeps to the one it is walking to, while that
 /// stands within the arrive radius of `to`.
 fn repair_drone_for(
     world: &mut World,
-    seat: SeatId,
+    (seat, picture): (SeatId, Holder),
     (here, to): ([Fx; 3], [Fx; 3]),
 ) -> Option<[Fx; 3]> {
     if !world.is_decision_tick() {
         let radius = world.arrive_radius();
-        let bound = repair_drones(world, seat)
+        let bound = repair_drones(world, seat, picture)
             .map(|(_, at)| at)
             .find(|at| crate::programs::within(*at, to, radius));
         if bound.is_some() {
@@ -828,7 +901,7 @@ fn repair_drone_for(
         }
     }
     let row = world.soonest_from(seat, here, |world, add| {
-        for (row, at) in repair_drones(world, seat) {
+        for (row, at) in repair_drones(world, seat, picture) {
             add(crate::targeting::column_of(at), row);
         }
     })?;
@@ -839,9 +912,11 @@ fn repair_drone_for(
         .copied()
 }
 
-/// Fall back to a friendly repair drone ([`repair_drone_for`]): `true` when the
-/// unit is damaged and it knows of a way to one, which is then the unit's whole
-/// tick.
+/// Fall back to a friendly repair drone: `true` when the unit is damaged and it knows
+/// of a way to one, which is then the unit's whole tick. In touch it goes to one of its
+/// group's ([`repair_drone_for`]). In the field, and where its group has none, it goes
+/// to the Stake where it last heard of one ([`World::known_refuge`]), and gives that up
+/// once it is there and finds none.
 fn fall_back(world: &mut World, unit: u32, seat: SeatId) -> bool {
     if !damaged(world, unit) {
         return false;
@@ -854,7 +929,22 @@ fn fall_back(world: &mut World, unit: u32, seat: SeatId) -> bool {
     ) else {
         return false;
     };
-    let Some(drone) = repair_drone_for(world, seat, (here, to)) else {
+    let told = world
+        .touched_by(row)
+        .and_then(|picture| repair_drone_for(world, (seat, picture), (here, to)));
+    // In touch it asks again on a decision tick, as it does for a drone, and goes by
+    // the answer between two.
+    let asks = world.is_decision_tick() || world.touched_by(row).is_none();
+    let refuge = |world: &mut World| {
+        let known = if asks {
+            world.known_refuge(row, seat, here)
+        } else {
+            let id = world.units().ids().get(row).copied()?;
+            world.kept().refuge_of(id)
+        };
+        known.map(|refuge| refuge.place)
+    };
+    let Some(drone) = told.or_else(|| refuge(world)) else {
         return false;
     };
     if crate::programs::within(here, drone, world.arrive_radius()) {
@@ -876,7 +966,7 @@ pub(crate) fn run_guard(world: &mut World, unit: u32) -> bool {
         return true;
     };
     if let Some(at) = quarry_at(world, post.seat, row.quarry, |target| {
-        guards_see(world, row.beacon, &post, target)
+        guards_see(world, &post, target)
     }) {
         let reach = world
             .units()
@@ -895,13 +985,7 @@ pub(crate) fn run_guard(world: &mut World, unit: u32) -> bool {
     if fall_back(world, unit, post.seat) {
         return true;
     }
-    let escorted = if row.settings.escort {
-        commander_at(world, post.seat)
-            .filter(|at| Sq::between(*at, post.centre) <= Sq::of_radius(post.sphere))
-    } else {
-        None
-    };
-    match escorted {
+    match escorted(world, &row, &post) {
         Some(at) if crate::programs::within(here, at, world.arrive_radius()) => {
             world.park_unit(unit);
         }
@@ -920,8 +1004,8 @@ pub(crate) fn run_picket(world: &mut World, unit: u32) -> bool {
     if fall_back(world, unit, post.seat) {
         return true;
     }
-    let n = homed(world, row.beacon, UnitKind::Scout).count();
-    let k = homed(world, row.beacon, UnitKind::Scout).position(|picket| picket == unit);
+    let n = pickets_of(world, post.party).count();
+    let k = pickets_of(world, post.party).position(|picket| picket == unit);
     let point = k.and_then(|k| picket_point(world, &post, row.leg, k, n));
     let Some(point) = point else {
         crate::programs::idle_at_home(world, unit);
@@ -940,17 +1024,17 @@ pub(crate) fn run_picket(world: &mut World, unit: u32) -> bool {
     true
 }
 
-/// The quarry a guard of `home` fires at, when its home is a Defend beacon and
+/// The quarry a guard of `party` fires at, when that has Defend orders and
 /// the quarry is in `range` of `from` and seen: the combat phase's first
 /// choice for a guard (decision 21).
 #[must_use]
 pub(crate) fn quarry_in_range(
     world: &World,
-    home: BeaconId,
+    party: Party,
     eyes: &crate::sight::Sensor,
     range: Fx,
 ) -> Option<(UnitId, [Fx; 3])> {
-    let row = world.defend().row_of(home)?;
+    let (row, _) = orders_of(world, party)?;
     let at = quarry_at(world, eyes.seat, row.quarry, |target| {
         world.sensor_sees(eyes, target)
     })?;

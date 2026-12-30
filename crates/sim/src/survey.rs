@@ -177,6 +177,7 @@
 //!
 //! With nothing to scan and nothing due, the scout idles at its beacon.
 
+use crate::attack::Party;
 use crate::events::{Emission, EventKind, SightingLine};
 use crate::ids::Row;
 use crate::knowledge::{AssetId, AssetKind, Position};
@@ -264,11 +265,11 @@ pub(crate) fn record_sightings(world: &mut World) {
     // before this tick's looks are in them ([`crate::warning`]).
     world.keep_warnings();
     for row in 0..crate::math::index::row(world.units().len()) {
-        let Some((sensor, home)) = world.survey_scout_sensor(row) else {
+        let Some((sensor, party)) = world.survey_scout_sensor(row) else {
             continue;
         };
         if seat_alive(world, sensor.seat) {
-            explore(world, &sensor, home, row);
+            explore(world, &sensor, party, row);
         }
     }
     // One walk over every sensor, each look written to the sensor's holder
@@ -711,7 +712,7 @@ pub(crate) fn reported(
 /// (`sensing.md`, section 5; M7's `sense1c-ground`). Where the seat learns at
 /// once, and that was the last scannable cell of its beacon's probe areas,
 /// report `area_surveyed`.
-fn explore(world: &mut World, sensor: &Sensor, home: BeaconId, row: usize) {
+fn explore(world: &mut World, sensor: &Sensor, party: Party, row: usize) {
     let [x, y] = column_of(sensor.centre);
     let reach = world.arrive_radius().floor_voxels();
     let mut surveyed = false;
@@ -725,9 +726,9 @@ fn explore(world: &mut World, sensor: &Sensor, home: BeaconId, row: usize) {
             let Some(cell) = cell_of([cx, cy]) else {
                 continue;
             };
-            if on_scan_column(world, sensor.centre, home, cell)
-                && world.mark_explored(row, home, cell)
-                && in_probe_areas(world, home, cell)
+            if on_scan_column(world, sensor.centre, party, cell)
+                && world.mark_explored(row, party, cell)
+                && in_probe_areas(world, party, cell)
             {
                 surveyed = true;
             }
@@ -735,33 +736,37 @@ fn explore(world: &mut World, sensor: &Sensor, home: BeaconId, row: usize) {
     }
     if surveyed {
         let scout = world.units().ids().get(row).copied().map(UnitId::new);
-        report_surveyed(world, (sensor.seat, home), sensor.centre, (None, scout));
+        report_surveyed(world, (sensor.seat, party), sensor.centre, (None, scout));
     }
 }
 
-/// Report `area_surveyed` for `home` when a cell `seat` just learnt of was the
+/// Report `area_surveyed` for `party` when a cell `seat` just learnt of was the
 /// last: no cell of its probe areas that a scout at `here` can reach is left
 /// that the seat does not know to be explored. `scout` explored it, and the
 /// seat was told at `stake`, where it was brought there.
 pub(crate) fn report_surveyed(
     world: &mut World,
-    (seat, home): (SeatId, BeaconId),
+    (seat, party): (SeatId, Party),
     here: [Fx; 3],
     (stake, scout): (Option<BeaconId>, Option<UnitId>),
 ) {
     let known = Known { seat, scout: None };
     let mut left = false;
-    each_cell(world, known, home, here, Pick::Unexplored, &mut |_, _| {
+    each_cell(world, known, party, here, Pick::Unexplored, &mut |_, _| {
         left = true;
     });
-    if !left {
+    let home = match party {
+        Party::Kept(key) => world.kept().record(key).map(|kept| kept.sender),
+        party => world.attack().sender_of(party),
+    };
+    if let Some(home) = home.filter(|_| !left) {
         world.emit_surveyed((seat, home), (stake, scout));
     }
 }
 
-/// Whether `is` holds for any cell of `home`'s probe areas.
-pub(crate) fn any_probed(world: &World, home: BeaconId, is: impl Fn(u32) -> bool) -> bool {
-    probe_areas(world, home).any(|area| cells_of(area).any(|(cell, _, _)| is(cell)))
+/// Whether `is` holds for any cell of `party`'s probe areas.
+pub(crate) fn any_probed(world: &World, party: Party, is: impl Fn(u32) -> bool) -> bool {
+    probe_areas(world, party).any(|area| cells_of(area).any(|(cell, _, _)| is(cell)))
 }
 
 /// Who a scan asks which cells are explored: `seat`, and the Survey scout in
@@ -776,8 +781,8 @@ struct Known {
 
 /// Whether `here` stands on `cell`'s scan column: within the arrive radius
 /// of it on the map, whatever the heights.
-fn on_scan_column(world: &World, here: [Fx; 3], home: BeaconId, cell: u32) -> bool {
-    let Some([x, y]) = scan_column(world, home, cell) else {
+fn on_scan_column(world: &World, here: [Fx; 3], party: Party, cell: u32) -> bool {
+    let Some([x, y]) = scan_column(world, party, cell) else {
         return false;
     };
     // E7: cannot miss: a scan column is a column of the map, which `RulesTable::map_last_voxel` keeps inside `i16`
@@ -789,14 +794,14 @@ fn on_scan_column(world: &World, here: [Fx; 3], home: BeaconId, cell: u32) -> bo
         <= Sq::of_radius(world.arrive_radius())
 }
 
-/// The column a scout of `home` scans `cell` from, and which marks it once it
+/// The column a scout of `party` scans `cell` from, and which marks it once it
 /// stands there: the cell's centre column brought inside the first of
-/// `home`'s probe areas it overlaps, in target-table order, or its own centre
+/// `party`'s probe areas it overlaps, in list order, or its own centre
 /// column when it overlaps none. One column per cell, so the scan's
 /// destination and the mark agree.
-fn scan_column(world: &World, home: BeaconId, cell: u32) -> Option<[i32; 2]> {
+fn scan_column(world: &World, party: Party, cell: u32) -> Option<[i32; 2]> {
     let (cx, cy) = unpack(cell)?;
-    match probe_areas(world, home).find(|area| overlaps(*area, cx, cy)) {
+    match probe_areas(world, party).find(|area| overlaps(*area, cx, cy)) {
         Some(area) => {
             let ([x0, y0], [x1, y1]) = bounds(area);
             Some([centre(cx, x0, x1)?, centre(cy, y0, y1)?])
@@ -834,21 +839,30 @@ fn overlaps(area: ColumnBox, cx: i32, cy: i32) -> bool {
     side(cx, x0, x1) && side(cy, y0, y1)
 }
 
-/// Whether `cell` overlaps one of `home`'s probe areas.
-fn in_probe_areas(world: &World, home: BeaconId, cell: u32) -> bool {
-    unpack(cell).is_some_and(|(cx, cy)| probe_areas(world, home).any(|area| overlaps(area, cx, cy)))
+/// Whether `cell` overlaps one of `party`'s probe areas.
+fn in_probe_areas(world: &World, party: Party, cell: u32) -> bool {
+    unpack(cell)
+        .is_some_and(|(cx, cy)| probe_areas(world, party).any(|area| overlaps(area, cx, cy)))
 }
 
-/// `home`'s probe areas, in target-table order.
-fn probe_areas(world: &World, home: BeaconId) -> impl Iterator<Item = ColumnBox> + '_ {
+/// `party`'s probe areas, in list order: a Stake's, or the ones a record of its
+/// orders holds ([`crate::kept`]). A force has none.
+pub(crate) fn probe_areas(world: &World, party: Party) -> impl Iterator<Item = ColumnBox> + '_ {
     let targets = world.targets();
-    targets
+    let held = targets
         .beacons()
         .iter()
         .zip(targets.kinds())
         .zip(targets.areas())
-        .filter(move |((owner, kind), _)| **owner == home && **kind == TargetKind::Probe.id())
-        .map(|(_, area)| *area)
+        .filter(move |((owner, kind), _)| {
+            party == Party::Stake(**owner) && **kind == TargetKind::Probe.id()
+        })
+        .map(|(_, area)| *area);
+    let left = match party {
+        Party::Kept(key) => Some(world.kept().probes_of(key)),
+        Party::Stake(_) | Party::Force(_) => None,
+    };
+    held.chain(left.into_iter().flatten())
 }
 
 /// Every cell `area` overlaps, in ascending id, each with its cell column and
@@ -905,8 +919,8 @@ fn cell_due(world: &World, explored: u32, now: u32) -> bool {
     now.saturating_sub(explored) > window
 }
 
-/// Where the scout in unit row `row`, of `seat` and `home` and standing at
-/// `here`, scans next: of the cells of `home`'s probe areas that `pick` admits
+/// Where the scout in unit row `row`, of `seat` and `party` and standing at
+/// `here`, scans next: of the cells of `party`'s probe areas that `pick` admits
 /// for it, the one whose scan column it walks to soonest over the ground its
 /// seat knows, ties to the lowest cell ([`crate::targeting::soonest`]). Never
 /// under one of `threats`, nor a cell another scout has for its own
@@ -917,7 +931,7 @@ fn cell_due(world: &World, explored: u32, now: u32) -> bool {
 /// own beyond which cells are candidates.
 fn nearest_cell<M: crate::seams::Meter + ?Sized>(
     world: &mut World,
-    ((seat, home), row): ((SeatId, BeaconId), usize),
+    ((seat, party), row): ((SeatId, Party), usize),
     here: [Fx; 3],
     pick: Pick,
     threats: &[([Fx; 3], Sq)],
@@ -933,7 +947,7 @@ fn nearest_cell<M: crate::seams::Meter + ?Sized>(
         let start = graph.surface.node_of(x, y)?;
         let before = crate::targeting::popped(scratch);
         scratch.clear_places();
-        each_cell(world, known, home, here, pick, &mut |cell, point| {
+        each_cell(world, known, party, here, pick, &mut |cell, point| {
             let [x, y] = column_of(point);
             if !threatened(threats, point)
                 && let Some(node) = graph.surface.node_of(x, y)
@@ -942,9 +956,9 @@ fn nearest_cell<M: crate::seams::Meter + ?Sized>(
             }
         });
         let point = |cell: u32| {
-            scan_column(world, home, cell).map(|[x, y]| world.standing_point([x, y, 0]))
+            scan_column(world, party, cell).map(|[x, y]| world.standing_point([x, y, 0]))
         };
-        let open = |cell: &u32| point(*cell).is_some_and(|at| !claimed(world, home, row, at));
+        let open = |cell: &u32| point(*cell).is_some_and(|at| !claimed(world, party, row, at));
         // Whether a cell is claimed reads the seat's scouts, so it is asked of
         // the first cell alone, and of them all only where that one is: a
         // second search is the most this takes.
@@ -966,12 +980,12 @@ fn threatened(threats: &[([Fx; 3], Sq)], point: [Fx; 3]) -> bool {
         .any(|(at, reach)| Sq::between(*at, point) <= *reach)
 }
 
-/// Each cell of `home`'s probe areas that `pick` admits for `known` and a
+/// Each cell of `party`'s probe areas that `pick` admits for `known` and a
 /// scout at `here` can reach, with the point it would scan from, to `each`.
 fn each_cell(
     world: &World,
     known: Known,
-    home: BeaconId,
+    party: Party,
     here: [Fx; 3],
     pick: Pick,
     each: &mut dyn FnMut(u32, [Fx; 3]),
@@ -982,7 +996,7 @@ fn each_cell(
     let Some((walk, start)) = world.graph(known.seat).zip(surface.node_of(hx, hy)) else {
         return;
     };
-    for (index, area) in probe_areas(world, home).enumerate() {
+    for (index, area) in probe_areas(world, party).enumerate() {
         for (cell, [cx, cy], [x, y]) in cells_of(area) {
             // A cell two areas overlap is scanned from the first's column
             // ([`scan_column`]), so it is a candidate of the first only.
@@ -992,7 +1006,7 @@ fn each_cell(
                 (Pick::Due, None) => false,
             };
             if !candidate
-                || probe_areas(world, home)
+                || probe_areas(world, party)
                     .take(index)
                     .any(|earlier| overlaps(earlier, cx, cy))
             {
@@ -1009,10 +1023,10 @@ fn each_cell(
     }
 }
 
-/// The scan a scout of `home` (`known`) standing at `here` is walking to (`to`), as
+/// The scan a scout of `party` (`known`) standing at `here` is walking to (`to`), as
 /// its cell and the point it scans from, while it is still one
 /// [`nearest_cell`] could pick for it, whatever is open: the scan column of a
-/// cell of `home`'s probe areas not known to be explored, or explored
+/// cell of `party`'s probe areas not known to be explored, or explored
 /// longer ago than reach memory, which the scout can reach.
 ///
 /// Read for one thing: a scout walking to a scan column a known threat
@@ -1022,15 +1036,15 @@ fn each_cell(
 fn scan_walk(
     world: &World,
     known: Known,
-    home: BeaconId,
+    party: Party,
     here: [Fx; 3],
     to: [Fx; 3],
 ) -> Option<(u32, [Fx; 3])> {
     let cell = cell_of(column_of(to))?;
-    if !in_probe_areas(world, home, cell) {
+    if !in_probe_areas(world, party, cell) {
         return None;
     }
-    let [x, y] = scan_column(world, home, cell)?;
+    let [x, y] = scan_column(world, party, cell)?;
     let point = world.standing_point([x, y, 0]);
     if point != to {
         return None;
@@ -1045,7 +1059,7 @@ fn scan_walk(
     (wanted && reachable).then_some((cell, point))
 }
 
-/// Mark `cell` looked at on this tick by the scout in unit row `row`, of `home`
+/// Mark `cell` looked at on this tick by the scout in unit row `row`, of `party`
 /// and at `here`, that was walking to the cell's scan column when its seat saw
 /// a gun over that column, or the scout found its way there closed; the mark
 /// goes where [`explore`]'s does, and
@@ -1063,14 +1077,14 @@ fn scan_walk(
 /// destination (decision 12) before and after it.
 fn looked_from_afar(
     world: &mut World,
-    (seat, home): (SeatId, BeaconId),
+    (seat, party): (SeatId, Party),
     row: usize,
     here: [Fx; 3],
     cell: u32,
 ) {
-    if world.mark_explored(row, home, cell) {
+    if world.mark_explored(row, party, cell) {
         let scout = world.units().ids().get(row).copied().map(UnitId::new);
-        report_surveyed(world, (seat, home), here, (None, scout));
+        report_surveyed(world, (seat, party), here, (None, scout));
     }
 }
 
@@ -1111,7 +1125,8 @@ pub(crate) fn run_scout(world: &mut World, unit: u32) {
 }
 
 /// Whether the unit in `row` is a living scout whose home is a living
-/// Survey beacon: one [`decide_scouts`] decides.
+/// Survey beacon, or that is out by a record of a Survey writ: one
+/// [`decide_scouts`] decides.
 pub(crate) fn is_survey_scout(world: &World, row: usize) -> bool {
     let units = world.units();
     let (Some(kind), Some(hp), Some(home)) = (
@@ -1123,6 +1138,9 @@ pub(crate) fn is_survey_scout(world: &World, row: usize) -> bool {
     };
     if kind != UnitKind::Scout.id() || !hp.is_alive() {
         return false;
+    }
+    if let Some(kept) = world.kept_of_unit(row) {
+        return kept.mandate == MandateKind::Survey;
     }
     let Ok(beacon) = world.beacons().row_of(home) else {
         return false;
@@ -1159,6 +1177,9 @@ enum Members {
     /// `sense1b`): the scouts of one group of Stakes, who plan from what it
     /// knows.
     Group(Holder),
+    /// Those of [`Members::Survey`] on the record of this key (M8's `orders3`): the
+    /// scouts still out by orders their Stake has changed.
+    Kept(u32),
     /// One scout, in this row.
     One(usize),
 }
@@ -1167,7 +1188,7 @@ enum Members {
 fn member(world: &World, seat: SeatId, members: Members, row: usize) -> bool {
     match members {
         Members::One(one) => one == row,
-        Members::Survey | Members::Group(_) => {
+        Members::Survey | Members::Group(_) | Members::Kept(_) => {
             let units = world.units();
             let home = units.homes().get(row).copied();
             units.seats().get(row).copied() == Some(seat.raw())
@@ -1176,8 +1197,10 @@ fn member(world: &World, seat: SeatId, members: Members, row: usize) -> bool {
                 && home.is_some_and(|home| crate::power::beacon_is_live(world, home))
                 && match members {
                     Members::Group(picture) => {
-                        home.and_then(|home| world.picture_of_beacon(home)) == Some(picture)
+                        world.kept_of_unit(row).is_none()
+                            && home.and_then(|home| world.picture_of_beacon(home)) == Some(picture)
                     }
+                    Members::Kept(key) => world.party_of(row) == Some(Party::Kept(key)),
                     _ => true,
                 }
         }
@@ -2164,7 +2187,7 @@ fn decide_seat<M: crate::seams::Meter + ?Sized>(
     meter: &M,
 ) {
     match members {
-        Members::One(_) => {
+        Members::One(_) | Members::Kept(_) => {
             if let Some(picture) = picture_of(world, seat, members) {
                 decide_picture(world, seat, picture, members, meter);
             }
@@ -2183,22 +2206,28 @@ fn decide_seat<M: crate::seams::Meter + ?Sized>(
                 }
                 decide_picture(world, seat, picture, Members::Group(picture), meter);
             }
+            // And the scouts out by each record of a Survey writ, in ascending key.
+            let mut index: usize = 0;
+            while let Some(kept) = world.kept().records().get(index).copied() {
+                index = index.saturating_add(1);
+                if kept.seat == seat && kept.mandate == MandateKind::Survey {
+                    decide_seat(world, seat, Members::Kept(kept.key), meter);
+                }
+            }
         }
     }
 }
 
 /// The picture `members` plan from: a group's, the seat's for the whole
-/// Survey pass, or a lone scout's home's; `None` for a lone scout whose home
+/// Survey pass, a record's, or a lone scout's home's; `None` for a lone scout whose home
 /// no longer stands, which plans nothing.
 fn picture_of(world: &World, seat: SeatId, members: Members) -> Option<Holder> {
     match members {
         Members::Group(picture) => Some(picture),
+        Members::Kept(key) => world.picture_of_party(Party::Kept(key)),
         Members::One(row) => world
-            .units()
-            .homes()
-            .get(row)
-            .copied()
-            .and_then(|home| world.picture_of_beacon(home)),
+            .party_of(row)
+            .and_then(|party| world.picture_of_party(party)),
         Members::Survey => Some(Holder::Seat(seat)),
     }
 }
@@ -2599,12 +2628,7 @@ fn insert<M: crate::seams::Meter + ?Sized>(
             // The scout's Stake, where what it re-checks is told (M7's
             // `sense1b`): a list with a needed sighting ends with the walk
             // home from the last of them.
-            let home = world
-                .units()
-                .homes()
-                .get(row)
-                .copied()
-                .and_then(|home| crate::defend::live_beacon_at(world, home));
+            let home = world.home_place(row);
             let home_leg = |from: [Fx; 3]| home.map_or(0, |home| bound_ticks(world, from, home));
             // A scout alone reaches the sighting when it can walk there and
             // home before the Lull, and the walk home from it, where the look
@@ -2814,8 +2838,8 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
             continue;
         }
         let units = world.units();
-        let (Some(home), Some(here), Some(to), Ok(unit)) = (
-            units.homes().get(row).copied(),
+        let (Some(party), Some(here), Some(to), Ok(unit)) = (
+            world.party_of(row),
             units.positions().get(row).copied(),
             units.destinations().get(row).copied(),
             u32::try_from(row),
@@ -2843,20 +2867,19 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
             seat,
             scout: Some(row),
         };
-        if let Some((cell, point)) = scan_walk(world, known, home, here, to)
+        if let Some((cell, point)) = scan_walk(world, known, party, here, to)
             && threatened(threats, point)
         {
-            looked_from_afar(world, (seat, home), row, here, cell);
+            looked_from_afar(world, (seat, party), row, here, cell);
         }
         // One shut in has looked at the cell as far as it can, and goes home to
         // tell of the wall it met, without turning back on the way (M7's
         // `sense1c-raid`; `docs/design/sensing.md`, section 5).
         let shut = world.ways().shut_since(unit).is_some();
-        if shut && let Some((cell, _)) = scan_walk(world, known, home, here, to) {
-            looked_from_afar(world, (seat, home), row, here, cell);
+        if shut && let Some((cell, _)) = scan_walk(world, known, party, here, to) {
+            looked_from_afar(world, (seat, party), row, here, cell);
         }
-        let homeward =
-            crate::defend::live_beacon_at(world, home) == Some(to) && world.carries_ground(row);
+        let homeward = world.home_place(row) == Some(to) && world.carries_ground(row);
         if shut || homeward {
             crate::programs::idle_at_home(world, unit);
             continue;
@@ -2865,14 +2888,14 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
         // section 3.2): a scout out from its Stake with news its Stake's
         // group would plan by, or one whose walk home only just fits before
         // the Lull, goes home to tell it.
-        if goes_home(world, row, home, here) {
+        if goes_home(world, row, party, here) {
             crate::programs::idle_at_home(world, unit);
             continue;
         }
         let target = if leaves {
             head
         } else {
-            let scout = ((seat, home), row);
+            let scout = ((seat, party), row);
             nearest_cell(world, scout, here, Pick::Unexplored, threats, meter)
                 .or_else(|| nearest_cell(world, scout, here, Pick::Due, threats, meter))
         };
@@ -2891,7 +2914,7 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
     }
 }
 
-/// Whether the Survey scout in unit `row`, homed to `home` and standing at
+/// Whether the Survey scout in unit `row`, of `party` and standing at
 /// `here`, goes home to tell what it carries (M7's `sense1b`): it is out
 /// from its Stake's group (its looks go to its own list, or to the group of
 /// another Stake whose ground it stands in, which it carries on as it
@@ -2903,8 +2926,8 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
 /// ([`list_leaves_time`]), only just fits before the Lull. A scout that
 /// carries nothing its group does not know already, the looks it was handed
 /// as it left among them, has nothing to tell and scans on.
-fn goes_home(world: &World, row: usize, home: BeaconId, here: [Fx; 3]) -> bool {
-    let Some(picture) = world.picture_of_beacon(home) else {
+fn goes_home(world: &World, row: usize, party: Party, here: [Fx; 3]) -> bool {
+    let Some(picture) = world.picture_of_party(party) else {
         return false;
     };
     // What it carries: its own list in the field, or, standing in another
@@ -2923,7 +2946,7 @@ fn goes_home(world: &World, row: usize, home: BeaconId, here: [Fx; 3]) -> bool {
     if news_to_plan_by(world, row, carried, picture) {
         return true;
     }
-    let Some(stake) = crate::defend::live_beacon_at(world, home) else {
+    let Some(stake) = world.home_place(row) else {
         return false;
     };
     let left = i64::from(ticks_left(world));
@@ -3048,12 +3071,7 @@ fn list_leaves_time<M: crate::seams::Meter + ?Sized>(
     };
     // The walk ends at home, where what the scout saw is told (M7's
     // `sense1b`): a trip is there and back.
-    let home = world
-        .units()
-        .homes()
-        .get(row)
-        .copied()
-        .and_then(|home| crate::defend::live_beacon_at(world, home));
+    let home = world.home_place(row);
     let mut places = [[Fx::ZERO; 3]; LIST_ROOM];
     let mut needed: usize = 0;
     for (index, q) in order.iter().take(len).enumerate() {
@@ -3122,10 +3140,8 @@ fn list_leaves_time<M: crate::seams::Meter + ?Sized>(
 /// Whether the member in `row` has an unexplored cell to scan.
 fn has_scan(world: &World, seat: SeatId, row: usize, threats: &[([Fx; 3], Sq)]) -> bool {
     let units = world.units();
-    let (Some(home), Some(here)) = (
-        units.homes().get(row).copied(),
-        units.positions().get(row).copied(),
-    ) else {
+    let (Some(party), Some(here)) = (world.party_of(row), units.positions().get(row).copied())
+    else {
         return false;
     };
     let known = Known {
@@ -3136,11 +3152,11 @@ fn has_scan(world: &World, seat: SeatId, row: usize, threats: &[([Fx; 3], Sq)]) 
     each_cell(
         world,
         known,
-        home,
+        party,
         here,
         Pick::Unexplored,
         &mut |_, point| {
-            open = open || (!threatened(threats, point) && !claimed(world, home, row, point));
+            open = open || (!threatened(threats, point) && !claimed(world, party, row, point));
         },
     );
     open
@@ -3208,26 +3224,25 @@ fn pricing_decision(world: &World) -> bool {
         .is_some_and(|phase| phase == 0)
 }
 
-/// Whether another scout of `home` has the cell scanned from `point` for its
+/// Whether another scout of `party` has the cell scanned from `point` for its
 /// own, so that the scout in `row` leaves it alone: one in a row below `row`
 /// that is walking there, or any that has scanned it and is still to tell it.
 /// The second keeps a Stake's scouts sharing the work: each would scan again
 /// what the other had scanned until one was home (M7's `sense1c-ground`). A
 /// scout that dies on the way claims nothing, and the cell is open again.
-fn claimed(world: &World, home: BeaconId, row: usize, point: [Fx; 3]) -> bool {
-    if cell_of(column_of(point)).is_some_and(|cell| world.carried_by_another(home, row, cell)) {
+fn claimed(world: &World, party: Party, row: usize, point: [Fx; 3]) -> bool {
+    if cell_of(column_of(point)).is_some_and(|cell| world.carried_by_another(party, row, cell)) {
         return true;
     }
     let units = world.units();
     units
         .kinds()
         .iter()
-        .zip(units.homes())
-        .zip(units.hit_points())
         .zip(units.destinations())
         .take(row)
-        .any(|(((kind, owner), hp), going)| {
-            *kind == UnitKind::Scout.id() && *owner == home && hp.is_alive() && *going == point
+        .enumerate()
+        .any(|(other, (kind, going))| {
+            *kind == UnitKind::Scout.id() && *going == point && world.is_of_party(other, party)
         })
 }
 

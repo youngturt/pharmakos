@@ -677,6 +677,9 @@ pub struct World {
     /// When each standing Sensor Spire was finished (M7's `sense1d-pulse`;
     /// [`crate::sensor_spire::PulseTable`]). Hashed.
     pulses: crate::sensor_spire::PulseTable,
+    /// The orders units in the field left with, and where the hurt ones go (M8's
+    /// `orders3`).
+    kept: crate::kept::KeptTable,
     /// Per-seat kill-credit counters, at most three per asset (item 17).
     /// Hashed **from the day it exists**, even though nothing fills it until
     /// combat lands at S2: a field that affects behaviour and is not hashed is
@@ -1525,6 +1528,7 @@ pub(crate) struct RestoredTables {
     pub(crate) heard: crate::known::Heard,
     pub(crate) warnings: crate::warning::WarningTable,
     pub(crate) pulses: crate::sensor_spire::PulseTable,
+    pub(crate) kept: crate::kept::KeptTable,
     pub(crate) credit: CreditTable,
     pub(crate) shells: ShellTable,
     pub(crate) defend: crate::tables::DefendTable,
@@ -1796,6 +1800,7 @@ impl World {
             heard: crate::known::Heard::new(config.seats),
             warnings: warning::warnings_of(config.seats, unit_ceiling, beacon_limit),
             pulses: crate::sensor_spire::PulseTable::with_room(STRUCTURE_ROWS),
+            kept: crate::kept::KeptTable::default(),
             credit: CreditTable::with_capacity(
                 unit_ceiling
                     .saturating_add(beacon_limit)
@@ -2056,6 +2061,17 @@ impl World {
         &mut self.pulses
     }
 
+    /// The orders units in the field left with ([`crate::kept`]).
+    #[must_use]
+    pub const fn kept(&self) -> &crate::kept::KeptTable {
+        &self.kept
+    }
+
+    /// As [`World::kept`], to write.
+    pub(crate) const fn kept_mut(&mut self) -> &mut crate::kept::KeptTable {
+        &mut self.kept
+    }
+
     /// Award `licence` to `seat` directly, at `round`: `true` when the row is
     /// new.
     ///
@@ -2208,6 +2224,15 @@ impl World {
         self.heard.reserve_rows(seats);
         self.warnings.reserve_rows();
         self.pulses.reserve_rows(STRUCTURE_ROWS);
+        // The probe areas held are inside the lists' room at the end of every commit,
+        // and a commit files one Stake's more before it settles which stay.
+        self.kept.reserve(
+            self.unit_limit,
+            self.beacon_limit
+                .saturating_mul(TARGETS_PER_BEACON)
+                .saturating_mul(2),
+            seat_beacon_limit_of(self.seats.len()),
+        );
         self.known
             .reserve_rows(known::known_room_of(self.unit_limit, self.beacon_limit));
         self.credit.reserve_rows(
@@ -2829,6 +2854,7 @@ impl World {
         // not hear of the switch go on by them.
         if let Some(id) = id {
             crate::attack::force::sever(self, BeaconId::new(id), false, meter);
+            crate::kept::open(self, BeaconId::new(id), meter);
         }
         if let Some(slot) = self.beacons.mandates_mut().get_mut(row) {
             *slot = mandate.id();
@@ -5200,6 +5226,29 @@ impl World {
         Ok(())
     }
 
+    /// Whether `beacon`'s seat has room for one target more, with the probe areas its
+    /// scouts are out by: the test [`World::check_list_room`] makes of a list.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::interpreter::StepFailure::TargetsUnwritten`] when it has none.
+    pub(crate) fn check_room_for_one(
+        &self,
+        beacon: BeaconId,
+        meter: &dyn crate::seams::Meter,
+    ) -> Result<(), crate::interpreter::StepFailure> {
+        meter.rows(self.kept.probe_count());
+        let left = self.kept.probes_held(self.seat_of_beacon(beacon));
+        self.check_list_room(
+            beacon,
+            None::<core::iter::Empty<BuildEntry>>,
+            left.saturating_add(1),
+            &core::iter::empty::<TargetKind>(),
+            meter,
+        )
+        .map_err(|_| crate::interpreter::StepFailure::TargetsUnwritten)
+    }
+
     /// Whether replacing `beacon`'s avoid list with a list of `written` areas
     /// keeps `beacon`'s **seat** inside its avoid-area room
     /// ([`seat_avoid_room_of`]; S3's `tune3`, E17): the areas the seat's other
@@ -7568,6 +7617,7 @@ impl World {
                 // Its raiders in the field go on by what they left with, and the
                 // ones at it hear, before they leave it.
                 crate::attack::force::sever(self, BeaconId::new(id), true, &());
+                crate::kept::open(self, BeaconId::new(id), &());
                 // Every unit at the Stake stands in the field from here,
                 // with what its group knew: at the edge, while the group's
                 // picture is whole, and before the row can be freed.
@@ -7907,6 +7957,7 @@ impl World {
                 self.interpreter = interpreter;
                 self.disband_units(SeatId::new(raw));
                 self.attack.dissolve_all_of(SeatId::new(raw));
+                crate::kept::forget_seat(self, SeatId::new(raw));
                 self.forget_reports(SeatId::new(raw));
                 self.ruin_structures(None, Some(SeatId::new(raw)));
                 // Item 17: an eliminated seat's accrued kill credit is
@@ -8588,6 +8639,7 @@ impl World {
         self.warnings.encode(enc);
         self.pictures.encode_struck_told(enc);
         self.pulses.encode(enc);
+        self.kept.encode(enc);
     }
 
     /// The Stakes' last-scan block (M7's `sense1b3`): nothing while no Stake
@@ -9358,6 +9410,7 @@ impl World {
         self.heard = restored.heard;
         self.warnings = restored.warnings;
         self.pulses = restored.pulses;
+        self.kept = restored.kept;
         // A count a seat of the restored match, none yet: as the decision
         // figures above, sized from the seats the file seats, so a seat the
         // restored table holds rows for has a count to file a forgotten
@@ -12203,7 +12256,9 @@ mod decision_visits {
         let units = measured(&mut world, |world, meter| {
             world.set_beacon_mandate_metered(row, MandateKind::Defend, meter);
         });
-        assert_eq!(units, targets + protected + avoid);
+        // And who of its units does not hear (`crate::kept::open`).
+        let held = n(world.units().ids().len());
+        assert_eq!(units, targets + protected + avoid + held);
     }
 
     #[test]
